@@ -9,8 +9,6 @@ const meta = {
   parameters: { layout: 'centered' },
   args: {
     person: demoPeople[0],
-    presence: { state: 'here', until: null },
-    setAway: fn(),
     openSettings: fn(),
     signIn: fn(),
     signOut: fn(),
@@ -26,4 +24,3 @@ export const SignedOut: Story = {
   args: { person: null },
   play: async ({ canvas }) => userEvent.click(canvas.getByRole('button', { name: 'You' })),
 };
-export const Away: Story = { args: { presence: { state: 'away', until: null } } };

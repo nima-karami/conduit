@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 import { PhoneHeader } from '../../../../../packages/client/shell/dashboard-header';
 import {
+  NavigationContext,
   NetworkStoreContext,
   type SectionHeader,
 } from '../../../../../packages/client/shell/seams';
@@ -16,7 +17,7 @@ const header: SectionHeader = {
   share: fn(),
   actions: [{ label: 'Invite', run: fn() }],
   menu: [{ label: 'Rename', onClick: fn() }],
-  add: { label: 'New agent', quiet: true, run: fn() },
+  add: { label: 'New agent', run: fn() },
 };
 const store = demoNetworkStore();
 const meta = {
@@ -28,7 +29,6 @@ const meta = {
     section: 'Agents',
     back: fn(),
     tools: { needsYou: null, you: null },
-    places: null,
   },
   decorators: [
     (Story) => (
@@ -44,3 +44,37 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const APageInside: Story = {};
+export const Tabs: Story = {
+  args: {
+    back: undefined,
+    header: {
+      title: 'People',
+      tabs: {
+        selected: 'people',
+        items: [
+          { id: 'people', label: 'People', place: { view: 'dashboard', section: 'people' } },
+          {
+            id: 'roles',
+            label: 'Roles',
+            place: { view: 'dashboard', section: 'people', page: 'roles' },
+          },
+        ],
+      },
+    },
+    section: 'People',
+  },
+  decorators: [
+    (Story) => (
+      <NavigationContext
+        value={{
+          place: { view: 'dashboard', section: 'people' },
+          go: fn(),
+          back: fn(),
+          forward: fn(),
+        }}
+      >
+        <Story />
+      </NavigationContext>
+    ),
+  ],
+};

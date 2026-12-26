@@ -60,6 +60,16 @@ it('slides one fill, in place of the item’s own, and leaves nothing behind', a
   expect(host.querySelectorAll('[style*="background"], [style*="isolation"]')).toHaveLength(0);
 });
 
+it('keeps the fill clear of a jump when the list is drawn again mid-slide', async () => {
+  await select(0);
+  await select(2);
+  win.run(50);
+  await select(2);
+  expect(fills()).toBe(1);
+  win.run(2000);
+  expect(fills()).toBe(0);
+});
+
 it('does not slide where nothing may move', async () => {
   win.reduceMotion(true);
   await select(0);

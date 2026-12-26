@@ -21,7 +21,7 @@ export const REQ_STR = {
   inTerminal: 'in terminal',
 
   panelTitle: 'Needs you',
-  open: (n: number) => `Open · ${n}`,
+  openView: 'Open',
   history: 'History',
   sort: { soonest: 'Soonest needed', newest: 'Newest', oldest: 'Oldest', session: 'By session' },
   filterSection: {
@@ -84,23 +84,6 @@ export const REQ_STR = {
     menu: 'Requests from this session',
   },
 
-  forOneHour: 'For 1 hour',
-  untilTomorrow: (time: string) => `Until ${time} tomorrow`,
-  untilBack: "Until I'm back",
-  back: "I'm back",
-  awayUntil: (time: string) => `Away until ${time}`,
-  awayEnded: (time: string) => `Away ended ${time}`,
-
-  digestTitle: 'While you were away',
-  stillNeedYou: (n: number) =>
-    `${countNoun(n, 'request', 'requests')} still ${n === 1 ? 'needs' : 'need'} you`,
-  wentWithDefaultN: (n: number) => `${countNoun(n, 'request', 'requests')} went with the default`,
-  expiredN: (n: number) => `${countNoun(n, 'request', 'requests')} expired`,
-  clearedN: (n: number) => `${countNoun(n, 'request', 'requests')} cleared by themselves`,
-  showItems: 'show',
-  followUp: 'Follow up…',
-  dismiss: 'Dismiss',
-  cantUndo: "A follow-up sends a message. It can't undo an answer that already went.",
   needsMenu: {
     trigger: 'Sort, filter and show',
     sortHeading: 'Sort',
@@ -161,13 +144,3 @@ export function answeredRequestLabel(r: RequestView): string {
   if (r.answeredOn) return REQ_STR.answeredOn(r.answeredOn);
   return r.answer?.answeredBy.kind === 'default' ? REQ_STR.wentWithDefault : REQ_STR.answered;
 }
-
-export const awayStr = {
-  menuHeading: 'Set yourself away',
-  bannerAway: "You're away.",
-  bannerUntil: (time: string) => `You're away until ${time}.`,
-  explainer:
-    'Only urgent requests send notifications. Requests still arrive and wait here; approvals are never allowed by silence.',
-  listedBelow: 'listed below',
-  window: (from: string, to: string) => `${from} – ${to}`,
-};

@@ -55,11 +55,7 @@
   padding: 0;
   list-style: none;
 }
-.dash__nav .dash__children {
-  padding-block-start: 4px;
-}
-/* A place inside a section is set a little closer than a section: 38px from one to the next. */
-.dash__nav .dash__children .dash__item {
+.dash__item {
   min-height: calc(var(--density-band-h) - 4px);
 }
 .dash__item {
@@ -110,24 +106,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Library's places are its pages, and one is named like a section, so they stand under its name. */
-.dash__nav .dash__children[data-section="library"] .dash__item {
-  padding-inline-start: 39px;
-}
 .dash__count {
   color: var(--text-dim);
   font-size: calc(12px * var(--font-scale));
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.dash__waiting {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--r-round);
-  background: var(--amber);
-}
-
 .dash__main {
   flex: 1;
   display: flex;
@@ -179,8 +163,23 @@
     opacity: 1;
   }
 }
-.dash__title {
+.dash__lead {
   flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-width: 0;
+}
+.dash__tools {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  /* The first line of the head, whether or not the tabs have taken a second. */
+  min-height: 46px;
+}
+.dash__title {
   min-width: 0;
   margin: 0;
   overflow-x: clip;
@@ -189,6 +188,10 @@
   font-size: calc(23px * var(--font-scale));
   font-weight: var(--title-weight);
   letter-spacing: var(--title-track);
+}
+/* Alone on its line it takes what is left, and is cut short rather than pushing the icons. */
+.dash__title:last-child {
+  flex: 1;
 }
 .dash__people {
   display: flex;
@@ -236,17 +239,6 @@
   height: 6px;
   border-radius: var(--r-round);
   background: var(--accent);
-}
-.dash__add.iconbtn {
-  width: 34px;
-  height: 34px;
-  margin-inline-start: 8px;
-  border-radius: var(--r-ctl);
-  background: var(--accent-fill);
-  color: var(--on-accent);
-}
-.dash__add.iconbtn:hover {
-  background: var(--accent-2);
 }
 .dash__content {
   position: relative;
@@ -306,35 +298,21 @@
 .dash[data-size="phone"] .dash__view {
   gap: 0;
 }
+.dash[data-size="phone"] .dash__title {
+  flex: 1;
+}
+.dash[data-size="phone"] .dash__headtabs {
+  flex: none;
+  align-self: flex-start;
+  max-width: calc(100% - 32px);
+  margin: 0 16px 10px;
+}
 .dash[data-size="phone"] :is(.dash__head, .dash__more) :is(.iconbtn, .viewmenu__trigger) {
   width: 44px;
   height: 44px;
   margin: 0;
   background: transparent;
   color: var(--text);
-}
-.dash__places {
-  flex: 0 0 auto;
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 0 16px 10px;
-}
-.dash__place {
-  flex: 0 0 auto;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 15px;
-  border: 1px solid transparent;
-  border-radius: var(--r-ctl);
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: calc(14px * var(--font-scale));
-}
-.dash__place[aria-current] {
-  background: var(--state-sel-bg);
-  color: var(--state-sel-fg);
 }
 .dash__more {
   flex: 0 0 auto;

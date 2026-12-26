@@ -1282,7 +1282,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     onStored: storedFollowUp,
     onThreadLimit: threadLimitHit,
     warn: (message, data) => deps.log.warn('conduit-mcp', message, data),
-    humanPresence: () => requestService.presence().state,
   });
 
   const requestTimers = {
@@ -1293,7 +1292,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
   const notices = createRequestNotices({
     ...requestTimers,
-    away: () => requestService.presence().state === 'away',
     emit: (e) => deps.emit('attention.edge', e),
   });
 
@@ -4915,7 +4913,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     },
 
     onRendererInput(sessionId, data) {
-      requestService.humanActive();
       // Ahead of noteInput's filter, which serves the notice gate's draft state only.
       detectTyped(sessionId, data);
       if (!noteInput(sessionId, data, true)) return;
@@ -5569,9 +5566,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           });
           return;
         }
-        case 'mcp:setAway':
-          requestService.setAway(m.away, m.until);
-          return;
         case 'mcp:pause':
           deps.sessions.setMcp(m.sessionId, { mcpNoticesPaused: m.paused });
           scheduleBroadcast();

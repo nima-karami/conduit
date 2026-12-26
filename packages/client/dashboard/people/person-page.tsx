@@ -35,7 +35,7 @@ import { AgentsToo, LevelIcon, ResourceGlyph } from '../../sharing/resource-glyp
 import { accessOptions, ShareDialog } from '../../sharing/share-dialog';
 import { INVITE_STR, NETWORK_STR } from '../../sharing/sharing-strings';
 import { useKeptFocus } from '../../sharing/use-kept-focus';
-import { DashPanel, rectOf } from '../../shell/dashboard-panel';
+import { DashPanel } from '../../shell/dashboard-panel';
 import { useNavigation, useNetworkStore } from '../../shell/seams';
 import { PEOPLE_STR as STR } from './people-strings';
 import { roleLoss } from './role-loss';
@@ -176,7 +176,6 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
       as="article"
       surface="col-1"
       shows={person.id}
-      from={rectOf('.people__row[aria-current]')}
       ref={article}
       tabIndex={-1}
       className="person"

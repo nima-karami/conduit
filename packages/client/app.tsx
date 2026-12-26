@@ -42,7 +42,7 @@ import { isUnderRoot } from '@conduit/workspace/repo-rel';
 import { normalizeRoot } from '@conduit/workspace/review-marks';
 import { coupledAdapterId } from '@conduit/workspace/session-agent-identity';
 import { sessionNameFromPath } from '@conduit/workspace/session-name';
-import type { ChangesViewMode, RightPaneTab } from '@conduit/workspace/settings';
+import type { AppSettings, ChangesViewMode, RightPaneTab } from '@conduit/workspace/settings';
 import {
   defaultNewAgentProject,
   parseSidebarUi,
@@ -433,6 +433,7 @@ import { CHROME_STR } from './shell/chrome-strings';
 import { DashboardFrame } from './shell/dashboard-frame';
 import { quietPointerFocus } from './shell/dashboard-pointer-focus';
 import { reorderDock } from './shell/dock-reorder';
+import { EditorOutline } from './shell/editor-outline';
 import { type Where, whereIs } from './shell/location';
 import { personAsked, webAgent, webTarget } from './web/web-target';
 import './shell/compact-editor.css';
@@ -521,6 +522,7 @@ import { ThemeGround } from './themes/theme-ground';
 import { isDialogEntry, isTerminalEntry } from './typing-guard';
 import { useStableCallback } from './use-stable-callback';
 import { fileViewStateIds, renameViewState } from './view-state-store';
+import { whenIdle } from './when-idle';
 import { type Rect, triggerMenu } from './workbench/menu-position';
 import { platformWords, rendererPlatform } from './workbench/platform-words';
 import { insertionEdge, isUnchangedInsertion, moveBefore } from './workbench/reorder';
@@ -724,8 +726,18 @@ const Sidebar = editorView((code) => code.Sidebar);
 const BranchChip = onDemandView(() =>
   import('./source-control/branch-chip').then((m) => m.BranchChip),
 );
+/** All that has to be here before the Editor's panels are drawn. */
+const editorCode = onDemand(async () => {
+  const [code] = await Promise.all([editing.load(), CenterPane.preload()]);
+  return code;
+});
 /** Brings the Editor's code, or says that it couldn't. */
-const EditorCode = onDemandView(async () => (await editing.load()).NavKeybindings);
+const EditorCode = onDemandView<{ shortcuts: AppSettings['shortcuts']; outline: React.ReactNode }>(
+  async () => (await editorCode.load()).NavKeybindings,
+  ({ outline }) => outline,
+);
+/** The Editor before anyone asks for it. If it can't come, the one who asks is told. */
+const prefetchEditor = () => void Promise.allSettled([EditorCode.preload()]);
 const DesktopSignInDialog = onDemandDialog(() =>
   import('./sign-in/desktop-sign-in').then((m) => m.DesktopSignInDialog),
 );
@@ -847,6 +859,7 @@ function Workbench() {
   const closeSignIn = useCallback(() => setSignInOpen(false), []);
   const remoteOf = useMemo(() => remoteSessionLookup(directory), [directory]);
   const code = useOnDemand(editing, false);
+  const editorHere = useOnDemand(editorCode, false) !== null;
   const [state, setState] = useState<StateMsg | null>(null);
   const [serverState, setServerState] = useState<ServerUiState>({ state: 'connecting' });
   const [activeId, setActiveId] = useState<string | undefined>();
@@ -1955,6 +1968,8 @@ function Workbench() {
   // Desktop draws the Editor behind Dashboard from the start; a browser once a person goes there.
   const [editorOpened, setEditorOpened] = useState(hasEverything);
   if (!editorOpened && view === 'editor' && appNavigation.settled) setEditorOpened(true);
+  const dashboardStands = view === 'dashboard' && directory !== null;
+  useEffect(() => (dashboardStands ? whenIdle(prefetchEditor) : undefined), [dashboardStands]);
 
   const changePhoneTab = useStableCallback((tab: PhoneTab) => {
     if (phoneSurface && activeId)
@@ -3370,8 +3385,6 @@ function Workbench() {
       togglePanel: toggleRightView,
       openPanel,
       status: statusModel,
-      presence: mcp.state?.requests?.presence ?? null,
-      setAway: mcp.setAway,
       commandHint: comboLabel('openCommands', settings.shortcuts) ?? '',
       focusAttention,
       update: {
@@ -3392,8 +3405,6 @@ function Workbench() {
       },
     }),
     [
-      mcp.state?.requests?.presence,
-      mcp.setAway,
       explorerOpen,
       settings.shortcuts,
       rightTab,
@@ -6153,6 +6164,14 @@ function Workbench() {
         run: goForward,
       },
       {
+        id: 'cmd:animations',
+        title: settings.animationsEnabled ? 'Animations: off' : 'Animations: on',
+        keywords: ['motion', 'accessibility'],
+        group: 'Commands',
+        icon: <IconSparkle size={14} />,
+        run: () => update({ animationsEnabled: !settings.animationsEnabled }),
+      },
+      {
         id: 'cmd:reduceMotion',
         title: settings.reduceMotion ? 'Reduce motion: off' : 'Reduce motion: on',
         keywords: ['animation', 'accessibility'],
@@ -6746,6 +6765,28 @@ function Workbench() {
   const commitWidth = (region: Region, w: number) =>
     update(region === 'sessions' ? { leftWidth: w } : { rightWidth: w });
 
+  const sessionsWidth = narrow
+    ? '--narrow-sidebar-width'
+    : phoneSurface
+      ? '--compact-panel-width'
+      : '--left-w';
+  const explorerWidth = phoneSurface
+    ? '--compact-panel-width'
+    : narrow || explorerCollapsed
+      ? '--rail-w'
+      : '--right-w';
+  const editorOutline = !phoneSurface && (
+    <EditorOutline
+      agent={active !== undefined}
+      sides={visibleOrder
+        .filter((region) => region !== 'sessions' || !narrow)
+        .map((region) => ({
+          region,
+          widthVar: region === 'sessions' ? sessionsWidth : explorerWidth,
+        }))}
+    />
+  );
+
   const renderRegion = (region: Region) => {
     const reorderEdge = insertionEdge(
       dockInsertion,
@@ -6963,9 +7004,7 @@ function Workbench() {
           key="sessions"
           region="sessions"
           title="Sessions"
-          widthVar={
-            narrow ? '--narrow-sidebar-width' : phoneSurface ? '--compact-panel-width' : '--left-w'
-          }
+          widthVar={sessionsWidth}
           compact={!!phoneSurface || narrow}
           hidden={narrow && drawer !== 'sessions'}
           drawer={drawer === 'sessions' ? drawer : undefined}
@@ -7047,13 +7086,7 @@ function Workbench() {
         key="explorer"
         region="explorer"
         title="Explorer"
-        widthVar={
-          phoneSurface
-            ? '--compact-panel-width'
-            : narrow || explorerCollapsed
-              ? '--rail-w'
-              : '--right-w'
-        }
+        widthVar={explorerWidth}
         compact={!!phoneSurface || narrow || explorerCollapsed}
         tabPanel={
           phoneTab
@@ -7231,8 +7264,6 @@ function Workbench() {
   const accountMenu = (
     <AccountMenu
       person={me}
-      presence={mcp.state?.requests?.presence ?? null}
-      setAway={mcp.setAway}
       settingsCombo={comboHint('openSettings', settings.shortcuts)}
       openSettings={(opener) => {
         settingsOpenerRef.current = opener;
@@ -7430,8 +7461,13 @@ function Workbench() {
                     onDropCapture={onDockDrop}
                     {...quietPointerFocus}
                   >
-                    {editorOpened && <EditorCode shortcuts={settings.shortcuts} />}
-                    {editorOpened && code && (phoneTab || phonePage) && view === 'editor' && (
+                    {editorOpened && (
+                      <EditorCode
+                        shortcuts={settings.shortcuts}
+                        outline={!editorHere && editorOutline}
+                      />
+                    )}
+                    {editorOpened && editorHere && (phoneTab || phonePage) && view === 'editor' && (
                       <CompactEditorHeader
                         tab={phoneTab}
                         name={
@@ -7464,7 +7500,7 @@ function Workbench() {
                         }
                       />
                     )}
-                    {editorOpened && code && visibleOrder.map(renderRegion)}
+                    {editorOpened && editorHere && visibleOrder.map(renderRegion)}
                     {hostSessions.some(({ id }) => split(id).machine !== null) && (
                       <ReadMachinePolicies sessions={hostSessions} onRead={setMachinePolicies} />
                     )}

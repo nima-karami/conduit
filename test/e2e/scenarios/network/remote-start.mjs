@@ -7,8 +7,8 @@ export async function chooseRemoteAgent(page, bName) {
   await observeTerminals(page);
   phase('choose a folder on the other computer');
   await page
-    .getByRole('group', { name: 'View', exact: true })
-    .getByRole('button', { name: 'Editor', exact: true })
+    .getByRole('radiogroup', { name: 'View', exact: true })
+    .getByRole('radio', { name: 'Editor', exact: true })
     .click();
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New agent' });

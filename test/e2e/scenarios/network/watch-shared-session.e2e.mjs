@@ -181,8 +181,8 @@ try {
       assert(listed.every(({ owner: machineOwner }) => machineOwner === guest.person.id));
       assert.equal(await machines.getByRole('article').count(), listed.length);
       await guest.page
-        .getByRole('group', { name: 'View', exact: true })
-        .getByRole('button', { name: 'Editor', exact: true })
+        .getByRole('radiogroup', { name: 'View', exact: true })
+        .getByRole('radio', { name: 'Editor', exact: true })
         .click();
       await guest.page.locator('.tabbar [data-tabid="__terminal__"]').click();
       await guest.page.getByRole('button', { name: 'Take control', exact: true }).click();

@@ -29,7 +29,7 @@ import { ErrorMessage, Icon, LibraryContext, type Model, State, useLoad } from '
 import { client, type Loaded, pending } from './data';
 import { type FolderMachine, useOtherMachines } from './folder-machines';
 import { type FolderPreview, LibraryBridge, type LibraryCopyCalls } from './machine';
-import { libraryPages, libraryPageTitles as pages } from './pages';
+import { libraryTabs } from './pages';
 import { unanswered, wordsOf } from './refusal';
 import { shown } from './shown';
 import './library.css';
@@ -60,7 +60,10 @@ const view = onDemandViews(async () => {
 });
 const AddFolder = view((code) => code.AddFolder);
 const Editor = view((code) => code.Editor);
-const Browse = view((code) => code.Browse);
+const Browse = view(
+  (code) => code.Browse,
+  () => alone(<State />),
+);
 const Changes = view((code) => code.Changes);
 const Friction = view((code) => code.Friction);
 const Compare = view((code) => code.Compare);
@@ -173,22 +176,17 @@ function useSource(reviewNetwork?: string) {
     key: JSON.stringify([network?.id, dir?.me, dir?.revision, generation, offline]),
   };
 }
+/** How many changes wait for review. */
+function useChangesCount({ api, key }: Pick<ReturnType<typeof useSource>, 'api' | 'key'>) {
+  return useLoad(key, async () => (api.network ? (await api.changes()).filter(pending).length : 0))
+    .data;
+}
 export function LibraryChangesCount() {
-  const { api, key } = useSource();
-  const { data } = useLoad(key, async () =>
-    api.network ? (await api.changes()).filter(pending).length : 0,
-  );
-  return data === undefined ? null : <span className="dash__count">{data.toLocaleString()}</span>;
+  const data = useChangesCount(useSource());
+  return data ? <span className="dash__count">{data.toLocaleString()}</span> : null;
 }
 function useNav(): ReturnType<Section['useNav']> {
-  return {
-    children: libraryPages.map(({ id, label }) => ({
-      id,
-      label,
-      badge: id === 'changes' ? <LibraryChangesCount /> : undefined,
-      place: { view: 'dashboard', section: 'library', page: id },
-    })),
-  };
+  return { badge: <LibraryChangesCount /> };
 }
 /** What isn't the file tree beside a file takes one panel. */
 const alone = (node: ReactNode) => (
@@ -214,6 +212,13 @@ function useView(place: Place) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [dialogs, setDialogs] = useState(0);
+  const waiting = useChangesCount({ api, key });
+  const tabs: NonNullable<SectionHeader['tabs']> = {
+    selected: page ?? 'files',
+    items: libraryTabs.map((tab) =>
+      tab.id === 'changes' ? { ...tab, count: waiting || undefined } : tab,
+    ),
+  };
   const turn = useRef(0);
   const review = reviewed?.change;
   const nav = useContext(NavigationContext);
@@ -331,15 +336,15 @@ function useView(place: Place) {
       setError('');
     };
   }
-  const title = page ? pages[page] : 'Library';
+  const title = 'Library';
   // Signed in with no directory yet is not signed out.
   if (!network && (status === 'loading' || reading))
-    return { header: { title }, split: true, content: alone(<State />) };
+    return { header: { title, tabs }, split: true, content: alone(<State />) };
   if (!network && store.thisMachine)
-    return { header: { title }, split: true, content: alone(<LocalLibrary />) };
+    return { header: { title, tabs }, split: true, content: alone(<LocalLibrary />) };
   if (!data || !network || !dir)
     return {
-      header: { title },
+      header: { title, tabs },
       split: true,
       content: alone(
         <div className="lib-failed">
@@ -424,6 +429,8 @@ function useView(place: Place) {
   const header: { -readonly [K in keyof SectionHeader]: SectionHeader[K] } = {
     title: comparison ? shown(comparison.title) : title,
   };
+  if (comparison) header.back = () => compare(undefined);
+  else if (!review) header.tabs = tabs;
   if (!comparison && page !== 'machines') {
     header.search = { text: query, change: setQuery };
     header.filter = {

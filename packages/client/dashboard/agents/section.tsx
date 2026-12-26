@@ -1,5 +1,5 @@
 import type { Directory } from '@conduit/protocol/network/directory';
-import { List } from 'lucide-react';
+import { FolderPlus, List } from 'lucide-react';
 import {
   type ReactNode,
   useCallback,
@@ -35,7 +35,7 @@ import {
 } from './agent-tree';
 import { AGENTS_STR } from './agents-strings';
 import { agentFilter, viewChoices } from './filters';
-import { NewSpaceDialog, newSpaceAsked, useNewSpaceAsked } from './new-space';
+import { NewSpaceDialog } from './new-space';
 import { readSpaceLibrary, type SpaceItem } from './space-library';
 import { type SpaceLibrary, SpacePage } from './space-page';
 import './agents.css';
@@ -96,46 +96,8 @@ function OfflineNews({ directory }: { directory: Directory | null }) {
   return <div ref={region} className="sr-only" aria-live="polite" />;
 }
 
-const visibleSpaces = (directory: Directory | null) => [
-  ...new Map(directory?.spaces.map((space) => [space.id, space])).values(),
-];
-
 function useNav(): ReturnType<Section['useNav']> {
-  const directory = useDirectory();
-  const { place, go } = useNavigation();
-  const { share } = useDialogs();
-  const actions = useAgentActions();
-  return {
-    alwaysOpen: true,
-    count: directory?.sessions.length,
-    children: visibleSpaces(directory).map((space) => ({
-      id: space.id,
-      label: space.name,
-      place: { view: 'dashboard', section: 'agents', space: space.id },
-      count: directory?.sessions.filter((entry) => entry.space === space.id).length,
-      menu:
-        space.owner === directory?.me
-          ? [
-              {
-                label: AGENTS_STR.menu.share,
-                onClick: () => share({ kind: 'space', id: space.id }),
-              },
-              ...actions.spaceMenu(space),
-            ]
-          : [],
-    })),
-    overlays: actions.overlays,
-    ...(directory && {
-      add: {
-        label: AGENTS_STR.newSpace,
-        run: () => {
-          if (place.view !== 'dashboard' || place.section !== 'agents')
-            go({ view: 'dashboard', section: 'agents' });
-          newSpaceAsked.open();
-        },
-      },
-    }),
-  };
+  return { count: useDirectory()?.sessions.length };
 }
 
 const useView: Section['useView'] = (place) => {
@@ -147,7 +109,7 @@ const useView: Section['useView'] = (place) => {
   const preferences = useSyncExternalStore(store.subscribe, store.preferences);
   const actions = useAgentActions();
   const phone = useWindowSize() === 'phone';
-  const asked = useNewSpaceAsked();
+  const [naming, setNaming] = useState(false);
   const [queries, setQueries] = useState<Readonly<Record<string, AgentQuery>>>({});
 
   const id = place.view === 'dashboard' && place.section === 'agents' ? place.space : undefined;
@@ -159,8 +121,6 @@ const useView: Section['useView'] = (place) => {
     if (madeListed) setMade(null);
   }, [madeListed]);
   const arriving = !space && made !== null && made.id === id ? made : null;
-  // Asked for by whoever was signed in then.
-  useEffect(() => newSpaceAsked.close, []);
   const library = useSpaceLibrary(space);
   const items = library.items ?? NO_ITEMS;
   const query = queries[id ?? ALL] ?? NO_QUERY;
@@ -255,13 +215,21 @@ const useView: Section['useView'] = (place) => {
           }
         />
       );
-    if (unjoined) return <div className="agents-page__first">{first}</div>;
+    if (unjoined)
+      return (
+        <>
+          <div className="agents-page__first">{first}</div>
+          {groups.length > 0 && <AgentGroups groups={groups} actions={actions} />}
+        </>
+      );
     if (groups.length === 0) return <EmptyState variant="pane" title={AGENTS_STR.noAgents} />;
     return <AgentGroups groups={groups} actions={actions} />;
   };
 
+  const newSpace = () => setNaming(true);
   const header: SectionHeader = {
     title: space?.name ?? arriving?.name ?? AGENTS_STR.title,
+    ...(id !== undefined && { back: () => go({ view: 'dashboard', section: 'agents' }) }),
     ...(space && {
       people: [...new Set([space.owner, ...space.people])],
       menu: actions.spaceMenu(space),
@@ -269,6 +237,20 @@ const useView: Section['useView'] = (place) => {
         share: () => share({ kind: 'space', id: space.id }),
       }),
     }),
+    ...(directory &&
+      id === undefined &&
+      // An action takes a row of its own on a phone.
+      (phone
+        ? { menu: [{ label: AGENTS_STR.newSpace, onClick: newSpace }] }
+        : {
+            actions: [
+              {
+                label: AGENTS_STR.newSpace,
+                icon: <FolderPlus size={16} aria-hidden />,
+                run: newSpace,
+              },
+            ],
+          })),
     ...(directory && {
       search: { text: query.text, change: (text: string) => setQuery({ ...query, text }) },
       filter: agentFilter(directory, id ?? null, items, query, setQuery),
@@ -294,13 +276,13 @@ const useView: Section['useView'] = (place) => {
           )}
         </CloudPage>
         {actions.overlays}
-        {asked && (
+        {naming && id === undefined && (
           <NewSpaceDialog
             onMade={(space) => {
               setMade(space);
               go({ view: 'dashboard', section: 'agents', space: space.id });
             }}
-            onClose={newSpaceAsked.close}
+            onClose={() => setNaming(false)}
           />
         )}
       </>

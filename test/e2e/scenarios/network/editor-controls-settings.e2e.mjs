@@ -319,7 +319,10 @@ try {
         body: subject,
       });
       assert.equal(sent.recipients?.[0]?.status, 'queued', JSON.stringify(sent));
-      await button(page.getByRole('group', { name: 'View', exact: true }), 'Editor').click();
+      await page
+        .getByRole('radiogroup', { name: 'View', exact: true })
+        .getByRole('radio', { name: 'Editor', exact: true })
+        .click();
       await finding(page, 'Messages', () => messages(page, subject));
       await finding(page, 'New agent', () => launchPicker(page, fixture, fixture.peer.work));
       await settingsPages(page, fixture.bName);

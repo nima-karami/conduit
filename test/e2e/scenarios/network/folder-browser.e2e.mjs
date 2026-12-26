@@ -46,8 +46,8 @@ async function browseRemoteFolders() {
       try {
         phase('choose the machine and browse');
         await page
-          .getByRole('group', { name: 'View', exact: true })
-          .getByRole('button', { name: 'Editor', exact: true })
+          .getByRole('radiogroup', { name: 'View', exact: true })
+          .getByRole('radio', { name: 'Editor', exact: true })
           .click();
         await observeTerminals(page);
         const dialog = page.getByRole('dialog', { name: 'New agent' });

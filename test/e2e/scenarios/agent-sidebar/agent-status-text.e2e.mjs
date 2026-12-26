@@ -122,9 +122,9 @@ await runScenario('agent-status-text', async ({ page, log }) => {
     ),
     'attend request did not resolve',
   );
-  await page.getByRole('button', { name: /^Open ·/ }).focus();
+  await page.getByRole('radio', { name: /^Open \(/ }).focus();
   await page.keyboard.press('Tab');
-  const history = page.getByRole('button', { name: 'History', exact: true });
+  const history = page.getByRole('radio', { name: 'History', exact: true });
   assert(
     await history.evaluate((button) => document.activeElement === button),
     'Tab did not reach History',

@@ -52,8 +52,8 @@ try {
         'compact-editor',
         async ({ page, login }) => {
           await login();
-          const views = page.getByRole('group', { name: 'View', exact: true });
-          await views.getByRole('button', { name: 'Editor', exact: true }).click();
+          const views = page.getByRole('radiogroup', { name: 'View', exact: true });
+          await views.getByRole('radio', { name: 'Editor', exact: true }).click();
           await page.setViewportSize({ width: 390, height: 844 });
           phase('a phone with no agent picked shows the Dashboard header and the agent list');
           const row = page.getByRole('treeitem', { name: /Compact terminal/ });

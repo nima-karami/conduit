@@ -71,11 +71,13 @@ beforeAll(() => {
 
 const AGENTS: DashboardPlace = { view: 'dashboard', section: 'agents' };
 const SHOP: DashboardPlace = { view: 'dashboard', section: 'agents', space: SPACES.shop };
+const INFRA: DashboardPlace = { view: 'dashboard', section: 'agents', space: SPACES.infra };
 const go = vi.fn();
 let root: Root;
 let host: HTMLElement;
 type Network = ReturnType<typeof createFakeNetwork>;
 
+let goTo: Navigation['go'];
 function Frame({ network, first }: { network: Network; first: DashboardPlace }) {
   const [place, setPlace] = useState(first);
   const navigation: Navigation = {
@@ -87,6 +89,7 @@ function Frame({ network, first }: { network: Network; first: DashboardPlace }) 
     back() {},
     forward() {},
   };
+  goTo = navigation.go;
   return (
     <NetworkStoreContext value={network.store}>
       <NavigationContext value={navigation}>
@@ -247,6 +250,16 @@ describe('the Agents page', () => {
     expect(main().textContent).toContain('No agents');
   });
 
+  it('with no machine yet, spaces still list under the first machine to add', async () => {
+    await show(createFakeNetwork({ directory: { ...demoDirectory, sessions: [], machines: [] } }));
+    expect(main().querySelector('.agents-page__first')?.textContent).toBe('Add your first machine');
+    expect(
+      [...main().querySelectorAll('.agents-page__group')].map((el) =>
+        el.getAttribute('aria-label'),
+      ),
+    ).toEqual(demoDirectory.spaces.map((space) => space.name));
+  });
+
   it('a phone says there are no agents yet and offers the one next step', async () => {
     width = 390;
     const empty = { ...demoDirectory, sessions: [], spaces: [] };
@@ -357,7 +370,7 @@ describe('search, filter and view', () => {
     await show();
     await click(named('Search', main()));
     await type(named('Search Agents'), 'payment');
-    await click(document.querySelector<HTMLElement>('.dash__item--child') as HTMLElement);
+    await act(async () => goTo(SHOP));
     expect(titles()).toHaveLength(4);
     await click(document.querySelector<HTMLElement>('.dash__item') as HTMLElement);
     expect(titles()).toEqual(['Payment tests']);
@@ -414,7 +427,7 @@ describe('view and filter', () => {
     await pick('Machine');
     expect(sent.at(-1)?.spaces?.[SPACES.shop]).toEqual({ sort: 'name', group: 'machine' });
     expect(main().querySelectorAll('.agents-page__block').length).toBeGreaterThan(1);
-    await click(document.querySelectorAll<HTMLElement>('.dash__item--child')[1]);
+    await act(async () => goTo(INFRA));
     await pick('Needs you first');
     expect(sent.at(-1)?.spaces).toEqual({
       [SPACES.shop]: { sort: 'name', group: 'machine' },
@@ -469,7 +482,7 @@ describe('a space', () => {
     fails = false;
     await click(named('Try again'));
     expect(main().textContent).toContain('code-review');
-    await click(document.querySelectorAll<HTMLElement>('.dash__item--child')[1]);
+    await act(async () => goTo(INFRA));
     expect(main().querySelector('[aria-label="Library"]')).toBeNull();
   });
 
@@ -902,6 +915,24 @@ describe('making and changing a space', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('is offered on the Agents page and not in the navigation or on a space’s page', async () => {
+    await show();
+    expect(main().contains(named('New space'))).toBe(true);
+    expect(document.querySelectorAll('.dash__nav button')).toHaveLength(1);
+    await act(async () => goTo(SHOP));
+    expect(() => named('New space')).toThrow();
+    await click(named('Back', main()));
+    expect(main().contains(named('New space'))).toBe(true);
+  });
+
+  it('is in the page’s menu on a phone', async () => {
+    width = 390;
+    await show();
+    await click(named('More'));
+    await click(menuItem('New space'));
+    expect(dialog()?.textContent).toContain('New space');
+  });
+
   it('a double press makes one space', async () => {
     const calls: string[] = [];
     const cloud: CloudReply = async (route) => {
@@ -931,8 +962,6 @@ describe('making and changing a space', () => {
     };
     return { cloud, release: () => act(async () => release()) };
   };
-  const child = (n: number) =>
-    document.querySelectorAll<HTMLElement>('.dash__item--child')[n] as HTMLElement;
 
   it('a slow delete leaves someone who went elsewhere where they are', async () => {
     const { cloud, release } = held('DELETE spaces/:id', {});
@@ -940,7 +969,7 @@ describe('making and changing a space', () => {
     await click(named('More'));
     await click(menuItem('Delete'));
     await click(named('Delete', dialog() as HTMLElement));
-    await click(child(1));
+    await click(document.querySelector<HTMLElement>('.dash__item') as HTMLElement);
     go.mockClear();
     await release();
     expect(go).not.toHaveBeenCalled();
@@ -1021,7 +1050,7 @@ describe('what the app opens for this page', () => {
     await show(network);
     await click(named('New agent', main().querySelector('header') as HTMLElement));
     await click(named('New agent in infra'));
-    await click(document.querySelector<HTMLElement>('.dash__item--child') as HTMLElement);
+    await act(async () => goTo(SHOP));
     await click(named('New agent', main().querySelector('header') as HTMLElement));
     await click(named('New agent in shop'));
     expect(network.asked).toEqual([
@@ -1038,7 +1067,7 @@ describe('what the app opens for this page', () => {
     await click(named('Share infra'));
     await openMenu('Payment tests');
     await click(menuItem('Share'));
-    await click(document.querySelector<HTMLElement>('.dash__item--child') as HTMLElement);
+    await act(async () => goTo(SHOP));
     await click(named('Share', main().querySelector('header') as HTMLElement));
     expect(network.asked).toEqual([
       ['share', { kind: 'space', id: SPACES.infra }],
@@ -1096,44 +1125,6 @@ describe('what the app opens for this page', () => {
     await click(named('More for Payment tests'));
     expect(menuItem('Rename')).toBeDefined();
     expect(go).not.toHaveBeenCalled();
-  });
-});
-
-describe('the menu of a space in the navigation', () => {
-  const inNavigation = (name: string) => {
-    const found = [...document.querySelectorAll<HTMLElement>('.dash__item--child')].find((el) =>
-      el.textContent?.includes(name),
-    );
-    if (!found) throw new Error(`no ${name} in the navigation`);
-    return found;
-  };
-  const askMenu = (name: string) =>
-    act(
-      async () =>
-        void inNavigation(name).dispatchEvent(
-          new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
-        ),
-    );
-  const items = () =>
-    [...document.querySelectorAll('.ctxmenu__item')].map((el) => el.textContent?.trim());
-
-  it('has the actions of the space’s own page', async () => {
-    const network = createFakeNetwork();
-    await show(network);
-    await askMenu('shop');
-    expect(items()).toEqual(['Share', 'Rename', 'Delete']);
-    await click(menuItem('Share'));
-    expect(network.asked).toEqual([['share', { kind: 'space', id: SPACES.shop }]]);
-    await askMenu('shop');
-    await click(menuItem('Rename'));
-    expect(dialog()).not.toBeNull();
-  });
-
-  it('is empty for someone else’s space', async () => {
-    const spaces = demoDirectory.spaces.map((space) => ({ ...space, owner: PEOPLE.sam }));
-    await show(createFakeNetwork({ directory: { ...demoDirectory, spaces } }));
-    await askMenu('shop');
-    expect(items()).toEqual([]);
   });
 });
 

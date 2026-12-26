@@ -14,7 +14,7 @@ await runScenario(
     await back.waitFor();
 
     assert(
-      (await page.getByRole('group', { name: 'View', exact: true }).count()) === 0,
+      (await page.getByRole('radiogroup', { name: 'View', exact: true }).count()) === 0,
       'signed out, the app bar has no view switch',
     );
     assert((await page.locator('.dash').count()) === 0, 'signed out, there is no Dashboard');

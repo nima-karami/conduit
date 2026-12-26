@@ -36,11 +36,14 @@ import '../../pages/account.css';
 import '../../sharing/sharing.css';
 import './machines.css';
 
-const MachinePage = onDemandView(() => import('./machine-page').then((m) => m.MachinePage));
+const MachinePage = onDemandView(
+  () => import('./machine-page').then((m) => m.MachinePage),
+  () => alone(null),
+);
 const ReplacedLinks = onDemandView(() => import('./replaced-links').then((m) => m.ReplacedLinks));
 
 function useNav(): ReturnType<Section['useNav']> {
-  return { count: useDirectory()?.machines.length, children: [] };
+  return { count: useDirectory()?.machines.length };
 }
 
 /** What isn't cards or columns takes one panel. */

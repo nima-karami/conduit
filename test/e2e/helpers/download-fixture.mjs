@@ -50,7 +50,7 @@ export async function runDownloads(page, fixture, waiting) {
   });
   const nav = page.getByRole('navigation', { name: 'Dashboard', exact: true });
   if (!(await nav.isVisible()))
-    await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+    await page.getByRole('radio', { name: 'Dashboard', exact: true }).click();
   await nav.getByRole('button', { name: /^Agents\b/ }).click();
   await page
     .getByRole('region', { name: 'Agents', exact: true })

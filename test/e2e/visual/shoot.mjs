@@ -516,7 +516,7 @@ const SCENES = {
         ['Onion', 'image-diff-onion'],
         ['A/B', 'image-diff-ab'],
       ]) {
-        await diff.getByRole('button', { name: label, exact: true }).click();
+        await diff.getByRole('radio', { name: label, exact: true }).click();
         if (label === 'Swipe') {
           const divider = await diff
             .getByRole('slider', { name: 'Swipe divider position' })

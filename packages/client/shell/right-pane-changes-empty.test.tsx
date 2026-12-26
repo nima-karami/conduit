@@ -26,8 +26,6 @@ const changesChrome: WorkbenchChromeContextValue = {
     waitingUntil: null,
   },
   commandHint: '',
-  presence: null,
-  setAway: () => {},
   focusAttention: noop,
   update: { status: null, dismissed: false, dismiss: noop, reveal: noop, openNotes: noop },
 };
@@ -132,7 +130,6 @@ async function render(rightTab: 'files' | 'changes' = 'changes', sessionId?: str
                 message: '',
                 request: null,
               }),
-              setAway: () => {},
             },
             sessions: [],
             sidebarSelection: { kind: 'all' },

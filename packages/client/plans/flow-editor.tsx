@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@xyflow/react/dist/style.css';
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { Popover } from '../components/popover';
+import { motionLevel } from '../motion/allowed';
 import type { Rect } from '../workbench/menu-position';
 import { layoutFlow } from './flow-layout';
 import type { XY } from './layered-layout';
@@ -37,9 +38,6 @@ export interface FlowEditorProps {
   /** Where Esc hands focus back to; the host knows what surrounds the canvas, this does not. */
   onLeave?: () => void;
 }
-
-const prefersReducedMotion = (): boolean =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Deterministic stand-in for measuring a rendered node — see the plan, Task 5.3. */
 function estimateSize(n: FlowNode): { w: number; h: number } {
@@ -737,7 +735,7 @@ function FlowEditorSurface({ graph, onEdits, readOnly, onEditAsText, onLeave }: 
   }, [graph, apply]);
 
   const fit = useCallback(
-    () => rf.fitView({ padding: 0.1, maxZoom: 1.2, duration: prefersReducedMotion() ? 0 : 200 }),
+    () => rf.fitView({ padding: 0.1, maxZoom: 1.2, duration: motionLevel() === 'full' ? 200 : 0 }),
     [rf],
   );
 

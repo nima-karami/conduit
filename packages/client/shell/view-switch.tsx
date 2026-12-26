@@ -1,33 +1,24 @@
 import { LayoutGrid, PanelLeft } from 'lucide-react';
-import { useRef } from 'react';
-import { useSlidingFill } from '../motion/sliding-fill';
+import { Segmented } from '../components/segmented';
 import type { View } from './navigation';
 import './view-switch.css';
 
 const STR = { group: 'View', dashboard: 'Dashboard', editor: 'Editor' };
 const VIEWS = [
-  { view: 'dashboard', Icon: LayoutGrid },
-  { view: 'editor', Icon: PanelLeft },
-] as const;
+  { id: 'dashboard', label: STR.dashboard, icon: <LayoutGrid size={14} aria-hidden /> },
+  { id: 'editor', label: STR.editor, icon: <PanelLeft size={14} aria-hidden /> },
+].map((view) => ({ ...view, id: view.id as View, iconOnly: true }));
 
 export function ViewSwitch({ view, show }: { view: View; show: (view: View) => void }) {
-  const group = useRef<HTMLDivElement>(null);
-  useSlidingFill(group, '[aria-pressed="true"]');
   return (
-    <div ref={group} className="view-switch" role="group" aria-label={STR.group}>
-      {VIEWS.map(({ view: id, Icon }) => (
-        <button
-          key={id}
-          type="button"
-          className="view-switch__button"
-          title={STR[id]}
-          aria-label={STR[id]}
-          aria-pressed={view === id}
-          onClick={() => show(id)}
-        >
-          <Icon size={14} aria-hidden />
-        </button>
-      ))}
-    </div>
+    <Segmented
+      className="view-switch"
+      label={STR.group}
+      value={view}
+      options={VIEWS}
+      onChange={show}
+      // Arrows only move focus: walking past a view must not switch to it.
+      selectOnArrow={false}
+    />
   );
 }

@@ -9206,7 +9206,6 @@ describe('createConduitMcpHost — requests', () => {
       state: 'open',
       requester: 'fake-1',
     });
-    expect(state.requests.presence).toMatchObject({ state: 'here', until: null, lastAway: null });
   });
 
   it('a question to you becomes one message request and the chip item is dropped', async () => {
@@ -9268,22 +9267,10 @@ describe('createConduitMcpHost — requests', () => {
     expect(openIds(h)).toEqual([]);
   });
 
-  it('list_sessions shows human presence', async () => {
+  it('list_sessions names the human', async () => {
     const h = harness();
     const ca = await pairForRequests(h);
-    expect((await ca.call('list_sessions')).body.human).toEqual({
-      handle: 'you',
-      presence: 'here',
-    });
-    await h.host.handleRenderer(
-      { type: 'mcp:setAway', away: true, until: null },
-      () => undefined,
-      1,
-    );
-    expect((await ca.call('list_sessions')).body.human).toEqual({
-      handle: 'you',
-      presence: 'away',
-    });
+    expect((await ca.call('list_sessions')).body.human).toEqual({ handle: 'you' });
   });
 });
 

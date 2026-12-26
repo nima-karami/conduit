@@ -103,10 +103,7 @@ async function guestStart({ page, guest, person, bName, remote, peer, owner, dir
   assert.equal(grants.length, 1);
   assert.equal(grants[0].who, owner.id);
   assert(grants[0].at <= start.at);
-  await page
-    .getByRole('navigation', { name: 'Dashboard' })
-    .getByRole('button', { name: 'Activity', exact: true })
-    .click();
+  await page.getByRole('tab', { name: 'Activity', exact: true }).click();
   const row = page.locator('.activity li').filter({ hasText: /Sam started / });
   await visibleBox(page, row, 'Guest start in Activity');
   assert.equal(

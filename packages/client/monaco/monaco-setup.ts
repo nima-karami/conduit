@@ -1,6 +1,7 @@
 import { BASE_COMPILER_OPTIONS } from '@conduit/workspace/tsconfig-map';
 import * as monaco from 'monaco-editor';
 import { typescript as monacoTypescript } from 'monaco-editor';
+import { motionLevel, onMotionLevelChange } from '../motion/allowed';
 import { workerUrl } from '../worker-url';
 
 // Must run before any monaco-editor import is used.
@@ -52,3 +53,12 @@ document.fonts.addEventListener('loadingdone', () => monaco.editor.remeasureFont
 
 // Expose monaco for debugging / verification (e.g. querying the TS language worker).
 (window as unknown as { monaco: typeof monaco }).monaco = monaco;
+
+// Monaco's cursor blinks from a script, which no style reaches.
+const cursor = () => ({
+  cursorBlinking: motionLevel() === 'off' ? ('solid' as const) : ('blink' as const),
+});
+monaco.editor.onDidCreateEditor((editor) => editor.updateOptions(cursor()));
+onMotionLevelChange(() => {
+  for (const editor of monaco.editor.getEditors()) editor.updateOptions(cursor());
+});

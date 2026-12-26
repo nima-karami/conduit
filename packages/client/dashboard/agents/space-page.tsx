@@ -1,6 +1,6 @@
 import { Book, File } from 'lucide-react';
 import { PersonMark } from '../../components/person-mark';
-import { DashPanel, rectOf } from '../../shell/dashboard-panel';
+import { DashPanel } from '../../shell/dashboard-panel';
 import { useDirectory, useNavigation } from '../../shell/seams';
 import { useWindowSize } from '../../shell/window-size';
 import type { AgentActions } from './agent-actions';
@@ -16,8 +16,6 @@ export interface SpaceLibrary {
   retry(): void;
 }
 
-const fromPlace = rectOf('.dash__nav [aria-current]');
-
 function LibraryItems({ items, library }: { items: readonly SpaceItem[]; library: SpaceLibrary }) {
   const { go } = useNavigation();
   if (!library.failed && items.length === 0) return null;
@@ -25,7 +23,6 @@ function LibraryItems({ items, library }: { items: readonly SpaceItem[]; library
     <DashPanel
       as="section"
       surface="col-1"
-      from={fromPlace}
       className="agents-page__side-panel"
       aria-label={AGENTS_STR.library}
     >
@@ -87,7 +84,6 @@ export function SpacePage({
       <DashPanel
         as="section"
         surface="col-0"
-        from={fromPlace}
         className="agents-page__column"
         aria-label={AGENTS_STR.title}
       >
@@ -108,7 +104,6 @@ export function SpacePage({
           <DashPanel
             as="section"
             surface="col-2"
-            from={fromPlace}
             className="agents-page__side-panel"
             aria-label={AGENTS_STR.people}
           >

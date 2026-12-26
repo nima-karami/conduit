@@ -1,7 +1,7 @@
 /**
  * The app bar under a real mouse and keyboard, signed out (network core §8, plan S1.1): the location
- * is the only thing that follows the picked agent and it opens search, the picture's menu holds Away
- * and Settings, and the update icon is there only while there is an update.
+ * is the only thing that follows the picked agent and it opens search, the picture's menu holds
+ * Settings, and the update icon is there only while there is an update.
  *
  * Signed in: tools/storybook/checks/signed-in-app.mjs.
  */
@@ -76,28 +76,16 @@ runScenario('app-bar', async ({ app, page }) => {
       menuBox.x + menuBox.width > pictureBox.x,
     `the picture menu is under the picture: ${JSON.stringify({ menuBox, pictureBox })}`,
   );
-  await page.getByRole('menuitem', { name: 'Away' }).hover();
-  const hour = page.getByRole('menuitem', { name: 'For 1 hour' });
-  await hour.waitFor();
-  assert(await onTop(menus.last()), 'the Away choices are on top');
-  await hour.click();
-  const away = bar.getByRole('button', { name: /^You, Away until / });
-  await away.waitFor();
-  assert(await away.locator('.account__moon').isVisible(), 'the picture shows a moon while away');
-
-  await away.focus();
-  await page.keyboard.press('Enter');
-  await menus.waitFor();
-  await page.waitForFunction(() => {
-    const active = document.querySelector('[role="menu"]')?.getAttribute('aria-activedescendant');
-    return active && document.getElementById(active)?.textContent === "I'm back";
-  });
-  await page.keyboard.press('Enter');
-  await picture.waitFor();
+  await page.keyboard.press('Escape');
+  await menus.waitFor({ state: 'detached' });
 
   await picture.focus();
   await page.keyboard.press('Enter');
   await menus.waitFor();
+  await page.waitForFunction(() => {
+    const active = document.querySelector('[role="menu"]')?.getAttribute('aria-activedescendant');
+    return active && document.getElementById(active)?.textContent === 'Settings';
+  });
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   const settings = page.getByRole('region', { name: 'Settings' });
   await settings.waitFor();

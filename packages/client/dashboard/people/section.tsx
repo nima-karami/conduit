@@ -17,12 +17,15 @@ import { PageLoading } from '../cloud-page';
 import { type ActivityKind, describe, kindOf } from './activity-text';
 import { Everyone } from './everyone';
 import { ACTIVITY_STR, ROLES_STR, PEOPLE_STR as STR } from './people-strings';
-import { usePeopleNetwork } from './use-people';
+import { type PeopleNetwork, usePeopleNetwork } from './use-people';
 import { usePeopleNav } from './use-people-nav';
 import './people.css';
 
 const ActivityPage = onDemandView(() => import('./activity').then((m) => m.ActivityPage));
-const PersonPage = onDemandView(() => import('./person-page').then((m) => m.PersonPage));
+const PersonPage = onDemandView(
+  () => import('./person-page').then((m) => m.PersonPage),
+  () => <DashPanel as="article" surface="col-1" className="person" aria-busy />,
+);
 const RolesPage = onDemandView(() => import('./roles').then((m) => m.RolesPage));
 const InviteDialog = onDemandDialog(
   async () => (await import('../../sharing/invite-dialog')).InviteDialog,
@@ -49,6 +52,20 @@ function filterOf(
     groups: groups.map((group) => ({ ...group, picked: picked[group.id] ?? [] })),
     change: (group, values) => change({ ...picked, [group]: values }),
     clear: () => change(NONE),
+  };
+}
+
+function tabsFor(here: PeopleNetwork, selected: string): NonNullable<SectionHeader['tabs']> {
+  const at = { view: 'dashboard', section: 'people' } as const;
+  return {
+    selected,
+    items: [
+      { id: 'people', label: STR.title, place: at },
+      { id: 'roles', label: STR.roles, place: { ...at, page: 'roles' } },
+      ...(here.may('activity.see')
+        ? [{ id: 'activity', label: STR.activity, place: { ...at, page: 'activity' } as const }]
+        : []),
+    ],
   };
 }
 
@@ -101,10 +118,11 @@ const useView: Section['useView'] = (place) => {
   if (page === 'roles')
     return {
       header: {
-        title: STR.roles,
+        title: STR.title,
+        tabs: tabsFor(here, 'roles'),
         ...group,
         ...(here.may('roles.manage') && {
-          add: { label: ROLES_STR.add, quiet: true, run: () => setOpen('role') },
+          add: { label: ROLES_STR.add, run: () => setOpen('role') },
         }),
       },
       split: true,
@@ -128,7 +146,8 @@ const useView: Section['useView'] = (place) => {
     const filtering = words !== '' || isPicked(history.picked);
     return {
       header: {
-        title: STR.activity,
+        title: STR.title,
+        tabs: tabsFor(here, 'activity'),
         ...group,
         search: { text: history.text, change: (next) => setHistory({ ...history, text: next }) },
         filter: filterOf(
@@ -192,6 +211,8 @@ const useView: Section['useView'] = (place) => {
   };
   const header: SectionHeader = {
     title: STR.title,
+    // On a phone one person is a page of their own; wider, they stand beside the list.
+    ...(!(phone && person) && { tabs: tabsFor(here, 'people') }),
     ...group,
     ...(!(phone && person) && {
       search: { text, change: setText },

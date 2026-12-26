@@ -3,19 +3,17 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
 // see docs/plans/2026-12-25-final-design.plan.md, Part B
 
 /**
- * Which panels are drawn together. Only those of a page and those of a bar melt together. A view is
+ * Which panels are drawn together. Those of a page become each other (./sections.ts). A view is
  * no panel: it is what stands on its `home`, where that changes while the panel stays.
  */
 export type SurfaceLayer = 'page' | 'bar' | 'dialog' | 'toast' | 'menu' | 'view';
 
 export interface SurfaceSpec {
-  /** Stable across pages: the same id moves, a new id grows out of its home. */
+  /** Stable across pages. In the page what counts is where panels stand (./section-plan.ts). */
   id: string;
   layer: SurfaceLayer;
   /** The surface it grows out of and returns into. */
   home?: string;
-  /** Panels of different fields never blend: the halves of a split. */
-  field?: string;
   /** The control that opened it. */
   from?: () => DOMRect | null;
   /** The surface it stays attached to while open. */
@@ -24,6 +22,8 @@ export interface SurfaceSpec {
   shows?: string;
   /** What is on it, and on what is joined to it, goes along when it stands somewhere else. */
   rides?: boolean;
+  /** It has no panel: it stands on the background, once nothing that moves is over its place. */
+  bare?: boolean;
   /** The part of the element that is the panel, where it is not all of it. */
   panel?: () => Element | null;
 }

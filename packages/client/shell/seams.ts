@@ -59,16 +59,25 @@ export interface Filter {
   change(group: string, picked: readonly string[]): void;
   clear(): void;
 }
+/** A section's sub-page. Each has its own address, so choosing one is going there. */
+export interface SectionTab {
+  readonly id: string;
+  readonly label: string;
+  readonly place: ViewPlace;
+  readonly count?: number;
+}
 /** Search, filter and sort are quiet icons in one place. A section says which it has and never draws them. */
 export interface SectionHeader {
   readonly title: string;
-  /** A way up shown beside the title. A phone has its own. */
+  /** A way up shown beside the title. */
   back?(): void;
+  /** Left off a page one level down, such as one person or one review. */
+  readonly tabs?: { readonly selected: string; readonly items: readonly SectionTab[] };
   readonly search?: { readonly text: string; change(text: string): void };
   readonly filter?: Filter;
   readonly sort?: Choice;
   readonly group?: Choice;
-  readonly add?: { readonly label: string; readonly quiet?: boolean } & (
+  readonly add?: { readonly label: string } & (
     | { run(): void }
     | { readonly menu: readonly MenuEntry[] }
   );
@@ -78,26 +87,10 @@ export interface SectionHeader {
   share?(): void;
   readonly menu?: readonly MenuEntry[];
 }
-export interface SectionChild {
-  readonly id: string;
-  readonly label: string;
-  readonly place: ViewPlace;
-  readonly count?: number;
-  readonly badge?: ReactNode;
-  /** Something here waits for the person. */
-  readonly waiting?: number;
-  /** The actions of its own header. Empty when the person has none. */
-  readonly menu?: readonly MenuEntry[];
-}
 export interface SectionNav {
   readonly count?: number;
-  readonly children: readonly SectionChild[];
-  /** Its children show in every section, not only in its own. */
-  readonly alwaysOpen?: boolean;
-  /** An action among the children, not a place. */
-  readonly add?: { readonly label: string; run(): void };
-  /** The dialogs its children's menus open. */
-  readonly overlays?: ReactNode;
+  /** In place of `count`, for one that loads by itself. */
+  readonly badge?: ReactNode;
 }
 export interface SectionView {
   header: SectionHeader;

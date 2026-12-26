@@ -21,13 +21,22 @@ function edges(from: readonly [number, number], to: readonly [number, number]) {
 function placeIn(list: HTMLElement, item: HTMLElement): Box {
   const outer = list.getBoundingClientRect();
   const inner = item.getBoundingClientRect();
-  const x = list.scrollLeft - outer.left - list.clientLeft;
-  const y = list.scrollTop - outer.top - list.clientTop;
-  return [inner.left + x, inner.top + y, inner.right + x, inner.bottom + y];
+  // The rects are as drawn: inside a scaled parent they are not the list's own pixels.
+  const scale = list.offsetWidth ? outer.width / list.offsetWidth : 1;
+  const x = list.scrollLeft - list.clientLeft;
+  const y = list.scrollTop - list.clientTop;
+  return [
+    (inner.left - outer.left) / scale + x,
+    (inner.top - outer.top) / scale + y,
+    (inner.right - outer.left) / scale + x,
+    (inner.bottom - outer.top) / scale + y,
+  ];
 }
 
 interface Slide {
   readonly box: Box;
+  /** The list may have laid itself out again while the fill was on its way. */
+  aim(): void;
   stop(): void;
 }
 
@@ -36,7 +45,7 @@ function slide(list: HTMLElement, item: HTMLElement, from: Box): Slide {
   item.style.transition = 'none';
   const { backgroundColor, borderTopLeftRadius } = getComputedStyle(item);
   const to = placeIn(list, item);
-  const { scrollWidth: width, scrollHeight: height } = list;
+  let { scrollWidth: width, scrollHeight: height } = list;
   const [left, right] = edges([from[0], from[2]], [to[0], to[2]]);
   const [top, bottom] = edges([from[1], from[3]], [to[1], to[3]]);
   const springs = [left, top, right, bottom];
@@ -87,6 +96,19 @@ function slide(list: HTMLElement, item: HTMLElement, from: Box): Slide {
     get box() {
       return box();
     },
+    aim() {
+      if (!fill.isConnected) return;
+      const next = placeIn(list, item);
+      [left.target, right.target] = [next[0], next[2]];
+      [top.target, bottom.target] = [next[1], next[3]];
+      // Out of the flow while measuring, or the fill's old size would hold the scroll size up.
+      fill.style.display = 'none';
+      ({ scrollWidth: width, scrollHeight: height } = list);
+      fill.style.display = '';
+      fill.style.width = `${width}px`;
+      fill.style.height = `${height}px`;
+      paint();
+    },
     stop,
   };
 }
@@ -103,7 +125,7 @@ export function useSlidingFill(list: RefObject<HTMLElement | null>, selected: st
     const within = list.current;
     const item = within?.querySelector<HTMLElement>(selected) ?? null;
     const before = last.current;
-    if (item === before) return;
+    if (item === before) return running.current?.aim();
     last.current = item;
     const under = running.current?.box;
     running.current?.stop();

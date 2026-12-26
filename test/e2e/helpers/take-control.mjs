@@ -87,7 +87,7 @@ export function takeControl(label, steps) {
         };
 
         phase('the owner types at the machine itself, and Sam opens the agent in a browser');
-        await owner.getByRole('button', { name: 'Editor', exact: true }).click();
+        await owner.getByRole('radio', { name: 'Editor', exact: true }).click();
         await arrives(owner, 'o1');
         await sam
           .getByRole('navigation', { name: 'Dashboard' })

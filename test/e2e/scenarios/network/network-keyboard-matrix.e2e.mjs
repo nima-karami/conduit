@@ -52,8 +52,8 @@ async function audit(page, width, label, failures) {
       if (!element.clientWidth || element.scrollWidth <= element.clientWidth + 1) continue;
       if (!element.checkVisibility({ visibilityProperty: true })) continue;
       if (!['auto', 'scroll'].includes(getComputedStyle(element).overflowX)) continue;
-      // The phone's row of places is a strip that is meant to scroll sideways.
-      if (element.matches('.dash__places')) continue;
+      // A section's tabs are a strip that is meant to scroll sideways.
+      if (element.matches('.dash__headtabs')) continue;
       panes.push({
         element: element.localName,
         label: element.getAttribute('aria-label'),
@@ -138,7 +138,9 @@ async function keyboardChoose(page, target, label) {
 
 const dashboardNav = (page) => page.getByRole('navigation', { name: 'Dashboard', exact: true });
 const viewSwitch = (page, name) =>
-  page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name, exact: true });
+  page
+    .getByRole('radiogroup', { name: 'View', exact: true })
+    .getByRole('radio', { name, exact: true });
 async function section(page, name) {
   const nav = dashboardNav(page);
   if (!(await nav.isVisible())) {
@@ -225,7 +227,8 @@ async function openAgent({ page, bName, remote, agentSession, agentName }, check
   await page.locator('.termpane:visible .xterm-screen').waitFor();
   if (await viewSwitch(page, 'Dashboard').isVisible()) {
     // The switch is in the top bar: backwards, so the way there never enters the terminal again.
-    await tabTo(page, viewSwitch(page, 'Dashboard'), 'Dashboard', 'Shift+Tab');
+    await tabTo(page, viewSwitch(page, 'Editor'), 'Editor', 'Shift+Tab');
+    await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Enter');
   } else if (!(await dashboardNav(page).isVisible())) {
     // The phone Editor has no app bar: Back in its header leads to the Dashboard.
@@ -407,7 +410,9 @@ async function approveLibrary({ page, owner, width }, check) {
       ],
     });
     await section(page, 'Library');
-    await navActivate(page, page.getByRole('button', { name: /^Changes\b/ }), 'Library changes');
+    // The tabs are one tab stop; the arrow that moves to the next one opens it.
+    await tabTo(page, page.getByRole('tab', { name: 'Files', exact: true }), 'Library tabs');
+    await page.keyboard.press('ArrowRight');
     const row = page.locator(`.lib-row[data-change="${change.id}"]`);
     await keyboardActivate(
       page,

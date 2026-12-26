@@ -220,19 +220,6 @@ export function SessionBar({
       <span className="session-bar__gap" />
       <button
         type="button"
-        className="session-bar__session"
-        aria-label={`Session menu for ${name}`}
-        aria-description={namingStatus}
-        title={`Session menu for ${name}`}
-        aria-haspopup="menu"
-        onClick={(event) =>
-          onSessionMenu(event.currentTarget.getBoundingClientRect(), event.detail === 0)
-        }
-      >
-        <IconMore size={14} aria-hidden />
-      </button>
-      <button
-        type="button"
         className="session-bar__schedule"
         data-mode={mode}
         title={label}
@@ -244,6 +231,19 @@ export function SessionBar({
           {mode === 'offer' ? '!' : <IconClock size={12} />}
         </span>
         {text && <span>{text}</span>}
+      </button>
+      <button
+        type="button"
+        className="session-bar__session"
+        aria-label={`Session menu for ${name}`}
+        aria-description={namingStatus}
+        title={`Session menu for ${name}`}
+        aria-haspopup="menu"
+        onClick={(event) =>
+          onSessionMenu(event.currentTarget.getBoundingClientRect(), event.detail === 0)
+        }
+      >
+        <IconMore size={14} aria-hidden />
       </button>
       {split?.close}
     </div>

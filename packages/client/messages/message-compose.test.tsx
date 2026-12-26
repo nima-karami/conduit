@@ -74,7 +74,6 @@ function fakeApi(o: Partial<ConduitMcpApi> = {}): ConduitMcpApi {
       message: '',
       request: null,
     })),
-    setAway: vi.fn(),
     ...o,
   };
 }

@@ -65,7 +65,7 @@ export function questionElsewhere(label, steps) {
         await openNeedsYou(on);
         await on
           .locator('.needs-dialog')
-          .getByRole('button', { name: 'History', exact: true })
+          .getByRole('radio', { name: 'History', exact: true })
           .click();
         await visibleBox(
           on,

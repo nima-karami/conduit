@@ -1,4 +1,4 @@
-import type { Box, Piece } from './piece';
+import type { Box, Outline } from './piece';
 
 const EDGE = 130;
 const ease = (t: number) => t * t * t * (10 - 15 * t + 6 * t * t);
@@ -8,9 +8,9 @@ export interface Entrance {
   how: 'wipe' | 'fade';
   wait: number;
   time: number;
+  /** Not before this is true. */
+  once?: () => boolean;
 }
-
-type Moving = Pick<Piece, 'box' | 'target'>;
 
 const inside = (a: Box, b: Box) =>
   b[0] <= a[0] + 0.5 && b[1] <= a[1] + 0.5 && b[2] >= a[2] - 0.5 && b[3] >= a[3] - 0.5;
@@ -42,7 +42,6 @@ export class Content {
     readonly element: HTMLElement,
     /** Only a panel's own element ends at the panel's edges. */
     private readonly clipped: boolean,
-    public rides: boolean,
   ) {
     element.dataset.moving = '';
   }
@@ -56,6 +55,8 @@ export class Content {
   step(seconds: number) {
     const { entrance } = this;
     if (!entrance) return;
+    if (entrance.once && !entrance.once()) return;
+    entrance.once = undefined;
     entrance.wait -= seconds;
     if (entrance.wait > 0) return;
     this.shown = Math.min(1, this.shown + seconds / entrance.time);
@@ -66,20 +67,18 @@ export class Content {
     this.element.style.translate = '';
   }
   /**
-   * `laid` is the element's place, `piece` its panel, and `under` the panel it rides on: its own, or
-   * the one that is joined to.
+   * `laid` is the element's place and `panel` what it stands on. What stays while its panel goes
+   * elsewhere is still `away` from its place, and is not seen past `end`.
    */
-  paint(laid: Box, { box: piece, target }: Moving, under: Moving) {
+  paint(laid: Box, { window: piece, target }: Outline, away = 0, end = laid[2]) {
     const { style } = this.element;
-    const away = under.box[0] - under.target[0];
-    const x = this.rides && Math.abs(away) > 0.2 ? away : 0;
+    const x = Math.abs(away) > 0.2 ? away : 0;
     style.translate = x ? `${x.toFixed(1)}px` : '';
     const own: Box = [laid[0] + x, laid[1], laid[2] + x, laid[3]];
     const wiped = this.entrance?.how === 'wipe';
     style.opacity = this.entrance && (!wiped || this.shown === 0) ? this.shown.toFixed(3) : '';
     // The end of a strip would reach into the next panel.
-    const end = this.rides ? Math.min(own[2], under.box[2]) : own[2];
-    const window: Box = this.clipped ? piece : [own[0], own[1], end, own[3]];
+    const window: Box = this.clipped ? piece : [own[0], own[1], Math.min(own[2], end), own[3]];
     const height = this.clipped ? target[3] - target[1] : own[3] - own[1];
     const edge = ease(this.shown) * (height + EDGE);
     const image = `linear-gradient(#000 ${(edge - EDGE).toFixed(1)}px, transparent ${edge.toFixed(1)}px)`;
@@ -148,12 +147,12 @@ export class Farewell {
     readonly element: HTMLElement,
     private readonly own: Box,
     /** The panel it was on, which it never reaches out of while that shrinks. */
-    private readonly panel: { readonly box: Box } | undefined,
+    private readonly panel: Pick<Outline, 'window'> | undefined,
     private readonly end: () => void,
   ) {}
 
   /** The element itself, where the page only makes it invisible: a terminal cannot be copied. */
-  static of(element: HTMLElement, own: Box, panel?: { readonly box: Box }): Farewell {
+  static of(element: HTMLElement, own: Box, panel?: Pick<Outline, 'window'>): Farewell {
     element.dataset.moving = '';
     element.style.visibility = 'visible';
     return new Farewell(element, own, panel, () => {
@@ -168,7 +167,7 @@ export class Farewell {
     own: Box,
     scrolls: Scrolls,
     z?: number,
-    panel?: { readonly box: Box },
+    panel?: Pick<Outline, 'window'>,
   ): Farewell | null {
     const stand = standIn(element, own, scrolls, z);
     if (!stand) return null;
@@ -184,7 +183,7 @@ export class Farewell {
       return false;
     }
     this.element.style.opacity = this.left.toFixed(3);
-    if (this.panel) cover(this.element.style, this.own, this.panel.box, null);
+    if (this.panel) cover(this.element.style, this.own, this.panel.window, null);
     return true;
   }
   stop() {

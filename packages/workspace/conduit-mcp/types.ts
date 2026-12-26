@@ -256,7 +256,7 @@ export interface ListSessionsOutput {
         link?: 'up' | 'degraded' | 'down';
       }
   >;
-  human: { handle: 'you'; presence: 'here' | 'away' };
+  human: { handle: 'you' };
 }
 export interface SendMessageOutput {
   message_id: string;

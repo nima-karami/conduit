@@ -47,8 +47,8 @@ try {
           async ({ page, login }) => {
             await login();
             await page
-              .getByRole('group', { name: 'View', exact: true })
-              .getByRole('button', { name: 'Editor', exact: true })
+              .getByRole('radiogroup', { name: 'View', exact: true })
+              .getByRole('radio', { name: 'Editor', exact: true })
               .click();
             const row = page.locator(`.sidebar button[data-space-id][aria-label^="${NAME}"]`);
             await row.click({ button: 'right' });

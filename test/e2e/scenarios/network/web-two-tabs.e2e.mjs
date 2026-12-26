@@ -25,7 +25,7 @@ async function tabs({ cloud, peer, remote, bName, directory }) {
       await login();
       const showDirectory = async (tab) => {
         // A tab opens in the last view, and the other tab may just have made that Editor.
-        await tab.getByRole('button', { name: 'Dashboard', exact: true }).click();
+        await tab.getByRole('radio', { name: 'Dashboard', exact: true }).click();
         await tab
           .getByRole('navigation', { name: 'Dashboard' })
           .getByRole('button', { name: /^Machines\b/ })
@@ -91,7 +91,7 @@ async function tabs({ cloud, peer, remote, bName, directory }) {
       phase('sign out once and verify both open tabs lose access without reloading');
       await page.bringToFront();
       // The terminal keeps Ctrl+, for its agent.
-      await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+      await page.getByRole('radio', { name: 'Dashboard', exact: true }).click();
       await account();
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       const response = page.waitForResponse(

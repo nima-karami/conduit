@@ -72,7 +72,7 @@ async function dropped({ page: owner, guest, cloud, owner: { network }, local, d
       });
       await login();
       phase('the owner starts a recorder, and Sam takes control from a browser');
-      await owner.getByRole('button', { name: 'Editor', exact: true }).click();
+      await owner.getByRole('radio', { name: 'Editor', exact: true }).click();
       await owner.bringToFront();
       await owner.locator('.xterm:visible').click();
       await owner.keyboard.type(`node -e "${record}"`);

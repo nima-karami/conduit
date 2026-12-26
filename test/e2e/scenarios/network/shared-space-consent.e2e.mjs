@@ -84,8 +84,8 @@ async function consent({ page, openGuest, peer, local, remote, cloud, owner, dir
 
   phase('a new agent in the space says it at the space field and asks no second time');
   await page
-    .getByRole('group', { name: 'View', exact: true })
-    .getByRole('button', { name: 'Editor', exact: true })
+    .getByRole('radiogroup', { name: 'View', exact: true })
+    .getByRole('radio', { name: 'Editor', exact: true })
     .click();
   const mine = async () =>
     (await directory()).sessions.filter((s) => s.machine === local).map((s) => s.session);

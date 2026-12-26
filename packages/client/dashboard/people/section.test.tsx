@@ -755,3 +755,34 @@ it('a copied invite link is forgotten when the person signs out', async () => {
   await show(undefined, { cloud });
   expect(page.get('Link')).toBeUndefined();
 });
+
+const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+const chosen = () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+
+it('has a tab for each of its pages, under one title', async () => {
+  await show();
+  expect(tabs()).toEqual(['People', 'Roles', 'Activity']);
+  expect(chosen()).toBe('People');
+  await page.press('Roles');
+  expect(chosen()).toBe('Roles');
+  expect(document.querySelector('h1')?.textContent).toBe('People');
+});
+
+it('has no Activity tab for someone who may not see it', async () => {
+  await show(undefined, { directory: asMember });
+  expect(tabs()).toEqual(['People', 'Roles']);
+});
+
+it('keeps its tabs beside one person, except on a phone', async () => {
+  await show(sam);
+  expect(chosen()).toBe('People');
+  window.matchMedia = (query: string) =>
+    ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }) as unknown as MediaQueryList;
+  await show(sam);
+  expect(tabs()).toEqual([]);
+});

@@ -44,7 +44,7 @@ export const EditorSignedIn = {
   ...screenStory('dashboard/editor-signed-in', {
     host: workHost({ mcp: workMcpState }),
     // A phone has no view switch, and with no agent to open it shows the Dashboard.
-    settled: '.view-switch [aria-pressed="true"][aria-label="Editor"], .dash[data-size="phone"]',
+    settled: '.view-switch [aria-checked="true"][aria-label="Editor"], .dash[data-size="phone"]',
   }),
   args: { network: demoNetworkStore('editor') },
 };

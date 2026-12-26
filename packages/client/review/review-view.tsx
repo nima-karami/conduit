@@ -2376,6 +2376,16 @@ export function ReviewView({
             <IconSearch size={15} />
           </button>
           <button
+            type="button"
+            className={`iconbtn review__panel${panelOn ? ' iconbtn--on' : ''}`}
+            aria-pressed={panelOn ? true : undefined}
+            aria-label={panelLabel}
+            title={panelLabel}
+            onClick={onPanelClick}
+          >
+            <IconPanelRight size={15} />
+          </button>
+          <button
             ref={moreRef}
             type="button"
             className="iconbtn review__more"
@@ -2389,17 +2399,6 @@ export function ReviewView({
             onClick={openMoreMenu}
           >
             <IconMore size={15} />
-          </button>
-          {/* Last: pressed, it is the one button that shows without hover or focus. */}
-          <button
-            type="button"
-            className={`iconbtn review__panel${panelOn ? ' iconbtn--on' : ''}`}
-            aria-pressed={panelOn ? true : undefined}
-            aria-label={panelLabel}
-            title={panelLabel}
-            onClick={onPanelClick}
-          >
-            <IconPanelRight size={15} />
           </button>
         </div>
       </div>
@@ -2652,23 +2651,6 @@ export function ReviewView({
               : ''}
           </span>
           <div className="review__actionbar-right">
-            {showActions && (
-              <button
-                ref={barMoreRef}
-                type="button"
-                className="iconbtn review__barmore"
-                aria-haspopup="menu"
-                aria-expanded={!!barMenu}
-                aria-label="More actions"
-                title="More"
-                onMouseDown={() => {
-                  barWasOpenRef.current = barMenu !== null;
-                }}
-                onClick={openBarMenu}
-              >
-                <IconMore size={15} />
-              </button>
-            )}
             <button
               type="button"
               className="btn review__send"
@@ -2702,6 +2684,23 @@ export function ReviewView({
                 onClick={() => void onStageAll()}
               >
                 Stage all
+              </button>
+            )}
+            {showActions && (
+              <button
+                ref={barMoreRef}
+                type="button"
+                className="iconbtn review__barmore"
+                aria-haspopup="menu"
+                aria-expanded={!!barMenu}
+                aria-label="More actions"
+                title="More"
+                onMouseDown={() => {
+                  barWasOpenRef.current = barMenu !== null;
+                }}
+                onClick={openBarMenu}
+              >
+                <IconMore size={15} />
               </button>
             )}
           </div>

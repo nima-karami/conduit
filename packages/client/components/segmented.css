@@ -1,0 +1,101 @@
+/* The one segmented control. Rest rules score nothing (:where), so a state always lands. */
+.segmented {
+  --seg-h: calc(var(--density-topctl-h) - 3px);
+  --seg-pad: 2px;
+  --seg-r: var(--r-menu);
+  /* The row scrolls, so an outer ring would be cut off. */
+  --focus-ring: var(--focus-ring-inset);
+  position: relative;
+  display: inline-flex;
+  box-sizing: border-box;
+  /* Never stretched by a column it sits in. */
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: var(--seg-pad);
+  border: 1px solid var(--border-2);
+  border-radius: calc(var(--seg-r) + 2px);
+  background: var(--field-bg);
+}
+.segmented[data-size="small"] {
+  --seg-h: 20px;
+  --seg-pad: 1px;
+  --seg-r: var(--r-ctl);
+}
+.segmented[data-full-width] {
+  display: flex;
+  align-self: stretch;
+  width: auto;
+}
+:where(.segmented__option) {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 36px;
+  height: var(--seg-h);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--seg-r);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-family: var(--label-font);
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 500;
+  letter-spacing: var(--label-track);
+  text-transform: var(--label-case);
+  white-space: nowrap;
+  cursor: pointer;
+}
+:where(.segmented[data-size="small"] .segmented__option) {
+  min-width: 28px;
+  padding: 0 8px;
+  font-size: calc(11px * var(--font-scale));
+}
+:where(.segmented[data-full-width] .segmented__option) {
+  flex: 1 0 auto;
+}
+.segmented__option--on {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+}
+.segmented__option:where(:not(.segmented__option--on)):enabled:hover {
+  background: var(--state-hover-bg);
+  color: var(--state-hover-fg);
+}
+.segmented__option:where(:not(.segmented__option--on)):enabled:active {
+  background: var(--state-press-bg);
+}
+.segmented__option:disabled {
+  opacity: var(--state-disabled-o);
+  cursor: default;
+}
+.segmented__swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--r-round);
+}
+.segmented__count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+/* A finger gets 44px of target; the segment keeps its drawn size. */
+@media (pointer: coarse) {
+  .segmented {
+    --seg-h: 40px;
+  }
+  .segmented[data-size="small"] {
+    --seg-h: 28px;
+  }
+}
+/* The wash is dropped there, so the edge says which option is chosen. */
+@media (forced-colors: active) {
+  .segmented__option--on {
+    border: 1px solid Highlight;
+  }
+}

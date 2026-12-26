@@ -11,7 +11,7 @@ import {
 } from '@conduit/workspace/conduit-mcp/tool-policy';
 import type { NativeModes } from '@conduit/workspace/contracts/native-launch';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { SegmentedRadios } from '../components/segmented-radios';
+import { Segmented } from '../components/segmented';
 import { SelectField } from '../components/select-field';
 import type { PolicySaveResult } from '../messages/use-conduit-mcp';
 import { PermissionsDrawer } from './permissions-drawer';
@@ -204,7 +204,7 @@ export function PermissionsProfileEditor({
                         <code className="policyrow__name">{tool}</code>
                         <span className="policyrow__desc">{TOOLS_STR.description[tool]}</span>
                       </div>
-                      <SegmentedRadios
+                      <Segmented
                         label={`${tool} decision`}
                         value={rule.decision}
                         options={decisions}

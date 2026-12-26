@@ -37,7 +37,7 @@ const contentSearchWorker = {
   format: 'cjs',
 };
 
-const serverShell = {
+export const serverShell = {
   ...common,
   plugins: [bundleBoundaries('engine')],
   entryPoints: {

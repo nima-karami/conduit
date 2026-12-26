@@ -241,9 +241,6 @@
 .add-machine {
   min-width: min(560px, calc(100vw - 48px));
 }
-.add-machine__system {
-  align-self: start;
-}
 .add-machine__command {
   display: flex;
   align-items: center;

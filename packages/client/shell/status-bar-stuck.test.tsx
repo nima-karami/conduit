@@ -42,8 +42,6 @@ function chrome(first: AttentionEntry | null): WorkbenchChromeContextValue {
     openPanel: noop,
     status,
     commandHint: '',
-    presence: null,
-    setAway: () => {},
     focusAttention: noop,
     update: {
       status: null,

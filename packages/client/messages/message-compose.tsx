@@ -13,7 +13,7 @@ import { parseAddress } from '@conduit/workspace/network/addresses';
 import { Monitor, Paperclip } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { canSave } from '../bridge';
-import { SegmentedRadios } from '../components/segmented-radios';
+import { Segmented } from '../components/segmented';
 import { SelectField } from '../components/select-field';
 import { requestHost } from '../host-request';
 import {
@@ -417,7 +417,7 @@ export function MessageCompose({
           <span className="mcpmsg-compose__label" aria-hidden>
             {MCP_STR.priorityLabel}
           </span>
-          <SegmentedRadios
+          <Segmented
             label={MCP_STR.priorityLabel}
             value={priority}
             options={PRIORITIES}

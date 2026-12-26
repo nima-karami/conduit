@@ -54,6 +54,18 @@ it('draws a view when its code arrives', async () => {
   expect(host.textContent).toBe('hello Ann');
 });
 
+it('holds the place of a view until its code arrives', async () => {
+  let arrive = (_: typeof Hello) => {};
+  const View = onDemandView(
+    () => new Promise<typeof Hello>((done) => (arrive = done)),
+    ({ name }) => <p>wait for {name}</p>,
+  );
+  await act(async () => root.render(<View name="Ann" />));
+  expect(host.textContent).toBe('wait for Ann');
+  await act(async () => arrive(Hello));
+  expect(host.textContent).toBe('hello Ann');
+});
+
 it('draws a loaded view in the same paint, and keeps its state', async () => {
   const Counter = ({ step }: { step: number }) => {
     const [first] = useState(step);

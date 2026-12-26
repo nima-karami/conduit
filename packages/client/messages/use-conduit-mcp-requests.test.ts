@@ -126,18 +126,6 @@ describe('answerRequest', () => {
   });
 });
 
-describe('setAway', () => {
-  it('setAway posts mcp:setAway', async () => {
-    const api = await mountApi();
-    api.setAway(true, '2026-11-15T09:00:00.000Z');
-    expect(bridge.post).toHaveBeenCalledWith({
-      type: 'mcp:setAway',
-      away: true,
-      until: '2026-11-15T09:00:00.000Z',
-    });
-  });
-});
-
 describe('grantLifecycle', () => {
   it('correlates replies and returns the typed result', async () => {
     const api = await mountApi();

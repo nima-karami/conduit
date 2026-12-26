@@ -31,8 +31,8 @@ try {
     ]);
     await localWindow.waitForFunction(() => !!window.agentDeck);
     await localWindow
-      .getByRole('group', { name: 'View', exact: true })
-      .getByRole('button', { name: 'Editor', exact: true })
+      .getByRole('radiogroup', { name: 'View', exact: true })
+      .getByRole('radio', { name: 'Editor', exact: true })
       .click();
     const localWork = join(dirname(home), 'local-work');
     mkdirSync(localWork);

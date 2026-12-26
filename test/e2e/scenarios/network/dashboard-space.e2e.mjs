@@ -8,7 +8,7 @@ let code = 0;
 try {
   await twoEngines('dashboard-space', async ({ page, owner, cloud, directory }) => {
     const { nav, content } = await showAgents(page);
-    phase('share a space and show it once in both navigation and Agents');
+    phase('share a space and show it once, as a group in Agents');
     const { id, name } = shareSpace({ cloud, owner });
     assert(
       await pollUntil(
@@ -16,16 +16,14 @@ try {
         15000,
       ),
     );
-    const link = nav.getByRole('button', { name: /^Checkout review\b/ });
+    const inNavigation = nav.getByRole('button', { name: /^Checkout review\b/ });
     const group = content.getByRole('region', { name, exact: true });
     const heading = group.getByRole('button', { name, exact: true });
-    const a = await visibleBox(page, link, 'Shared space in navigation');
-    const b = await visibleBox(page, heading, 'Shared space in Agents');
-    assert(a.x + a.width <= b.x, 'Navigation and space group must not overlap');
-    assert.equal(await link.count(), 1);
+    await visibleBox(page, heading, 'Shared space in Agents');
+    assert.equal(await inNavigation.count(), 0);
     assert.equal(await group.count(), 1);
     phase('open the space by keyboard and verify its agents and people');
-    await link.press('Enter');
+    await heading.press('Enter');
     const area = page.getByRole('region', { name, exact: true });
     const people = area.getByRole('region', { name: 'People', exact: true });
     const library = area.getByRole('region', { name: 'Library', exact: true });
@@ -42,7 +40,8 @@ try {
     assert.equal(await people.getByRole('button', { name: 'Owner', exact: true }).count(), 1);
     await nav.getByRole('button', { name: /^Agents\b/ }).click();
     await heading.waitFor({ state: 'visible' });
-    assert.equal(await link.count(), 1);
+    assert.equal(await group.count(), 1);
+    assert.equal(await inNavigation.count(), 0);
   });
 } catch (error) {
   console.error(error);

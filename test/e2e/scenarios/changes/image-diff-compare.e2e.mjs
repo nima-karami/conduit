@@ -102,7 +102,7 @@ async function checkReview(page) {
     `Review must open with the fitted pixels in view: ${JSON.stringify(baseline)}`,
   );
   for (const mode of ['Swipe', 'Onion', 'A/B', 'Side by side']) {
-    await card.getByRole('button', { name: mode, exact: true }).click();
+    await card.getByRole('radio', { name: mode, exact: true }).click();
     const current = await geometry(card);
     assert(current.stage > 0, `${mode} needs a visible stage`);
     assert(current.height === baseline.height, `${mode} changed card height`);
@@ -153,13 +153,13 @@ async function zoomAndPan(page, diff) {
   await stage.press('ArrowRight');
   assert((await original.boundingBox()).x < panLeft.x, 'ArrowRight must pan the viewport');
   for (const mode of ['Swipe', 'Onion']) {
-    await diff.getByRole('button', { name: mode, exact: true }).click();
+    await diff.getByRole('radio', { name: mode, exact: true }).click();
     assert(
       Math.abs((await original.boundingBox()).width - panLeft.width) < 1,
       'mode must keep zoom',
     );
   }
-  await diff.getByRole('button', { name: 'Side by side', exact: true }).click();
+  await diff.getByRole('radio', { name: 'Side by side', exact: true }).click();
   await stage.press('Control+0');
   assert((await zoom.innerText()) === fit, 'Ctrl+0 must restore the fitted zoom');
   await stage.press('Control+=');
@@ -331,7 +331,7 @@ async function checkFlip(app, page, diff) {
   const stage = diff.locator('.imgdiff__stage');
   const original = diff.locator('[data-side="original"] img');
   const changed = diff.locator('[data-side="changed"] img');
-  await diff.getByRole('button', { name: 'A/B', exact: true }).click();
+  await diff.getByRole('radio', { name: 'A/B', exact: true }).click();
   await diff.getByRole('button', { name: 'Original', exact: true }).click();
   const a = await original.boundingBox();
   assert(a && !(await changed.isVisible()), 'Original must hide the Changed layer');
@@ -365,7 +365,7 @@ async function checkFlip(app, page, diff) {
     'transparent Changed pixels must not reveal Original',
   );
   for (const mode of ['Swipe', 'Onion']) {
-    await diff.getByRole('button', { name: mode, exact: true }).click();
+    await diff.getByRole('radio', { name: mode, exact: true }).click();
     const slider = diff.getByRole('slider', {
       name: mode === 'Swipe' ? 'Swipe divider position' : 'Blend original and changed',
     });
@@ -534,7 +534,7 @@ await runScenario(
         'small single-sided images must open at natural scale',
       );
       assert(
-        !(await diff.getByRole('group', { name: 'Image diff mode' }).count()),
+        !(await diff.getByRole('radiogroup', { name: 'Image diff mode' }).count()),
         'single-sided diff needs no compare controls',
       );
     }

@@ -4,7 +4,6 @@ import { onDemand, useOnDemand } from '../on-demand';
 import { onDemandView } from '../on-demand-view';
 import { type Place, type Section, useDirectory } from '../shell/seams';
 import { agentsSection } from './agents/section';
-import { libraryPages } from './library/pages';
 import { MACHINES_STR } from './machines/machines-strings';
 import { PEOPLE_STR } from './people/people-strings';
 import { usePeopleNav } from './people/use-people-nav';
@@ -40,7 +39,7 @@ const PeopleView = onDemandView(async () =>
 );
 const LibraryView = onDemandView(async () => viewOf((await library.load()).librarySection.useView));
 function LibraryChangesCount() {
-  const loaded = useOnDemand(library, false);
+  const loaded = useOnDemand(library, true);
   return loaded ? <loaded.LibraryChangesCount /> : null;
 }
 
@@ -51,7 +50,7 @@ export const SECTIONS: readonly DashboardSection[] = [
     id: 'machines',
     icon: <Monitor size={16} />,
     label: MACHINES_STR.title,
-    useNav: () => ({ count: useDirectory()?.machines.length, children: [] }),
+    useNav: () => ({ count: useDirectory()?.machines.length }),
     View: MachinesView,
   },
   {
@@ -65,14 +64,7 @@ export const SECTIONS: readonly DashboardSection[] = [
     id: 'library',
     icon: <Book size={17} />,
     label: 'Library',
-    useNav: () => ({
-      children: libraryPages.map(({ id, label }) => ({
-        id,
-        label,
-        place: { view: 'dashboard', section: 'library', page: id },
-        badge: id === 'changes' ? <LibraryChangesCount /> : undefined,
-      })),
-    }),
+    useNav: () => ({ badge: <LibraryChangesCount /> }),
     View: LibraryView,
   },
 ];

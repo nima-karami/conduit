@@ -262,7 +262,7 @@ async function inBrowser({ cloud, peer, remote, owner, directory, bName }) {
 
         phase('browser: with Control, what the agent opens is a tab here');
         await share('control');
-        await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+        await page.getByRole('radio', { name: 'Dashboard', exact: true }).click();
         await page
           .getByRole('navigation', { name: 'Dashboard' })
           .getByRole('button', { name: /^Machines\b/ })

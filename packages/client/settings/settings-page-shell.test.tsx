@@ -453,6 +453,7 @@ describe('what belongs to the computer itself', () => {
     await mount(() => {});
     expect(document.body.textContent?.includes(FROM_THE_OS)).toBe(inDesktop);
     expect(document.body.textContent?.includes('Copy diagnostics')).toBe(inDesktop);
+    await open('Appearance');
     expect(document.body.textContent).toContain('Reduce motion');
     await open('About');
     expect(document.body.textContent?.includes('Recent log')).toBe(inDesktop);

@@ -1,13 +1,20 @@
 import { createPainter, openContext } from '../themes/scene-context';
+import { POINTS } from './body';
 import type { Box } from './piece';
 
 export interface Shape {
   box: Box;
+  /** The points of its edges, left, top, right, bottom, where these are not straight. */
+  strings: readonly ArrayLike<number>[] | null;
   radius: number;
-  /** How far it reaches for its neighbours, in CSS pixels. */
-  blend: number;
-  /** Shapes of one field melt together. Shapes of the same field follow each other. */
-  field: number;
+  /** How far it reaches for its kin, in CSS pixels; of two, the shorter reach counts. */
+  reach: number;
+  /** The places in the list of those it melts together with. One of the two has to know. */
+  kin: readonly number[];
+  /** How far it keeps from all others, or null where they may lie over each other. */
+  gap: number | null;
+  /** How round the line is along which it is pressed against others. */
+  soft: number;
   /** How strongly it throws a floating thing's shadow, from 0 to 1; null is a panel's shadow. */
   lift: number | null;
 }
@@ -25,30 +32,66 @@ export interface Renderer {
 }
 
 export const MAX_SHAPES = 24;
+/** None at all would be a division by zero. */
+const NO_REACH = 0.01;
+const NO_GAP = -1000;
 const MAX_SCALE = 2;
+/** Further in than any melting, rounding or gap reaches. */
+const DEEP = 40;
 
-// Rounded boxes as distances, melted into each other where they come near. The numbers are the
-// approved prototype's; the shadow is the one CSS paints, so a panel that has settled looks the same
-// drawn either way.
+// Rounded boxes as distances, their edges bowed by a smooth curve through the points of each string.
+// Kin are melted into each other where they come near; all others keep their gap, and where they are
+// pressed together the line between them is a rounded one. The shadow is the one CSS paints, so a
+// panel that has settled looks the same drawn either way.
 const FRAGMENT = `#version 300 es
-precision highp float;
-uniform vec4 B[${MAX_SHAPES}];uniform vec4 C[${MAX_SHAPES}];uniform int N;uniform float S;uniform float H;
+precision highp float;precision highp int;precision highp sampler2D;
+uniform sampler2D D;uniform vec4 F[${MAX_SHAPES}];uniform vec4 J[${MAX_SHAPES}];uniform vec4 I[${MAX_SHAPES}];uniform vec4 C[${MAX_SHAPES}];uniform vec2 T[${MAX_SHAPES}];uniform int K[${MAX_SHAPES}];
+uniform int N;uniform float S;uniform float H;
 uniform vec3 P[2];uniform vec3 E[2];uniform vec3 G[2];uniform vec2 U;out vec4 o;
-vec3 box(vec2 p,vec4 b,float r){vec2 q=p-b.xy;vec2 a=abs(q)-b.zw+r;vec2 m=max(a,0.);float l=length(m);vec2 g=l>0.?m/l:(a.x>a.y?vec2(1.,0.):vec2(0.,1.));return vec3(l+min(max(a.x,a.y),0.)-r,g*sign(q));}
+struct Near{vec3 d;vec3 c;};
+vec4 bow(int b,float s,out vec4 slope){float x=clamp(s,0.,1.)*${POINTS - 1}.;int i=min(int(x),${POINTS - 2});float t=x-float(i),u=1.-t;
+vec4 a=texelFetch(D,ivec2(max(i-1,0),b),0),c=texelFetch(D,ivec2(i,b),0),d=texelFetch(D,ivec2(i+1,b),0),e=texelFetch(D,ivec2(min(i+2,${POINTS - 1}),b),0);
+slope=s<0.||s>1.?vec4(0.):(-u*u*a+(3.*t*t-4.*t)*c+(-3.*t*t+2.*t+1.)*d+t*t*e)*.5*${POINTS - 1}.;
+return (u*u*u*a+(3.*t*t*t-6.*t*t+4.)*c+(-3.*t*t*t+3.*t*t+3.*t+1.)*d+t*t*t*e)/6.;}
+Near body(vec2 p,int i,float most){vec4 f=F[i];vec2 z=max(f.zw-f.xy,vec2(1.)),away=max(J[i].xy-p,p-J[i].zw);float far=max(away.x,away.y);
+if(far>most){vec3 none=vec3(far,0.,1.);return Near(none,none);}
+vec2 q=(p-f.xy)/z;vec4 da=vec4(0.),db=da,a=f,b=f;if(J[i]!=I[i]){a=bow(i,q.y,da);b=bow(i,q.x,db);}
+float cx=(a.x+a.z)*.5,hx=(a.z-a.x)*.5,cy=(b.y+b.w)*.5,hy=(b.w-b.y)*.5;bool r=p.x>cx,d=p.y>cy;
+float sx=(r?da.z:da.x)/z.y,sy=(d?db.w:db.y)/z.x,R=max(0.,min(C[i].x,min(hx,hy)));
+vec2 w=vec2(abs(p.x-cx)-hx,abs(p.y-cy)-hy)+R,m=max(w,0.);float l=length(m);vec2 g=vec2(r?1.:-1.,d?1.:-1.);
+vec2 k=l>0.?m/l:(w.x>w.y?vec2(1.,0.):vec2(0.,1.));
+vec2 n=k.x*vec2(g.x,-sx*g.x)+k.y*vec2(-sy*g.y,g.y);
+// A leaning edge is nearer than it is straight across.
+float e=max(length(n),.7);vec3 v=vec3((l+min(max(w.x,w.y),0.)-R)/e,n/e);
+float soft=T[i].y;if(soft<.5||l>0.)return Near(v,v);
+float h=max(soft-abs(w.x-w.y),0.)/soft,t=clamp(.5+.5*(w.x-w.y)/soft,0.,1.);
+n=normalize(mix(vec2(-sy*g.y,g.y),vec2(g.x,-sx*g.x),t));return Near(v,vec3((min(max(w.x,w.y)+h*h*soft*.25,0.)-R)/e,n));}
 vec3 join(vec3 a,vec3 b,float k){k=max(k*clamp(1.-dot(a.yz,b.yz),0.,1.),.01);float h=clamp(.5+.5*(b.x-a.x)/k,0.,1.);return vec3(mix(b.x,a.x,h)-k*h*(1.-h),mix(b.yz,a.yz,h));}
-float field(vec2 p,bool low){float best=1e4,at=-1.;vec3 s=vec3(1e4,0.,1.);
-for(int i=0;i<N;i++){if(low&&C[i].w>=0.)continue;vec3 b=box(p,B[i],min(C[i].x,min(B[i].z,B[i].w)));
-if(C[i].z!=at){best=min(best,s.x);s=b;at=C[i].z;}else s=join(s,b,max(C[i].y,.01));}
-return min(best,s.x);}
+float field(vec2 p,bool low){Near b[${MAX_SHAPES}];int m=-1;float best=1e9;
+for(int i=0;i<N;i++){if(low&&C[i].z>=0.)continue;b[i]=body(p,i,90.);if(b[i].c.x<best){best=b[i].c.x;m=i;}}
+if(m<0)return 1e4;
+vec3 s=vec3(1e4,0.,1.),c=s,other=s;float gap=0.,reach=0.;bool first=true;
+for(int i=0;i<N;i++){if(low&&C[i].z>=0.)continue;
+if(i==m||(K[m]&(1<<i))!=0){if(first){s=b[i].d;c=b[i].c;reach=C[i].y;first=false;}
+else{float k=min(C[i].y,reach);s=join(s,b[i].d,k);c=join(c,b[i].c,k);reach=max(reach,C[i].y);}}
+else if(b[i].c.x<other.x){other=b[i].c;gap=T[i].x;}}
+gap=max(gap,T[m].x);
+if(gap<-100.||other.x>60.)return s.x;
+return max(s.x,((c.x-other.x)*.5+gap*.5)/max(length(c.yz-other.yz)*.5,.12));}
+// Far inside one, and clear of all it has to keep from: there no edge can change the colour, and
+// that is most of the window.
+bool deep(vec2 p){for(int i=0;i<N;i++){vec2 q=min(p-I[i].xy,I[i].zw-p);if(min(q.x,q.y)<${DEEP}.)continue;
+bool clear=true;for(int j=0;j<N;j++){if(j==i||(K[i]&(1<<j))!=0)continue;vec2 a=max(J[j].xy-p,p-J[j].zw);if(max(a.x,a.y)<12.){clear=false;break;}}
+if(clear)return true;}return false;}
 float shadow(vec3 g,float d){return g.z/(1.+exp(1.7*d/g.y));}
 void main(){
 vec2 p=vec2(gl_FragCoord.x,H-gl_FragCoord.y)/S;
-float d=field(p,false),w=max(.55,.55/S),up=U.x<=U.y?smoothstep(U.x,U.y,p.y):1.-smoothstep(U.y,U.x,p.y);
+float d=deep(p)?-1e3:field(p,false),w=max(.55,.55/S),up=U.x<=U.y?smoothstep(U.x,U.y,p.y):1.-smoothstep(U.y,U.x,p.y);
 vec3 fill=mix(P[0],P[1],up),edge=mix(E[0],E[1],up);
 fill=mix(fill,edge,smoothstep(-1.-w,-1.+w,d));
 float A=smoothstep(w,-w,d),shade=0.;
 if(A<1.){shade=shadow(G[0],field(p-vec2(0.,G[0].x),true));
-for(int i=0;i<N;i++)if(C[i].w>0.)shade=1.-(1.-shade)*(1.-C[i].w*shadow(G[1],box(p-vec2(0.,G[1].x),B[i],C[i].x).x));}
+for(int i=0;i<N;i++)if(C[i].z>0.)shade=1.-(1.-shade)*(1.-C[i].z*shadow(G[1],body(p-vec2(0.,G[1].x),i,160.).d.x));}
 o=vec4(fill*A,A+(1.-A)*shade);
 }`;
 
@@ -81,8 +124,12 @@ export function createRenderer(onLost: () => void): Renderer {
   const gl = openContext(canvas, true, onLost);
   const { at, draw, dispose } = createPainter(gl, FRAGMENT);
   const uniform = {
-    B: at('B'),
+    F: at('F'),
+    J: at('J'),
+    I: at('I'),
     C: at('C'),
+    T: at('T'),
+    K: at('K'),
     N: at('N'),
     S: at('S'),
     H: at('H'),
@@ -93,7 +140,18 @@ export function createRenderer(onLost: () => void): Renderer {
   };
   const colour = colourReader();
   const boxes = new Float32Array(MAX_SHAPES * 4);
+  /** The furthest that the strings reach. */
+  const bounds = new Float32Array(MAX_SHAPES * 4);
+  /** Where every string leaves them whole. */
+  const wholes = new Float32Array(MAX_SHAPES * 4);
   const traits = new Float32Array(MAX_SHAPES * 4);
+  const spaces = new Float32Array(MAX_SHAPES * 2);
+  const kinship = new Int32Array(MAX_SHAPES);
+  /** One row for each shape, one texel for each point of its four strings. */
+  const points = new Float32Array(POINTS * MAX_SHAPES * 4);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   let size = { width: 1, height: 1 };
 
   return {
@@ -129,20 +187,47 @@ export function createRenderer(onLost: () => void): Renderer {
         out.canvas.width = width;
         out.canvas.height = height;
       }
-      let count = 0;
-      for (const { box, radius, blend, field, lift } of shapes) {
-        const [left, top, right, bottom] = box;
-        if (right - left < 1.2 || bottom - top < 1.2 || count === MAX_SHAPES) continue;
-        boxes.set(
-          [(left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2],
-          count * 4,
-        );
-        traits.set([radius, blend, field, lift ?? -1], count * 4);
-        count++;
+      const drawn = shapes
+        .map((_, i) => i)
+        .filter((i) => {
+          const [left, top, right, bottom] = shapes[i].box;
+          return right - left >= 1.2 && bottom - top >= 1.2;
+        })
+        .slice(0, MAX_SHAPES);
+      kinship.fill(0);
+      for (const [row, i] of drawn.entries()) {
+        const { box, strings, radius, reach, kin, gap, soft, lift } = shapes[i];
+        boxes.set(box, row * 4);
+        for (let edge = 0; edge < 4; edge++) {
+          const [furthest, nearest] = edge < 2 ? [Math.min, Math.max] : [Math.max, Math.min];
+          let bound = box[edge];
+          let whole = box[edge];
+          for (let n = 0; n < POINTS; n++) {
+            const at = strings?.[edge][n] ?? box[edge];
+            points[(row * POINTS + n) * 4 + edge] = at;
+            bound = furthest(bound, at);
+            whole = nearest(whole, at);
+          }
+          bounds[row * 4 + edge] = bound;
+          wholes[row * 4 + edge] = whole;
+        }
+        traits.set([radius, Math.max(NO_REACH, reach), lift ?? -1, 0], row * 4);
+        spaces.set([gap ?? NO_GAP, soft], row * 2);
+        for (const other of kin) {
+          const place = drawn.indexOf(other);
+          if (place < 0) continue;
+          kinship[row] |= 1 << place;
+          kinship[place] |= 1 << row;
+        }
       }
-      gl.uniform4fv(uniform.B, boxes);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, POINTS, MAX_SHAPES, 0, gl.RGBA, gl.FLOAT, points);
+      gl.uniform4fv(uniform.F, boxes);
+      gl.uniform4fv(uniform.J, bounds);
+      gl.uniform4fv(uniform.I, wholes);
       gl.uniform4fv(uniform.C, traits);
-      gl.uniform1i(uniform.N, count);
+      gl.uniform2fv(uniform.T, spaces);
+      gl.uniform1iv(uniform.K, kinship);
+      gl.uniform1i(uniform.N, drawn.length);
       gl.uniform2f(uniform.U, raise?.[0] ?? 1e6, raise?.[1] ?? 2e6);
       draw();
       out.globalCompositeOperation = 'copy';

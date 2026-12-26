@@ -31,7 +31,7 @@ async function restoreDesktop({ page, peer, remote, directory }) {
   await page.reload();
   const agents = page.getByRole('region', { name: 'Agents', exact: true });
   if (!(await agents.isVisible()))
-    await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+    await page.getByRole('radio', { name: 'Dashboard', exact: true }).click();
   await agents.getByRole('treeitem').filter({ hasText: title }).click();
   await showRightView(page, 'files');
   await page.locator('.filerow__name').filter({ hasText: file }).first().dblclick();
@@ -69,7 +69,7 @@ async function restoreDesktop({ page, peer, remote, directory }) {
   await page.reload();
   const tab = page.getByRole('tab').filter({ hasText: file });
   if (!(await tab.isVisible())) {
-    const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true });
+    const dashboard = page.getByRole('radio', { name: 'Dashboard', exact: true });
     if (!(await agents.isVisible())) await dashboard.click();
     await agents.getByRole('treeitem').filter({ hasText: title }).click();
   }

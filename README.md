@@ -162,6 +162,7 @@ npm ci --prefix tools/storybook    # install the separate Storybook toolchain us
 node apps/desktop/packaging/fetch-runtime.mjs  # fetch the pinned terminal runtime
 npm start                    # build (esbuild → out/) and launch
 npm run watch                # rebuild on change
+npm run dev:web              # web app with demo data on localhost:6110, reloads on client changes
 npm run verify               # the gate: format, lint, dead code, typecheck, tests, security scans
 npm run e2e:remote           # Playwright-Electron scenarios on GitHub-hosted Windows runners
 ```

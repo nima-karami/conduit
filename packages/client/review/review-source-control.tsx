@@ -1,5 +1,5 @@
 import { useCallback, useId, useRef, useState } from 'react';
-import { SegmentedRadios } from '../components/segmented-radios';
+import { Segmented } from '../components/segmented';
 import type { ReviewSource } from '../editor/docs';
 import { IconChevronDown } from '../icons';
 import { CommitPickerMenu } from '../source-control/commit-picker-menu';
@@ -79,9 +79,10 @@ export function ReviewSourceControl({
           {LOCK_REASON}
         </span>
       )}
-      <SegmentedRadios
+      <Segmented
         label="Scope"
-        className="seg--sm review__scope"
+        size="small"
+        className="review__scope"
         value={scope}
         options={SCOPE_OPTIONS}
         onChange={setScope}

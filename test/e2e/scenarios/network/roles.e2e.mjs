@@ -11,9 +11,10 @@ try {
     'roles',
     async ({ page, directory, openGuest, owner, peer, remote }) => {
       const button = (name, scope = page) => scope.getByRole('button', { name, exact: true });
+      const rolesTab = page.getByRole('tab', { name: 'Roles', exact: true });
       const nav = page.getByRole('navigation', { name: 'Dashboard' });
       await nav.getByRole('button', { name: /^People\b/ }).click();
-      await button('Roles', nav).press('Enter');
+      await rolesTab.press('Enter');
       phase('create a role with one permission');
       await button('New role').click();
       const form = page.getByRole('dialog', { name: 'New role' });
@@ -95,7 +96,7 @@ try {
       const change = page.getByRole('alertdialog');
       await button('Change role', change).click();
       await change.waitFor({ state: 'hidden' });
-      await button('Roles', nav).press('Enter');
+      await rolesTab.press('Enter');
       await button('More for Auditor').click();
       await page.getByRole('menuitem', { name: 'Delete…' }).click();
       await button('Delete', page.getByRole('alertdialog', { name: 'Delete Auditor?' })).click();

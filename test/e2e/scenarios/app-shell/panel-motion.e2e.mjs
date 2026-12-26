@@ -164,6 +164,17 @@ await runScenario('panel-motion', async ({ app, page }) => {
     'changing the page and back resizes no terminal',
   );
 
+  // Each change comes while the one before is still moving.
+  await moves(page, 'page', 'to the Dashboard, back and there again', async () => {
+    for (const name of ['Dashboard', 'Editor', 'Dashboard', 'Editor'])
+      await page.getByRole('radio', { name, exact: true }).click();
+  });
+  await stands(terminal, 'the terminal after changes that were interrupted');
+  assert(
+    (await page.evaluate(() => window.__resizes)) === resizes,
+    'interrupted changes resize no terminal',
+  );
+
   await moves(page, 'bar', 'search', () => page.locator('.location').click());
   await stands(page.locator('.palette'), 'search');
   await moves(page, 'bar', 'closing search', () => page.keyboard.press('Escape'));
@@ -254,9 +265,7 @@ await runScenario('panel-motion', async ({ app, page }) => {
   await motionAtRest(page, 'the closed account menu');
   assert(moving !== (await picture()), 'the picture shows the menu');
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.reduceMotion = 'true';
-  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await account.click();
   await items.first().waitFor();
   assert((await inMotion(page)) === 0, 'with motion reduced the menu is simply there');
@@ -268,9 +277,7 @@ await runScenario('panel-motion', async ({ app, page }) => {
   await page.keyboard.press('Escape');
   assert(!(await pressAndLook(files(page))), 'with motion reduced a panel does not move');
 
-  await page.evaluate(() => {
-    delete document.documentElement.dataset.reduceMotion;
-  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert(
     await pollUntil(() => pressAndLook(files(page)), 10000),
     'motion comes back with the setting',

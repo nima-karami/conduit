@@ -124,7 +124,7 @@ async function coversThePage(page, nav, sections) {
 async function structure(page, shell) {
   const nav = page.getByRole('navigation', { name: 'Dashboard', exact: true });
   const sections = page.getByRole('button', { name: 'Sections', exact: true });
-  const views = page.getByRole('group', { name: 'View', exact: true });
+  const views = page.getByRole('radiogroup', { name: 'View', exact: true });
 
   phase(`${shell}: the Editor has the surfaces the Dashboard must not have`);
   await page.setViewportSize(wide);
@@ -169,7 +169,7 @@ async function structure(page, shell) {
   await page.setViewportSize(phone);
   await page.locator('.dash[data-size="phone"]:visible').waitFor();
   // The phone Dashboard covers the app bar (NT6), switch included.
-  const switches = page.getByRole('button', { name: /^(Dashboard|Editor)$/ });
+  const switches = page.getByRole('radio', { name: /^(Dashboard|Editor)$/ });
   assert.equal(await switches.filter({ visible: true }).count(), 0);
   assert.equal(await nav.count(), 1);
   assert.equal(await sections.count(), 0);
@@ -192,9 +192,11 @@ async function structure(page, shell) {
 }
 
 async function tabToSwitch(page, views, name) {
-  const button = views.getByRole('button', { name, exact: true });
+  const button = views.getByRole('radio', { name, exact: true });
   // The switch is in the top bar: backwards, so the way there never enters the terminal again.
-  await tabTo(page, button, `the ${name} switch`, 'Shift+Tab');
+  // It is one tab stop, on the view shown; an arrow reaches the other.
+  await tabTo(page, views.getByRole('radio', { checked: true }), 'the view switch', 'Shift+Tab');
+  await page.keyboard.press(name === 'Dashboard' ? 'ArrowLeft' : 'ArrowRight');
   await onTop(page, button, `${name} switch`);
 }
 
@@ -224,8 +226,8 @@ async function run({ page, cloud, peer, remote, directory }) {
 
   const dashboardSwitch = (at) =>
     at
-      .getByRole('group', { name: 'View', exact: true })
-      .getByRole('button', { name: 'Dashboard', exact: true });
+      .getByRole('radiogroup', { name: 'View', exact: true })
+      .getByRole('radio', { name: 'Dashboard', exact: true });
 
   await dashboardSwitch(page).click();
   await open(page);

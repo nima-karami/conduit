@@ -91,10 +91,9 @@ the panels instead.** So a machine without WebGL, or a lost context, loses only 
   ```ts
   type SurfaceLayer = 'page' | 'bar' | 'dialog' | 'menu';
   interface SurfaceSpec {
-    id: string;                 // stable across pages: the same id moves, a new id grows out of its home
+    id: string;                 // stable across pages: of the page's sections section-plan.ts decides which becomes which
     layer: SurfaceLayer;
     home?: string;              // surface it grows out of and returns into
-    field?: string;             // pieces of different fields never blend (the halves of a split)
     from?: () => DOMRect | null; // the control that opened it
     joined?: string;            // stays attached to this surface while open
   }
@@ -105,7 +104,10 @@ the panels instead.** So a machine without WebGL, or a lost context, loses only 
 - How a change runs: the last resting rectangles are known; after React commits, the new ones are measured once;
   the pieces spring from old to new; content already sits at its final place and is uncovered from the top
   (`reveal`), clipped by its piece. **Nothing is laid out per frame, and a terminal is resized once.**
-- The panels blend only during a page change or a panel opening or closing (`soak`), and split halves never.
+- The sections of the page become each other by the rules in `section-plan.ts`, and move as the "Seam" the owner
+  chose on 2026-12-26 (`sections.ts`): two that merge touch in the middle and close to both ends, one that splits is
+  notched from both ends until its neck parts. Only those of one merge or split melt together; others keep their gap.
+  What opens from a button still moves as `piece.ts` does (`floating-layer.ts`), until its design is decided.
 - A new change during a move starts from where the pieces are. Typing, clicking and focus work from the first
   frame; nothing waits for the motion. A dragged divider follows the pointer exactly.
 - Frames run only while something moves. Budget: 4 ms of main-thread work a frame with 12 surfaces.

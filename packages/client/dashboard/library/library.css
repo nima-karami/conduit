@@ -9,6 +9,9 @@
   min-height: 0;
   position: relative;
 }
+.lib > .dash__panel--fill {
+  height: 100%;
+}
 .lib-muted,
 .lib-date,
 .lib-state {

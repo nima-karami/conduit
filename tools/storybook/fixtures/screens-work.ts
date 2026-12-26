@@ -191,7 +191,6 @@ export const workMcpState: McpUiState = {
   requests: {
     open: [],
     ended: [],
-    presence: { state: 'here', since: createdAt, until: null, lastAway: null },
   },
   policy: emptyPolicyUi(),
 };

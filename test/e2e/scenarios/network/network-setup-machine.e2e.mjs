@@ -40,6 +40,7 @@ async function setup({ cloud, peer, directory, bName, home }) {
       await page.getByRole('option', { name: 'This browser' }).click();
       assert.equal(await picker.textContent(), 'This browser');
       assert.equal(await page.getByText('Restore sessions on launch', { exact: true }).count(), 0);
+      await page.getByRole('button', { name: 'Appearance', exact: true }).click();
       const reduce = page
         .locator('.set')
         .filter({ has: page.getByText('Reduce motion', { exact: true }) })
@@ -58,10 +59,13 @@ async function setup({ cloud, peer, directory, bName, home }) {
       await settings.getByRole('button', { name: 'All settings', exact: true }).waitFor();
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.reload();
-      await page.getByRole('group', { name: 'View', exact: true }).waitFor();
-      assert.equal(await page.locator('html').getAttribute('data-reduce-motion'), next);
+      await page.getByRole('radiogroup', { name: 'View', exact: true }).waitFor();
+      assert.equal(
+        await page.locator('html').getAttribute('data-motion'),
+        next === 'true' ? 'reduced' : 'full',
+      );
       const openSetup = async (tab) => {
-        await tab.getByRole('group', { name: 'View', exact: true }).waitFor();
+        await tab.getByRole('radiogroup', { name: 'View', exact: true }).waitFor();
         await tab.keyboard.press('ControlOrMeta+,');
         await tab.getByRole('combobox', { name: 'Settings machine' }).click();
         await tab.getByRole('option', { name: bName }).click();

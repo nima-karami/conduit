@@ -6,6 +6,20 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Motion** in Settings, Appearance: turn animations off, or keep only the calm ones.
+
+### Changed
+
+- When you change view, panels become the next ones: two close along their seam, one parts into two, and what keeps its place stays still.
+- Tabs inside a page and choices between two or three views look and work the same everywhere.
+- Search, sort, filter and more sit together at the top of every Dashboard page.
+
+### Removed
+
+- Away. What needs you waits under the bell.
+
 ## [0.83.1] — 2026-12-26
 
 ### Fixed

@@ -87,7 +87,6 @@ function mcpState(open: RequestView[], ended: RequestView[] = []): McpUiState {
     requests: {
       open,
       ended,
-      presence: { state: 'here', since: '2026-11-14T09:00:00.000Z', until: null, lastAway: null },
     },
   };
 }

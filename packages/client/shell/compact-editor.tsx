@@ -1,5 +1,6 @@
 import { ChevronLeft, MessageSquare, MoreHorizontal } from 'lucide-react';
-import { type KeyboardEvent, type MouseEvent, useRef } from 'react';
+import type { MouseEvent } from 'react';
+import { Segmented } from '../components/segmented';
 import { IconBranch, IconDoc, IconTerminal } from '../icons';
 import { RenameInput } from '../sessions/session-card';
 import type { PhoneTab } from './seams';
@@ -30,24 +31,6 @@ export function CompactEditorHeader({
   rename?: (draft: string | null) => void;
   menu?: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
-  const tabs = useRef<HTMLDivElement>(null);
-  function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const last = TABS.length - 1;
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? last
-          : event.key === 'ArrowLeft'
-            ? (index + last) % TABS.length
-            : event.key === 'ArrowRight'
-              ? (index + 1) % TABS.length
-              : -1;
-    if (next < 0) return;
-    event.preventDefault();
-    pick(TABS[next].id);
-    tabs.current?.querySelectorAll('button')[next]?.focus();
-  }
   return (
     <header className="compact-editor">
       <div className="compact-editor__heading">
@@ -74,28 +57,23 @@ export function CompactEditorHeader({
         )}
       </div>
       {tab && (
-        <div ref={tabs} className="compact-editor__tabs" role="tablist" aria-label="Agent views">
-          {TABS.map(({ id, label, Icon }, index) => (
-            <button
-              key={id}
-              type="button"
-              id={`compact-tab-${id}`}
-              role="tab"
-              aria-label={
-                id === 'changes' && changes !== undefined ? `${label} (${changes})` : label
-              }
-              title={label}
-              aria-controls={id === 'terminal' ? 'compact-terminal' : 'compact-explorer'}
-              aria-selected={tab === id}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => pick(id)}
-              onKeyDown={(event) => navigate(event, index)}
-            >
-              <Icon aria-hidden size={19} />
-              {id === 'changes' && changes !== undefined && <span aria-hidden>{changes}</span>}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          variant="tabs"
+          fullWidth
+          className="compact-editor__tabs"
+          label="Agent views"
+          value={tab}
+          options={TABS.map(({ id, label, Icon }) => ({
+            id,
+            label,
+            icon: <Icon aria-hidden size={19} />,
+            iconOnly: true,
+            count: id === 'changes' ? changes : undefined,
+            tabId: `compact-tab-${id}`,
+            controls: id === 'terminal' ? 'compact-terminal' : 'compact-explorer',
+          }))}
+          onChange={pick}
+        />
       )}
     </header>
   );

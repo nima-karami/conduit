@@ -1464,7 +1464,6 @@ export type WebviewToHost =
     }
   | { type: 'mcp:revokeGrant'; requestId: number; grantId: string; machine?: string }
   | { type: 'mcp:allowOnce'; requestId: number; activityId: string; at: string }
-  | { type: 'mcp:setAway'; away: boolean; until: string | null }
   // Answer from the approval card; counts only from the window the ask was sent to
   // (spec 2026-10-30-conduit-mcp-tool-policy §2.4). The host re-validates every field.
   | { type: 'mcp:askAnswer'; askId: string; answer: AskAnswer }

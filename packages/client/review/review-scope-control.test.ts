@@ -64,9 +64,9 @@ describe('Review scope control', () => {
     const el = mount({ kind: 'working' }, () => {});
     const [all, staged] = radios(el);
     expect(all.getAttribute('aria-checked')).toBe('true');
-    expect(all.className).toContain('seg__btn--active');
+    expect(all.className).toContain('segmented__option--on');
     expect(staged.getAttribute('aria-checked')).toBe('false');
-    expect(staged.className).not.toContain('seg__btn--active');
+    expect(staged.className).not.toContain('segmented__option--on');
   });
 
   it('rovs the tabindex so the group is one tab stop', () => {

@@ -5,7 +5,7 @@ import { SceneGround } from '../../../../packages/client/themes/scene-ground';
 const meta = {
   title: 'Surfaces/Theme scene',
   component: SceneGround,
-  args: { themeId: 'liquid-night', options: { colour: 'magenta' }, reduceMotion: false },
+  args: { themeId: 'liquid-night', options: { colour: 'magenta' } },
   // A machine without a GPU draws nothing, so the story settles on either outcome.
   play: async ({ canvasElement }) => {
     await waitFor(
@@ -24,4 +24,4 @@ export const Magenta: StoryObj<typeof meta> = {};
 export const Violet: StoryObj<typeof meta> = { args: { options: { colour: 'violet' } } };
 export const Ember: StoryObj<typeof meta> = { args: { options: { colour: 'ember' } } };
 export const Lagoon: StoryObj<typeof meta> = { args: { options: { colour: 'lagoon' } } };
-export const Still: StoryObj<typeof meta> = { args: { reduceMotion: true } };
+export const Still: StoryObj<typeof meta> = { globals: { reduceMotion: 'on' } };

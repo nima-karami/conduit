@@ -1,7 +1,6 @@
 export const DASHBOARD_STR = {
   navigation: 'Dashboard',
   sections: 'Sections',
-  all: 'All',
   back: 'Back',
   search: 'Search',
   searchIn: (title: string) => `Search ${title}`,

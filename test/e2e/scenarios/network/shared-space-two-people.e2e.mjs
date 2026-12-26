@@ -12,8 +12,8 @@ async function startIn(page, read, machine, space, label) {
   const own = async () => (await read()).sessions.filter((s) => s.machine === machine);
   const before = new Set((await own()).map((s) => s.session));
   await page
-    .getByRole('group', { name: 'View', exact: true })
-    .getByRole('button', { name: 'Editor', exact: true })
+    .getByRole('radiogroup', { name: 'View', exact: true })
+    .getByRole('radio', { name: 'Editor', exact: true })
     .click();
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New agent', exact: true });

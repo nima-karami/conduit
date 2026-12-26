@@ -105,7 +105,6 @@ function mcp(open: RequestView[]): ConduitMcpApi {
   const requests: RequestsUiState = {
     open,
     ended: [],
-    presence: { state: 'here', since: ago(60), until: null, lastAway: null },
   };
   const state = {
     enabled: true,
@@ -140,7 +139,6 @@ function mcp(open: RequestView[]): ConduitMcpApi {
       message: '',
       request: null,
     })),
-    setAway: vi.fn(),
   } as unknown as ConduitMcpApi;
 }
 
@@ -472,7 +470,7 @@ describe('the list', () => {
     expect(bell().getAttribute('aria-label')).toBe('Needs you, 2');
     expect(bell().textContent).toBe('2');
     act(() =>
-      [...document.querySelectorAll<HTMLButtonElement>('.needs-seg__btn')]
+      [...document.querySelectorAll<HTMLButtonElement>('.segmented__option')]
         .find((b) => b.textContent === REQ_STR.history)
         ?.click(),
     );

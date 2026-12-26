@@ -28,8 +28,6 @@ const meta = {
             activeId: undefined,
             entries: [],
           }),
-          presence: null,
-          setAway: fn(),
           commandHint: '',
           focusAttention: fn(),
           update: {

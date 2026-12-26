@@ -14,6 +14,7 @@ import { RoleDialog } from '../../../../../packages/client/dashboard/people/role
 import { RolesPage } from '../../../../../packages/client/dashboard/people/roles';
 import type { DashboardPlace } from '../../../../../packages/client/shell/navigation';
 import { DashboardStage } from '../../../fixtures/dashboard';
+import { atWindowSize } from '../../../fixtures/viewport';
 
 type Page = Extract<DashboardPlace, { section: 'people' }>['page'];
 const stage =
@@ -44,6 +45,16 @@ const suspended = (person: string, personName: string) => ({
   role: ROLES.member,
 });
 export const Everybody: Story = { render: stage() };
+export const TabsNarrow: Story = { render: stage('roles'), beforeEach: atWindowSize('narrow') };
+export const TabsPhone: Story = {
+  render: stage('activity'),
+  beforeEach: atWindowSize('phone'),
+  play: async ({ canvas }) =>
+    void (await expect(await canvas.findByRole('tab', { name: 'Activity' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )),
+};
 export const Person: Story = {
   render: stage({ person: PEOPLE.sam }),
   play: async ({ canvas }) => void (await canvas.findByText('Search index')),

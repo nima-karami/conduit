@@ -95,7 +95,6 @@ function uiState(o: Partial<McpUiState> = {}): McpUiState {
     requests: {
       open: [],
       ended: [],
-      presence: { state: 'here', since: '2026-10-25T10:00:00.000Z', until: null, lastAway: null },
     },
     ...o,
   };
@@ -165,7 +164,6 @@ function fakeApi(state: McpUiState | null, o: Partial<ConduitMcpApi> = {}): Cond
       message: '',
       request: null,
     })),
-    setAway: vi.fn(),
     ...o,
   };
 }

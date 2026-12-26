@@ -6,8 +6,8 @@ import { visibleBox } from './visible-box.mjs';
 
 async function showSection(page, name) {
   const dashboard = page
-    .getByRole('group', { name: 'View', exact: true })
-    .getByRole('button', { name: 'Dashboard', exact: true });
+    .getByRole('radiogroup', { name: 'View', exact: true })
+    .getByRole('radio', { name: 'Dashboard', exact: true });
   await visibleBox(page, dashboard, 'Dashboard switch');
   await dashboard.click();
   const nav = page.getByRole('navigation', { name: 'Dashboard', exact: true });

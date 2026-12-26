@@ -36,6 +36,7 @@ import { hasReveal, subscribeReveal, takeReveal } from '../editor/reveals';
 import { SaveConflictBanner } from '../editor/save-conflict-banner';
 import { IconCheck, IconCopy, IconDoc } from '../icons';
 import { middleClickProps } from '../middle-click';
+import { scrollBehavior } from '../motion/allowed';
 import { registerSelection } from '../selection-registry';
 import { makeDebouncedFlush } from '../use-debounced-flush';
 import {
@@ -93,7 +94,7 @@ export function openMarkdownHref(
   const result = resolveMdLink(href, docPath);
   const middle = event.button === 1;
   const scrollToFragment = (id: string) =>
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById(id)?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
 
   switch (result.kind) {
     case 'anchor':
@@ -379,7 +380,7 @@ function revealLineInMarkdown(
     ? editor.elementForLine(targetLine)
     : findRenderedBlock(container, targetLine);
   if (!target) return;
-  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
   target.classList.add(FLASH_CLASS);
   setTimeout(() => target.classList.remove(FLASH_CLASS), FLASH_DURATION_MS);
 }
@@ -416,9 +417,6 @@ interface FlatIndex {
 
 const findApiAvailable = (): boolean =>
   typeof CSS !== 'undefined' && !!CSS.highlights && typeof Highlight !== 'undefined';
-
-const prefersReducedMotion = (): boolean =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
  * Flatten the rendered container's text into one string plus a node↔offset segment table,
@@ -698,7 +696,7 @@ export function MarkdownViewer({
     CSS.highlights.set(HL_CURRENT, new Highlight(range));
     if (!scroll) return;
     range.startContainer.parentElement?.scrollIntoView({
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      behavior: scrollBehavior(),
       block: 'center',
     });
   }, []);
@@ -864,7 +862,7 @@ export function MarkdownViewer({
       setActiveId(id);
       getMarkdownRoot()
         ?.querySelector(`#${CSS.escape(id)}`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        ?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     },
     [getMarkdownRoot],
   );

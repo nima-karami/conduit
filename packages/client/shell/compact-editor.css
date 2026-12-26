@@ -86,8 +86,7 @@
   background: var(--phone-chrome-surface);
 }
 
-.compact-editor__heading,
-.compact-editor__tabs {
+.compact-editor__heading {
   display: flex;
   align-items: center;
 }
@@ -97,7 +96,7 @@
   padding-inline: 6px;
 }
 
-.compact-editor button {
+.compact-editor__heading button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -109,7 +108,7 @@
   border: 0;
 }
 
-.compact-editor button:focus-visible {
+.compact-editor__heading button:focus-visible {
   outline-offset: -3px;
 }
 
@@ -136,38 +135,7 @@
 }
 
 .compact-editor__tabs {
-  gap: 8px;
-  padding: 0 16px 6px;
-}
-
-.compact-editor__tabs button {
-  position: relative;
-  isolation: isolate;
-  flex: 1;
-}
-
-.compact-editor__tabs button::before {
-  position: absolute;
-  inset: 4px 0;
-  z-index: -1;
-  border: 1px solid transparent;
-  border-radius: var(--r-ctl);
-  content: "";
-}
-
-.compact-editor__tabs button[aria-selected="true"] {
-  color: var(--state-sel-fg);
-}
-
-.compact-editor__tabs button[aria-selected="true"]::before {
-  background: var(--state-sel-bg);
-}
-
-/* The wash is dropped there, so the edge says which tab is chosen. */
-@media (forced-colors: active) {
-  .compact-editor__tabs button[aria-selected="true"]::before {
-    border-color: Highlight;
-  }
+  margin: 0 16px 6px;
 }
 
 .workbench[data-phone] .editorgroups[data-single-group] > [data-group] {

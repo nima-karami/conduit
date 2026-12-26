@@ -25,21 +25,12 @@ import type { MachineRef } from '../settings/settings-target';
 import type { AskAccessConfirmation } from '../sharing/access-request-inbox';
 import { ConfirmControl } from '../sharing/confirm-control';
 import { BAR_INSET, BarOutline, barMenuSurface, hangFromBar } from '../shell/bar-menu';
+import { whenIdle } from '../when-idle';
 import type { NeedsYouProps } from './needs-you-list';
 import './needs-you.css';
 
 const loadList = () => import('./needs-you-list').then((m) => m.NeedsYouList);
 const NeedsYouList = onDemandView(loadList);
-
-function whenIdle(run: () => void): () => void {
-  // Safari has no idle callback.
-  if (typeof requestIdleCallback === 'undefined') {
-    const timer = setTimeout(run, 2000);
-    return () => clearTimeout(timer);
-  }
-  const id = requestIdleCallback(run);
-  return () => cancelIdleCallback(id);
-}
 
 /** Loads the list before it is asked for. True once it is here or can't be, which the list says itself. */
 function useListLoaded(open: boolean): boolean {
@@ -128,7 +119,6 @@ export function useNeedsYou(
               ended: [...(requests?.ended ?? []), ...views.filter((r) => r.state !== 'open')],
             }
           : null,
-      presence: requests?.presence ?? null,
       permissions: rows,
       /** The directory's number stands for questions a machine's list doesn't show yet. */
       elsewhere: waiting.reduce((sum, w) => sum + others.unlisted(w), 0),

@@ -2,6 +2,7 @@
 import { act, type ReactNode, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setMotionSettings } from './allowed';
 import { startMotion } from './engine';
 import { type FakeWindow, fakeWindow } from './motion.fake';
 import type { Box } from './piece';
@@ -64,7 +65,7 @@ afterEach(async () => {
   stop();
   document.body.replaceChildren();
   document.body.className = '';
-  delete document.documentElement.dataset.reduceMotion;
+  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -178,15 +179,62 @@ describe('at rest', () => {
 });
 
 describe('a page change', () => {
-  it('starts from where the panels were, and new ones come from inside their home', async () => {
+  it('starts from where the panels were: a new one is a part of the one it comes out of', async () => {
     await show(dashboard());
     await show(editor());
-    const first = boxes(gpu.drawn[0].shapes);
-    expect(first).toContainEqual(MAIN);
-    expect(first).toContainEqual(LEFT);
-    const [grown] = first.filter((box) => box !== first[0] && box[0] >= MAIN[0] + 1);
-    expect(grown[0]).toBeGreaterThan(MAIN[0]);
-    expect(grown[2]).toBeLessThan(MAIN[2]);
+    const [left, main, right] = boxes(gpu.drawn[0].shapes);
+    expect(left).toEqual(LEFT);
+    expect([main[0], main[1], right[2], right[3]]).toEqual(MAIN);
+    expect(right[0]).toBeLessThan(main[2]);
+  });
+
+  it('melts only what becomes one, and keeps all others apart', async () => {
+    await show(editor());
+    await show(dashboard());
+    win.run(100);
+    const [left, main, guest] = last();
+    expect(left.kin).toEqual([]);
+    expect(main.kin).toEqual([2]);
+    expect(guest.kin).toEqual([1]);
+    expect(left.gap).toBeGreaterThan(10);
+  });
+
+  it('shows what stands on no panel only when nothing on its way is over it any more', async () => {
+    const between: Box = [287, 80, 1077, 888];
+    await show(<Panel key="d" id="main" layer="page" at={MAIN} />);
+    await show(
+      <>
+        <Panel key="r" id="right" layer="page" home="main" at={RIGHT} />
+        <Panel key="n" id="note" layer="page" home="main" bare at={between} />
+      </>,
+    );
+    const note = document.querySelector<HTMLElement>('[data-testid=note]');
+    let seenAt: Box | undefined;
+    while (win.waiting && !seenAt) {
+      expect(last()).toHaveLength(1);
+      if (note?.style.opacity !== '0') seenAt = last()[0].box;
+      win.frame();
+    }
+    expect(seenAt?.[0]).toBeGreaterThan(1070);
+    win.run(3000);
+    expect(note?.style.opacity).toBe('');
+    expectRest();
+  });
+
+  it('leaves the panels where they are when only what is on them changes', async () => {
+    const page = (shows: string) => (
+      <>
+        <Panel id="left" layer="page" home="main" at={LEFT} />
+        <Panel id="main" layer="page" shows={shows} at={MAIN} />
+      </>
+    );
+    await show(page('agents'));
+    await show(page('machines'));
+    while (win.waiting) {
+      expect(boxes(last())).toEqual([LEFT, MAIN]);
+      win.frame();
+    }
+    expectRest();
   });
 
   it('goes on from the shapes on the screen when another one interrupts it', async () => {
@@ -230,11 +278,10 @@ describe('a page change', () => {
     await show(group(700, true));
     for (let i = 0; i < 12; i++) {
       win.frame();
-      const { shapes } = gpu.drawn[gpu.drawn.length - 1];
+      const tab = last().at(-1);
       for (const id of ['group-2', 'tabs-2']) {
         const at = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.style.translate;
-        for (const { box } of shapes.filter(({ box: [left] }) => left < 1000))
-          expect(700 + Number.parseFloat(at || '0')).toBeCloseTo(box[0], 0);
+        expect(700 + Number.parseFloat(at || '0')).toBeCloseTo(tab?.box[0] ?? 0, 0);
       }
     }
     win.run(3000);
@@ -365,7 +412,7 @@ describe('no motion at all', () => {
     expectRest();
   };
   it('when the person has turned it off', async () => {
-    document.documentElement.dataset.reduceMotion = 'true';
+    setMotionSettings({ animationsEnabled: true, reduceMotion: true });
     await change();
   });
   it('when the system asks for less of it', async () => {

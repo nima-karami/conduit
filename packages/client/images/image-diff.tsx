@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { Segmented } from '../components/segmented';
 import { IconCheck, IconClose, IconPencil } from '../icons';
 import { usePanZoomStage } from '../use-pan-zoom-stage';
 import { ImageZoomControls, rotatedNatural } from './image-stage';
@@ -306,22 +307,19 @@ function ImageComparison({
       <div className="imgdiff__bar">
         <StatusBadge status={status} />
         {pair && (
-          <div className="seg seg--sm imgdiff__modes" role="group" aria-label="Image diff mode">
-            {(Object.keys(MODE_LABELS) as ComparisonMode[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={`seg__btn imgdiff__mode${currentMode === value ? ' seg__btn--active' : ''}`}
-                aria-pressed={currentMode === value}
-                onClick={() => {
-                  setAb(value === 'ab');
-                  if (value !== 'ab') setMode(value);
-                }}
-              >
-                {MODE_LABELS[value]}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            size="small"
+            label="Image diff mode"
+            value={currentMode}
+            options={(Object.keys(MODE_LABELS) as ComparisonMode[]).map((id) => ({
+              id,
+              label: MODE_LABELS[id],
+            }))}
+            onChange={(value) => {
+              setAb(value === 'ab');
+              if (value !== 'ab') setMode(value);
+            }}
+          />
         )}
         <ImageZoomControls
           className="imgdiff__zoom-controls"
