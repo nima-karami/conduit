@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -136,7 +136,8 @@ it('allows project .conduit files outside the private profile', () => {
   expect(isDenied('/project/.conduit/review-notes.json', false, '/private')).toBe(false);
 });
 it('protects the physical location behind a linked profile', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'profile-'));
+  // macOS reaches its temp folder through a link of its own.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'profile-')));
   try {
     const link = join(dir, 'link'),
       real = join(dir, 'real');
