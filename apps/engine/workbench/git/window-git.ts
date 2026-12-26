@@ -370,9 +370,13 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
             const real = realPathLeaf(m.path);
             return !isEnginePathDenied(real) && isInsideRoot(real, realPathLeaf(cwd));
           };
-          const doc = readable()
-            ? await readDiffReply(m.path, gitShow, gitShowBuffer, scope)
-            : null;
+          const read = async () => {
+            const bytes = m.maxBytes && (await show.diffBytes(m.path, scope, cwd));
+            return bytes && m.maxBytes && bytes > m.maxBytes
+              ? { path: m.path, head: '', work: '', binary: false, oversize: { bytes } }
+              : readDiffReply(m.path, gitShow, gitShowBuffer, scope);
+          };
+          const doc = readable() ? await read() : null;
           if (!closed)
             d.emit({
               type: 'fileDiff',
@@ -380,6 +384,7 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
                 doc && readable()
                   ? doc
                   : { path: m.path, head: '', work: '', binary: false, error: 'Diff unavailable.' },
+              ...(m.maxBytes && { maxBytes: m.maxBytes }),
               ...scope,
             });
           break;

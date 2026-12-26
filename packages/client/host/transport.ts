@@ -1025,6 +1025,9 @@ export function createTransport({
     const { machine, message, refused } = routeMessage(input);
     if (refused) return emit({ type: 'error', message: refused }, null);
     if (machine === null) return local?.post(message);
+    // Nobody waits for it, so it connects nothing and isn't sent again.
+    if (message.type === 'readDiff' && message.maxBytes !== undefined)
+      return sessions.get(machine)?.post(message);
     // An answer ends the wait there, and the connection with it.
     if (message.type !== 'mcp:askAnswer') used(machine);
     const refusedHere = changes(message).some((id) => viewed.has(qualify(machine, id)));

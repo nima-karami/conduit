@@ -1,63 +1,43 @@
-import { split } from '@conduit/workspace/contracts/machine-id';
-import { awaited } from '@conduit/workspace/contracts/no-answer';
-import type { ReadTreeRequest, ReadTreeResult } from '@conduit/workspace/contracts/read-tree';
 import type { Session } from '@conduit/workspace/types';
 import { useEffect, useRef } from 'react';
-import {
-  callsOn,
-  post,
-  subscribe,
-  subscribeAccessLoss,
-  subscribeAsked,
-  subscribeSessionLoss,
-} from '../bridge';
-import { createPrewarm, type Prewarm } from './prewarm';
+import { onDemand } from '../on-demand';
+import { currentWindowSize } from '../shell/window-size';
+import type { SessionSnapshots } from '../source-control/changes-view-model';
+import { useStableCallback } from '../use-stable-callback';
+import type { ReadAhead, ReadAheadView } from './read-ahead';
 import { foldersOf } from './session-folders';
-import type { TreeStore } from './tree-store';
-import { TREE_BYTES } from './warm-trees';
 
-function readTree(request: ReadTreeRequest): Promise<ReadTreeResult | null> {
-  const { machine, id } = split(request.path);
-  return callsOn(machine).readTree({ ...request, path: id });
-}
+/** Comes with the Editor's code: nothing is kept or read ahead for the Dashboard. */
+export const readAhead = onDemand(() =>
+  import('./read-ahead').then((m) => m.createReadAhead(currentWindowSize() === 'phone')),
+);
 
-/** Reads ahead for these sessions, the focused one first. See docs/specs/2026-12-26-session-prewarm.md. */
+/** Reads ahead for these sessions, the focused one first. */
 export function usePrewarm(
-  trees: TreeStore,
+  ahead: ReadAhead | null,
   sessions: readonly Session[],
-  { phone, openFile }: { phone: boolean; openFile?: string },
+  view: {
+    openFile?: string;
+    snapshots: SessionSnapshots;
+    onDiff: ReadAheadView['onDiff'];
+  },
 ) {
-  const prewarm = useRef<Prewarm>(null);
-  const projectBytes = phone ? TREE_BYTES.phone : TREE_BYTES.full;
+  const { openFile, snapshots } = view;
+  const running = useRef<ReturnType<ReadAhead['start']>>(null);
+  const current = useStableCallback(() => snapshots);
+  const onDiff = useStableCallback(view.onDiff);
   // Before the effect that shows sessions, which needs it.
   useEffect(() => {
-    const made = createPrewarm({
-      trees,
-      projectBytes,
-      readTree,
-      readDir: (path) => post({ type: 'readDir', path, auto: true }),
-      hidden: () => document.visibilityState === 'hidden',
-    });
-    prewarm.current = made;
-    const stops = [
-      subscribe((msg) => {
-        if (msg.type === 'term:data') made.output(msg.sessionId);
-        else if (msg.type === 'fsChanged') made.fsChanged(msg.folders, msg.dirs);
-        const answer = awaited(msg);
-        if (answer) made.answered(answer);
-      }),
-      subscribeAsked(made.asked),
-      subscribeAccessLoss((machine) => made.leave((root) => split(root).machine === machine)),
-      subscribeSessionLoss((id) => made.lost(id)),
-    ];
-    document.addEventListener('visibilitychange', made.pump);
+    if (!ahead) return;
+    const started = ahead.start({ snapshots: current, onDiff });
+    running.current = started;
     return () => {
-      document.removeEventListener('visibilitychange', made.pump);
-      for (const stop of stops) stop();
-      made.dispose();
-      prewarm.current = null;
+      running.current = null;
+      started.stop();
     };
-  }, [trees, projectBytes]);
+  }, [ahead, current, onDiff]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what to read comes from the snapshots
+  useEffect(() => running.current?.pump(), [snapshots]);
 
   const shown = JSON.stringify(
     sessions.map((session, at) => ({
@@ -67,6 +47,6 @@ export function usePrewarm(
       ...(at === 0 && openFile && { openFile }),
     })),
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new `prewarm` has to hear them again
-  useEffect(() => prewarm.current?.show(JSON.parse(shown)), [shown, trees, projectBytes]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it has to hear them once it is here
+  useEffect(() => running.current?.show(JSON.parse(shown)), [shown, ahead]);
 }

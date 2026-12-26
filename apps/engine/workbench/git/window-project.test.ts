@@ -1087,6 +1087,44 @@ it('answers a local diff outside Git and for deleted nested paths', async () => 
   }
 });
 
+it.each([true, false])(
+  'answers a diff over the asked size without its text (local: %s)',
+  async (local) => {
+    const { project, root, messages } = setup(local);
+    try {
+      const { git } = await fixture(root);
+      const read = async (path: string, more = {}) => {
+        await project.post({ type: 'readDiff', path: join(root, path), maxBytes: 100, ...more });
+        return messages.at(-1);
+      };
+      writeFileSync(join(root, 'was-large'), 'x'.repeat(101));
+      writeFileSync(join(root, 'is-large'), 'small');
+      await git('add', '.');
+      await git('commit', '-qm', 'sizes');
+      writeFileSync(join(root, 'was-large'), 'small');
+      writeFileSync(join(root, 'is-large'), 'y'.repeat(102));
+      writeFileSync(join(root, 'fits'), 'z'.repeat(100));
+      const large = { type: 'fileDiff', maxBytes: 100, doc: { head: '', work: '' } };
+      expect(await read('was-large')).toMatchObject({
+        ...large,
+        doc: { oversize: { bytes: 101 } },
+      });
+      expect(await read('is-large')).toMatchObject({ ...large, doc: { oversize: { bytes: 102 } } });
+      expect(await read('fits')).toMatchObject({ maxBytes: 100, doc: { work: 'z'.repeat(100) } });
+      await git('add', 'is-large');
+      writeFileSync(join(root, 'is-large'), 'small again');
+      expect(await read('is-large', { base: 'index', side: 'worktree' })).toMatchObject({
+        doc: { oversize: { bytes: 102 } },
+      });
+      await project.post({ type: 'readDiff', path: join(root, 'is-large') });
+      expect(messages.at(-1)).toMatchObject({ doc: { work: 'small again' } });
+      expect(messages.at(-1)).not.toHaveProperty('maxBytes');
+    } finally {
+      project.close();
+    }
+  },
+);
+
 it('refuses filtered remote writes and leaves the index and worktree intact', async () => {
   const { root, project, messages } = setup();
   try {

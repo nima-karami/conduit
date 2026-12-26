@@ -93,6 +93,10 @@ After slice 2, on the same project and link. A warm tree needs no request to sho
 
 It took 3 requests, 230 KB as the cache counts it, and nothing was sent while nothing happened.
 
+After slice 3, with 5 recent diffs: all of it was warm 2.1 s after the session showed, at 50 ms each way. Opening its terminal
+20 times each way took 1,122 ms in the middle and 1,129 ms at the 95th percentile with nothing being warmed, and 1,112 ms and
+1,115 ms while the tree was.
+
 ## 3. Interface contract
 
 - **Tree:** one new request per project folder: where to start, how many bytes at most, and which folders to take first. The
@@ -101,10 +105,13 @@ It took 3 requests, 230 KB as the cache counts it, and nothing was sent while no
   A folder that can't be read, or was left out, is marked so, which `readDir` hid as an empty list. Its answer now says
   `unread`. An older engine doesn't, and there the folder still looks empty.
 - **Recent files:** Changes entries carry the file's modified time, and a diff request may carry a size limit. The engine
-  looks up both sizes first and answers "too large" without reading. It goes through the existing diff queue, one at a time,
-  marked as sent by the app so that a failure is silent.
+  looks up both sizes first and answers "too large" without reading. It waits in the warming queue, one at a time,
+  marked as sent by the app so that a failure is silent. The diff tabs' own queue can't carry it: there it would hold back a
+  click on the same file until its answer came. A click meanwhile is sent at once, as the read again that a warm diff gets
+  anyway, and whichever answer comes first shows.
 - **Older machines:** an engine says which of these it supports, and one that doesn't is never asked, because its strict
-  schemas would refuse the message. There, everything loads on click as today.
+  schemas would refuse the message. There, everything loads on click as today. Diffs are asked for only where a tree was
+  answered, which also covers an older engine on this computer.
 - **Where it is kept:** one store for the window, outside the explorer panel, which is unmounted while collapsed. The panel
   reads its trees from there. Warm diffs have their own part, apart from the cache Review uses, so that neither pushes the
   other out. Each entry knows its size and the sessions it belongs to.
@@ -250,7 +257,8 @@ Scenario: Passing through
 ```
 
 **Tests:** unit tests for the queue (order, limits, stopping) and for what is dropped; an e2e on a delayed link beside
-`remote-workbench.e2e`; a 100-session run beside the tests in `workspace-resources`.
+`remote-workbench.e2e`; the 100-session run is a unit test of the queue and
+of both stores, because a window doesn't show what they hold.
 
 ## 8. Assumptions
 

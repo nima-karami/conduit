@@ -1,9 +1,10 @@
 import type { ReadTreeRequest, ReadTreeResult } from '@conduit/workspace/contracts/read-tree';
-import type { DirEntryDTO } from '@conduit/workspace/protocol';
+import type { DirEntryDTO, FileDiffDTO } from '@conduit/workspace/protocol';
 import { folderText } from '@conduit/workspace/tree-text';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createPrewarm, type ShownSession } from './prewarm';
 import { createTreeStore } from './tree-store';
+import type { WarmTarget } from './warm-diffs';
 
 beforeEach(() => vi.useFakeTimers());
 let end = () => {};
@@ -31,11 +32,26 @@ function setup({ budget = 1e6 } = {}) {
   const asks: { request: ReadTreeRequest; answer(result: ReadTreeResult | null): Promise<void> }[] =
     [];
   const readDir = vi.fn();
+  const recent = vi.fn((): WarmTarget[] | null => []);
+  const diffs: { path: string; answer(doc: FileDiffDTO | null): Promise<void> }[] = [];
+  const warmed = vi.fn();
   let hidden = false;
   const warm = createPrewarm({
     trees,
     projectBytes: 5000,
     readDir,
+    recent,
+    warmed,
+    readDiff: ({ path }) =>
+      new Promise((resolve) => {
+        diffs.push({
+          path,
+          async answer(doc) {
+            resolve(doc);
+            await vi.advanceTimersByTimeAsync(0);
+          },
+        });
+      }),
     hidden: () => hidden,
     readTree: (request) =>
       new Promise((resolve) => {
@@ -61,14 +77,25 @@ function setup({ budget = 1e6 } = {}) {
     ...over,
   });
   /** One session whose tree is warm. */
-  async function warmed(...folders: [string, string][]) {
+  async function ready(...folders: [string, string][]) {
     warm.show([session('a')]);
     warm.output('a');
     vi.advanceTimersByTime(300);
     await asks[0].answer(part(folders));
     asks.length = 0;
   }
-  return { trees, asks, readDir, warm, session, warmed, hide: (now: boolean) => (hidden = now) };
+  return {
+    trees,
+    asks,
+    readDir,
+    warm,
+    session,
+    ready,
+    recent,
+    diffs,
+    warmed,
+    hide: (now: boolean) => (hidden = now),
+  };
 }
 
 it('waits for the terminal, but not for long, and never in the first moment', () => {
@@ -124,6 +151,8 @@ it('sends nothing while a person waits, and goes on after a lost answer', async 
   expect(asks).toHaveLength(0);
   warm.answered('q');
   expect(asks).toHaveLength(1);
+  // Due long before the lost answer is given up.
+  warm.fsChanged(['/a']);
   warm.asked('lost');
   await asks[0].answer(part([list('', dir('x'))], 'w'));
   expect(asks).toHaveLength(1);
@@ -163,7 +192,7 @@ it('drops an answer that comes after access was taken away', async () => {
   const release = trees.hold('/a');
   warm.show([session('a', '/a', { live: false })]);
   vi.advanceTimersByTime(300);
-  warm.lost('a');
+  warm.lost((id) => id === 'a');
   await asks[0].answer(part([list('', file('secret'))], 'w'));
   expect(trees.entries('/a', '/a')).toBeUndefined();
   expect(asks).toHaveLength(1);
@@ -180,8 +209,8 @@ it('gives up quietly when there is no answer', async () => {
 });
 
 it('reads changed folders it knows again, at the latest in 700 ms, also while a person waits', async () => {
-  const { warm, warmed, asks, trees } = setup();
-  await warmed(list('', dir('src')), list('src', file('a.ts')));
+  const { warm, ready, asks, trees } = setup();
+  await ready(list('', dir('src')), list('src', file('a.ts')));
   warm.asked('q');
   warm.fsChanged(['/a'], ['/a/src', '/a/unknown', '/elsewhere']);
   vi.advanceTimersByTime(249);
@@ -198,8 +227,8 @@ it('reads changed folders it knows again, at the latest in 700 ms, also while a 
 });
 
 it('looks into a new folder, and below one opened beyond the budget', async () => {
-  const { warm, warmed, asks, trees } = setup();
-  await warmed(list('', dir('src'), dir('deep')), list('src'));
+  const { warm, ready, asks, trees } = setup();
+  await ready(list('', dir('src'), dir('deep')), list('src'));
   warm.fsChanged(['/a'], ['/a/src']);
   vi.advanceTimersByTime(250);
   await asks[0].answer(part([list('src', dir('made'))]));
@@ -218,8 +247,8 @@ it('looks into a new folder, and below one opened beyond the budget', async () =
 });
 
 it('lists everything again once things are quiet when the watch lost track', async () => {
-  const { warm, warmed, asks, trees } = setup();
-  await warmed(list('', dir('src'), dir('gone')), list('src'), list('gone', file('x')));
+  const { warm, ready, asks, trees } = setup();
+  await ready(list('', dir('src'), dir('gone')), list('src'), list('gone', file('x')));
   warm.fsChanged(['/other']);
   for (let i = 0; i < 9; i++) {
     warm.fsChanged(['/a']);
@@ -254,8 +283,8 @@ it('asks for nothing more once what is on screen fills the budget', async () => 
 });
 
 it('reads an open folder too wide for any answer the way a click does', async () => {
-  const { warm, warmed, asks, readDir, trees } = setup();
-  await warmed(list('', dir('wide')), list('wide'));
+  const { warm, ready, asks, readDir, trees } = setup();
+  await ready(list('', dir('wide')), list('wide'));
   trees.expand('/a', '/a/wide');
   warm.fsChanged(['/a'], ['/a/wide']);
   vi.advanceTimersByTime(250);
@@ -273,4 +302,55 @@ it('holds nothing after 100 sessions came and went', async () => {
   warm.show([]);
   trees.list([]);
   expect([trees.roots(), trees.bytes()]).toEqual([[], 0]);
+});
+
+const target = (path: string): WarmTarget => ({
+  path,
+  auto: true,
+  root: '/a',
+  change: { path, staged: false, mtime: 1 },
+});
+const doc = (path: string): FileDiffDTO => ({ path, head: 'a', work: 'b', binary: false });
+
+it('reads the recent diffs one by one after the tree, chosen once each time it is opened', async () => {
+  const { warm, session, asks, recent, diffs, warmed } = setup();
+  recent.mockReturnValueOnce(null).mockImplementation(() => [target('/a/1'), target('/a/2')]);
+  const a = session('a', '/a', { live: false });
+  warm.show([a]);
+  vi.advanceTimersByTime(300);
+  expect(recent).not.toHaveBeenCalled();
+  await asks[0].answer(part([list('')]));
+  expect(diffs).toHaveLength(0);
+  warm.pump();
+  expect(diffs.map((one) => one.path)).toEqual(['/a/1']);
+  warm.asked('q');
+  await diffs[0].answer(doc('/a/1'));
+  expect(warmed).toHaveBeenCalledWith('a', target('/a/1'), doc('/a/1'));
+  expect(diffs).toHaveLength(1);
+  warm.answered('q');
+  await diffs[1].answer(null);
+  warm.show([a]);
+  warm.pump();
+  expect([diffs.length, warmed.mock.calls.length]).toEqual([2, 1]);
+  warm.show([]);
+  warm.show([a]);
+  vi.advanceTimersByTime(300);
+  await asks[1].answer(part([list('')]));
+  expect(diffs).toHaveLength(3);
+});
+
+it('asks a machine for no diff when it gave no tree, and drops one whose session left', async () => {
+  const { warm, session, asks, recent, diffs, warmed } = setup();
+  recent.mockReturnValue([target('/a/1')]);
+  warm.show([session('old', '/old', { live: false })]);
+  vi.advanceTimersByTime(300);
+  await asks[0].answer(null);
+  expect(diffs).toHaveLength(0);
+  warm.show([session('a', '/a', { live: false })]);
+  vi.advanceTimersByTime(300);
+  await asks[1].answer(part([list('')]));
+  expect(diffs).toHaveLength(1);
+  warm.lost(() => true);
+  await diffs[0].answer(doc('/a/1'));
+  expect(warmed).not.toHaveBeenCalled();
 });

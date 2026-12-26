@@ -26,7 +26,7 @@ export interface TreeWalkDeps {
   repoOf(root: string, rel: string): Promise<string>;
   walkMs?: number;
 }
-export interface TreeWalk {
+interface TreeWalk {
   /** Null when it could not go on. */
   next(
     reach: Reach,

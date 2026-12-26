@@ -46,6 +46,7 @@ export interface WarmTreesDeps {
 export function createWarmTree(d: WarmTreesDeps, root: string) {
   const release = d.trees.hold(root);
   let walk: 'due' | 'done' | { id: string } = 'due';
+  let answered = false;
   let changed: Since | null = null;
   let lost: Since | null = null;
   const dirty = new Set<string>();
@@ -92,6 +93,7 @@ export function createWarmTree(d: WarmTreesDeps, root: string) {
       request,
       answer(result) {
         if (result?.ok) {
+          answered = true;
           d.trees.fill(root, result.folders);
           forget(result.left);
         }
@@ -137,6 +139,8 @@ export function createWarmTree(d: WarmTreesDeps, root: string) {
       }
       return null;
     },
+    /** Its tree is there, so this machine can read ahead. */
+    ready: () => answered && walk === 'done',
     /** When to look again although nothing happens, or null. */
     wakeAt(): number | null {
       const times = [

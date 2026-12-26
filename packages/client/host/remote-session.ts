@@ -118,7 +118,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   let rpc: Promise<Channel> | undefined;
   let stopped: NetworkErrorCode | undefined;
   let supportsSubmit: boolean | undefined;
-  let readsTree = false;
+  let readsAhead = false;
   let unwatchFocus: (() => void) | undefined;
   function forgetWindow() {
     unwatchFocus?.();
@@ -211,7 +211,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         supportsSubmit = event.terminalSubmit === true;
         for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: true });
       }
-      if (event.type === 'state') readsTree = event.readsTree === true;
+      if (event.type === 'state') readsAhead = event.readsAhead === true;
       if (event.type === 'state' && event.windowFocus === true)
         unwatchFocus ??= watchWindowFocus((focused) => post({ type: 'window:focus', focused }));
       if (to === 'reply' && !replies.accept(event)) return;
@@ -231,7 +231,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (code === 'no_access' || code === 'remote_off' || code === 'signed_out') return close(code);
     rpc = undefined;
     supportsSubmit = undefined;
-    readsTree = false;
+    readsAhead = false;
     forgetWindow();
     for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: false });
     const old = workbench;
@@ -324,7 +324,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   function invoke<T>(call: HostCallName, args: unknown[]): Promise<T> {
     if (stopped) return Promise.reject(new ChannelClosed(stopped));
     // Nobody asked for a tree, so it neither opens a connection nor waits for one.
-    if (call === 'readTree' && !readsTree)
+    if (call === 'readTree' && !readsAhead)
       return Promise.reject(new ChannelClosed('machine_needs_update'));
     const id = crypto.randomUUID();
     return new Promise<T>((resolve, reject) => {
@@ -367,6 +367,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   }
   function post(message: WebviewToHost) {
     if (stopped) return;
+    if (message.type === 'readDiff' && message.maxBytes !== undefined && !readsAhead) return;
     if (!message.type.startsWith('term:') || message.type === 'term:facts')
       return send({ post: numbered(message) }, undefined, message);
     if (!('sessionId' in message) || !message.sessionId) return;

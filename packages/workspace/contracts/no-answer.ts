@@ -264,9 +264,15 @@ export function awaited(message: WebviewToHost | HostToWebview): string | null {
     case 'dirEntries':
       return JSON.stringify(['folder', message.path]);
     case 'readDiff':
-      return JSON.stringify(['diff', message.path, message.base, message.side]);
+      return JSON.stringify(['diff', message.path, message.base, message.side, message.maxBytes]);
     case 'fileDiff':
-      return JSON.stringify(['diff', message.doc.path, message.base, message.side]);
+      return JSON.stringify([
+        'diff',
+        message.doc.path,
+        message.base,
+        message.side,
+        message.maxBytes,
+      ]);
     default:
       return null;
   }

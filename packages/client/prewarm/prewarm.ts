@@ -1,4 +1,6 @@
 import type { ReadTreeRequest, ReadTreeResult } from '@conduit/workspace/contracts/read-tree';
+import type { FileDiffDTO } from '@conduit/workspace/protocol';
+import type { WarmTarget } from './warm-diffs';
 import { createWarmTree, type WarmRequest, type WarmTree, type WarmTreesDeps } from './warm-trees';
 
 // Reads ahead for the sessions on screen, one request at a time and never before a person's own.
@@ -17,30 +19,70 @@ export interface ShownSession {
   openFile?: string;
 }
 export interface PrewarmDeps extends WarmTreesDeps {
+  /** The diffs worth reading for a session; null while that isn't known. */
+  recent(session: string): WarmTarget[] | null;
+  /** Null when no answer came. */
+  readDiff(target: WarmTarget): Promise<FileDiffDTO | null>;
+  warmed(session: string, target: WarmTarget, doc: FileDiffDTO): void;
   /** Null when no answer came, or the machine can't. */
   readTree(request: ReadTreeRequest): Promise<ReadTreeResult | null>;
   /** The window is in the background. */
   hidden(): boolean;
 }
 
+interface Shown {
+  session: ShownSession;
+  since: number;
+  output: boolean;
+  /** Chosen once each time it is opened: an agent that keeps writing isn't followed. */
+  diffs: WarmTarget[] | null;
+}
+/** `owner`: the tree, or the session of a diff. Once that is gone, the answer isn't wanted. */
+interface Job {
+  owner: WarmTree | string;
+  /** Resolves to what the answer does. */
+  run(): Promise<() => void>;
+}
+
 export function createPrewarm(d: PrewarmDeps) {
   /** In the order they are served: the focused one first. */
-  let shown: { session: ShownSession; since: number; output: boolean }[] = [];
+  let shown: Shown[] = [];
   const trees = new Map<string, WarmTree>();
   const asked = new Map<string, number>();
-  let busy: { tree: WarmTree } | null = null;
+  let busy: Job | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const startsAt = ({ session, since, output }: (typeof shown)[number]) =>
+  const startsAt = ({ session, since, output }: Shown) =>
     since + (session.live && !output ? NO_OUTPUT_MS : OPEN_MS);
 
-  function next(now: number): { tree: WarmTree; request: WarmRequest } | null {
+  const treeJob = (owner: WarmTree, { request, answer }: WarmRequest): Job => ({
+    owner,
+    async run() {
+      const result = await d.readTree(request).catch(() => null);
+      return () => answer(result);
+    },
+  });
+  function diffJob(one: Shown): Job | null {
+    const { id, folders } = one.session;
+    if (!d.trees.hasRoom() || !folders.some((folder) => trees.get(folder)?.ready())) return null;
+    one.diffs ??= d.recent(id);
+    const target = one.diffs?.shift();
+    if (!target) return null;
+    return {
+      owner: id,
+      async run() {
+        const doc = await d.readDiff(target);
+        return () => doc && d.warmed(id, target, doc);
+      },
+    };
+  }
+  function next(now: number): Job | null {
     // What is on screen is out of date, so this is as urgent as what a person asks for.
     for (const { session } of shown)
       for (const folder of session.folders) {
         const tree = trees.get(folder);
         const request = tree?.current(now);
-        if (tree && request) return { tree, request };
+        if (tree && request) return treeJob(tree, request);
       }
     if (d.hidden() || asked.size) return null;
     for (const one of shown) {
@@ -48,17 +90,23 @@ export function createPrewarm(d: PrewarmDeps) {
       for (const folder of one.session.folders) {
         const tree = trees.get(folder);
         const request = tree?.next(now, one.session.openFile);
-        if (tree && request) return { tree, request };
+        if (tree && request) return treeJob(tree, request);
       }
+    }
+    for (const one of shown) {
+      const job = now >= startsAt(one) && diffJob(one);
+      if (job) return job;
     }
     return null;
   }
   function wakeAt(now: number): number {
-    return Math.min(
-      ...[...trees.values()].map((tree) => tree.wakeAt() ?? Number.POSITIVE_INFINITY),
-      ...shown.map(startsAt).filter((at) => at > now),
+    const times = [
+      ...[...trees.values()].flatMap((tree) => tree.wakeAt() ?? []),
+      ...shown.map(startsAt),
       ...[...asked.values()].map((at) => at + ASKED_MS),
-    );
+    ];
+    // What is due but has to wait goes on when what it waits for is over.
+    return Math.min(...times.filter((at) => at > now));
   }
   function pump() {
     clearTimeout(timer);
@@ -67,19 +115,17 @@ export function createPrewarm(d: PrewarmDeps) {
     const now = Date.now();
     for (const [key, at] of asked) if (now >= at + ASKED_MS) asked.delete(key);
     const found = next(now);
-    if (found) return void send(found.tree, found.request);
+    if (found) return void send(found);
     const at = wakeAt(now);
-    // What is due but has to wait goes on when what it waits for is over.
-    if (Number.isFinite(at) && at > now) timer = setTimeout(pump, at - now);
+    if (Number.isFinite(at)) timer = setTimeout(pump, at - now);
   }
-  async function send(tree: WarmTree, { request, answer }: WarmRequest) {
-    const mine = { tree };
-    busy = mine;
-    const result = await d.readTree(request).catch(() => null);
-    // Its project left the screen, and its place was given away.
-    if (busy !== mine) return;
+  async function send(job: Job) {
+    busy = job;
+    const apply = await job.run();
+    // What it was for left the screen, and its place was given away.
+    if (busy !== job) return;
     busy = null;
-    answer(result);
+    apply();
     pump();
   }
 
@@ -88,8 +134,14 @@ export function createPrewarm(d: PrewarmDeps) {
       if (!gone(root)) continue;
       trees.delete(root);
       tree.release();
-      if (busy?.tree === tree) busy = null;
+      if (busy?.owner === tree) busy = null;
     }
+  }
+  function setShown(now: Shown[]) {
+    shown = now;
+    const owner = busy?.owner;
+    if (typeof owner === 'string' && !shown.some(({ session }) => session.id === owner))
+      busy = null;
   }
   const stopUnknown = d.trees.onUnknown((root, rel) => {
     trees.get(root)?.unknown(rel);
@@ -100,20 +152,22 @@ export function createPrewarm(d: PrewarmDeps) {
     /** The sessions on screen, the focused one first. */
     show(sessions: readonly ShownSession[]) {
       const now = Date.now();
-      shown = sessions.map((session) => {
+      const open = sessions.map((session) => {
         const before = shown.find((one) => one.session.id === session.id);
-        return { session, since: before?.since ?? now, output: before?.output ?? false };
+        return { since: now, output: false, diffs: null, ...before, session };
       });
+      setShown(open);
       const wanted = new Set(sessions.flatMap(({ folders }) => folders));
       leave((root) => !wanted.has(root));
       for (const root of wanted) if (!trees.has(root)) trees.set(root, createWarmTree(d, root));
       pump();
     },
-    /** Access to these is gone: an answer that still comes is not wanted. */
-    leave,
-    /** The same for one session. A folder that another one on screen has stays. */
-    lost(id: string) {
-      shown = shown.filter(({ session }) => session.id !== id);
+    /**
+     * Access to these is gone: an answer that still comes is not wanted.
+     * A folder that another session on screen has stays.
+     */
+    lost(gone: (id: string) => boolean) {
+      setShown(shown.filter(({ session }) => !gone(session.id)));
       const wanted = new Set(shown.flatMap(({ session }) => session.folders));
       leave((root) => !wanted.has(root));
     },
@@ -138,7 +192,7 @@ export function createPrewarm(d: PrewarmDeps) {
     /** Something that made it wait may be over. */
     pump,
     dispose() {
-      shown = [];
+      setShown([]);
       leave(() => true);
       stopUnknown();
       clearTimeout(timer);
@@ -146,4 +200,3 @@ export function createPrewarm(d: PrewarmDeps) {
     },
   };
 }
-export type Prewarm = ReturnType<typeof createPrewarm>;

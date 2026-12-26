@@ -334,7 +334,12 @@ it("shows neither a project's secrets nor another session's files through a link
       type: 'fileContent',
       doc: expect.objectContaining({ path: file, content: '', error: expect.any(String) }),
     });
-  expect(messages()).toContainEqual({ type: 'dirEntries', path: at('link'), entries: [] });
+  expect(messages()).toContainEqual({
+    type: 'dirEntries',
+    path: at('link'),
+    entries: [],
+    unread: true,
+  });
   const listed = messages().find((m) => (m as { path?: string }).path === shared);
   const names = (listed as { entries: { name: string }[] }).entries.map((e) => e.name);
   expect(names).toContain('a.ts');
