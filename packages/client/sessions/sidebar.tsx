@@ -333,13 +333,20 @@ export function Sidebar({
     return [
       ...sessions.map((session) => {
         const node = withParentElsewhere<AgentNode>(session, thisMachine);
-        const remote = directoryById.get(session.id)?.remote;
-        return remote ? { ...node, remote } : node;
+        const listed = directoryById.get(session.id);
+        if (!listed) return node;
+        // Someone else's machine doesn't say which agent of yours is the parent. The Cloud does.
+        const { remote, treeParentId } = listed;
+        return { ...node, remote, ...(node.treeParentId === undefined && { treeParentId }) };
       }),
       ...(directoryAgents?.filter(({ id }) => !attached.has(id)) ?? []),
     ];
   }, [sessions, directoryAgents, directoryById, thisMachine]);
   const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const treeParentOf = (id: string) => {
+    const node = nodesById.get(id);
+    return node ? sessionTreeParent(node) : null;
+  };
   const linkedMachines = useMemo(() => {
     const byId = new Map<string, { id: string; name: string; offline: boolean }>();
     for (const agent of directoryAgents ?? []) {
@@ -707,7 +714,7 @@ export function Sidebar({
       move: {
         targets: nodes
           .filter((node) => !directoryById.get(node.id)?.viewOnly)
-          .filter((node) => !wouldCreateTreeCycle(nodesById, selected, node.id))
+          .filter((node) => !wouldCreateTreeCycle(treeParentOf, selected, node.id))
           .map(({ id, name, remote }) => ({
             id,
             name: remote ? `${name} · ${remote.machineName}` : name,
@@ -866,7 +873,7 @@ export function Sidebar({
         confirm: onConfirm,
         describe(id) {
           const node = nodesById.get(id);
-          const parent = node && sessionTreeParent(node);
+          const parent = treeParentOf(id);
           return {
             name: nameOfNode(id),
             parent: parent ? nameOfNode(parent) : undefined,
@@ -907,7 +914,11 @@ export function Sidebar({
   /** Null is the top level; undefined takes nothing. */
   const treeDropHandlers = (parentId: string | null | undefined) => ({
     onDragOver: (e: React.DragEvent) => {
-      if (parentId === undefined || !dragIds || wouldCreateTreeCycle(nodesById, dragIds, parentId))
+      if (
+        parentId === undefined ||
+        !dragIds ||
+        wouldCreateTreeCycle(treeParentOf, dragIds, parentId)
+      )
         return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';

@@ -2,8 +2,9 @@ import type { Directory, PersonEntry } from '@conduit/protocol/network/directory
 import { id as networkId } from '@conduit/protocol/network/result';
 import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
 import type { AgentNode } from '@conduit/workspace/agent-node';
-import { qualify, split } from '@conduit/workspace/contracts/machine-id';
+import { qualify } from '@conduit/workspace/contracts/machine-id';
 import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import { parentOf } from '@conduit/workspace/session-parent';
 import type { Project } from '@conduit/workspace/types';
 import { sessionMachine } from './session-machine';
 import { SIDEBAR_STR } from './sidebar-strings';
@@ -23,14 +24,11 @@ export interface DirectoryAgent extends AgentNode {
  * machine and the id it has there; another machine names a parent on this one by its full address.
  */
 export function withParentElsewhere<T extends AgentNode>(node: T, thisMachine: string | null): T {
-  if (node.treeParentId) {
-    const { machine, id } = split(node.treeParentId);
-    return machine !== null && machine === thisMachine ? { ...node, treeParentId: id } : node;
-  }
-  const machine = networkId.safeParse(node.openedBy?.machineId);
-  if (node.treeParentId !== undefined || !node.openedBy || !machine.success) return node;
-  const at = machine.data === thisMachine ? null : machine.data;
-  return { ...node, treeParentId: qualify(at, node.openedBy.handle) };
+  const parent = parentOf(node);
+  if (!parent || !networkId.safeParse(parent.machine).success) return node;
+  const at = parent.machine === thisMachine ? null : parent.machine;
+  const treeParentId = qualify(at, parent.session);
+  return treeParentId === node.treeParentId ? node : { ...node, treeParentId };
 }
 
 export function directoryAgents(

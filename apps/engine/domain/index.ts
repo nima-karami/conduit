@@ -2290,8 +2290,7 @@ export function createDomain(deps: DomainDeps): Domain {
     'sessions.reparent': (p, _guard, sender) => {
       const { sessionIds, parentId, when } = p;
       if (
-        !Array.isArray(sessionIds) ||
-        !sessionIds.every((id: unknown) => typeof id === 'string') ||
+        !isStringArray(sessionIds) ||
         (parentId !== null && typeof parentId !== 'string') ||
         (when !== undefined && when !== 'now' && when !== 'finished')
       )
@@ -2300,8 +2299,7 @@ export function createDomain(deps: DomainDeps): Domain {
     },
     'sessions.cancelMove': (p) => {
       const { sessionIds } = p;
-      if (!Array.isArray(sessionIds) || !sessionIds.every((id: unknown) => typeof id === 'string'))
-        return { ok: false, reason: 'invalid_selection' };
+      if (!isStringArray(sessionIds)) return { ok: false, reason: 'invalid_selection' };
       parentMoves.cancel(sessionIds);
       return { ok: true };
     },

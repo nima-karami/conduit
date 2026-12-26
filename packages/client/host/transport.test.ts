@@ -2715,7 +2715,7 @@ it('joins keys only while earlier ones are still under way', async () => {
   const seqs = events.flatMap((event) => (event.t === 'typing' ? [event.seq] : []));
   answer();
   await vi.waitFor(() =>
-    expect(events.length && s.terminal.mock.calls.at(-1)?.[1]).toEqual({
+    expect(s.terminal.mock.calls.at(-1)?.[1]).toEqual({
       t: 'typed',
       seq: seqs.at(-1),
     }),

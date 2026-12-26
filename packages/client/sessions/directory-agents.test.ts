@@ -46,12 +46,7 @@ it('leaves an opener whose machine has no network id as it is', () => {
 });
 
 it('knows a parent on this computer that another machine names in full', () => {
-  const own = { id: 'x', treeParentId: qualify(MACHINES.workstation, 'parent') } as never;
-  expect(withParentElsewhere<{ treeParentId?: string } & never>(own, MACHINES.workstation)).toEqual(
-    {
-      id: 'x',
-      treeParentId: 'parent',
-    },
-  );
+  const own = { ...opened, treeParentId: qualify(MACHINES.workstation, 'parent') };
+  expect(withParentElsewhere(own, MACHINES.workstation).treeParentId).toBe('parent');
   expect(withParentElsewhere(own, MACHINES.mac)).toBe(own);
 });

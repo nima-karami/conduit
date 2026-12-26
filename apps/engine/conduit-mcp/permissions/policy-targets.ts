@@ -123,14 +123,14 @@ export function captureTargets(tool: ToolName, args: Args, caller: TargetCaller,
 }
 
 /**
- * A remote principal reaches a session only when it opened it (reach `opened`). A remote lead's
- * handle is only unique on its own machine, so the machine must match too.
+ * A remote principal reaches a session only while it is its parent (reach `opened`). A handle is
+ * only unique on its own machine, so the machine must match too.
  */
-export function openedByRemote(
-  opener: SessionOpener | null | undefined,
+export function isRemoteParentOf(
+  parent: SessionOpener | null | undefined,
   principal: { handle: string; machineId: string },
 ): boolean {
-  return opener?.machineId === principal.machineId && opener.handle === principal.handle;
+  return parent?.machineId === principal.machineId && parent.handle === principal.handle;
 }
 
 export function resolveTargets(

@@ -1,5 +1,5 @@
 import type { SessionEntry } from '@conduit/protocol/network/directory';
-import { split } from '@conduit/workspace/contracts/machine-id';
+import { wouldCreateTreeCycle } from '@conduit/workspace/agent-tree';
 import {
   CornerDownRight,
   LogOut,
@@ -83,29 +83,28 @@ export function useAgentActions(): AgentActions {
     const mine = (row: AgentRow) => row.session.access === 'owner';
     const controls = (row: AgentRow) =>
       row.session.access !== 'view' && row.machine.online !== false;
-    const agentAt = (id: string) => {
-      const at = split(id);
-      const machine = at.machine ?? store.thisMachine;
-      return store
-        .directory()
-        ?.sessions.find((entry) => entry.machine === machine && entry.session === at.id);
+    const agentAt = (id: string) =>
+      store.directory()?.sessions.find((entry) => agentId(entry, store.thisMachine) === id);
+    const deviceOf = (entry: SessionEntry) =>
+      sessionMachine(
+        store.directory()?.machines.find(({ id }) => id === entry.machine),
+        entry,
+      );
+    const parentKeys = () => {
+      const up = new Map(
+        store
+          .directory()
+          ?.sessions.map((entry) => [
+            sessionKey(entry),
+            entry.openedBy ? sessionKey(entry.openedBy) : null,
+          ]),
+      );
+      return (key: string) => up.get(key) ?? null;
     };
-    /** Under one of its own subagents it would direct itself. */
-    const isAbove = (key: string, below: SessionEntry) => {
-      const byKey = new Map(store.directory()?.sessions.map((entry) => [sessionKey(entry), entry]));
-      const seen = new Set<string>();
-      for (let at: string | null = sessionKey(below); at && !seen.has(at); ) {
-        if (at === key) return true;
-        seen.add(at);
-        const up: SessionEntry['openedBy'] = byKey.get(at)?.openedBy ?? null;
-        at = up ? sessionKey(up) : null;
-      }
-      return false;
-    };
-    const canDirect = (row: AgentRow, parent: SessionEntry) =>
+    const canDirect = (row: AgentRow, parent: SessionEntry, parentOf = parentKeys()) =>
       parent.access !== 'view' &&
-      !isAbove(row.key, parent) &&
-      !(row.session.openedBy && sessionKey(row.session.openedBy) === sessionKey(parent));
+      parentOf(row.key) !== sessionKey(parent) &&
+      !wouldCreateTreeCycle(parentOf, new Set([row.key]), sessionKey(parent));
     const moveUnder = async (row: AgentRow, parent: SessionEntry | null) => {
       const { failure, waiting } = await moveAgents(
         [address(row)],
@@ -116,13 +115,10 @@ export function useAgentActions(): AgentActions {
           describe(id) {
             const entry = agentAt(id);
             const up = entry?.openedBy;
-            const above =
-              up && store.directory()?.sessions.find((s) => sessionKey(s) === sessionKey(up));
-            const machine = store.directory()?.machines.find(({ id }) => id === entry?.machine);
-            const device = entry && sessionMachine(machine, entry);
+            const device = entry && deviceOf(entry);
             return {
               name: entry?.title,
-              parent: above?.title,
+              parent: up ? agentAt(agentId(up, store.thisMachine))?.title : undefined,
               machine: device?.name,
               offline: device?.online === false,
             };
@@ -208,8 +204,7 @@ export function useAgentActions(): AgentActions {
       go({ view: 'editor', session: address(row) });
     };
     const targetName = (entry: SessionEntry) => {
-      const machine = store.directory()?.machines.find(({ id }) => id === entry.machine);
-      const { name } = sessionMachine(machine, entry);
+      const { name } = deviceOf(entry);
       return name ? `${entry.title} · ${name}` : entry.title;
     };
     const rowMenu = (row: AgentRow): MenuEntry[] => {
@@ -234,20 +229,23 @@ export function useAgentActions(): AgentActions {
           label: SIDEBAR_STR.menu.moveUnder,
           icon: <CornerDownRight size={15} />,
           ...blocked,
-          submenu: () => [
-            {
-              label: SIDEBAR_STR.menu.topLevel,
-              disabled: !row.session.openedBy,
-              onClick: () => void moveUnder(row, null),
-            },
-            ...(store.directory()?.sessions ?? [])
-              .filter((entry) => entry.state !== 'ended' && canDirect(row, entry))
-              .map((entry) => ({
-                key: sessionKey(entry),
-                label: targetName(entry),
-                onClick: () => void moveUnder(row, entry),
-              })),
-          ],
+          submenu: () => {
+            const parents = parentKeys();
+            return [
+              {
+                label: SIDEBAR_STR.menu.topLevel,
+                disabled: !row.session.openedBy,
+                onClick: () => void moveUnder(row, null),
+              },
+              ...(store.directory()?.sessions ?? [])
+                .filter((entry) => entry.state !== 'ended' && canDirect(row, entry, parents))
+                .map((entry) => ({
+                  key: sessionKey(entry),
+                  label: targetName(entry),
+                  onClick: () => void moveUnder(row, entry),
+                })),
+            ];
+          },
         },
         mine(row)
           ? {

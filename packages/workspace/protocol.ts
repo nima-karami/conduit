@@ -474,7 +474,9 @@ export type SessionOpReason =
   | 'server-unavailable'
   | 'invalid-name'
   | 'invalid_selection'
+  /** Only a Conduit from before moves across machines says this. */
   | 'missing_session'
+  | 'agent_ended'
   | 'cycle'
   | 'busy'
   | 'parent_ended'

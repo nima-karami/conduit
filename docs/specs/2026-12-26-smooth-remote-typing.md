@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: active
 date: 2026-12-26
 ---
 
@@ -48,8 +48,8 @@ above other traffic between two machines.
 | Joining keys; `typing` and `typed` events | `packages/client/host/remote-session.ts` |
 
 Matching the *screen* instead of the output bytes is what makes this work for agents: Claude Code and Codex redraw their line
-with cursor moves, so the typed letter never comes back as a plain echo. Recordings of Claude Code 2.1.358, Codex 0.179.0, zsh
-and vim are in `test/fixtures/typing-echo/`. The idea of proving an echo before showing guesses is Mosh's.
+with cursor moves, so the typed letter never comes back as a plain echo. Recordings of Claude Code 2.1.358, Codex 0.179.0 and zsh
+are in `test/fixtures/typing-echo/`. The idea of proving an echo before showing guesses is Mosh's.
 
 Nothing changes between machines: an older Conduit on the other side works.
 

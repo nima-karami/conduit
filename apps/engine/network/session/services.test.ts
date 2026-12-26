@@ -1422,6 +1422,45 @@ it("another person's agent never passes for the owner's own", async () => {
   expect(files.join('')).not.toContain('"trust":"own"');
 }, 45_000);
 
+it('settles a waiting move when its parent closes and when a question ends, also signed out', async () => {
+  const e = await startEngine({ listen: true });
+  const [first, second, last, worker] = [
+    await agentOf(e),
+    await agentOf(e),
+    await agentOf(e),
+    await agentOf(e),
+  ];
+  const move = (parentId: string, when?: 'finished') =>
+    e.call('sessions.reparent', {
+      sessionIds: [worker.session],
+      parentId,
+      ...(when && { when }),
+    });
+  const row = () => sessionsOf(e).find(({ id }) => id === worker.session);
+  const question = z
+    .object({ structuredContent: z.object({ request_id: z.string() }) })
+    .parse(
+      await worker.call('request_input', { kind: 'confirm', title: 'Ship it?', wait_s: 0 }),
+    ).structuredContent;
+  // Moves go through until the engine has heard of the question.
+  let next = first.session;
+  await vi.waitFor(async () => {
+    const answer = await move(next);
+    if (row()?.treeParentId !== next)
+      return expect(answer).toMatchObject({ result: { ok: false } });
+    next = next === first.session ? second.session : first.session;
+    throw Error('Not busy yet');
+  }, soon);
+  const parent = row()?.treeParentId;
+  await move(next, 'finished');
+  await e.call('sessions.remove', { sessionId: next });
+  await vi.waitFor(() => expect(row()?.pendingParent).toMatchObject({ ended: true }), soon);
+  await move(last.session, 'finished');
+  expect(row()?.treeParentId).toBe(parent);
+  await worker.call('withdraw_request', question);
+  await vi.waitFor(() => expect(row()?.treeParentId).toBe(last.session), soon);
+}, 60000);
+
 it('tells a lead once when its worker goes offline and once when it comes back', async () => {
   const first = await startEngine({ listen: true });
   const second = await startEngine({ listen: true, beside: first });

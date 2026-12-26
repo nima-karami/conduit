@@ -118,3 +118,10 @@ it('says why an agent stayed, and moves the others', async () => {
     failure: 'Awby is offline.',
   });
 });
+
+it('says that the agent itself has ended, not that its Conduit is old', async () => {
+  answers(() => ({ ok: false, reason: 'agent_ended' }));
+  expect(await moveAgents([onLinux('b')], 'lead', context())).toMatchObject({
+    failure: 'It has ended.',
+  });
+});

@@ -42,7 +42,7 @@ import type { SessionOpResult } from '../sessions/session-ops';
 import { listAgentsOutput } from './agent-listing';
 import { isRefusedLeaf, resolveAgentArg } from './agent-resolve';
 import type { GitCall } from './git-refs';
-import { openedByRemote } from './permissions/policy-targets';
+import { isRemoteParentOf } from './permissions/policy-targets';
 import { ROUTED_TOOLS } from './remote-routing';
 import {
   type AgentListing,
@@ -443,7 +443,7 @@ class Window {
 
 /**
  * Who a tool acts for. A local caller has its session and that session's home folder. A remote
- * lead (plan decision 4) has neither: it reaches only what it opened, and relative paths mean
+ * lead (plan decision 4) has neither: it reaches only its subagents, and relative paths mean
  * nothing to it.
  */
 export type Actor = { sessionId: string | null; remote?: RemoteCaller };
@@ -491,7 +491,7 @@ export function reachAdmits(
   if (reach === 'any') return true;
   if (actor.remote?.granted) return reach !== 'self';
   if (actor.remote !== undefined)
-    return reach !== 'self' && openedByRemote(t.remoteParent ?? null, actor.remote);
+    return reach !== 'self' && isRemoteParentOf(t.remoteParent ?? null, actor.remote);
   if (actor.sessionId === null) return false;
   if (t.sessionId === actor.sessionId) return true;
   if (reach === 'opened' && t.parentSessionId === actor.sessionId) return true;

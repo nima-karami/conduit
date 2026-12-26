@@ -156,7 +156,7 @@ it('refuses a whole selection that holds the new parent’s own ancestor or an u
   const target = add(add(top));
   const peer = add();
   expect(moves.move([top, peer], target)).toEqual({ ok: false, reason: 'cycle' });
-  expect(moves.move([peer, 'missing'], target)).toEqual({ ok: false, reason: 'missing_session' });
+  expect(moves.move([peer, 'missing'], target)).toEqual({ ok: false, reason: 'agent_ended' });
   expect(moves.move([peer, peer], target)).toEqual({ ok: false, reason: 'invalid_selection' });
   expect(parent(peer)).toBeUndefined();
   const opener = sessions.get(target)?.openedBy;

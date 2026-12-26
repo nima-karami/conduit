@@ -1,6 +1,6 @@
-import { qualify } from '@conduit/workspace/contracts/machine-id';
 // @vitest-environment jsdom
 
+import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -1250,6 +1250,18 @@ it('keeps an opened agent of another machine under its parent here', async () =>
     thisMachine: PARENT_MACHINE,
   });
   expect(rowIds()).toEqual(['lead', id]);
+  expect(rowEl(id).getAttribute('aria-level')).toBe(
+    String(Number(rowEl('lead').getAttribute('aria-level')) + 1),
+  );
+});
+
+it('keeps an opened agent of someone else under the parent that only the directory names', async () => {
+  const id = `machine:${SUBAGENT_MACHINE}:worker`;
+  await render({
+    sessions: [session('lead'), session(id)],
+    directoryAgents: [{ ...remoteRow('worker', 'lead'), id }],
+    thisMachine: PARENT_MACHINE,
+  });
   expect(rowEl(id).getAttribute('aria-level')).toBe(
     String(Number(rowEl('lead').getAttribute('aria-level')) + 1),
   );

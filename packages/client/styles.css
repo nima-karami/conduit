@@ -1610,6 +1610,9 @@ body.resizing .panel__resize::after {
   background: transparent;
   color: var(--text-dim);
 }
+.session__waiting:hover {
+  color: var(--text);
+}
 .session__moving {
   flex: 0 0 auto;
   display: inline-flex;
@@ -1617,9 +1620,6 @@ body.resizing .panel__resize::after {
   width: 14px;
   height: 20px;
   color: var(--text-dim);
-}
-.session__waiting:hover {
-  color: var(--text);
 }
 .session__fold {
   flex: 0 0 auto;

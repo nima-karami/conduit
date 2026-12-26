@@ -48,6 +48,9 @@ export type RemotePeer = Pick<NetworkPeer, 'open' | 'onState' | 'onEvent' | 'sta
 export type TerminalEvent =
   | ReturnType<typeof terminalDown.parse>
   | { t: 'submit-ready'; ready: boolean }
+  | LocalTerminalEvent;
+/** What happened to the keys typed here. It says nothing about the machine. */
+export type LocalTerminalEvent =
   /** Typed here, and the machine never said it took it. */
   | { t: 'unsent'; data: string }
   /** Typed here just now. `seq` only ever grows. */
@@ -75,7 +78,7 @@ export class Unanswered extends ChannelClosed {}
 /** Nobody waits longer for the answer to something they did. */
 const PROMISE_MS = 30_000;
 export const READING = new Set<string>(['list', 'view', 'files.read']);
-type Typed = { data: string; seq: number };
+type Typed = { data: string; seq: number; sent: boolean };
 /** Of the channel's window, so a key held down leaves room for a resize or for giving up control. */
 const KEYS_IN_FLIGHT = 4;
 let keystrokes = 0;
@@ -97,7 +100,8 @@ type Sink = {
   owner(): boolean;
   workbench(ready: boolean, code?: NetworkErrorCode, unsure?: Unsure): void;
   end(code: NetworkErrorCode, unsure: Unsure): void;
-  terminal(id: string, event: TerminalEvent): void;
+  terminal(id: string, event: Exclude<TerminalEvent, LocalTerminalEvent>): void;
+  typing(id: string, event: LocalTerminalEvent): void;
 };
 function failure(error: unknown) {
   return error instanceof ChannelClosed ? (error.code ?? 'machine_offline') : 'invalid';
@@ -105,8 +109,6 @@ function failure(error: unknown) {
 
 export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sink) {
   const unconfirmed = new Map<string, Set<Typed>>();
-  /** The last of the unconfirmed keys, when it still waits here for its turn. */
-  const held = new Map<string, Typed>();
   const replies = createReplies();
   const pending = new Map<string, Pending>();
   const terminals = new Map<string, Promise<Channel>>();
@@ -171,7 +173,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     for (const call of pending.values()) call.lost(code);
     replies.clear();
     terminals.clear();
-    if (code === 'signed_out' || code === 'no_access') forgetTyped();
+    if (code === 'signed_out' || code === 'no_access') unconfirmed.clear();
     for (const channel of attached.values()) {
       lostSubmits(channel);
       channel.close(code);
@@ -367,7 +369,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (message.type === 'term:dispose' || message.type === 'term:start') {
       terminals.delete(id);
       // A closed terminal's text goes with it; a restarted one keeps what it was owed.
-      if (message.type === 'term:dispose') forgetTyped(id);
+      if (message.type === 'term:dispose') unconfirmed.delete(id);
       const old = attached.get(id);
       attached.delete(id);
       if (old) {
@@ -390,7 +392,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
           sink.terminal(id, { t: 'submit-ready', ready: supportsSubmit !== undefined });
           ch.onClose((code) => {
             lostSubmits(ch);
-            if (code === 'no_access' || code === 'session_ended') forgetTyped(id);
+            if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
             if (attached.get(id) === ch) attached.delete(id);
             if (terminals.get(id) !== opening) return;
             terminals.delete(id);
@@ -412,7 +414,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
               event.t === 'refused' &&
               (event.error === 'no_access' || event.error === 'session_ended')
             )
-              forgetTyped(id);
+              unconfirmed.delete(id);
             sink.terminal(id, event);
             // The machine says so before it acknowledges the input it refused.
             if (event.t === 'refused' && event.error === 'controlled_by_other')
@@ -493,24 +495,28 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   function type(id: string, data: string) {
     if (!isCountedInput(data)) return command(id, { t: 'input', data });
     const seq = ++keystrokes;
-    sink.terminal(id, { t: 'typing', data, seq });
-    const last = held.get(id);
+    sink.typing(id, { t: 'typing', data, seq });
+    const last = held(id);
     if (last && joins(last.data, data)) {
       last.data += data;
       last.seq = seq;
       return;
     }
     flush(id);
-    const typed = { data, seq };
+    const typed = { data, seq, sent: false };
     const waiting = unconfirmed.get(id) ?? new Set();
     unconfirmed.set(id, waiting.add(typed));
-    held.set(id, typed);
     if (waiting.size <= KEYS_IN_FLIGHT || !joins(data, data)) flush(id);
   }
+  /** The last keys, while they wait here for their turn. */
+  function held(id: string) {
+    const last = [...(unconfirmed.get(id) ?? [])].at(-1);
+    return last?.sent ? undefined : last;
+  }
   function flush(id: string) {
-    const typed = held.get(id);
+    const typed = held(id);
     if (!typed) return;
-    held.delete(id);
+    typed.sent = true;
     terminal(id, { t: 'input', data: typed.data }, typed);
   }
   /** Anything but keys, in its place among them. */
@@ -518,19 +524,9 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     flush(id);
     terminal(id, body);
   }
-  function forgetTyped(id?: string) {
-    if (id === undefined) {
-      unconfirmed.clear();
-      held.clear();
-    } else {
-      unconfirmed.delete(id);
-      held.delete(id);
-    }
-  }
   function confirmed(id: string, typed: Typed) {
     const waiting = unconfirmed.get(id);
     const found = waiting?.delete(typed) ?? false;
-    if (held.get(id) === typed) held.delete(id);
     if (!waiting?.size) unconfirmed.delete(id);
     return found;
   }
@@ -539,15 +535,15 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (!unconfirmed.get(id)?.has(typed)) return;
     for (const earlier of [...(unconfirmed.get(id) ?? [])]) {
       confirmed(id, earlier);
-      sink.terminal(id, { t: 'unsent', data: earlier.data });
+      sink.typing(id, { t: 'unsent', data: earlier.data });
       if (earlier === typed) break;
     }
     // Nothing is under way any more that could bring its turn.
-    const last = held.get(id);
+    const last = held(id);
     if (last && unconfirmed.get(id)?.size === 1) lost(id, last);
   }
   function refuse(id: string, code: NetworkErrorCode) {
-    if (code === 'no_access' || code === 'session_ended') forgetTyped(id);
+    if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
     terminals.delete(id);
     attached.get(id)?.close(code);
     sink.terminal(id, { t: 'refused', error: code });
@@ -566,7 +562,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         }
         await ch.send(JSON.stringify(terminalUp.parse(body)));
         if (typed && confirmed(id, typed)) {
-          sink.terminal(id, { t: 'typed', seq: typed.seq });
+          sink.typing(id, { t: 'typed', seq: typed.seq });
           flush(id);
         }
       })

@@ -103,6 +103,8 @@ function reasonOf(reply: Reply, parentElsewhere: boolean, machine: string) {
       return failed.parentEnded;
     case 'no_access':
       return failed.noAccess;
+    case 'agent_ended':
+      return failed.ended;
     case 'missing_session':
       // What a Conduit from before moves across machines says of a parent it can't find.
       return parentElsewhere && machine ? failed.update(machine) : failed.unknown;

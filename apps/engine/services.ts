@@ -97,6 +97,7 @@ import { createMachineSettings } from './network/session/machine-settings';
 import { withStarts } from './network/session/remote-starts';
 import { waitingQuestions } from './network/session/waiting-questions';
 import { parentAddress, startForAgent, terminalFolder } from './network/tasks/agent-starts';
+import { same } from './network/tasks/chain';
 import { callAgentTool, signedInNetwork } from './network/tasks/network-port';
 import { createRuntimeServices } from './runtime';
 import { createSizeArbiter } from './runtime/size-owner';
@@ -327,6 +328,12 @@ export function createServices(o: ServicesOptions) {
   let sessionsRelay: ReturnType<typeof createSessionLifecycle> | undefined;
   let started = false;
   const networkMachine = () => sessionsRelay?.machine() ?? null;
+  /** An agent as the directory last had it. */
+  const listed = ({ machine, session }: SessionParent) =>
+    sessionsRelay
+      ?.agents()
+      ?.directory()
+      ?.sessions.find((s) => s.machine === machine && s.session === session);
   async function tellMove(change: ParentChange) {
     const network = sessionsRelay?.agents();
     const here = networkMachine();
@@ -356,6 +363,11 @@ export function createServices(o: ServicesOptions) {
   function settleMoves() {
     if (started) domain.settleMoves();
   }
+  function agentsChanged() {
+    sessionsRelay?.changed();
+    invalidateSessions();
+    settleMoves();
+  }
   let workbench: WorkbenchModule | undefined;
   /** Sessions whose agent waits for an answer to a question of Conduit's own, and how many. */
   let waiting: ReadonlyMap<string, number> = new Map();
@@ -370,6 +382,7 @@ export function createServices(o: ServicesOptions) {
     if (next === reportedQuestions) return;
     reportedQuestions = next;
     sessionsRelay?.asksChanged();
+    settleMoves();
   }
   function asksChanged(pending: readonly PendingAsk[]) {
     asks = pending;
@@ -386,9 +399,8 @@ export function createServices(o: ServicesOptions) {
     });
   const emit: ServerEventSink = (type, data) => {
     if (type === 'sessions.changed') {
-      sessionsRelay?.changed();
+      agentsChanged();
       configChanged('sessionRules');
-      invalidateSessions();
       return;
     }
     if (type === 'data.changed' && 'store' in data && data.store === 'projects')
@@ -699,24 +711,17 @@ export function createServices(o: ServicesOptions) {
         // Signed in but not connected yet: its tasks aren't known, so it may have one.
         const calls = sessionsRelay?.agents()?.calls;
         return (
-          !calls ||
-          calls
-            .taskParents({ machine: here, session })
-            .some((of) => of.machine === parent.machine && of.session === parent.session)
+          !calls || calls.taskParents({ machine: here, session }).some((of) => same(of, parent))
         );
       },
-      hasEnded({ machine, session }) {
+      hasEnded(agent) {
         const seen = sessionsRelay?.agents()?.directory();
-        const host = seen?.machines.find(({ id }) => id === machine);
-        const row = seen?.sessions.find((s) => s.machine === machine && s.session === session);
+        const host = seen?.machines.find(({ id }) => id === agent.machine);
+        const row = listed(agent);
         if (row) return row.state === 'ended';
         return !!host && host.access !== 'locked' && host.online && host.remoteAccess;
       },
-      parentElsewhere: ({ machine, session }) =>
-        sessionsRelay
-          ?.agents()
-          ?.directory()
-          ?.sessions.find((s) => s.machine === machine && s.session === session)?.openedBy ?? null,
+      parentElsewhere: (agent) => listed(agent)?.openedBy ?? null,
       mayDirect({ machine, session: agent }, session, by) {
         const network = sessionsRelay?.agents();
         const here = networkMachine();
@@ -1105,9 +1110,7 @@ export function createServices(o: ServicesOptions) {
   });
   const server = mcp;
   const offChange = attention.onChange(() => {
-    sessionsRelay?.changed();
-    invalidateSessions();
-    settleMoves();
+    agentsChanged();
   });
   const offEdge = attention.onEdge((edge) => emit('attention.edge', edge));
   // Startup's own health is the start() verdict; forwarding reconcile's publish would report

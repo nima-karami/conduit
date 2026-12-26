@@ -1,5 +1,6 @@
-import { id as networkId } from '@conduit/protocol/network/result';
 // Node-free: the renderer imports commandLabel for card labels and the tools dialog.
+
+import { id as networkId } from '@conduit/protocol/network/result';
 import { type AgentRegistry, RESERVED_AGENT_ID_PREFIX } from '../agents/agent-registry';
 import { commandLeaf } from '../agents/launch-args';
 import { modelArgsFor } from '../conduit-mcp/adapters';

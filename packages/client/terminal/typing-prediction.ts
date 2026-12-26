@@ -11,10 +11,7 @@ export interface Line {
   /** Everything from the cursor on is a dim hint, which the first letter replaces. */
   hint: boolean;
 }
-export interface PredictedLine {
-  row: number;
-  cells: readonly string[];
-  col: number;
+export interface PredictedLine extends Omit<Line, 'hint'> {
   /** The columns that differ from the terminal, cursor included: from, up to but not including to. */
   from: number;
   to: number;
@@ -205,7 +202,14 @@ export function createTypingPrediction() {
       proven = false;
       oddSince = null;
     },
-    /** Something is still open, so `check` must be called again soon. */
+    /** When time alone can settle something, so `check` must be called then. */
+    due(): number | null {
+      if (barrier && barrier.handledAt !== null) return barrier.handledAt + QUIET_MS;
+      if (steps.length === 0) return null;
+      if (oddSince !== null) return oddSince + REDRAW_MS;
+      return steps[0].handledAt === null ? null : steps[0].handledAt + ECHO_MS;
+    },
+    /** Something is still open. */
     waiting: () => steps.length > 0 || barrier !== null,
     predicted(): PredictedLine | null {
       const last = steps.at(-1)?.line;

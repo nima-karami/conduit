@@ -1,7 +1,6 @@
-const plural = new Intl.PluralRules(undefined);
-const number = new Intl.NumberFormat(undefined);
-const agents = (n: number) =>
-  `${number.format(n)} ${plural.select(n) === 'one' ? 'agent' : 'agents'}`;
+import { SIDEBAR_STR } from './sidebar-strings';
+
+const { agentCount: agents } = SIDEBAR_STR;
 
 export const MOVE_STR = {
   title: (agent: string, parent: string) => `${agent} is working for ${parent}`,
@@ -27,6 +26,7 @@ export const MOVE_STR = {
     offline: (machine: string) => `${machine} is offline.`,
     update: (machine: string) => `Update Conduit on ${machine} to move its agents.`,
     parentEnded: 'The new parent has ended.',
+    ended: 'It has ended.',
     noAccess: 'The new parent’s owner needs access to it that includes their agents.',
     unknown: 'Conduit didn’t confirm the move.',
   },

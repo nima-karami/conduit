@@ -24,7 +24,7 @@ export type ReparentResult =
   | { ok: true }
   | {
       ok: false;
-      reason: 'invalid_selection' | 'missing_session' | 'parent_ended' | 'cycle' | 'no_access';
+      reason: 'invalid_selection' | 'agent_ended' | 'parent_ended' | 'cycle' | 'no_access';
     }
   /** These work for a parent and stay until someone says when. The others have moved. */
   | { ok: false; reason: 'busy'; busy: string[] };

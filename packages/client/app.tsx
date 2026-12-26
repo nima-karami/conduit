@@ -4948,7 +4948,6 @@ function Workbench() {
             { label: SIDEBAR_STR.menu.topLevel, onClick: () => move.run(null) },
             ...move.targets.map((target) => ({
               key: target.id,
-              ...unavailable(sessionRestrictions(remoteOf(target.id)).control),
               label: target.name,
               onClick: () => move.run(target.id),
             })),

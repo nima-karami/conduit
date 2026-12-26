@@ -86,15 +86,15 @@ export function createParentMoves(d: ParentMoveDeps) {
       if (moving.size === 0 || moving.size !== ids.length)
         return { ok: false, reason: 'invalid_selection' };
       const to = read(parentId);
-      if (ids.some((id) => !sessions.get(id))) return { ok: false, reason: 'missing_session' };
+      if (ids.some((id) => !sessions.get(id))) return { ok: false, reason: 'agent_ended' };
       if (to && gone(to)) return { ok: false, reason: 'parent_ended' };
       if (loops(moving, to)) return { ok: false, reason: 'cycle' };
       if (to?.machine && !ids.every((id) => d.mayDirect(to, id, by)))
         return { ok: false, reason: 'no_access' };
-      const busy = ids.filter((id) => !same(current(id), to) && interrupts(id));
-      const waits = new Set(when === 'now' ? [] : busy);
-      for (const id of ids) if (!waits.has(id)) apply(id, to);
-      if (busy.length === 0 || when === 'now') return { ok: true };
+      const busy =
+        when === 'now' ? [] : ids.filter((id) => !same(current(id), to) && interrupts(id));
+      for (const id of ids) if (!busy.includes(id)) apply(id, to);
+      if (busy.length === 0) return { ok: true };
       if (when === undefined) return { ok: false, reason: 'busy', busy };
       sessions.setPendingParent(busy, { parentId: written(to) });
       return { ok: true };

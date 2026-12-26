@@ -33,6 +33,7 @@ const move = z.strictObject({
   requestId: z.number().optional(),
 });
 
+type OpResult = Extract<HostToWebview, { type: 'session:opResult' }>;
 type SessionCommand =
   | 'sessions.restart'
   | 'sessions.reparent'
@@ -103,7 +104,7 @@ export function createSessionEdits(
     answer(await d.editSession(session, mutation), requestId);
   }
   function answer(
-    { ok, reason, gains, rules, message }: ServerMethods['sessions.mutate']['result'],
+    { ok, reason, gains, rules, message, busy }: Omit<OpResult, 'type' | 'requestId'>,
     requestId?: number,
   ) {
     if (requestId !== undefined)
@@ -115,6 +116,7 @@ export function createSessionEdits(
         ...(gains ? { gains } : {}),
         ...(rules ? { rules } : {}),
         ...(message ? { message } : {}),
+        ...(busy ? { busy } : {}),
       });
     else if (!ok) throw new RpcFault('invalid', 'The agent was not changed');
   }
@@ -152,8 +154,8 @@ export function createSessionEdits(
     who?: Principal,
   ) {
     if (!d.run) throw new RpcFault('unavailable', 'The agent is unavailable');
-    if (!ids) return d.run(method, params);
-    const guard = () => mayStart(ids);
+    const guard = ids && (() => mayStart(ids));
+    if (!guard && !who) return d.run(method, params);
     return who ? d.run(method, params, guard, who) : d.run(method, params, guard);
   }
 
@@ -216,9 +218,7 @@ export function createSessionEdits(
     const { sessionIds, parentId, when, requestId } = parsed(reparent, message);
     const asked = { sessionIds, parentId, ...(when && { when }) };
     const who = d.who === 'local' ? undefined : d.who;
-    if (!d.run) throw new RpcFault('unavailable', 'The agent is unavailable');
-    const result = await d.run('sessions.reparent', asked, undefined, who);
-    d.emit({ type: 'session:opResult', requestId, ...result });
+    answer(await run('sessions.reparent', asked, undefined, who), requestId);
   }
 
   return {

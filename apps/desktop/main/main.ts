@@ -2228,12 +2228,8 @@ app.whenReady().then(() => {
             break;
           }
           // The Dashboard lists the agents of every window, so any of them may be moved.
-          const moved = await callServer('sessions.reparent', {
-            sessionIds,
-            parentId,
-            ...(when && { when }),
-          });
-          replyHere({ type: 'session:opResult', requestId: m.requestId, ...moved });
+          const asked = { sessionIds, parentId, ...(when && { when }) };
+          replyOp(replyHere, m, await callServer('sessions.reparent', asked));
           break;
         }
         case 'session:cancelMove':

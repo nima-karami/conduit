@@ -29,7 +29,7 @@ pointers name today's code, which moves as §5 says.
 | User type | Human or agent | Expertise | Accessibility | Context and state | Jobs, in their words |
 |---|---|---|---|---|---|
 | **The owner** | Human | Expert developer, runs 5–20 agents at once | None stated; English only `[owner, 2026-11-14]` | At a desk for hours, often across two screens. Steps away for unattended runs and comes back to catch up. Dictates most text with Wispr Flow; moves around with the mouse `[owner, 2026-11-14]` | "Keep all my agents moving." "Know the moment one needs me." "See and review what they changed." "Let them hand work to each other." `[owner, 2026-11-14]` |
-| **Agents** | Agent | Reads tool schemas, not the screen | Needs stable names and machine-readable state | Running inside a Conduit terminal, often unattended | Message other agents and the human, open helper sessions, ask for a decision and get the answer `[evidence: packages/workspace/conduit-mcp/tool-policy.ts:6-42]` |
+| **Agents** | Agent | Reads tool schemas, not the screen | Needs stable names and machine-readable state | Running inside a Conduit terminal, often unattended | Message other agents and the human, open subagents, ask for a decision and get the answer `[evidence: packages/workspace/conduit-mcp/tool-policy.ts:6-42]` |
 | **A few other developers** | Human | Developers | Unknown | Unknown | Secondary: Conduit is built for the owner; a few others use it `[owner, 2026-11-14]`. No onboarding is designed for them |
 
 The owner is the user every screen is designed for, so first-run and empty states stay short; there's no tutorial `[owner, 2026-11-14]`. Agents are users of the tools, not the
@@ -56,10 +56,10 @@ them.
 | Agent list with state (Needs you, Working, Done, Idle, Stopped) | constant | heart | "which one needs me?" | pointer | yes (state changes) | annoyance → lost work | owner | Left pane, Agents; Dashboard, Agents |
 | Needs you count | constant | heart | glancing at the window | pointer | yes | lost work (an agent stalls) | owner | App bar, the bell |
 | Request queue: agent questions, approvals, stuck prompts, failed auto-resumes | several times a session | heart | an agent is blocked on you | pointer, voice (text field) | yes | lost work or harm (a wrong approval) | owner, agents | List under the bell; pop-up or tab to answer `[owner, 2026-11-14; CON-10]` |
-| Start an agent (new session) | several times a session | core | a new task or a helper | pointer | no | annoyance | owner, agents (open_session) | Left pane +, Dashboard's add button, palette, empty centre |
+| Start an agent (new session) | several times a session | core | a new task or a subagent | pointer | no | annoyance | owner, agents (open_session) | Left pane +, Dashboard's add button, palette, empty centre |
 | Switch between agents | constant | core | following work | pointer | no | annoyance | owner | Left pane row click or command palette. Select several rows to move, relaunch or close them together. `[evidence: CHANGELOG 0.78.0]` |
 | Spaces (group agents by project) | daily | supporting | organising a project | pointer | no | annoyance | owner | Left pane, Spaces; Dashboard, Agents |
-| Lead and sub-agents tree | several times a session | core | a lead opened helpers | pointer | no | annoyance | owner, agents | Left pane and Dashboard, indented under the lead |
+| Parent and subagents tree | several times a session | core | an agent opened subagents, or a person moved one | pointer | no | annoyance | owner, agents | Left pane and Dashboard, indented under the parent |
 | Changes (git status per repo) | several times a session | core | "what did it change?" | pointer | no | lost work | owner | Right pane, Changes |
 | Review (diff walkthrough) | daily | core | before merging an agent's work | pointer, keyboard | no | harm (bad code merged) | owner | Centre, a Review tab |
 | Files and find in files | several times a session | supporting | looking something up | pointer | no | annoyance | owner | Right pane, Files. Drag selected items out to another app or into another Conduit window. `[evidence: CHANGELOG 0.79.0; packages/client/files/folder-section.tsx:468; apps/desktop/main/main.ts:1313]` |
@@ -108,7 +108,7 @@ only the left pane and the empty centre show.
 
 | Place | Its job | What lives here | How you get here |
 |---|---|---|---|
-| **Left pane** | Choose a space and an agent; see every agent's state | Spaces; Agents with their count, status groups and helper sessions; search; New agent. No Settings, machines, people or Library. Signed out, Sign in at its foot `[evidence: packages/client/sessions/sidebar.tsx]` | Mod+B hides it |
+| **Left pane** | Choose a space and an agent; see every agent's state | Spaces; Agents with their count, status groups and subagents; search; New agent. No Settings, machines, people or Library. Signed out, Sign in at its foot `[evidence: packages/client/sessions/sidebar.tsx]` | Mod+B hides it |
 | **Centre** | Work with the agent | Tabs: its terminal first, then files, diffs, reviews, web pages, history; splits. The open tab flows into the bar below it. In the centre, the agent's name is only on its tab. `[evidence: packages/client/shell/center-pane.tsx]` | Click an agent |
 | **Agent bar** | What you can do to the agent | Permissions, timed messages, session menu on its own button. Only when it applies: the picture of someone else in control, with Take control. Release is in the session menu. On a file tab: the file's path and file actions | Under the tabs |
 | **Right pane** | What the agent changed and said | Files, Changes, Messages, with counts. An icon rail at its right edge; rail and panel are one full-height card | Pick a rail icon; pick it again to close the panel. The rail stays |
@@ -150,7 +150,7 @@ with Back.
 ## 6. Flows
 
 ### Start an agent
-- **Trigger:** a new task, or a lead needs a helper.
+- **Trigger:** a new task, or an agent needs a subagent.
 - **Steps:**
   1. Click + in the left pane's Agents heading, or add in Dashboard → the New agent dialog opens with the last launcher and folders.
   2. Pick the machine (when there are several), agent CLI, folders and an optional role brief → Launch. Folders on another machine are picked in the folder browser.
@@ -190,11 +190,11 @@ with Back.
 - **Failures:** "Couldn't read git status" → Retry `[evidence: packages/client/source-control/changes-view.tsx:324-329]`.
 
 ### Agents hand work to each other
-- **Trigger:** a lead splits work across helpers.
+- **Trigger:** an agent splits work across subagents.
 - **Steps:**
-  1. The lead opens helpers (`open_session`) → they nest under it in the left pane, on any machine.
+  1. The parent opens subagents (`open_session`) → they nest under it in the left pane, on any machine.
   2. They report back with `send_message` → the threads are visible in Messages. Agents can read the Conduit guide with `read_guide` `[evidence: apps/engine/conduit-mcp/host.ts:3430; CHANGELOG 0.75.0]`.
-- **Done when:** the lead has its helpers' reports.
+- **Done when:** the parent has its subagents' reports.
 - **Failures:** a thread pauses after N agent messages → "Allow 20 more" `[evidence: packages/client/messages/conduit-mcp-strings.ts:142]`.
 
 ### Work across machines
@@ -218,7 +218,7 @@ with Back.
 
 | Place | Empty | Loading | Error | Too much | Stale or offline | No permission |
 |---|---|---|---|---|---|---|
-| Left pane | "No agents yet" + Start an agent | "Loading agents…" | — | Sub-agents fold; Stopped starts folded | Stale sessions: Relaunch / Close all stale | — |
+| Left pane | "No agents yet" + Start an agent | "Loading agents…" | — | Subagents fold; Stopped starts folded | Stale sessions: Relaunch / Close all stale | — |
 | Centre | "Point an agent at a directory" + routes | — | Retry launch; process exited; missing home | Tab overflow | "Reconnecting — input paused" | Workspace Trust prompt |
 | Changes | "The working tree is clean" | "Updating… · last read X ago" | "Couldn't read git status" + Retry | Per-repo lists | — | — |
 | Messages | First-run line; "No messages in this scope" | — | "Messages couldn't be loaded" + Retry | Thread pause + Allow 20 more | — | "Messaging is turned off" + Open Settings |
@@ -235,7 +235,7 @@ Badge counts are not capped today `[evidence: packages/client/messages/conduit-m
 |---|---|---|
 | A group of agents for one project | **Space** (All, No space) | project `[evidence: CHANGELOG "Projects are called Spaces"]` |
 | One running program in a Conduit terminal: an agent CLI, a shell, anything | **Session**; when the program is an agent CLI you may say "agent" about what runs in it `[owner, 2026-11-14: leaning to session]` | agent (as the name of the thing in the list), terminal, process; today both "agent" and "session" are used `[evidence: packages/client/sessions/sidebar-strings.ts:62-130]` |
-| A session another session opened | **Helper session**; the opener is its **lead** `[proposed]` | sub-agent, child |
+| A session that another session directs | **Subagent**; the other is its **parent**, at first the opener | helper, child; lead and worker, which are permission roles |
 | Something that needs the human | **Request**; the list is **Needs you** | notification, decision, approval (for the whole list) `[owner, 2026-11-14]` |
 | The three request types | **Approve · Answer · Review** `[owner, 2026-11-14; CON-10 iter-7]` | Permission, Choose, Question, Confirm, Attend, in the UI |
 | The two docks either side of the centre | **Left pane** and **right pane**: the docks keep their place, so the names stay true `[owner, 2026-11-14]` | side panel, explorer, sidebar |
@@ -299,5 +299,5 @@ Badge counts are not capped today `[evidence: packages/client/messages/conduit-m
 | earlier | Agents run their own CLIs on the owner's subscriptions; no API-key chat UI | owner | Subscriptions can't power the SDK `[evidence: docs/specs/INDEX.md]` |
 
 **Open questions, most blocking first:**
-1. **Session: final?** You lean to "session". Alternatives considered: *terminal* (true but plain, and it hides that an agent is working), *run* (suggests something that ends), *tab* (a UI detail). Recommendation: **session**. It's what tmux and terminals call a running program you come back to, and it already matches the code. If agreed, the left pane's "Agents" heading becomes "Sessions", "New agent" becomes "New session", and "sub-agent" becomes "helper session".
+1. **Session: final?** You lean to "session". Alternatives considered: *terminal* (true but plain, and it hides that an agent is working), *run* (suggests something that ends), *tab* (a UI detail). Recommendation: **session**. It's what tmux and terminals call a running program you come back to, and it already matches the code. If agreed, the left pane's "Agents" heading becomes "Sessions", "New agent" becomes "New session", and "subagent" stays.
 2. **The feature register (§4):** correct how often, how important and the cost of a miss.

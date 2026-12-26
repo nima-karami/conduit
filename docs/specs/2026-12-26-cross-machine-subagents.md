@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: active
 date: 2026-12-26
 ---
 
@@ -111,20 +111,21 @@ on B, unless noted.
 - **Record.** The subagent's machine owns its parent and is the only writer. A session keeps `openedBy` as history and gains
   one current parent: a local session, a `{machine, session}` address, or none. Missing means the opener. It is saved with
   the session. A waiting move is saved beside it. An opener that came over an old SSH link has no session address; it stays
-  as history, and that agent shows as having no parent.
+  as history, and that agent sits at the top level.
 - **Published twice.** The directory's `openedBy` carries the current parent in its present shape, so an older Cloud keeps
   working. The session state sent to a window or device gains the current parent (with its machine) and the waiting move,
   filtered to what the viewer may see. The tree reads these first. An older client nests from the directory only, and may
   show the opener for a session it has open.
 - **Move request.** Set: sessions, new parent or none, and `now`, `when finished` or no choice yet. Cancel: sessions. Both go
-  to the subagent's own machine, whose engine decides; the renderer's checks are only for the drop cue. Each machine says
-  whether it supports moves, so an older one is known before the drop.
+  to the subagent's own machine, whose engine decides; the renderer's checks are only for the drop cue. An older Conduit
+  can't find a parent on another machine; the person is then told to update that machine.
 - **Who may move.** Whoever the permission system lets. The person needs Control of the subagent and must be able to message
   the new parent. When the two agents belong to different people, the new parent's person must have access to the subagent that includes their agents (the share's "agents too"
   setting), or the parent could not direct it. Anyone's agent can be the parent of anyone's agent when the shares allow it, in both
   directions. This feature adds no limit of its own. A refusal says which access is missing.
-- **Reply per session:** `moved`, `waiting`, `busy` (mid-task and no choice was sent, so the client opens the dialog),
-  `unchanged`, or an error: `missing_session`, `cycle`, `offline`, `no_access`, `needs_update`.
+- **Reply per request:** done, or `busy` with the sessions that are mid-task when no choice was sent, so the client opens the
+  dialog. Or a refusal: `invalid_selection`, `agent_ended`, `parent_ended`, `cycle`, `no_access`. The client itself knows an
+  offline machine.
 - **Invariants:** one parent at most; never its own ancestor, checked across machines against the directory; the same request
   id applied twice changes nothing and sends no second message; one waiting move per agent, and a later move replaces it.
 - **Tasks are untouched.** A move never edits a task's chain or a `leads` connection.
@@ -163,7 +164,7 @@ Found by reading the source on v0.83.1. Build on these; don't add a second one.
 | Agents are told that a parent is "the agent that opened this session", and `children: true` closes "every session you opened" (tool texts, `conduit-guide.md`) | Reworded to the current parent and its subagents |
 | The same relationship is called "parent", "lead", "sub-agent", "helper" and "worker", in the app and in what agents are told | **Parent** and **subagent**, everywhere it is shown: sidebar, Dashboard (its "Lead" grouping becomes "Parent"), the "Lead group" question filter, start note, message framing, tool texts and `conduit-guide.md` |
 | **Lead** and **Worker** are permission roles in Settings, so using them for the relationship mixes up the two | They mean only the role. A move never changes an agent's role, and a role never decides who is whose parent |
-| Questions are stamped with a parent for the "Lead group" filter, found only on this machine | New questions use the current parent, on any machine. Old ones keep their stamp |
+| Questions are stamped with a parent for the "Lead group" filter, found only on this machine | New questions use the current parent, when it is on this machine. Old ones keep their stamp |
 
 ## 4. Edge cases and failure modes
 
@@ -280,7 +281,7 @@ Feature: Parents across machines
 | Drop target | Itself, a descendant, or an agent the shares don't allow | No cue, "not allowed" cursor | None |
 | Dialog | Open | §2.3 | Three buttons |
 | Dialog | Failed | Closes; error toast with the reason | Drag again |
-| **Move under…** | No possible parent | Disabled: "No other agents to be its parent" | None |
+| **Move under…** | No possible parent | Lists only Top level | None |
 | Whole list | Signed out, Cloud unreachable | This machine's agents still move among themselves. Others follow the offline rows above | None |
 
 Loading, first run and empty lists are unchanged.
@@ -321,4 +322,4 @@ dialog and the waiting row, in every theme.
 None. Decided by the owner on 2026-12-26: a move makes a real parent, on one machine or across; a mid-task agent asks first;
 all three agents are told; permissions decide who may direct whom; an update never undoes a handover.
 
-Three claims in §2.5 were read in the source and not run. Slices 2 and 3 start with a failing test for each.
+**Not done yet:** an end-to-end scenario for a move between two machines, and a check on two real machines.

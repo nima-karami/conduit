@@ -45,12 +45,12 @@ function hasRemoteTarget(value: unknown): boolean {
     return hasRemoteTarget(item);
   });
 }
-/** As the subagent's machine knows the parent: its own by id, any other by full address. */
-function parentFor(machine: string | null, parentId: string) {
-  const parent = split(parentId);
-  if (parent.machine === machine) return parent.id;
-  if (parent.machine === null) throw new MixedMachineError('A parent here needs its full address');
-  return parentId;
+/** An agent as the machine that gets the message knows it: its own by id, any other by full address. */
+function addressFor(machine: string | null, address: string) {
+  const agent = split(address);
+  if (agent.machine === machine) return agent.id;
+  if (agent.machine === null) throw new MixedMachineError('An agent here needs its full address');
+  return address;
 }
 export function routeMessage(input: WebviewToHost) {
   const rule = HOST_RULES[input.type];
@@ -61,12 +61,17 @@ export function routeMessage(input: WebviewToHost) {
       refused: 'This action requires a file or session on this computer.',
     };
   const route = createRoute();
-  const mapped = rule.owner === 'engine' ? mapFields(input, rule.fields, route.strip) : input;
-  const message =
-    mapped.type === 'session:reparent' && mapped.parentId !== null
-      ? { ...mapped, parentId: parentFor(route.machine, mapped.parentId) }
-      : mapped;
-  return { machine: route.machine, message };
+  if (rule.owner !== 'engine') return { machine: null, message: input };
+  const message = mapFields(input, rule.fields, route.strip);
+  // Only now is the machine known, which decides how an address is written.
+  const addresses = Object.entries(rule.fields).flatMap(([field, kind]) => {
+    const value: unknown = kind === 'address' ? Reflect.get(message, field) : null;
+    return typeof value === 'string' ? [[field, addressFor(route.machine, value)] as const] : [];
+  });
+  return {
+    machine: route.machine,
+    message: addresses.length > 0 ? { ...message, ...Object.fromEntries(addresses) } : message,
+  };
 }
 export function qualifyMessage(machine: string | null, message: HostToWebview) {
   if (machine === null) return message;

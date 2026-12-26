@@ -1,12 +1,9 @@
-import type { InputBoxPrompt } from '@conduit/workspace/input-box-rows';
-import { inputBoxTop } from '@conduit/workspace/input-box-rows';
+import { type InputBoxPrompt, inputBoxTop } from '@conduit/workspace/input-box-rows';
 import type { IBufferCell, Terminal } from '@xterm/xterm';
 import type { TerminalEvent } from '../host/remote-session';
 import { cursorLine, rowViews } from './terminal-line';
 import { createTypingPrediction, type PredictedLine } from './typing-prediction';
 
-/** While something is open, a wrong guess must go even if the program draws nothing more. */
-const CHECK_MS = 40;
 const ANSI = [
   'black',
   'red',
@@ -129,11 +126,13 @@ export function bindTypingOverlay(
   function update() {
     overlay.draw(typing.predicted());
     clearTimeout(timer);
-    timer = typing.waiting() ? setTimeout(check, CHECK_MS) : undefined;
+    // A wrong guess must go even if the program draws nothing more.
+    const due = typing.due();
+    timer = due === null ? undefined : setTimeout(check, Math.max(0, due - performance.now()) + 1);
   }
   function check() {
     const line = cursorLine(term);
-    if (line && typing.waiting()) typing.check(line, performance.now());
+    if (line) typing.check(line, performance.now());
     update();
   }
   function reset() {
@@ -141,18 +140,20 @@ export function bindTypingOverlay(
     update();
   }
   const off = events((event) => {
-    const line = cursorLine(term);
     switch (event.t) {
       case 'typing': {
+        const line = cursorLine(term);
         if (!line) return;
         const { cols, rows } = term;
         const box = inputBoxTop(rowViews(term), line.row, { cols, rows, prompt: prompt() });
         typing.typed(event.data, event.seq, line, box !== null);
         return update();
       }
-      case 'typed':
+      case 'typed': {
+        const line = cursorLine(term);
         if (line) typing.handled(event.seq, line, performance.now());
         return update();
+      }
       case 'control':
         return event.you ? undefined : reset();
       case 'unsent':

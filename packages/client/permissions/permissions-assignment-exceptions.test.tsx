@@ -52,7 +52,7 @@ it('edits only supported fields and scopes while preserving the rest of the assi
   // The app's own selects: the browser's look on no platform.
   expect(host.querySelector('select')).toBeNull();
   expect(host.textContent).not.toContain('focus_session');
-  await choose('Reach', 'Sessions it opened');
+  await choose('Reach', 'Its subagents');
   await choose('When', 'Always');
   await choose('Move', 'Never switch your view');
   expect(changed.mock.lastCall?.[0]).toMatchObject({

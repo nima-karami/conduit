@@ -604,17 +604,9 @@ describe('what a person can do to an agent', () => {
     const docs = demoDirectory.sessions.find((s) => s.title === 'Docs site');
     const cart = demoDirectory.sessions.find((s) => s.title === 'Cart page');
     if (!docs || !cart) throw new Error('the demo lost an agent');
-    const thisMachine = createFakeNetwork().store.thisMachine;
-    expect(asked()).toMatchObject(
-      [
-        {
-          sessionIds: [agentId(docs, thisMachine)],
-          parentId: qualify(cart.machine, cart.session),
-        },
-      ].map((m) =>
-        cart.machine === docs.machine ? { ...m, parentId: agentId(cart, thisMachine) } : m,
-      ),
-    );
+    expect(asked()).toMatchObject([
+      { sessionIds: [agentId(docs, null)], parentId: agentId(cart, null) },
+    ]);
     expect(calls).toEqual([]);
   });
 

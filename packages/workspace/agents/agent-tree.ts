@@ -32,7 +32,7 @@ export function sessionTreeParent(session: AgentNode): string | null {
 }
 
 export function wouldCreateTreeCycle(
-  sessions: ReadonlyMap<string, AgentNode>,
+  parentOf: (id: string) => string | null,
   selected: ReadonlySet<string>,
   parentId: string | null,
 ): boolean {
@@ -40,8 +40,7 @@ export function wouldCreateTreeCycle(
   for (let id = parentId; id !== null && !visited.has(id); ) {
     if (selected.has(id)) return true;
     visited.add(id);
-    const parent = sessions.get(id);
-    id = parent ? sessionTreeParent(parent) : null;
+    id = parentOf(id);
   }
   return false;
 }
