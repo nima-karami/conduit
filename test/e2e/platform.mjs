@@ -14,7 +14,7 @@ export function e2ePlatformSupported(platform = process.platform) {
 
 /**
  * Exit code for "nothing ran". Distinct from a pass, an assertion (1), a usage or infra error (2),
- * `e2e:remote --no-wait` (3) and the watchdog (124). See docs/specs/2026-12-18-mac-app.md, criterion 11.
+ * `e2e:remote --no-wait` (3) and the watchdog (124). See docs/specs/archive/2026-12-18-mac-app.md, criterion 11.
  */
 export const EXIT_NOT_RUN = 69;
 

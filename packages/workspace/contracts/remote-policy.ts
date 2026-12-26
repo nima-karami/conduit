@@ -1,4 +1,4 @@
-// Node-free: the renderer may show these. See plan 2026-11-16-remote-ssh-rules, Technical decisions 1.
+// Node-free: the renderer may show these. See docs/specs/archive/2026-11-16-remote-ssh.md §4.7.
 import type { Assignment, Profile } from '../conduit-mcp/policy-types';
 import type { CliKind } from '../conduit-mcp/tool-policy';
 

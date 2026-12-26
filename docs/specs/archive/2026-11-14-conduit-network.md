@@ -1,3 +1,9 @@
+---
+status: superseded
+date: 2026-11-14
+superseded-by: 2026-12-22-network-core.md
+---
+
 # Feature Spec: Conduit network — linked servers across machines and users (CON-16 + CON-17)
 
 > Superseded on 2026-12-22 by [network-core](2026-12-22-network-core.md) and ADR 0008.

@@ -1,7 +1,7 @@
 # ADR 0009: Pages an agent on another machine serves on `localhost`
 
 **Status:** accepted · **Date:** 2026-12-23
-**Spec:** `docs/specs/2026-12-22-network-core.md` §2.5 item 8 · **Plan:** `docs/plans/2026-12-23-one-network-finish.plan.md`
+**Spec:** `docs/specs/archive/2026-12-22-network-core.md` §2.5 item 8 · **Plan:** `docs/plans/2026-12-23-one-network-finish.plan.md`
 **Builds on:** ADR 0005 (address rule for another machine's content), ADR 0008.
 
 ## Context

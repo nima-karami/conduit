@@ -142,7 +142,7 @@ describe('the focus table off macOS', () => {
   });
 });
 
-// docs/specs/2026-12-18-mac-app.md §2, focus table.
+// docs/specs/archive/2026-12-18-mac-app.md §2, focus table.
 describe('the focus table on macOS', () => {
   const FIELD = ['newWindow', 'openSettings', 'redo', 'save', 'undo'];
   const runs = (focus: Partial<ShortcutContext>, comboFor: (id: string) => string) =>

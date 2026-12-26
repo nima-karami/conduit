@@ -1,5 +1,5 @@
 ---
-status: active
+status: implemented
 date: 2026-11-01
 revision: 9 (after critique-8 and cursor-review-8)
 ---

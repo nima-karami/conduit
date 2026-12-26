@@ -1,5 +1,5 @@
 // The seams between main's native macOS surfaces and the renderer.
-// See docs/specs/2026-12-18-mac-app.md §2, §4 and §5.
+// See docs/specs/archive/2026-12-18-mac-app.md §2, §4 and §5.
 import type { TrayCounts } from './tray-protocol';
 
 /** Renderer commands the application, Dock and status menus can run. Ids are SHORTCUT_ACTIONS ids. */

@@ -252,7 +252,7 @@ jobs:
 
   build-mac:
     # Last, so a Mac failure can't touch the published Windows and Linux files.
-    # See docs/specs/2026-12-18-mac-app.md §1 and docs/release/macos-signing.md.
+    # See docs/specs/archive/2026-12-18-mac-app.md §1 and docs/release/macos-signing.md.
     needs: [mac-signing-check, mac-update-verdict]
     if: >-
       ${{ !cancelled() &&

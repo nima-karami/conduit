@@ -1,6 +1,6 @@
 # Markdown live editing — implementation plan
 
-**Spec:** [docs/specs/2026-12-16-markdown-live-editing.md](../specs/2026-12-16-markdown-live-editing.md) (CON-130)  **Tier:** FULL
+**Spec:** [docs/specs/archive/2026-12-16-markdown-live-editing.md](../specs/archive/2026-12-16-markdown-live-editing.md) (CON-130)  **Tier:** FULL
 
 ## Goal
 Make a local markdown file's rendered page an editor (Milkdown) that looks like today's viewer,

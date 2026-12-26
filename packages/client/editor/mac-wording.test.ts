@@ -1,4 +1,4 @@
-// Acceptance criterion 10 of docs/specs/2026-12-18-mac-app.md: on a Mac no user-visible string
+// Acceptance criterion 10 of docs/specs/archive/2026-12-18-mac-app.md: on a Mac no user-visible string
 // says Ctrl for a Command shortcut, or taskbar.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

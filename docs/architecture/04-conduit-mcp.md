@@ -259,7 +259,7 @@ machine in the network. An agent can also propose a change, which a person revie
 applies, and record what went wrong in the friction log. Conduit Cloud holds it and each Engine keeps a sealed copy of what its
 owner may read, so reading works offline for a limited time
 ([apps/engine/library/mirror.ts](../../apps/engine/library/mirror.ts)). The design is the
-[network Library spec](../specs/2026-12-22-network-library.md).
+[network Library spec](../specs/archive/2026-12-22-network-library.md).
 
 ## Installing into each CLI
 

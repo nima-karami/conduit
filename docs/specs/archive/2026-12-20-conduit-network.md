@@ -1,5 +1,5 @@
 ---
-status: active
+status: superseded
 date: 2026-12-20
 superseded-by: 2026-12-22-network-core.md
 ---

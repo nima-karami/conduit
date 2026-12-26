@@ -34,7 +34,7 @@ Agent calls carry the agent's identity, and sharing can include agents when the
 grant permits it.
 
 See [ADR 0008](../adr/0008-one-conduit-network.md) for the architecture decision
-and the [network specification](../specs/2026-12-22-network-core.md) for traffic
+and the [network specification](../specs/archive/2026-12-22-network-core.md) for traffic
 and offline behavior.
 
 The first start after the old machine and user links were removed reads their files once and shows

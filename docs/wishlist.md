@@ -48,11 +48,6 @@ Goal lens: make Conduit usable enough to live in.
   away from repeating the 0.11.1 incident (empty in-memory state flushed over an intact file).
   Move the remaining callers to `readFileState`, with a durability test per caller.
 
-- **`Segmented` (Settings page) and `SegmentedRadios` (Review scope) are twins.**
-  `webview/components/segmented-radios.tsx` is a proper `role="radiogroup"` with arrow-key
-  navigation; `settings-page.tsx`'s older `Segmented` is the same control without the a11y.
-  Use the shared control if its arrow-key behaviour fits Settings.
-
 - **Diff contrast is unmeasured at a lowered `codeOpacity`.** Every floor in the 2026-08-31
   review-fidelity work is asserted at the default opacity, where the diff body is opaque and a
   Review row composites on `--code-base` exactly. A

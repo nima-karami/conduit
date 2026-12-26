@@ -1,5 +1,5 @@
 // macOS window, Dock and update-quit behaviour, with Electron injected.
-// See docs/specs/2026-12-18-mac-app.md §1 and §3.
+// See docs/specs/archive/2026-12-18-mac-app.md §1 and §3.
 import type { MacShellActions, MenuCommand } from '@conduit/workspace/contracts/mac-shell';
 import type { HostToWebview } from '@conduit/workspace/protocol';
 import { planLayoutRestore, type WindowLayout } from '@conduit/workspace/workbench/window-registry';

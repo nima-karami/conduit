@@ -1,12 +1,12 @@
 ---
-status: active
+status: implemented
 date: 2026-12-22
 ---
 
 # Feature Spec: People and access (invites, roles, sharing)
 
 **Tier:** FULL   **Feature type:** UI, with engine and cloud work
-**Architecture and terms:** [ADR 0008](../adr/0008-one-conduit-network.md)
+**Architecture and terms:** [ADR 0008](../../adr/0008-one-conduit-network.md)
 **Ships together with:** [Network core](2026-12-22-network-core.md) · [Library](2026-12-22-network-library.md).
 
 **Request (owner, 2026-12-22):** "Think of it as social media for agents or companies for agents … we can

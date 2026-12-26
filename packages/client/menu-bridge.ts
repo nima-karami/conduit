@@ -1,5 +1,5 @@
 // The renderer's side of the macOS menus: what main shows, and what a chosen item runs.
-// See docs/specs/2026-12-18-mac-app.md §2.
+// See docs/specs/archive/2026-12-18-mac-app.md §2.
 import {
   MENU_COMMAND_IDS,
   type MenuCommandId,

@@ -1,15 +1,15 @@
 ---
-status: active
+status: implemented
 date: 2026-12-22
 ---
 
 # Feature Spec: Network Library (shared knowledge for every agent)
 
 **Tier:** FULL   **Feature type:** UI, with engine and cloud work
-**Architecture and terms:** [ADR 0008](../adr/0008-one-conduit-network.md)
+**Architecture and terms:** [ADR 0008](../../adr/0008-one-conduit-network.md)
 **Ships together with:** [Network core](2026-12-22-network-core.md) ·
 [People and access](2026-12-22-network-people-and-access.md).
-**Builds on:** [Library](archive/2026-12-11-library.md) (shipped: collections, three read tools, exclusions)
+**Builds on:** [Library](2026-12-11-library.md) (shipped: collections, three read tools, exclusions)
 and the Library in [conduit-network](2026-12-20-conduit-network.md) (built on `network/build`: history,
 proposals, approval, friction log, applying to agent settings).
 

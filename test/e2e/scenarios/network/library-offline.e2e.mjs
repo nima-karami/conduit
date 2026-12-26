@@ -1,6 +1,6 @@
 // With Conduit Cloud stopped, Desktop's Library is this machine's saved copy, read only; when it is
 // back the live one takes over without losing the open file or a draft.
-// docs/specs/2026-12-22-network-library.md §2.4.2
+// docs/specs/archive/2026-12-22-network-library.md §2.4.2
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';

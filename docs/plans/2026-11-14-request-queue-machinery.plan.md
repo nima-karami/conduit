@@ -373,7 +373,7 @@ The body is `JSON.stringify({request_id, state, answer: RequestAnswerOut | null}
 | `src/conduit-mcp/request-waits.ts` | create | blocked-call registry C6 |
 | `src/conduit-mcp/request-sources.ts` | create | observed/scheduler/message reconciler C7 |
 | `src/conduit-mcp/request-service.ts` | create | composer + tool handlers + delivery + presence C8 |
-| `src/conduit-mcp/machine-id.ts` | create | the one accessor `loadMachineId(dir)`: load-or-create `conduit-mcp/machine-id.json` → `m-xxxxxxxx`. Provisional; the comment points to `docs/specs/2026-11-14-conduit-network.md` §4.1 so CON-16 can replace it |
+| `src/conduit-mcp/machine-id.ts` | create | the one accessor `loadMachineId(dir)`: load-or-create `conduit-mcp/machine-id.json` → `m-xxxxxxxx`. Provisional; the comment points to `docs/specs/archive/2026-11-14-conduit-network.md` §4.1 so CON-16 can replace it |
 | `src/conduit-mcp/notice-text.ts`, `src/conduit-mcp/notifier.ts` | modify | the typed answered notice (C9) |
 | `src/conduit-mcp/tool-policy.ts` | modify | `REQUEST_TOOL_NAMES`, group `'requests'`, specs (MESSAGING_SPEC shape); gate change (Slice 5) |
 | `src/conduit-mcp/tool-schemas.ts` | modify | 4 schemas; `CONDUIT_INSTRUCTIONS` names request_input; `list_sessions` human presence wording |

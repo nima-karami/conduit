@@ -1,5 +1,5 @@
 // Finder opens on macOS: Electron emits one `open-file` per path, and the first can come before
-// `ready`. See docs/specs/2026-12-18-mac-app.md §6.
+// `ready`. See docs/specs/archive/2026-12-18-mac-app.md §6.
 
 export interface OpenFileIntake {
   push(path: string): void;

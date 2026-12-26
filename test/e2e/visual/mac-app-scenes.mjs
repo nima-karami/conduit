@@ -1,5 +1,5 @@
 /**
- * The screens the Mac app work changed (docs/specs/2026-12-18-mac-app.md), for the owner's sign-off.
+ * The screens the Mac app work changed (docs/specs/archive/2026-12-18-mac-app.md), for the owner's sign-off.
  *
  * Windows stay hidden, so the traffic lights, the menu bar and the Dock are never in these pictures.
  */

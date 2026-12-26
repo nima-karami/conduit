@@ -5,7 +5,7 @@ in [UI.md](UI.md). Each load-bearing line carries `[evidence: pointer]`, `[owner
 `[assumption]`. Paths are relative to the repo root.
 
 **Places, flows and rules here describe the network release** `[owner, 2026-12-22]` ([ADR 0008](adr/0008-one-conduit-network.md),
-[Network core](specs/2026-12-22-network-core.md)). It shipped in v0.83.0. Some evidence
+[Network core](specs/archive/2026-12-22-network-core.md)). It shipped in v0.83.0. Some evidence
 pointers date from before it, so a file or line may have moved.
 
 ## 1. Product
@@ -73,7 +73,7 @@ them.
 | Machines in your network | as needed | core | working on another machine | pointer, agents | yes (offline, new sign-in) | lost work | owner, agents | Dashboard, Machines |
 | People, roles and sharing | as needed | supporting | working with someone | pointer | yes (access requests) | harm (too much access) | owner | Dashboard, People; Share on a session or space |
 | Library | weekly | core | keeping shared instructions right | pointer, agents | yes (proposed changes) | harm (a bad instruction approved) | owner, agents | Dashboard, Library |
-| Folder browser `[owner, 2026-12-22]` | several times a session | core | choosing where an agent starts, on any machine | pointer, keyboard | no | annoyance | owner | In the New agent dialog. Behaviour: [Network core §2.9](specs/2026-12-22-network-core.md) |
+| Folder browser `[owner, 2026-12-22]` | several times a session | core | choosing where an agent starts, on any machine | pointer, keyboard | no | annoyance | owner | In the New agent dialog. Behaviour: [Network core §2.9](specs/archive/2026-12-22-network-core.md) |
 | Background service and tray | constant (unseen) | heart | always | none | yes (only on trouble) | lost work | owner | Tray, server banner |
 | Server banner (service down, restarting) | rare | core | something broke | pointer | yes | lost work | owner | Under the app bar |
 | OS notifications | daily | supporting | the window isn't focused | none | yes | annoyance | owner | OS |
