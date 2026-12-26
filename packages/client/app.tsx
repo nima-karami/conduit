@@ -7021,6 +7021,7 @@ function Workbench() {
             renamingId={renamingId}
             onSetRenaming={(id) => setRenamingId(id ?? undefined)}
             directoryAgents={listedAgents}
+            thisMachine={networkStore.thisMachine}
             onSelectDirectory={(id) => appNavigation.navigation.go({ view: 'editor', session: id })}
             onWithheld={askWithheld}
             onMoveSession={moveSessionToSpace}

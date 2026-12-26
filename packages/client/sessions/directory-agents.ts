@@ -1,4 +1,5 @@
 import type { Directory, PersonEntry } from '@conduit/protocol/network/directory';
+import { id as networkId } from '@conduit/protocol/network/result';
 import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
 import type { AgentNode } from '@conduit/workspace/agent-node';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
@@ -13,6 +14,14 @@ export interface DirectoryAgent extends AgentNode {
   form?: 'full' | 'lite';
   /** The machine's owner, when that is somebody else. */
   person?: Pick<PersonEntry, 'id' | 'name'>;
+}
+
+/** An opener on another machine has no session id here, only its machine and the id it has there. */
+export function withParentElsewhere<T extends AgentNode>(node: T, thisMachine: string | null): T {
+  const machine = networkId.safeParse(node.openedBy?.machineId);
+  if (node.treeParentId !== undefined || !node.openedBy || !machine.success) return node;
+  const at = machine.data === thisMachine ? null : machine.data;
+  return { ...node, treeParentId: qualify(at, node.openedBy.handle) };
 }
 
 export function directoryAgents(

@@ -58,7 +58,7 @@ import { buildAgentsPaneMenu } from '../sort-filter-menu';
 import { type Rect, triggerMenu } from '../workbench/menu-position';
 import { sessionAgentLabel } from './agent-label';
 import { agentRowTooltip } from './agent-row-tooltip';
-import type { DirectoryAgent } from './directory-agents';
+import { type DirectoryAgent, withParentElsewhere } from './directory-agents';
 import { flyToTab } from './fly-to-tab';
 import {
   AgentGroupHeader,
@@ -208,6 +208,7 @@ export function Sidebar({
   sessionsLoaded = true,
   startInCenter = false,
   directoryAgents,
+  thisMachine = null,
   onSelectDirectory,
   onMoveSession,
   onWithheld,
@@ -258,6 +259,7 @@ export function Sidebar({
   // The panel is rendered barless, so the Spaces header doubles as the panel-move drag surface.
   moveGrip?: MoveGrip;
   directoryAgents?: readonly DirectoryAgent[];
+  thisMachine?: string | null;
   onSelectDirectory?: (id: string) => void;
   onMoveSession: MoveSession;
   /** The person asks about an agent that its space's people don't see yet. */
@@ -326,12 +328,13 @@ export function Sidebar({
     const attached = new Set(sessions.map(({ id }) => id));
     return [
       ...sessions.map((session) => {
+        const node = withParentElsewhere<AgentNode>(session, thisMachine);
         const remote = directoryById.get(session.id)?.remote;
-        return remote ? { ...session, remote } : session;
+        return remote ? { ...node, remote } : node;
       }),
       ...(directoryAgents?.filter(({ id }) => !attached.has(id)) ?? []),
     ];
-  }, [sessions, directoryAgents, directoryById]);
+  }, [sessions, directoryAgents, directoryById, thisMachine]);
   const linkedMachines = useMemo(() => {
     const byId = new Map<string, { id: string; name: string; offline: boolean }>();
     for (const agent of directoryAgents ?? []) {

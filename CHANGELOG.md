@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An agent opened from another machine sits under its parent in the sidebar on both machines, also once you open it.
+
 ## [0.83.1] — 2026-12-26
 
 ### Fixed

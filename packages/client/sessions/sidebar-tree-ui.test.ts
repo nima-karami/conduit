@@ -103,6 +103,7 @@ interface Setup {
   onRowMenu?: (s: Session, at: { anchor: unknown; keyboard: true }) => void;
   remote?: DirectoryAgent[];
   directoryAgents?: DirectoryAgent[];
+  thisMachine?: string | null;
   onSelectDirectory?: (id: string) => void;
   spaces?: Project[];
   agentsView?: Partial<AgentsView>;
@@ -184,6 +185,7 @@ async function render(s: Setup) {
         onRowMenu: s.onRowMenu,
         sessionsLoaded: s.sessionsLoaded,
         directoryAgents: [...remoteRows, ...(s.directoryAgents ?? [])],
+        thisMachine: s.thisMachine,
         onSelectDirectory: s.onSelectDirectory,
         onMoveSession: (id, projectId, text) =>
           projectAnnouncer.moveSession(id, projectId, text, () => {}),
@@ -1218,4 +1220,36 @@ describe('F2 and where focus is', () => {
     await f2();
     expect(onSetRenaming).not.toHaveBeenCalledWith('near');
   });
+});
+
+const PARENT_MACHINE = 'e6a15cf4-02fe-41fa-a178-060fd8dc675d';
+const SUBAGENT_MACHINE = 'a6a15cf4-02fe-41fa-a178-060fd8dc675d';
+
+it('nests this computer’s agent under its parent on another machine', async () => {
+  const lead = { ...remoteRow('lead', null), id: `machine:${PARENT_MACHINE}:lead` };
+  await render({
+    sessions: [session('worker', { openedBy: { handle: 'lead', machineId: PARENT_MACHINE } })],
+    directoryAgents: [lead],
+    thisMachine: SUBAGENT_MACHINE,
+  });
+  expect(rowIds()).toEqual([lead.id, 'worker']);
+  expect(rowEl('worker').getAttribute('aria-level')).toBe(
+    String(Number(rowEl(lead.id).getAttribute('aria-level')) + 1),
+  );
+});
+
+it('keeps an opened agent of another machine under its parent here', async () => {
+  const id = `machine:${SUBAGENT_MACHINE}:worker`;
+  await render({
+    sessions: [
+      session('lead'),
+      session(id, { openedBy: { handle: 'lead', machineId: PARENT_MACHINE } }),
+    ],
+    directoryAgents: [{ ...remoteRow('worker', 'lead'), id }],
+    thisMachine: PARENT_MACHINE,
+  });
+  expect(rowIds()).toEqual(['lead', id]);
+  expect(rowEl(id).getAttribute('aria-level')).toBe(
+    String(Number(rowEl('lead').getAttribute('aria-level')) + 1),
+  );
 });
