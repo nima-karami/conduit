@@ -32,6 +32,14 @@ import {
 import * as keyStores from '../identity/key-store';
 import { checkWindowsStorage } from '../private-storage';
 
+// The real wait is a minute, and attention.test.ts holds it to that.
+vi.mock('./attention', async (original) => {
+  const real = await original<typeof import('./attention')>();
+  const createWorkerPresence: typeof real.createWorkerPresence = (db, machine, deliver, warn) =>
+    real.createWorkerPresence(db, machine, deliver, warn, 200);
+  return { ...real, createWorkerPresence };
+});
+
 const EVERYONE = '*S-1-1-0';
 function letEveryoneRead(path: string) {
   const directory = statSync(path).isDirectory();
