@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { TREE_FIRST_MAX } from '@conduit/workspace/contracts/read-tree';
 import { z } from 'zod';
 import type { FileCalls } from './window-files';
 
@@ -17,6 +18,8 @@ const at = {
 };
 const relative = z.array(fileName).max(256);
 const dnd = z.strictObject({ onConflict: z.enum(['error', 'replace', 'rename']).optional() });
+/** Below the folder the same request names. The access check resolves them against it. */
+const below = z.string().refine((rel) => !path.isAbsolute(rel) && !rel.split('/').includes('..'));
 const lines = z.tuple([z.number(), z.number()]);
 
 /**
@@ -46,6 +49,17 @@ export const fileArguments = {
       offset: z.int().nonnegative(),
       version: z.string().min(1).max(256).optional(),
     }),
+  ]),
+  readTree: z.tuple([
+    z.union([
+      z.strictObject({
+        path: text,
+        maxBytes: z.int().positive(),
+        first: z.array(below).max(TREE_FIRST_MAX).optional(),
+        only: z.literal(true).optional(),
+      }),
+      z.strictObject({ path: text, walk: text }),
+    ]),
   ]),
   upload: z.tuple([
     z.union([

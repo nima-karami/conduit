@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent } from 'storybook/test';
 import { FilesView } from '../../../../../packages/client/files/files-view';
+import { createTreeStore } from '../../../../../packages/client/prewarm/tree-store';
 import { LONG_TEXT } from '../../../fixtures/base';
 import {
   fileActions,
@@ -28,7 +29,7 @@ const meta = {
     sections: shellFolders.slice(0, 1),
     rowChanges: new Map(),
     osDropSeam: false,
-    folderUi: { treeCache: new Map(), collapsed: new Set() },
+    folderUi: { trees: createTreeStore(), collapsed: new Set() },
     activeTarget: null,
     onOpenMatch: fn(),
     onDelete: fn(),

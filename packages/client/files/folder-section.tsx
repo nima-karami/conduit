@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import type { ActiveTarget } from '../active-target';
 import { fsMutate, post, subscribe } from '../bridge';
@@ -23,6 +24,7 @@ import { middleClickProps } from '../middle-click';
 import { Loading } from '../motion/loading';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { pushToast } from '../overlays/toast-store';
+import type { TreeStore } from '../prewarm/tree-store';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { useMovingRows } from '../sessions/use-moving-rows';
 import { useSettings } from '../settings/settings';
@@ -33,10 +35,6 @@ import { buildExplorerMenuItems, resolveExplorerTargets } from './explorer-menu'
 import { FileTypeIcon } from './file-icons';
 import {
   ancestorDirChain,
-  applyEntries,
-  collapseAll,
-  collapseNode,
-  expandNode,
   fileNameOf,
   findFileByKey,
   findNode,
@@ -104,7 +102,7 @@ export interface FolderSectionHandle {
   /** The bar's chevron button. */
   focusCollapse(): void;
   /** For the pane's conflict prompt, which names what already sits at the destination. */
-  nodeAt(path: string): TreeNode | undefined;
+  entryAt(path: string): { isDir: boolean; children?: number } | null;
   /** The pane's empty space (below every section) acts on the home section. */
   openRootMenu(at: { x: number; y: number }): void;
   clearSelection(): void;
@@ -140,7 +138,7 @@ export interface FolderSectionProps {
   collapsed: boolean;
   onToggleCollapsed: () => void;
   activeTarget: ActiveTarget | null;
-  treeCache: Map<string, TreeNode[]>;
+  trees: TreeStore;
   rowChanges: ReadonlyMap<string, ChangeKind>;
   openAsSessionHint?: string;
   onPerf: (key: string, counts: { mountedRowCount: number; totalRowCount: number }) => void;
@@ -175,7 +173,7 @@ export function FolderSection({
   collapsed,
   onToggleCollapsed,
   activeTarget,
-  treeCache,
+  trees,
   rowChanges,
   openAsSessionHint,
   onPerf,
@@ -196,18 +194,18 @@ export function FolderSection({
   const root = section.path;
   const key = section.key;
   const treeId = `files-tree-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-  const [roots, setRoots] = useState<TreeNode[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const roots = useSyncExternalStore(
+    useCallback((cb) => trees.subscribe(root, cb), [trees, root]),
+    () => trees.nodes(root),
+  );
+  const [answered, setAnswered] = useState(false);
+  const loaded = answered || trees.entries(root, root) !== undefined;
   const [failed, setFailed] = useState<string | null>(null);
   // The single active inline draft (create or rename), or null.
   const [draft, setDraft] = useState<Draft | null>(null);
   // Multi-select state (ctrl/cmd toggle + shift range). The anchor (`activePath`) drives the
   // create-target. See docs/specs/archive/2026-06-27-explorer-multiselect.md. Per section (spec §2.2).
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION);
-  // In a ref so the focus-refresh handler reads the current expansion state without
-  // re-subscribing as the tree grows.
-  const rootsRef = useRef<TreeNode[]>([]);
-  rootsRef.current = roots;
   // Roving keyboard focus over the visible rows (the row that owns tabIndex=0).
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const focusPathRef = useRef<string | null>(null);
@@ -248,11 +246,11 @@ export function FolderSection({
 
   const scrollPathIntoView = useCallback(
     (p: string) => {
-      const idx = visibleOrder(rootsRef.current).indexOf(p);
+      const idx = visibleOrder(trees.nodes(root)).indexOf(p);
       if (idx < 0) return;
       pane.scrollTo(sectionTopRef.current + idx * rowHeightRef.current);
     },
-    [pane],
+    [pane, trees, root],
   );
 
   // Before the effect that asks: a machine that can't be reached answers at once.
@@ -264,34 +262,29 @@ export function FolderSection({
         return;
       }
       if (msg.path === root) {
-        setLoaded(true);
+        setAnswered(true);
         setFailed(null);
       }
-      setRoots((prev) => applyEntries(prev, root, msg.path, msg.entries));
+      trees.set(root, msg.path, msg.unread ? null : msg.entries);
     });
-  }, [key, root]);
+  }, [trees, key, root]);
 
-  // Restore this folder's cached tree (expansion + loaded children) and stash it on the way
-  // out, so a session switch, a Files↔Changes toggle or a missing→present flip keeps it. A
-  // restore still re-reads in the background (applyEntries preserves expansion).
+  // What is kept shows at once and is read again behind it.
   useEffect(() => {
-    const cached = treeCache.get(key);
-    setSelection(EMPTY_SELECTION);
-    if (cached && cached.length > 0) {
-      setRoots(cached);
-      setLoaded(true);
-      for (const dir of pathsToRefresh(cached, root))
-        post({ type: 'readDir', path: dir, auto: true });
-    } else {
-      setRoots([]);
-      setLoaded(false);
-      setFailed(null);
-      post({ type: 'readDir', path: root, auto: true });
-    }
-    return () => {
-      if (rootsRef.current.length > 0) treeCache.set(key, rootsRef.current);
-    };
-  }, [key, root, treeCache]);
+    const release = trees.hold(root);
+    for (const dir of pathsToRefresh(trees.nodes(root), root))
+      post({ type: 'readDir', path: dir, auto: true });
+    return release;
+  }, [trees, root]);
+
+  // A kept list may be old, so opening a folder always reads it again.
+  const openFolder = useCallback(
+    (dir: string, auto?: true) => {
+      trees.expand(root, dir);
+      post({ type: 'readDir', path: dir, ...(auto && { auto }) });
+    },
+    [trees, root],
+  );
 
   // Prune the selection whenever the visible tree changes (collapse, refresh, rename, delete,
   // drag-move) so it never references vanished rows. reconcile returns the same reference when
@@ -308,32 +301,31 @@ export function FolderSection({
     }
   }, [roots]);
 
-  // Expand the tree down to a file. Walks the ancestor chain top-down — one unit of progress per
-  // call (load OR expand one ancestor); the dirEntries reply re-drives this via the roots effect
-  // below until the whole chain is present. The highlight is not set here: it is derived.
+  // Expand the tree down to a file, as far as the folders are known; the next answer re-drives this
+  // via the roots effect below until the whole chain is present. The highlight is not set here: it
+  // is derived.
   const advanceReveal = useCallback(() => {
     const target = revealTargetRef.current;
     if (!target) return;
     const chain = ancestorDirChain(target, root);
     if (chain.length === 0) return; // not under this folder (yet) — wait or skip
-    let nodes = rootsRef.current;
-    for (const dir of chain) {
-      if (dir === root) {
-        if (rootsRef.current.length === 0) return; // root not loaded yet — wait for it
-        continue;
-      }
+    let nodes = trees.nodes(root);
+    if (nodes.length === 0) return; // root not loaded yet — wait for it
+    for (const dir of chain.slice(1)) {
       const dirKey = folderKey(dir);
-      const node = nodes.find((n) => n.kind === 'dir' && folderKey(n.path) === dirKey);
+      const inNodes = (all: TreeNode[]) =>
+        all.find((n) => n.kind === 'dir' && folderKey(n.path) === dirKey);
+      let node = inNodes(nodes);
       if (!node) return;
-      if (!node.children) {
-        post({ type: 'readDir', path: node.path, auto: true });
-        return;
+      if (!node.expanded) {
+        openFolder(node.path, true);
+        node = findNode(trees.nodes(root), node.path);
       }
-      if (!node.expanded) setRoots((prev) => expandNode(prev, node.path));
+      if (!node?.children) return;
       nodes = node.children;
     }
     revealTargetRef.current = null;
-  }, [root]);
+  }, [trees, root, openFolder]);
   // `roots` is a re-trigger (not read here) — each tree growth re-drives the in-progress reveal.
   // biome-ignore lint/correctness/useExhaustiveDependencies: roots drives the re-run, not the body
   useEffect(() => {
@@ -363,7 +355,7 @@ export function FolderSection({
   useEffect(() => {
     const doRefresh = () => {
       if (document.visibilityState === 'hidden') return;
-      for (const dir of pathsToRefresh(rootsRef.current, root)) {
+      for (const dir of pathsToRefresh(trees.nodes(root), root)) {
         post({ type: 'readDir', path: dir, auto: true });
       }
     };
@@ -373,25 +365,21 @@ export function FolderSection({
     window.addEventListener('focus', doRefresh);
     document.addEventListener('visibilitychange', onVisibility);
     // One fsChanged per watcher fire names every folder it touched (locked L12 B3).
+    // With `dirs` only those are read again: see ../prewarm/warm-trees.ts.
     const unsub = subscribe((msg) => {
-      if (msg.type === 'fsChanged' && msg.folders.some((f) => folderKey(f) === key)) doRefresh();
+      if (msg.type === 'fsChanged' && !msg.dirs && msg.folders.some((f) => folderKey(f) === key))
+        doRefresh();
     });
     return () => {
       window.removeEventListener('focus', doRefresh);
       document.removeEventListener('visibilitychange', onVisibility);
       unsub();
     };
-  }, [root, key]);
+  }, [trees, root, key]);
 
-  // Toggle a folder's expansion (loading children on first open).
   const toggleExpand = (node: TreeNode) => {
-    if (node.expanded) setRoots((prev) => collapseNode(prev, node.path));
-    else if (node.children) setRoots((prev) => expandNode(prev, node.path));
-    else {
-      // Unloaded: expand now (applyEntries no longer auto-expands) and load its children.
-      setRoots((prev) => expandNode(prev, node.path));
-      post({ type: 'readDir', path: node.path });
-    }
+    if (node.expanded) trees.collapse(root, node.path);
+    else openFolder(node.path);
   };
 
   // Pointer selection (spec §2): plain click selects + activates (open file / toggle folder);
@@ -415,19 +403,11 @@ export function FolderSection({
 
   // Loaded immediate child names of `dir`, for UI-side collision validation. Empty if the
   // directory isn't loaded yet.
-  const siblingsOf = (dir: string): string[] => {
-    if (dir === root) return roots.map((n) => n.name);
-    return findNode(roots, dir)?.children?.map((n) => n.name) ?? [];
-  };
-
-  // Re-read a directory so applyEntries reconciles the on-disk change (preserving expansion).
-  const refreshDir = (dir: string) => {
-    if (dir !== root) setRoots((prev) => expandNode(prev, dir));
-    post({ type: 'readDir', path: dir });
-  };
+  const siblingsOf = (dir: string): string[] =>
+    trees.entries(root, dir)?.map((entry) => entry.name) ?? [];
 
   const refreshAll = () => {
-    for (const dir of pathsToRefresh(rootsRef.current, root)) {
+    for (const dir of pathsToRefresh(trees.nodes(root), root)) {
       post({ type: 'readDir', path: dir });
     }
   };
@@ -453,8 +433,7 @@ export function FolderSection({
     springTargetRef.current = node.path;
     springTimer.current = setTimeout(() => {
       springOpened.current.add(node.path);
-      setRoots((prev) => expandNode(prev, node.path));
-      if (!node.children) post({ type: 'readDir', path: node.path });
+      openFolder(node.path);
       springTimer.current = null;
     }, 600);
   };
@@ -463,13 +442,10 @@ export function FolderSection({
   const dragging = pane.draggedPaths.length > 0;
   useEffect(() => {
     if (dragging) return;
-    const opened = [...springOpened.current];
-    if (opened.length > 0) {
-      setRoots((prev) => opened.reduce((acc, p) => collapseNode(acc, p), prev));
-    }
+    for (const dir of springOpened.current) trees.collapse(root, dir);
     springOpened.current.clear();
     clearSpring();
-  }, [dragging, clearSpring]);
+  }, [trees, root, dragging, clearSpring]);
   // A hover that moved to another section (or off the tree) disarms this one's timer.
   useEffect(() => {
     if (springTargetRef.current && pane.dropTargetPath !== springTargetRef.current) clearSpring();
@@ -525,7 +501,7 @@ export function FolderSection({
   // Expand+load a collapsed/unloaded target dir first so the new row appears in context.
   const startCreate = (dir: string, kind: 'file' | 'dir') => {
     if (collapsed) onToggleCollapsed();
-    if (dir !== root) refreshDir(dir);
+    if (dir !== root) openFolder(dir);
     setDraft({ mode: 'create', kind, dir, name: '', error: null });
   };
   const startRename = (node: { path: string; kind: 'dir' | 'file' }) => {
@@ -563,7 +539,7 @@ export function FolderSection({
         return;
       }
       recordFsOp?.({ kind: 'create', path: targetPath, isDir: d.kind === 'dir' });
-      refreshDir(d.dir);
+      openFolder(d.dir);
       if (d.kind === 'file') onOpenFile(targetPath);
     } else {
       const res = await fsMutate({ op: 'rename', from: d.path, to: targetPath });
@@ -572,7 +548,7 @@ export function FolderSection({
         return;
       }
       recordFsOp?.({ kind: 'rename', from: d.path, to: targetPath });
-      refreshDir(d.dir);
+      openFolder(d.dir);
       onRenamed(d.path, targetPath);
     }
   };
@@ -586,11 +562,8 @@ export function FolderSection({
   const openTargets = (paths: string[]) => {
     const mode: OpenMode | undefined = paths.length > 1 ? 'permanent' : undefined;
     for (const p of paths) {
-      const node = findNode(rootsRef.current, p);
-      if (node?.kind === 'dir') {
-        setRoots((prev) => expandNode(prev, p));
-        if (!node.children) post({ type: 'readDir', path: p });
-      } else onOpenFile(p, mode);
+      if (findNode(roots, p)?.kind === 'dir') openFolder(p);
+      else onOpenFile(p, mode);
     }
   };
 
@@ -598,9 +571,9 @@ export function FolderSection({
   const applyDeleteOutcome = (outcome: DeleteOutcome) => {
     const gone = focusPathRef.current;
     if (gone && outcome.deleted.includes(gone)) {
-      focusRescue.current = { order: visibleOrder(rootsRef.current), gone };
+      focusRescue.current = { order: visibleOrder(roots), gone };
     }
-    for (const dir of new Set(outcome.deleted.map(parentDir))) refreshDir(dir);
+    for (const dir of new Set(outcome.deleted.map(parentDir))) openFolder(dir);
     const msg = deleteOutcomeAnnouncement(outcome.deleted.length, outcome.failed.length);
     if (msg) pane.announce(msg);
   };
@@ -610,7 +583,7 @@ export function FolderSection({
       path: p,
       // A target that vanished from the tree still gets its removal attempted (spec §6); the
       // kind only decides whether an open doc tab is closed.
-      kind: findNode(rootsRef.current, p)?.kind ?? ('file' as const),
+      kind: findNode(roots, p)?.kind ?? ('file' as const),
     }));
     onDelete(nodes, applyDeleteOutcome);
   };
@@ -695,7 +668,7 @@ export function FolderSection({
     setFocusPath(p);
     if (mode === 'replace') setSelection(selectOne(p));
     else if (mode === 'extend') {
-      setSelection((s) => selectRange(s, p, visibleOrder(rootsRef.current)));
+      setSelection((s) => selectRange(s, p, visibleOrder(trees.nodes(root))));
     }
     // Windowed list: scroll the target into the window so it mounts before we focus it.
     scrollPathIntoView(p);
@@ -783,8 +756,7 @@ export function FolderSection({
         break;
       case 'ArrowLeft':
         e.preventDefault();
-        if (node?.kind === 'dir' && node.expanded)
-          setRoots((prev) => collapseNode(prev, node.path));
+        if (node?.kind === 'dir' && node.expanded) trees.collapse(root, node.path);
         else if (cur) {
           const par = parentDir(cur);
           if (par !== root && findNode(roots, par)) focusRow(par);
@@ -818,7 +790,7 @@ export function FolderSection({
 
   const toggleSection = () => {
     // D3: collapsing the section collapses every subfolder too; expanding shows the top level.
-    if (!collapsed) setRoots((prev) => collapseAll(prev));
+    if (!collapsed) trees.collapseAll(root);
     onToggleCollapsed();
   };
 
@@ -831,7 +803,7 @@ export function FolderSection({
         advanceReveal();
       },
       refreshAll,
-      refreshDir,
+      refreshDir: openFolder,
       selectMany(paths: string[]) {
         if (paths.length === 0) return;
         setSelection(selectMany(paths));
@@ -840,7 +812,12 @@ export function FolderSection({
       focusCollapse() {
         collapseRef.current?.focus();
       },
-      nodeAt: (p) => findNode(rootsRef.current, p),
+      entryAt(p) {
+        const entry = trees.entries(root, parentDir(p))?.find((e) => e.name === fileNameOf(p));
+        return entry
+          ? { isDir: entry.kind === 'dir', children: trees.entries(root, p)?.length }
+          : null;
+      },
       openRootMenu,
       clearSelection() {
         setSelection(clearSelection());

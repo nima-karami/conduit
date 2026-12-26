@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { FilesView } from '../../../../../packages/client/files/files-view';
+import { createTreeStore } from '../../../../../packages/client/prewarm/tree-store';
 import { ChangesView } from '../../../../../packages/client/source-control/changes-view';
 import { changesModel } from '../../../../../packages/client/source-control/changes-view-model';
 import type { RepoChanges } from '../../../../../packages/workspace/protocol';
@@ -66,7 +67,7 @@ function Panels({ width }: { width: number }) {
           sections={[homeFolder, refFolder]}
           rowChanges={new Map()}
           osDropSeam={false}
-          folderUi={{ treeCache: new Map(), collapsed: new Set() }}
+          folderUi={{ trees: createTreeStore(), collapsed: new Set() }}
           activeTarget={null}
           onOpenMatch={fn()}
           onDelete={fn()}

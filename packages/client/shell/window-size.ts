@@ -6,7 +6,7 @@ export type WindowSize = 'full' | 'narrow' | 'phone';
 const FULL = '(min-width: 1024px)';
 const PHONE = '(max-width: 599px)';
 
-function read(): WindowSize {
+export function currentWindowSize(): WindowSize {
   if (matchMedia(FULL).matches) return 'full';
   return matchMedia(PHONE).matches ? 'phone' : 'narrow';
 }
@@ -19,5 +19,5 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useWindowSize(): WindowSize {
-  return useSyncExternalStore(subscribe, read);
+  return useSyncExternalStore(subscribe, currentWindowSize);
 }

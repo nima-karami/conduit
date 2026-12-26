@@ -61,6 +61,10 @@ const callValues: Record<string, (args: unknown[]) => Values> = {
   fsMove: (args) => ({ path: fileArguments.fsMove.parse(args).slice(0, 2).map(String) }),
   fsCopy: (args) => ({ path: fileArguments.fsCopy.parse(args).slice(0, 2).map(String) }),
   readFileChunk: (args) => ({ path: [fileArguments.readFileChunk.parse(args)[0].path] }),
+  readTree(args) {
+    const [q] = fileArguments.readTree.parse(args);
+    return { path: [q.path], relative: 'first' in q ? q.first : [] };
+  },
   upload: (args) => {
     const [part] = fileArguments.upload.parse(args);
     // The window can discard its own temporary data after its permission to the folder has gone.

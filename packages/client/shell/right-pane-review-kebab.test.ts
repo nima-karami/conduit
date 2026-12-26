@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ChangeDTO, RepoChanges } from '../../workspace/protocol';
+import { createTreeStore } from '../prewarm/tree-store';
 import { publishReviewNav } from '../review/review-nav-store';
 import { SettingsProvider } from '../settings/settings';
 import type { ChangesModel } from '../source-control/changes-view-model';
@@ -94,6 +95,7 @@ async function render(
             sessionId: 's1',
             activeTarget: null,
             sections: [],
+            trees: createTreeStore(),
             rowChanges: new Map(),
             osDropSeam: false,
             reviewRepoChanges: repoChanges,

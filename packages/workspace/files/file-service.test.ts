@@ -80,7 +80,13 @@ describe('fileService readers', () => {
     fs.mkdirSync(path.join(d, 'src'));
     fs.writeFileSync(path.join(d, 'a.ts'), 'x');
     const entries = await readDir(d);
-    expect(entries.map((e) => e.name)).toEqual(['dist', 'node_modules', 'src', 'a.ts']);
+    expect(entries?.map((e) => e.name)).toEqual(['dist', 'node_modules', 'src', 'a.ts']);
+  });
+
+  it('readDir tells an empty folder from one it cannot read', async () => {
+    const d = tmp();
+    expect(await readDir(d)).toEqual([]);
+    expect(await readDir(path.join(d, 'gone'))).toBeNull();
   });
 
   it('readFile of a file deleted since it was listed says it is gone, not unreadable', async () => {

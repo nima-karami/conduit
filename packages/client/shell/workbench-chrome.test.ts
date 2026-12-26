@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { expectNoMachineAddresses, remoteHandle } from '../../../test/helpers/displayed-handles';
 import type { AttentionEntry } from '../../workspace/attention';
 import type { McpUiState } from '../../workspace/conduit-mcp/ui-types';
+import { createTreeStore } from '../prewarm/tree-store';
 import { publishReviewNav, type ReviewNavModel } from '../review/review-nav-store';
 import { SettingsProvider } from '../settings/settings';
 import type { ChangesModel } from '../source-control/changes-view-model';
@@ -183,6 +184,7 @@ function rightPane(
     sessionId: undefined,
     activeTarget: null,
     sections: [],
+    trees: createTreeStore(),
     rowChanges: new Map(),
     osDropSeam: false,
     reviewRepoChanges: undefined,

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn } from 'storybook/test';
 import { useConduitMcp } from '../../../../../packages/client/messages/use-conduit-mcp';
+import { createTreeStore } from '../../../../../packages/client/prewarm/tree-store';
 import { RightPane } from '../../../../../packages/client/shell/right-pane';
 import { WorkbenchChromeProvider } from '../../../../../packages/client/shell/workbench-chrome-state';
 import type { ChangesModel } from '../../../../../packages/client/source-control/changes-view-model';
@@ -34,6 +35,7 @@ const meta = {
     ...fileActions,
     sessionId: shellSession.id,
     sections: shellFolders.slice(0, 1),
+    trees: createTreeStore(),
     rowChanges: new Map(),
     osDropSeam: false,
     changesModel: noRepos,

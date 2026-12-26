@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { folderKey } from '../../workspace/files/folder-key';
 import type { HostToWebview, WebviewToHost } from '../../workspace/protocol';
+import { createTreeStore } from '../prewarm/tree-store';
 import { SettingsProvider } from '../settings/settings';
 import { FilesView } from './files-view';
 
@@ -58,7 +59,7 @@ async function render() {
           ],
           rowChanges: new Map(),
           osDropSeam: false,
-          folderUi: { treeCache: new Map(), collapsed: new Set<string>() },
+          folderUi: { trees: createTreeStore(), collapsed: new Set<string>() },
           activeTarget: null,
           onOpenFile: noop,
           onOpenMatch: noop,

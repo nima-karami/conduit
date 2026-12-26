@@ -14,6 +14,7 @@ vi.mock('../bridge', async (orig) => ({
 }));
 
 import type { MenuItem, MenuState } from '../components/context-menu';
+import { createTreeStore } from '../prewarm/tree-store';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { SettingsProvider } from '../settings/settings';
 import { NetworkStoreContext } from '../shell/seams';
@@ -92,7 +93,7 @@ async function show(sessionId: string, access: 'owner' | 'control-start' = 'owne
           <FilesView
             sessionId={sessionId}
             sections={[home]}
-            folderUi={{ treeCache: new Map(), collapsed: new Set() }}
+            folderUi={{ trees: createTreeStore(), collapsed: new Set() }}
             activeTarget={null}
             rowChanges={new Map()}
             osDropSeam={false}
