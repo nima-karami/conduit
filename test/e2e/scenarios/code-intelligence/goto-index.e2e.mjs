@@ -87,10 +87,33 @@ runScenario('goto-index', async ({ page, log }) => {
   });
   assert(placed, 'could not place the cursor on a cross-file symbol in app.tsx');
 
+  // Files still arriving make the worker start over, and on a slow machine it then answers after
+  // the app's own deadline. Wait for an answer over an index that no longer grows.
+  const settled = await page.evaluate(async () => {
+    const ts = window.monaco.languages.typescript;
+    const count = () => Object.keys(ts.typescriptDefaults.getExtraLibs()).length;
+    const editor = window.monaco.editor
+      .getEditors()
+      .find((e) => e.getModel()?.uri.path.endsWith('app.tsx'));
+    const model = editor.getModel();
+    const at = model.getOffsetAt(editor.getPosition());
+    const until = performance.now() + 60_000;
+    while (performance.now() < until) {
+      const before = count();
+      const worker = await (await ts.getTypeScriptWorker())(model.uri);
+      const found = await worker.getDefinitionAtPosition(model.uri.toString(), at);
+      // Longer than the app waits between two batches (PUSH_INTERVAL_MS).
+      await new Promise((r) => setTimeout(r, 2000));
+      if (found?.length && count() === before) return before;
+    }
+    return 0;
+  });
+  assert(settled > 0, 'the language worker never answered over a complete index');
+  log(`index complete: ${settled} files ✓`);
+
   // Run the real command, not the worker call: this exercises the provider AND the opener,
   // which is the pair that was broken. Retried from Node (not via waitForFunction, whose
-  // predicate result would be a pending Promise handle) because the worker may still be
-  // building its program on the first attempt — one unhurried retry each way is plenty.
+  // predicate result would be a pending Promise handle).
   let landed = null;
   for (let attempt = 0; attempt < 8 && !landed; attempt++) {
     landed = await page.evaluate(async () => {
