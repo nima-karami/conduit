@@ -48,7 +48,7 @@ const meta = {
 export default meta;
 export const Gallery: StoryObj<typeof meta> = {};
 
-const sessionKinds = ['opencode', 'cursor', 'agent', 'powershell'] as const;
+const sessionKinds = ['claude', 'opencode', 'cursor', 'agent', 'powershell'] as const;
 
 export const SessionIdentities: StoryObj<typeof meta> = {
   render: () => (

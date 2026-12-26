@@ -49,9 +49,13 @@ const guestDrawn = (app, text) =>
         async ({ webContents }, wanted) => {
           const guest = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
           if (!guest || guest.isLoading()) return false;
-          return guest.executeJavaScript(
-            `new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn(document.body.innerText.includes(${JSON.stringify(wanted)})))))`,
-          );
+          // Electron never answers a script whose page went away in a reload, so each ask has an end.
+          return Promise.race([
+            guest.executeJavaScript(
+              `new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn(document.body.innerText.includes(${JSON.stringify(wanted)})))))`,
+            ),
+            new Promise((resolve) => setTimeout(resolve, 2000, false)),
+          ]);
         },
         text,
       ),
