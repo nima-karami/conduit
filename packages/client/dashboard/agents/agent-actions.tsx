@@ -3,6 +3,7 @@ import { LogOut, Monitor, PanelLeft, Pencil, Plug, Square, UserPlus } from 'luci
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog, type ConfirmState } from '../../components/confirm-dialog';
 import { ContextMenu, type MenuEntry, type MenuState } from '../../components/context-menu';
+import { isSecondPress } from '../../components/menu-button';
 import { requestHost } from '../../host-request';
 import { MCP_STR } from '../../messages/conduit-mcp-strings';
 import { agentRow, openFrom } from '../../motion/travellers';
@@ -36,7 +37,7 @@ export function useAgentActions(): AgentActions {
     placeNow.current = place;
   }, [place]);
   const { share, moveAgent, endWithUnsavedText } = useDialogs();
-  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [menu, setMenu] = useState<(MenuState & { row: string }) | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renamingSpace, setRenamingSpace] = useState<Space | null>(null);
@@ -207,8 +208,12 @@ export function useAgentActions(): AgentActions {
     };
 
     const openMenu: AgentListActions['menu'] = (row, at, keyboard) => {
+      if (isSecondPress(menu, at)) {
+        setMenu(null);
+        return;
+      }
       const opening = {};
-      setMenu({ ...at, keyboard, opening, items: rowMenu(row) });
+      setMenu({ ...at, keyboard, opening, row: row.key, items: rowMenu(row) });
       if (!mine(row) || row.machine.online === false) return;
       const { machine, harness } = row.session;
       void needsSetUp(machine === store.thisMachine ? null : machine, programOf(harness)).then(
@@ -284,6 +289,7 @@ export function useAgentActions(): AgentActions {
           );
       },
       menu: openMenu,
+      menuOn: menu?.trigger ? menu.row : null,
       overlays: (
         <>
           {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}

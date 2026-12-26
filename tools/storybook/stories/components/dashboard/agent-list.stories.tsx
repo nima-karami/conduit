@@ -20,6 +20,7 @@ const actions = {
   canMove: () => true,
   drag: fn(),
   renaming: null,
+  menuOn: null,
   renamed: fn(),
 };
 const meta = {

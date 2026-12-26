@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { machineRow, openMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
@@ -25,12 +25,11 @@ try {
         .getByRole('region', { name: 'Machines', exact: true })
         .filter({ has: page.getByRole('heading', { level: 1, name: title, exact: true }) });
 
-    phase('open the machine by its card, away from its name');
+    phase('open the machine by its row, away from its name');
     const { nav, content } = await showMachines(page);
-    const card = content.getByRole('article', { name: bName, exact: true });
-    await card.getByRole('button', { name: title, exact: true }).waitFor();
-    const box = await visibleBox(page, card, 'machine card');
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 6);
+    const row = machineRow(content, bName);
+    const box = await visibleBox(page, row, 'machine row');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4);
     const main = machinePage(bName);
     const running = main.getByRole('region', { name: 'Running', exact: true });
     const access = main.getByRole('region', { name: 'Access', exact: true });
@@ -116,10 +115,7 @@ try {
     assert.deepEqual(await page.getByRole('dialog').allInnerTexts(), []);
     await showMachines(page);
     await machinePage('Machines').waitFor();
-    await page
-      .getByRole('article', { name: 'Build box', exact: true })
-      .getByRole('button', { name: 'Build box', exact: true })
-      .click();
+    await openMachine(page, 'Build box');
     await renamed.waitFor();
 
     phase('remove it: it asks, then the machine is gone here and in the Cloud');
@@ -131,9 +127,7 @@ try {
     await sure.getByRole('button', { name: 'Remove', exact: true }).click();
     const list = machinePage('Machines');
     await list.waitFor();
-    await list
-      .getByRole('article', { name: 'Build box', exact: true })
-      .waitFor({ state: 'detached' });
+    await machineRow(list, 'Build box').waitFor({ state: 'detached' });
     assert(!(await directory()).machines.some((m) => m.id === remote));
     assert.equal(await nav.getByRole('button', { name: /^Machines\b.*1/ }).count(), 1);
   });

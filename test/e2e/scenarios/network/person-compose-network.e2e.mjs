@@ -9,6 +9,7 @@ import {
   REPO,
   showRightView,
 } from '../../harness.mjs';
+import { openMachine, runningAgent } from '../../helpers/dashboard.mjs';
 import { agentRecords, callTool, startAgent } from '../../helpers/net-helpers.mjs';
 import { withSharedMachine } from '../../helpers/people.mjs';
 import { webAccount, webCloud } from '../../helpers/web-account.mjs';
@@ -216,7 +217,8 @@ try {
             .getByRole('navigation', { name: 'Dashboard' })
             .getByRole('button', { name: /^Machines\b/ })
             .click();
-          await page.getByRole('button', { name: title, exact: true }).first().waitFor();
+          await openMachine(page, bName);
+          await runningAgent(page, title).waitFor();
           await editor(page);
           assert.equal(await button(page, 'New message').count(), 0);
         }

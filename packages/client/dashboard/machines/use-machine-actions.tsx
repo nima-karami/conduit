@@ -186,6 +186,13 @@ export function useMachineActions(settings: KnownSettings) {
         : MACHINES_STR.notUpdated(version);
     },
     openSettings: ({ id }: OpenMachine) => setAsked({ what: 'settings', id }),
+    askRemove: ({ id }: OpenMachine) => setAsked({ what: 'remove', id }),
+    /** Says so when the machine didn't take the name. */
+    async rename({ id, name }: OpenMachine, to: string) {
+      const changed = await change(id, { set: 'name', to });
+      if (!changed) complain(MACHINES_STR.renameFailed(name));
+      return changed;
+    },
 
     async setUp(machine: OpenMachine, cli: string, step: 'install' | 'login') {
       const opened = await answered(callsFor(machine.id).setUp({ cli, step }));

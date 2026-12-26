@@ -1,6 +1,6 @@
 import { type MouseEvent, type ReactNode, useRef, useState } from 'react';
 import { BAR_MENU_WIDTH, barMenuSurface, hangFromBar } from '../shell/bar-menu';
-import { triggerMenu } from '../workbench/menu-position';
+import { type PopoverAlign, type PopoverSide, triggerMenu } from '../workbench/menu-position';
 import { menuToggleIntent } from '../workbench/menu-toggle';
 import { ContextMenu, type MenuEntry, type MenuState } from './context-menu';
 import { pressedAfresh } from './pressed-afresh';
@@ -57,6 +57,18 @@ export function useMenuButton(
     ),
   };
 }
+
+/** For a menu kept away from the button that opens it: what makes the two one shape. */
+export function hangOn(button: Element, side?: PopoverSide, align?: PopoverAlign) {
+  const place = triggerMenu(button.getBoundingClientRect(), side, align);
+  return { ...place, trigger: { current: button } };
+}
+
+/** The press that opened the menu, made again: it closes it. */
+export const isSecondPress = (
+  open: MenuState | null | undefined,
+  next: Pick<MenuState, 'trigger'>,
+) => !!next.trigger && open?.trigger?.current === next.trigger.current;
 
 /** An icon that opens a menu under itself. */
 export function MenuButton({

@@ -314,8 +314,15 @@ input:where(
 
 /* Controls whose own corners differ from the default ring radius keep their shape. */
 .omnibar:focus-visible {
+  outline: none;
+  border-radius: var(--r-ctl);
+  box-shadow: none;
+}
+/* The ring goes along with the field drawn (motion/gliding-field.css). */
+.omnibar:focus-visible::before {
   outline: var(--focus-outline);
   outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 .tab:focus-visible {
   border-radius: var(--r-round);
@@ -704,13 +711,13 @@ body.resizing .panel__resize::after {
   width: clamp(220px, 38%, 460px);
   max-width: 460px;
   height: var(--density-topctl-h);
-  padding: 0 12px 0 14px;
+  padding: 0 13px 0 15px;
   font-size: calc(13px * var(--font-scale));
   line-height: 1;
   color: var(--text-dim);
-  /* A recessed field on the topbar surface, drawn with the neutral overlay wash. */
-  background: rgba(var(--overlay), 0.05);
-  border: 1px solid transparent;
+  /* Its fill, edge and ring are drawn by motion/gliding-field.css. */
+  background: none;
+  border: 0 solid transparent;
   border-radius: var(--r-ctl);
   cursor: text;
   transition:
@@ -1128,6 +1135,10 @@ body.resizing .panel__resize::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.selectfield__note {
+  margin-inline-start: 4px;
+  color: var(--text-dim);
 }
 .selectfield__caret {
   flex: 0 0 auto;
@@ -1899,8 +1910,6 @@ body.resizing .panel__resize::after {
 .editor-group > .tabbar-wrap .tab {
   /* Half the strip at most, so a corner and the curve under it never overlap in Compact. */
   --join: min(var(--tab-join), var(--density-tabbar-h) / 2);
-  --tab-fill: transparent;
-  --tab-line: transparent;
   /* A tab fills its strip, which clips anything outside it. */
   --focus-ring: var(--focus-ring-inset);
   height: var(--density-tabbar-h);
@@ -1926,11 +1935,26 @@ body.resizing .panel__resize::after {
 .editor-group > .tabbar-wrap .tab:focus-visible {
   z-index: 2;
 }
-.editor-group > .tabbar-wrap .tab:hover {
-  --tab-fill: var(--state-hover-bg);
+/* Only the open tab is one with the panel. Any other lights up inside the strip, on its own: at
+   the start of the strip the panel's corner curves away under it. */
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current) {
+  isolation: isolate;
+  background: transparent;
 }
-.editor-group > .tabbar-wrap .tab:active {
-  --tab-fill: var(--state-press-bg);
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 5px 5px 6px;
+  border-radius: var(--tab-corner);
+  transition: background calc(0.12s * var(--motion));
+  pointer-events: none;
+}
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current):hover::before {
+  background: var(--state-hover-bg);
+}
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current):active::before {
+  background: var(--state-press-bg);
 }
 .editor-group > .tabbar-wrap .tab:is(.tab--active, .tab--current) {
   --tab-fill: var(--panel);
@@ -1942,7 +1966,7 @@ body.resizing .panel__resize::after {
 }
 /* The curves on both sides that lead a tab into the bar. At the start of the strip the left one
    falls outside it and is clipped, so a first tab runs straight down. */
-.editor-group > .tabbar-wrap .tab::after {
+.editor-group > .tabbar-wrap .tab:is(.tab--active, .tab--current)::after {
   content: "";
   position: absolute;
   inset: auto calc(-1 * var(--join)) 0;
@@ -6204,7 +6228,8 @@ body.gh-resizing {
   background: transparent;
   background-clip: padding-box;
 }
-.files__bar:hover {
+.files__bar:hover,
+.files__bar:has(> .files__bar-more[aria-expanded="true"]) {
   background-color: var(--state-hover-bg);
 }
 /* The folder's actions are drawn on the row in use. Opacity, so Tab still reaches them. */
@@ -7171,7 +7196,6 @@ body.gh-resizing {
   align-items: flex-start;
 }
 .palette {
-  --palette-head: 30px;
   width: 580px;
   max-width: calc(100vw - 24px);
   margin-top: 12vh;
@@ -7196,18 +7220,25 @@ body[data-palette-hung] .omnibar {
 }
 .palette--hung {
   position: relative;
-  margin-top: calc(var(--palette-bar) - var(--palette-head));
+  margin-top: var(--palette-top);
   background: none;
   border: 0;
-  /* It paints nothing itself; the motion reads its corners here. */
-  border-radius: 0 0 14px 14px;
   box-shadow: none;
   overflow: visible;
 }
-/* The curves start where the bar ends, over the list's own side borders. */
-.palette--hung > .bar-outline {
+.palette__drop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+/* It paints nothing itself; the motion reads its corners here. */
+.palette--hung .palette__drop {
+  border-radius: 0 0 14px 14px;
+}
+/* The curves lie over the list's own side borders. */
+.palette__drop > .bar-outline {
   z-index: 1;
-  inset-block-start: var(--palette-head);
   inset-inline: 0;
 }
 .palette__head {
@@ -7216,13 +7247,27 @@ body[data-palette-hung] .omnibar {
   align-items: center;
   flex: 0 0 auto;
   height: 46px;
-  padding-right: 20px;
   border-bottom: 1px solid var(--border);
 }
 .palette--hung .palette__head {
+  align-items: flex-start;
   height: var(--palette-head);
-  background: var(--panel);
+  padding-inline: 12px;
   border-bottom: 0;
+}
+.palette__field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline: 19px 20px;
+}
+/* The bar's own field, wider. */
+.palette--hung .palette__field {
+  box-sizing: border-box;
+  height: var(--density-topctl-h);
+  padding-inline: 15px 13px;
+  border: 0 solid transparent;
 }
 .palette__glass {
   flex: 0 0 auto;
@@ -7237,7 +7282,7 @@ body[data-palette-hung] .omnibar {
   color: var(--text);
   background: transparent;
   border: 0;
-  padding: 0 12px 0 19px;
+  padding: 0 12px 0 0;
   outline: none;
 }
 /* It has no edge of its own for the accent to turn: the caret marks the focus. */

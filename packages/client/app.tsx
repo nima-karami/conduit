@@ -114,6 +114,7 @@ import {
   type MenuState,
 } from './components/context-menu';
 import { ErrorBoundary } from './components/error-boundary';
+import { hangOn, isSecondPress } from './components/menu-button';
 import { ToastStack, Toasts } from './components/toasts';
 import {
   getPinnedDiffs,
@@ -4918,14 +4919,16 @@ function Workbench() {
   // `scope` is the row's multi-selection and sub-agents (CON-167); a multi-selection gets its own menu.
   const openSessionMenu = (
     s: Session,
-    at: { x: number; y: number } | { anchor: Rect; keyboard: boolean },
+    at:
+      | { x: number; y: number }
+      | (Pick<MenuState, 'trigger'> & { anchor: Rect; keyboard: boolean }),
     scope: RowMenuScope = NO_SCOPE,
   ) => {
     const point = 'anchor' in at ? { x: at.anchor.left, y: at.anchor.bottom } : at;
     const showMenu = (items: MenuEntry[]) =>
       setMenu(
         'anchor' in at
-          ? { ...triggerMenu(at.anchor), keyboard: at.keyboard, items }
+          ? { ...triggerMenu(at.anchor), trigger: at.trigger, keyboard: at.keyboard, items }
           : { ...at, items },
       );
     const move = scope.move;
@@ -6896,14 +6899,18 @@ function Workbench() {
                           }
                         : undefined
                     }
-                    onSessionMenu={(anchor, keyboard) =>
-                      openSessionMenu(session, { anchor, keyboard })
-                    }
+                    onSessionMenu={(button, keyboard) => {
+                      const place = hangOn(button);
+                      if (isSecondPress(menu, place)) setMenu(null);
+                      else openSessionMenu(session, { ...place, keyboard });
+                    }}
                     onPermissions={(opener) =>
                       openWorkspacePermissions(session.id, undefined, opener)
                     }
                     onOpen={() => openTimedMessages(session.id)}
-                    onScheduleMenu={setMenu}
+                    onScheduleMenu={(next) =>
+                      setMenu((open) => (isSecondPress(open, next) ? null : next))
+                    }
                   />
                 );
               }}
@@ -7181,6 +7188,7 @@ function Workbench() {
                 openDiff(joinPath(repoRoot, rel), undefined, { diffScope, mode })
               }
               setMenu={setMenu}
+              menuButton={menu?.trigger?.current}
               revealPath={(path) => post({ type: 'revealInExplorer', path })}
               openExternalApp={(path) => post({ type: 'openExternalPath', path })}
               openWithChooser={(path) => post({ type: 'openWith', path })}
@@ -7492,11 +7500,12 @@ function Workbench() {
                         pick={compactEditor.pick}
                         menu={
                           active &&
-                          ((event) =>
-                            openSessionMenu(active, {
-                              anchor: event.currentTarget.getBoundingClientRect(),
-                              keyboard: event.detail === 0,
-                            }))
+                          ((event) => {
+                            const place = hangOn(event.currentTarget);
+                            if (isSecondPress(menu, place)) setMenu(null);
+                            else
+                              openSessionMenu(active, { ...place, keyboard: event.detail === 0 });
+                          })
                         }
                       />
                     )}

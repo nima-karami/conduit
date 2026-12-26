@@ -22,6 +22,7 @@ const meta = {
       canMove: () => true,
       drag: fn(),
       renaming: null,
+      menuOn: null,
       renamed: fn(),
     },
     press: { stop: fn(), start: fn(), move: fn(), lift: fn(), took: () => false },

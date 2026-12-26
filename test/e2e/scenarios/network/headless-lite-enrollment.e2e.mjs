@@ -154,9 +154,9 @@ async function addDesktop(page) {
     'The packaged Desktop did not complete sign-in',
   );
   await page.goto(cloud.origin);
-  const card = (await showMachines(page)).content.getByRole('article');
+  const card = (await showMachines(page)).content.locator('.machine-row');
   await card.waitFor();
-  evidence.packagedDesktopMachine = await card.getByRole('heading').innerText();
+  evidence.packagedDesktopMachine = await card.getAttribute('data-name');
   return evidence.packagedDesktopMachine;
 }
 
@@ -164,13 +164,11 @@ async function runHeadless({ page, login, newTab }, assetOrigin) {
   await login();
   const desktopName = packagedDesktop ? await addDesktop(page) : undefined;
   const { content } = await showMachines(page);
-  assert.equal(await content.getByRole('article').count(), desktopName ? 1 : 0);
-  /** The Lite machine's card, beside the Desktop's when there is one. */
-  const liteCard = desktopName
-    ? content
-        .getByRole('article')
-        .filter({ hasNot: page.getByRole('heading', { name: desktopName, exact: true }) })
-    : content.getByRole('article');
+  assert.equal(await content.locator('.machine-row').count(), desktopName ? 1 : 0);
+  /** The Lite machine's row, beside the Desktop's when there is one. */
+  const liteRow = content.locator(
+    desktopName ? `.machine-row:not([data-name=${JSON.stringify(desktopName)}])` : '.machine-row',
+  );
   sandbox = liteSandbox(root, cloud.origin, assetOrigin, 'install');
 
   phase('reject an incorrect Lite archive in a home without Node or Git');
@@ -213,10 +211,10 @@ async function runHeadless({ page, login, newTab }, assetOrigin) {
   assert.equal(installed.code, 0);
   const machine = connected(installed.output);
   assert(machine, 'The installer did not confirm enrollment in the terminal');
-  const card = liteCard;
+  const card = liteRow;
   await card.waitFor({ state: 'visible' });
   evidence.dashboardVisibleAfterApprovalMs = Math.round(performance.now() - approvedAt);
-  const name = await card.getByRole('heading').innerText();
+  const name = await card.getAttribute('data-name');
   assert((await readDirectory(page)).machines.some(({ id }) => id === machine));
   assert.match(installed.output, /To start before sign-in, run loginctl enable-linger 'cg2'/);
   const unitText = readFileSync(unit, 'utf8');
@@ -321,20 +319,31 @@ exit 1`);
   const installedVersion = () =>
     JSON.parse(readFileSync(join(root, 'config/conduit/profile-version'), 'utf8')).version;
   const updatePath = `/${updateFile.name}`;
-  const updateButton = card.getByRole('button', { name: 'Update', exact: true });
-  const updateFailure = card.getByText(`${update.version} didn’t install`, { exact: true });
-  phase('show the failed update on the real Machines card after its checksum check');
+  const updateButton = page.getByRole('menuitem', { name: 'Update', exact: true });
+  const openRowMenu = async () => {
+    await card.hover();
+    await card.getByRole('button', { name: `More for ${name}`, exact: true }).click();
+  };
+  const updateFailure = card.getByRole('img', {
+    name: `${update.version} didn’t install`,
+    exact: true,
+  });
+  phase('show the failed update on the real Machines row after its checksum check');
+  await openRowMenu();
   await updateButton.click();
   await updateFailure.waitFor();
+  await openRowMenu();
   await updateButton.waitFor();
+  await page.keyboard.press('Escape');
   assert.equal(requests.get(updatePath), 1);
   assert.equal(installedVersion(), original.version);
-  evidence.failedUpdate = await updateFailure.innerText();
+  evidence.failedUpdate = await updateFailure.getAttribute('aria-label');
   if (artifacts)
     await page.screenshot({ path: join(artifacts, 'headless-lite-update-failed.png') });
 
-  phase('retry the update from the same Machines card and verify the installed release');
+  phase('retry the update from the same Machines row and verify the installed release');
   corrupt.delete(updatePath);
+  await openRowMenu();
   await updateButton.click();
   assert(
     await pollUntil(
@@ -346,9 +355,12 @@ exit 1`);
     ),
     'The original Lite machine did not report the new release after retry',
   );
-  await card.getByRole('heading', { name, exact: true }).waitFor();
+  await card.waitFor();
   await updateFailure.waitFor({ state: 'hidden' });
-  await updateButton.waitFor({ state: 'hidden' });
+  await openRowMenu();
+  await page.getByRole('menuitem', { name: 'Remove', exact: true }).waitFor();
+  assert.equal(await updateButton.count(), 0);
+  await page.keyboard.press('Escape');
   assert.equal(requests.get(updatePath), 2);
   assert.equal(installedVersion(), update.version);
   evidence.updateReusedMachine = true;
@@ -372,7 +384,7 @@ exit 1`);
 /fixture-git/git init -q
 /fixture-git/git add enrollment.txt
 /fixture-git/git -c user.name=Fixture -c user.email=fixture@example.test -c commit.gpgsign=false commit -qm 'Original'`);
-  await card.getByRole('button', { name, exact: true }).click();
+  await card.locator('.machine-row__title').click();
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New agent', exact: true });
   await dialog.getByRole('button', { name: 'Agent', exact: true }).click();
@@ -428,7 +440,7 @@ exit 1`);
     ),
     'The shell did not exit before uninstall',
   );
-  await installAndRunCodex({ page, card, name, machine, work });
+  await installAndRunCodex({ page, card, machine, work });
 
   phase('uninstall Lite from the sandbox and verify sign-out and retained data');
   const removed = await mustRun(`${launcher} uninstall`);
@@ -497,11 +509,11 @@ async function submit(page, text) {
   await page.keyboard.press('Enter');
 }
 
-async function installAndRunCodex({ page, card, name, machine, work }) {
+async function installAndRunCodex({ page, card, machine, work }) {
   standInCodex();
   const openMachine = async () => {
     await showMachines(page);
-    await card.getByRole('button', { name, exact: true }).click();
+    await card.locator('.machine-row__title').click();
   };
   const program = page.locator('.machine__program').filter({ hasText: 'Codex' });
 

@@ -9,6 +9,7 @@ import { type DragEvent, type MouseEvent, useEffect, useRef, useState } from 're
 import { pathForDroppedFile } from '../../bridge';
 import { ConfirmDialog, type ConfirmState } from '../../components/confirm-dialog';
 import { ContextMenu, type MenuState } from '../../components/context-menu';
+import { hangOn, isSecondPress } from '../../components/menu-button';
 import { clipboardPathText } from '../../files/clipboard-paths';
 import { requestHost } from '../../host-request';
 import { IconWarning } from '../../icons';
@@ -27,7 +28,6 @@ import { LIBRARY_STR as S } from '../../library/library-strings';
 import { useConduitMcp } from '../../messages/use-conduit-mcp';
 import { useMovingRows } from '../../motion/moving-rows';
 import { pushToast } from '../../overlays/toast-store';
-import { triggerMenu } from '../../workbench/menu-position';
 
 const ROW_MENU_MIN_WIDTH = 235;
 const PICK_TIMEOUT_MS = 30 * 60_000;
@@ -178,10 +178,17 @@ export function LocalFolders({
     setNameEdit({ id: entry.id, name: entry.name });
   }
 
-  function openCollectionMenu(entry: LibraryCollection, x: number, y: number, keyboard = false) {
+  function openCollectionMenu(
+    entry: LibraryCollection,
+    at: Pick<MenuState, 'x' | 'y' | 'anchor' | 'trigger'>,
+    keyboard = false,
+  ) {
+    if (isSecondPress(menu, at)) {
+      setMenu(undefined);
+      return;
+    }
     setMenu({
-      x,
-      y,
+      ...at,
       keyboard,
       items: [
         { label: S.rename, hint: 'F2', onClick: () => rename(entry) },
@@ -445,7 +452,11 @@ export function LocalFolders({
   }
 
   const rowMenu: LibraryRowAction = (entry, source, item, event, rowId) => {
-    const trigger = triggerMenu(event.currentTarget.getBoundingClientRect());
+    const place = hangOn(event.currentTarget);
+    if (isSecondPress(menu, place)) {
+      setMenu(undefined);
+      return;
+    }
     const folder = item?.kind === 'folder' || item?.kind === 'skill';
     const rel = item && (item.rel || basename(source.path));
     const ext = folder
@@ -490,7 +501,7 @@ export function LocalFolders({
         ]
       : [];
     setMenu({
-      ...trigger,
+      ...place,
       rowId,
       keyboard: event.detail === 0,
       items: [...sourceActions, ...entryActions],
@@ -498,8 +509,13 @@ export function LocalFolders({
   };
 
   function openViewMenu(event: MouseEvent<HTMLButtonElement>) {
+    const place = hangOn(event.currentTarget, 'below', 'start');
+    if (isSecondPress(menu, place)) {
+      setMenu(undefined);
+      return;
+    }
     setMenu({
-      ...triggerMenu(event.currentTarget.getBoundingClientRect(), 'below', 'start'),
+      ...place,
       keyboard: event.detail === 0,
       items: roles.map(({ id, name }) => ({
         label: name,
@@ -609,7 +625,8 @@ export function LocalFolders({
                       onClick={() => selectCollection(entry.id)}
                       onContextMenu={(event) => {
                         event.preventDefault();
-                        if (!busy) openCollectionMenu(entry, event.clientX, event.clientY);
+                        if (!busy)
+                          openCollectionMenu(entry, { x: event.clientX, y: event.clientY });
                       }}
                       onKeyDown={(event) => {
                         const next = {
@@ -638,7 +655,7 @@ export function LocalFolders({
                         ) {
                           event.preventDefault();
                           const rect = event.currentTarget.getBoundingClientRect();
-                          openCollectionMenu(entry, rect.left, rect.bottom, true);
+                          openCollectionMenu(entry, { x: rect.left, y: rect.bottom }, true);
                         }
                       }}
                     >
@@ -678,10 +695,9 @@ export function LocalFolders({
                     tabIndex={-1}
                     aria-haspopup="menu"
                     disabled={busy}
-                    onClick={(event) => {
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      openCollectionMenu(entry, rect.left, rect.bottom, event.detail === 0);
-                    }}
+                    onClick={(event) =>
+                      openCollectionMenu(entry, hangOn(event.currentTarget), event.detail === 0)
+                    }
                   >
                     ⋯
                   </button>
@@ -855,15 +871,13 @@ export function LocalFolders({
                         aria-label={S.actionsLabel}
                         aria-haspopup="menu"
                         disabled={busy || !collection.id}
-                        onClick={(event) => {
-                          const rect = event.currentTarget.getBoundingClientRect();
+                        onClick={(event) =>
                           openCollectionMenu(
                             collection,
-                            rect.left,
-                            rect.bottom,
+                            hangOn(event.currentTarget),
                             event.detail === 0,
-                          );
-                        }}
+                          )
+                        }
                       >
                         ⋯
                       </button>
@@ -1025,10 +1039,10 @@ export function LocalFolders({
                           if (collection.sources.length === 1)
                             editExcludes(collection, collection.sources[0]);
                           else {
-                            const rect = event.currentTarget.getBoundingClientRect();
+                            const place = hangOn(event.currentTarget, 'below', 'start');
+                            if (isSecondPress(menu, place)) return setMenu(undefined);
                             setMenu({
-                              x: rect.left,
-                              y: rect.bottom,
+                              ...place,
                               keyboard: event.detail === 0,
                               heading: { title: S.chooseSource },
                               items: collection.sources.map((source) => ({

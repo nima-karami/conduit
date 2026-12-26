@@ -9,7 +9,7 @@ import {
   phase,
   pollUntil,
 } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { openMachine, runningAgent, showMachines } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
@@ -54,8 +54,7 @@ try {
     async ({ cloud, page, peer, bName, remote, directory }) => {
       await observeTerminals(page);
       const { content } = await showMachines(page);
-      const machine = content.getByRole('article', { name: bName, exact: true });
-      await machine.waitFor();
+      await openMachine(content, bName);
       cloud.delayRelay(LATENCY_MS);
       // The relay sees only sealed frames. The dashboard's own questions to that computer must have
       // ended, so that any frame counted below is one the session caused.
@@ -81,7 +80,7 @@ try {
       });
       const started = await peer.c2.call('sessions.start', { sessionId });
       assert(started.ok);
-      const row = machine.getByRole('button', { name, exact: true });
+      const row = runningAgent(content, name);
       await row.waitFor();
 
       const terminal = await pollUntil(() => {

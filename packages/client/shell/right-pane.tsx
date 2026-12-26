@@ -64,6 +64,7 @@ export function RightPane({
   onOpenFile,
   onOpenMatch,
   setMenu,
+  menuButton,
   revealPath,
   openExternalApp,
   openWithChooser,
@@ -108,6 +109,8 @@ export function RightPane({
   onOpenFile: (absPath: string, mode?: OpenMode, htmlView?: HtmlView) => void;
   onOpenMatch: (abs: string, line: number, column: number, mode?: OpenMode) => void;
   setMenu: (m: MenuState | null) => void;
+  /** The button whose menu is open. */
+  menuButton?: Element | null;
   revealPath: (path: string) => void;
   /** Open a file with its OS-default app (shell.openPath). */
   openExternalApp: (path: string) => void;
@@ -328,6 +331,7 @@ export function RightPane({
           onOpenFile={onOpenFile}
           onOpenMatch={onOpenMatch}
           setMenu={setMenu}
+          menuButton={menuButton}
           revealPath={revealPath}
           openExternalApp={openExternalApp}
           openWithChooser={openWithChooser}

@@ -151,8 +151,14 @@ await runScenario('panel-motion', async ({ app, page }) => {
     'interrupted changes resize no terminal',
   );
 
+  const barField = await page.locator('.location').boundingBox();
   await moves(page, 'bar', 'search', () => page.locator('.location').click());
-  await stands(page.locator('.palette'), 'search');
+  await stands(page.locator('.palette__drop'), 'search');
+  const openField = await page.locator('.palette__field').boundingBox();
+  assert(
+    Math.abs(openField.y - barField.y) < 1 && Math.abs(openField.height - barField.height) < 1,
+    `the open search field is the bar's own, at its height: ${JSON.stringify([barField, openField])}`,
+  );
   await moves(page, 'bar', 'closing search', () => page.keyboard.press('Escape'));
   await moves(page, 'bar', 'Needs you', () => page.locator('.needs-bell').click());
   await moves(page, 'bar', 'closing Needs you', () => page.keyboard.press('Escape'));

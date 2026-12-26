@@ -3,6 +3,8 @@
  * Browser-safe: NO node:path imports.
  */
 
+import { qualify, split } from './contracts/machine-id';
+
 /** One breadcrumb path segment. `dirPath` is the absolute dir to readDir for the dropdown. */
 export interface BreadcrumbPathSegment {
   /** Display name (dir name or file name). */
@@ -41,6 +43,13 @@ function splitParts(p: string): string[] {
  *          Each segment's `dirPath` is the absolute dir to readDir for the dropdown.
  */
 export function breadcrumbPathSegments(filePath: string, rootCwd: string): BreadcrumbPathSegment[] {
+  const file = split(filePath);
+  const root = split(rootCwd);
+  const segments = localSegments(file.id, root.machine === file.machine ? root.id : '');
+  return segments.map(({ name, dirPath }) => ({ name, dirPath: qualify(file.machine, dirPath) }));
+}
+
+function localSegments(filePath: string, rootCwd: string): BreadcrumbPathSegment[] {
   const fileNorm = normalise(filePath);
   const rootNorm = normalise(rootCwd).replace(/\/$/, '');
 

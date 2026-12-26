@@ -692,6 +692,37 @@ describe('a space', () => {
   });
 });
 
+describe('a row’s “…”', () => {
+  const more = (title: string) => named(AGENTS_STR.menu.more(title), row(title));
+  const menus = () => document.querySelectorAll('[role="menu"]');
+
+  it.each([
+    ['the table', AGENTS],
+    ['a space’s list', SHOP],
+  ])('in %s opens its menu, says so, and closes it on a second press', async (_, place) => {
+    await show(createFakeNetwork(), place);
+    const [title] = titles() as string[];
+    await click(more(title));
+    expect(menuItem('Open')).toBeDefined();
+    expect(more(title).getAttribute('aria-expanded')).toBe('true');
+    await click(more(title));
+    expect(menus()).toHaveLength(0);
+    expect(more(title).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('moves to the row pressed next, and a right-click marks no button', async () => {
+    await show();
+    const [first, second] = titles() as string[];
+    await click(more(first));
+    await click(more(second));
+    expect(menus()).toHaveLength(1);
+    expect(more(first).getAttribute('aria-expanded')).toBe('false');
+    expect(more(second).getAttribute('aria-expanded')).toBe('true');
+    await openMenu(second);
+    expect(more(second).getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
 describe('what a person can do to an agent', () => {
   it('renames in place', async () => {
     await show();

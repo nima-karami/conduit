@@ -22,7 +22,7 @@ interface MenuRow {
   label: string;
   /** Dim secondary text after the label (a repo name): kept in its own case under an
    *  uppercasing theme, and the part that ellipsizes when the menu is narrower than the row. */
-  detail?: string;
+  detail?: ReactNode;
   /** Select options can use label text from data instead of fixed action names. */
   wrapLabel?: boolean;
   /** Row identity when labels can repeat (two folders of the same name). Defaults to the label. */
@@ -81,6 +81,8 @@ export interface MenuState {
   anchor?: Rect;
   side?: PopoverSide;
   align?: PopoverAlign;
+  /** The button it hangs from, where whoever shows the menu holds no ref to it. */
+  trigger?: RefObject<Element | null>;
   /** Fires once when this menu stops being the open one — picked, dismissed or replaced. */
   onClosed?: () => void;
 }
@@ -481,7 +483,7 @@ export function ContextMenu({
         side={menu.side}
         align={menu.align}
         onClose={dismiss}
-        triggerRef={triggerRef}
+        triggerRef={triggerRef ?? menu.trigger}
         from={origin.from}
         surface={hung ? null : undefined}
         className={hung ? 'ctxmenu ctxmenu--hung bar-hung bar-hung--down' : 'ctxmenu'}

@@ -96,6 +96,8 @@ describe('tree headers', () => {
         onNewFile: noop,
         onNewFolder: noop,
         onMenu: noop,
+        openOn: null,
+        onCloseMenu: noop,
       }),
     );
     const bar = host.querySelector('.files__bar');

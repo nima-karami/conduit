@@ -2263,15 +2263,7 @@ export function ReviewView({
         return;
       }
       const [discardTarget] = reviewBulkTargets(pickRepos(repoChanges ?? [], resolved));
-      const btnRect = e.currentTarget.getBoundingClientRect();
-      const barRect = e.currentTarget.closest('.review__actionbar')?.getBoundingClientRect();
-      // Above the whole bar, not just the button: the bar sits at the window's bottom edge, and
-      // the button's own vertical centering inset (from align-items: center in the 44px-tall bar)
-      // is bigger than the popover's gap, so anchoring to the button alone still dipped the menu
-      // into the bar.
-      const rect: Rect = barRect
-        ? { left: btnRect.left, right: btnRect.right, top: barRect.top, bottom: btnRect.bottom }
-        : btnRect;
+      const rect = e.currentTarget.getBoundingClientRect();
       setBarMenu({
         ...triggerMenu(rect, 'above'),
         items: [

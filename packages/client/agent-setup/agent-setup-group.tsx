@@ -23,6 +23,7 @@ import {
 } from 'react';
 import { agentSetupApply, agentSetupPlan, subscribe } from '../bridge';
 import { ContextMenu, type MenuItem, type MenuState } from '../components/context-menu';
+import { hangOn, isSecondPress } from '../components/menu-button';
 import { ModalLayer } from '../components/modal-layer';
 import { clipboardPathText } from '../files/clipboard-paths';
 import { IconChevron } from '../icons';
@@ -484,10 +485,11 @@ export function AgentSetupGroup({
     event.preventDefault();
     event.stopPropagation();
     const trigger = event.currentTarget;
-    const rect = trigger.getBoundingClientRect();
+    const place: Pick<MenuState, 'x' | 'y' | 'anchor' | 'trigger'> =
+      event.type === 'contextmenu' ? { x: event.clientX, y: event.clientY } : hangOn(trigger);
+    if (isSecondPress(menu, place)) return setMenu(null);
     setMenu({
-      x: event.clientX,
-      y: event.clientY,
+      ...place,
       items: items.map((item) => ({
         ...item,
         onClick: () => {
@@ -500,7 +502,6 @@ export function AgentSetupGroup({
         },
       })),
       keyboard: event.detail === 0 && event.type !== 'contextmenu',
-      anchor: event.type === 'contextmenu' ? undefined : rect,
     });
   }
 

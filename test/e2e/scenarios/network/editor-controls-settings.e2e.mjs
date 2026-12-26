@@ -19,6 +19,7 @@ import {
   tapMcp,
 } from '../../helpers/conduit-mcp-helpers.mjs';
 import { button, eventually, item, visibleControl } from '../../helpers/editor-controls.mjs';
+import { machineOption } from '../../helpers/machine-option.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
 const findings = [];
@@ -265,7 +266,7 @@ async function launchPicker(page, { bName, directory, remote, local }, folder) {
   await button(page, 'New agent').click();
   const dialog = page.getByRole('dialog', { name: 'New agent', exact: true });
   await button(dialog, 'Machine').click();
-  await item(page, bName).click();
+  await machineOption(page, bName).click();
   await button(dialog, 'Agent').click();
   await item(page, 'Custom command…').click();
   await dialog.getByRole('textbox', { name: 'Command', exact: true }).fill('node');

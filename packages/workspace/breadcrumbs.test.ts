@@ -4,6 +4,29 @@ import { breadcrumbPathSegments, enclosingSymbolChain, type NavTreeNode } from '
 // ─── breadcrumbPathSegments ────────────────────────────────────────────────
 
 describe('breadcrumbPathSegments', () => {
+  describe('for a file on another machine', () => {
+    const on = (path: string) => `machine:6630a9e6-fcea-43b0-ac49-948ca0dbfb7c:${path}`;
+
+    it.each([
+      ['POSIX', '/work/shop'],
+      ['Windows', 'C:/work/shop'],
+    ])('asks that machine for its own folder (%s)', (_, root) => {
+      const segs = breadcrumbPathSegments(on(`${root}/src/pay.ts`), on(root));
+      expect(segs).toEqual([
+        { name: 'src', dirPath: on(root) },
+        { name: 'pay.ts', dirPath: on(`${root}/src`) },
+      ]);
+    });
+
+    it('never shows the machine id, and does not take a like-named local root for its own', () => {
+      const segs = breadcrumbPathSegments(on('/work/pay.ts'), '/work');
+      expect(segs).toEqual([
+        { name: 'work', dirPath: on('/') },
+        { name: 'pay.ts', dirPath: on('/work') },
+      ]);
+    });
+  });
+
   // --- POSIX inside root ---
 
   it('returns relative segments for a file inside rootCwd (POSIX)', () => {

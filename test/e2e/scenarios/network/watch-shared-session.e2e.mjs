@@ -179,7 +179,7 @@ try {
       const { content: machines } = await showMachines(guest.page);
       const listed = (await guest.directory()).machines;
       assert(listed.every(({ owner: machineOwner }) => machineOwner === guest.person.id));
-      assert.equal(await machines.getByRole('article').count(), listed.length);
+      assert.equal(await machines.locator('.machine-row').count(), listed.length);
       await guest.page
         .getByRole('radiogroup', { name: 'View', exact: true })
         .getByRole('radio', { name: 'Editor', exact: true })
