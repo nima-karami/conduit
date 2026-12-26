@@ -3,6 +3,18 @@
     "scrollback-inrun": {
       "reason": "herdr-core's attach history paint hard-breaks soft-wrapped lines with CRLF at the paint width. A reload at a narrow width bakes those breaks into the xterm; a later reload at a wider width repaints them joined, so the screen changes with no resize (reload 1), and the line count shifts under ConPTY's cursor, so the next typed command overwrites R2-END (reload 2 then can't find it). Re-checked 2026-11-16 (CON-51): fails the same on hc 0.1.16 (run 43948758841) and on the latest hc 0.1.21 (run 43953477247, experiment only; hc stays pinned). Lift when hc keeps soft wraps in the history paint; upstream request in docs/runs/2026-11-02-three-process-build/report.md.",
       "since": "2026-11-02"
+    },
+    "editor-controls-menus": {
+      "reason": "Accepted by the owner for v0.83.0 only: failed once and passed on the retry in run 51902499705. The right click straight after Reload in an HTML page can open no menu; whether the app or the test is at fault is being traced. Lift with that fix.",
+      "since": "2026-12-26"
+    },
+    "folder-browser": {
+      "reason": "Accepted by the owner for v0.83.0 only: failed once and passed on the retry in run 51902499705. Product fault: when a machine comes back, the first messages to it can be lost, so its folders and terminals stay offline for about 18 s until the 15 s ping reconnects (run 51906589126). Lift with that fix.",
+      "since": "2026-12-26"
+    },
+    "panel-motion": {
+      "reason": "Accepted by the owner for v0.83.0 only: failed once and passed on the retry in run 51902499705. page.screenshot hangs on Windows in about 1 of 35 calls while the page keeps drawing frames; no product fault seen. Lift when the screenshot no longer hangs.",
+      "since": "2026-12-26"
     }
   }
 }
