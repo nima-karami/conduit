@@ -99,8 +99,8 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
   const shown = new Map<string, number>();
   async function list(folder: string, reach: Reach): Promise<void> {
     const turn = ++lists;
-    const found = (await reach.reads(folder, readDir)) ?? [];
-    const entries = found.filter((e) => reach.lists(path.join(folder, e.name)));
+    const found = await reach.reads(folder, readDir);
+    const entries = (found ?? []).filter((e) => reach.lists(path.join(folder, e.name)));
     const ignored = await d.ignored(
       folder,
       entries.map((e) => e.name),
@@ -108,7 +108,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     for (const e of entries) if (ignored.has(e.name)) e.ignored = true;
     if ((shown.get(folder) ?? 0) > turn) return;
     shown.set(folder, turn);
-    d.emit({ type: 'dirEntries', path: folder, entries });
+    d.emit({ type: 'dirEntries', path: folder, entries, ...(!found && { unread: true }) });
   }
 
   async function read(file: string, reach: Reach, requestId?: number): Promise<void> {

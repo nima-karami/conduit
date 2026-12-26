@@ -70,6 +70,17 @@ function open(over: Partial<WindowFilesDeps> = {}) {
 }
 
 describe('reading', () => {
+  it('says that a folder could not be read, rather than that it is empty', async () => {
+    const { files, sent } = open();
+    const gone = path.join(root, 'gone');
+    await files.post({ type: 'readDir', path: gone });
+    await files.post({ type: 'readDir', path: root });
+    expect(sent).toEqual([
+      { type: 'dirEntries', path: gone, entries: [], unread: true },
+      { type: 'dirEntries', path: root, entries: [] },
+    ]);
+  });
+
   it('lists a folder and marks what git ignores', async () => {
     put(path.join(root, 'a.log'));
     put(path.join(root, 'b.ts'));

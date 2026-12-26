@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent } from 'storybook/test';
 import { FolderSection } from '../../../../../packages/client/files/folder-section';
+import { createTreeStore } from '../../../../../packages/client/prewarm/tree-store';
 import { fileActions, filesHost, shellFolders } from '../../../fixtures/shell';
 import type { StoryHostSpec } from '../../../host/story-host';
 
@@ -22,7 +23,7 @@ const meta = {
     collapsed: false,
     onToggleCollapsed: fn(),
     activeTarget: null,
-    treeCache: new Map(),
+    trees: createTreeStore(),
     rowChanges: new Map(),
     onPerf: fn(),
     handleRef: fn(),

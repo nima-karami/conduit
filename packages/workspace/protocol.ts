@@ -568,8 +568,8 @@ export type HostToWebview =
     }
   | { type: 'term:data'; sessionId: string; data: string; replay?: ReplayRun[] }
   | { type: 'term:exit'; sessionId: string; code: number }
-  /** `error`: the folder could not be asked for, which says nothing about what is in it. */
-  | { type: 'dirEntries'; path: string; entries: DirEntryDTO[]; error?: string }
+  /** `error`: the folder could not be asked for, which says nothing about what is in it. `unread`: it was, and can't be read. */
+  | { type: 'dirEntries'; path: string; entries: DirEntryDTO[]; error?: string; unread?: true }
   | { type: 'fileContent'; doc: FileContentDTO; requestId?: number }
   // `base`/`side` echo the request so the renderer can key its cache per scope — a Staged
   // read and the diff tab's HEAD→worktree read are two different diffs of one path.

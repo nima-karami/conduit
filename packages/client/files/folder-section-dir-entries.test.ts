@@ -3,10 +3,12 @@ import { act, createElement, Profiler } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { folderKey } from '../../workspace/files/folder-key';
-import type { HostToWebview } from '../../workspace/protocol';
+import type { HostToWebview, WebviewToHost } from '../../workspace/protocol';
+import { createTreeStore } from '../prewarm/tree-store';
 import { SettingsProvider } from '../settings/settings';
 import { FolderSection } from './folder-section';
 
+const posted = vi.hoisted(() => [] as WebviewToHost[]);
 const listeners = vi.hoisted(() => new Set<(m: HostToWebview) => void>());
 vi.mock('../bridge', async (orig) => ({
   ...(await orig<typeof import('../bridge')>()),
@@ -14,20 +16,8 @@ vi.mock('../bridge', async (orig) => ({
     listeners.add(cb);
     return () => listeners.delete(cb);
   },
-  post: () => {},
+  post: (m: WebviewToHost) => posted.push(m),
 }));
-const applied = vi.hoisted(() => ({ paths: [] as string[] }));
-vi.mock('./file-tree', async (orig) => {
-  const real = await orig<typeof import('./file-tree')>();
-  return {
-    ...real,
-    applyEntries: (...a: Parameters<typeof real.applyEntries>) => {
-      applied.paths.push(a[2]);
-      return real.applyEntries(...a);
-    },
-  };
-});
-
 const noop = () => {};
 const pane = {
   draggedPaths: [],
@@ -57,7 +47,7 @@ const emit = (m: HostToWebview) =>
   });
 const entries = (names: string[]) => names.map((name) => ({ name, kind: 'dir' as const }));
 
-async function render(path: string) {
+async function render(path: string, trees = createTreeStore()) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -77,7 +67,7 @@ async function render(path: string) {
             collapsed: false,
             onToggleCollapsed: noop,
             activeTarget: null,
-            treeCache: new Map(),
+            trees,
             rowChanges: new Map(),
             onPerf: noop,
             handleRef: noop,
@@ -106,6 +96,52 @@ afterEach(async () => {
   root = null;
   host.remove();
   listeners.clear();
+  posted.length = 0;
+});
+
+const row = (name: string) =>
+  [...host.querySelectorAll<HTMLElement>('.filerow')].find((el) => el.textContent === name);
+const click = (name: string) => act(async () => row(name)?.click());
+
+describe('a folder that is already known', () => {
+  function kept() {
+    const trees = createTreeStore();
+    const release = trees.hold('/w/a');
+    trees.set('/w/a', '/w/a', entries(['src']));
+    trees.set('/w/a', '/w/a/src', entries(['deep']));
+    release();
+    return trees;
+  }
+
+  it('is there at once when the panel opens, and is read again without a sign of loading', async () => {
+    await render('/w/a', kept());
+    expect(host.textContent).toContain('src');
+    expect(host.textContent).not.toContain('Loading…');
+    expect(posted).toEqual([{ type: 'readDir', path: '/w/a', auto: true }]);
+  });
+
+  it('is read again each time it is opened, and shows what changed since', async () => {
+    await render('/w/a', kept());
+    for (let i = 0; i < 2; i++) {
+      posted.length = 0;
+      await click('src');
+      expect(host.textContent).toContain('deep');
+      expect(posted).toEqual([{ type: 'readDir', path: '/w/a/src' }]);
+      await click('src');
+    }
+    await click('src');
+    await emit({ type: 'dirEntries', path: '/w/a/src', entries: entries(['deep', 'added']) });
+    expect(host.textContent).toContain('added');
+  });
+
+  it('that can no longer be read is not kept as an empty one', async () => {
+    const trees = kept();
+    await render('/w/a', trees);
+    await click('src');
+    await emit({ type: 'dirEntries', path: '/w/a/src', entries: [], unread: true });
+    expect(trees.entries('/w/a', '/w/a/src')).toBeUndefined();
+    expect(host.textContent).not.toContain('deep');
+  });
 });
 
 describe('FolderSection dirEntries', () => {
@@ -114,13 +150,11 @@ describe('FolderSection dirEntries', () => {
     await emit({ type: 'dirEntries', path: '/w/a', entries: entries(['src', 'lib']) });
     expect(host.textContent).toContain('src');
     commits = 0;
-    applied.paths = [];
     for (let i = 0; i < 20; i++) {
       await emit({ type: 'dirEntries', path: `/w/b/d${i}`, entries: entries(['x']) });
       await emit({ type: 'dirEntries', path: '/w/b', entries: entries(['y']) });
     }
     expect(commits).toBe(0);
-    expect(applied.paths).toEqual([]);
     await emit({ type: 'dirEntries', path: '/w/a', entries: entries(['src', 'lib', 'new']) });
     expect(commits).toBeGreaterThan(0);
     expect(host.textContent).toContain('new');

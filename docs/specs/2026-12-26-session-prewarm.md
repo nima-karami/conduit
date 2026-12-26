@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: active
 date: 2026-12-26
 ---
 
@@ -70,14 +70,27 @@ connected or retried. Coming back lists the trees again and skips diffs that are
 | The kept trees (`treeCache`) have no limit and outlive their session, until the explorer is collapsed, which drops them all | `right-pane.tsx`, `app.tsx`: nothing evicts, and the pane unmounts | Read, not run |
 | Terminal and workbench traffic to a machine share one connection | `connect-peer.ts` `open` | Read, not run |
 
-The rows that were read were confirmed by a second reader. Slice 1 starts by measuring opening Files, a folder and a diff on a 50 ms link, so that the gain is known and not assumed.
+The rows that were read were confirmed by a second reader. They describe the code before slice 1.
+
+Slice 1 started by measuring what a click waits for, between two real engines and the test Cloud, on a project of 5,942
+entries. The delay is what the test relay adds to each message, so a request and its answer take it twice. The relay itself
+takes about 55 ms a round trip, also without a delay. Middle of six or seven runs:
+
+| Click | No delay | 25 ms each way | 50 ms each way |
+|---|---|---|---|
+| Files, the top level | 56 ms | 111 ms | 169 ms |
+| A folder | 53 ms | 111 ms | 170 ms |
+| A changed file's diff | 54 ms | 113 ms | 170 ms |
+
+Each level opened is another such wait. None of the budgets in §5 had to change.
 
 ## 3. Interface contract
 
 - **Tree:** one new request per project folder: where to start, how many bytes at most, and which folders to take first. The
   engine walks the levels in order, with one ignore check per level, and answers in parts of at most 32 KB. The client asks for
   each next part, so the terminal and the person's own requests go between parts. An entry is a name and its kind, never content.
-  A folder that can't be read, or was left out, is marked so, which today's `readDir` hides as an empty list.
+  A folder that can't be read, or was left out, is marked so, which `readDir` hid as an empty list. Its answer now says
+  `unread`. An older engine doesn't, and there the folder still looks empty.
 - **Recent files:** Changes entries carry the file's modified time, and a diff request may carry a size limit. The engine
   looks up both sizes first and answers "too large" without reading. It goes through the existing diff queue, one at a time,
   marked as sent by the app so that a failure is silent.
@@ -142,6 +155,7 @@ full path per entry.
 
 JavaScript can't report the size of a value, so the cache counts it: two bytes a character plus a fixed amount per folder.
 That is on the high side for plain names, so real use stays under the budget. A test compares the count with the real heap.
+Which folders are open is kept with the tree, so both outlive the panel.
 
 ### 5.3 What leaves, and when
 

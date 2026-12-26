@@ -350,6 +350,8 @@ import { type OpenPermissions, SessionPermissions } from './permissions/session-
 import { sessionPolicy, settingsOf } from './permissions/session-policy';
 import { hasUpgradeNews, type UpgradeSessions } from './permissions/upgrade-notice';
 import { usePermissionRefusals } from './permissions/use-permission-refusals';
+import { foldersOf, foldersOnlyOf } from './prewarm/session-folders';
+import { createTreeStore, TREES_BYTES } from './prewarm/tree-store';
 import { type MoveSession, projectAnnouncer } from './project-announcer';
 import type { UpdateStatus } from './release-notes/update-card';
 import type { ReleaseNotesView } from './release-notes/whats-new-dialog';
@@ -872,6 +874,10 @@ function Workbench() {
   // What was drawn last: the agents and the machine are already gone when their loss is told.
   const drawn = useRef({ sessions: state?.sessions, machines: directory?.machines });
   drawn.current = { sessions: state?.sessions, machines: directory?.machines };
+  const windowSize = useWindowSize();
+  const [trees] = useState(() =>
+    createTreeStore(windowSize === 'phone' ? TREES_BYTES.phone : TREES_BYTES.full),
+  );
   const [accessLoss] = useState(() =>
     createAccessLoss({
       sessions: () => drawn.current.sessions ?? [],
@@ -882,13 +888,20 @@ function Workbench() {
   );
   useEffect(() => {
     const stops = [
-      subscribeAccessLoss(accessLoss.machine),
-      subscribeSessionLoss(accessLoss.session),
+      subscribeAccessLoss((machine, why) => {
+        trees.erase((root) => split(root).machine === machine);
+        accessLoss.machine(machine, why);
+      }),
+      subscribeSessionLoss((id, why) => {
+        const gone = foldersOnlyOf(drawn.current.sessions ?? [], id);
+        trees.erase((root) => gone.has(root));
+        accessLoss.session(id, why);
+      }),
     ];
     return () => {
       for (const stop of stops) stop();
     };
-  }, [accessLoss]);
+  }, [accessLoss, trees]);
   const killSession = useCallback(
     (id: string) => {
       const name = drawn.current.sessions?.find((session) => session.id === id)?.name ?? '';
@@ -1591,6 +1604,7 @@ function Workbench() {
   }, []);
 
   const [restoredAgents, setRestoredAgents] = useState<readonly string[]>([]);
+  const sessionsLoaded = state?.sessionsLoaded === true;
   const hostSessions: Session[] = useMemo(() => {
     const all = state?.sessions ?? [];
     if (!restoredAgents.length) return all;
@@ -1649,7 +1663,6 @@ function Workbench() {
     [networkStore],
   );
   const [needsFocus, setNeedsFocus] = useState<{ id: string }>();
-  const windowSize = useWindowSize();
   // A phone has no room for two terminals.
   const shownSplitId = windowSize === 'phone' ? null : splitId;
   // Once for the whole app: every dialog and field reads the one height it publishes.
@@ -2860,6 +2873,10 @@ function Workbench() {
     prevSessionIdsRef.current = new Set(current.keys());
   }, [hostSessions, accessLoss, directory, networkStatus, returningDrafts]);
 
+  useEffect(() => {
+    if (sessionsLoaded) trees.list(sessions.flatMap(foldersOf));
+  }, [trees, sessions, sessionsLoaded]);
+
   // Tell the host which sessions this window has on screen: it exempts them from
   // "needs you" and treats seeing one as acknowledgment. Sent even when empty, so a
   // closed/killed session stops being reported as visible. No-op in the browser
@@ -3070,7 +3087,6 @@ function Workbench() {
     () => new Set(viewedTerminalId === undefined ? [] : [viewedTerminalId]),
     [viewedTerminalId],
   );
-  const sessionsLoaded = state?.sessionsLoaded === true;
   const [lastFocusedId, setLastFocusedId] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (activeId === undefined) return;
@@ -7109,6 +7125,7 @@ function Workbench() {
               sessionId={active?.id}
               activeTarget={activeTargetValue}
               sections={sections}
+              trees={trees}
               searchScope={searchScope}
               rowChanges={rowChanges}
               osDropSeam={state?.about?.e2e === true}

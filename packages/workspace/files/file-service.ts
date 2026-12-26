@@ -44,7 +44,8 @@ export function sortEntries(entries: DirEntryDTO[]): DirEntryDTO[] {
   });
 }
 
-export async function readDir(absPath: string): Promise<DirEntryDTO[]> {
+/** Null when the folder can't be read. */
+export async function readDir(absPath: string): Promise<DirEntryDTO[] | null> {
   try {
     const ents = await fs.promises.readdir(absPath, { withFileTypes: true });
     const mapped: DirEntryDTO[] = ents
@@ -52,7 +53,7 @@ export async function readDir(absPath: string): Promise<DirEntryDTO[]> {
       .map((e) => ({ name: e.name, kind: (e.isDirectory() ? 'dir' : 'file') as 'dir' | 'file' }));
     return sortEntries(mapped);
   } catch {
-    return [];
+    return null;
   }
 }
 
