@@ -10,6 +10,7 @@ import {
   subscribeAsked,
   subscribeSessionLoss,
 } from '../bridge';
+import { subscribeMachineBack } from '../host/machine-store';
 import { scopeDiffArgs } from '../review/review-scope';
 import type { SessionSnapshots } from '../source-control/changes-view-model';
 import type { DiffReadTarget } from '../source-control/diff-read-queue';
@@ -78,8 +79,16 @@ export function createReadAhead(phone: boolean) {
       },
       hidden: () => document.visibilityState === 'hidden',
     });
+    const on = (machine: string) => (path: string) => split(path).machine === machine;
+    /** Connected, but what they can do may only come with their next state. */
+    const returned = new Set<string>();
     const stops = [
-      subscribe((msg) => {
+      subscribeMachineBack((machine) => {
+        returned.add(machine);
+        made.back(on(machine));
+      }),
+      subscribe((msg, machine) => {
+        if (msg.type === 'state' && machine && returned.delete(machine)) made.back(on(machine));
         if (msg.type === 'term:data') made.output(msg.sessionId);
         else if (msg.type === 'fsChanged') made.fsChanged(msg.folders, msg.dirs);
         else if (msg.type === 'repoDelta') diffs.changed(msg.repos);
@@ -89,7 +98,7 @@ export function createReadAhead(phone: boolean) {
         made.answered(answer);
       }),
       subscribeAsked(made.asked),
-      subscribeAccessLoss((machine) => made.lost((id) => split(id).machine === machine)),
+      subscribeAccessLoss((machine) => made.lost(on(machine))),
       subscribeSessionLoss((id) => made.lost((one) => one === id)),
     ];
     document.addEventListener('visibilitychange', made.pump);

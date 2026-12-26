@@ -189,6 +189,11 @@ export function createPrewarm(d: PrewarmDeps) {
       for (const tree of trees.values()) tree.changed(Date.now(), folders, dirs);
       pump();
     },
+    /** The machine of these projects is connected. */
+    back(there: (root: string) => boolean) {
+      for (const [root, tree] of trees) if (there(root)) tree.back(Date.now());
+      pump();
+    },
     /** Something that made it wait may be over. */
     pump,
     dispose() {

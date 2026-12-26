@@ -145,7 +145,7 @@ After slice 3, with 5 recent diffs: all of it was warm 2.1 s after the session s
 | View-only or partly shared session | Only what that person may list or read. The rest is skipped silently |
 | Access removed | Everything warm from that machine or session is erased at once |
 | Phone, or a browser that asks to save data | Tree only, no file contents |
-| Reconnect after a drop | Open panels re-read as today; warming resumes after them |
+| Slow first connection, or a reconnect after a drop | Open panels re-read as today; the trees are listed when the machine answers |
 | The machine's git gives no answer | The walk stops there, since what is ignored isn't known |
 | Person has unsaved text in a warmed file | Their text wins. Warm content never replaces a tab's |
 

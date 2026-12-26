@@ -208,6 +208,21 @@ it('gives up quietly when there is no answer', async () => {
   expect(asks).toHaveLength(1);
 });
 
+it('goes on when the machine is back, and lists again what may have changed meanwhile', async () => {
+  const { warm, session, asks, trees } = setup();
+  const back = () => warm.back((root) => root === '/a');
+  warm.show([session('a')]);
+  vi.advanceTimersByTime(1000);
+  await asks[0].answer(null);
+  back();
+  await asks[1].answer(part([list('', file('old'))]));
+  back();
+  vi.advanceTimersByTime(2000);
+  await asks[2].answer(part([list('', file('new'))]));
+  expect(trees.entries('/a', '/a')).toEqual([file('new')]);
+  expect(asks).toHaveLength(3);
+});
+
 it('reads changed folders it knows again, at the latest in 700 ms, also while a person waits', async () => {
   const { warm, ready, asks, trees } = setup();
   await ready(list('', dir('src')), list('src', file('a.ts')));

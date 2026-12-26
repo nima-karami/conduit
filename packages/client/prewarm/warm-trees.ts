@@ -47,6 +47,8 @@ export function createWarmTree(d: WarmTreesDeps, root: string) {
   const release = d.trees.hold(root);
   let walk: 'due' | 'done' | { id: string } = 'due';
   let answered = false;
+  /** No answer came. The machine was away, or not there yet. */
+  let failed = false;
   let changed: Since | null = null;
   let lost: Since | null = null;
   const dirty = new Set<string>();
@@ -97,6 +99,7 @@ export function createWarmTree(d: WarmTreesDeps, root: string) {
           d.trees.fill(root, result.folders);
           forget(result.left);
         }
+        failed = result === null;
         walk = result?.ok && result.walk ? { id: result.walk } : 'done';
         if (walk === 'done') d.trees.walkEnds(root, result?.ok === true);
       },
@@ -162,6 +165,12 @@ export function createWarmTree(d: WarmTreesDeps, root: string) {
         dirty.add(rel);
         changed = again(changed, now);
       }
+    },
+    /** The machine is connected, maybe not for the first time: nothing said what changed meanwhile. */
+    back(now: number) {
+      if (failed) walk = 'due';
+      else if (answered) lost = again(lost, now);
+      failed = false;
     },
     unknown(rel: string) {
       below.add(rel);
