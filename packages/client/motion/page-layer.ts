@@ -214,8 +214,8 @@ export class PageLayer extends Layer<Shaped> {
     ];
   }
 
-  protected override raise() {
-    return null;
+  protected override get raised(): boolean {
+    return false;
   }
 
   protected override settleShapes() {

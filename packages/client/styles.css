@@ -7257,8 +7257,8 @@ body[data-palette-hung] .omnibar {
 }
 /* Its side borders start under the curves, which paint over the first 26px. */
 .palette--hung .palette__list {
-  background: linear-gradient(var(--panel) 2px, var(--raise) 36px);
-  border: 1px solid var(--border-2);
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-top: 0;
   border-radius: 0 0 var(--r-float) var(--r-float);
   box-shadow: var(--elev-3);

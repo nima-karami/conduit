@@ -18,12 +18,10 @@ export interface Shape {
   /** How strongly it throws a floating thing's shadow, from 0 to 1; null is a panel's shadow. */
   lift: number | null;
 }
-/** Over which heights a layer turns from the panels' colours into the raised ones, in that order;
- *  upward where `from` is the lower one. Null is not at all. */
-export type Raise = readonly [from: number, to: number] | null;
 
 export interface Renderer {
-  draw(out: CanvasRenderingContext2D, shapes: readonly Shape[], raise: Raise): void;
+  /** In the colours of what floats, or in the panels'. */
+  draw(out: CanvasRenderingContext2D, shapes: readonly Shape[], raised: boolean): void;
   /** Reads the theme's colours and the window's size again. */
   measure(): void;
   /** Gives back the memory of the picture until the next draw. */
@@ -47,7 +45,7 @@ const FRAGMENT = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D D;uniform vec4 F[${MAX_SHAPES}];uniform vec4 J[${MAX_SHAPES}];uniform vec4 I[${MAX_SHAPES}];uniform vec4 C[${MAX_SHAPES}];uniform vec2 T[${MAX_SHAPES}];uniform int K[${MAX_SHAPES}];
 uniform int N;uniform float S;uniform float H;
-uniform vec3 P[2];uniform vec3 E[2];uniform vec3 G[2];uniform vec2 U;out vec4 o;
+uniform vec3 P[2];uniform vec3 E[2];uniform vec3 G[2];uniform int U;out vec4 o;
 struct Near{vec3 d;vec3 c;};
 vec4 bow(int b,float s,out vec4 slope){float x=clamp(s,0.,1.)*${POINTS - 1}.;int i=min(int(x),${POINTS - 2});float t=x-float(i),u=1.-t;
 vec4 a=texelFetch(D,ivec2(max(i-1,0),b),0),c=texelFetch(D,ivec2(i,b),0),d=texelFetch(D,ivec2(i+1,b),0),e=texelFetch(D,ivec2(min(i+2,${POINTS - 1}),b),0);
@@ -86,9 +84,8 @@ if(clear)return true;}return false;}
 float shadow(vec3 g,float d){return g.z/(1.+exp(1.7*d/g.y));}
 void main(){
 vec2 p=vec2(gl_FragCoord.x,H-gl_FragCoord.y)/S;
-float d=deep(p)?-1e3:field(p,false),w=max(.55,.55/S),up=U.x<=U.y?smoothstep(U.x,U.y,p.y):1.-smoothstep(U.y,U.x,p.y);
-vec3 fill=mix(P[0],P[1],up),edge=mix(E[0],E[1],up);
-fill=mix(fill,edge,smoothstep(-1.-w,-1.+w,d));
+float d=deep(p)?-1e3:field(p,false),w=max(.55,.55/S);
+vec3 fill=mix(P[U],E[U],smoothstep(-1.-w,-1.+w,d));
 float A=smoothstep(w,-w,d),shade=0.;
 if(A<1.){shade=shadow(G[0],field(p-vec2(0.,G[0].x),true));
 for(int i=0;i<N;i++)if(C[i].z>0.)shade=1.-(1.-shade)*(1.-C[i].z*shadow(G[1],body(p-vec2(0.,G[1].x),i,160.).d.x));}
@@ -175,7 +172,7 @@ export function createRenderer(onLost: () => void): Renderer {
       gl.uniform1f(uniform.S, scale);
       gl.uniform1f(uniform.H, size.height);
     },
-    draw(out, shapes, raise) {
+    draw(out, shapes, raised) {
       const { width, height } = size;
       // Setting a canvas size clears it even when it is the same size.
       if (canvas.width !== width || canvas.height !== height) {
@@ -228,7 +225,7 @@ export function createRenderer(onLost: () => void): Renderer {
       gl.uniform2fv(uniform.T, spaces);
       gl.uniform1iv(uniform.K, kinship);
       gl.uniform1i(uniform.N, drawn.length);
-      gl.uniform2f(uniform.U, raise?.[0] ?? 1e6, raise?.[1] ?? 2e6);
+      gl.uniform1i(uniform.U, raised ? 1 : 0);
       draw();
       out.globalCompositeOperation = 'copy';
       out.drawImage(canvas, 0, 0);

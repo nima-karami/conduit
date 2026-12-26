@@ -59,7 +59,6 @@ import { type Rect, triggerMenu } from '../workbench/menu-position';
 import { sessionAgentLabel } from './agent-label';
 import { agentRowTooltip } from './agent-row-tooltip';
 import type { DirectoryAgent } from './directory-agents';
-import { flyToTab } from './fly-to-tab';
 import {
   AgentGroupHeader,
   type MenuAt,
@@ -667,12 +666,6 @@ export function Sidebar({
   const onRowClick = (id: string, e: React.MouseEvent) => {
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
       setSelection(selectPlain(id));
-      if (id !== activeId) {
-        const mark = e.currentTarget
-          .closest('.session')
-          ?.querySelector<HTMLElement>('.session__mark');
-        if (mark) flyToTab(mark);
-      }
       onSelect(id);
       return;
     }

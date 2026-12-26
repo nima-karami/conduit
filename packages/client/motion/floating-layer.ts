@@ -1,10 +1,10 @@
 import type { Entrance } from './content';
-import { type Found, isRoot, toBox } from './found';
+import { type Found, toBox } from './found';
 import { inSteps } from './frames';
 import { isInside, Layer, type Next, type Panel, REPLACED } from './layer';
 import { type Box, joinedTo, Piece, tuckedInto } from './piece';
 import { Scrims } from './scrim';
-import type { Raise, Renderer, Shape } from './shapes';
+import type { Renderer, Shape } from './shapes';
 import type { SurfaceLayer, SurfaceSpec } from './surfaces';
 
 // What opens out of a control and closes into it: menus, dialogs, toasts, and what hangs from a bar.
@@ -233,17 +233,9 @@ export class FloatingLayer extends Layer<Piece> {
     return Math.min(1, Math.max(0, out / RAISED_PX));
   }
 
-  /** What hangs from a bar has the bar's colour at the top and a menu's at the bottom. */
-  protected override raise(): Raise {
-    if (this.name !== 'bar') return super.raise();
-    const panels = [...this.panels.values()];
-    const hung =
-      panels.find((one) => one.surface.spec.joined && one.going === null) ??
-      panels.find((one) => one.surface.spec.joined);
-    const bar = this.hostOf(hung?.surface.spec.joined) ?? panels.find(isRoot)?.panel;
-    if (!bar) return null;
-    if (hung && hung.panel[1] < bar[1]) return [bar[1] - 2, bar[1] - RAISED_PX];
-    return [bar[3] + 2, bar[3] + RAISED_PX];
+  /** What hangs from a bar is one surface with it, all the way down. */
+  protected override get raised(): boolean {
+    return this.name !== 'bar';
   }
 
   protected override settleShapes() {

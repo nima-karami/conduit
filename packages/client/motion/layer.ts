@@ -2,7 +2,7 @@ import { Content, type Entrance, Farewell, type Scrolls } from './content';
 import { type Found, hidden, isRoot, LAYER_Z } from './found';
 import type { Box, Outline } from './piece';
 import { samePlace } from './section-plan';
-import type { Raise, Renderer, Shape } from './shapes';
+import type { Renderer, Shape } from './shapes';
 import type { Surface, SurfaceLayer } from './surfaces';
 
 export interface Panel<Shaped extends Outline> extends Found {
@@ -61,8 +61,9 @@ export abstract class Layer<Shaped extends Outline = Outline> {
   protected abstract shapes(moving: readonly Panel<Shaped>[]): Shape[];
   /** Every shape at its end, at once. */
   protected abstract settleShapes(): void;
-  protected raise(): Raise {
-    return [-2, -1];
+  /** Whether it is painted as something that floats, or as the panels are. */
+  protected get raised(): boolean {
+    return true;
   }
   /** It takes no part in what others do. */
   protected isAlone(_id: string, found: Found, _next: Next): boolean {
@@ -237,7 +238,7 @@ export abstract class Layer<Shaped extends Outline = Outline> {
     this.place(this.canvas.canvas, moving);
     const longest = Math.max(...moving.map(({ going }) => going ?? Number.POSITIVE_INFINITY));
     this.canvas.canvas.style.opacity = Math.min(1, longest / FADING_S).toFixed(3);
-    renderer.draw(this.canvas, this.shapes(moving), this.raise());
+    renderer.draw(this.canvas, this.shapes(moving), this.raised);
   }
 
   /** Right under the topmost panel it draws, and over that panel's own backdrop. */
