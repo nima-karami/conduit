@@ -105,6 +105,7 @@ import {
   windowNotReady,
 } from '@conduit/workspace/conduit-mcp/tool-policy';
 import {
+  CONDUIT_HANDLE,
   type GateClosedReason,
   type Handle,
   HUMAN_HANDLE,
@@ -413,6 +414,8 @@ export interface ActivityNote {
 }
 
 export interface ConduitMcpHost extends LaunchPort, DraftPort {
+  /** Conduit tells an agent something. One that takes no messages is not told. */
+  tell(sessionId: string, text: string): Promise<void>;
   start(): Promise<void>;
   /**
    * Resolves once a launch of `def` can be wired: at once for an agent with no adapter, else when
@@ -4710,6 +4713,26 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     }
   });
   return {
+    async tell(sessionId, text) {
+      await storeSettled;
+      const handle = handleOf(sessionId);
+      if (!handle || !deps.domain.messagingOn() || !store.available()) return;
+      const record: MessageRecord = {
+        messageId: newId('m'),
+        threadId: newId('t'),
+        from: CONDUIT_HANDLE,
+        to: [handle],
+        subject: '',
+        kind: 'inform',
+        priority: 'normal',
+        sentAt: new Date(now()).toISOString(),
+        body: text,
+        attachments: [],
+      };
+      const stored = await store.append(record, []);
+      if (!stored.ok) throw new Error(stored.error.message);
+      storedFollowUp(record);
+    },
     agentPort: { deliver: deliverFromAgent, sessionOf: sessionOfHandle, run: runForAgent },
     libraryRoleOf(caller) {
       const principal = typeof caller === 'string' ? principalOf(caller) : caller;

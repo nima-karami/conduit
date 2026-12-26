@@ -128,6 +128,12 @@ export type SessionOpener =
   | { handle: string; sessionId: string; machineId?: undefined }
   | { handle: string; machineId: string; sessionId?: undefined };
 
+/** A move that waits until the agent has finished. `ended`: that parent went first, so it won't happen. */
+export interface PendingParent {
+  parentId: string | null;
+  ended?: true;
+}
+
 export interface Session extends AgentStatusFacts {
   id: string;
   name: string;
@@ -194,6 +200,7 @@ export interface Session extends AgentStatusFacts {
   openedBy?: SessionOpener;
   /** The parent a person gave it, qualified when on another machine; null is none, absent is the opener. */
   treeParentId?: string | null;
+  pendingParent?: PendingParent;
   /** Opened with close_when_done: closes once its program exits. Persisted. */
   closeWhenDone?: boolean;
   /** The model the agent's CLI runs with, from open_session (CON-148); effectiveDef adds its flag. Persisted. */

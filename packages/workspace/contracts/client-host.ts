@@ -82,13 +82,23 @@ export interface HostTransport {
  * - `lookup`: an id of something that belongs to a session; the handler finds the session and asks about that.
  * - `nested`: ids sit deeper; the router and the engine each handle this message by name.
  * - `text`: named like an id or a path, but not one.
+ * - `address`: a session that may be on another machine than the rest of the message.
  */
-export type FieldKind = 'session' | 'space' | 'path' | 'relative' | 'lookup' | 'nested' | 'text';
+export type FieldKind =
+  | 'session'
+  | 'address'
+  | 'space'
+  | 'path'
+  | 'relative'
+  | 'lookup'
+  | 'nested'
+  | 'text';
 
 type Keys<M> = M extends unknown ? keyof M : never;
 type NamedLikeAnId =
   | 'sessionId'
   | 'sessionIds'
+  | 'parentId'
   | 'callerSessionId'
   | 'projectId'
   | 'path'

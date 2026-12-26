@@ -1,4 +1,5 @@
 import type { FieldKind } from '@conduit/workspace/contracts/client-host';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 
 // A field whose type says nothing, like an answer the engine parses, takes any shape.
@@ -7,7 +8,7 @@ type ShapeOf<T> = unknown extends T
   : T extends readonly (infer Item)[]
     ? ShapeOf<Item>
     : T extends string
-      ? true | 'literal' | 'handle' | 'list'
+      ? true | 'literal' | 'handle' | 'list' | 'address'
       : T extends object
         ? string extends keyof T
           ? 'keys' | 'handles' | { '*': ShapeOf<T[string]> }
@@ -20,6 +21,7 @@ type MessageShapes = FieldsOf<HostToWebview | WebviewToHost>;
 
 type Shape =
   | 'handle'
+  | 'address'
   | 'literal'
   | 'list'
   | true
@@ -66,7 +68,8 @@ export const nested: Readonly<Record<string, Shape>> = {
     home: true,
     roots: true,
     missingRoots: true,
-    treeParentId: true,
+    treeParentId: 'address',
+    pendingParent: { parentId: 'address' },
     openedBy: point,
     cwd: true,
     repoGit: 'keys',
@@ -156,6 +159,9 @@ export function mapShape<T>(value: T, shape: Shape, map: Mapper): T {
     return changed ? (mapped as T) : value;
   }
   if (shape === 'handle' && personWord(value)) return value;
+  // One that names its machine already is the same on every machine.
+  if (shape === 'address')
+    return typeof value === 'string' && split(value).machine === null ? (map(value) as T) : value;
   if (shape === true || shape === 'handle')
     return typeof value === 'string' && value ? (map(value) as T) : value;
   if (typeof value !== 'object') return value;
@@ -190,7 +196,7 @@ export function mapFields<T extends { type: string }>(
 ): T {
   const shape: Record<string, Shape> = {};
   for (const [field, kind] of Object.entries(fields)) {
-    if (kind === 'space' || kind === 'text' || kind === 'relative') continue;
+    if (kind === 'space' || kind === 'text' || kind === 'relative' || kind === 'address') continue;
     const handler = kind === 'nested' ? nested[`${message.type}.${field}`] : true;
     if (!handler) throw new Error('Missing nested field handler');
     shape[field] =

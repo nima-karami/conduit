@@ -559,8 +559,12 @@ export interface ServerMethods extends ConversationRecoveryMethods, LocalNetwork
     result: Reply<'agentScope:result'>;
   };
   'sessions.reparent': {
-    params: { sessionIds: string[]; parentId: string | null };
+    params: { sessionIds: string[]; parentId: string | null; when?: 'now' | 'finished' };
     result: import('../sessions/session-manager').ReparentResult;
+  };
+  'sessions.cancelMove': {
+    params: { sessionIds: string[] };
+    result: { ok: true } | { ok: false; reason: 'invalid_selection' };
   };
   'sessions.relaunch': {
     params: { sessionIds: string[]; background?: true };

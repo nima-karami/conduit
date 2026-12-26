@@ -7,6 +7,7 @@ import type {
 } from '@conduit/protocol/network/access';
 import type { FieldKind } from '@conduit/workspace/contracts/client-host';
 import { CALL_RULES, HOST_RULES } from '@conduit/workspace/contracts/host-rules';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import { parseLspMessage } from '@conduit/workspace/lsp-protocol';
 import { isInsideRoot } from '@conduit/workspace/path-guard';
 import { z } from 'zod';
@@ -262,6 +263,13 @@ export function createResources(d: ResourceDeps) {
             : typeof message.root !== 'string'
         )
           return deny();
+        continue;
+      }
+      if (kind === 'address') {
+        // An agent on another machine is not this one's to protect. One here is, however it is written.
+        const { machine, id } = split(text.parse(message[field]));
+        if (machine === null || machine === d.machine())
+          values.session = [...(values.session ?? []), id];
         continue;
       }
       const more = kind === 'nested' ? [field] : textsOf(message[field]);

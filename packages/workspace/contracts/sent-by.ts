@@ -33,6 +33,7 @@ const SENT_BY: { readonly [T in WebviewToHost['type']]: 'app' | 'person' | 'here
   'session:removeRoot': 'person',
   'session:relaunchBatch': 'person',
   'session:reparent': 'person',
+  'session:cancelMove': 'person',
   'session:setHome': 'person',
   'session:locateFolder': 'person',
   'session:addDirsToAgent': 'person',

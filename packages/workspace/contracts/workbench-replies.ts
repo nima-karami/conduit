@@ -20,6 +20,7 @@ export const WORKBENCH_REPLIES = {
   'session:removeRoot': 'session:opResult',
   'session:relaunchBatch': 'session:relaunchBatchResult',
   'session:reparent': 'session:opResult',
+  'session:cancelMove': 'session:opResult',
   'session:setHome': 'session:opResult',
   'session:locateFolder': 'session:locateResult',
   'session:addDirsToAgent': 'agentScope:result',

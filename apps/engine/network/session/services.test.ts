@@ -16,6 +16,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
+import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { z } from 'zod';
 import {
@@ -952,6 +953,14 @@ it.each(['full', 'lite'] as const)(
 
     await use(worker, 'send_message', { to: [brief[0].from], body: 'Which year?' });
     await vi.waitFor(async () => expect(await inbox(lead)).toHaveLength(1), soon);
+    const move = (parentId: string | null) =>
+      second.call('sessions.reparent', { sessionIds: [worker.session], parentId });
+    const parentThere = async () =>
+      (await directory()).sessions.find((s) => s.session === worker.session)?.openedBy;
+    // Its task from this parent is still open, so the person is asked first.
+    expect(await move(null)).toEqual({
+      result: { ok: false, reason: 'busy', busy: [worker.session] },
+    });
     const report = { task: opened.task, text: 'All correct', requestId: randomUUID() };
     for (let i = 0; i < 2; i++)
       expect(await use(worker, 'submit_worker_report', report)).not.toHaveProperty('error');
@@ -965,6 +974,20 @@ it.each(['full', 'lite'] as const)(
           expect.objectContaining({ task: opened.task, state: 'done' }),
         ),
       soon,
+    );
+    expect(await move(null)).toEqual({ result: { ok: true } });
+    await vi.waitFor(async () => expect(await parentThere()).toBeNull(), soon);
+    await vi.waitFor(
+      async () =>
+        expect((await inbox(lead)).map((m) => m.body)).toContainEqual(
+          expect.stringContaining('is no longer your subagent'),
+        ),
+      soon,
+    );
+    expect(await move(qualify(here, lead.session))).toEqual({ result: { ok: true } });
+    await vi.waitFor(async () => expect(await parentThere()).toEqual(from), soon);
+    expect((await inbox(worker)).map((m) => m.body)).toContainEqual(
+      expect.stringContaining(`Your parent is now ${lead.session}@${here}`),
     );
     const waiting = use(lead, 'wait_sessions', {
       sessions: [address],

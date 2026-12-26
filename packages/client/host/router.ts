@@ -45,6 +45,13 @@ function hasRemoteTarget(value: unknown): boolean {
     return hasRemoteTarget(item);
   });
 }
+/** As the subagent's machine knows the parent: its own by id, any other by full address. */
+function parentFor(machine: string | null, parentId: string) {
+  const parent = split(parentId);
+  if (parent.machine === machine) return parent.id;
+  if (parent.machine === null) throw new MixedMachineError('A parent here needs its full address');
+  return parentId;
+}
 export function routeMessage(input: WebviewToHost) {
   const rule = HOST_RULES[input.type];
   if (rule.owner !== 'engine' && !RECORDS.has(input.type) && hasRemoteTarget(input))
@@ -54,7 +61,11 @@ export function routeMessage(input: WebviewToHost) {
       refused: 'This action requires a file or session on this computer.',
     };
   const route = createRoute();
-  const message = rule.owner === 'engine' ? mapFields(input, rule.fields, route.strip) : input;
+  const mapped = rule.owner === 'engine' ? mapFields(input, rule.fields, route.strip) : input;
+  const message =
+    mapped.type === 'session:reparent' && mapped.parentId !== null
+      ? { ...mapped, parentId: parentFor(route.machine, mapped.parentId) }
+      : mapped;
   return { machine: route.machine, message };
 }
 export function qualifyMessage(machine: string | null, message: HostToWebview) {

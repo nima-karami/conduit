@@ -133,6 +133,7 @@ import { createCwdReportGate } from '../sessions/cwd-report-gate';
 import { cwdReportingAugmentation } from '../sessions/cwd-reporting';
 import { lastNonEmptyLine } from '../sessions/last-line';
 import { CwdScanner } from '../sessions/osc-cwd';
+import { createParentMoves, type ParentMoveDeps } from '../sessions/parent-moves';
 import {
   bookOf,
   type ProjectBook,
@@ -174,6 +175,8 @@ export type DomainLog = Record<
 >;
 
 export interface DomainDeps {
+  /** Who directs an agent, as far as this machine and its network know. */
+  parents: Omit<ParentMoveDeps, 'sessions'>;
   canSendTimer?(setter: NonNullable<Job['setter']>, session: string): TimerAccess;
   timerSetterName?(setter: NonNullable<Job['setter']>): string | undefined;
   onConfigChanged?(area: ConfigArea): void;
@@ -252,6 +255,8 @@ interface StartReservation {
   guard(): boolean;
 }
 export interface Domain {
+  /** Makes the moves that waited for an agent to finish. */
+  settleMoves(): void;
   keepOwnerTimers(person: string, allowed: (device: string) => boolean): void;
   recheckTimers(): void;
   timerSession(id: string): string | undefined;
@@ -509,6 +514,7 @@ export function createDomain(deps: DomainDeps): Domain {
     now: Date.now,
   });
   const mgr = new SessionManager(registry);
+  const parentMoves = createParentMoves({ sessions: mgr, ...deps.parents });
 
   const sessionsDisk = parseSessions(readBlob(file('sessions.json')));
   const sessionsWritable = sessionsDisk.kind !== 'newer';
@@ -2281,15 +2287,23 @@ export function createDomain(deps: DomainDeps): Domain {
       return {};
     },
     'sessions.restart': (p, guard) => restart(str(p, 'sessionId'), p.expectedGeneration, guard),
-    'sessions.reparent': (p) => {
-      const { sessionIds, parentId } = p;
+    'sessions.reparent': (p, _guard, sender) => {
+      const { sessionIds, parentId, when } = p;
       if (
         !Array.isArray(sessionIds) ||
         !sessionIds.every((id: unknown) => typeof id === 'string') ||
-        (parentId !== null && typeof parentId !== 'string')
+        (parentId !== null && typeof parentId !== 'string') ||
+        (when !== undefined && when !== 'now' && when !== 'finished')
       )
         return { ok: false, reason: 'invalid_selection' };
-      return mgr.reparent(sessionIds, parentId);
+      return parentMoves.move(sessionIds, parentId, when, sender);
+    },
+    'sessions.cancelMove': (p) => {
+      const { sessionIds } = p;
+      if (!Array.isArray(sessionIds) || !sessionIds.every((id: unknown) => typeof id === 'string'))
+        return { ok: false, reason: 'invalid_selection' };
+      parentMoves.cancel(sessionIds);
+      return { ok: true };
     },
     'sessions.relaunch': (p, guard) => relaunch(p.sessionIds, p.background === true, guard),
     'sessions.remove': async (p) => {
@@ -2732,6 +2746,7 @@ export function createDomain(deps: DomainDeps): Domain {
         if (!sent) throw new RpcFault('refused', "The message couldn't be sent.");
       }
     },
+    settleMoves: parentMoves.settle,
     pendingTimers: () =>
       timers
         .list()

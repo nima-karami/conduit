@@ -337,6 +337,14 @@ export function harness(opts: HarnessOptions = {}) {
         return opts.firstMessageError ?? null;
       },
     },
+    parents: {
+      here: () => null,
+      midTask: () => state.busy,
+      hasEnded: () => false,
+      parentElsewhere: () => null,
+      mayDirect: () => true,
+      moved: () => {},
+    },
     placementRefusal: () => null,
     placementAgreed: () => [],
     placed: () => {},

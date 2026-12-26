@@ -60,6 +60,7 @@ function setup() {
     renameProject: () => {},
     removeProject: () => {},
     agentWork: { deliver: vi.fn() } as unknown as Deps['agentWork'],
+    tasksChanged: vi.fn(),
     warn: vi.fn(),
     notCleared: vi.fn(),
   } satisfies Partial<Deps>;

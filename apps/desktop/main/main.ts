@@ -2216,8 +2216,7 @@ app.whenReady().then(() => {
           );
           break;
         case 'session:reparent': {
-          const { sessionIds, parentId } = m;
-          const owns = (id: string) => sessionOwner.get(id) === senderId;
+          const { sessionIds, parentId, when } = m;
           if (
             !Array.isArray(sessionIds) ||
             !sessionIds.every((id: unknown) => typeof id === 'string' && id !== '') ||
@@ -2228,13 +2227,22 @@ app.whenReady().then(() => {
             replyOp(replyHere, m, { ok: false, reason: 'invalid_selection' });
             break;
           }
-          if (!sessionIds.every(owns) || (parentId !== null && !owns(parentId))) {
-            replyOp(replyHere, m, { ok: false, reason: 'missing_session' });
-            break;
-          }
-          replyOp(replyHere, m, await callServer('sessions.reparent', { sessionIds, parentId }));
+          // The Dashboard lists the agents of every window, so any of them may be moved.
+          const moved = await callServer('sessions.reparent', {
+            sessionIds,
+            parentId,
+            ...(when && { when }),
+          });
+          replyHere({ type: 'session:opResult', requestId: m.requestId, ...moved });
           break;
         }
+        case 'session:cancelMove':
+          replyOp(
+            replyHere,
+            m,
+            await callServer('sessions.cancelMove', { sessionIds: m.sessionIds }),
+          );
+          break;
         case 'session:setHome':
           replyOp(replyHere, m, await mutateSession(m.sessionId, { op: 'setHome', path: m.path }));
           break;

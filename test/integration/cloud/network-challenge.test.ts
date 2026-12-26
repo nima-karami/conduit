@@ -111,6 +111,7 @@ it.each(['desktop', 'browser', 'engine'])(
         agents: () => [],
         remoteAsks: () => 0,
         agentWork: { start: vi.fn(), exists: vi.fn(), deliver: vi.fn(), run: vi.fn() },
+        tasksChanged: vi.fn(),
         projects: () => ({ list: [], complete: true }),
         createProject: () => null,
         spacesChanged: () => {},
