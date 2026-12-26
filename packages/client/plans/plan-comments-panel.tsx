@@ -329,7 +329,7 @@ function CommentRow({
           <button
             type="button"
             disabled={disabled || blocks.length === 0}
-            onClick={() => setPicker(rowRef.current?.getBoundingClientRect() ?? null)}
+            onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())}
           >
             Re-attach to…
           </button>

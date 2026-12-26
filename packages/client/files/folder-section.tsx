@@ -63,7 +63,7 @@ import {
   selectRange,
   toggle as toggleSelection,
 } from './file-tree-selection';
-import { FolderBar } from './folder-bar';
+import { FolderBar, type FolderMenuPlace } from './folder-bar';
 import type { FsOp } from './fs-undo';
 import { TreeChevron, TreeChevronSpacer } from './tree-chevron';
 import { computeSectionWindow } from './tree-window';
@@ -126,10 +126,10 @@ export interface FilesPaneApi {
   announce(msg: string): void;
   /** Brings the row at this absolute content offset of the shared scroller into view. */
   scrollTo(top: number): void;
-  openFolderMenu(
-    section: FolderSectionModel,
-    at: { x: number; y: number; keyboard: boolean },
-  ): void;
+  openFolderMenu(section: FolderSectionModel, at: FolderMenuPlace): void;
+  /** The button whose menu is open. */
+  menuButton: Element | null;
+  closeMenu(): void;
 }
 
 export interface FolderSectionProps {
@@ -981,6 +981,8 @@ export function FolderSection({
         onRefresh={refreshAll}
         onNewFile={() => startCreate(createTarget, 'file')}
         onNewFolder={() => startCreate(createTarget, 'dir')}
+        openOn={pane.menuButton}
+        onCloseMenu={pane.closeMenu}
         onMenu={(at) => pane.openFolderMenu(section, at)}
       />
       {!collapsed && (

@@ -1,6 +1,6 @@
 /**
- * A list runs out of what opened it and is one shape with it: a field picker, a "…" menu and a
- * right-click menu, with a real mouse and keyboard. In place, in sight, no gap, and one colour on
+ * A list runs out of what opened it and is one shape with it: a field picker, a "…" menu, a row's
+ * "…" menu and a right-click menu, with a real mouse and keyboard. In place, in sight, no gap, and one colour on
  * both sides of the join, at rest and on the way.
  */
 import {
@@ -187,6 +187,26 @@ await runScenario('liquid-dropdown', async ({ app, page }) => {
   await gone(page, 'Escape in the menu');
   assert(await more.evaluate((element) => element === document.activeElement), 'focus is back');
   await motionAtRest(page, 'Escape in the menu');
+
+  // A row's "…" shows only under the pointer, and it and its row stay while the menu is open.
+  const bar = page.locator('.files__bar').first();
+  await bar.hover();
+  const kebab = bar.locator('.files__bar-more');
+  const corner = await kebab.boundingBox();
+  const on = [corner.x + corner.width / 2, corner.y + corner.height / 2];
+  const rowMenu = { host: corner, x: on[0], side: 'below' };
+  await openSlowly({ app, page }, () => page.mouse.click(...on), rowMenu, 'a row "…" menu');
+  await assertJoined(page, corner, 'below', 'a row "…" menu');
+  await page.mouse.move(700, 500);
+  assert((await kebab.getAttribute('aria-expanded')) === 'true', 'the row "…" says it is open');
+  assert(
+    (await kebab.evaluate((element) => getComputedStyle(element).opacity)) === '1',
+    'the row "…" stays in sight',
+  );
+  await page.mouse.click(...on);
+  await gone(page, 'a second press on the row "…"');
+  assert(await kebab.evaluate((element) => element === document.activeElement), 'focus is on it');
+  await motionAtRest(page, 'a second press on the row "…"');
 
   const agent = await page.locator('.session').first().boundingBox();
   const point = [agent.x + 60, agent.y + agent.height / 2];

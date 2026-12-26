@@ -81,6 +81,8 @@ export interface MenuState {
   anchor?: Rect;
   side?: PopoverSide;
   align?: PopoverAlign;
+  /** The button it hangs from, where whoever shows the menu holds no ref to it. */
+  trigger?: RefObject<Element | null>;
   /** Fires once when this menu stops being the open one — picked, dismissed or replaced. */
   onClosed?: () => void;
 }
@@ -481,7 +483,7 @@ export function ContextMenu({
         side={menu.side}
         align={menu.align}
         onClose={dismiss}
-        triggerRef={triggerRef}
+        triggerRef={triggerRef ?? menu.trigger}
         from={origin.from}
         surface={hung ? null : undefined}
         className={hung ? 'ctxmenu ctxmenu--hung bar-hung bar-hung--down' : 'ctxmenu'}

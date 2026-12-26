@@ -9,6 +9,8 @@ import {
 } from 'react';
 import { LiveMark } from '../../agent-marks/live-mark';
 import { directoryMarkState } from '../../agent-marks/mark-state';
+import type { MenuState } from '../../components/context-menu';
+import { hangOn } from '../../components/menu-button';
 import { IconMore } from '../../icons';
 import { liftGhost } from '../../motion/drag-ghost';
 import { useNetworkStore } from '../../shell/seams';
@@ -19,7 +21,10 @@ import type { useLongPress } from './use-long-press';
 
 export interface AgentListActions {
   open(row: Row): void;
-  menu(row: Row, at: { x: number; y: number }, keyboard: boolean): void;
+  /** At a point, or on the row's "…", where a second press closes it. */
+  menu(row: Row, at: Pick<MenuState, 'x' | 'y' | 'anchor' | 'trigger'>, keyboard: boolean): void;
+  /** The row whose "…" has its menu open, by key. */
+  menuOn: string | null;
   canMove(row: Row): boolean;
   drag(row: Row | null): void;
   /** The row being renamed, by key. */
@@ -240,10 +245,10 @@ function RowMore({ row, actions }: { row: Row; actions: AgentListActions }) {
       title={label}
       aria-label={label}
       aria-haspopup="menu"
+      aria-expanded={actions.menuOn === row.key}
       onClick={(e) => {
         e.stopPropagation();
-        const { left, bottom } = e.currentTarget.getBoundingClientRect();
-        actions.menu(row, { x: left, y: bottom }, false);
+        actions.menu(row, hangOn(e.currentTarget), e.detail === 0);
       }}
     >
       <IconMore size={16} />

@@ -1899,8 +1899,6 @@ body.resizing .panel__resize::after {
 .editor-group > .tabbar-wrap .tab {
   /* Half the strip at most, so a corner and the curve under it never overlap in Compact. */
   --join: min(var(--tab-join), var(--density-tabbar-h) / 2);
-  --tab-fill: transparent;
-  --tab-line: transparent;
   /* A tab fills its strip, which clips anything outside it. */
   --focus-ring: var(--focus-ring-inset);
   height: var(--density-tabbar-h);
@@ -1926,11 +1924,26 @@ body.resizing .panel__resize::after {
 .editor-group > .tabbar-wrap .tab:focus-visible {
   z-index: 2;
 }
-.editor-group > .tabbar-wrap .tab:hover {
-  --tab-fill: var(--state-hover-bg);
+/* Only the open tab is one with the panel. Any other lights up inside the strip, on its own: at
+   the start of the strip the panel's corner curves away under it. */
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current) {
+  isolation: isolate;
+  background: transparent;
 }
-.editor-group > .tabbar-wrap .tab:active {
-  --tab-fill: var(--state-press-bg);
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 5px 5px 6px;
+  border-radius: var(--tab-corner);
+  transition: background calc(0.12s * var(--motion));
+  pointer-events: none;
+}
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current):hover::before {
+  background: var(--state-hover-bg);
+}
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current):active::before {
+  background: var(--state-press-bg);
 }
 .editor-group > .tabbar-wrap .tab:is(.tab--active, .tab--current) {
   --tab-fill: var(--panel);
@@ -1942,7 +1955,7 @@ body.resizing .panel__resize::after {
 }
 /* The curves on both sides that lead a tab into the bar. At the start of the strip the left one
    falls outside it and is clipped, so a first tab runs straight down. */
-.editor-group > .tabbar-wrap .tab::after {
+.editor-group > .tabbar-wrap .tab:is(.tab--active, .tab--current)::after {
   content: "";
   position: absolute;
   inset: auto calc(-1 * var(--join)) 0;
@@ -6204,7 +6217,8 @@ body.gh-resizing {
   background: transparent;
   background-clip: padding-box;
 }
-.files__bar:hover {
+.files__bar:hover,
+.files__bar:has(> .files__bar-more[aria-expanded="true"]) {
   background-color: var(--state-hover-bg);
 }
 /* The folder's actions are drawn on the row in use. Opacity, so Tab still reaches them. */

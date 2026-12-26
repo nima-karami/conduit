@@ -26,7 +26,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- The folder names above an open file list their folder again when the file is on another machine.
 - Searching file contents with a pattern works on machines that run Conduit Lite.
+- A tab you point at lights up as a shape of its own, with no stray line or corner beside the panel.
+- An agent hears that a machine went offline or came back only once that has lasted a minute, not each time a sleeping laptop wakes for a second.
 
 ## [0.83.1] — 2026-12-26
 

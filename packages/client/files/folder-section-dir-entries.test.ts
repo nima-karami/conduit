@@ -45,6 +45,8 @@ const pane = {
   announce: noop,
   scrollTo: noop,
   openFolderMenu: noop,
+  menuButton: null,
+  closeMenu: noop,
 };
 
 let host: HTMLDivElement;

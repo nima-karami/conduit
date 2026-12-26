@@ -118,7 +118,8 @@ button.agents-page__space-name {
   font-size: calc(13px * var(--font-scale));
   cursor: pointer;
 }
-.agent-row:hover {
+.agent-row:hover,
+.agent-row:has(.agent-row__more[aria-expanded="true"]) {
   background: var(--state-hover-bg);
 }
 :is(.agent-list, .dtable):focus-visible .agent-row[data-cursor] {
@@ -199,6 +200,7 @@ button.agents-page__space-name {
   align-items: center;
 }
 .agent-row:hover .agent-row__more,
+.agent-row__more[aria-expanded="true"],
 :is(.agent-list, .dtable):focus-visible .agent-row[data-cursor] .agent-row__more {
   opacity: 1;
 }
