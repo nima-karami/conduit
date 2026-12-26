@@ -27,6 +27,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- An open menu of choices follows changes: a machine that comes back can be picked in New agent without closing the menu first.
 - An agent opened from another machine sits under its parent in the sidebar on both machines, also once you open it.
 - An agent opened from another machine keeps its parent after Conduit restarts.
 
