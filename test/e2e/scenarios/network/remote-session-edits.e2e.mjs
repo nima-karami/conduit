@@ -87,6 +87,8 @@ try {
       ),
       'The agent did not exit.',
     );
+    // The menu offers Relaunch only once this window has heard of the exit too.
+    await row.and(page.locator('.session--stopped')).waitFor();
     await choose('Relaunch');
     assert(
       await pollUntil(

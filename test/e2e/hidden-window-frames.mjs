@@ -169,7 +169,8 @@ export function assertLaunchDraws(tookMs, what) {
 
 const FRAMES = 10;
 // Time the renderer independently of the runner's asynchronous compositor-copy delivery.
-const FRAMES_WITHIN_MS = 500;
+// A throttled window draws once a second and needs about ten; one stall of the runner is far less.
+const FRAMES_WITHIN_MS = 3000;
 
 export const framesProbe = {
   captureWithinMs: FRAMES_WITHIN_MS,
