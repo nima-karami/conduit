@@ -1,0 +1,15 @@
+.passkey-offer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 24px 0;
+}
+.passkey-offer p {
+  margin: 0;
+  color: var(--danger);
+  font-size: calc(12px * var(--font-scale));
+}
+.passkey-offer__add {
+  gap: 6px;
+}

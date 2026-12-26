@@ -1,6 +1,8 @@
 # ADR 0002 — The `.conduit/` artifact format
 
 Date: 2026-06-11
+Amended: 2026-12-24. The architecture diagram, the feature board, their specs and the proposal
+files were removed. What this record says about them is history; Conduit no longer reads them.
 Status: Accepted — proposal mechanism shipped 2026-06-12 (N1; see §3). The root `board.json`
 and its overnight-agent surface were removed the same day (04f10a8e), which settles G0 below: the
 host reads only `<projectRoot>/.conduit/board.json`.
@@ -10,10 +12,10 @@ host reads only `<projectRoot>/.conduit/board.json`.
 Conduit owns three pieces of project understanding that today live in scattered,
 inconsistent homes:
 
-- **The architecture diagram** — a tree of graphs (`ArchDoc` in `src/architecture.ts`),
+- **The architecture diagram** — a tree of graphs (`ArchDoc` in `packages/workspace/architecture.ts`),
   persisted per-project as `architecture.json` in the *opened project's* root and
   read/written via the `requestArchitecture` / `updateArchitecture` IPC path.
-- **The feature board** — a Kanban of cards (`BoardData` in `src/board.ts`),
+- **The feature board** — a Kanban of cards (`BoardData` in `packages/workspace/board.ts`),
   persisted as a single `board.json` at the **Conduit repo root** (resolved
   `__dirname/../board.json`). This file is **shared mutable state with an external
   overnight agent** that advances cards by editing it directly (per `CLAUDE.md`).
@@ -206,14 +208,14 @@ writes the canonical file from agent intent. Apply is **whole-document + id-stab
 diff is purely a function of stable ids surviving the round-trip.
 
 Concretely, N1 added:
-- `src/conduit-proposal.ts` — the **pure, unit-tested** board + architecture diffs
+- `apps/desktop/renderer/workbench/conduit-proposal.ts` — the **pure, unit-tested** board + architecture diffs
   (added / removed / moved / edited cards; added / removed / edited nodes & edges).
 - `electron/conduit-fs.ts` — `proposalPath`, `readBoardProposal` / `readArchitectureProposal`,
   and `acceptProposal` / `rejectProposal` (accept reuses the atomic `writeAtomic` helper +
   surfaces errors; reject just deletes the sibling).
 - `electron/proposal-watcher.ts` — a live watch on the `*.proposed.json` siblings, sharing
   the debounce/`fs.watch` plumbing with the board watcher via `electron/conduit-dir-watch.ts`.
-- IPC (`src/protocol.ts`): `requestProposal` / `acceptProposal` / `rejectProposal` →
+- IPC (`packages/workspace/protocol.ts`): `requestProposal` / `acceptProposal` / `rejectProposal` →
   `proposal` replies; banner UI in `board-view.tsx` + `architecture-view.tsx`.
 
 What this ADR Accepted — the *ownership principle* (human-owned,
@@ -273,18 +275,18 @@ yet," never as an error.
 4. Stops. The human reviews & accepts/rejects in-app.
 
 The contract is deliberately *whole-document* (propose the full next state), not a
-patch language: it reuses the existing pure ops in `src/architecture.ts` /
-`src/board.ts`, keeps validation in one place (`restore*`), and sidesteps a bespoke
+patch language: it reuses the existing pure ops in `packages/workspace/architecture.ts` /
+`packages/workspace/board.ts`, keeps validation in one place (`restore*`), and sidesteps a bespoke
 patch format. Id stability is what makes a whole-document proposal diff cleanly.
 
 ### 5. Persistence foundation (this task)
 
-Pure, testable schema/migration logic lives in `src/conduit-store.ts`; host FS wiring
+Pure, testable schema/migration logic lives in `packages/workspace/conduit-store.ts`; host FS wiring
 lives in `electron/conduit-fs.ts`. The split mirrors the existing
-`src/board.ts` (pure) ↔ `electron/main.ts` (FS) seam, so it's unit-testable without
+`packages/workspace/board.ts` (pure) ↔ `electron/main.ts` (FS) seam, so it's unit-testable without
 Electron.
 
-`src/conduit-store.ts` (pure):
+`packages/workspace/conduit-store.ts` (pure):
 - `wrap(kind, data)` / `serializeArtifact(kind, data)` — build + stringify an
   envelope around an `ArchDoc` or `BoardData`.
 - `readArchitectureArtifact(blob)` / `readBoardArtifact(blob)` — parse an envelope

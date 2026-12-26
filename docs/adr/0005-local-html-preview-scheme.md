@@ -64,8 +64,8 @@ with confinement moved **into the main process**.
    origin — same-origin to A's page, so the browser never objects. The precheck
    (`html:canPreview`) applies the same per-root rule and refuses such a path rather than
    re-homing it under B's token; where open roots nest, it names the deepest one that passes, so
-   a project inside an open enclosing folder never gets the enclosing folder's origin. Pinned by `test/unit/preview-origin.test.ts` and
-   `test/e2e/preview-origin.e2e.mjs`.
+   a project inside an open enclosing folder never gets the enclosing folder's origin. Pinned by `apps/engine/workbench/preview/confine-origin.test.ts` and
+   `test/e2e/scenarios/document-viewers/preview-origin.e2e.mjs`.
 
 4. **Traversal is refused at the parse boundary, and the parse is hand-written.** Measured: the
    WHATWG `URL` parser collapses dot segments before anything can inspect them — `.../a/../b`,
@@ -123,15 +123,18 @@ hostname leaks. Those remain open, and a page that wants to signal a hostname to
 controls can still do so. The control that matters is that a page cannot *exfiltrate content*
 without the user allowing a host by name.
 
-**The invariant this changes.** `src/webview-guard.ts` previously stated http(s)-only as *the*
+**The invariant this changes.** `apps/desktop/main/workbench/webview-guard.ts` previously stated http(s)-only as *the*
 rule, pinned by `test/unit/webview-guard.test.ts`. It now admits exactly one more scheme. The
 resulting guarantee is **stronger**, not weaker, than what it replaces: confinement moved from
 "the renderer promises to pass only http(s)" to "the host resolves every byte through a root
 table and refuses anything else". The guard's tests pin the old volume-shaped URL as *refused*,
 so a malformed token fails closed.
 
-**Where the confinement lives, for whoever reads this next.** `electron/preview-protocol.ts`, and
-nowhere else. Nothing in the renderer is load-bearing for it. A change there that looks like a
+**Where the confinement lives, for whoever reads this next.** `apps/engine/workbench/preview/confine.ts`, and
+nowhere else. The Electron app asks the engine on every load and then reads the one file it was given.
+A browser on another device gets the same decision over a `preview` channel, limited further to the
+projects its person can read. Tokens derive from a key each machine keeps in its profile, so a page
+stays valid when the engine restarts. Nothing in the renderer is load-bearing for it. A change there that looks like a
 convenience — resolving a path in the renderer, widening the token check, allowing a second
 scheme — is a security change.
 
@@ -139,3 +142,26 @@ scheme — is a security change.
 mounted, so returning to a preview tab reloads it. The in-memory session is not cleared for the
 life of the app run, so it accumulates cache from every host the user allowed; "in-memory" here
 means "never written to disk", not "discarded per tab".
+
+## Amendment · Desktop previews from a signed-in Engine
+
+Desktop can render a readable HTML file and its relative assets from another Engine. Main mints
+a fresh random alias for each opened guest and binds it to the window, machine, Engine root token,
+and workbench channel. Main claims the matching guest during Electron's creation event before its
+first navigation. The alias supplies the guest's origin. The destination and root come from
+the authenticated reply in main. Closing the guest or losing the channel revokes the alias and
+cancels its reads. A reconnect opens a fresh alias.
+
+Only the bound guest may use the alias, and only for GET or HEAD. The URL parser validates the path
+before the Engine applies root confinement and access checks again. Desktop permits up to four
+read requests at a time per preview, with at most 180 KiB per read and 8 MiB per file. It validates
+the bytes and MIME type and sets its own response headers. Remote responses use no-store. The
+local preview route retains its existing behavior.
+
+The remote guest starts with network access blocked. Allow never reaches this computer or its local
+network: loopback, `*.localhost`, unspecified, private, carrier-grade NAT, link-local and `*.local`
+destinations stay blocked, including names whose lookup returns any such address. The rule is
+`isLoopbackHost`/`isPrivateHost` in `packages/protocol/network/localhost-page.ts`. A failed lookup is
+blocked. The guest disables non-proxied WebRTC UDP. A hostname can
+still change between Desktop's lookup and Chromium's connection. The policy does not pin that
+connection's address.

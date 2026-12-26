@@ -128,7 +128,7 @@ function writeTsconfigs(root) {
     'jsproj/consumer.js',
     "import { markerR19bJsconfigAlias } from '~js/target';\nexport const useJsconfig = markerR19bJsconfigAlias;\n",
   );
-  // Row 19c: a .js consumer reaching a sibling .ts source (allowJs is on by default, src/tsconfig-map.ts).
+  // Row 19c: a .js consumer reaching a sibling .ts source (allowJs is on by default, packages/workspace/tsconfig-map.ts).
   write(
     root,
     'jsproj/ts-lib.ts',

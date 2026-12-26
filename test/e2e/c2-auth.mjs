@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// The leaf of src/server-secret.ts's SERVER_SECRET_FILE: .mjs e2e files cannot import the .ts module.
+// The leaf of packages/workspace/runtime/server-secret.ts's SERVER_SECRET_FILE: .mjs e2e files cannot import the .ts module.
 const SERVER_SECRET_FILE = 'server-secret';
 
 /**

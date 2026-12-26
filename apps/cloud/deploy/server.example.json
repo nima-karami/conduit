@@ -1,0 +1,12 @@
+{
+  "data": "/var/lib/conduit",
+  "removalLog": "/var/lib/conduit-recovery/removals.sqlite",
+  "port": 8787,
+  "origin": "https://conduit.example.com",
+  "providers": {
+    "github": { "clientId": "REPLACE_ME", "clientSecret": "REPLACE_ME" },
+    "google": { "clientId": "REPLACE_ME", "clientSecret": "REPLACE_ME" }
+  },
+  "smtpUrl": "smtps://user:password@smtp.example.com:465",
+  "mailFrom": "conduit@example.com"
+}

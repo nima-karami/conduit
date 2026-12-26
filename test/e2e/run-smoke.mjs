@@ -1,5 +1,5 @@
 /**
- * e2e runner — runs test/e2e/<name>.e2e.mjs scenarios one at a time, each as a child process,
+ * e2e runner — runs named E2E scenarios one at a time, each as a child process,
  * printing PASS / FAIL / SKIP / TIMEOUT / FLAKY per scenario and a summary. LOCK-TIMEOUT (local
  * only): the scenario waited on another checkout's e2e app for longer than the 20 min cap.
  *
@@ -34,15 +34,24 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { leftRunning } from './harness-server-teardown.mjs';
 import { resolveHcBinary } from './hc-binary.mjs';
-import { readPsTable } from './mac-process-helpers.mjs';
+import { readPsTable } from './helpers/mac-process-helpers.mjs';
 import { platformSelection, profileRoot } from './platform.mjs';
 import { findByCmdline, killTree, readProcTable, warmProcessScan } from './proc-table.mjs';
+import { discoverScenarios } from './scenario-catalog.mjs';
 import {
   applyQuarantine,
   classify,
@@ -69,6 +78,8 @@ const SETTLE_MS = 3000;
  */
 const KILL_MS = 210_000;
 const DEADLINE_MS = 200_000;
+/** How long a teardown gets before it is ended for it. */
+const TEARDOWN_MS = 90_000;
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Every app this invocation's scenarios launch carries it (harness `launchElectron`). */
@@ -135,6 +146,15 @@ function runProfiles(existingProfiles = new Set()) {
   }
 }
 
+/** Where the temp folder is memory, kept profiles starve later runs. A failed run's stay to look into. */
+function deleteProfile(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  } catch (e) {
+    console.log(`[smoke] could not delete the profile ${dir}: ${e.message}`);
+  }
+}
+
 /**
  * A failure gets the full teardown and shows every step. A pass gets it only when the profile's own
  * records show something left, because it starts an hc core and, on Windows, PowerShell.
@@ -145,9 +165,15 @@ async function sweepScenarioServers(profilesBefore, { passed = false } = {}) {
   const root = profileRoot();
   const hcBinary = resolveHcBinary();
   for (const profile of runProfiles(profilesBefore) ?? []) {
+    // A standalone server's fixture keeps its user data inside the profile, beside its work.
+    const inside = join(root, profile, 'user-data');
+    const userData = existsSync(inside) ? inside : join(root, profile);
     if (passed) {
-      const left = await leftRunning({ userDataDir: join(root, profile), tmpdir: tmpdir() });
-      if (left.length === 0) continue;
+      const left = await leftRunning({ userDataDir: userData, tmpdir: tmpdir() });
+      if (left.length === 0) {
+        deleteProfile(join(root, profile));
+        continue;
+      }
       console.log(`[smoke] ${profile}: left running: ${left.join(', ')}`);
     }
     // A separate process bounds even synchronous hc calls and process-table scans.
@@ -172,7 +198,7 @@ async function sweepScenarioServers(profilesBefore, { passed = false } = {}) {
           ...process.env,
           // The app ran the vendored core; teardown must stop that one, not a global hc on PATH.
           CONDUIT_HC_BINARY: hcBinary,
-          E2E_SWEEP_PROFILE: join(root, profile),
+          E2E_SWEEP_PROFILE: userData,
           E2E_SWEEP_ROOT: tmpdir(),
           E2E_SWEEP_NAME: profile,
           E2E_SWEEP_PASSED: passed ? '1' : '',
@@ -182,7 +208,7 @@ async function sweepScenarioServers(profilesBefore, { passed = false } = {}) {
       const timeout = setTimeout(() => {
         timedOut = true;
         child.kill('SIGTERM');
-      }, 90_000);
+      }, TEARDOWN_MS);
       child.on('error', (e) => {
         clearTimeout(timeout);
         console.log(`[smoke] ${profile}: teardown worker failed: ${e.message}`);
@@ -207,9 +233,8 @@ async function main() {
     process.exit(2);
   }
   const ci = process.env.GITHUB_ACTIONS === 'true';
-  const stems = readdirSync(here)
-    .filter((f) => f.endsWith('.e2e.mjs'))
-    .map((f) => f.replace('.e2e.mjs', ''));
+  const scenarios = discoverScenarios(here);
+  const stems = [...scenarios.keys()];
   const requested = [
     ...args.names,
     ...(args.namesFile ? JSON.parse(readFileSync(args.namesFile, 'utf8')) : []),
@@ -251,7 +276,7 @@ async function main() {
     const start = Date.now();
     const child = spawn(
       process.execPath,
-      ['--experimental-vm-modules', join(here, `${name}.e2e.mjs`)],
+      ['--experimental-vm-modules', join(here, scenarios.get(name))],
       {
         cwd: join(here, '..', '..'),
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -284,6 +309,8 @@ async function main() {
             );
           }
           child.kill();
+          // It tears down on the first signal; one that hangs in that still has to end.
+          kill = setTimeout(() => child.kill('SIGKILL'), TEARDOWN_MS);
         },
         Math.max(0, timer.deadline - Date.now()),
       );

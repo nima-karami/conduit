@@ -16,7 +16,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream';
-import { readPsTable } from './mac-process-helpers.mjs';
+import { readPsTable } from './helpers/mac-process-helpers.mjs';
 
 export const APP = '/Applications/Conduit Test.app';
 export const PROFILE = join(homedir(), 'Library/Application Support/conduit-test');

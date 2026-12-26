@@ -1,0 +1,78 @@
+/* What hangs from a bar: one shape with it, and raised only further from it. */
+.popover.bar-hung {
+  animation: none;
+}
+.popover.bar-hung--down {
+  --popover-background: linear-gradient(var(--panel) 2px, var(--raise) 36px);
+  --popover-radius: 0 0 14px 14px;
+  border-block-start-width: 0;
+}
+.popover.bar-hung--up {
+  --popover-background: linear-gradient(0deg, var(--panel) 2px, var(--raise) 36px);
+  --popover-radius: 14px 14px 0 0;
+  --popover-shadow: none;
+  border-block-end-width: 0;
+}
+/* A shadow falls downwards, and this one must end at the bar: the two are one shape. */
+.popover.bar-hung--up::before {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: -1px -1px 0;
+  border-radius: inherit;
+  box-shadow: var(--elev-3);
+  clip-path: inset(-100px -100px 0);
+  pointer-events: none;
+}
+.popover.bar-hung--up[data-moving]::before {
+  content: none;
+}
+.ctxmenu.ctxmenu--hung {
+  padding-block: 2px 8px;
+}
+.bar-outline {
+  position: absolute;
+  /* Over the menu's own edge and under what is in it. */
+  z-index: -1;
+  inset-block-start: 0;
+  /* The menu's own border. */
+  inset-inline: -1px;
+  height: 0;
+  pointer-events: none;
+}
+.bar-outline--up {
+  inset-block: auto 0;
+  transform: scaleY(-1);
+}
+.bar-outline__mouth {
+  position: absolute;
+  inset-inline: 1px;
+  inset-block-start: -1px;
+  height: 1px;
+  background: var(--panel);
+}
+.bar-outline__side {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+}
+.bar-outline__side--start {
+  left: 0;
+}
+.bar-outline__side--end {
+  left: 100%;
+  transform: scaleX(-1);
+  transform-origin: 0 0;
+}
+.bar-outline__fill {
+  fill: var(--panel);
+}
+.bar-outline__line {
+  fill: none;
+  stroke: var(--border-2);
+}
+[data-moving] > .bar-outline {
+  visibility: hidden;
+}

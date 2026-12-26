@@ -34,7 +34,7 @@ const DEFAULT_IGNORE = [
 
 /**
  * In-page body. Serialised into `page.evaluate`, so it must not close over anything.
- * @param {{ root?: string, ignore?: string[], defaults: string[] }} opts
+ * @param {{ root?: string, ignore?: string[], pans?: string, defaults: string[] }} opts
  */
 function auditInPage(opts) {
   const root = (opts.root && document.querySelector(opts.root)) || document.body;
@@ -66,7 +66,7 @@ function auditInPage(opts) {
     let n = el;
     while (n && n !== document.body && bits.length < 4) {
       let s = n.tagName.toLowerCase();
-      const cls = [...n.classList].filter((c) => !/^(chamfer|inkbox)/.test(c)).slice(0, 2);
+      const cls = [...n.classList].slice(0, 2);
       if (cls.length) s += `.${cls.join('.')}`;
       bits.unshift(s);
       n = n.parentElement;
@@ -74,8 +74,14 @@ function auditInPage(opts) {
     return bits.join(' > ');
   };
 
+  // The visually-hidden pattern under any class name: the words are there for screen readers only.
+  const clippedAway = (el) => {
+    for (let n = el; n; n = n.parentElement) if (cs(n).clipPath === 'inset(50%)') return true;
+    return false;
+  };
+
   const visibleEl = (el) => {
-    if (el.closest('[inert]')) return false;
+    if (el.closest('[inert]') || clippedAway(el)) return false;
     if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     for (let n = el; n; n = n.parentElement) {
       const s = cs(n);
@@ -97,8 +103,12 @@ function auditInPage(opts) {
     const r = el.getBoundingClientRect();
     // client* are untransformed layout px; under a scale transform (the canvas at zoom) they
     // must be scaled into the viewport px the rects are in.
-    const sx = el.offsetWidth ? r.width / el.offsetWidth : 1;
-    const sy = el.offsetHeight ? r.height / el.offsetHeight : 1;
+    // An SVG element (a `foreignObject` label box) has no offset size; its client size is the
+    // unscaled one.
+    const width = el.offsetWidth ?? el.clientWidth;
+    const height = el.offsetHeight ?? el.clientHeight;
+    const sx = width ? r.width / width : 1;
+    const sy = height ? r.height / height : 1;
     return {
       left: r.left + el.clientLeft * sx,
       top: r.top + el.clientTop * sy,
@@ -166,6 +176,10 @@ function auditInPage(opts) {
   // material) does NOT — text beneath one reads straight through, which is an overlap.
   const covers = (e) => visibleEl(e) && opaque(e);
 
+  const layerOf = (el) => {
+    for (let e = el; e; e = e.parentElement) if (isLayer(e)) return e;
+    return null;
+  };
   /** Is `lower` hidden under something painted between it and `upper` at (x, y)? */
   const occluded = (x, y, upper, lower) => {
     if (x < 0 || y < 0 || x >= VW || y >= VH) return true;
@@ -175,6 +189,14 @@ function auditInPage(opts) {
     // Text overflowing its own (shrunk) box is not in the hit stack at all — the very case of a
     // label painted over its neighbour. Then only a foreign opaque layer on top can hide it.
     if (iU < 0 || iL < 0) {
+      // Nor is a control under its own rounded corner. An opaque layer around only the other one
+      // hides it there as it does everywhere else, unless the control's own layer is on top.
+      for (const [i, e] of stack.entries()) {
+        const beneath = [upper, lower].filter((t) => !e.contains(t));
+        if (beneath.length !== 1 || !isLayer(e) || !covers(e)) continue;
+        const layer = layerOf(beneath[0]);
+        if (!layer || stack.indexOf(layer) > i) return true;
+      }
       for (const e of stack) {
         if ([upper, lower].some((t) => e === t || e.contains(t) || t.contains(e))) return false;
         const s = cs(e);
@@ -329,7 +351,8 @@ function auditInPage(opts) {
         }
         return false;
       })();
-      const truncatedOk = (!cutX || ellipsis) && (!cutY || clamp);
+      const pans = (cutter) => !!opts.pans && cutter.matches(opts.pans);
+      const truncatedOk = (!cutX || ellipsis || pans(cutterX)) && (!cutY || clamp || pans(cutterY));
       if (!offscreen && !inScroller && !truncatedOk) {
         const probe = { el: run.el, rect: inter(u, clip) };
         push(
@@ -606,10 +629,11 @@ function auditInPage(opts) {
 /**
  * Audit the page (or a subtree) for text that does not fit.
  * @param {object} page A Playwright page.
- * @param {{ root?: string, ignore?: string[] }} [opts]
+ * @param {{ root?: string, ignore?: string[], pans?: string }} [opts] `pans` selects a surface the
+ *   person drags its content across, in a view that is meant to run past its edges.
  */
-export async function auditTextFit(page, { root, ignore } = {}) {
-  return page.evaluate(auditInPage, { root, ignore, defaults: DEFAULT_IGNORE });
+export async function auditTextFit(page, { root, ignore, pans } = {}) {
+  return page.evaluate(auditInPage, { root, ignore, pans, defaults: DEFAULT_IGNORE });
 }
 
 /** The screenshot clip for a rect plus padding, clamped to the viewport. */

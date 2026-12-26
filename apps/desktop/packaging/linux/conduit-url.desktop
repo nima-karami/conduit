@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Conduit links
+Exec=/usr/bin/conduit %u
+NoDisplay=true
+Terminal=false
+MimeType=x-scheme-handler/conduit;

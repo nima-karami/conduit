@@ -1,9 +1,0 @@
-{
-  "notYet": [],
-  "exempt": [
-    {
-      "id": "webview/settings.tsx#SettingsProvider",
-      "reason": "Draws nothing; every story runs inside it"
-    }
-  ]
-}

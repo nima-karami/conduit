@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.webview.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "packages/assets/css.d.ts",
+    "apps/cloud",
+    "test/integration/cloud",
+    "apps/web",
+    "packages/protocol",
+    "apps/**/conduit-network-*.test.ts",
+    "apps/**/conduit-network-*.test.tsx",
+    "packages/**/conduit-network-*.test.ts",
+    "packages/**/conduit-network-*.test.tsx",
+    "tools/**/conduit-network-*.test.ts",
+    "tools/**/conduit-network-*.test.tsx"
+  ],
+  "exclude": ["**/node_modules"]
+}

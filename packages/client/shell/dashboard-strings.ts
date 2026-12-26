@@ -1,0 +1,17 @@
+export const DASHBOARD_STR = {
+  navigation: 'Dashboard',
+  sections: 'Sections',
+  all: 'All',
+  back: 'Back',
+  search: 'Search',
+  searchIn: (title: string) => `Search ${title}`,
+  filter: 'Filter',
+  on: 'on',
+  clear: 'Clear',
+  view: 'View',
+  sort: 'Sort',
+  group: 'Group',
+  share: 'Share',
+  more: 'More',
+  waiting: (n: number) => `${n.toLocaleString()} waiting`,
+};

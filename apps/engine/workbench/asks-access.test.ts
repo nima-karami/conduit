@@ -1,0 +1,98 @@
+import { randomUUID } from 'node:crypto';
+import type { AccessCheck } from '@conduit/protocol/network/access';
+import type { Channel } from '@conduit/protocol/network/channel';
+import type { DeviceCertificate } from '@conduit/protocol/network/identity';
+import { CALL_RULES, HOST_RULES } from '@conduit/workspace/contracts/host-rules';
+import { expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { acceptChannel } from '../network/session/accept';
+
+const machine = randomUUID();
+const key = { kty: 'EC', crv: 'P-256', x: 'A'.repeat(43), y: 'B'.repeat(43) } as const;
+const phone: DeviceCertificate = {
+  iss: 'https://cloud.test',
+  sub: randomUUID(),
+  person: randomUUID(),
+  kind: 'client',
+  sign: key,
+  encrypt: key,
+  iat: 0,
+  exp: Date.now() + 86_400_000,
+  serial: randomUUID(),
+};
+
+/** One message from a phone, as the relay hands it over. */
+async function send(body: object, allow: boolean) {
+  let deliver: Parameters<Channel['onMessage']>[0] = () => {};
+  const handle = vi.fn(async () => {});
+  const decide = vi.fn<AccessCheck['decide']>(() =>
+    allow ? { ok: true, files: 'filtered' } : { ok: false, error: 'no_access' },
+  );
+  const channel: Channel = {
+    kind: 'rpc',
+    name: 'workbench',
+    onMessage(listener) {
+      deliver = listener;
+    },
+    onClose() {},
+    send: async () => {},
+    close: vi.fn(),
+  };
+  acceptChannel(
+    {
+      machine,
+      access: {
+        blocked: () => null,
+        reaches: () => true,
+        decide,
+        apply: async () => ({ ok: true, value: undefined }),
+        onChanged: () => () => {},
+      },
+      // A start also names the space it is for, so the resolver answers for the machine there.
+      resolve: ({ body }) =>
+        'post' in body && z.looseObject({ type: z.string() }).parse(body.post).type === 'openRepo'
+          ? [{ kind: 'machine', id: machine }]
+          : [{ kind: 'session', machine, session: 's1' }],
+      open: () => ({ handle, restrict() {}, dispose() {} }),
+      dropped: () => {},
+    },
+    phone,
+    channel,
+  );
+  await deliver(JSON.stringify(body));
+  return { reached: handle.mock.calls.length > 0, asked: decide.mock.calls };
+}
+
+const requests = [
+  ...Object.entries(HOST_RULES).map(([type, rule]) => ({
+    name: type,
+    body: { post: { type } },
+    need: rule.owner === 'engine' ? rule : null,
+  })),
+  ...Object.entries(CALL_RULES).map(([call, rule]) => ({
+    name: call,
+    body: { id: randomUUID(), call, args: [] },
+    need: rule,
+  })),
+];
+
+it('every engine-owned message and call asks access when the caller is not local', async () => {
+  for (const { name, body, need } of requests) {
+    if (!need) continue;
+    const refused = await send(body, false);
+    expect(refused.reached, `${name} without access`).toBe(false);
+    const who = { via: 'client', person: phone.person, device: phone.sub };
+    const on =
+      need.on === 'machine'
+        ? { kind: 'machine', id: machine }
+        : { kind: 'session', machine, session: 's1' };
+    expect(refused.asked, name).toEqual([[who, need.action, on]]);
+    expect((await send(body, true)).reached, `${name} with access`).toBe(true);
+  }
+});
+
+it('no message of the app itself reaches the engine from elsewhere, whatever access says', async () => {
+  const apps = requests.filter(({ need }) => !need);
+  expect(apps.length).toBeGreaterThan(0);
+  for (const { name, body } of apps) expect((await send(body, true)).reached, name).toBe(false);
+});

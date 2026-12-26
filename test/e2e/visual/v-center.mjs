@@ -82,7 +82,7 @@ function vcenterInPage(opts) {
     let n = el;
     while (n && n !== document.body && bits.length < 4) {
       let s = n.tagName.toLowerCase();
-      const cls = [...n.classList].filter((c) => !/^(chamfer|inkbox)/.test(c)).slice(0, 2);
+      const cls = [...n.classList].slice(0, 2);
       if (cls.length) s += `.${cls.join('.')}`;
       bits.unshift(s);
       n = n.parentElement;

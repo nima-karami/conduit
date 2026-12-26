@@ -17,10 +17,16 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { report } from '../attention-footer-helpers.mjs';
-import { installGitProbe, readGitProbe, resetGitProbe, statusCalls } from '../git-probe.mjs';
+import {
+  fixtureCounts,
+  installGitProbe,
+  readGitProbe,
+  resetGitProbe,
+  statusCalls,
+} from '../git-probe.mjs';
 import { openDoc } from '../goto-matrix.mjs';
 import { evaluateMain, revealSessionRow } from '../harness.mjs';
+import { report } from '../helpers/attention-footer-helpers.mjs';
 import { patchMain } from '../main-process-patch.mjs';
 import {
   assertInvariant,
@@ -88,7 +94,7 @@ async function hiddenSessionsIdle({ app, page, log }) {
   gitCommitAll(lspRepo, 'ts');
   log(`fixtures ${Date.now() - buildStart} ms`);
 
-  await installGitProbe(app);
+  await installGitProbe(app, root, [...idleRepos, ...showRepos]);
   await patchMain(
     app,
     (_electron, repos) => {
@@ -126,11 +132,30 @@ async function hiddenSessionsIdle({ app, page, log }) {
     },
     [...idleRepos, ...showRepos],
   );
-  const watches = () =>
+  const desktopWatches = () =>
     evaluateMain(app, () => {
       const s = globalThis.__hiddenIdle;
       return { all: s.all, live: { ...s.live }, max: { ...s.max }, paths: { ...s.paths } };
     });
+
+  async function watches() {
+    const desktop = await desktopWatches();
+    assertInvariant(
+      Object.values(desktop.max).every((n) => n === 0),
+      'Desktop opened a fixture watch',
+    );
+    const entries = await Promise.all(
+      [...idleRepos, ...showRepos].map(async (repo) => [
+        norm(repo),
+        await fixtureCounts(app, repo),
+      ]),
+    );
+    return {
+      all: desktop.all + (await fixtureCounts(app)).live,
+      live: Object.fromEntries(entries.map(([key, v]) => [key, v.live])),
+      max: Object.fromEntries(entries.map(([key, v]) => [key, v.maxWatches])),
+    };
+  }
 
   await installChangeObserver(page);
   await page.evaluate(() => {
@@ -288,7 +313,7 @@ async function hiddenSessionsIdle({ app, page, log }) {
       norm(r),
       callsIn(writeCalls, r)
         .filter((c) => c.at >= writeStart)
-        .map((c) => c.args.join(' ')),
+        .map((c) => c.command),
     ]),
   );
   const m5At10k = m5.find((x) => x.files === 10_000)?.ms ?? null;
@@ -318,10 +343,7 @@ async function hiddenSessionsIdle({ app, page, log }) {
 
   for (const repo of gated) {
     const k = norm(repo);
-    assertInvariant(
-      end.max[k] === 0,
-      `hidden repo ${k} held up to ${end.max[k]} watch(es): ${JSON.stringify(end.paths[k] ?? [])}`,
-    );
+    assertInvariant(end.max[k] === 0, `hidden repo ${k} held up to ${end.max[k]} watch(es)`);
   }
   for (const repo of hiddenRepos) {
     const calls = writeWindowGit[norm(repo)];

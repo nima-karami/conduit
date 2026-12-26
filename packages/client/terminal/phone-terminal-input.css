@@ -1,0 +1,86 @@
+.phone-terminal-input {
+  flex: none;
+  padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  max-height: calc((var(--phone-viewport-height, 100dvh) - 115px) / 2);
+  overflow: auto;
+  border-top: 1px solid var(--phone-chrome-border);
+  background: var(--phone-chrome-surface);
+  color: var(--phone-chrome-text);
+}
+
+.phone-terminal-input__keys,
+.phone-terminal-input__entry {
+  display: flex;
+  gap: 6px;
+}
+
+.phone-terminal-input__keys {
+  margin-bottom: 16px;
+}
+
+.phone-terminal-input button,
+.phone-terminal-input textarea {
+  min-height: 44px;
+  border: 1px solid var(--phone-chrome-border);
+  border-radius: var(--r-ctl);
+  color: inherit;
+  background: var(--phone-chrome-control);
+}
+
+.phone-terminal-input__keys button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+
+.phone-terminal-input__keys button[aria-pressed="true"] {
+  color: var(--state-sel-fg);
+  background: var(--state-sel-bg);
+  border-color: transparent;
+}
+
+/* The wash is dropped there, so the edge says the key is held. */
+@media (forced-colors: active) {
+  .phone-terminal-input__keys button[aria-pressed="true"] {
+    border-color: Highlight;
+  }
+}
+
+.phone-terminal-input__entry textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 10px;
+  resize: none;
+  field-sizing: content;
+  max-height: calc(4lh + 22px);
+  overflow-y: auto;
+  font: inherit;
+  font-size: 16px;
+}
+
+.phone-terminal-input__entry button {
+  min-width: 84px;
+  align-self: flex-end;
+  height: 44px;
+  background: var(--phone-chrome-accent);
+  color: var(--phone-chrome-on-accent);
+  font-weight: 600;
+}
+
+.phone-terminal-input__entry button:disabled {
+  opacity: 0.6;
+}
+
+.phone-terminal-input__status {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.phone-terminal-input__entry textarea:focus-visible {
+  border-color: var(--state-edge-open);
+}
+
+.phone-terminal-input__entry textarea::placeholder {
+  color: var(--phone-chrome-muted);
+}

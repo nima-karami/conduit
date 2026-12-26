@@ -1,0 +1,363 @@
+.space-mark {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-space-tile);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 700;
+  line-height: 1;
+}
+.agents-page {
+  padding: 8px 20px 32px;
+}
+.agents-page__group {
+  border-radius: var(--r-ctl);
+}
+.agents-page__group + .agents-page__group {
+  margin-top: 20px;
+}
+.agents-page__group[data-drop] {
+  background: var(--state-hover-bg);
+  outline: 1px solid var(--accent);
+  outline-offset: 4px;
+}
+.agents-page__space {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+}
+.agents-page__space h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+.agents-page__space-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(15px * var(--font-scale));
+  font-weight: 600;
+}
+button.agents-page__space-name {
+  cursor: pointer;
+}
+.agents-page__space-name > span:last-child {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agents-page__people {
+  display: flex;
+  gap: 5px;
+  margin-inline-end: -5px;
+}
+.agents-page__people .person-mark {
+  --person-size: 26px;
+}
+.agents-page__tools {
+  display: flex;
+  gap: 4px;
+  margin-inline-end: 6px;
+}
+@media (hover: hover) {
+  .agents-page__tools {
+    opacity: 0;
+  }
+  .agents-page__space:hover .agents-page__tools,
+  .agents-page__tools:is(:focus-within, :has(> [aria-expanded="true"])) {
+    opacity: 1;
+  }
+}
+.agents-page__head,
+.agents-page__block {
+  margin: 0;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+.agents-page__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  border-bottom: 1px solid var(--border);
+}
+.agents-page__head h2 {
+  margin: 0;
+  font: inherit;
+}
+.agents-page__block {
+  padding: 14px 0 6px;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--font-scale));
+}
+.agents-page__none,
+.agents-page__problem {
+  margin: 0;
+  padding: 14px 0;
+  color: var(--text-dim);
+  font-size: calc(13px * var(--font-scale));
+}
+.agents-page__problem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.agents-page__first {
+  display: grid;
+  place-items: center;
+  min-height: 60vh;
+}
+
+/* ---------- one agent ---------- */
+.agent-list {
+  position: relative;
+  outline: none;
+}
+.agent-row {
+  position: absolute;
+  inset-inline: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  border-bottom: 1px solid var(--border);
+  outline: none;
+  font-size: calc(13px * var(--font-scale));
+  cursor: pointer;
+}
+.agent-row:hover {
+  background: var(--state-hover-bg);
+}
+.agent-list:focus-visible .agent-row[data-cursor] {
+  border-radius: var(--r-ctl);
+  box-shadow: var(--focus-ring-inset);
+  outline: var(--focus-outline);
+}
+/* A layer over the ground, so hover still shows through it. */
+.agent-row:has(> .live-mark[data-state="needs_you"]) {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--amber) 17%, transparent),
+    color-mix(in srgb, var(--amber) 17%, transparent)
+  );
+}
+/* Still read, so muted by colour: opacity took the text below contrast. */
+.agent-row[data-offline] > :is(.agent-row__name, .agent-row__machine) {
+  --text: var(--text-dim);
+  color: var(--text-dim);
+}
+.agent-row__name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.agent-row__title {
+  display: block;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.agent-row__rename {
+  flex: 0 1 320px;
+  min-width: 0;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--state-edge-open);
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+.agent-row__connected {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--font-scale));
+}
+.agent-row__person {
+  display: inline-grid;
+}
+.agent-row__person .person-mark {
+  --person-size: 18px;
+}
+/* Whatever ends the row is pushed to its end. */
+.agent-row > .agent-row__person,
+.agent-row__machine {
+  margin-inline-start: auto;
+}
+.agent-row__machine {
+  flex: 0 0 160px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+}
+.agent-row__machine > span:not(.agent-row__person) {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-row__offline {
+  flex: 0 0 14px;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+}
+/* Sits in the row's empty end, so nothing moves when it shows. */
+.agent-row__more {
+  position: absolute;
+  inset-inline-end: 0;
+  opacity: 0;
+}
+.agent-row:hover .agent-row__more,
+.agent-list:focus-visible .agent-row[data-cursor] .agent-row__more {
+  opacity: 1;
+}
+/* A finger has no hover to find it with. */
+@media (hover: none) {
+  .agent-row__more {
+    opacity: 1;
+  }
+}
+
+/* ---------- a space ---------- */
+.agents-page--space {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.96fr) minmax(0, 1fr);
+  gap: var(--gutter);
+  padding: 0;
+}
+.agents-page__aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+  min-width: 0;
+}
+.agents-page__column,
+.agents-page__side-panel {
+  padding: 0 15px 12px;
+}
+.agents-page__column > .agents-page__head,
+.agents-page__side-panel > .agents-page__head {
+  min-height: 49px;
+}
+.agents-page__side {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agents-page__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale));
+  text-align: start;
+  cursor: pointer;
+}
+.agents-page__item:hover {
+  background: var(--state-hover-bg);
+}
+.agents-page__item > span:last-child {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- new space (NT2_04) ---------- */
+.new-space__agents {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.new-space__agent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(13px * var(--font-scale));
+}
+.new-space__agents legend {
+  padding: 0;
+}
+.new-space__from {
+  margin-inline-start: auto;
+  color: var(--text-dim);
+}
+/* ---------- phone (NT6_01, NT6_02) ---------- */
+.dash[data-size="phone"] .agents-page {
+  padding: 8px 16px 24px;
+}
+.dash[data-size="phone"] .agents-page--space {
+  display: block;
+  padding: 8px 16px 24px;
+}
+.dash[data-size="phone"] :is(.agents-page__column, .agents-page__side-panel) {
+  padding: 0;
+}
+.dash[data-size="phone"] .agents-page__aside {
+  margin-top: 16px;
+}
+.dash[data-size="phone"] .agents-page__group + .agents-page__group {
+  margin-top: 16px;
+}
+.dash[data-size="phone"] :is(.agents-page__space, .agents-page__head) {
+  min-height: 28px;
+  border-bottom: 0;
+  color: var(--text-dim);
+}
+.dash[data-size="phone"] :is(.agents-page__space-name, .agents-page__head) {
+  color: var(--text-dim);
+  font-size: calc(13px * var(--font-scale));
+}
+.dash[data-size="phone"] .agent-row {
+  gap: 14px;
+  padding-inline-end: 0;
+  font-size: calc(15px * var(--font-scale));
+}
+.dash[data-size="phone"] .agent-row__where {
+  display: block;
+  color: var(--text-dim);
+  font-size: calc(13px * var(--font-scale));
+}
+.dash[data-size="phone"] .agents-page__item {
+  min-height: 56px;
+  font-size: calc(15px * var(--font-scale));
+  font-weight: 600;
+}
+
+.dash[data-size="phone"] .agent-row__name {
+  line-height: 20px;
+}

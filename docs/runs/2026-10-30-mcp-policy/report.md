@@ -5,7 +5,6 @@ Branch `feat/mcp-policy` (worktree `G:\awby\conduit-wt\mcp-policy`), base main `
 
 Specs: [tool-policy](../../specs/archive/2026-10-30-conduit-mcp-tool-policy.md) (A),
 [app-control](../../specs/archive/2026-10-30-conduit-mcp-app-control.md) (B).
-Plans: [A](../../plans/2026-10-30-conduit-mcp-tool-policy.plan.md), [B](../../plans/2026-10-30-conduit-mcp-app-control.plan.md).
 
 ## Shipped on the branch
 

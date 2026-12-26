@@ -136,7 +136,6 @@ export interface StoryGlobals {
   theme: 'aero-dark' | 'aero' | 'neon' | 'all';
   density: AppSettings['density'];
   fontSize: AppSettings['fontSize'];
-  background: AppSettings['background'];
   reduceMotion: 'on' | 'off';
 }
 export const DEFAULT_GLOBALS: StoryGlobals; // aero-dark, comfortable, medium, aurora, off
@@ -221,14 +220,13 @@ export function storyCovers(source: string, file: string): string[];
 | `quickSteps` result | `tools/verify-quick.mjs` | Its `main` and `test/unit/verify-quick.test.ts` | Both |
 | Audit result | `tools/audit-gate.mjs` | `npm run audit` | Both. `judgeAudit` is unchanged |
 
-## Protected files that change (`nimbus.project.json` list)
+## Build and verification changes
 | File | Change | Why |
 |---|---|---|
 | `package.json` | New scripts `storybook`, `storybook:build`, `storybook:coverage`, `storybook:check`; `typecheck` also checks `storybook/tsconfig.json`; `verify` also runs `storybook:coverage` | Running it, and keeping stories typed and complete |
 | `tools/verify-quick.mjs` | Adds the Storybook type check and the coverage step when `webview/`, `src/`, `types/` or `storybook/` changed | Lanes run only this, and `vitest --changed` can't see a missing story |
 | `.github/workflows/verify.yml` | Second install; coverage step; new `storybook` job | The gate needs both, and the render check belongs in CI |
 | `.github/workflows/build-mac.yml` | Second install; `fetch-depth: 0` | It runs `npm run verify`, which now needs the merge-base |
-| `nimbus.project.json` | Adds `storybook/checks/**` to `protected_paths`, at S1's end | Guards the new checks as the old ones are. Coverage lists stay out: S2 lanes must shrink them, and the baseline rule already stops them growing |
 
 Not changed: `package-lock.json`, `biome.json`, `tsconfig.json`, `tsconfig.webview.json`, `vitest.config.ts`, `.husky/**`, `quarantine.json`, `check-e2e-sleeps.mjs`. Outside the list, `.fallowrc.json` gains one ignore pattern, which makes the dead-code check stricter for `webview/` (measured), and `tools/audit-gate.mjs` gains a second lockfile. S2 and S3 lanes may only remove lines from their own coverage file.
 
@@ -264,7 +262,7 @@ Not changed: `package-lock.json`, `biome.json`, `tsconfig.json`, `tsconfig.webvi
 | `test/unit/story-coverage.test.ts`, `story-render-judge.test.ts`, `story-dead-code.test.ts`, `story-isolation.test.ts`, `story-globals.test.ts`, `story-fixtures.test.ts` | create | Gate tests |
 | `test/unit/verify-quick.test.ts` | modify | Expects the two added steps |
 | `tools/audit-gate.mjs`, `tools/verify-quick.mjs`, `tools/verify-quick.d.mts`, `.fallowrc.json` | modify | Gate wiring |
-| `package.json`, `nimbus.project.json`, `.github/workflows/verify.yml`, `.github/workflows/build-mac.yml` | modify | As listed above |
+| `package.json`, `.github/workflows/verify.yml`, `.github/workflows/build-mac.yml` | modify | As listed above |
 | `CLAUDE.md` | modify | One line: a new exported component needs a story, and a new worktree needs `npm ci --prefix storybook` |
 
 No `CHANGELOG.md` entry: the shipped app doesn't change.
@@ -479,14 +477,14 @@ export const COMPOSITION_OUTLINE = 'conduit/composition/outline';
 **Check (S1 exit):** `npm run storybook:check -- --all` and `node storybook/checks/behavior.mjs` pass, `npm run verify` passes on the merged tree, and no `storybook/coverage/s1-*.json` is left.
 
 **Parallel groups:** G8: T4.1 · G9: T4.2 · Serial (lead): T4.3, T4.4
-**Claims (serial lane):** `package.json`, `.github/workflows/verify.yml`, `nimbus.project.json`
+**Claims (serial lane):** `package.json`, `.github/workflows/verify.yml`
 
 #### Task 4.1: Side by side and behaviour checks (G8)
 **Files:** Create `storybook/lib/side-by-side.tsx`, `storybook/checks/behavior.mjs`. Modify `storybook/preview.tsx`.
 **Interfaces:** Produces `SideBySide(p: { storyId: string; args: Args; globals: StoryGlobals }): ReactElement`.
 - [ ] As proven: three same-origin frames, one per theme; changed args go to each frame's `__STORYBOOK_ADDONS_CHANNEL__` as `updateStoryArgs`. Frames load in turn, each starting when the last is ready. The first is labelled "Primary", and its Actions, Accessibility and Composition events are forwarded to the manager. A failed frame shows its error and a Reload button.
 - [ ] `behavior.mjs` fails by name on any of: a value left in storage or on `window` after changing story; Toggle's control not following a click; a control not reaching all three frames; Actions not following the first frame; a second server not choosing another port.
-- [ ] Token parity, same script: for each theme, density, text size and background, the `<html>` data attributes and every custom property named in `webview/styles.css` equal those of the built app (`out/index.html`, opened headless with an `agentDeck` whose `initialSettings` is the same `AppSettings`).
+- [ ] Token parity, same script: for each theme, density, and text size, the `<html>` data attributes and every custom property named in `webview/styles.css` equal those of the built app (`out/index.html`, opened headless with an `agentDeck` whose `initialSettings` is the same `AppSettings`).
 
 #### Task 4.2: Three screens (G9)
 **Files:** Create `storybook/stories/screens/settings-appearance.stories.tsx`, `storybook/stories/screens/review.stories.tsx`, `storybook/fixtures/review.ts`. Modify `storybook/stories/screens/main-window.stories.tsx`. Delete `storybook/coverage/s1-screens.json`.
@@ -494,7 +492,7 @@ export const COMPOSITION_OUTLINE = 'conduit/composition/outline';
 - [ ] `main-window/populated`, `no-agents`, `server-trouble`, `split-panes`; `settings-appearance/populated`; `review/populated`, `nothing-to-review`, `loading`. Each opens through real clicks and waits on its own selector.
 
 #### Task 4.3: CI
-**Files:** Modify `.github/workflows/verify.yml`, `package.json` (`storybook:check`), `nimbus.project.json`.
+**Files:** Modify `.github/workflows/verify.yml`, `package.json` (`storybook:check`).
 - [ ] New job `storybook` beside `verify`: full-history checkout, both installs, `npm run build`, `npm run storybook:build`, Playwright at e2e.yml's pin (1.63.0, `--no-save --ignore-scripts`) with its headless shell, `behavior.mjs`, then the render check in three themes. Tag refs use `--all`; pull requests use `--base origin/<base>`; pushes use `--base` with the previous commit.
 - [ ] Watch the job fail once on a branch with a planted broken story, then pass.
 
@@ -515,8 +513,8 @@ Eight lanes, one Codex session and worktree each. A lane owns the stories for it
 | messages | 19 | AttachmentViewModal, LibraryTree, LibraryPreview, LibraryRoleAccess, LibrarySettings, McpInstallRow, McpProjectEntries, McpSection, McpSetupBanner, MessageCompose, MessageThread, MessagesPane, NeedsYouDigest, NeedsYouMenu, NeedsYouPane, NeedsYouPanel, RequestPopup, RequestTab, RequestTemplate |
 | review | 25 | BranchChip, BranchSwitcherList, ChangePeek, ChangesView, CommitPickerMenu, CommitView, CommitDiffView, CompareDialog, DiffViewer, GitHistoryView, ImageDiff, ImageStage, ImageViewer, NoteThread, NoteComposer, DetachedNotes, RefFilterDropdown, RepoHead, RepoPickerMenu, ReviewFileNav, ReviewFindBar, ReviewNavigator, ReviewRepoChip, ReviewSourceControl, ReviewView |
 | editor | 15 | BreadcrumbBar, CodeViewer, ConflictDialog, DirtyCloseDialog, DocTabs, DocView, EditorGroupPane, EditorGroups, HtmlViewer, MarkdownToc, MdFindBar, MermaidZoomOverlay, PathCandidatePicker, WebPromptModal, WebView |
-| plans | 15 | AnimatedBg, ArchitectureView, TicketHeader, LinkedSessions, BoardView, FlowEditor, PlanActionBar, PlanCodeBlock, CommentComposer, PlanCommentsPanel, PlanFlowBlock, PlanView, BoardProposalBanner, ArchProposalBanner, ShaderBg |
-| shell | 18 | CenterPane, CommandPalette, CenterEmptyState, FilesView, FolderBar, FolderSection, ReleaseNotesMarkdown, ReleaseNotesPage, RightPane, SearchPane, SearchScopeChip, SettingsPage, CustomShaderEditor, ShortcutsTab, StatusBar, TopBar, UpdateCard, WhatsNewDialog |
+| plans | 13 | ArchitectureView, TicketHeader, LinkedSessions, BoardView, FlowEditor, PlanActionBar, PlanCodeBlock, CommentComposer, PlanCommentsPanel, PlanFlowBlock, PlanView, BoardProposalBanner, ArchProposalBanner |
+| shell | 17 | CenterPane, CommandPalette, CenterEmptyState, FilesView, FolderBar, FolderSection, ReleaseNotesMarkdown, ReleaseNotesPage, RightPane, SearchPane, SearchScopeChip, SettingsPage, ShortcutsTab, StatusBar, TopBar, UpdateCard, WhatsNewDialog |
 
 A new base handler that two lanes need goes through the lead, as its own commit. Lane check: empty `notYet`, plus `render.mjs --only <its files>` in three themes. If components land on main meanwhile, they come with stories, because the gate already demands it.
 
@@ -529,7 +527,7 @@ Five lanes. Each owns its screen files, `storybook/fixtures/screens-<lane>.ts` a
 | side | sidebar-agents: populated, empty, filtered-to-nothing, grouped, helper-sessions · sidebar-spaces: populated, empty, filtered-to-nothing · sidebar-links: populated, empty, filtered-to-nothing · new-session: populated, folder-missing, launch-refused · command-palette: populated, no-results · first-run: populated |
 | work | right-files, right-changes, right-messages, right-needs-you: populated, empty, loading, error each · document-file, document-markdown, document-diff, document-image, document-pdf, document-web: populated, loading, missing, too-large each (document-web/too-large exempt: a web page has no size limit) |
 | project | commit: populated, loading · history: populated, nothing-to-review, loading · board: populated, empty, drawer-open · canvas: populated, empty, proposal-waiting |
-| settings | settings-general, settings-links: populated, offline each · settings-shortcuts, settings-skills: populated each · settings-mcp-settings: populated · settings-mcp-roles, settings-mcp-agents: populated, empty, drawer-open, conflict each · settings-mcp-grants, settings-mcp-activity: populated, empty each · settings-library: populated, empty, preview-open · settings-about: populated, update-available, release-notes |
+| settings | settings-general, settings-links: populated, offline each · settings-shortcuts: populated · settings-appearance: neon · settings-mcp-settings: populated · settings-mcp-roles, settings-mcp-agents: populated, empty, drawer-open, conflict each · settings-mcp-grants, settings-mcp-activity: populated, empty each · settings-library: populated, empty, preview-open · settings-about: populated, update-available, release-notes |
 | people | machine-page, person-page: populated, offline, pairing each · request-popup, request-tab: populated, answered-elsewhere, withdrawn each · dialog-confirm, dialog-whats-new: populated each · dialog-schedule, dialog-compare: populated, error each · floating-stack: populated, several-at-once |
 
 The S3 detail pass checks each state against the screen's code before work starts; one that can't occur is moved to `exempt` with its reason.

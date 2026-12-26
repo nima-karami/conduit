@@ -59,7 +59,7 @@ any failure. Wired as the CI gate (`.github/workflows/verify.yml`, push/PR).
 **4. Security gate.** Two complementary layers:
 - **SAST — Semgrep** (`p/javascript`, `p/typescript`, `p/react`) over first-party
   code. No native Windows build, so **CI is authoritative** (runs natively on the
-  Linux runner) and **local is best-effort** (`tools/security-scan.mjs` uses Semgrep
+  Linux runner) and **local is best-effort** (`tools/verification/security-scan.mjs` uses Semgrep
   via PATH or Docker, else skips with a notice) — keeps `npm run verify` unblocked on
   Windows without weakening the merge gate.
 - **SCA — `npm audit --audit-level=high`** (`npm run audit`) over the dependency tree,

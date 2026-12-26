@@ -1296,7 +1296,7 @@ Behaviour when `hasLanguageServer(language)`:
 
 ### Slice 7: ADR and the full gate
 
-**Check:** `npm run verify` is green (not piped). `node test/e2e/run-smoke.mjs go-lsp` is green alone. `npm run test:smoke` is green serially. `git status` shows only intended files.
+**Check:** `npm run verify` is green (not piped). `node test/e2e/run-smoke.mjs go-lsp` is green alone. `npm run e2e` is green serially. `git status` shows only intended files.
 
 **Parallel groups:** G1: T7.1 · Serial: T7.2
 **Claims (serial lane):** none
@@ -1341,7 +1341,7 @@ Code comments in `electron/lsp-*.ts` that reference the rationale point here (`/
   1. `npm run verify`, never piped;
   2. `node test/e2e/run-smoke.mjs go-lsp` alone;
   3. the TS nav e2es;
-  4. `npm run test:smoke`, serially.
+  4. `npm run e2e`, serially.
 - **Coverage map:**
 
   | Criterion | Proven by |

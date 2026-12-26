@@ -6,17 +6,18 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { isolatedHome } from '../conduit-mcp-helpers.mjs';
 import {
   assert,
   closeApp,
   evaluateMain,
   fixtureMkdtemp,
   launchApp,
+  openAccountSettings,
   openSession,
   profileDir,
   REPO,
 } from '../harness.mjs';
+import { isolatedHome } from '../helpers/conduit-mcp-helpers.mjs';
 import { updateMessages } from './update-messages.mjs';
 
 const CARD = '.update-card[data-update-toast]';
@@ -46,8 +47,7 @@ const settingsRegion = (page) => page.getByRole('region', { name: 'Settings', ex
 
 async function openSettings(page, tab) {
   const settings = settingsRegion(page);
-  if (!(await settings.isVisible()))
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  if (!(await settings.isVisible())) await openAccountSettings(page);
   await settings.getByRole('button', { name: tab, exact: true }).click();
   return settings;
 }
@@ -167,8 +167,6 @@ export async function runMacAppScenes({ theme, scenes, prepare, capture }) {
     env: { CONDUIT_E2E: '1', ...env, PROMPT: '$G ', BASH_SILENCE_DEPRECATION_WARNING: '1' },
     userDataDir,
     openFolder: false,
-    // Captures are compared with the design references, which show the default background.
-    defaultBackground: true,
   });
   const { app, page, cleanup } = launched;
   try {

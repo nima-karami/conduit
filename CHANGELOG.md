@@ -6,6 +6,104 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+**One Conduit network**
+
+- Sign in once with GitHub or Google and a passkey, and this computer joins your network. There is nothing else to set up. Conduit still works fully on this computer without an account.
+- See the machines, agents and spaces of your network in one place, the same in Desktop and in a browser. The new Dashboard opens on the agents at work. A switch in the top bar takes you between the Dashboard and the Editor.
+- Use Conduit from a browser, on a phone too: terminals, files, changes, review, messages, plans and settings of your machines. Open tabs return after a refresh.
+- Add a machine without a screen by installing Conduit Engine on it with one command.
+- Invite other people. They see only what you share with them: a machine, a space or a single agent, to view or to control. Use the ready-made roles or make your own. Before an agent goes into a shared space, Conduit shows who will see it.
+- Taking away someone's access ends it at once. Each machine keeps its own record of refused attempts, and Activity shows when Control ends.
+- Remote access to a machine is turned on only at that machine, and can be turned off from anywhere.
+- Work with agents on your other machines as with those here: open their terminal, answer their questions, rename, move, duplicate, relaunch or end them, send files and timed messages, and give a running agent a task.
+- Edit files on your other machines, with code help, search, Git and downloads. A save never replaces a version you haven't seen, and unsaved text survives a lost connection. A download carries on once the machine is back.
+- Open web pages an agent serves on `localhost` of another machine. Forms work, you stay signed in, the tab is named by the page, and the page can’t reach your own `localhost` or local network.
+- What an agent on another machine opens for you (a file, diff, review or web page) appears on the device you control it from, or the one you used last.
+- Drop files, folders and pictures into the browser or a terminal on another machine.
+- Messages reach people and agents on machines that are offline, with their files, once those machines return.
+- **Take control** of a terminal that is in use on another device. Someone who may only view can ask for Control, and you answer under the bell.
+- The Library can be shared with your network. Agents' proposals wait for your approval before they reach your machines, and folders on any of your machines can be connected to it.
+- When Conduit Cloud can't be reached, the Library in Desktop shows this machine's saved copy, read only, with when it was last updated. What agents propose meanwhile is sent once the Cloud is back.
+- A shared file that can run by itself, such as a Git hook or an editor task, waits in a connected folder until you accept it. Click it to compare it with your own version. Keep mine on a file you never had leaves it off this machine only.
+
+**Everywhere**
+
+- Everything that needs you is under the bell: questions, permission requests, access requests and Library changes.
+- The Editor fits small windows and phones.
+- Set up Conduit MCP from an agent's menu.
+- Edit local markdown files right on the rendered page. Click anywhere and type. Ctrl+S saves, and auto-save works as it does in the source view. Only the blocks you change are rewritten; the rest of the file keeps its exact bytes. Ctrl+Shift+Up and Down move a block, task checkboxes toggle with a click, and Ctrl+click opens a link. An edit that can't be saved exactly shows a banner with Undo and Copy block text. Files Conduit can't save exactly (cut short, mixed line endings, invalid UTF-8) open read-only with a note saying why.
+- Open Library settings directly from the command palette.
+- Screen readers get names and roles for every control, and say when a file has unsaved changes. Faint text is easier to read, and small buttons are easier to hit.
+- Press Delete on a file tab to close it. Focus moves to the next tab, so you can close several in a row.
+- When remote access to a machine is turned back on, the next thing you open there works. No restart or refresh needed.
+
+### Changed
+
+- A new look, **Liquid Night**: dark panels over slowly moving colour. Pick Magenta, Violet, Ember or Lagoon in Settings, Appearance. The background keeps still when your system asks for less motion, and on a computer without a graphics card.
+- Panels, menus and dialogs grow out of what you clicked and flow into each other when you change view. Nothing moves when your system asks for less motion.
+- An agent's own icon shows its state: working, needs you, done or ended. Spaces are shown by name.
+- What is selected looks the same everywhere: a soft tint in your colour. Scrollbars are slim and show when you point at a list.
+- Settings no longer carry explanatory lines. Point at a setting to read more.
+- Links to machines and people are replaced by the Conduit network. After the update Conduit tells you once and helps you sign in. Your agents, spaces and settings on this computer stay as they are.
+- Permissions are the same for every way into a machine. After the update Conduit shows a short summary if one of your settings needs a new choice.
+- Settings fill the window and are found under your picture, together with Away and Sign out.
+- Messages follow the agent you picked, and each agent keeps its own unsent text.
+- Copied paths are always plain paths.
+- Plans keep your edits when a save fails, and save them again by themselves.
+- Stopping an agent or closing Conduit asks about unsaved text first.
+- Two windows can search at the same time, and a search that couldn't run says so.
+
+### Removed
+
+- Boards, with their card specs, queue and pipeline settings, and the Architecture view. The files they kept in a project's `.conduit` folder are left as they are. Plans and their diagrams stay.
+- SSH links and links to other people.
+- The Aero, Neon and light themes, with Flow, custom shaders and the moving Neon sweep. Conduit opens in Liquid Night after the update. Your fonts, density and other settings stay.
+- The Skills tab and bundled skill installer are gone. Agent Setup still connects MCP and configures session-start hooks. It leaves existing skill files untouched.
+
+### Fixed
+
+- Heavy output in agents you are not looking at no longer freezes the window after a restart.
+- A picture or PDF whose file changed while its agent was out of view is current when you come back to it.
+- On Windows 11, a line you are still typing wraps when its terminal gets narrower. Before, its end was cut off.
+- Go to Definition always finishes. Before, a jump made while a project was still loading could stay on “Resolving…” for good.
+- Clicking an agent always opens it. Before, the click could be lost when another agent changed state at that moment and moved the list.
+- On Linux and Mac, an agent you start again keeps all its earlier output. Before, the last screen of it was erased.
+- Conduit reopens on the tab you picked last, also when you quit right after picking it.
+- On Windows, linking a Codex thread to its agent works. Before, it could answer that the thread could not be linked.
+- A new paragraph typed in a plan is saved. Before, it could disappear when you switched tabs.
+- After you start an agent, what you type goes to its terminal. Before, the first keys could be lost.
+- Closing a dialog with Enter no longer presses the button behind it.
+- Files no longer jump back for a moment after you create or rename something.
+- Needs you says when Conduit Cloud can't be reached instead of "Nothing needs you".
+- Permission prompts name the agent and say what it wants in plain words. The tool and its arguments are one click away.
+- A page that doesn't load says why in words. The error code can be copied.
+- The Messages badge counts only messages its list shows.
+- Claude Code started in a Conduit that was itself opened from a Conduit agent's terminal gets its session details again.
+- An agent that has ended shows what it printed last, also after Conduit restarts.
+- In Needs you, an agent's name stays readable on a narrow row; the labels after it move to the next
+  line.
+- Review notes are no longer lost for agents in a subfolder or after the background service restarts.
+- Pinned repositories stay pinned after a restart.
+- A list of changed files no longer goes stale after a repository changes, and changes show for projects opened through a linked folder.
+- Commits open and compare in SHA-256 repositories.
+- A move that was interrupted is put right at the next start.
+- Relaunch from the sidebar puts the keyboard in that terminal.
+- Cut, Paste and Select All in the editor's menu work.
+- The buttons of a change opened from the editor's margin react to clicks.
+- Desktop opens project documents from a `.conduit` folder that is linked from elsewhere.
+- An upload that replaces a file puts the old file in the trash.
+- Moving or copying files never overwrites a file that gets the same name at the same moment, and a move to another drive keeps the original if it changed during the move.
+- When a move or copy with Replace fails, the item it would replace stays where it was. If only the last step fails, the message says that it is in the trash.
+- A folder that holds an open project can no longer be renamed or deleted from the explorer.
+- When the background service restarts, a save that was on its way no longer reports that the file changed on disk, and a folder that was opening in the explorer no longer stays empty.
+- Choosing Replace when you drag a file or folder in the explorer now puts the old one in the trash. Before, it was deleted for good.
+- Opening a named pipe in the editor shows an error instead of holding up every other file.
+- On Linux and Windows, Undo while a dialog button has focus no longer reverses a file operation.
+- A callout marker such as `> [!NOTE]` shows as a callout even when the file also defines a link named `[!NOTE]`. Before, the link definition won.
+- Note, Tip, Important, Warning and Caution callouts (`> [!NOTE]`) in rendered markdown show as coloured boxes with their icon again. Before, they showed as a plain paragraph with the label as text.
+
 ## [0.82.3] — 2026-12-25
 
 ### Fixed
@@ -26,7 +124,12 @@ All notable user-facing changes to Conduit. Format follows
 - Compare keeps its branch and tag fields when only the commit history fails to load, with Retry beside them.
 - Compare waits for Git on busy machines and offers Retry if it cannot load refs or commit history.
 - When Git cannot read a diff, the tab shows an error and offers Retry.
-- A linked terminal stays available when a delayed status reply arrives after it reconnects.
+- Keys typed while the background service is away are kept, and you can send them once it is back.
+- On Windows, saving a file no longer fails when something holds the file open for a moment.
+- **Open source** and **Open preview** on a web page work in a split pane.
+- Dialogs open faster on a computer without a graphics card.
+- On Windows, an agent program installed while Conduit runs is found without a restart.
+- On Windows, **Open source** on a web page shows its source also when the folder was opened with forward slashes.
 
 ## [0.82.2] — 2026-12-20
 
@@ -2447,7 +2550,7 @@ stored theme is migrated, not reset.
 
 ### Changed
 - **Quick open (Ctrl+P)** now lists every tracked file and respects `.gitignore`, instead of
-  stopping at a fixed cap and surfacing build/vendor folders.
+  stopping at a fixed cap and surfacing apps/desktop/packaging/vendor folders.
 - **Find in files** respects `.gitignore` and no longer freezes the app or terminals while it
   searches a large repo.
 - **Remote images in Markdown** load on click (a "Load image from …" chip) instead of fetching
@@ -2742,7 +2845,7 @@ stored theme is migrated, not reset.
   "Process exited / Restart" card.
 
 ### Changed
-- **Git-ignored files and folders are dimmed in the Explorer**, so build/dependency dirs
+- **Git-ignored files and folders are dimmed in the Explorer**, so apps/desktop/packaging/dependency dirs
   (node_modules, dist, …) read as secondary while staying visible.
 - **Syntax highlighting now covers ~70 file types** — Go, Rust, Kotlin, Swift,
   Terraform/HCL, Dockerfile, and many more.

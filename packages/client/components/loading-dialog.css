@@ -1,0 +1,41 @@
+/* Takes clicks and keys at once, but shows itself only when the wait gets long. */
+.loading-dialog__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-modal);
+  display: grid;
+  place-items: center;
+  -webkit-app-region: no-drag;
+}
+.loading-dialog {
+  outline: none;
+}
+.confirm.loading-dialog {
+  padding-block: 8px 20px;
+}
+.loading-dialog--waiting {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--border-2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  animation:
+    loading-dialog-show 0.2s ease 0.6s forwards,
+    loading-dialog-turn 0.9s linear infinite;
+}
+.loading-dialog__actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+@keyframes loading-dialog-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes loading-dialog-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}

@@ -1,0 +1,57 @@
+/* While a panel moves, a canvas behind it draws its fill, edge and shadow (./shapes.ts). */
+[data-surface][data-moving],
+[data-farewell] [data-moving] {
+  /* An edge of another colour comes with what is on the panel: the canvas has only the plain one. */
+  border-color: var(--moving-edge, transparent);
+  background: transparent;
+  box-shadow: none;
+}
+.panel[data-moving]::after {
+  border-color: transparent;
+}
+.panel[data-moving] > .panel__body > * {
+  background: transparent;
+}
+/* What it holds runs to its edge, and would cover the line the canvas draws there. */
+.editor-group__body[data-moving] {
+  clip-path: inset(1px round calc(var(--r-panel) - 1px));
+}
+.editor-group__body[data-moving] > .termwrap {
+  box-shadow: none;
+}
+.editor-group > .tabbar-wrap[data-moving] .tab:is(.tab--active, .tab--current) {
+  --tab-fill: transparent;
+}
+/* What hangs from the app bar is drawn above the page and below the bar's own controls. */
+.topbar[data-moving] {
+  position: relative;
+  z-index: 198;
+}
+/* The motion brings a menu in; its own fade would start again when the motion ends. */
+.ctxmenu[data-surface] {
+  animation: none;
+}
+/* The bar something is joined to, while a canvas above the page paints the two as one. */
+[data-lent] {
+  position: relative;
+  z-index: 198;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.panel[data-moving] .rightpane {
+  background: transparent;
+}
+.palette--hung[data-moving] > :is(.palette__head, .palette__list) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+/* The copy of the search that fades as it closes stays over the canvas, as the search did. */
+[data-farewell] .palette--hung {
+  z-index: var(--layer-popover);
+}
+/* The motion fades it in with its dialog. */
+.modal__backdrop:has(> [data-surface]) {
+  animation: none;
+}

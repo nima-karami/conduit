@@ -24,7 +24,7 @@ let shotSeq = 0;
  * Start tracing without holding up the scenario: waiting for the window here would delay the
  * caller past events it may be listening for. `app.close` is wrapped so the trace is saved first.
  */
-export function startCapture(app, log = console.log) {
+export function startCapture(app, log = console.log, { webClient = false } = {}) {
   const dir = attemptDir();
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
@@ -32,7 +32,7 @@ export function startCapture(app, log = console.log) {
   entry.started = (async () => {
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForFunction(() => !!window.agentDeck, null, { timeout: 20000 });
+    if (!webClient) await page.waitForFunction(() => !!window.agentDeck, null, { timeout: 20000 });
     await app.context().tracing.start({ screenshots: false, snapshots: true });
     return true;
   })().catch((e) => {

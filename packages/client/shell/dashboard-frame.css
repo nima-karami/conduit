@@ -1,0 +1,377 @@
+/* The two views share one place, so Editor keeps its size, and its terminals theirs, while covered. */
+.views {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.views > .workbench[data-covered] {
+  visibility: hidden;
+}
+
+.dash {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: var(--gutter);
+  color: var(--text);
+}
+.dash[hidden],
+.dash__over[hidden],
+.dash__page[hidden] {
+  display: none;
+}
+/*
+ * Every surface of the Dashboard. A page that is split has one for its head and one for each column or
+ * card; the others are one surface as a whole. A phone has none: it is one surface already.
+ */
+.dash__nav,
+.dash:not([data-size="phone"]) .dash__panel {
+  box-sizing: border-box;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  box-shadow: var(--elev-1);
+}
+/* The rule above outweighs the motion's own, which draws a moving panel behind it. */
+.dash:not([data-size="phone"]) .dash__panel[data-surface][data-moving] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.dash__nav {
+  flex: 0 0 232px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 11px;
+}
+.dash__nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dash__nav .dash__children {
+  padding-block-start: 4px;
+}
+/* A place inside a section is set a little closer than a section: 38px from one to the next. */
+.dash__nav .dash__children .dash__item {
+  min-height: calc(var(--density-band-h) - 4px);
+}
+.dash__item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: calc(var(--density-band-h) - 2px);
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-family: var(--label-font);
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-track);
+  text-transform: var(--label-case);
+  text-align: start;
+  cursor: pointer;
+}
+.dash__item:hover {
+  background: var(--state-hover-bg);
+}
+/* Picked with the mouse (dashboard-pointer-focus.ts): selected is the fill alone. */
+:is(.dash, .settings-page, .workbench, .ctxmenu) [data-pointer-focus]:focus-visible {
+  outline: none;
+  box-shadow: var(--rest-shadow, none);
+}
+.dash__item[aria-current] {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+}
+.dash__icon {
+  flex: 0 0 17px;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+}
+.dash__item[aria-current] .dash__icon {
+  color: inherit;
+}
+.dash__label {
+  flex: 1;
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Library's places are its pages, and one is named like a section, so they stand under its name. */
+.dash__nav .dash__children[data-section="library"] .dash__item {
+  padding-inline-start: 39px;
+}
+.dash__count {
+  color: var(--text-dim);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.dash__waiting {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-round);
+  background: var(--amber);
+}
+
+.dash__main {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.dash__page,
+.dash__view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.dash__view {
+  gap: var(--gutter);
+}
+.dash__view.dash__panel {
+  gap: 0;
+  overflow: hidden;
+}
+/* A column or card that takes the height left over, and grows with what it holds. */
+.dash__panel--fill {
+  flex: 1 0 auto;
+}
+.dash__head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 62px;
+  box-sizing: border-box;
+  padding: 8px 15px 8px 20px;
+}
+.dash__view.dash__panel > .dash__head {
+  border-bottom: 1px solid var(--border);
+}
+/* What the design leaves off a split page's head: there when the head is in hand. */
+.dash__extra {
+  display: flex;
+  gap: 6px;
+}
+@media (hover: hover) {
+  .dash__extra {
+    opacity: 0;
+  }
+  .dash__head:hover .dash__extra,
+  .dash__extra:is(:focus-within, :has(> [aria-expanded="true"])) {
+    opacity: 1;
+  }
+}
+.dash__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(23px * var(--font-scale));
+  font-weight: var(--title-weight);
+  letter-spacing: var(--title-track);
+}
+.dash__people {
+  display: flex;
+  gap: 4px;
+}
+.dash__search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 1 240px;
+  min-width: 0;
+  height: var(--density-topctl-h);
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-ctl);
+  color: var(--text-dim);
+}
+.dash__search:focus-within:not(:has(> [data-pointer-focus])) {
+  border-color: var(--state-edge-open);
+  box-shadow: var(--focus-ring-field);
+  outline: var(--focus-outline);
+}
+.dash__search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale));
+}
+/* The ring is drawn around the whole field. */
+.dash__search input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.dash__head .viewmenu__trigger[data-on]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-round);
+  background: var(--accent);
+}
+.dash__add.iconbtn {
+  width: 34px;
+  height: 34px;
+  margin-inline-start: 8px;
+  border-radius: var(--r-ctl);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+.dash__add.iconbtn:hover {
+  background: var(--accent-2);
+}
+.dash__content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.dash__content[data-split] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+}
+
+.dash__over {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  border-radius: var(--r-panel);
+  background: var(--scrim);
+}
+.dash__over .dash__nav {
+  /* A theme's panel may be see-through, and this one lies over the page's own text. */
+  background: linear-gradient(var(--panel), var(--panel)), var(--ground);
+  box-shadow: var(--elev-3);
+}
+
+/* ---------- phone (NT6_01, NT6_02): one surface, edge to edge ---------- */
+/* It covers the app bar, which keeps its place so Editor's terminals keep their size. */
+.dash[data-size="phone"] {
+  position: fixed;
+  bottom: auto;
+  height: var(--phone-viewport-height, 100%);
+  z-index: 1;
+  flex-direction: column;
+  gap: 0;
+  background: var(--ground);
+  -webkit-app-region: no-drag;
+}
+.dash[data-size="phone"] .dash__head {
+  gap: 4px;
+  padding: 8px 16px;
+  border-bottom: 0;
+}
+/* The open search takes the header; the title stays for a screen reader. */
+.dash[data-size="phone"] .dash__head:has(> .dash__search) .dash__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.dash[data-size="phone"] .dash__head:has(> .dash__search) .dash__search {
+  flex: 1;
+}
+.dash[data-size="phone"] .dash__view {
+  gap: 0;
+}
+.dash[data-size="phone"] :is(.dash__head, .dash__more) :is(.iconbtn, .viewmenu__trigger) {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  color: var(--text);
+}
+.dash__places {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 0 16px 10px;
+}
+.dash__place {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: calc(14px * var(--font-scale));
+}
+.dash__place[aria-current] {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+}
+.dash__more {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+}
+.dash__more-actions {
+  display: flex;
+  margin-inline-start: auto;
+}
+.dash__tabs {
+  flex: 0 0 auto;
+  display: flex;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+.dash__tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 66px;
+  margin: 4px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: calc(12px * var(--font-scale));
+}
+.dash__tab[aria-current] {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+}
+.shell[data-dash-phone] > .topbar {
+  visibility: hidden;
+}

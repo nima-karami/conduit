@@ -1,0 +1,27 @@
+.location {
+  cursor: pointer;
+}
+.location__path {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  text-align: start;
+}
+.location__parent,
+.location__name {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.location__parent {
+  flex: 0 1 auto;
+}
+.location__slash {
+  color: var(--text-faint);
+}
+.location__name {
+  color: var(--text);
+  font-weight: 600;
+}

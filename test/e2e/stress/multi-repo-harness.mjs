@@ -14,7 +14,7 @@ import { gitCommitAll, initGitRepo } from './harness-stress.mjs';
 
 const AGENT_FILE = /^agent-\d+-\d+\.txt$/;
 
-/** Mirrors src/repo-refresh-scheduler.ts (the stress lane can't import TS); unit-guarded. */
+/** Mirrors apps/desktop/main/source-control/repo-refresh-scheduler.ts (the stress lane can't import TS); unit-guarded. */
 export const REFRESH_COOLDOWN_MS = 800;
 
 /**

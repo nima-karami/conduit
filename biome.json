@@ -21,7 +21,10 @@
     "lineWidth": 100
   },
   "overrides": [
-    { "includes": ["src/contracts/hc/hc.openrpc.json"], "formatter": { "enabled": false } }
+    {
+      "includes": ["packages/workspace/contracts/hc/hc.openrpc.json"],
+      "formatter": { "enabled": false }
+    }
   ],
   "javascript": {
     "formatter": {
@@ -35,6 +38,7 @@
     "rules": {
       "preset": "recommended",
       "a11y": "off",
+      "correctness": { "noUndeclaredVariables": "error" },
       "style": {
         "noRestrictedGlobals": {
           "level": "error",

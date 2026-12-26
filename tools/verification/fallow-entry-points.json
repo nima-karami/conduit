@@ -1,0 +1,6 @@
+{
+  "name": "conduit-verification-and-deployment",
+  "enablers": ["fallow"],
+  "entryPoints": ["tools/verification/*.mjs", "tools/deployment/*.mjs"],
+  "entryPointRole": "support"
+}

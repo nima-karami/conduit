@@ -1,7 +1,7 @@
 # UI: Conduit
 
 How Conduit looks. No flows or screen orders: those are in [UX.md](UX.md). Values are taken from
-the code (`webview/styles.css` unless noted); anything not in the code yet is marked `[proposed]`.
+the code (`packages/client/styles.css` unless noted); anything not in the code yet is marked `[proposed]`.
 The token contract's earlier source is `docs/design-handoff/revamp/spec/`.
 
 ## 1. Character
@@ -14,9 +14,9 @@ structure, iOS and Apple for calm and clarity, Notion for readable text `[owner,
 ## 2. Tokens
 
 **Rule:** a theme owns colour, shape and material; density owns spacing and size
-`[evidence: styles.css:1-4; enforced by test/unit/theme-tokens.test.ts:163-168]`.
+`[evidence: packages/client/styles.css:1-4; enforced by packages/client/appearance/theme-tokens.test.ts:163-168]`.
 
-**Themes:** Aero Dark (default), Aero (light) and Neon `[evidence: webview/themes.ts:20-45]`. A theme
+**Themes:** Aero Dark (default), Aero (light) and Neon `[evidence: packages/client/appearance/themes.ts:20-45]`. A theme
 also picks fonts, the code surface and the icon pack unless the user pinned them. Conduit doesn't
 follow the OS light/dark setting (no `prefers-color-scheme`), and that's intended for now `[owner, 2026-11-14]`.
 
@@ -40,7 +40,7 @@ follow the OS light/dark setting (no `prefers-color-scheme`), and that's intende
 | focus | layered ring | layered ring | `--focus-ring`; `Highlight` under forced colours |
 
 Neon: near-black violet ground (#07060d), cyan accent (#00f0ff), magenta attention (#ff2d9b), glows
-in place of shadows, scanlines, all radii 0 and a chamfered corner `[evidence: styles.css:410-655]`.
+in place of shadows, scanlines, all radii 0 and a chamfered corner `[evidence: packages/client/styles.css:410-655]`.
 
 Other token families: interaction states `--state-*` (hover is a neutral wash; accent means
 selected or on `[evidence: docs/specs/archive/2026-08-01-interaction-state-vocabulary.md]`), diff
@@ -49,12 +49,12 @@ and change, syntax `--syn-*`, agent identity marks `--mark-*`, timer.
 | Type role | Family + fallback | Weight | Size | Line height | Token |
 |---|---|---|---|---|---|
 | UI text | Figtree (Aero), Chakra Petch (Neon); pickable: Hanken Grotesk, Inter, IBM Plex Sans, System UI | 400 / 500 buttons / 600 emphasis | 13 Comfortable, 11.5 Compact, × font scale 0.9 / 1 / 1.12 / 1.25 | — | `--density-font`, `--font-scale` |
-| Mono and terminal | IBM Plex Mono (Aero), JetBrains Mono (Neon); pickable: Fira Code; fallback Cascadia Mono | 400 | Terminal and editor each default to 13 px, with their own zoom from 8–32 px | — | `terminalFontSize`, `editorFontSize` `[evidence: src/settings.ts:169-174]` |
+| Mono and terminal | IBM Plex Mono (Aero), JetBrains Mono (Neon); pickable: Fira Code; fallback Cascadia Mono | 400 | Terminal and editor each default to 13 px, with their own zoom from 8–32 px | — | `terminalFontSize`, `editorFontSize` `[evidence: packages/workspace/settings.ts:169-174]` |
 | Band label | UI family | 700 | 12 / 11 | — | `--label-case`, `--label-track`, `--label-weight` |
 | Named type scale | — | — | **none today**; sizes are literals (11, 12, 11.5, 10.5, 12.5, 10, 13) × font scale | — | `[proposed]` a 5-step scale: 10.5 · 11.5 · 13 · 15 · 18, each × `--font-scale` |
 
 **Spacing and density:** there's no generic spacing scale. Per-component density tokens
-(`--density-*`) cover Comfortable and Compact `[evidence: styles.css:1081-1189]`:
+(`--density-*`) cover Comfortable and Compact `[evidence: packages/client/styles.css:1081-1189]`:
 - band 38 / 31
 - top bar 1.5× the band
 - agent row 30 / 26, child row 26
@@ -65,19 +65,17 @@ and change, syntax `--syn-*`, agent identity marks `--mark-*`, timer.
 `[proposed]` a spacing scale of 4 · 8 · 12 · 16 · 24 · 32 for new components.
 
 **Radius:** window 12 · panel 20 · card 15 · control 13 · badge 9 · md 8 · space tile 5 · round
-999; Neon 0 `[evidence: styles.css:97-114]`.
+999; Neon 0 `[evidence: packages/client/styles.css:97-114]`.
 
 **Elevation:** `--elev-1/2/3` (Aero Dark: 0 1px 3px .45 / 0 2px 14px .5 / 0 6px 20px .55); Aero is
 lighter, Neon has none. Layers: page 50, modal 60, toast 80, popover 200, theatre 300.
 
 **Motion:** short transitions, mostly 0.12 s ease; the modal pops in 0.14 s. Reduced motion is
-honoured two ways: the OS setting and the in-app Reduce motion setting (`data-reduce-motion`). The
-animated background pauses when the window is unfocused, hidden or idle for 60 s
-`[evidence: webview/motion-pause.ts]`.
+honoured through the OS setting and the in-app Reduce motion setting (`data-reduce-motion`).
 
 ## 3. Components
 
-Existing components are in `webview/components/` and `webview/styles.css`.
+Renderer components live under `packages/client/` by feature. Shared components are in `packages/client/components/`, and the stylesheet is `packages/client/styles.css`.
 
 | Component | Role | Anatomy · variants | States | Do / don't |
 |---|---|---|---|---|
@@ -92,27 +90,26 @@ Existing components are in `webview/components/` and `webview/styles.css`.
 | Agent row and state mark `AgentMark` | One agent in the sidebar | Glyph, name, age, state mark, hover actions | Needs you, Working, Done, Idle, Stopped, selected | State shown by mark shape and words, not colour alone |
 | Chip (branch, timer, scope) | A small status you can act on | Icon + short text | rest, hover | — |
 | Empty state `EmptyState` | Say why it's empty and the next step | Line + one action | inline, pane, panel | One action, not a menu |
-| Banner (server, agent scope, MCP setup, proposal) | Trouble or a suggestion in place | Message + fix buttons | — | Says the fix, with a button |
-| Request card | One request in Needs you | Type icon (Approve check, Answer bubble "?", Review page), Conduit chip when Conduit wrote it, session + agent, one-line ask, why now (countdown, urgent, machine, size) | rest, selected, waiting | Two lines; no kind tags; never answered in place `[evidence: webview/components/needs-you-panel.tsx; webview/components/request-type-icon.tsx]` |
+| Banner (server, agent scope, MCP setup) | Trouble or a suggestion in place | Message + fix buttons | — | Says the fix, with a button |
+| Request card | One request in Needs you | Type icon (Approve check, Answer bubble "?", Review page), Conduit chip when Conduit wrote it, session + agent, one-line ask, why now (countdown, urgent, machine, size) | rest, selected, waiting | Two lines; no kind tags; never answered in place `[evidence: packages/client/attention/needs-you-panel.tsx; packages/client/requests/request-type-icon.tsx]` |
 | Request pop-up / tab | Answer one request | Header · Context · Answer (options, own words, Send) · Footer (this request · the queue) | open, sending, ended (withdrawn, answered elsewhere) | Permission options start unselected; Send is plain "Send" |
 | Session pill | A blocked agent's state in its terminal header | "Waiting on you", with a countdown while waiting and a count for multiple requests | — | One per session; links to its request |
 
 ## 4. Icons and imagery
 
-- **Chrome icons:** the custom set in `webview/icons.tsx`: 16-grid, currentColor stroke; Neon swaps
+- **Chrome icons:** the custom set in `packages/client/icons.tsx`: 16-grid, currentColor stroke; Neon swaps
   in angular variants. Lucide covers a few glyphs and the session icon picker.
-- **Agent marks:** `--mark-*` per CLI (`src/agent-icon.ts`). File-type icons: none, minimal or coloured.
-- **Backgrounds:** None, Aurora, Mesh, Grid, Flow or Shader, with intensity, surface opacity and blur.
-  Decorative only: never carries meaning.
-- The three request-type icons have distinct silhouettes `[evidence: webview/components/request-type-icon.tsx]`.
+- **Agent marks:** `--mark-*` per CLI (`packages/workspace/agents/agent-icon.ts`). File-type icons: none, minimal or coloured.
+- **Backgrounds** use a still theme gradient. Neon adds static scanlines.
+- The three request-type icons have distinct silhouettes `[evidence: packages/client/requests/request-type-icon.tsx]`.
 
 ## 5. Accessibility floor
 
 - Text contrast 4.5:1, 3:1 for large text and controls. Exceptions signed off in the revamp
   (3.58, 2.62, 4.11) are listed in `docs/design-handoff/revamp/spec/00-README.md`. Check new work
-  with `test/unit/theme-tokens.test.ts`.
+  with `packages/client/appearance/theme-tokens.test.ts`.
 - **Focus:** one visible `--focus-ring` on every interactive role; an inset ring on clipped surfaces.
-- **Forced colours:** supported in `webview/styles.css`. `prefers-contrast`: not handled today.
+- **Forced colours:** supported in `packages/client/styles.css`. `prefers-contrast`: not handled today.
 - **Targets:** at least 24×24; frequent pointer targets (agent rows, request cards, Send) bigger,
   because the pointer is a main interface `[owner, 2026-11-14]`.
 - Colour is never the only signal: state marks differ in shape and carry words.

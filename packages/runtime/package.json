@@ -1,0 +1,16 @@
+{
+  "name": "@conduit/runtime",
+  "private": true,
+  "version": "0.0.0",
+  "exports": {
+    "./runtime-pins.json": "./runtime-pins.json",
+    "./hc-cli": "./hc-cli.ts",
+    "./lifecycle/hc-supervisor": "./lifecycle/hc-supervisor.ts",
+    "./lifecycle/stop-all": "./lifecycle/stop-all.ts",
+    "./runtime-dir/gc": "./runtime-dir/gc.ts",
+    "./runtime-dir/prepare": "./runtime-dir/prepare.ts"
+  },
+  "dependencies": {
+    "@conduit/workspace": "0.0.0"
+  }
+}

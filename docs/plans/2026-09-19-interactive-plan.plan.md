@@ -557,7 +557,7 @@ None. No edit repeats across more than two files; fixtures are one hand-written 
 
 ### Slice 7: Skill, docs, ship
 
-**Check:** `npm run verify` green on the merged tree, then `node test/e2e/run-smoke.mjs plan-editor`, `plan-blocks`, `plan-handoff` each green **run one at a time**, then the full `npm run test:smoke` once as the regression check.
+**Check:** `npm run verify` green on the merged tree, then `node test/e2e/run-smoke.mjs plan-editor`, `plan-blocks`, `plan-handoff` each green **run one at a time**, then the full `npm run e2e` once as the regression check.
 
 **Parallel groups:** G1: T7.1 · G2: T7.2 · Serial: T7.3
 
@@ -582,7 +582,7 @@ None. No edit repeats across more than two files; fixtures are one hand-written 
 
 ## Verification
 
-Per task: the task's own test file via `npx vitest run <file>`, plus `npm run typecheck` whenever `src/protocol.ts` or a component changed. Per slice: the slice **Check** verbatim. Merged tree: `npm run verify` (never piped, never truncated), then the three plan e2es one at a time on a quiet machine, then `npm run test:smoke`. A red PTY e2e is re-run alone before it is believed (CLAUDE.md).
+Per task: the task's own test file via `npx vitest run <file>`, plus `npm run typecheck` whenever `src/protocol.ts` or a component changed. Per slice: the slice **Check** verbatim. Merged tree: `npm run verify` (never piped, never truncated), then the three plan e2es one at a time on a quiet machine, then `npm run e2e`. A red PTY e2e is re-run alone before it is believed (CLAUDE.md).
 
 ## Deviation rule
 

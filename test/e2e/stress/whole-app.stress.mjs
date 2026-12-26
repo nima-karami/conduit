@@ -3,8 +3,8 @@
  *   1. Probe self-check: an idle window reads smooth frames; a deliberately main-thread-blocking
  *      window reads inflated gaps + long tasks. Proves the probe actually detects jank (otherwise
  *      every other scenario's green numbers would be meaningless).
- *   2. Combined contention: a terminal firehose + a medium arch corpus + a file-heavy project all
- *      at once, measuring frames while the canvas mounts under the flood.
+ *   2. Combined contention: a terminal firehose over a file-heavy project, measuring frames under the
+ *      flood.
  *
  * Invariants (fail the lane): the probe distinguishes busy from idle; the app stays functional
  * (the terminal still echoes a marker after the combined load).
@@ -17,10 +17,8 @@ import {
   assertInvariant,
   emitReport,
   makeManyFiles,
-  openArchCanvas,
   openSession,
   runStress,
-  seedArchCorpus,
   startPerf,
   stopPerf,
   waitForShellReady,
@@ -68,26 +66,11 @@ runStress('whole-app', async ({ page, log }) => {
   );
 
   // ── Part 2: combined contention ─────────────────────────────────────────────
-  // Open a 300-node canvas over a file-heavy project first, THEN flood the terminal and interact
-  // with the canvas under that flood — measuring canvas responsiveness while the host services a
-  // firehose. (Opening the command palette *during* the flood is racy; the flood is the load, not
-  // the thing under test.)
+  // Open a file-heavy project first, then flood its terminal.
   const root = mkdtempSync(join(tmpdir(), 'conduit-whole-app-'));
-  seedArchCorpus(root, { nodeCount: 300, edgeCount: 1200 });
   makeManyFiles(join(root, 'many'), 3000);
   const sid = await openSession(page, { path: root });
   await waitForShellReady(page, sid);
-
-  const opened = await openArchCanvas(page);
-  assertInvariant(opened, 'architecture canvas should open');
-  await page.waitForFunction(
-    () => {
-      const g = window.__archDoc?.graphs?.[window.__archGraphId];
-      return g && g.nodes.length >= 300;
-    },
-    null,
-    { timeout: 40000 },
-  );
 
   // Flood the terminal in the background.
   await page.evaluate(
@@ -100,23 +83,8 @@ runStress('whole-app', async ({ page, log }) => {
     sid,
   );
 
-  // Drag a node on the canvas WHILE the firehose runs; measure the combined jank.
   await startPerf(page, 'whole-app');
-  const box = await page.evaluate(() => {
-    const el = document.querySelector('.react-flow__node');
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + 12 };
-  });
-  assertInvariant(!!box, 'a node should be mounted to drag');
-  await page.mouse.move(box.x, box.y);
-  await page.mouse.down();
-  for (let i = 1; i <= 30; i++) {
-    await page.mouse.move(box.x + i * 6, box.y + i * 3);
-    await page.waitForTimeout(16);
-  }
-  await page.mouse.up();
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(2000);
   const report = await stopPerf(page);
 
   // Stop the firehose and confirm the app is still functional.

@@ -1,18 +1,15 @@
 {
-  "test/e2e/attention.e2e.mjs": 3,
   "test/e2e/harness.mjs": 2,
-  "test/e2e/lsp-fixture.mjs": 1,
-  "test/e2e/multi-window-restore.e2e.mjs": 3,
-  "test/e2e/review-mode-pane.e2e.mjs": 1,
-  "test/e2e/scrollback-inrun.e2e.mjs": 4,
-  "test/e2e/scrollback-mode-neutralize.e2e.mjs": 3,
-  "test/e2e/shortcut-precedence.e2e.mjs": 2,
-  "test/e2e/stress/arch-canvas-scale.stress.mjs": 1,
+  "test/e2e/helpers/lsp-fixture.mjs": 1,
+  "test/e2e/scenarios/agent-messaging/attention.e2e.mjs": 3,
+  "test/e2e/scenarios/app-shell/shortcut-precedence.e2e.mjs": 2,
+  "test/e2e/scenarios/git/worktree-commit-seen.e2e.mjs": 1,
+  "test/e2e/scenarios/review/review-mode-pane.e2e.mjs": 1,
+  "test/e2e/scenarios/terminal/scrollback-inrun.e2e.mjs": 4,
+  "test/e2e/scenarios/terminal/scrollback-mode-neutralize.e2e.mjs": 3,
+  "test/e2e/scenarios/terminal/terminal-gpu-reset.e2e.mjs": 7,
   "test/e2e/stress/explorer-10k.stress.mjs": 1,
-  "test/e2e/stress/harness-stress.mjs": 1,
   "test/e2e/stress/persistence-churn.stress.mjs": 1,
   "test/e2e/stress/terminal-firehose.stress.mjs": 2,
-  "test/e2e/stress/whole-app.stress.mjs": 4,
-  "test/e2e/terminal-gpu-reset.e2e.mjs": 7,
-  "test/e2e/worktree-commit-seen.e2e.mjs": 1
+  "test/e2e/stress/whole-app.stress.mjs": 3
 }

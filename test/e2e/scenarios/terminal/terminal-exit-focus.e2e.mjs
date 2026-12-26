@@ -1,0 +1,100 @@
+/**
+ * terminal-exit-focus — using a tab-navigation chord from the Terminal tab button lands keyboard focus in the
+ * doc it shows, every time (docs/specs/archive/2026-09-28-split-editor.md §10):
+ *   EX  Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PageDown / Ctrl+PageUp cycle a.ts, b.ts and the Terminal;
+ *       Ctrl+Backquote moves focus to the Terminal tab before each exit. Every exit must focus
+ *       the landed doc's editor.
+ *       The loss was a race — a passive effect of an earlier commit, flushed at the start of the
+ *       chord's render, dropped the chord's focus request — so it is looped, not sampled once.
+ *   DG  From the Terminal tab button, an out-of-range digit leaves focus and the active tab alone.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { assert, openSession, runScenario } from '../../harness.mjs';
+import { G, openFromExplorer, sleep, tabOf } from '../../helpers/split-editor-helpers.mjs';
+
+const root = mkdtempSync(join(tmpdir(), 'conduit-terminal-exit-'));
+writeFileSync(join(root, 'a.ts'), 'export const a = 1;\n');
+writeFileSync(join(root, 'b.ts'), 'export const b = 2;\n');
+const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' });
+git('init', '-q');
+
+const EXITS_PER_CHORD = 8;
+const GAP_MS = 450;
+
+runScenario('terminal-exit-focus', async ({ page, log }) => {
+  const misses = [];
+  await openSession(page, { path: root.replace(/\\/g, '/') });
+  const state = () =>
+    page.evaluate((sel) => {
+      const shown = document.querySelector(`${sel} [role="tab"][aria-selected="true"] span`);
+      const ed = (window.monaco?.editor.getEditors() ?? []).find((e) => e.hasTextFocus());
+      const a = document.activeElement;
+      return {
+        shown: shown?.textContent ?? null,
+        editor: ed ? (ed.getModel()?.uri.path.split('/').pop() ?? null) : null,
+        xterm: !!a?.closest('.xterm'),
+        at: a ? `${a.tagName.toLowerCase()}.${String(a.className).split(' ')[0]}` : 'none',
+      };
+    }, G(1));
+
+  await openFromExplorer(page, 'a.ts');
+  await openFromExplorer(page, 'b.ts');
+  await tabOf(page, 1, 'b.ts').click();
+  await page
+    .locator(`${G(1)} .monaco-editor .view-lines`)
+    .first()
+    .click();
+  await sleep(300);
+
+  // EX
+  for (const chord of ['Control+Tab', 'Control+Shift+Tab', 'Control+PageDown', 'Control+PageUp']) {
+    let exits = 0;
+    let lost = 0;
+    let prev = await state();
+    for (let presses = 0; exits < EXITS_PER_CHORD && presses < EXITS_PER_CHORD * 4; presses++) {
+      if (prev.xterm) {
+        await page.keyboard.press('Control+Backquote');
+        assert((await state()).at === 'button.tab', 'escape should focus the Terminal tab button');
+      }
+      await page.keyboard.press(chord);
+      await sleep(GAP_MS);
+      let s = await state();
+      if (prev.shown === null && s.shown !== null) {
+        exits++;
+        if (s.editor !== s.shown) {
+          // The defect never recovers on its own; a slow landing gets a second look.
+          await sleep(1000);
+          s = await state();
+          if (s.editor !== s.shown) {
+            lost++;
+            misses.push(`EX ${chord} exit ${exits}: shows ${s.shown}, focus on ${s.at}`);
+          }
+        }
+      }
+      if (s.shown === null && !s.xterm) {
+        misses.push(`EX ${chord}: on the Terminal but focus on ${s.at}`);
+      }
+      prev = s;
+    }
+    log(`EX ${chord}: ${exits} exits from the Terminal, ${lost} lost focus`);
+    if (exits < EXITS_PER_CHORD) misses.push(`EX ${chord}: only ${exits} exits from the Terminal`);
+  }
+
+  // DG: past the doc count from the Terminal tab button (2 docs open).
+  for (const digit of ['3', '9']) {
+    await page.locator(`${G(1)} [data-tabid="__terminal__"]`).click();
+    await sleep(300);
+    await page.keyboard.press(`Control+${digit}`);
+    await sleep(400);
+    const s = await state();
+    log(`DG Ctrl+${digit} from Terminal button: ${JSON.stringify(s)}`);
+    if (s.shown !== null || s.at !== 'button.tab')
+      misses.push(`DG Ctrl+${digit}: left the Terminal (${s.at})`);
+  }
+
+  assert(misses.length === 0, `terminal exit missed ${misses.length}:\n  ${misses.join('\n  ')}`);
+});

@@ -17,7 +17,7 @@ see each individual component but also each screen and the composition of the co
 - **Actors:** the owner, reviewing looks; agents, building and checking UI.
 - **Success outcomes:**
   - Every exported component and every screen in §2.3 has a story, and a check keeps it that way.
-  - Any story can be seen in any theme, density, text size and background from one toolbar.
+  - Any story can be seen in any theme, density, and text size from one toolbar.
   - Each screen can be seen whole, in its main states, and traced down to the components in it.
 - **Non-goals:** redesigning components; replacing real-app e2e or the sign-off against design
   references; publishing Storybook online; shipping it in the app.
@@ -87,7 +87,6 @@ see each individual component but also each screen and the composition of the co
 | Theme | Aero Dark, Aero, Neon, **All three side by side** | Aero Dark |
 | Density | Comfortable, Compact | Comfortable |
 | Text size | 0.9, 1, 1.12, 1.25 | 1 |
-| Background | The app's six | The app's default (Aurora) |
 | Reduce motion | On, off | Off |
 | Window size (screens) | 1440×900, 1100×720, the app's minimum | 1440×900 |
 

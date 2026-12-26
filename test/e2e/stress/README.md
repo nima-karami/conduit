@@ -9,7 +9,7 @@ the real GUI hidden, and the numbers are environment-sensitive). Spec:
 
 ```
 npm run test:stress                          # the whole lane
-node test/e2e/stress/run-stress.mjs arch     # only scenarios matching a filter term
+node test/e2e/stress/run-stress.mjs explorer # only scenarios matching a filter term
 ```
 
 After an interrupted run, identify the orphaned test process by its PID and test profile before
@@ -27,14 +27,13 @@ gross-stall detector, not a smoothness measure. `maxStall` is the worst single f
 counts lag samples over 50 ms; `longTasks` corroborates via the Long Tasks API.
 
 The probe (`window.__conduitPerf`, `webview/perf-probe.ts`) and the pure `summarizePerf`
-(`src/perf-stats.ts`) are unit-tested, and `whole-app.stress.mjs` self-checks that the probe
+(`packages/client/workbench/perf-stats.ts`) are unit-tested, and `whole-app.stress.mjs` self-checks that the probe
 actually distinguishes a deliberately-blocked window from an idle one.
 
 ## Assert vs advisory
 
 Each scenario **asserts structural invariants** (these FAIL the lane): the explorer must window, not
-mount all 10k rows; the terminal must recover after a flood; the arch corpus must load with nothing
-dropped and edges must survive a move; sessions must restore on relaunch. The **timing numbers are
+mount all 10k rows; the terminal must recover after a flood; sessions must restore on relaunch. The **timing numbers are
 advisory** — they print and are recorded, but never fail the run (perf thresholds flake on loaded
 machines). That split is the whole point: a green run means no structural regression, and the
 baseline tells you where each slice's performance ceiling is.

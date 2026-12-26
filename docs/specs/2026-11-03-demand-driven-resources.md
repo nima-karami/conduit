@@ -222,11 +222,11 @@ Folders are already re-armed by G2 before `run` reaches the tracker.
 **MVP (Phase 1):**
 - G1–G6, S2, §3.4, §3.5.
 - **Unit tests:**
-  - invert `test/unit/session-folder-runtime.test.ts:169,198`;
+  - invert `apps/desktop/main/terminal/session-folder-runtime.test.ts:169,198`;
   - tracker: no marks while hidden, the background flag, cooldown and trailing run, `unshownSince` stale and dirty, show marks before `sendFull`;
   - demand: hidden before the first report;
   - G5 refusal at all three call sites.
-- **e2e** `test/e2e/demand-watch.e2e.mjs`, using the OSC 7501 helper from `test/e2e/sidebar-done-seen.e2e.mjs`.
+- **e2e** `test/e2e/scenarios/workspace-resources/demand-watch.e2e.mjs`, using the OSC 7501 helper from `test/e2e/scenarios/agent-sidebar/sidebar-done-seen.e2e.mjs`.
 - **Stress** `test/e2e/stress/hidden-sessions-idle.stress.mjs`.
 - **`CHANGELOG.md`** line.
 

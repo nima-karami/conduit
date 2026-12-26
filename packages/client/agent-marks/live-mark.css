@@ -1,0 +1,29 @@
+.live-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  line-height: 0;
+}
+/* A hop leaves the icon's own box. */
+.live-mark > svg {
+  overflow: visible;
+}
+.live-mark__body {
+  display: inline-block;
+  transform-origin: 50% 80%;
+}
+/* A film of the figure in place of the figure (film.ts). */
+.live-mark > * {
+  grid-area: 1 / 1;
+}
+.live-mark[data-film] > svg {
+  visibility: hidden;
+}
+.live-mark__film {
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+}
+.live-mark__film > i {
+  display: block;
+}

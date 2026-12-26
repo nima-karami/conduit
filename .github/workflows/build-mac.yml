@@ -5,7 +5,7 @@ name: Build macOS (unsigned)
 # targets on Windows/Linux. Uploaded as a workflow artifact ONLY — never a Release asset
 # and no latest-mac.yml — so no client ever treats it as an updatable install (Squirrel.Mac
 # needs signing, which this build deliberately skips; release.yml makes the signed one). See
-# docs/MACOS-TESTING.md and
+# docs/release/macos-testing.md and
 # docs/specs/archive/2026-06-17-macos-test-build.md.
 
 on:
@@ -28,14 +28,14 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npm ci --prefix storybook
+      - run: npm ci --prefix tools/storybook
 
       - run: npm run build
 
       - name: Smoke test the Mac background service socket
         run: |
-          node build/fetch-runtime.mjs
-          node tools/smoke-mac-hc.mjs
+          node apps/desktop/packaging/fetch-runtime.mjs
+          node tools/verification/smoke-mac-hc.mjs
 
       # Cross-platform gate (same as CI verify). The e2e smoke suite is not part of verify,
       # so this should not be mac-fragile; narrow a specific check (never disable verify) if a
@@ -46,7 +46,7 @@ jobs:
         run: npx electron-builder --mac --arm64 --publish never
         env:
           # Force unsigned: skip Developer-ID discovery so a stray keychain identity can't flip
-          # the build to a broken signed state. Without signing input, build/mac-sign.mjs also removes
+          # the build to a broken signed state. Without signing input, apps/desktop/packaging/mac-sign.mjs also removes
           # app-update.yml, so this build never looks for updates.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           # No GH_TOKEN: --publish never needs none, and omitting it removes any path to an

@@ -1,0 +1,285 @@
+.shell[data-phone] {
+  --compact-panel-width: 100%;
+  height: var(--phone-viewport-height, 100dvh);
+  padding: 0;
+  --r-panel: 0px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.shell[data-phone]:not([data-phone="agents"]) > .topbar {
+  display: none;
+}
+
+.workbench[data-phone] {
+  flex-direction: column;
+  gap: 0;
+}
+
+.workbench[data-phone] > [data-dock-region] {
+  flex: 1;
+  border-radius: 0;
+}
+
+.workbench[data-phone="agents"] > :is([data-dock-region="center"], [data-dock-region="explorer"]),
+.workbench[data-phone]:not([data-phone="agents"]) > [data-dock-region="sessions"],
+.workbench:is([data-phone="terminal"], [data-phone="document"]) > [data-dock-region="explorer"],
+.workbench:is([data-phone="files"], [data-phone="changes"], [data-phone="messages"])
+  > [data-dock-region="center"] {
+  display: none;
+}
+
+.session-bar--phone:empty {
+  display: none;
+}
+
+.workbench[data-phone="agents"] .panel--sessions .sidebar {
+  display: flex;
+}
+
+.workbench[data-phone] .termwrap {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.workbench[data-phone] .termwrap::after {
+  content: none;
+}
+
+/* Every column counts at this width. */
+.workbench[data-phone] .terminal-grid-scroll {
+  margin: 8px 2px;
+}
+
+/* Watching a grid that is another screen's: the terminal's own surface to the edge, panned by
+   finger with no scrollbar. Sideways too whenever it is wider, even by the little that rounding a
+   smaller font to whole pixels leaves over. */
+.workbench[data-phone] .terminal-grid-scroll--mirror {
+  margin: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+  background: transparent;
+}
+
+.workbench[data-phone] .terminal-grid-scroll--mirror > .termpane > .xterm {
+  /* xterm paints only as far as its own box, so a short grid would end above the edge. The grid
+     inside is untouched. */
+  flex: 1 0 auto;
+  min-width: 100%;
+  border: 0;
+}
+
+/* A row of its own: floating, it sat on the first line of somebody's terminal. */
+.workbench[data-phone] .terminal-view-access {
+  position: relative;
+  inset: auto;
+  flex: none;
+  align-self: flex-end;
+  padding: 4px 8px;
+  background: transparent;
+}
+
+.compact-editor {
+  flex: none;
+  color: var(--phone-chrome-text);
+  background: var(--phone-chrome-surface);
+}
+
+.compact-editor__heading,
+.compact-editor__tabs {
+  display: flex;
+  align-items: center;
+}
+
+.compact-editor__heading {
+  min-height: 65px;
+  padding-inline: 6px;
+}
+
+.compact-editor button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+
+.compact-editor button:focus-visible {
+  outline-offset: -3px;
+}
+
+.compact-editor__agent {
+  flex: 1;
+  min-width: 0;
+  padding-block: 6px;
+  font-size: calc(15px * var(--font-scale));
+  font-weight: 600;
+}
+
+.compact-editor__agent > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compact-editor__agent small {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 400;
+}
+
+.compact-editor__tabs {
+  gap: 8px;
+  padding: 0 16px 6px;
+}
+
+.compact-editor__tabs button {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+}
+
+.compact-editor__tabs button::before {
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  content: "";
+}
+
+.compact-editor__tabs button[aria-selected="true"] {
+  color: var(--state-sel-fg);
+}
+
+.compact-editor__tabs button[aria-selected="true"]::before {
+  background: var(--state-sel-bg);
+}
+
+/* The wash is dropped there, so the edge says which tab is chosen. */
+@media (forced-colors: active) {
+  .compact-editor__tabs button[aria-selected="true"]::before {
+    border-color: Highlight;
+  }
+}
+
+.workbench[data-phone] .editorgroups[data-single-group] > [data-group] {
+  grid-column: 1;
+}
+
+.workbench[data-phone] .editor-group[hidden] {
+  display: none;
+}
+
+.right-card > .rightpane[hidden] {
+  display: none;
+}
+
+.workbench[data-phone] {
+  --density-agent-row-h: 44px;
+}
+
+.workbench[data-phone] .sidebar {
+  --iconbtn-sm-size: 44px;
+}
+
+.workbench[data-phone] .proj__label {
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  .workbench[data-narrow] {
+    --density-agent-row-h: 44px;
+  }
+
+  .workbench[data-narrow] .sidebar {
+    --iconbtn-sm-size: 44px;
+  }
+
+  .workbench[data-narrow] .proj__label {
+    min-height: 44px;
+  }
+}
+
+.compact-editor__rename {
+  width: 100%;
+  font: inherit;
+}
+
+.workbench[data-narrow] {
+  --narrow-sidebar-width: min(var(--left-w), calc(100% - 44px));
+}
+
+.workbench[data-narrow] > .panel[hidden] {
+  display: none;
+}
+
+/* A drawer lies over live text, so it is a floating surface: opaque, whatever a theme's panel is. */
+.workbench[data-narrow] [data-compact-drawer] {
+  background: linear-gradient(var(--panel), var(--panel)), var(--ground);
+  box-shadow: var(--elev-3);
+}
+
+.workbench[data-narrow] > .panel--sessions::after {
+  border-color: var(--border-2);
+}
+
+.workbench[data-narrow] > .panel--sessions {
+  position: absolute;
+  inset-block: 0;
+  z-index: 3;
+}
+
+.workbench[data-narrow] > .panel--sessions[data-edge="right"] {
+  left: 0;
+}
+
+.workbench[data-narrow] > .panel--sessions[data-edge="left"] {
+  right: 0;
+}
+
+.workbench[data-narrow][data-rail-edge="right"] > .panel--sessions[data-edge="right"] {
+  left: calc(36px + var(--gutter));
+}
+
+.workbench[data-narrow][data-rail-edge="left"] > .panel--sessions[data-edge="left"] {
+  right: calc(36px + var(--gutter));
+}
+
+.workbench[data-narrow] > .panel--explorer,
+.workbench[data-narrow] .right-card {
+  overflow: visible;
+}
+
+.workbench[data-narrow] > .panel--explorer {
+  z-index: 4;
+}
+
+.workbench[data-narrow] .right-card {
+  position: relative;
+}
+
+.workbench[data-narrow] .right-card > .rightpane {
+  position: absolute;
+  inset-block: 0;
+  width: min(var(--right-w), calc(100vw - 54px));
+  background: linear-gradient(var(--panel), var(--panel)), var(--ground);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-panel);
+  box-shadow: var(--elev-3);
+}
+
+.workbench[data-narrow] .right-card[data-edge="left"] > .rightpane {
+  right: calc(100% + var(--gutter));
+}
+
+.workbench[data-narrow] .right-card[data-edge="right"] > .rightpane {
+  left: calc(100% + var(--gutter));
+}

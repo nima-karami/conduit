@@ -2,7 +2,7 @@
 
 **Branch:** `CON-57-mcp-full-screen` in `~/projects/.wt/conduit/CON-57`, 46 commits on top of `main@ce1d7e87` (v0.69.0).
 **Tested code SHA: `9c19e272`.** The commits after it are docs only (this report). Not merged, not pushed (the `ci/e2e/*` temporary refs the e2e tool creates are auto-deleted by its runs; owner approved that).
-**Spec:** `docs/specs/archive/2026-11-18-mcp-full-screen.md` · **Plan:** `docs/plans/2026-11-18-mcp-full-screen.plan.md` · **Ledger:** `goal.md`, `learnings.md`, `baseline.md`, `architecture-critique.md` in this folder.
+**Spec:** `docs/specs/archive/2026-11-18-mcp-full-screen.md` · **Ledger:** `goal.md`, `learnings.md`, `baseline.md`, `architecture-critique.md` in this folder.
 **Design source (owner-approved):** canvas page "MCP · full-screen settings" (https://claude.ai/artifact/Uxi8ZiJTXqXt6GEcttbz6J), boards D1–D7.
 
 ## What shipped (renderer only; `git diff --stat ce1d7e87 -- src/conduit-mcp` is empty)

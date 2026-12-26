@@ -1,0 +1,13 @@
+{
+  "name": "@conduit/git",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./git-exec": "./git-exec.ts",
+    "./git-listing": "./git-listing.ts",
+    "./ignore-cache": "./ignore-cache.ts"
+  },
+  "dependencies": {
+    "@conduit/protocol": "0.0.0"
+  }
+}

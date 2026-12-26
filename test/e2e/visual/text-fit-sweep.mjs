@@ -3,7 +3,7 @@
  * text-fit-fixture.mjs) and runs the text-fit detector (text-fit.mjs) on each frame.
  *
  *   npm run build          (then `npm run text-fit -- <flags>` is the same as the lines below)
- *   node test/e2e/visual/text-fit-sweep.mjs --out=<dir> --theme=aero --size=1320x820,1000x700
+ *   node test/e2e/visual/text-fit-sweep.mjs --out=<dir> --theme=liquid-night --size=1320x820,1000x700
  *   node test/e2e/visual/text-fit-sweep.mjs --out=<dir> --theme=all --panels=both rail tabs
  *   node test/e2e/visual/text-fit-sweep.mjs --out=<after> --recrop=<before>/findings.json
  *
@@ -27,7 +27,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FAKE_AGENT, FAKE_AGENT_ID, isolatedHome } from '../conduit-mcp-helpers.mjs';
+import { THEMES as REGISTRY } from '../../../packages/workspace/themes/registry.ts';
 import {
   evaluateMain,
   finishScenario,
@@ -41,12 +41,13 @@ import {
   showRightView,
   tapBridge,
 } from '../harness.mjs';
+import { FAKE_AGENT, FAKE_AGENT_ID, isolatedHome } from '../helpers/conduit-mcp-helpers.mjs';
 import { auditTextFit } from './text-fit.mjs';
 import { buildStressFixture, NOSPACE_FILE } from './text-fit-fixture.mjs';
 import { applyRecropClips, captureSweepCrop, withSweepPass } from './text-fit-sweep-helpers.mjs';
 import { auditVCenter } from './v-center.mjs';
 
-const THEMES = ['aero', 'aero-dark', 'neon'];
+const THEMES = REGISTRY.map(({ id }) => id);
 
 const argv = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -88,7 +89,7 @@ const SESSION_TITLES = [
   'Refactor the booking confirmation summary component and its snapshot tests for multi-leg trips',
   'Supercalifragilisticexpialidocious_session_title_without_spaces_to_break_on',
   'Überprüfung — 予約確認の概要 idle session in a plain folder',
-  'Linked to the booking confirmation card with a session name that runs long',
+  'A second agent on the booking confirmation summary with a session name that runs long',
 ];
 const TIMED_TEXT =
   'continue with the migration plan and when finished run the full verify gate then summarise every failing check';
@@ -250,27 +251,6 @@ const SCENES = {
     await sleep(800);
   },
 
-  async board(c) {
-    await c.view('Feature Board');
-    await sleep(2500);
-    await c.shot('board');
-    await c.view('Editor');
-    await sleep(800);
-  },
-
-  async canvas(c) {
-    await c.view('Architecture Canvas');
-    await sleep(3000);
-    await c.page.evaluate(
-      (p) => window.agentDeck.post({ type: 'requestArchitecture', path: p }),
-      c.repo,
-    );
-    await sleep(2500);
-    await c.shot('canvas');
-    await c.view('Editor');
-    await sleep(800);
-  },
-
   async 'new-session'(c) {
     await c.page.click('button[aria-label="New agent"]');
     await sleep(2500);
@@ -385,9 +365,7 @@ const SCENES = {
     await c.quickOpen('ARCHITECTURE-DECISIONS');
     await sleep(3000);
     await c.shot('markdown');
-    const outline = c.page.locator('.viewer__controls button, .viewer button', {
-      hasText: 'Outline',
-    });
+    const outline = c.page.locator('.viewer__toggle[aria-label="Outline"]');
     if (await outline.count()) {
       await outline.first().click();
       await sleep(1500);
@@ -434,9 +412,9 @@ const SCENES = {
     await c.type(TIMED_TEXT);
     await sleep(400);
     await c.shot('timed-dialog');
-    await c.page.locator('.tmdlg .btn--primary', { hasText: 'Arm' }).click();
+    await c.page.locator('.tmdlg .btn--primary', { hasText: 'Schedule' }).click();
     await sleep(1200);
-    // Arm closes the dialog; reopen it to see the armed row.
+    // Schedule closes the dialog; reopen it to see the armed row.
     if (!(await c.page.$('.tmdlg'))) {
       await c.rightClickSel(`.session[data-sessionid="${c.sessions[0]}"]`);
       await c.clickMenuItem(/timed message/i);
@@ -518,8 +496,6 @@ const DEFAULT_ORDER = [
   'changes',
   'history',
   'review',
-  'board',
-  'canvas',
   'new-session',
   'settings',
   'mcp-tools',
@@ -592,8 +568,6 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture, si
           env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
           userDataDir,
           openFolder: false,
-          // Text is judged over the chrome users see, translucent over the default background.
-          defaultBackground: true,
         }),
       release: async ({ cleanup }) => {
         await cleanup();
@@ -682,8 +656,6 @@ async function capturePass({
   };
   const VIEW_COMMANDS = {
     Editor: 'Open editor',
-    'Feature Board': 'Open feature board',
-    'Architecture Canvas': 'Open architecture canvas',
   };
   const view = (title) => runCommand(page, VIEW_COMMANDS[title]);
   const tokenBox = (text, nth = 0) =>
@@ -792,9 +764,7 @@ async function capturePass({
     sessions.push(await open({ path: fixture.repo, roots: [fixture.attached], projectId: p1 }));
     sessions.push(await open({ path: fixture.attached, projectId: p1 }));
     sessions.push(await open({ path: fixture.plain, projectId: p2 }));
-    // Linked to board card c5, which lives on the home repo's board — a card only lists the
-    // sessions of its own project root.
-    sessions.push(await open({ path: fixture.repo, projectId: p1, cardId: 'c5' }));
+    sessions.push(await open({ path: fixture.repo, projectId: p1 }));
     for (const [i, id] of sessions.entries()) {
       await page.evaluate((a) => window.agentDeck.post({ type: 'rename', id: a.id, name: a.n }), {
         id,
@@ -890,7 +860,7 @@ let passes;
 if (recrop && !themeArg && !sizeArg && !panelsArg) {
   passes = recropPasses.map(parsePass).filter(Boolean);
 } else {
-  const themes = themeArg === 'all' ? THEMES : [themeArg || 'aero'];
+  const themes = themeArg === 'all' ? THEMES : [themeArg || 'liquid-night'];
   const sizes = (sizeArg || '1320x820').split(',').map((s) => s.split('x').map(Number));
   const panelModes = panelsArg === 'both' ? ['default', 'min'] : [panelsArg || 'default'];
   passes = themes.flatMap((theme) =>

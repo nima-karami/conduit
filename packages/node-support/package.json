@@ -1,0 +1,36 @@
+{
+  "name": "@conduit/node-support",
+  "private": true,
+  "version": "0.0.0",
+  "exports": {
+    "./database": "./database.ts",
+    "./disk-space": "./disk-space.ts",
+    "./linux-recursive-watch": "./linux-recursive-watch.ts",
+    "./open-file-watcher": "./open-file-watcher.ts",
+    "./workbench/session-folder-runtime": "./workbench/session-folder-runtime.ts",
+    "./workbench/project-watcher": "./workbench/project-watcher.ts",
+    "./workbench/suspect-backoff": "./workbench/suspect-backoff.ts",
+    "./watch-dir": "./watch-dir.ts",
+    "./workbench/exec-bounded": "./workbench/exec-bounded.ts",
+    "./workbench/lsp-convert": "./workbench/lsp-convert.ts",
+    "./workbench/lsp-manager": "./workbench/lsp-manager.ts",
+    "./workbench/lsp-residency": "./workbench/lsp-residency.ts",
+    "./workbench/lsp-restart-budget": "./workbench/lsp-restart-budget.ts",
+    "./workbench/lsp-root": "./workbench/lsp-root.ts",
+    "./workbench/lsp-search-context": "./workbench/lsp-search-context.ts",
+    "./workbench/lsp-server": "./workbench/lsp-server.ts",
+    "./workbench/lsp-uri": "./workbench/lsp-uri.ts",
+    "./workbench/lsp-watcher": "./workbench/lsp-watcher.ts",
+    "./workbench/process-tree": "./workbench/process-tree.ts",
+    "./workbench/workspace-trust": "./workbench/workspace-trust.ts",
+    "./workbench/plan-watcher": "./workbench/plan-watcher.ts",
+    "./workbench/plan-writer": "./workbench/plan-writer.ts",
+    "./workbench/conduit-dir-watch": "./workbench/conduit-dir-watch.ts",
+    "./workbench/conduit-fs": "./workbench/conduit-fs.ts"
+  },
+  "dependencies": {
+    "@conduit/workspace": "0.0.0",
+    "vscode-jsonrpc": "^9.0.2",
+    "vscode-languageserver-protocol": "^3.18.3"
+  }
+}

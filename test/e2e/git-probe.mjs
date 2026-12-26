@@ -1,64 +1,64 @@
-/**
- * Test-only counter of every git process the main process spawns. Patches `execFile` on the
- * `child_process` builtin inside main, the same seam `nested-repo-resources.e2e.mjs` probes:
- * `runGitBin` (src/git-exec.ts) reads the property at call time, so the patch sees every call.
- */
-
 import { evaluateMain, patchMain } from './main-process-patch.mjs';
 
-const PROBE_CAP = 200000;
+const fixtures = new WeakMap();
+const key = (p) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
 
-/** @param app Playwright ElectronApplication (the harness resolves playwright by path, never by bare import) */
-export async function installGitProbe(app) {
+/** Both processes matter. A second Git runner in Desktop would double the engine's work. */
+export async function installGitProbe(app, root, folders = [root]) {
+  fixtures.set(app, { root, folders });
   await patchMain(
     app,
-    (_electron, cap) => {
-      if (globalThis.__gitProbe) return;
+    (_electron, fixture) => {
       const cp = process.getBuiltinModule('child_process');
       const original = cp.execFile;
-      const probe = { calls: [], cap };
-      globalThis.__gitProbe = probe;
+      globalThis.__desktopGit = 0;
       cp.execFile = function (file, args, options, ...rest) {
-        if (/(^|[\\/])git(\.exe)?$/i.test(String(file))) {
-          const list = Array.isArray(args) ? args.map(String) : [];
-          probe.calls.push({
-            at: Date.now(),
-            cwd: String(options?.cwd ?? '')
-              .replace(/\\/g, '/')
-              .toLowerCase(),
-            sub: list[0] ?? '',
-            args: list.slice(0, 4),
-          });
-          // A runaway loop must not grow main's heap without bound while a scenario waits.
-          if (probe.calls.length > probe.cap) probe.calls.splice(0, probe.calls.length - probe.cap);
-        }
+        const cwd = String(options?.cwd ?? '')
+          .replaceAll('\\', '/')
+          .toLowerCase();
+        if (
+          /(^|[\\/])git(\.exe)?$/i.test(String(file)) &&
+          (cwd === fixture || cwd.startsWith(`${fixture}/`))
+        )
+          globalThis.__desktopGit++;
         return original.call(this, file, args, options, ...rest);
       };
     },
-    PROBE_CAP,
+    key(root),
+  );
+  await evaluateMain(app, (_, dir) => globalThis.__conduitHold.observe(dir), root);
+}
+
+export async function resetGitProbe(app) {
+  await evaluateMain(app, () => globalThis.__conduitHold.resetCounts());
+}
+
+export async function fixtureCounts(app, root = fixtures.get(app).root) {
+  const { folders } = fixtures.get(app);
+  return evaluateMain(
+    app,
+    (_, q) => {
+      if (globalThis.__desktopGit) throw Error('Desktop still starts Git in the fixture');
+      return globalThis.__conduitHold.counts(q.root, q.folders);
+    },
+    { root, folders },
   );
 }
 
-/** @param app Playwright ElectronApplication (the harness resolves playwright by path, never by bare import) */
-export async function resetGitProbe(app) {
-  await evaluateMain(app, () => {
-    if (globalThis.__gitProbe) globalThis.__gitProbe.calls = [];
-  });
-}
-
-/**
- * @param app Playwright ElectronApplication (the harness resolves playwright by path, never by bare import)
- * @returns {Promise<Array<{at:number; cwd:string; sub:string; args:string[]}>>}
- */
 export async function readGitProbe(app) {
-  return evaluateMain(app, () => globalThis.__gitProbe?.calls ?? []);
+  const { root, folders } = fixtures.get(app);
+  const { samples } = await fixtureCounts(app);
+  return samples.map(({ at, dir, command }) => ({
+    at,
+    cwd: dir < 0 ? `${key(root)}/unknown` : key(folders[dir]),
+    command,
+  }));
 }
 
-/** The change-list read: `status --porcelain -z --untracked-files=all` (src/project-info.ts). */
 export function statusCalls(calls) {
-  return calls.filter((c) => c.sub === 'status' && c.args.includes('--untracked-files=all'));
+  return calls.filter((c) => c.command === 'status' || c.command === 'otherStatus');
 }
 
 export function numstatCalls(calls) {
-  return calls.filter((c) => c.sub === 'diff' && c.args.includes('--numstat'));
+  return calls.filter((c) => c.command === 'numstat');
 }

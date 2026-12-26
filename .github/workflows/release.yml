@@ -4,8 +4,9 @@ on:
   push:
     tags: ['v*']
 
+# Each job that publishes asks for write itself.
 permissions:
-  contents: write
+  contents: read
   # Release checks full-suite evidence and e2e reads the nightly state artifact.
   actions: read
 
@@ -26,13 +27,13 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: node tools/release-notes.mjs "$GITHUB_REF_NAME"
+      - run: node tools/release/release-notes.mjs "$GITHUB_REF_NAME"
 
       - id: proof
         name: Check the e2e results for this tree
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node test/e2e/ci-release-gate.mjs before
+        run: node test/e2e/ci/ci-release-gate.mjs before
 
   # The authoritative gate on Linux. It reuses a pass for this exact tree when there is one, and
   # always runs the dependency audit, Semgrep and gitleaks again.
@@ -46,6 +47,11 @@ jobs:
     if: needs.release-notes-check.outputs.reused-e2e != 'true'
     uses: ./.github/workflows/e2e.yml
     needs: release-notes-check
+    # Nothing here writes on a tag, but e2e.yml's ref clean-up jobs ask for it, and GitHub refuses
+    # to start a workflow whose called one asks for more than its caller has.
+    permissions:
+      contents: write
+      actions: read
     with:
       selection: full
       verify: false
@@ -68,10 +74,12 @@ jobs:
           node-version: 22
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: node test/e2e/ci-release-gate.mjs after
+        run: node test/e2e/ci/ci-release-gate.mjs after
 
   build-and-publish:
     needs: [gate, e2e-verdict]
+    permissions:
+      contents: write
     if: ${{ !cancelled() && needs.gate.result == 'success' && needs.e2e-verdict.result == 'success' }}
     runs-on: windows-latest
     steps:
@@ -88,9 +96,9 @@ jobs:
 
       - run: npm run build
       - name: Prepare release notes
-        run: node tools/release-notes.mjs "$env:GITHUB_REF_NAME"
-      # The pinned node.exe and hc the installer bundles (ADR 0007); build/runtime-pins.json checks them.
-      - run: node build/fetch-runtime.mjs
+        run: node tools/release/release-notes.mjs "$env:GITHUB_REF_NAME"
+      # The pinned node.exe and hc the installer bundles (ADR 0007); packages/runtime/runtime-pins.json checks them.
+      - run: node apps/desktop/packaging/fetch-runtime.mjs
 
       - uses: actions/cache@v4
         with:
@@ -98,7 +106,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             .git/tray-target
-          key: tray-${{ runner.os }}-${{ hashFiles('native/tray/Cargo.lock', 'native/tray/rust-toolchain.toml') }}
+          key: tray-${{ runner.os }}-${{ hashFiles('apps/desktop/tray/Cargo.lock', 'apps/desktop/tray/rust-toolchain.toml') }}
           restore-keys: |
             tray-${{ runner.os }}-
 
@@ -118,9 +126,9 @@ jobs:
       # cert is added, electron-builder derives the publisher (and app-update.yml's publisherName)
       # from the cert subject. Hardcoding it on an UNSIGNED build embeds publisherName into
       # app-update.yml and makes electron-updater reject every (unsigned) update — the 0.1.13→0.2.0
-      # auto-update breakage. See docs/WINDOWS-SIGNING.md.
+      # auto-update breakage. See docs/release/windows-signing.md.
       # Quoted long form: pwsh splits an unquoted `-c.x=y` into `-c` and `.x=y`.
-      - run: npx electron-builder --win --publish never "--config.releaseInfo.releaseNotesFile=build/release-notes.md"
+      - run: npx electron-builder --win --publish never "--config.releaseInfo.releaseNotesFile=apps/desktop/packaging/release-notes.md"
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -137,7 +145,7 @@ jobs:
           }
 
       # One atomic `gh release create` uploads all three artifacts to a single release.
-      # artifactName (package.json) yields a hyphenated installer name with no spaces, so
+      # artifactName (apps/desktop/packaging/electron-builder.json) yields a hyphenated installer name with no spaces, so
       # the uploaded asset name matches the url inside latest.yml exactly (else the updater
       # 404s). Release notes come from the matching CHANGELOG section.
       - name: Publish GitHub Release
@@ -145,7 +153,7 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" \
             dist/*.exe dist/*.exe.blockmap dist/latest.yml \
-            --title "Conduit $GITHUB_REF_NAME" --notes-file build/release-notes.md
+            --title "Conduit $GITHUB_REF_NAME" --notes-file apps/desktop/packaging/release-notes.md
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -154,6 +162,8 @@ jobs:
     # jobs racing to create the release. latest-linux.yml is what the deb/AppImage updater reads.
     needs: build-and-publish
     if: ${{ !cancelled() && needs.build-and-publish.result == 'success' }}
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -169,10 +179,10 @@ jobs:
 
       - run: npm run build
       - name: Prepare release notes
-        run: node tools/release-notes.mjs "$GITHUB_REF_NAME"
-      - run: node build/fetch-runtime.mjs --platform linux --arch x64
+        run: node tools/release/release-notes.mjs "$GITHUB_REF_NAME"
+      - run: node apps/desktop/packaging/fetch-runtime.mjs --platform linux --arch x64
 
-      - run: npx electron-builder --linux --x64 --publish never "--config.releaseInfo.releaseNotesFile=build/release-notes.md"
+      - run: npx electron-builder --linux --x64 --publish never "--config.releaseInfo.releaseNotesFile=apps/desktop/packaging/release-notes.md"
 
       - name: Upload Linux builds to the release
         run: gh release upload "$GITHUB_REF_NAME" dist/*.deb dist/*.AppImage dist/latest-linux.yml
@@ -195,7 +205,7 @@ jobs:
           node-version: 22
 
       - id: check
-        run: node tools/mac-environment.mjs
+        run: node tools/release/mac-environment.mjs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -212,7 +222,7 @@ jobs:
         with:
           node-version: 22
       - id: find
-        run: node test/e2e/ci-mac-proof.mjs before
+        run: node test/e2e/ci/ci-mac-proof.mjs before
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -236,19 +246,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node test/e2e/ci-mac-proof.mjs after
+      - run: node test/e2e/ci/ci-mac-proof.mjs after
         env:
           GH_TOKEN: ${{ github.token }}
 
   build-mac:
     # Last, so a Mac failure can't touch the published Windows and Linux files.
-    # See docs/specs/2026-12-18-mac-app.md §1 and docs/MACOS-SIGNING.md.
+    # See docs/specs/2026-12-18-mac-app.md §1 and docs/release/macos-signing.md.
     needs: [mac-signing-check, mac-update-verdict]
     if: >-
       ${{ !cancelled() &&
       needs.mac-signing-check.result == 'success' && needs.mac-signing-check.outputs.ready == 'true' &&
       needs.mac-update-verdict.result == 'success' }}
     environment: mac-signing
+    permissions:
+      contents: write
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -259,7 +271,7 @@ jobs:
           if [ "$HAS_LINK" = true ] && [ "$HAS_PASSWORD" = true ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           elif [ "$HAS_LINK" = "$HAS_PASSWORD" ]; then
-            notice="No Mac files in this release: MAC_CSC_LINK and MAC_CSC_KEY_PASSWORD are not set. See docs/MACOS-SIGNING.md."
+            notice="No Mac files in this release: MAC_CSC_LINK and MAC_CSC_KEY_PASSWORD are not set. See docs/release/macos-signing.md."
             echo "::notice title=Mac build skipped::$notice"
             echo "$notice" >> "$GITHUB_STEP_SUMMARY"
           else
@@ -287,21 +299,21 @@ jobs:
         run: |
           npm ci
           npm run build
-          node tools/release-notes.mjs "$GITHUB_REF_NAME"
-          node build/fetch-runtime.mjs
+          node tools/release/release-notes.mjs "$GITHUB_REF_NAME"
+          node apps/desktop/packaging/fetch-runtime.mjs
 
       # The secrets are named MAC_ because electron-builder signs Windows with any CSC_LINK it sees.
       - name: Create the signing keychain
         id: keychain
         if: steps.signing.outputs.enabled == 'true'
-        run: node tools/mac-keychain.mjs create "$RUNNER_TEMP/conduit-signing.keychain-db"
+        run: node tools/release/mac-keychain.mjs create "$RUNNER_TEMP/conduit-signing.keychain-db"
         env:
           MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
 
       - name: Package and sign
         if: steps.signing.outputs.enabled == 'true'
-        run: npx electron-builder --mac --arm64 --publish never "--config.releaseInfo.releaseNotesFile=build/release-notes.md"
+        run: npx electron-builder --mac --arm64 --publish never "--config.releaseInfo.releaseNotesFile=apps/desktop/packaging/release-notes.md"
         env:
           CONDUIT_MAC_KEYCHAIN: ${{ runner.temp }}/conduit-signing.keychain-db
           CONDUIT_MAC_SHA256: ${{ steps.keychain.outputs.sha256 }}
@@ -313,7 +325,7 @@ jobs:
         run: |
           ditto -xk dist/Conduit-*-mac-arm64.zip "$RUNNER_TEMP/from-zip"
           zipped="$RUNNER_TEMP/from-zip/Conduit.app"
-          node build/mac-signature.mjs dist/mac-arm64/Conduit.app "$zipped"
+          node apps/desktop/packaging/mac-signature.mjs dist/mac-arm64/Conduit.app "$zipped"
           "$zipped/Contents/Resources/runtime/node" -e 'let n = 0; for (let i = 0; i < 1e7; i++) n += i; console.log(process.version, n)'
           "$zipped/Contents/Resources/runtime/hc/conduit-hc" --version
 
@@ -339,4 +351,64 @@ jobs:
 
       - name: Delete the signing keychain
         if: ${{ always() && steps.signing.outputs.enabled == 'true' }}
-        run: node tools/mac-keychain.mjs delete "$RUNNER_TEMP/conduit-signing.keychain-db"
+        run: node tools/release/mac-keychain.mjs delete "$RUNNER_TEMP/conduit-signing.keychain-db"
+
+  build-lite:
+    needs: build-and-publish
+    if: ${{ !cancelled() && needs.build-and-publish.result == 'success' }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.2
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: node apps/desktop/packaging/fetch-runtime.mjs
+      - run: npm run build:lite
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lite-${{ matrix.os }}
+          path: |
+            dist/lite/*.tar.gz
+            dist/lite/conduit-lite-*.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-lite:
+    needs: build-lite
+    if: ${{ !cancelled() && needs.build-lite.result == 'success' }}
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.2
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: lite-*
+          merge-multiple: true
+          path: dist/lite
+      - run: node tools/installer/combine-release.mjs dist/lite "$GITHUB_REF_NAME"
+      - name: Publish archives before making the update available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" dist/lite/*.tar.gz
+          gh release upload "$GITHUB_REF_NAME" dist/lite/conduit-lite.json

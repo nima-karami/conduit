@@ -49,25 +49,25 @@ below.
 ## Input: keystroke to PTY
 
 1. xterm's `onData` fires in
-   [webview/components/terminal-pane.tsx](../../webview/components/terminal-pane.tsx) and
+   [packages/client/terminal/terminal-pane.tsx](../../packages/client/terminal/terminal-pane.tsx) and
    posts `term:input` over the bridge. Keys under the Kitty keyboard protocol are encoded
-   first by [webview/kitty-keyboard.ts](../../webview/kitty-keyboard.ts).
-2. [electron/terminal-host.ts](../../electron/terminal-host.ts) forwards it to the server as
+   first by [packages/client/terminal/kitty-keyboard.ts](../../packages/client/terminal/kitty-keyboard.ts).
+2. [apps/desktop/main/terminal/terminal-host.ts](../../apps/desktop/main/terminal/terminal-host.ts) forwards it to the server as
    a `term.input` notification, tagged with the session's launch generation. If the server is
    unreachable, the input is dropped.
 3. The server checks the generation, so a keystroke meant for a previous launch of the same
    session is ignored. It records the input for draft detection (used when deciding whether
    it is safe to type a notice) and passes it to the runtime.
-4. [server/runtime/runtime.ts](../../server/runtime/runtime.ts) writes the bytes to its
+4. [apps/engine/runtime/runtime.ts](../../apps/engine/runtime/runtime.ts) writes the bytes to its
    attach on `hc`, which writes them to the PTY.
 
 ### One writer (T1)
 
 Only the server holds a writable attach. The app's attach is created in observe mode, and the
-client refuses to write on it ([src/hc-client/stream.ts](../../src/hc-client/stream.ts)).
+client refuses to write on it ([packages/workspace/hc-client/stream.ts](../../packages/workspace/hc-client/stream.ts)).
 
 Conduit itself also types into terminals: message notices, timed messages, review notes sent
-to an agent. Those go through [src/pty-writer.ts](../../src/pty-writer.ts), which gives each
+to an agent. Those go through [apps/engine/sessions/pty-writer.ts](../../apps/engine/sessions/pty-writer.ts), which gives each
 session a queue. It writes the text and the Enter key as two separate writes, waits at least
 120 ms between them, optionally waits for the terminal to go quiet, and rechecks the launch
 generation before pressing Enter. The reasoning for the gap and the recheck is in the
@@ -87,11 +87,11 @@ append and never before, so the ring cannot fall behind what was acknowledged. T
 model is what `read_screen` and the stuck-screen detector read; see
 [3. Sessions and agents](03-sessions-and-agents.md).
 
-**The app displays it.** [electron/terminal-link.ts](../../electron/terminal-link.ts)
+**The app displays it.** [apps/desktop/main/terminal/terminal-link.ts](../../apps/desktop/main/terminal/terminal-link.ts)
 attaches in observe mode and asks for the last 2000 lines of history. It collects the first
 paint, holds any live data that arrives early so order is kept, then sends `term:data` to the
 window that owns the session. The renderer writes it to xterm and keeps the view pinned to
-the bottom if it was there ([webview/terminal-scroll.ts](../../webview/terminal-scroll.ts)).
+the bottom if it was there ([packages/client/terminal/terminal-scroll.ts](../../packages/client/terminal/terminal-scroll.ts)).
 
 Because the app's path does not pass through the server, output continues during a server
 restart (T4).
@@ -101,7 +101,7 @@ restart (T4).
 Programs ask the terminal questions: cursor position, colours, device attributes. If both
 `hc` and xterm answered, the program would get two replies. `hc` answers from display facts
 the renderer reports (colours, cell size), and
-[webview/terminal-query-replies.ts](../../webview/terminal-query-replies.ts) silences xterm's
+[packages/client/terminal/terminal-query-replies.ts](../../packages/client/terminal/terminal-query-replies.ts) silences xterm's
 own handlers.
 
 ## Resize
@@ -124,11 +124,11 @@ sequenceDiagram
 - **The renderer measures; the server applies.** The app never resizes the PTY itself. As an
   observer it only tells `hc` what size it is displaying.
 - **A size is reported only when it is real.**
-  [webview/terminal-size.ts](../../webview/terminal-size.ts) waits until the chosen font has
+  [packages/client/terminal/terminal-size.ts](../../packages/client/terminal/terminal-size.ts) waits until the chosen font has
   loaded and been measured. A hidden pane has zero size and is never fitted: fitting it would
   give a column count of about two and wrap the whole terminal.
 - **Windows needs `windowsPty`.** Each xterm is told it is talking to ConPTY and which build
-  ([webview/terminal-conpty.ts](../../webview/terminal-conpty.ts)). Without it, growing the
+  ([packages/client/terminal/terminal-conpty.ts](../../packages/client/terminal/terminal-conpty.ts)). Without it, growing the
   terminal pulls scrollback into the viewport, where ConPTY's repaint overwrites it (T3). The
   investigation is in the
   [render-triad report](../runs/2026-10-11-render-triad/report.md).
@@ -140,13 +140,13 @@ reboot. So the server keeps its own record.
 
 **What is stored.** The raw bytes the terminal was sent, escape sequences included, split
 into segments by the PTY size they were written for
-([src/scrollback-persistence.ts](../../src/scrollback-persistence.ts)). The size matters:
+([apps/engine/sessions/scrollback-persistence.ts](../../apps/engine/sessions/scrollback-persistence.ts)). The size matters:
 ConPTY positions text absolutely, so bytes only make sense at the width they were produced
 for.
 
 **Where.** One JSON file per session in the server's user-data folder, capped at 256 KiB with
 the oldest output trimmed first, written atomically and debounced
-([src/scrollback-store.ts](../../src/scrollback-store.ts)).
+([apps/engine/sessions/scrollback-store.ts](../../apps/engine/sessions/scrollback-store.ts)).
 
 **Everything shown goes in the ring (T6).** That includes text Conduit composes itself, such
 as the "relaunched" marker. The server appends it to the ring and then tells the app to show
@@ -189,7 +189,7 @@ cursor home. Unframed, the next write landed on top of history. This rule is in
 ## Rendering
 
 - **WebGL through one module.** Every WebGL addon is created by
-  [webview/terminal-gpu.ts](../../webview/terminal-gpu.ts). The xterm WebGL addon shares one
+  [packages/client/terminal/terminal-gpu.ts](../../packages/client/terminal/terminal-gpu.ts). The xterm WebGL addon shares one
   glyph atlas per document. When the GPU process restarts, the atlas is wiped but the
   per-terminal contexts are restored, so no context-lost event fires and every terminal draws
   only its cursor. The module listens for the loss at the document level, drops all terminals
@@ -198,15 +198,15 @@ cursor home. Unframed, the next write landed on top of history. This rule is in
 - **At most 12 WebGL terminals.** Chromium evicts contexts beyond about 16. The twelve most
   recently shown keep theirs; the rest use the DOM renderer (T7).
 - **Hidden panes stay mounted** while their session runs, so their stream is never cut
-  ([webview/terminal-pane-mounts.ts](../../webview/terminal-pane-mounts.ts)).
-- **Shared options** are in [webview/terminal-options.ts](../../webview/terminal-options.ts).
+  ([packages/client/terminal/terminal-pane-mounts.ts](../../packages/client/terminal/terminal-pane-mounts.ts)).
+- **Shared options** are in [packages/client/terminal/terminal-options.ts](../../packages/client/terminal/terminal-options.ts).
 
 ## Working directory tracking
 
 Conduit follows each terminal's working directory so Files, Changes and path links point at
 the right place. Shells are started with a prompt hook that emits a standard escape sequence
-([src/cwd-reporting.ts](../../src/cwd-reporting.ts)), and the server parses it from the
-output stream ([src/osc-cwd.ts](../../src/osc-cwd.ts)).
+([apps/engine/sessions/cwd-reporting.ts](../../apps/engine/sessions/cwd-reporting.ts)), and the server parses it from the
+output stream ([apps/engine/sessions/osc-cwd.ts](../../apps/engine/sessions/osc-cwd.ts)).
 
 ## Alternatives we rejected
 
@@ -229,7 +229,7 @@ output stream ([src/osc-cwd.ts](../../src/osc-cwd.ts)).
   a reboot.
 - One scenario is quarantined for an upstream `hc` issue with in-run scrollback; see
   [test/e2e/quarantine.json](../../test/e2e/quarantine.json).
-- The header comment in [src/windows-pty-info.ts](../../src/windows-pty-info.ts) still refers
+- The header comment in [packages/workspace/runtime/windows-pty-info.ts](../../packages/workspace/runtime/windows-pty-info.ts) still refers
   to the old PTY library. The value it provides is still used.
 
 Next: [3. Sessions and agents](03-sessions-and-agents.md)

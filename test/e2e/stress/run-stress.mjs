@@ -1,12 +1,12 @@
 /**
  * Stress/load lane runner — discovers test/e2e/stress/*.stress.mjs and runs each as a child
- * process, HIDDEN (CONDUIT_E2E=1), Windows-only. Separate from `npm run test:smoke` (which
- * globs the top-level test/e2e/*.e2e.mjs) and NOT wired into `npm run verify` — perf numbers
+ * process, HIDDEN (CONDUIT_E2E=1), Windows-only. Separate from `npm run e2e` (which
+ * discovers scenarios under test/e2e/scenarios/) and NOT wired into `npm run verify` — perf numbers
  * are environment-sensitive and this drives a real GUI, exactly like the smoke suite.
  *
  * Usage:
  *   node test/e2e/stress/run-stress.mjs            # whole lane
- *   node test/e2e/stress/run-stress.mjs arch       # only scenarios matching a filter term
+ *   node test/e2e/stress/run-stress.mjs explorer   # only scenarios matching a filter term
  *
  * Each scenario emits `##PERF## {json}` lines (harness-stress.emitReport). This runner parses
  * them, prints a summary table, and writes docs/runs/2026-07-07-stress-load/baseline.json.

@@ -1,11 +1,12 @@
 # Conduit architecture
 
+Start with the [current workspace map](workspaces.md) for application names, source paths and dependency checks.
+
 How Conduit is designed, read from the top down. This page gives the whole system in one
 pass. Each numbered page then takes one part and covers three things: what it has to do, how
 it does it, and what we decided against.
 
-These pages describe the system as it stands at v0.79.0. They explain the design; the
-decisions themselves are recorded in the [ADRs](../adr) and the feature specs listed in
+These pages explain the Desktop and Engine design. The decisions are recorded in the [ADRs](../adr) and the feature specs listed in
 [docs/specs/INDEX.md](../specs/INDEX.md). Where an older record disagrees with the code, the
 page says so.
 
@@ -18,7 +19,7 @@ page says so.
 | 2 | [Terminal data path](02-terminal.md) | How does a keystroke reach an agent, and how does its output reach the screen and survive a restart? |
 | 3 | [Sessions and agents](03-sessions-and-agents.md) | What is a session, how is an agent launched, and how does Conduit know an agent needs you? |
 | 4 | [Conduit MCP](04-conduit-mcp.md) | How do agents talk to each other and to you, and who decides what they may do? |
-| 5 | [Links](05-links.md) | How does Conduit reach agents on another machine or share them with another person? |
+| 5 | [Network](05-network.md) | How does Conduit reach agents on another machine or share them with another person? |
 | 6 | [Workbench](06-workbench.md) | How do files, the editor, code navigation, Git, search and previews work around the terminals? |
 | 7 | [Renderer](07-renderer.md) | How is the window built, and what is its contract with the host? |
 | 8 | [Build, gates, testing and release](08-build-test-release.md) | How does source become an installer, and what stops a bad change? |
@@ -49,7 +50,7 @@ These are the forces every later page refers back to.
 | R4 | **Agents coordinate through Conduit, and the human stays in control** | An MCP server with host-resolved identity and a policy check on every call. See [4. Conduit MCP](04-conduit-mcp.md) |
 | R5 | **The window is not a security boundary** | The renderer is treated as untrusted. Every path, URL and permission is checked in the host or the server |
 | R6 | **Terminal fidelity.** No lost lines, no doubled output, correct size, on Windows ConPTY and on Unix PTYs | One writer per terminal, one size authority, and scrollback stored as raw bytes. See [2. Terminal data path](02-terminal.md) |
-| R7 | **No hosted service.** No accounts, no relay, no billing middleman | Multi-machine works over SSH or direct TLS between the user's own machines. See [5. Links](05-links.md) |
+| R7 | **Local work stays available without the Cloud.** | Conduit Cloud provides sign-in, sharing and the relay for work across machines. See [5. Network](05-network.md) |
 | R8 | **Built mostly by agents** | Rules are enforced by tools and tests, not by convention. See [8. Build, gates, testing and release](08-build-test-release.md) |
 | R9 | **Three desktop platforms**, Linux first, then Windows and macOS | Platform differences are isolated in named modules, and CI runs on Linux and Windows |
 
@@ -58,23 +59,24 @@ These are the forces every later page refers back to.
 ```mermaid
 flowchart TB
   Owner([Owner])
-  Guest([Guest, on their own machine])
+  Person([Person you share with])
   Conduit[Conduit]
   CLIs["Agent CLIs<br/>claude, codex, cursor-agent, opencode, shells"]
-  Remote["Your other machine<br/>headless Conduit server"]
+  Remote["Your other machine<br/>Conduit Full or Lite"]
+  Cloud["Conduit Cloud<br/>sign-in, directory, relay, Library"]
   Repo[("Project folders<br/>and Git repos")]
   Providers[(Model providers)]
   Owner -->|"watches, types, reviews, answers"| Conduit
-  Guest -->|"exchanges messages over a paired link"| Conduit
+  Person -->|"reaches what you shared"| Cloud
   Conduit -->|"runs each in a terminal"| CLIs
   CLIs -.->|"tool calls (MCP)"| Conduit
-  Conduit -->|"link over SSH"| Remote
+  Conduit <-->|"signed-in network"| Cloud
+  Cloud <--> Remote
   CLIs -->|"read and write"| Repo
   CLIs -->|"their own login"| Providers
 ```
 
-Two things are deliberately absent from this picture. Conduit never talks to a model provider:
-the agent CLIs do, with the user's own credentials. And there is no Conduit cloud service.
+Conduit never talks to a model provider: the agent CLIs do, with the user's own credentials.
 
 ## The system in one diagram
 
@@ -86,7 +88,7 @@ flowchart TB
     R <-->|"bridge: requests and state"| M
   end
   subgraph Svc["Background service: outlives the app"]
-    S["Conduit server<br/>sessions, attention, MCP host, policy, links"]
+    S["Conduit server<br/>sessions, attention, MCP host, policy, network"]
   end
   subgraph RT["Terminal runtime: conduit-hc"]
     H["Every PTY and its screen"]
@@ -106,31 +108,35 @@ Read it as three lifetimes:
 1. **The app** is a view. It owns windows and everything that only matters while someone is
    looking: the editor, file trees, Git views, language servers. You can quit it at any time.
 2. **The server** owns everything that must keep working with no window open: the list of
-   sessions, attention state, the message bus agents use, permissions, timers and links to
+   sessions, attention state, the message bus agents use, permissions, timers and the connection to
    other machines. A small supervisor restarts it if it crashes.
 3. **The terminal runtime** (`hc`) owns the PTYs. It has no policy and no knowledge of
    agents. Because it changes rarely, the server can be updated without touching a running
    terminal.
 
-The source tree follows the same split:
+The installed app and the cloud services share one repository.
 
 | Directory | Runs in | Holds |
 |---|---|---|
-| [electron/](../../electron) | App, main process | Windows, IPC dispatch, file and Git services, watchers, language servers, updater |
-| [webview/](../../webview) | App, renderer | The React UI, terminals, editor, viewers |
-| [server/](../../server) | Server and supervisor | Composition of sessions, runtime, MCP, network, scrollback, tray |
-| [src/](../../src) | Shared | Pure logic and types used by more than one process, with no Electron or DOM imports |
-| [src/contracts/](../../src/contracts) | Shared | The wire contracts between processes. Changing one is a protocol change |
-| [src/conduit-mcp/](../../src/conduit-mcp) | Server | The MCP host: tools, messaging, requests, policy |
-| [src/network/](../../src/network) | Server | Pure parts of the link protocol |
-| [native/tray](../../native/tray) | Its own process, Windows only | The tray icon helper, in Rust |
-| [resources/conduit-mcp/](../../resources/conduit-mcp) | Spawned by agent CLIs | The MCP shim, the hook client and the agent guide |
-| [test/](../../test) | — | Unit tests, end-to-end scenarios, visual scenes, fixtures |
+| [apps/desktop/main/](../../apps/desktop/main) | App, main process | Windows, IPC dispatch, file and Git services, watchers, language servers, updater |
+| [packages/client/](../../packages/client) | Client | The React UI, terminals, editor, viewers |
+| [apps/desktop/preload/](../../apps/desktop/preload) | Electron preload | Isolated bridge between main and renderer |
+| [packages/workspace/workbench/](../../packages/workspace/workbench) | Desktop | Workbench state and types shared by Desktop processes |
+| [apps/cloud/](../../apps/cloud) | Cloud | Sign-in, directory, relay and signed Library |
+| [apps/web/](../../apps/web) | Browser | Session control and Library review |
+| [packages/](../../packages) | Shared | Protocol, runtime, UI, Node utilities and test fixtures |
+| [apps/engine/](../../apps/engine) | Engine and supervisor | Composition of sessions, runtime, MCP, network and scrollback |
+| [packages/workspace](../../packages/workspace) | Shared | Pure logic and types used by more than one process, with no Electron or DOM imports |
+| [packages/workspace/contracts](../../packages/workspace/contracts) | Shared | The wire contracts between processes. Changing one is a protocol change |
+| [apps/engine/conduit-mcp](../../apps/engine/conduit-mcp) | Server | The MCP host: tools, messaging, requests, policy |
+| [apps/engine/network](../../apps/engine/network) | Engine | The signed-in network: transport, access, remote sessions |
+| [apps/desktop/tray](../../apps/desktop/tray) | Its own process, Windows only | The tray icon helper, in Rust |
+| [apps/engine/resources/conduit-mcp/](../../apps/engine/resources/conduit-mcp) | Spawned by agent CLIs | The MCP shim, the hook client and the agent guide |
+| [test/](../../test) | — | Unit and integration tests, end-to-end scenarios, visual scenes, fixtures |
 
-Most of `src/` is small pure modules with a matching unit test. The files that touch the
-outside world (`electron/`, `server/`) are kept thin and call into them. That is what makes
-the logic testable without Electron, and it is why the same code can serve the app, the
-server and a headless server on another machine.
+The Desktop main process and Engine call into shared packages for contracts and domain
+logic. Shared logic can be tested without launching Electron. Build and development commands
+live under [tools/](../../tools), and design references live under [docs/design/](../design).
 
 ## One request, end to end
 
@@ -176,7 +182,7 @@ cost something.
 - **The host enforces, the renderer asks.** Path confinement, URL gating, permissions and
   trust prompts are checked in the main process or the server on every request.
 - **Contracts are files.** Each channel between processes has a contract module in
-  [src/contracts/](../../src/contracts) with its version, and fixtures in
+  [packages/workspace/contracts](../../packages/workspace/contracts) with its version, and fixtures in
   [test/fixtures/](../../test/fixtures) pin the shapes.
 - **Prefer a rule a test can check.** A constraint that matters gets a unit test that reads
   the source, so the next agent to edit the code cannot quietly break it.
@@ -193,7 +199,6 @@ Each page lists its own. These are the ones that define the product's shape.
 | Write our own terminal runtime | It means solving update hand-over and crash adoption on ConPTY ourselves. We pin an existing runtime and keep this as the fallback | [ADR 0007](../adr/0007-three-process-split-and-terminal-runtime.md) |
 | A native UI | Years of rebuilding the editor, web views and terminal rendering | [ADR 0007](../adr/0007-three-process-split-and-terminal-runtime.md) |
 | A `conduit` command-line tool as the surface for agents | Sandboxed CLIs cannot run it, and it has no identity. MCP is the surface instead | [ADR 0007](../adr/0007-three-process-split-and-terminal-runtime.md) |
-| A hub or relay service for multi-machine | The costliest option, and it would hold everyone's metadata (R7) | [Network spec](../specs/2026-11-14-conduit-network.md) |
 
 ## Where decisions are recorded
 

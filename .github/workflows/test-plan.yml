@@ -1,0 +1,320 @@
+name: Test plan
+
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+  # This observes existing nightly jobs and records the plan for this SHA.
+  schedule:
+    - cron: '29 11 * * *'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Test scope for the selected branch or tag
+        type: choice
+        options: [focus, changed, all]
+        default: changed
+      target:
+        description: Repository file or feature for focus
+        type: string
+        default: ''
+      base:
+        description: Diff base for changed (defaults to origin/main, or HEAD^ on main)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    name: Explain test scope
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+      base: ${{ steps.plan.outputs.base }}
+      full: ${{ steps.plan.outputs.full }}
+      lanes: ${{ steps.plan.outputs.lanes }}
+      remote: ${{ steps.plan.outputs.remote }}
+      windows-scenarios: ${{ steps.plan.outputs.windows-scenarios }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - id: plan
+        env:
+          SCOPE: ${{ inputs.scope || 'changed' }}
+          TARGET: ${{ inputs.target }}
+          BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          case "$SCOPE" in
+            focus) args=(--focus "$TARGET") ;;
+            changed)
+              if [ -z "$BASE" ]; then
+                BASE=origin/main
+                if [ "$GITHUB_REF" = refs/heads/main ]; then BASE=HEAD^; fi
+              fi
+              args=(--changed --base "$BASE")
+              ;;
+            all) args=(--all) ;;
+            *) exit 2 ;;
+          esac
+          npm --silent test -- "${args[@]}" --plan --json > "$RUNNER_TEMP/test-plan.json"
+          {
+            echo "scope=$SCOPE"
+            jq -r '
+              "base=\(.base // "")",
+              "full=\(.full)",
+              "lanes=\(.lanes | tojson)",
+              "remote=\(.remote | tojson)",
+              "windows-scenarios=\((.scenarios // []) | join(" "))"
+            ' "$RUNNER_TEMP/test-plan.json"
+          } >> "$GITHUB_OUTPUT"
+          {
+            printf '### Test plan for %s\n\n' "$GITHUB_SHA"
+            if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+              printf 'Shadow selection. Existing broad checks continue to run.\n\n'
+            fi
+            jq -r '
+              "- Scope: \(.mode) (full fallback: \(.full))",
+              "- Suites: \(.suites | length)",
+              "- Stories: \(.stories | length)",
+              "- Lanes: \(.lanes | join(", "))",
+              "- Remote requirements: \(.remote | join(", "))",
+              "",
+              (.reasons[] | "- " + .)
+            ' "$RUNNER_TEMP/test-plan.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Record broad inventory and existing nightly runs
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm --silent test -- --all --plan --json > "$RUNNER_TEMP/test-plan-full.json"
+          jq -n --slurpfile selected "$RUNNER_TEMP/test-plan.json" --slurpfile broad "$RUNNER_TEMP/test-plan-full.json" '
+            {
+              selectedSuites: ($selected[0].suites | length),
+              broadSuites: ($broad[0].suites | length),
+              selectedStories: ($selected[0].stories | length),
+              broadStories: ($broad[0].stories | length),
+              omittedLanes: ($broad[0].lanes - $selected[0].lanes),
+              omittedRemote: ($broad[0].remote - $selected[0].remote)
+            }
+          ' > "$RUNNER_TEMP/test-plan-comparison.json"
+          echo '### Broad CI runs observed for this commit' >> "$GITHUB_STEP_SUMMARY"
+          for workflow in verify e2e linux-native mac-e2e mac-remote mac-update; do
+            run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs" \
+              -f head_sha="$GITHUB_SHA" -f event=schedule -f per_page=1 \
+              --jq '.workflow_runs[0] | if . == null then "not observed" else "\(.conclusion // .status) (\(.html_url))" end')
+            printf -- '- %s: %s\n' "$workflow" "$run" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-plan
+          path: ${{ runner.temp }}/test-plan*.json
+          if-no-files-found: error
+
+  broad:
+    name: Broad verification
+    needs: plan
+    if: github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.full == 'true')
+    uses: ./.github/workflows/verify.yml
+    with:
+      base: ${{ github.event.merge_group.base_sha }}
+      stories: ${{ needs.plan.outputs.full == 'true' && 'all' || 'affected' }}
+
+  local:
+    name: Selected Linux checks
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.full != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/storybook/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix tools/storybook
+      - run: npx --yes playwright@1.63.0 install --with-deps --only-shell chromium
+        if: contains(fromJSON(needs.plan.outputs.lanes), 'stories') || contains(fromJSON(needs.plan.outputs.lanes), 'network')
+      - env:
+          SCOPE: ${{ needs.plan.outputs.scope }}
+          TARGET: ${{ inputs.target }}
+          BASE: ${{ needs.plan.outputs.base }}
+        run: |
+          case "$SCOPE" in
+            focus) args=(--focus "$TARGET") ;;
+            changed) args=(--changed --base "$BASE") ;;
+            *) exit 2 ;;
+          esac
+          npm test -- "${args[@]}" --local
+
+  deployment:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.full != 'true' && contains(fromJSON(needs.plan.outputs.lanes), 'network')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.2
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          npm run verify:network:deployment
+
+  same-host:
+    name: Same-host Network proof
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run build:network:server
+      - run: npm run build:network:client
+      - run: node apps/desktop/packaging/fetch-runtime.mjs
+      - run: npx --yes playwright@1.63.0 install --with-deps --only-shell chromium
+      - run: node tools/verification/network-runtime-proof.mjs --mode same-host --output .autoloop/proof
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: network-same-host
+          path: .autoloop/proof/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows Electron E2E
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON(needs.plan.outputs.remote), 'windows')
+    # The reusable workflow declares write access for cleanup jobs. Isolated mode keeps those jobs off.
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/e2e.yml
+    with:
+      selection: ${{ needs.plan.outputs.windows-scenarios != '' && 'names' || (needs.plan.outputs.scope == 'changed' && needs.plan.outputs.full != 'true' && 'affected') || 'full' }}
+      scenarios: ${{ needs.plan.outputs.windows-scenarios }}
+      base: ${{ needs.plan.outputs.base }}
+      isolated: true
+
+  linux:
+    name: Linux native
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON(needs.plan.outputs.remote), 'linux')
+    uses: ./.github/workflows/linux-native.yml
+    with:
+      isolated: true
+
+  macos:
+    name: macOS Electron E2E
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON(needs.plan.outputs.remote), 'macos')
+    uses: ./.github/workflows/mac-e2e.yml
+    with:
+      isolated: true
+
+  mac-remote:
+    name: macOS remote operations
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON(needs.plan.outputs.remote), 'macos')
+    uses: ./.github/workflows/mac-remote.yml
+
+  mac-update:
+    name: mac-update
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON(needs.plan.outputs.remote), 'macos')
+    uses: ./.github/workflows/mac-update.yml
+    with:
+      isolated: true
+
+  verdict:
+    name: Hosted test plan
+    needs: [plan, broad, local, deployment, same-host, windows, linux, macos, mac-remote, mac-update]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every required hosted job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          SCOPE: ${{ needs.plan.outputs.scope }}
+          FULL: ${{ needs.plan.outputs.full }}
+          LANES: ${{ needs.plan.outputs.lanes }}
+          REMOTE: ${{ needs.plan.outputs.remote }}
+        run: |
+          required=(plan)
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            required+=(broad)
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            if [ "$FULL" = true ]; then
+              required+=(broad same-host windows linux macos mac-remote mac-update)
+            else
+              required+=(local)
+              if jq -e 'index("network") != null' <<< "${LANES:-[]}" >/dev/null; then
+                required+=(deployment)
+              fi
+              for platform in windows linux macos; do
+                if jq -e --arg platform "$platform" 'index($platform) != null' <<< "${REMOTE:-[]}" >/dev/null; then
+                  required+=("$platform")
+                  if [ "$platform" = macos ]; then required+=(mac-remote mac-update); fi
+                fi
+              done
+            fi
+          fi
+          {
+            printf '### Hosted %s test plan\n\n' "${SCOPE:-incomplete}"
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              if jq -e 'index("two-machines") != null' <<< "${REMOTE:-[]}" >/dev/null; then
+                echo 'Incomplete outside hosted scope: two-machine Network proof.'
+              fi
+              if jq -e 'index("compatibility") != null' <<< "${REMOTE:-[]}" >/dev/null; then
+                echo 'Incomplete outside hosted scope: compatibility builds.'
+              fi
+            else
+              echo 'Shadow selection. Existing verification reports broad test results.'
+            fi
+            printf '\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          for job in "${required[@]}"; do
+            status=$(jq -r --arg job "$job" '.[$job].result // "missing"' <<< "$RESULTS")
+            printf -- '- %s: %s\n' "$job" "$status" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$status" != success ]; then
+              echo "::error::$job finished with status $status"
+              failed=1
+            fi
+          done
+          exit "$failed"

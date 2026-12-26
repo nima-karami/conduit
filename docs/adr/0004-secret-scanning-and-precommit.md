@@ -25,7 +25,7 @@ Semgrep pattern:
   (not the marketplace action — gitleaks-action tags, like other action tags, are a
   force-push supply-chain risk) runs `gitleaks git . --redact` over **full history**
   (`fetch-depth: 0` on checkout, 246 commits).
-- **Local is best-effort** (`tools/secret-scan.mjs`, wired into `npm run security`):
+- **Local is best-effort** (`tools/verification/secret-scan.mjs`, wired into `npm run security`):
   `gitleaks dir .` over the working tree via gitleaks on PATH or the pinned Docker
   image, else skips with a notice — keeps `npm run verify` unblocked when gitleaks
   isn't installed.
@@ -47,7 +47,7 @@ and `npm run e2e:remote`; see `test/e2e/README.md`). Added one non-negotiable li
 progress.
 
 **4. Refactor.** Extracted the shared `has`/`run` spawn helpers into
-`tools/scan-helpers.mjs` so `security-scan.mjs` and `secret-scan.mjs` don't trip
+`tools/verification/scan-helpers.mjs` so `security-scan.mjs` and `secret-scan.mjs` don't trip
 Fallow's duplication check (kept at 0%).
 
 ## Consequences

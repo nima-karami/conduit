@@ -1,0 +1,21 @@
+{
+  "name": "@conduit/engine",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "@conduit/git": "0.0.0",
+    "@conduit/node-support": "0.0.0",
+    "@conduit/protocol": "0.0.0",
+    "@conduit/runtime": "0.0.0",
+    "@conduit/workspace": "0.0.0",
+    "@xterm/headless": "6.0.0",
+    "smol-toml": "1.9.1",
+    "yaml": "^2.9.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0",
+    "jose": "6.3.1",
+    "ws": "8.23.4"
+  }
+}

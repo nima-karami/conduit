@@ -1,5 +1,7 @@
 # Feature Spec: Conduit network — linked servers across machines and users (CON-16 + CON-17)
 
+> Superseded on 2026-12-22 by [network-core](2026-12-22-network-core.md) and ADR 0008.
+
 **Tier:** FULL · **Feature type:** mostly non-UI (transport, identity, trust) with UI for pairing,
 link state and remote monitoring (§8) · **Status:** `status: shaped — awaiting owner decisions` (v4, 2026-11-14, spec-network). No
 implementation plan, by design.

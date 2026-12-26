@@ -1,0 +1,49 @@
+/* What both modes of the liquid look share: shape, type, the label style, the selected treatment.
+   On :root because liquid is the default family. */
+:root {
+  --r-window: 14px; /* frameless Electron window */
+  --r-panel: 15px; /* panel / terminal */
+  --r-float: 13px; /* anything floating: dialogs, cards, toolbars over content */
+  --r-menu: 10px; /* menus and popovers */
+  --r-card: 7px; /* session + file rows */
+  --r-ctl: 7px; /* buttons, fields, pills */
+  --r-badge: 5px;
+  /* The check box and the switch's knob. */
+  --r-knob: 4px;
+  /* Tighter than a card: group boxes and small floating panels. */
+  --r-md: 7px;
+  /* A Space's letter tile and the agent tree's connector elbow. */
+  --r-space-tile: 4px;
+  /* Fully round controls: anything drawn as a pill. */
+  --r-round: 999px;
+  --win-pad: 12px; /* 0 = panels flush to the window */
+  --gutter: 11px; /* gap between panels */
+  --tab-join: 18px; /* the curves that lead from the open tab into the bar below it */
+  --tab-corner: 10px;
+  /* Chrome-glyph stroke (packages/client/icons.tsx). On the shape axis: a cap and a join are what a
+     corner does at 1.4px, the same question --r-* answers for a panel. */
+  --icon-stroke: 1.4;
+  --icon-cap: round;
+  --icon-join: round;
+
+  /* Selected is one treatment: a soft accent fill, no outline. --hot is the mode's hue. */
+  --accent-soft: rgba(var(--hot), 0.17);
+
+  /* ---- type ---- */
+  --font-ui: "Inter", system-ui, sans-serif;
+  --font-display: "Inter", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", "Segoe UI Symbol", ui-monospace, monospace;
+  /* The label style: section headings, buttons, segments, badges. */
+  --label-font: var(--font-mono);
+  --label-case: uppercase;
+  --label-track: -0.025em;
+  --label-weight: 500;
+  /* Selected is a soft fill with no outline. */
+  --state-sel-edge: transparent;
+  /* Large titles. */
+  --title-weight: 300;
+  --title-track: -0.03em;
+  --dialog-title-size: 18px;
+  --dialog-title-weight: 400;
+  --dialog-title-track: -0.025em;
+}

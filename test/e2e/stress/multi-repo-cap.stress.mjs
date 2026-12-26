@@ -59,7 +59,7 @@ const idle = await machineIdle();
 
 runScenario(NAME, async ({ app, page, log }) => {
   log(`fixture ${buildMs}ms, machine busy=${idle.busy} idle=${idle.idle}`);
-  await installGitProbe(app);
+  await installGitProbe(app, root, repos);
   const sid = await openSession(page, { path: workspace });
   const scanned = await page
     .waitForFunction(

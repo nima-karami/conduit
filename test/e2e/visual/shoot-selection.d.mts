@@ -2,7 +2,7 @@ export function selectScenes(
   wanted: string[],
   platform: NodeJS.Platform,
   standardScenes: string[],
-): { scenes: string[]; links: string[]; withOffline: boolean };
+): string[];
 export const MAC_APP_SCENES: string[];
 export function selectMacAppScenes(
   wanted: string[],

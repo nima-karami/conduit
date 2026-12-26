@@ -1,0 +1,19 @@
+{
+  "name": "@conduit/desktop",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "@conduit/git": "0.0.0",
+    "@conduit/node-support": "0.0.0",
+    "@conduit/protocol": "0.0.0",
+    "@conduit/runtime": "0.0.0",
+    "@conduit/workspace": "0.0.0",
+    "electron-updater": "^6.8.9",
+    "ws": "8.23.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "electron": "43.8.3",
+    "esbuild": "^0.28.0"
+  }
+}

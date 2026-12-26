@@ -89,7 +89,10 @@ async function resetObserver(page) {
 
 runScenario(NAME, async ({ app, page, log }) => {
   log(`fixture ${buildMs}ms, machine busy=${idle.busy} idle=${idle.idle}`);
-  await installGitProbe(app);
+  await installGitProbe(app, root, [
+    ...topo.repos,
+    ...topo.tickets.flatMap((t) => t.worktrees.map((w) => w.dir)),
+  ]);
 
   const ticketIds = [];
   for (const t of topo.tickets) ticketIds.push(await openSession(page, { path: t.dir }));

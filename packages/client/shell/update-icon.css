@@ -1,0 +1,19 @@
+.update-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--density-topctl-h);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text-dim);
+  line-height: 1;
+}
+.update-icon:hover {
+  background: var(--state-hover-bg);
+  color: var(--state-hover-fg);
+}
+.update-icon[data-update="ready"] {
+  color: var(--accent);
+}

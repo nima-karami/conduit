@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  finishScenario,
+  hcTerminalOf,
+  logicalLines,
+  ownHc,
+  phase,
+  pollUntil,
+} from '../../harness.mjs';
+import { showMachines } from '../../helpers/dashboard.mjs';
+import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
+import { observeTerminals } from '../../helpers/people.mjs';
+import { twoEngines } from '../../helpers/two-engines.mjs';
+
+const LATENCY_MS = 50;
+const TERMINAL_BUDGET_MS = 2_000;
+
+async function observeTerminalOpening(page, id, session, machine) {
+  await page.evaluate(
+    ({ id, session, machine }) => {
+      const timing = window.__conduitTerminalTiming;
+      if (!timing?.rendererBundleLoaded)
+        throw Error(
+          'Build the instrumented renderer with terminal-timing-bundle.mjs before profiling.',
+        );
+      timing.qualifiedId = id;
+      timing.session = session;
+      timing.machine = machine;
+      timing.steps = [];
+    },
+    { id, session, machine },
+  );
+  return () => page.evaluate(() => window.__conduitTerminalTiming);
+}
+
+function relayTurns(deliveries, click, firstByte) {
+  const throughFirstByte = deliveries.filter(({ at }) => click <= at && at <= firstByte);
+  const alternating = throughFirstByte.filter(
+    ({ inbound }, index) => !index || inbound !== throughFirstByte[index - 1].inbound,
+  );
+  return {
+    deliveredFramesToFirstByte: throughFirstByte.length,
+    directionalRoundTripsToFirstByte: Math.floor(alternating.length / 2),
+    directionChangesAtMs: alternating.map(({ at, inbound }) => ({ ms: at - click, inbound })),
+  };
+}
+
+let code = 0;
+try {
+  await twoEngines(
+    'terminal-on-open',
+    async ({ cloud, page, peer, bName, remote, directory }) => {
+      await observeTerminals(page);
+      const { content } = await showMachines(page);
+      const machine = content.getByRole('article', { name: bName, exact: true });
+      await machine.waitFor();
+      cloud.delayRelay(LATENCY_MS);
+      // The relay sees only sealed frames. The dashboard's own questions to that computer must have
+      // ended, so that any frame counted below is one the session caused.
+      let frames = -1;
+      const quiet = await pollUntil(
+        () => {
+          const was = frames;
+          frames = cloud.relayed.frames;
+          return frames === was;
+        },
+        10_000,
+        20 * LATENCY_MS,
+      );
+      assert(quiet, 'The relay never went quiet');
+
+      phase('terminal output exists before anyone opens the session');
+      const before = { ...cloud.relayed };
+      const name = 'Unopened terminal';
+      const { sessionId } = await peer.c2.call('sessions.create', {
+        agentId: ECHO_AGENT,
+        home: peer.work,
+        name,
+      });
+      const started = await peer.c2.call('sessions.start', { sessionId });
+      assert(started.ok);
+      const row = machine.getByRole('button', { name, exact: true });
+      await row.waitFor();
+
+      const terminal = await pollUntil(() => {
+        const active = hcTerminalOf(peer.userData, sessionId);
+        if (!active) return false;
+        const screen = ownHc(peer.userData, ['read', active.address]);
+        return screen.status === 0 && screen.out.includes('E2E-READY') && active;
+      }, 8_000);
+      assert(terminal, 'The second Engine did not start the echo fixture');
+      const send = (marker) => {
+        const reply = ownHc(peer.userData, ['send', terminal.address, marker]);
+        assert.equal(reply.status, 0, reply.out);
+      };
+      const stored = 'before-open';
+      send(stored);
+      assert(
+        await pollUntil(() => {
+          const screen = ownHc(peer.userData, ['read', terminal.address]);
+          return screen.status === 0 && screen.out.includes(`ECHO:${stored}`);
+        }, 5_000),
+        'Output was never produced on the second machine before the click',
+      );
+      // Wait for the Engine to report the session over HTTP, independently of the relay.
+      assert(
+        await pollUntil(
+          async () =>
+            (await directory()).sessions.some(
+              (s) => s.machine === remote && s.session === sessionId,
+            ),
+          10_000,
+        ),
+      );
+      const id = `machine:${remote}:${sessionId}`;
+      assert.equal(await logicalLines(page, id), null);
+      assert.equal(
+        await pollUntil(() => cloud.relayed.frames !== before.frames, 10 * LATENCY_MS, 20),
+        null,
+        'The relay forwarded a frame while the terminal was still unopened',
+      );
+      assert.deepEqual(
+        cloud.relayed,
+        before,
+        'The relay carried frames before the session was opened',
+      );
+      console.log(
+        `[terminal-on-open] before click: ${cloud.relayed.frames - before.frames} frames forwarded`,
+      );
+
+      const artifacts = process.env.E2E_ARTIFACT_DIR;
+      const timing = process.env.CONDUIT_E2E_TERMINAL_TIMING === '1';
+      const cpuStat = timing && process.env.CONDUIT_E2E_TIMING_CPU_STAT;
+      const probe = timing ? await observeTerminalOpening(page, id, sessionId, remote) : null;
+      const deliveries = [];
+      if (probe) {
+        cloud.observeRelay((from, to, at) => {
+          if (from === remote || to === remote) deliveries.push({ at, inbound: from === remote });
+        });
+        await row.evaluate((element) =>
+          element.addEventListener(
+            'click',
+            () => {
+              window.__conduitTerminalTiming.pointerClick = Date.now();
+            },
+            { capture: true, once: true },
+          ),
+        );
+      }
+
+      phase('the clicked terminal shows existing and live output over the delayed relay');
+      const cpuBeforeClick = cpuStat ? readFileSync(cpuStat, 'utf8') : undefined;
+      const fromClick = performance.now();
+      const click = Date.now();
+      let savedOutput;
+      let freshOutput;
+      try {
+        assert.deepEqual(cloud.relayed, before, 'The relay forwarded a frame before the click');
+        await row.click({ timeout: TERMINAL_BUDGET_MS });
+        let typed = 0;
+        const seen = (marker) =>
+          pollUntil(
+            async () =>
+              (await logicalLines(page, id))?.some((line) => line.includes(`ECHO:${marker}`)),
+            Math.max(0, TERMINAL_BUDGET_MS + typed - (performance.now() - fromClick)),
+            20,
+          );
+        assert(
+          await seen(stored),
+          'The terminal did not show its existing output within two seconds',
+        );
+        savedOutput = Date.now();
+        const live = 'after-open';
+        // The budget is the product's: the time this scenario takes to type is not part of it.
+        const typing = performance.now();
+        send(live);
+        typed = performance.now() - typing;
+        assert(
+          await seen(live),
+          'The terminal did not show live output within two seconds of opening',
+        );
+        freshOutput = Date.now();
+        const elapsed = performance.now() - fromClick - typed;
+        assert(elapsed <= TERMINAL_BUDGET_MS, `Live terminal took ${elapsed.toFixed(0)} ms`);
+        assert(cloud.relayed.frames > before.frames);
+        console.log(
+          `[terminal-on-open] click to live output: ${elapsed.toFixed(0)} ms with ${LATENCY_MS} ms relay delay`,
+        );
+        if (artifacts) {
+          mkdirSync(artifacts, { recursive: true });
+          writeFileSync(
+            join(artifacts, 'terminal-on-open-measurements.json'),
+            JSON.stringify({
+              framesBeforeOpen: 0,
+              framesAfterOpen: cloud.relayed.frames - before.frames,
+              relayDelayMs: LATENCY_MS,
+              clickToLiveOutputMs: Math.round(elapsed),
+            }),
+          );
+        }
+      } finally {
+        if (probe) {
+          const cpuAfterOpen = cpuStat ? readFileSync(cpuStat, 'utf8') : undefined;
+          cloud.observeRelay(undefined);
+          {
+            const marks = await probe();
+            const { firstByte } = marks;
+            const report = {
+              clickAt: click,
+              timesFromClickMs: Object.fromEntries(
+                Object.entries({ ...marks, savedOutput, freshOutput })
+                  .filter(([, time]) => typeof time === 'number')
+                  .map(([key, time]) => [key, Math.round(time - click)]),
+              ),
+              ...relayTurns(deliveries, click, firstByte),
+              ...(marks.steps.length && {
+                applicationSteps: marks.steps.map(([at, event]) => ({ ms: at - click, event })),
+              }),
+            };
+            console.log(`[terminal-timing] ${JSON.stringify(report)}`);
+            if (artifacts) {
+              mkdirSync(artifacts, { recursive: true });
+              if (cpuBeforeClick !== undefined && cpuAfterOpen !== undefined) {
+                writeFileSync(join(artifacts, 'cpu-at-click.stat'), cpuBeforeClick);
+                writeFileSync(join(artifacts, 'cpu-after-open.stat'), cpuAfterOpen);
+              }
+              writeFileSync(
+                join(artifacts, 'terminal-on-open-timing.json'),
+                JSON.stringify(report, null, 2),
+              );
+            }
+            if (freshOutput !== undefined) {
+              assert(
+                marks.channelOpenSent &&
+                  marks.channelOpenReturned &&
+                  marks.firstTerminalReply &&
+                  firstByte,
+                'The terminal opened but the diagnostic did not observe all channel milestones',
+              );
+            }
+          }
+        }
+      }
+    },
+    { appDirectory: process.env.CONDUIT_E2E_TIMING_APP },
+  );
+} catch (error) {
+  console.error(error);
+  code = 1;
+}
+await finishScenario(code);

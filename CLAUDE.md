@@ -13,13 +13,15 @@ spec/ADR/test, not here.
 - **Gate: `npm run verify`**. Pre-commit runs `lint-staged`. Never disable, narrow or defer a check.
   Inner loop: `npm run verify:quick`. CI runs on **ubuntu** — never rely on win32 behaviour
   (`path`, `\`, drive-letter casing, `process.platform`) in a unit test; normalise in the code.
+- **Test placement** follows [test/README.md](test/README.md). Colocate unit tests with their subjects
+  and put repository-wide guards in `test/repository/`.
 - **E2E runs remotely**: `npm run e2e:remote` (`--affected` default, `-- --full`, or `-- <names>`).
   A release tags on a passing `--release` or `--full` run of its tree. A scenario that failed or was flaky
   on a tree blocks that tree: fix it and commit. `-- --rerun <runId>` only supplies scenarios whose shard never started.
   On Windows or Linux, build first and run ONE exact name with `npm run e2e -- <name>`.
-  Launch only via `launchElectron` and exit only via `finishScenario`. Host/PTY/IPC changes get a `test/e2e/<name>.e2e.mjs`, not a
+  Launch only via `launchElectron` and exit only via `finishScenario`. Host/PTY/IPC changes get a `test/e2e/scenarios/<feature>/<name>.e2e.mjs`, not a
   "needs human smoke". Quarantine only by a reviewed edit to `test/e2e/quarantine.json`.
-- **CI skips its Linux checks on a tree that already passed them** (`test/e2e/ci-checks-proof.mjs`). A check
+- **CI skips its Linux checks on a tree that already passed them** (`test/e2e/ci/ci-checks-proof.mjs`). A check
   whose result can change while the tree doesn't belongs in `verify.yml`'s `fresh` job.
 - **A loaded machine fails PTY e2es like a broken PTY does.** Confirm a local failure remotely
   before bisecting. Never kill processes by name. The user's sessions may share those names.
@@ -30,27 +32,27 @@ spec/ADR/test, not here.
 
 **Host / platform**
 - Bridge global is `window.agentDeck` (legacy name; renaming is cross-cutting). The renderer runs a fake
-  shell without the bridge (`webview/bridge.ts`). Guard host APIs for `undefined`.
-- Spawn git only via `runGitBin` (`src/git-exec.ts`, sets `GIT_OPTIONAL_LOCKS=0`); otherwise our
+  shell without the bridge (`packages/client/bridge.ts`). Guard host APIs for `undefined`.
+- Spawn git only via `runGitBin` (`packages/git/git-exec.ts`, sets `GIT_OPTIONAL_LOCKS=0`); otherwise our
   own `git status` rewrites the index and the watcher loops.
-- Watch directories only via `watchDir` (`electron/watch-dir.ts`): a deleted watched dir loops
+- Watch directories only via `watchDir` (`packages/node-support/watch-dir.ts`): a deleted watched dir loops
   ~80k events/s on Windows and pins the dir.
 - Terminal state spans the Electron app, Conduit server and `hc` (ADR 0007). The server owns
   the active terminal attach and writes, while Electron observes output directly from `hc`.
   Keep those roles when changing resize or input. Packaged builds use the `hc` pin in
-  `build/runtime-pins.json` on all three packaged platforms.
-- Keep the GPU switches in `electron/main.ts` (`ignore-gpu-blocklist`, `enable-unsafe-swiftshader`).
+  `packages/runtime/runtime-pins.json` on all three packaged platforms.
+- Keep the GPU switches in `apps/desktop/main/main.ts` (`ignore-gpu-blocklist`, `enable-unsafe-swiftshader`).
   `disableDomainBlockingFor3DAPIs` is deliberately NOT called (web-tab safety).
-- User config is in `app.getPath('userData')` (`agents.json`, `sessions.json`); the board is
-  `<project>/.conduit/board.json` (ADR 0002) — a missing one is an empty board.
+- User config is in `app.getPath('userData')` (`agents.json`, `sessions.json`); plans and review
+  notes are in `<project>/.conduit/` (ADR 0002).
 - `.husky/_` is husky's generated output and is tracked, so every worktree gets the hook shims.
-  After bumping `husky`, run `npm install` and commit the regenerated `.husky/_` (guard: `test/unit/hooks-path.test.ts`).
+  After bumping `husky`, run `npm install` and commit the regenerated `.husky/_` (guard: `test/repository/hooks-path.test.ts`).
 
 **Security (host-enforced; the renderer is never load-bearing)**
-- `conduit-preview:` confinement is in `electron/preview-protocol.ts`: one token per root = one
+- `conduit-preview:` confinement is in `apps/engine/workbench/preview/confine.ts`: one token per root = one
   origin; every path checked with `isInsideRoot` AND `realPathLeaf` against **that token's** root;
   URL hand-parsed because `new URL()` collapses `..`. Any widening is a security change (ADR 0005).
-- Web-tab popups are on; only `createGuestOpenGate` (`src/webview-guard.ts`) — a fresh real
+- Web-tab popups are on; only `createGuestOpenGate` (`apps/desktop/main/workbench/webview-guard.ts`) — a fresh real
   gesture per open — keeps them from being a page→OS-browser channel.
 
 **Terminal**
@@ -58,7 +60,7 @@ spec/ADR/test, not here.
   (without it a rows-grow loses lines to ConPTY's repaint).
 - The persisted scrollback ring holds exactly what the terminal was shown; bytes we inject
   mid-stream are framed `ESC7…ESC8` (xterm runs DECRC on `?1049l`, `ESC[r` homes the cursor).
-- WebGL addons only through `webview/terminal-gpu.ts` — a GPU-process restart wipes the shared
+- WebGL addons only through `packages/client/terminal/terminal-gpu.ts` — a GPU-process restart wipes the shared
   glyph atlas. See `docs/runs/2026-10-11-render-triad/report.md`.
 - `Terminal.onScroll` doesn't fire for wheel scrolls; also listen to `.xterm-viewport` `scroll`,
   and e2e must scroll with a real wheel. Claude Code's mouse tracking depends on its version.
@@ -66,26 +68,26 @@ spec/ADR/test, not here.
   `page.evaluate(() => new Promise(r => term.write(d, r)))` flakes on the runner.
 
 **Monaco**
-- Cross-file navigation only works because of `registerEditorOpener` (`webview/monaco-opener.ts`).
-  Goto commands are `registerAction2` — `getAction()` returns null; use `webview/monaco-commands.ts`.
-- The TS worker is ours (`webview/ts.worker.ts`). Project sources go in as `extraLibs`, never a
+- Cross-file navigation only works because of `registerEditorOpener` (`packages/client/monaco/monaco-opener.ts`).
+  Goto commands are `registerAction2` — `getAction()` returns null; use `packages/client/monaco/monaco-commands.ts`.
+- The TS worker is ours (`packages/client/ts.worker.ts`). Project sources go in as `extraLibs`, never a
   model per file; use batched `addExtraLib` (`setExtraLibs` re-versions everything).
 - Monaco's DOM is in our cascade: no bare generic class names, no global resets inside it
-  (guard: `test/unit/monaco-class-collision.test.ts`; `npm run text-fit`). Floating chrome must
+  (guard: `packages/client/editor/monaco-class-collision.test.ts`; `npm run text-fit`). Floating chrome must
   beat Monaco's own z-index (`.minimap` is 5).
 
 **Renderer / React**
 - New exported components and screen states need Storybook coverage. Install from the isolated lockfile with
-  `npm ci --prefix storybook`, and run `npm run storybook:build` before unit tests in a fresh worktree.
-- `.btn` is for labels and takes the theme’s case and tracking. Use [ChoiceRow](webview/components/choice-row.tsx) for choices with rich content.
+  `npm ci --prefix tools/storybook`, and run `npm run storybook:build` before unit tests in a fresh worktree.
+- `.btn` is for labels and takes the theme’s case and tracking. Use [ChoiceRow](packages/client/components/choice-row.tsx) for choices with rich content.
 - Add a [visual scene](test/e2e/visual/shoot.mjs) for each new or redesigned screen. Compare its screenshots with the design reference before merging.
-- Name each `design/reference/<target>/<scene>.png` after its screenshot scene ID, including any state suffix.
+- Name each `docs/design/reference/<target>/<scene>.png` after its screenshot scene ID, including any state suffix.
 - Any overlay over `.topbar` needs `-webkit-app-region: no-drag` — the drag mask ignores z-order
-  and no e2e can see it (guard: `test/unit/drag-region.test.ts`).
+  and no e2e can see it (guard: `packages/client/workbench/drag-region.test.ts`).
 - React `onWheel` is passive; bind natively with `{ passive: false }` to `preventDefault`
-  (`webview/use-pan-zoom-stage.ts`).
+  (`packages/client/use-pan-zoom-stage.ts`).
 - Zoomable surfaces apply their fit in `useLayoutEffect`, gated on `ready`, never `useEffect`.
-- Always pass our `PDFWorker` to `getDocument` (`webview/pdf-setup.ts`); omitting it lets a
+- Always pass our `PDFWorker` to `getDocument` (`packages/client/pdf/pdf-setup.ts`); omitting it lets a
   document switch destroy the shared worker.
 - Virtualized list rows are direct keyed children — `flatMap`, never `[row, extra]` per row.
 - A leftover variable named after a DOM global (`name`, `status`, `open`, `event`) still

@@ -1,0 +1,460 @@
+/* The New agent dialog, board NT3_12. Colours are tokens only. */
+.ns {
+  overflow: hidden;
+  /* Focused on open so Enter starts; it is no control of its own. */
+  outline: none;
+}
+.ns__head {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 53px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+}
+.ns__body {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  overflow-y: auto;
+  min-height: 0;
+  padding: 20px 24px;
+}
+.ns__section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.ns__labelrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  /* The label's line: a button beside it must not push the field down. */
+  height: 18px;
+}
+.ns-remote-picker {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* The form's own field size: every field fills its row and reads as one stack. Direct children
+   only, so a select inside a list row keeps the row's. */
+:is(.ns__section, .ns-space-field, .ns-remote-picker) > .selectfield {
+  width: 100%;
+  min-height: 38px;
+  padding-inline: 13px;
+  background: var(--panel-2);
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+.ns__problem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--amber);
+  font-size: calc(12px * var(--font-scale));
+}
+.ns__label {
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+  color: var(--text);
+}
+/* These base rules weigh nothing, so the hover, press and focus looks styles.css shares show in
+   either load order (guard: dashboard/stylesheet-order.test.ts). */
+:where(.ns-pill) {
+  min-height: 28px;
+  font: inherit;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 500;
+  line-height: 1;
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  color: var(--text-dim);
+  background: transparent;
+  cursor: pointer;
+}
+:where(.ns-pill--on) {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+  font-weight: 600;
+}
+.ns-addmenu__head {
+  padding: 5px 8px;
+  font-family: var(--label-font);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-track);
+  text-transform: var(--label-case);
+  color: var(--text-faint);
+}
+.ns-more__row {
+  display: flex;
+  align-items: center;
+}
+.ns-more__item {
+  flex: 1;
+  min-width: 0;
+}
+.ns-more__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ns-more__tag {
+  margin-left: auto;
+  padding-left: 8px;
+  font-family: var(--font-mono);
+  font-size: calc(9.5px * var(--font-scale));
+  color: var(--text-faint);
+}
+.ns-more__remove,
+.ns-folder__remove {
+  flex: 0 0 auto;
+}
+.ns-more__custom > span {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ns-custom {
+  display: grid;
+  grid-template-columns: 1fr 140px;
+  gap: 6px;
+  margin-top: 4px;
+}
+.ns-custom__command {
+  min-height: 24px;
+  font-family: var(--font-mono);
+}
+:where(.ns-input) {
+  min-width: 0;
+  font-size: calc(13px * var(--font-scale));
+  outline: none;
+}
+.ns-custom__error {
+  grid-column: 1 / -1;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--danger);
+}
+.ns-custom__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.ns-projects {
+  --ctxmenu-min-w: 190px;
+}
+/* A menu for assistive tools only: its rows stay the popover's own. */
+.ns-projects__menu {
+  display: contents;
+}
+.ns-projects__new > span {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ns-projects__input {
+  width: calc(100% - 8px);
+  margin: 2px 4px;
+}
+.ns-space-field > .ns-space--pending {
+  border-style: dashed;
+}
+.ns-space__error {
+  color: var(--danger);
+  font-size: calc(11px * var(--font-scale));
+}
+.ns-first-message {
+  min-height: 96px;
+  padding-block: 8px;
+  font-weight: 600;
+  line-height: 1.35;
+  resize: none;
+}
+.ns-brief-button {
+  position: relative;
+  flex: 0 0 auto;
+}
+.ns-brief-button--changed::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.ns-brief-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(420px, calc(100vw - 24px));
+  padding: 14px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-float);
+  background: var(--raise);
+  box-shadow: var(--elev-3);
+  outline: none;
+}
+.ns-folders__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 7px;
+}
+.ns-folders__browse {
+  flex: 0 0 auto;
+}
+/* Not on the board, so these wait for the pointer or the keyboard; a finger has neither. */
+.ns__quiet {
+  opacity: 0;
+}
+:is(.ns__section, .ns-folders-frame):hover .ns__quiet,
+.ns__quiet:is(:focus-visible, [aria-expanded="true"], .ns-brief-button--changed) {
+  opacity: 1;
+}
+.ns-folders__error {
+  padding-top: 6px;
+  color: var(--danger);
+  font-size: calc(12px * var(--font-scale));
+}
+.ns-folders {
+  flex: 1;
+  min-width: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 232px;
+  overflow-y: auto;
+}
+.ns-folder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding-block: 4px;
+  box-sizing: border-box;
+}
+.ns-folder + .ns-folder {
+  border-top: 1px solid var(--border);
+}
+.ns-folder--flash {
+  animation: ns-flash 0.9s ease;
+}
+@keyframes ns-flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+}
+.ns-folder__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.ns-folder__name {
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ns-folder__meta {
+  display: flex;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: calc(10px * var(--font-scale));
+  line-height: 1.2;
+  color: var(--text-dim);
+}
+.ns-folder__path {
+  flex: 0 1 auto;
+  text-align: left;
+}
+/* Path and branch share the line and both give way, each in proportion to its length; an
+   unshrinkable branch left the path 0px and ran on under the badge and the × button. */
+.ns-folder__branch {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.ns-folder__home,
+.ns-folder__missing,
+.ns-folder__probe-error {
+  flex: 0 0 auto;
+  font-size: calc(12px * var(--font-scale));
+}
+.ns-folder__home {
+  color: var(--text-dim);
+}
+.ns-folder__missing {
+  color: var(--amber);
+}
+.ns-folder__probe-error {
+  color: var(--danger);
+}
+.ns-folders--one .ns-folder {
+  padding: 0 13px;
+  border: 1px solid var(--state-edge);
+  border-radius: var(--r-ctl);
+  background: var(--panel-2);
+}
+.ns-folders--one :is(.ns-folder__name, .ns-folder__branch, .ns-folder__home) {
+  display: none;
+}
+.ns-folders--one .ns-folder__meta {
+  color: var(--text);
+  font-family: inherit;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+.ns-folder :is(.ns-folder__make, .ns-folder__remove) {
+  opacity: 0;
+}
+.ns-folder:hover :is(.ns-folder__make, .ns-folder__remove),
+.ns-folder :is(.ns-folder__make, .ns-folder__remove):focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .ns__quiet,
+  .ns-folder :is(.ns-folder__make, .ns-folder__remove) {
+    opacity: 1;
+  }
+}
+.ns-folders__hint {
+  padding: 6px 0 0;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-dim);
+}
+.ns-addmenu {
+  --ctxmenu-min-w: 240px;
+}
+.ns-addmenu__folder {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+.ns-addmenu__name {
+  flex: 0 0 auto;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ns-addmenu__empty {
+  padding: 6px 8px;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-faint);
+}
+/* An ink surface in every theme, so it reads with the code-surface tokens, not the page's. */
+.ns-preview {
+  min-height: calc(1.6em + 20px);
+  padding: 10px 12px;
+  border-radius: var(--r-ctl);
+  background: var(--term-bg);
+  font-family: var(--font-mono);
+  font-size: calc(10.5px * var(--font-scale));
+  line-height: 1.6;
+  color: var(--syn-default);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  transition: opacity 0.12s;
+}
+.ns-preview--busy {
+  opacity: 0.6;
+}
+.ns-preview__cwd,
+.ns-preview__error {
+  color: var(--syn-comment);
+}
+.ns-preview__flag {
+  color: var(--syn-attr);
+}
+.ns-brief__modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ns-brief__agent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ns-brief__first {
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ns-brief__path {
+  font-family: var(--font-mono);
+  font-size: calc(10.5px * var(--font-scale));
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.ns-brief__text {
+  resize: vertical;
+  min-height: calc(4em + 14px);
+  line-height: 1.5;
+}
+.ns-brief__file {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.ns-brief__input {
+  flex: 1;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.ns-brief__status:empty {
+  display: none;
+}
+.ns-brief__status {
+  font-size: calc(10.5px * var(--font-scale));
+  color: var(--text-faint);
+}
+.ns-brief__error {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--danger);
+}
+.ns__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 24px 10px;
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--danger);
+}
+.ns__reason {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-dim);
+}
+.ns__live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .ns-pill--on {
+    border: 1px solid CanvasText;
+  }
+}

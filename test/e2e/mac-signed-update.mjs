@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { checkSignedApp, leafSha256, run } from '../../build/mac-signature.mjs';
+import { checkSignedApp, leafSha256, run } from '../../apps/desktop/packaging/mac-signature.mjs';
 import {
   APP,
   appLog,

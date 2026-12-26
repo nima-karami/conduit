@@ -1,0 +1,20 @@
+{
+  "name": "@conduit/test-support",
+  "private": true,
+  "version": "0.0.0",
+  "exports": {
+    "./network/peer-pair": "./network/peer-pair.ts",
+    "./network/peer-tests": "./network/peer-tests.ts",
+    "./network/test-cloud": "./network/test-cloud.ts",
+    "./network/two-engines": "./network/two-engines.ts"
+  },
+  "dependencies": {
+    "@conduit/protocol": "0.0.0",
+    "aedes": "2.1.0",
+    "aedes-persistence": "11.0.0",
+    "jose": "6.3.1",
+    "mqtt": "5.18.0",
+    "ws": "8.23.4",
+    "zod": "4.6.7"
+  }
+}

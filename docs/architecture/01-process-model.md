@@ -44,27 +44,27 @@ flowchart TB
 
 | Process | Entry | Owns | Must never |
 |---|---|---|---|
-| **Electron app** | [electron/main.ts](../../electron/main.ts) | Windows, the editor and language servers, Git and file views, UI settings, OS notifications, the updater | Write to a terminal, or stop the background service unless the user asked |
-| **Supervisor** | [server/supervise.ts](../../server/supervise.ts) | One job: keep the server running, with backoff. On Windows it also hosts the tray helper | Hold any state |
-| **Conduit server** | [server/main.ts](../../server/main.ts) | Sessions, launchers, Spaces, attention, the MCP host, policy, timers, links, scrollback, server settings. The only writer to any terminal | Restart itself. The supervisor does that |
-| **Terminal runtime (`hc`)** | Pinned binary, see [build/runtime-pins.json](../../build/runtime-pins.json) | Every PTY and a screen model for each | Know anything about agents or policy |
-| **Tray helper** | [native/tray](../../native/tray) | The Windows tray icon and its menu | Run on other platforms |
+| **Electron app** | [apps/desktop/main/main.ts](../../apps/desktop/main/main.ts) | Windows, the editor and language servers, Git and file views, UI settings, OS notifications, the updater | Write to a terminal, or stop the background service unless the user asked |
+| **Supervisor** | [apps/engine/supervise.ts](../../apps/engine/supervise.ts) | One job: keep the server running, with backoff. On Windows it also hosts the tray helper | Hold any state |
+| **Conduit server** | [apps/engine/main.ts](../../apps/engine/main.ts) | Sessions, launchers, Spaces, attention, the MCP host, policy, timers, the network connection, scrollback, server settings. The only writer to any terminal | Restart itself. The supervisor does that |
+| **Terminal runtime (`hc`)** | Pinned binary, see [packages/runtime/runtime-pins.json](../../packages/runtime/runtime-pins.json) | Every PTY and a screen model for each | Know anything about agents or policy |
+| **Tray helper** | [apps/desktop/tray](../../apps/desktop/tray) | The Windows tray icon and its menu | Run on other platforms |
 
 Three details make this work:
 
 - **The supervisor runs inside `hc`.** It is started as a terminal in Conduit's own `hc`
-  session ([server/lifecycle/hc-supervisor.ts](../../server/lifecycle/hc-supervisor.ts)). On
+  session ([packages/runtime/lifecycle/hc-supervisor.ts](../../packages/runtime/lifecycle/hc-supervisor.ts)). On
   Windows, ending the app from Task Manager kills the app's process tree. A supervisor that
   was the app's child would die with it. A terminal held by `hc` does not.
 - **The server runs on a bundled Node, from the user-data folder.** On first start of a new
-  version, [server/runtime-dir/prepare.ts](../../server/runtime-dir/prepare.ts) copies Node,
+  version, [packages/runtime/runtime-dir/prepare.ts](../../packages/runtime/runtime-dir/prepare.ts) copies Node,
   the server bundle, `hc` and the MCP shim into a versioned folder under user data. The
   installer can then replace the install folder while the old server is still running (P3).
-  [server/runtime-dir/gc.ts](../../server/runtime-dir/gc.ts) keeps the two newest versions.
-- **The server is assembled from ports.** [server/compose.ts](../../server/compose.ts) is the
-  RPC gate and [server/services.ts](../../server/services.ts) wires the parts together
-  through the interfaces in [src/contracts/server-ports.ts](../../src/contracts/server-ports.ts).
-  The same server runs headless on a remote machine (see [5. Links](05-links.md)).
+  [packages/runtime/runtime-dir/gc.ts](../../packages/runtime/runtime-dir/gc.ts) keeps the two newest versions.
+- **The server is assembled from ports.** [apps/engine/compose.ts](../../apps/engine/compose.ts) is the
+  RPC gate and [apps/engine/services.ts](../../apps/engine/services.ts) wires the parts together
+  through the interfaces in [apps/engine/contracts/server-ports.ts](../../apps/engine/contracts/server-ports.ts).
+  The same server runs without a window as Conduit Lite (see [5. Network](05-network.md)).
 
 ## Channels
 
@@ -73,15 +73,15 @@ code comments.
 
 | Channel | Between | Transport | Framing | Contract |
 |---|---|---|---|---|
-| **C2** | App ↔ server | Named pipe on Windows, Unix socket elsewhere, named per user-data folder | JSON-RPC 2.0, one message per line | [src/contracts/server-protocol.ts](../../src/contracts/server-protocol.ts) |
-| **C3** | App ↔ `hc`, server ↔ `hc` | `hc`'s own pipe or socket | JSON-RPC inside 9-byte binary frames | [src/contracts/hc.ts](../../src/contracts/hc.ts), [src/contracts/frames.ts](../../src/contracts/frames.ts) |
-| **C5** | App → `hc` | Same connection as C3 | An attach in observe mode | [src/contracts/terminal-link.ts](../../src/contracts/terminal-link.ts) |
-| Supervisor ↔ server | Parent and child | Node IPC, plus exit codes | — | [src/contracts/session-identity.ts](../../src/contracts/session-identity.ts) |
-| Supervisor ↔ tray | Parent and child | stdio, JSON lines | — | [src/contracts/tray-protocol.ts](../../src/contracts/tray-protocol.ts) |
-| Agent CLI ↔ server | MCP shim | Local socket | See [4. Conduit MCP](04-conduit-mcp.md) | [src/contracts/shim-protocol.ts](../../src/contracts/shim-protocol.ts) |
+| **C2** | App ↔ server | Named pipe on Windows, Unix socket elsewhere, named per user-data folder | JSON-RPC 2.0, one message per line | [packages/workspace/contracts/server-protocol.ts](../../packages/workspace/contracts/server-protocol.ts) |
+| **C3** | App ↔ `hc`, server ↔ `hc` | `hc`'s own pipe or socket | JSON-RPC inside 9-byte binary frames | [packages/workspace/contracts/hc.ts](../../packages/workspace/contracts/hc.ts), [packages/workspace/contracts/frames.ts](../../packages/workspace/contracts/frames.ts) |
+| **C5** | App → `hc` | Same connection as C3 | An attach in observe mode | [packages/workspace/contracts/terminal-link.ts](../../packages/workspace/contracts/terminal-link.ts) |
+| Supervisor ↔ server | Parent and child | Node IPC, plus exit codes | — | [packages/workspace/contracts/session-identity.ts](../../packages/workspace/contracts/session-identity.ts) |
+| Supervisor ↔ tray | Parent and child | stdio, JSON lines | — | [packages/workspace/contracts/tray-protocol.ts](../../packages/workspace/contracts/tray-protocol.ts) |
+| Agent CLI ↔ server | MCP shim | Local socket | See [4. Conduit MCP](04-conduit-mcp.md) | [apps/engine/contracts/shim-protocol.ts](../../apps/engine/contracts/shim-protocol.ts) |
 
 Pipe and socket names are derived from the user-data path in
-[src/instance-names.ts](../../src/instance-names.ts), so a development build and an installed
+[packages/workspace/runtime/instance-names.ts](../../packages/workspace/runtime/instance-names.ts), so a development build and an installed
 build never share a server (P5).
 
 ### C2 in detail
@@ -90,21 +90,21 @@ build never share a server (P5).
   sequence number. On connect, `events.subscribe` returns a full snapshot and the sequence it
   is valid for; the client drops anything older. If the server has to drop events for a slow
   client, it sends `missed` and the client resubscribes. The client is
-  [electron/server-client.ts](../../electron/server-client.ts) and the server side is
-  [server/transport/pipe.ts](../../server/transport/pipe.ts).
+  [apps/desktop/main/engine/server-client.ts](../../apps/desktop/main/engine/server-client.ts) and the server side is
+  [apps/engine/transport/pipe.ts](../../apps/engine/transport/pipe.ts).
 - **The pipe is the lock.** The server binds the pipe first. Losing the bind means another
   server is already running, and the newcomer exits cleanly. There is no lock file.
 - **Authentication.** At every start the server writes a fresh random secret to a file in
-  user data that only the user can read ([server/lifecycle/server-secret.ts](../../server/lifecycle/server-secret.ts)).
+  user data that only the user can read ([apps/engine/lifecycle/server-secret.ts](../../apps/engine/lifecycle/server-secret.ts)).
   The app reads it on each connect and presents it in `hello`. The server compares it in
-  constant time ([src/server-secret.ts](../../src/server-secret.ts)) and refuses every other
+  constant time ([packages/workspace/runtime/server-secret.ts](../../packages/workspace/runtime/server-secret.ts)) and refuses every other
   method until then. `hello` itself still answers with the version, so an app of a different
   version can learn which side is newer.
 - **Version order.** `hello` exchanges a protocol generation and a version. The newer side
   wins: a newer app restarts an older server; an older app never restarts a newer server and
   instead offers to stop everything.
 - **Failure replies.** While the server is unreachable,
-  [electron/server-calls.ts](../../electron/server-calls.ts) answers calls with a typed
+  [apps/desktop/main/engine/server-calls.ts](../../apps/desktop/main/engine/server-calls.ts) answers calls with a typed
   failure instead of hanging, and the window shows a banner.
 
 ### Why the app talks to `hc` directly
@@ -117,7 +117,7 @@ reasons are in [2. Terminal data path](02-terminal.md).
 ## Lifecycles
 
 The app's view of the service is a state machine in
-[electron/server-lifecycle.ts](../../electron/server-lifecycle.ts).
+[apps/desktop/main/engine/server-lifecycle.ts](../../apps/desktop/main/engine/server-lifecycle.ts).
 
 ### Cold start
 
@@ -152,7 +152,7 @@ That path loses the protection against a tree kill but keeps the app usable.
 | Event | Agents | Message bus | What the user sees |
 |---|---|---|---|
 | App quit, crash or update | Keep running | Keeps running | On reopen, sessions are as they were. Output replays from `hc` history |
-| Renderer crash | Keep running | Keeps running | The window reloads in place ([src/crash-recovery.ts](../../src/crash-recovery.ts)) |
+| Renderer crash | Keep running | Keeps running | The window reloads in place ([apps/desktop/main/workbench/crash-recovery.ts](../../apps/desktop/main/workbench/crash-recovery.ts)) |
 | Server crash | Keep running | Down for a few seconds | "Reconnecting — input paused". Output keeps flowing |
 | Server update | Keep running | Restarts once | The same, briefly |
 | `hc` core restart | Keep running (held by the holder) | Up | A brief reattach |
@@ -164,10 +164,10 @@ The app flushes its own state, closes its connections and exits. Nothing is told
 server notices it has no clients. It keeps running while any terminal is live, any timer is
 pending or any agent holds a token. Only when all of those are gone, and ten minutes have
 passed, does it exit with a code that tells the supervisor "done, and you may stop the core
-too" ([server/lifecycle/shell.ts](../../server/lifecycle/shell.ts)).
+too" ([apps/engine/lifecycle/shell.ts](../../apps/engine/lifecycle/shell.ts)).
 
 "Quit and stop all agents" is the explicit path that ends terminals
-([server/lifecycle/stop-all.ts](../../server/lifecycle/stop-all.ts)).
+([packages/runtime/lifecycle/stop-all.ts](../../packages/runtime/lifecycle/stop-all.ts)).
 
 ### Server crash and restart
 
@@ -189,7 +189,7 @@ sequenceDiagram
   Note over A: Resume input
 ```
 
-- **Reconcile** ([server/runtime/runtime.ts](../../server/runtime/runtime.ts)) matches the
+- **Reconcile** ([apps/engine/runtime/runtime.ts](../../apps/engine/runtime/runtime.ts)) matches the
   launches the server persisted before each spawn against the terminals `hc` still holds.
   Because the launch id is written to disk before the terminal is started, a crash between
   the two is detectable. A launch that can be neither confirmed nor ruled out stays
@@ -246,7 +246,7 @@ All are recorded in [ADR 0007](../adr/0007-three-process-split-and-terminal-runt
 - **One extra local hop for input**, measured at about a millisecond.
 - **`hc` is a 0.x dependency with one maintainer.** It is pinned exactly, with a hash, and
   bumped only with a full end-to-end run. The contract we rely on is vendored at
-  [src/contracts/hc/hc.openrpc.json](../../src/contracts/hc/hc.openrpc.json) and checked at
+  [packages/workspace/contracts/hc/hc.openrpc.json](../../packages/workspace/contracts/hc/hc.openrpc.json) and checked at
   connect time.
 - **About 80 MB of disk per kept runtime version.**
 

@@ -19,8 +19,6 @@ were rendered frame-by-frame at their native 1320×820 (Settings is 1320×1060).
 | `code-editor-01/02` | **8b** — code editor, Aero · Neon |
 | `changes-panel-01/02` | **8c** — Changes rail, Aero · Neon |
 | `settings-appearance-01/02` | **8d** — Settings › Appearance, Aero · Neon |
-| `feature-board-01/02` | **8e** — feature board, Aero · Neon |
-| `architecture-canvas-01/02` | **8f** — architecture canvas, Aero · Neon |
 | `overlays-01/02` | **8g** — new-session modal, Aero · Neon |
 | `overlays-03/04` | **8h** — session context menu, Aero · Neon |
 

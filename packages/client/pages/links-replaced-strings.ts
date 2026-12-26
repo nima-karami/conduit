@@ -1,0 +1,15 @@
+export const LINKS_STR = {
+  title: 'Links are now your network',
+  copyCommand: (machine: string) => `Copy the command for ${machine}`,
+  copyMessage: (person: string) => `Copy the message to ${person}`,
+  copied: 'Copied',
+  invite: 'Invite',
+  inviteOne: (person: string) => `Invite ${person}`,
+  undelivered: 'Not delivered',
+  rules: 'Agent rules removed',
+  unreadable: 'Couldn’t be read',
+  later: 'Later',
+  signIn: 'Sign in',
+  dismiss: 'Dismiss',
+  dismissOne: (name: string) => `Dismiss ${name}`,
+};

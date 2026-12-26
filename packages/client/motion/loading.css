@@ -1,0 +1,77 @@
+@property --uncovered {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
+}
+.loading {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.loading > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* What loads at once shows no bars at all. */
+.bones {
+  animation: bones-come 1ms 0.12s backwards;
+}
+@keyframes bones-come {
+  from {
+    opacity: 0;
+  }
+}
+/* Without the animation everything is uncovered. */
+.loading[data-phase="uncovering"] > * {
+  --uncovered: calc(100% + 130px);
+  animation: loading-uncover 0.44s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.loading[data-phase="uncovering"] > .loading__content {
+  mask-image: linear-gradient(#000 calc(var(--uncovered) - 130px), transparent var(--uncovered));
+}
+.loading[data-phase="uncovering"] > .bones {
+  mask-image: linear-gradient(transparent calc(var(--uncovered) - 130px), #000 var(--uncovered));
+}
+@keyframes loading-uncover {
+  from {
+    --uncovered: 0px;
+  }
+}
+.bones__row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 40px;
+  padding-inline: 16px;
+  animation: bones-breathe 1.1s ease-in-out infinite alternate;
+}
+.bones__mark,
+.bones__line {
+  background: rgba(var(--overlay), 0.08);
+}
+.bones__mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+.bones__line {
+  height: 9px;
+  border-radius: 5px;
+}
+@keyframes bones-breathe {
+  from {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bones__row {
+    animation: none;
+  }
+}
+:root[data-reduce-motion="true"] .bones__row {
+  animation: none;
+}

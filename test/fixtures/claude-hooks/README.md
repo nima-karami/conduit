@@ -27,4 +27,4 @@ PostToolUse envelope, not recorded from a run. The `error` text is a `FIXTURE-ER
 `stop-failure-rate-limit.json` covers a rate-limit stop. `user-prompt-submit.json` covers
 manual resumption. `notification-quota-{fired,stale}.json` cover Claude resuming itself
 and Claude reporting auto-resume unavailable. `stop.json` covers a plain Stop, which emits no
-quota signal. See `test/unit/claude-signals.test.ts`.
+quota signal. See `apps/engine/agents/claude-signals.test.ts`.

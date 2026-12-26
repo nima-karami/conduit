@@ -53,7 +53,7 @@ Linux/Windows server                                  Mac (sshd -> zsh -c -> sh)
 - hc detaches itself. From the app it starts through a one-shot launchd job. `[M]` Its built-in notes say "SSH starts stay direct". `[M]` (text in the binary). No LaunchAgent of ours is needed for parity: Linux doesn't restart the server after a reboot either. `[R]` `server/lifecycle/ensure-server.ts:153-188`
 - With no `loginctl`, ensure reports survival as unknown and the bootstrap stores `false`. `[R]` `ensure-server.ts:124-133`, `bootstrap.ts:486`
 - **Risk:** in an SSH session, `security show-keychain-info` fails with "User interaction is not allowed". `[M]` An agent CLI that keeps its login in the Keychain may look logged out when the server was started over SSH. `[A]` A server started by the app isn't affected. `[A]`
-- **Upgrade hazard:** a newer controller restarts an older server. `[R]` `install-plan.ts:38-40`, `ensure-server.ts:162-187`. An older app that meets a newer server goes to `downgrade` and stops connecting. `[R]` `electron/server-lifecycle.ts:352-355`. The Mac build has no auto-update (`docs/MACOS-TESTING.md`), so the app would stay unusable until a new build is installed by hand.
+- **Upgrade hazard:** a newer controller restarts an older server. `[R]` `install-plan.ts:38-40`, `ensure-server.ts:162-187`. An older app that meets a newer server goes to `downgrade` and stops connecting. `[R]` `electron/server-lifecycle.ts:352-355`. The Mac build has no auto-update (`docs/release/macos-testing.md`), so the app would stay unusable until a new build is installed by hand.
 - Removing a machine only forgets it on the controller; nothing is uninstalled on any OS. `[R]` `webview/machines-strings.ts:127`. The Mac keeps that, and must, because the runtime folder belongs to the app too.
 
 ### Risks
@@ -136,7 +136,7 @@ No `StartMethod` is added: attach runs the *installed* version's `main.js`, and 
 | `server/network/link-manager.ts` | modify: `recordPlatform` | **Slices 4, 5** |
 | `test/e2e/net-ssh-bootstrap.e2e.mjs` | modify: run on macOS | none |
 | `.github/workflows/mac-remote.yml` | create: macOS runner job | none |
-| `CHANGELOG.md`, `docs/MACOS-TESTING.md` | modify | **CHANGELOG: every slice** |
+| `CHANGELOG.md`, `docs/release/macos-testing.md` | modify | **CHANGELOG: every slice** |
 | Unit tests named below | modify or create | `network-link-*` and `link-protocol` tests: **2, 4, 5** |
 
 ## Slices
@@ -183,7 +183,7 @@ No `StartMethod` is added: attach runs the *installed* version's `main.js`, and 
 - [ ] Failing: 'a Mac whose app is running the same version copies nothing' — no download or push calls, `reused: true`.
 - [ ] Failing: 'a failed download on a Mac is install_failed download and nothing is pushed'.
 
-**T2.3 Words.** Files: `src/conduit-mcp/machine-errors.ts` (hint: "it runs on linux x64, windows x64 and macOS on Apple silicon"), `test/unit/machine-errors.test.ts`, `CHANGELOG.md`, `docs/MACOS-TESTING.md` (Remote Login must be on; folders macOS protects; a sleeping Mac is offline).
+**T2.3 Words.** Files: `src/conduit-mcp/machine-errors.ts` (hint: "it runs on linux x64, windows x64 and macOS on Apple silicon"), `test/unit/machine-errors.test.ts`, `CHANGELOG.md`, `docs/release/macos-testing.md` (Remote Login must be on; folders macOS protects; a sleeping Mac is offline).
 - [ ] Failing: 'the unsupported hint names macOS'.
 
 **T2.4 Real install on a macOS runner.** Files: `test/e2e/net-ssh-bootstrap.e2e.mjs`, `.github/workflows/mac-remote.yml`. On darwin the scenario makes the remote home with `mkdtemp('/tmp/cdt-')` (short socket paths, and it covers the `/tmp` symlink), sets `FAKE_SSH_HOME` to it, sets `SSH_CONNECTION` so hc starts directly, leaves `CONDUIT_E2E_NO_DOWNLOAD` unset so the pins are really downloaded, and passes `{home}` to `teardownNames`. Job on `macos-latest`: `npm ci`, `npm run build`, `node build/fetch-runtime.mjs`, the seven Slice 1 and three Slice 2 unit files, then `node test/e2e/net-ssh-bootstrap.e2e.mjs`. Triggers: `workflow_dispatch`, and pull requests touching `src/network/**`, `server/network/**`, `server/lifecycle/**` or `build/runtime-pins.json`. It does not run the full `verify`, which is already red on macOS.

@@ -1,0 +1,40 @@
+/* On a split page the panels sit in this, so it spaces them as the page would. */
+.dash__content[data-split] > .cloud-page {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+}
+.dash__content[data-split] > .cloud-page__banner {
+  margin: 0;
+}
+/* Stale, but still read, so muted by colour: opacity took the text below contrast. */
+.cloud-page[data-stale] {
+  --text: var(--text-dim);
+  color: var(--text-dim);
+}
+.cloud-page__banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 24px 0;
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  border-radius: var(--r-ctl);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: var(--amber);
+  font-size: calc(13px * var(--font-scale));
+}
+/* Once everything is there, what waited for it has no box of its own. */
+.page-loading,
+.page-loading > .loading[data-phase="ready"],
+.page-loading > .loading[data-phase="ready"] > .loading__content {
+  display: contents;
+}
+/* While it is uncovered it spaces the panels as the page does. */
+.page-loading > .loading > .loading__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+}

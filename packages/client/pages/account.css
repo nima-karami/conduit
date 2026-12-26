@@ -1,0 +1,109 @@
+.account__error {
+  margin: 0 0 12px;
+  color: var(--danger);
+  font-size: calc(13px * var(--font-scale));
+}
+.account__error:empty {
+  display: none;
+}
+.account__columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 32px 40px;
+}
+.account__columns > section {
+  flex: 13 1 300px;
+  min-width: 0;
+}
+.account__columns > section + section {
+  flex-grow: 10;
+}
+.account-page h2 {
+  margin: 0 0 8px;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+.account-page ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.account-page li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding-block: 4px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+.account-page li > svg {
+  flex-shrink: 0;
+}
+.account-page bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The name takes the slack, so whatever follows it ends the row and a row with nothing after
+   it stays in line. */
+.account__who {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-width: 0;
+}
+.account__sign-out {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.account__connect {
+  text-decoration: none;
+}
+.account__with-icon {
+  gap: 6px;
+}
+.account__when {
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+.account__this {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.account__check-mark {
+  display: inline-flex;
+  color: var(--text-dim);
+}
+.account__add {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 16px;
+}
+/* Not on the board, so these wait for the pointer or the keyboard; a finger has neither. */
+.account__quiet {
+  opacity: 0;
+}
+.settings__head:hover .account__quiet,
+.account__columns > section:hover .account__quiet,
+.account__quiet:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .account__quiet {
+    opacity: 1;
+  }
+}
+.account__check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text);
+  font-weight: 500;
+}

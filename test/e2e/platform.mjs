@@ -24,7 +24,7 @@ export const EXIT_NOT_RUN = 69;
  */
 export const profileRoot = () => realpathSync(tmpdir());
 
-const isMacScenario = (name) => name.startsWith('mac-');
+export const isMacScenario = (name) => name.startsWith('mac-');
 
 /**
  * Why `name` can't run on `platform`, or null when it can.
@@ -133,9 +133,15 @@ export function isShellPromptLine(line, platform = process.platform) {
   return shellPromptPattern(platform).test(line);
 }
 
-/** The file-manager menu label; mirrors src/platform-words.ts (e2e cannot import TS). */
+/** The file-manager menu label; mirrors packages/client/workbench/platform-words.ts (e2e cannot import TS). */
 export function revealLabel(platform = process.platform) {
   if (platform === 'win32') return 'Reveal in Explorer';
   if (platform === 'darwin') return 'Reveal in Finder';
   return 'Show in Files';
+}
+
+/** The palette's file-manager commands, from the same map. */
+export function revealCommands(platform = process.platform) {
+  const [verb, , app] = revealLabel(platform).split(' ');
+  return [`${verb} project in ${app}`, `${verb} active file in ${app}`];
 }

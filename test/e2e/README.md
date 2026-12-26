@@ -1,8 +1,8 @@
 # End-to-end tests (`test/e2e/`)
 
-These drive the **real built Electron app** via Playwright's Electron driver. They
-are **deliberately excluded from `npm run verify`** — vitest only globs
-`test/unit/**`, and these need a real GUI.
+Scenarios in `scenarios/<feature>/<name>.e2e.mjs` drive the built Electron app through
+Playwright. Run them by name. Vitest runs the harness unit tests alongside the harness code.
+The GUI scenarios run separately from `npm run verify`.
 
 - **The suite runs remotely:** `npm run e2e:remote` (= `--affected`), `-- --full` or
   `-- <name…>` shards it across GitHub-hosted `windows-latest` runners, retries a failure once
@@ -68,7 +68,7 @@ are **deliberately excluded from `npm run verify`** — vitest only globs
   `CONDUIT_E2E_PRIORITY=normal`. The wait is outside the scenario's 210 s budget. The runner
   reports LOCK-TIMEOUT after 20 min.
 - **Scenarios launch only through `launchElectron` and exit only through `finishScenario`**
-  (harness.mjs); `test/unit/e2e-harness-guards.test.ts` enforces both. A profile dir a scenario
+  (harness.mjs); `test/e2e/e2e-harness-guards.test.ts` enforces both. A profile dir a scenario
   keeps across relaunches comes from `profileDir()`: `launchElectron` refuses any other.
 - **`remote-exclusions.json`** lists scenarios the hosted runner can't run (no OS focus, small
   display). They are skipped remotely, reported EXCLUDED with the reason, and run locally.
@@ -76,13 +76,13 @@ are **deliberately excluded from `npm run verify`** — vitest only globs
 ## Mac scenarios (`mac-*`)
 
 A Mac runs only the scenarios whose name starts with `mac-`, and nothing else runs them. They use the
-same commands: `npm run build`, `node build/fetch-runtime.mjs`, then `npm run e2e -- mac-menu`.
+same commands: `npm run build`, `node apps/desktop/packaging/fetch-runtime.mjs`, then `npm run e2e -- mac-menu`.
 `.github/workflows/mac-e2e.yml` runs all of them on `macos-latest`, every night, by hand, and for a pull
 request that touches the Mac files. `linux-native.yml` does the same on Ubuntu for the scenarios that
 only Linux can run. In both jobs a SKIP is a failure (`platform-results.mjs`).
 
 The nightly suite runs on Windows. If you add a check that only Linux makes to a shared scenario, add the
-scenario to `SCENARIOS` in `linux-native.yml` and to `LINUX_HALVES` in `test/unit/platform-jobs.test.ts`.
+scenario to `SCENARIOS` in `linux-native.yml` and to `LINUX_HALVES` in `test/repository/platform-jobs.test.ts`.
 Otherwise the check never runs in CI.
 
 - **Exit code 69 means nothing ran.** A scenario named on a platform that can't run it ends with 69 and

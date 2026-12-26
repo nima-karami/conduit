@@ -1,0 +1,53 @@
+.review-save-failures {
+  max-height: min(35vh, 13rem);
+  overflow: auto;
+  flex: 0 1 auto;
+  padding: 6px 18px;
+  border-block-end: 1px solid var(--border);
+  font: calc(12px * var(--font-scale)) / 1.45 var(--font-ui);
+}
+
+.review-save-failures > summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.review-save-failures > summary::-webkit-details-marker {
+  display: none;
+}
+
+.review-save-failures[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+.review-save-failures__list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-save-failures__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.review-save-failures__row + .review-save-failures__row {
+  border-block-start: 1px solid var(--border);
+}
+
+.review-save-failures__reason {
+  color: var(--text-faint);
+  font-size: calc(11px * var(--font-scale));
+}
+
+.review-save-failures__actions {
+  display: flex;
+  gap: 2px;
+}

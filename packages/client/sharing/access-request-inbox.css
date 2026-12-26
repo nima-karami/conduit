@@ -1,0 +1,15 @@
+/* A row of the needs-you list, not a box inside it. */
+.needs-access-request {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+
+.needs-access-request [role="alert"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}

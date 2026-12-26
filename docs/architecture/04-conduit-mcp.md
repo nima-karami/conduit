@@ -1,7 +1,7 @@
 # 4. Conduit MCP
 
 [← Architecture overview](README.md) · Previous:
-[3. Sessions and agents](03-sessions-and-agents.md) · Next: [5. Links](05-links.md)
+[3. Sessions and agents](03-sessions-and-agents.md) · Next: [5. Network](05-network.md)
 
 Conduit exposes a Model Context Protocol server to the agents it runs. Through it an agent
 can message other agents and the human, ask the human a question, open helper sessions, read
@@ -10,7 +10,7 @@ travels, how the caller is identified, how messages and questions are delivered,
 permissions are decided.
 
 The tool list for users is in [README.md](../../README.md). The guide agents read is
-[resources/conduit-mcp/conduit-guide.md](../../resources/conduit-mcp/conduit-guide.md).
+[apps/engine/resources/conduit-mcp/conduit-guide.md](../../apps/engine/resources/conduit-mcp/conduit-guide.md).
 
 ## Requirements
 
@@ -49,18 +49,18 @@ flowchart TB
   HOST -->|"asks and UI steps"| APP
 ```
 
-- **The host runs inside the server.** [server/mcp/index.ts](../../server/mcp/index.ts)
-  wraps [src/conduit-mcp/host.ts](../../src/conduit-mcp/host.ts) with the token store, the
+- **The host runs inside the server.** [apps/engine/mcp/index.ts](../../apps/engine/mcp/index.ts)
+  wraps [apps/engine/conduit-mcp/host.ts](../../apps/engine/conduit-mcp/host.ts) with the token store, the
   endpoint and window routing. This is what makes M4 possible.
 - **The shim holds no logic.**
-  [resources/conduit-mcp/conduit-mcp-shim.cjs](../../resources/conduit-mcp/conduit-mcp-shim.cjs)
+  [apps/engine/resources/conduit-mcp/conduit-mcp-shim.cjs](../../apps/engine/resources/conduit-mcp/conduit-mcp-shim.cjs)
   is a dependency-free relay the CLI spawns as its MCP server. It reads two environment
   variables, the endpoint and the session token, connects, and pipes messages. When the
   server restarts it reconnects and the server replays the handshake, so the CLI sees one
   uninterrupted connection (M5). The protocol is frozen in
-  [src/contracts/shim-protocol.ts](../../src/contracts/shim-protocol.ts).
+  [apps/engine/contracts/shim-protocol.ts](../../apps/engine/contracts/shim-protocol.ts).
 - **One endpoint per user-data folder**
-  ([src/conduit-mcp/endpoint-path.ts](../../src/conduit-mcp/endpoint-path.ts)), so
+  ([packages/workspace/conduit-mcp/endpoint-path.ts](../../packages/workspace/conduit-mcp/endpoint-path.ts)), so
   development and installed builds do not cross.
 
 ### A tool call, hop by hop
@@ -90,40 +90,40 @@ sequenceDiagram
 ```
 
 - **Identity (M2).** The token is 32 random bytes generated per launch. Only its hash is
-  stored ([server/mcp/token-file.ts](../../server/mcp/token-file.ts)). The host maps it to a
+  stored ([apps/engine/mcp/token-file.ts](../../apps/engine/mcp/token-file.ts)). The host maps it to a
   session and rechecks on every use, so a connection that outlives its terminal speaks for
   nobody. A connection with no token sees no tools.
 - **Handles.** Each session gets a short name such as `claude-3`, allocated from per-CLI
-  counters that never reuse a number ([src/conduit-mcp/handles.ts](../../src/conduit-mcp/handles.ts)).
+  counters that never reuse a number ([packages/workspace/conduit-mcp/handles.ts](../../packages/workspace/conduit-mcp/handles.ts)).
   The human is `you`.
 - **Re-decide at commit.** If the owner changes policy while an approval is pending, the
   change applies to that call.
 
 ## Tool families
 
-Defined in [src/conduit-mcp/tool-policy.ts](../../src/conduit-mcp/tool-policy.ts), with
-schemas in [src/conduit-mcp/tool-schemas.ts](../../src/conduit-mcp/tool-schemas.ts).
+Defined in [packages/workspace/conduit-mcp/tool-policy.ts](../../packages/workspace/conduit-mcp/tool-policy.ts), with
+schemas in [apps/engine/conduit-mcp/tool-schemas.ts](../../apps/engine/conduit-mcp/tool-schemas.ts).
 
 | Family | Tools | Needs a window? | Implemented in |
 |---|---|---|---|
-| Messaging | `list_sessions`, `send_message`, `read_inbox`, `read_attachment`, `wait_sessions`, `read_guide` | No | [tools.ts](../../src/conduit-mcp/tools.ts), [session-waits.ts](../../src/conduit-mcp/session-waits.ts) |
-| Requests to the human | `request_input`, `wait_request`, `withdraw_request`, `list_requests` | No | [request-service.ts](../../src/conduit-mcp/request-service.ts) |
-| Sessions | `list_agents`, `open_session`, `open_terminal`, `close_session`, `attach_folder` | No | [control-tools.ts](../../src/conduit-mcp/control-tools.ts) |
-| Screen | `read_screen`, `send_input`, `focus_session` | Yes | [screen-tools.ts](../../src/conduit-mcp/screen-tools.ts) |
-| Views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` | Yes | [app-control-tools.ts](../../src/conduit-mcp/app-control-tools.ts) |
-| Machines | `list_machines`, `connect_machine`, `disconnect_machine` | No | [machine-tools.ts](../../src/conduit-mcp/machine-tools.ts) |
-| Library | `browse_library`, `search_library`, `read_library` | No | [server/library/service.ts](../../server/library/service.ts) |
+| Messaging | `list_sessions`, `send_message`, `read_inbox`, `read_attachment`, `wait_sessions`, `read_guide` | No | [tools.ts](../../apps/engine/conduit-mcp/tools.ts), [session-waits.ts](../../apps/engine/conduit-mcp/session-waits.ts) |
+| Requests to the human | `request_input`, `wait_request`, `withdraw_request`, `list_requests` | No | [request-service.ts](../../apps/engine/conduit-mcp/requests/request-service.ts) |
+| Sessions | `list_agents`, `open_session`, `open_terminal`, `close_session`, `attach_folder` | No | [control-tools.ts](../../apps/engine/conduit-mcp/control-tools.ts) |
+| Screen | `read_screen`, `send_input`, `focus_session` | Yes | [screen-tools.ts](../../apps/engine/conduit-mcp/screen-tools.ts) |
+| Views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` | Yes | [app-control-tools.ts](../../apps/engine/conduit-mcp/app-control-tools.ts) |
+| Machines | `list_machines` | No | [machine-tools.ts](../../apps/engine/conduit-mcp/machine-tools.ts) |
+| Library | `browse_library`, `search_library`, `read_library` | No | [apps/engine/library/service.ts](../../apps/engine/library/service.ts) |
 
 "Needs a window" matters for unattended work. The first three families and the machine tools
 run with every window closed. Tools that show something run in the window that owns the
 caller's session, and the host reaches it through
-[src/conduit-mcp/call-flow.ts](../../src/conduit-mcp/call-flow.ts).
+[apps/engine/conduit-mcp/call-flow.ts](../../apps/engine/conduit-mcp/call-flow.ts).
 
 ## Messaging
 
 **Store.** Messages are an append-only log with attachments stored by content hash
-([src/conduit-mcp/store.ts](../../src/conduit-mcp/store.ts),
-[store-fs.ts](../../src/conduit-mcp/store-fs.ts)). Each recipient has its own delivery state.
+([apps/engine/conduit-mcp/permissions/store.ts](../../apps/engine/conduit-mcp/permissions/store.ts),
+[store-fs.ts](../../apps/engine/conduit-mcp/permissions/store-fs.ts)). Each recipient has its own delivery state.
 Priorities are `fyi`, `normal` and `urgent`.
 
 **Delivery is pull, with a push nudge.** An agent reads its inbox with `read_inbox`. To tell
@@ -143,13 +143,13 @@ flowchart TB
 
 - **A second channel.** Every tool result an agent receives also ends with an unread-message
   line, so an agent that cannot take notices still finds out.
-- **The notice carries no message content** ([notice-text.ts](../../src/conduit-mcp/notice-text.ts)).
+- **The notice carries no message content** ([notice-text.ts](../../apps/engine/conduit-mcp/notice-text.ts)).
   Peer-written text is never typed into a terminal, so one agent cannot inject keystrokes
   into another (M6).
-- **The gate** ([notice-gate.ts](../../src/conduit-mcp/notice-gate.ts)) checks that the
+- **The gate** ([notice-gate.ts](../../apps/engine/conduit-mcp/notice-gate.ts)) checks that the
   session is running and connected, quiet for a few seconds, not showing a prompt the notice
-  would answer ([screen-verdict.ts](../../src/conduit-mcp/screen-verdict.ts)), not holding an
-  unsent draft ([draft-input.ts](../../src/conduit-mcp/draft-input.ts)), and not notified in
+  would answer ([screen-verdict.ts](../../packages/workspace/conduit-mcp/screen-verdict.ts)), not holding an
+  unsent draft ([draft-input.ts](../../packages/workspace/conduit-mcp/draft-input.ts)), and not notified in
   the last thirty seconds.
 - **Typing goes through the single writer** described in
   [2. Terminal data path](02-terminal.md).
@@ -161,8 +161,8 @@ flowchart TB
 `request_input` is how an agent asks a structured question: confirm, choose, free text, or
 review a draft. The same queue carries items Conduit raises itself, such as permission asks,
 a session blocked on a prompt, or a failed auto-resume
-([request-types.ts](../../src/conduit-mcp/request-types.ts),
-[request-sources.ts](../../src/conduit-mcp/request-sources.ts)).
+([request-types.ts](../../packages/workspace/conduit-mcp/request-types.ts),
+[request-sources.ts](../../apps/engine/conduit-mcp/requests/request-sources.ts)).
 
 ```mermaid
 stateDiagram-v2
@@ -180,20 +180,20 @@ stateDiagram-v2
 ```
 
 - The call blocks for as long as the client's tool timeout allows
-  ([request-waits.ts](../../src/conduit-mcp/request-waits.ts)). Each CLI's budget is known
-  ([call-flow.ts](../../src/conduit-mcp/call-flow.ts)). If the human has not answered by
+  ([request-waits.ts](../../apps/engine/conduit-mcp/requests/request-waits.ts)). Each CLI's budget is known
+  ([call-flow.ts](../../apps/engine/conduit-mcp/call-flow.ts)). If the human has not answered by
   then, the call returns "still open" and the answer arrives later through the inbox.
 - With no window open the request waits its full time, with a tray count and an OS
   notification.
 - Caps per requester and per hour stop a looping agent from flooding the queue
-  ([request-queue.ts](../../src/conduit-mcp/request-queue.ts)).
+  ([request-queue.ts](../../apps/engine/conduit-mcp/requests/request-queue.ts)).
 - Requests are persisted in `requests.json`
-  ([request-file.ts](../../src/conduit-mcp/request-file.ts)).
+  ([request-file.ts](../../apps/engine/conduit-mcp/requests/request-file.ts)).
 
 ## Policy
 
 Every tool call is decided by one function,
-[policy-engine.ts](../../src/conduit-mcp/policy-engine.ts). The current design is the
+[policy-engine.ts](../../packages/workspace/conduit-mcp/policy-engine.ts). The current design is the
 [policy and permissions spec](../specs/2026-11-14-policy-and-permissions.md).
 
 ### The decision pipeline
@@ -218,91 +218,63 @@ flowchart TB
 - **Roles.** A role (called a profile in code) maps each tool to off, ask or on, with two
   qualifiers: whether the caller's session must be on screen, and how far the tool may reach
   (itself, sessions it opened, its window, any). Three are built in: Observer, Worker and
-  Lead ([policy-profiles.ts](../../src/conduit-mcp/policy-profiles.ts)).
+  Lead ([policy-profiles.ts](../../packages/workspace/conduit-mcp/policy-profiles.ts)).
 - **Assignments.** A role is assigned at three levels, most specific first: one session, one
   CLI, the default.
 - **Grants.** "Allow for…" creates a grant with a subject, a scope and a lifetime
-  ([grant-store.ts](../../src/conduit-mcp/grant-store.ts)). Session-scoped grants fade if
+  ([grant-store.ts](../../packages/workspace/conduit-mcp/grant-store.ts)). Session-scoped grants fade if
   unused.
 - **Several targets.** When a call touches several sessions, the strictest decision wins.
 - **Fail closed.** If the policy file cannot be read, every agent is treated as an Observer
-  ([policy-service.ts](../../src/conduit-mcp/policy-service.ts)).
+  ([policy-service.ts](../../apps/engine/conduit-mcp/permissions/policy-service.ts)).
 - **Storage.** `conduit-mcp/policy.json` in user data
-  ([policy-file.ts](../../src/conduit-mcp/policy-file.ts)).
+  ([policy-file.ts](../../packages/workspace/conduit-mcp/policy-file.ts)).
 
 ### One gate, not two (M3)
 
 Agent CLIs have their own permission prompts for MCP tools. If both prompted, the human would
 approve the same action twice. Conduit removes the CLI's prompt for Conduit's tools only, by
 allow-listing them in each CLI's configuration or launch flags
-([cli-permissions.ts](../../src/conduit-mcp/cli-permissions.ts)), and makes its own policy
+([cli-permissions.ts](../../apps/engine/conduit-mcp/permissions/cli-permissions.ts)), and makes its own policy
 the single decision
 ([single-gate spec](../specs/archive/2026-10-31-conduit-mcp-single-gate.md)).
 
 A role can also set the CLI's own native posture at launch, for Claude Code and Codex: an
 Observer launches in a read-only or plan mode, a Lead with edits accepted
-([policy-native.ts](../../src/conduit-mcp/policy-native.ts),
-[src/native-launch.ts](../../src/native-launch.ts)). This is opt-in per assignment.
+([policy-native.ts](../../packages/workspace/conduit-mcp/policy-native.ts),
+[apps/engine/agents/native-launch.ts](../../apps/engine/agents/native-launch.ts)). This is opt-in per assignment.
 
 ### Activity log (M7)
 
 Every decision is recorded with its trace: which floor, deny, grant or rule decided it
-([activity-log.ts](../../src/conduit-mcp/activity-log.ts)). A second lane records what agents
+([activity-log.ts](../../packages/workspace/conduit-mcp/activity-log.ts)). A second lane records what agents
 did natively, observed through Claude hooks and the Codex rollout log. No message bodies or
 file contents are kept. The log is capped by age and size.
 
 ## Library
 
-The Library lets an agent read skills, instructions and notes that live on the owner's main
-machine, including when the agent runs on a linked machine that has none of that setup. The
-design is the [Library spec](../specs/archive/2026-12-11-library.md).
-
-```mermaid
-flowchart TB
-  AG["Agent on a linked machine"] -->|"read_library"| SB["That machine's server"]
-  SB -->|"forwarded over the SSH link"| SA["Library machine's server"]
-  SA --> ACC{"Does the caller's role<br/>include this collection?"}
-  ACC -->|no| REF1([Refuse, revealing nothing])
-  ACC -->|yes| CONF{"Inside the source, and<br/>not a credential file?"}
-  CONF -->|no| REF2([Refuse])
-  CONF -->|yes| OUT["Return entries, hits or content"]
-```
-
-- **Model.** The owner adds **sources** (a folder or one file) and groups them into named
-  **collections** ([src/contracts/library.ts](../../src/contracts/library.ts)). A role is
-  given collections in Settings › MCP › Roles
-  ([src/library/access.ts](../../src/library/access.ts)). A role with none reads nothing.
-- **Read on demand.** Nothing is copied to the other machine. A call from a linked machine
-  is forwarded to the library machine, which decides and answers
-  ([server/network/library-link.ts](../../server/network/library-link.ts)). An edit is in
-  the next read everywhere.
-- **Read-only, and confined.** Every path is resolved and checked against its source, with
-  links followed. Files that look like credentials are never served, whatever the collection
-  says ([src/library/never-served.ts](../../src/library/never-served.ts)). A refusal does
-  not reveal whether a hidden path exists.
-- **Discovery.** A session's MCP instructions end with an index of its collections and the
-  name and description of each skill found in them
-  ([src/library/skill-meta.ts](../../src/library/skill-meta.ts)).
-- **Rejected:** copying skills onto each machine (they go stale), access for guests,
-  per-file rules on the built-in roles (named collections are easier to reason about), and
-  agent writes. These are decisions D1 to D4 in the spec.
+The Library lets an agent read skills, instructions and notes that the owner approved, on any
+machine in the network. Conduit Cloud holds it and each Engine keeps a sealed copy of what its
+owner may read, so reading works offline for a limited time
+([apps/engine/library/mirror.ts](../../apps/engine/library/mirror.ts)). The design is the
+[network Library spec](../specs/2026-12-22-network-library.md).
 
 ## Installing into each CLI
 
 There are two ways an agent CLI learns about the endpoint:
 
 - **Per launch.** For CLIs that accept it, Conduit passes the MCP server on the command line
-  each time it starts the agent ([src/mcp-launch.ts](../../src/mcp-launch.ts)). Nothing on
+  each time it starts the agent ([apps/engine/agents/mcp-launch.ts](../../apps/engine/agents/mcp-launch.ts)). Nothing on
   disk is changed.
 - **A static entry.** For CLIs that only read a config file, and for agents started by hand
   in a shell, Settings › MCP writes a `conduit` entry into the CLI's own config
-  ([install-targets.ts](../../src/conduit-mcp/install-targets.ts),
-  [install-entries.ts](../../src/conduit-mcp/install-entries.ts)). The entry contains no
+  ([install-targets.ts](../../apps/engine/conduit-mcp/install/install-targets.ts),
+  [install-entries.ts](../../packages/workspace/conduit-mcp/install-entries.ts)). The entry contains no
   endpoint and no token. Both come from the terminal's environment, so the same entry is
   inert outside Conduit.
 
 The installer classifies what is already there, backs it up, writes atomically, and repairs
-entries left by older versions ([install.ts](../../src/conduit-mcp/install.ts)).
+entries left by older versions ([install.ts](../../apps/engine/conduit-mcp/install/install.ts)).
 
 ## Alternatives we rejected
 
@@ -325,4 +297,4 @@ entries left by older versions ([install.ts](../../src/conduit-mcp/install.ts)).
 - **The allow-list entries Conduit adds to a CLI's config are never removed.**
 - **Layered assignments can surprise.** The Activity view's "why" exists for that reason.
 
-Next: [5. Links](05-links.md)
+Next: [5. Network](05-network.md)

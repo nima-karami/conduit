@@ -1,0 +1,62 @@
+.agent-control {
+  display: contents;
+}
+/* A key went nowhere: this is where control is. */
+.session-bar .agent-control__take[data-pointed] {
+  color: var(--text);
+  background: var(--state-hover-bg);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .agent-control__take[data-pointed] {
+    animation: agent-control-point 0.35s ease-in-out 3 alternate;
+  }
+}
+@keyframes agent-control-point {
+  from {
+    outline-offset: 1px;
+  }
+  to {
+    outline-offset: 4px;
+  }
+}
+/* In the agent bar's own row: a row of its own would resize the terminal of the person typing,
+   and anything lower would cover what they are reading. */
+.agent-control__ask {
+  position: absolute;
+  inset: 0;
+  z-index: 41;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 10px;
+  background: var(--raise);
+  color: var(--text);
+}
+.agent-control__question {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-control__left {
+  flex: none;
+  margin-right: auto;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.agent-control__ask > .btn {
+  flex: none;
+}
+/* The phone has no agent bar until there is something in it, so the question grows upwards over
+   the header instead of taking height from the terminal. */
+.session-bar--phone:has(> .agent-control > .agent-control__ask) {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+.session-bar--phone .agent-control__ask {
+  top: auto;
+  min-height: 44px;
+}

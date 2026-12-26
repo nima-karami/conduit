@@ -1,0 +1,7 @@
+{
+  // oxc-*: only the boundary and action checks import them, and fallow counts any script that is
+  // not a test as production.
+  "ignoreDependencies": ["electron-updater", "dompurify", "oxc-parser", "oxc-resolver"],
+  // Built for the web client and served by Conduit Cloud at these paths; no source file has them.
+  "ignoreUnresolvedImports": ["/client.css", "/libraries.css", "/__conduit/bootstrap.js"]
+}

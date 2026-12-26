@@ -1,0 +1,55 @@
+.needs-bell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--density-topctl-h);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text-dim);
+  line-height: 1;
+}
+.needs-bell:hover {
+  background: var(--state-hover-bg);
+  color: var(--state-hover-fg);
+}
+/* The count says the same thing, so the amber is not the only sign. */
+.needs-bell:has(> .topbar__badge) {
+  color: var(--amber);
+}
+.needs-bell[aria-expanded="true"] {
+  background: var(--state-sel-bg);
+  color: var(--text);
+}
+.needs-bell__mark {
+  display: inline-flex;
+  /* It swings from where a bell hangs. */
+  transform-origin: 50% 2px;
+}
+.needs-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 16px));
+  max-height: min(640px, calc(100vh - 80px));
+}
+.needs-dialog__title {
+  margin: 0;
+  padding: 14px 16px 8px;
+  font-size: calc(var(--dialog-title-size) * var(--font-scale));
+  font-weight: var(--dialog-title-weight);
+  letter-spacing: var(--dialog-title-track);
+}
+/* In line with the panel's title. */
+.needs-panel__error {
+  padding: 0 16px;
+}
+.needs-library-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.needs-agent[data-attention-kind="library"] svg {
+  flex: none;
+}

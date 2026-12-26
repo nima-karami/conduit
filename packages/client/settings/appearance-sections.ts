@@ -1,0 +1,64 @@
+/**
+ * Section taxonomy for the Settings → Appearance tab. Every control belongs to
+ * exactly one section; the modal renders one heading per section.
+ *
+ * Most `id`s map 1:1 to an `AppSettings` field; a few are composite:
+ *  - `sessionCard`  → cardTitle / cardSubtitle / cardDetail
+ */
+export type AppearanceControlId =
+  | 'theme'
+  | 'fontUi'
+  | 'fontMono'
+  | 'fontSize'
+  | 'density'
+  | 'wordWrap'
+  | 'editorMinimap'
+  | 'editorChangeMarkers'
+  | 'autoSave'
+  | 'htmlDefaultView'
+  | 'surfaceColor'
+  | 'codeOpacity'
+  | 'iconPack'
+  | 'sessionCard';
+
+export type AppearanceSectionId = 'theme' | 'typography' | 'editor' | 'explorer' | 'sessions';
+
+export interface AppearanceSection {
+  id: AppearanceSectionId;
+  /** Heading shown above the section's controls. */
+  title: string;
+  /** Controls in this section, in display order. */
+  controls: AppearanceControlId[];
+}
+
+/** The grouped Appearance layout; order here is on-screen order, top to bottom. */
+export const APPEARANCE_SECTIONS: readonly AppearanceSection[] = [
+  { id: 'theme', title: 'Theme & color', controls: ['theme'] },
+  {
+    id: 'typography',
+    title: 'Typography',
+    controls: ['fontUi', 'fontMono', 'fontSize', 'density'],
+  },
+  {
+    id: 'editor',
+    title: 'Editor & code',
+    controls: [
+      'wordWrap',
+      'editorMinimap',
+      'editorChangeMarkers',
+      'autoSave',
+      'htmlDefaultView',
+      'surfaceColor',
+      'codeOpacity',
+    ],
+  },
+  { id: 'explorer', title: 'Explorer', controls: ['iconPack'] },
+  { id: 'sessions', title: 'Session cards', controls: ['sessionCard'] },
+];
+
+/** Every control id that appears somewhere in the taxonomy, flattened in order. */
+export function appearanceControlIds(
+  sections: readonly AppearanceSection[] = APPEARANCE_SECTIONS,
+): AppearanceControlId[] {
+  return sections.flatMap((s) => s.controls);
+}

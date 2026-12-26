@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.webview.json",
+  "compilerOptions": { "typeRoots": ["../../node_modules/@types"] },
+  "include": [".", "../../packages/client/types", "../../packages/assets"],
+  "exclude": ["node_modules", "out"]
+}

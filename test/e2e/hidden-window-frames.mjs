@@ -11,8 +11,6 @@
  * with its page. It must not be live when a renderer dies, so a scenario crashes one only through
  * `crashRenderer`.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { evaluateMain, patchMain } from './main-process-patch.mjs';
 
 /** Draw every window `app` has or opens. Web tabs draw at the rate of the window holding them. */
@@ -243,63 +241,15 @@ export function assertDraws({ tookMs, before, after }, what) {
 }
 
 /**
- * Whether the decorative background should be turned off in this profile. Drawn at full rate in
- * software, as on the runners, the default aurora takes most of a core in the GPU process and page
- * loads stall for 20 s and more; with no background they take their usual 3-4 s (measured on
- * Windows runners, run 50671924822). A scenario keeps the default by passing
- * `defaultBackground: true`, or any background by writing it into its profile's settings.json.
- * Screenshots taken for the screens ledger (CONDUIT_E2E_SHOTS) keep the default, as users see it.
- * @param {string} userDataDir
- */
-export function backgroundToStill(userDataDir) {
-  if (process.env.CONDUIT_E2E_SHOTS) return false;
-  const file = join(userDataDir, 'settings.json');
-  if (!existsSync(file)) return true;
-  try {
-    return !('background' in (JSON.parse(readFileSync(file, 'utf8'))?.settings ?? {}));
-  } catch {
-    return true;
-  }
-}
-
-/**
- * Turn the background off through the app's own settings message once it has started. Written into
- * settings.json before the launch instead, a fresh profile would look like an upgraded install and
- * get the release-notes toast.
- */
-export async function stillBackground(page) {
-  await page.waitForFunction(() => !!window.agentDeck);
-  await page.evaluate(() =>
-    window.agentDeck.post({
-      type: 'updateSettings',
-      settings: { ...window.agentDeck.initialSettings, background: 'none' },
-    }),
-  );
-  await page.waitForFunction(() => document.documentElement.dataset.background === 'none');
-}
-
-/**
  * Keep the overlay's composited backdrop while isolating it from decorative motion. In software
  * rendering, anything moving under a blurred backdrop takes every core in the GPU process, which
  * outranks the test and the app's main process: a message the page already had then reaches the test
- * seconds late (up to 13 s on Windows runners, run 50751034273). A working session's spinner is
- * enough, and a shell shows one just after it starts.
+ * seconds late (up to 13 s on Windows runners, run 50751034273). A working agent's mark or a spinner
+ * is enough, and a shell shows one just after it starts.
  */
-export async function pauseOverlayBackground(page) {
+export async function pauseOverlaySpinners(page) {
+  // The app's own still poses, so nothing that reads as working stops reading as working.
   await page.evaluate(() => {
-    // Keep .bgfx and .theatre aligned with the motion-pause selectors in webview/styles.css. The
-    // spinner's still arc reads as Working too, as it does under reduced motion.
-    const isDecorative = (target) =>
-      target instanceof Element && target.closest('.bgfx, .theatre, .agentmark__spin');
-    const freeze = () => {
-      for (const animation of document.getAnimations()) {
-        const target = animation.effect?.target;
-        if (isDecorative(target)) animation.pause();
-      }
-    };
-    document.addEventListener('animationstart', (event) => {
-      if (isDecorative(event.target)) freeze();
-    });
-    freeze();
+    document.documentElement.dataset.reduceMotion = 'true';
   });
 }

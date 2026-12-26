@@ -11,7 +11,7 @@ import { findByCmdline, killTree, readProcTable } from './proc-table.mjs';
 const require = createRequire(import.meta.url);
 const runtimeIdentity = () => require('../../out/server/instance-names.js');
 
-// Mirror STOP_ALL_*_TIMEOUT_MS and SERVER_PROTOCOL_GENERATION in src/contracts/server-protocol.ts
+// Mirror STOP_ALL_*_TIMEOUT_MS and SERVER_PROTOCOL_GENERATION in packages/workspace/contracts/server-protocol.ts
 // (pinned by the unit test).
 export const STOP_ALL_CONNECT_TIMEOUT_MS = 5_000;
 export const STOP_ALL_ANSWER_TIMEOUT_MS = 20_000;
@@ -208,18 +208,10 @@ const SCAN_WAIT_MS = 15_000;
 /** Under SCAN_WAIT_MS, so a hung listing leaves time to ask again. */
 const SCAN_TIMEOUT_MS = 5_000;
 
-const wqlLike = (value) =>
-  value
-    .replaceAll(BACKSLASH, BACKSLASH + BACKSLASH)
-    .replaceAll("'", `${BACKSLASH}'`)
-    .replaceAll('[', '[[]')
-    .replaceAll('%', '[%]')
-    .replaceAll('_', '[_]');
-
 /**
  * The processes of one profile, as `{ ProcessId, ParentProcessId, Name, CommandLine }` rows: the
  * ones whose command line names it, plus their parents and children (the core and its holders).
- * Linux reads /proc, macOS uses ps, and Windows asks CIM with profile and PID filters.
+ * Linux reads /proc, macOS uses ps, and Windows asks CIM for every process.
  */
 export function listProfileProcs(
   userDataDir,
@@ -252,30 +244,17 @@ export function listProfileProcs(
     return profileRows(table, needles);
   }
   if (platform !== 'win32') return [];
-  const filter = `ProcessId <> ${process.pid} AND (${needles
-    .map((needle) => `CommandLine LIKE '%${wqlLike(needle)}%'`)
-    .join(' OR ')})`;
+  // Each CIM query walks every process, however narrow, so one without a filter is the cheapest.
   const script = `
     $ErrorActionPreference = 'Stop'
-    $seeds = @(Get-CimInstance Win32_Process -Filter $env:E2E_SCAN_FILTER -ErrorAction Stop)
-    $rows = @($seeds)
-    if ($seeds.Count -gt 0) {
-      $relatedFilter = @(
-        foreach ($row in $seeds) {
-          if ($row.ParentProcessId -gt 0) { "ProcessId = " + $row.ParentProcessId }
-          "ParentProcessId = " + $row.ProcessId
-        }
-      ) -join ' OR '
-      $rows += @(Get-CimInstance Win32_Process -Filter $relatedFilter -ErrorAction Stop)
-    }
-    ConvertTo-Json -InputObject @($rows | Sort-Object ProcessId -Unique | Select-Object ProcessId,ParentProcessId,Name,CommandLine) -Compress
+    $rows = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine -ErrorAction Stop)
+    ConvertTo-Json -InputObject @($rows | Select-Object ProcessId,ParentProcessId,Name,CommandLine) -Compress
   `;
   const r = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
     windowsHide: true,
     timeout: timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, E2E_SCAN_FILTER: filter },
   });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(`PowerShell exit ${r.status ?? r.signal}`);
@@ -292,7 +271,16 @@ export function listProfileProcs(
     )
   )
     throw new Error('invalid process table');
-  return parsed;
+  // Windows paths compare without case.
+  const table = parsed.map((p) => ({
+    pid: p.ProcessId,
+    ppid: p.ParentProcessId,
+    comm: p.Name,
+    cmdline: p.CommandLine?.toLowerCase() ?? null,
+  }));
+  const lower = needles.map((needle) => needle.toLowerCase());
+  const picked = new Set(profileRows(table, lower).map((p) => p.ProcessId));
+  return parsed.filter((p) => picked.has(p.ProcessId));
 }
 
 /**
@@ -467,7 +455,7 @@ const realExec = (bin, args, opts) =>
  * @param {{ userDataDir: string, log: (...a: any[]) => void, platform?: string, tmpdir: string,
  *   env?: Record<string, string | undefined>, exec?: Exec, stopAll?: typeof stopAllViaServer,
  *   appVersion?: string, listProcs?: (timeoutMs: number) => ProcessRow[],
- *   waitMs?: number, scanWaitMs?: number, linuxProc?: {readTable: typeof readProcTable, readFile: typeof readFileSync, kill: typeof killTree} }} o
+ *   waitMs?: number, scanWaitMs?: number, unverified?: (reason: string) => void, linuxProc?: {readTable: typeof readProcTable, readFile: typeof readFileSync, kill: typeof killTree} }} o
  */
 export async function teardownScenarioServer({
   userDataDir,
@@ -481,6 +469,7 @@ export async function teardownScenarioServer({
   listProcs,
   waitMs = LEFTOVER_WAIT_MS,
   scanWaitMs = SCAN_WAIT_MS,
+  unverified = () => {},
   linuxProc,
 }) {
   const names = teardownNames(userDataDir, platform, tmpdir);
@@ -517,6 +506,7 @@ export async function teardownScenarioServer({
     const scanDeadline = Date.now() + scanWaitMs;
     const pause = () => new Promise((resolve) => setTimeout(resolve, LEFTOVER_POLL_MS));
     let quiet = false;
+    let seen = '';
     try {
       for (;;) {
         let procs;
@@ -542,12 +532,15 @@ export async function teardownScenarioServer({
           ...endpoints,
         ];
         if (survivors.length === 0) {
+          seen = '';
           if (quiet || waitMs === 0) return true;
           quiet = true;
         } else {
           quiet = false;
+          seen = survivors.join(', ');
           if (Date.now() >= deadline) {
-            log(`teardown: STILL RUNNING for this profile: ${survivors.join(', ')}`);
+            log(`teardown: STILL RUNNING for this profile: ${seen}`);
+            unverified(`still running: ${seen}`);
             return false;
           }
           if (linuxHc.length) stopLinuxHc(linuxHc, log, exec, linuxProc?.kill);
@@ -557,11 +550,18 @@ export async function teardownScenarioServer({
         await pause();
       }
     } catch (e) {
-      log(`teardown: process scan failed: ${e?.code ?? e?.message ?? e}`);
+      const cause = e?.code ?? e?.message ?? e;
+      log(`teardown: process scan failed: ${cause}`);
+      const why =
+        e?.code === 'ETIMEDOUT'
+          ? `the process list did not answer (${cause})`
+          : `the process scan failed (${cause})`;
+      unverified(seen ? `${why}; last seen running: ${seen}` : why);
       return false;
     }
   } catch (e) {
     log(`teardown: failed: ${e?.message || e}`);
+    unverified(`teardown failed (${e?.message || e})`);
     return false;
   }
 }

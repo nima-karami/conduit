@@ -8,28 +8,34 @@ on:
   workflow_dispatch:
   # release.yml runs this before it publishes the Mac files, unless the same tree already passed.
   workflow_call:
+    inputs:
+      isolated:
+        description: Use a test-plan concurrency group
+        type: boolean
+        default: false
   # Only the updater and the signing it depends on: this takes far longer than the small Mac job.
   pull_request:
     paths:
       - '.github/workflows/mac-update.yml'
-      - 'build/fetch-runtime.mjs'
-      - 'build/mac-sign*'
-      - 'build/runtime-pins.json'
-      - 'electron/deb-install-failure.ts'
-      - 'electron/mac-lifecycle.ts'
-      - 'electron/relaunch.ts'
-      - 'electron/updater.ts'
+      - 'apps/desktop/packaging/fetch-runtime.mjs'
+      - 'apps/desktop/packaging/mac-sign*'
+      - 'packages/runtime/runtime-pins.json'
+      - 'apps/desktop/main/deb-install-failure.ts'
+      - 'apps/desktop/main/shell/mac-lifecycle.ts'
+      - 'apps/desktop/main/relaunch.ts'
+      - 'apps/desktop/main/updater.ts'
       - 'package-lock.json'
       - 'package.json'
+      - 'apps/desktop/packaging/electron-builder.json'
       - 'test/e2e/mac-installed-app.mjs'
-      - 'test/e2e/mac-process-helpers.mjs'
+      - 'test/e2e/helpers/mac-process-helpers.mjs'
       - 'test/e2e/mac-signed-update.mjs'
       - 'test/e2e/proc-table.mjs'
-      - 'tools/mac-environment.mjs'
-      - 'tools/mac-keychain.mjs'
-      - 'tools/mac-signing-cert.mjs'
-      - 'tools/mac-test-build.mjs'
-      - 'webview/components/update-card.tsx'
+      - 'tools/release/mac-environment.mjs'
+      - 'tools/release/mac-keychain.mjs'
+      - 'tools/release/mac-signing-cert.mjs'
+      - 'tools/release/mac-test-build.mjs'
+      - 'packages/client/release-notes/update-card.tsx'
 
 permissions:
   contents: read
@@ -37,7 +43,7 @@ permissions:
 # A test cancelled after it began blocks its tree's Mac files (ci-mac-proof.mjs), so only a pull
 # request, whose newer push brings a new tree, cancels the run before it. The rest wait their turn.
 concurrency:
-  group: mac-update-${{ github.ref }}
+  group: ${{ inputs.isolated && 'test-plan-' || '' }}mac-update-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -55,14 +61,14 @@ jobs:
       - run: npm ci
         env:
           HUSKY: '0'
-      - run: node build/fetch-runtime.mjs
+      - run: node apps/desktop/packaging/fetch-runtime.mjs
       - name: Make two throwaway certificates
         run: |
-          node tools/mac-signing-cert.mjs throwaway --out "$RUNNER_TEMP/own.p12"
-          node tools/mac-signing-cert.mjs throwaway --out "$RUNNER_TEMP/foreign.p12"
+          node tools/release/mac-signing-cert.mjs throwaway --out "$RUNNER_TEMP/own.p12"
+          node tools/release/mac-signing-cert.mjs throwaway --out "$RUNNER_TEMP/foreign.p12"
       - name: Build the old version
         run: &build >-
-          node tools/mac-test-build.mjs --feed http://127.0.0.1:8123/
+          node tools/release/mac-test-build.mjs --feed http://127.0.0.1:8123/
           --version "$VERSION" --cert "$RUNNER_TEMP/$CERT.p12" --out "dist/mac-test/$OUT"
         env: { VERSION: 1.0.0, CERT: own, OUT: old }
       - name: Build the new version

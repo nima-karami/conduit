@@ -1,4 +1,4 @@
-Fresh-context architecture critique of docs/plans/2026-11-18-mcp-full-screen.plan.md (reviewer did not see the design backstory). Advisory; the conductor's responses are in the plan's "Settled decisions" and "Decisions Needed".
+Fresh-context architecture critique of the full-screen Settings plan (`d12dfb8e:docs/plans/2026-11-18-mcp-full-screen.plan.md`) (reviewer did not see the design backstory). Advisory; the conductor's responses are in the plan's "Settled decisions" and "Decisions Needed".
 
 **Verdict: REVISE.** The container approach is sound and has precedent in `.board`, but two specified behaviours are not backed by the plan (agent-focused deep links, focus restore into an `inert` tree). Several contracts and one slice ordering also have holes that should be fixed before coding.
 

@@ -1,0 +1,564 @@
+/* Boards NT3_13, NT3_15 and NT6_05. Every size that repeats is a row or a gap; colours are tokens only. */
+.modal.fb-dialog {
+  width: 860px;
+  height: 600px;
+  overflow: hidden;
+}
+.fb {
+  --fb-row: calc(42px * var(--font-scale));
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template:
+    "head path actions machine" auto
+    "places main main main" minmax(0, 1fr)
+    "foot foot foot foot" auto / minmax(196px, max-content) minmax(0, 1fr) auto auto;
+  outline: none;
+  font-size: calc(13px * var(--font-scale));
+}
+.fb__head,
+.fb-path,
+.fb__actions,
+.fb__machine {
+  display: flex;
+  align-items: center;
+  min-height: 54px;
+  border-bottom: 1px solid var(--border);
+}
+.fb__head {
+  grid-area: head;
+  gap: 12px;
+  padding-inline: 14px 12px;
+}
+.fb__title {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: calc(var(--dialog-title-size) * var(--font-scale));
+  font-weight: var(--dialog-title-weight);
+  letter-spacing: var(--dialog-title-track);
+}
+.fb__machine {
+  grid-area: machine;
+  gap: 9px;
+  min-width: 0;
+  padding-inline: 12px 24px;
+  color: var(--text-dim);
+}
+
+.fb-places {
+  grid-area: places;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 12px;
+  border-inline-end: 1px solid var(--border);
+}
+.fb-places__group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fb-place {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.fb-place svg,
+.fb-row__icon svg {
+  flex: 0 0 auto;
+}
+.fb-place__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-place__name--short {
+  display: none;
+}
+
+.fb-path {
+  grid-area: path;
+  gap: 8px;
+  min-width: 0;
+  font-size: calc(12px * var(--font-scale));
+}
+.fb__actions {
+  grid-area: actions;
+  gap: 4px;
+}
+/* Not on the board, so the folder's path and its actions wait for the pointer or the keyboard.
+   The reveal names what it reveals: a `:has` rule ending in `*` is checked again on every change
+   anywhere in the page, which froze terminals that draw with the DOM. */
+.fb :is(.fb-path:not(.fb-path--field), .fb__actions) > :is(.iconbtn, .fb-path__crumbs) {
+  opacity: 0;
+}
+.fb:is(:hover, [data-keys]) :is(.fb-path, .fb__actions) > :is(.iconbtn, .fb-path__crumbs),
+.fb
+  .fb__actions:has(> [aria-expanded="true"], > [aria-pressed="true"])
+  > :is(.iconbtn, .fb-path__crumbs) {
+  opacity: 1;
+}
+.fb-path__crumbs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.fb-path__crumb,
+.fb-path__here {
+  min-width: 1.5em;
+  overflow: hidden;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-path__crumb {
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.fb-path__here {
+  flex: 0 1 auto;
+  font-weight: 600;
+  cursor: text;
+}
+.fb-path__slash {
+  padding-inline: 4px;
+  color: var(--text-dim);
+}
+.fb-path__edit {
+  flex: 0 0 auto;
+}
+.fb-path__icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  color: var(--text-dim);
+}
+.fb-path__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  outline: none;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+}
+
+.fb__main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 12px 12px 13px;
+}
+.fb-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 12px;
+  color: var(--amber);
+}
+.fb-notice__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fb__rows {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.fb-list {
+  height: 100%;
+  overflow-y: auto;
+  border-radius: var(--r-ctl);
+  outline: none;
+}
+/* With a row marked, that row is the focus; a ring round the whole list would say it twice. */
+.fb-list[aria-activedescendant]:focus-visible {
+  box-shadow: none;
+}
+.fb-list__all {
+  position: relative;
+}
+.fb-list__near {
+  position: absolute;
+  inset-inline: 0;
+}
+/* Every column has its width before its content arrives, so a late branch or count moves nothing. */
+.fb-row {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) 32px 156px 14px;
+  align-items: center;
+  gap: 12px;
+  height: var(--fb-row);
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  cursor: default;
+  user-select: none;
+}
+.fb-row__icon,
+.fb-row__go,
+.fb-row__agents,
+.fb-row__branch {
+  color: var(--text-dim);
+}
+.fb-row__icon,
+.fb-row__go {
+  display: grid;
+  place-items: center;
+}
+.fb-row__name {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.fb-row__label {
+  flex: 0 1 auto;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-row__where {
+  flex: 1 1 0;
+  color: var(--text-dim);
+  font-size: calc(11.5px * var(--font-scale));
+  text-align: left;
+}
+.fb-row__agents > span,
+.fb-row__branch > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: calc(13px * var(--font-scale));
+}
+.fb-row__branch > span {
+  justify-content: flex-end;
+}
+.fb-row__branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-row:hover,
+.fb-row--cursor {
+  background: var(--state-hover-bg);
+}
+.fb-row[aria-selected="true"] {
+  background: var(--state-sel-bg);
+}
+.fb-row[aria-disabled="true"] {
+  color: var(--text-dim);
+}
+/* The chosen row already stands out by its fill. */
+.fb-list:focus-visible .fb-row--cursor:not([aria-selected="true"]) {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+/* With no row to carry it, the list itself shows where the keys go. */
+.fb-list:focus-visible:not([aria-activedescendant]) {
+  box-shadow: inset 0 0 0 1px var(--border-2);
+}
+/* Still read, so muted by colour: opacity took the text below contrast. */
+.fb--offline .fb-list {
+  --text: var(--text-dim);
+  color: var(--text-dim);
+}
+.fb--offline .fb-row__icon {
+  opacity: 0.45;
+}
+.fb-skeleton {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.fb-skeleton > span {
+  display: block;
+  height: 11px;
+  width: 34%;
+  margin: calc((var(--fb-row) - 11px) / 2) 40px;
+  border-radius: var(--r-badge);
+  background: rgba(var(--overlay), 0.07);
+}
+.fb-skeleton > span:nth-child(3n + 2) {
+  width: 22%;
+}
+.fb-skeleton > span:nth-child(3n) {
+  width: 28%;
+}
+.fb__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+.fb__cut {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 12px 2px;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--font-scale));
+}
+.fb__foot {
+  grid-area: foot;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 57px;
+  padding: 0 18px;
+  border-top: 1px solid var(--border);
+}
+.fb__chosen {
+  flex: 1;
+  color: var(--text-dim);
+  text-align: left;
+}
+.fb :is(.iconbtn, .fb-place)[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.fb :is(.iconbtn, .fb-place, .fb-path__crumb):hover:not([aria-disabled="true"]) {
+  background: rgba(var(--overlay), 0.06);
+  color: var(--text);
+}
+.fb__hidden[aria-pressed="true"] {
+  color: var(--state-on-fg);
+}
+/* A finger has no hover to find these with. */
+@media (hover: none) {
+  .fb :is(.fb-path:not(.fb-path--field), .fb__actions) > :is(.iconbtn, .fb-path__crumbs) {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 640px) {
+  .modal.fb-dialog {
+    width: 100vw;
+    max-width: none;
+    height: var(--phone-viewport-height, 100dvh);
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: var(--bg);
+  }
+  .fb {
+    --fb-row: calc(56px * var(--font-scale));
+    grid-template:
+      "back title actions" auto
+      "back machine actions" auto
+      "places places places" auto
+      "path path path" auto
+      "main main main" minmax(0, 1fr)
+      "foot foot foot" auto / auto minmax(0, 1fr) auto;
+  }
+  .fb :is(.fb__machine, .fb-places, .fb-path, .fb__actions, .fb__foot) {
+    border: 0;
+  }
+  .fb :is(.fb-path:not(.fb-path--field), .fb__actions) > :is(.iconbtn, .fb-path__crumbs) {
+    opacity: 1;
+  }
+  .fb__head {
+    display: contents;
+  }
+  .fb__head > .iconbtn {
+    grid-area: back;
+    align-self: center;
+    margin-inline: 6px;
+  }
+  .fb :is(.fb__head, .fb__actions) .iconbtn {
+    width: 44px;
+    height: 44px;
+  }
+  .fb__title {
+    grid-area: title;
+    align-self: end;
+    padding-top: 12px;
+    font-size: calc(17px * var(--font-scale));
+  }
+  .fb__machine {
+    align-self: start;
+    min-height: 0;
+    padding: 0 0 8px;
+    font-size: calc(12px * var(--font-scale));
+  }
+  .fb__machine svg {
+    display: none;
+  }
+  .fb__actions {
+    gap: 0;
+    min-height: 0;
+    padding: 6px 6px 0 0;
+  }
+  .fb-places {
+    display: flex;
+    gap: 8px;
+    overflow: auto hidden;
+    padding: 0 16px 4px;
+    scrollbar-width: none;
+  }
+  .fb-places__group,
+  .fb-places__group + .fb-places__group {
+    display: flex;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .fb-place {
+    gap: 7px;
+    width: auto;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+  }
+  .fb-place[aria-current] {
+    border-color: transparent;
+    background: var(--state-sel-bg);
+    color: var(--text);
+  }
+  .fb-place__name--long {
+    display: none;
+  }
+  .fb-place__name--short {
+    display: inline;
+  }
+  .fb-path {
+    min-height: 40px;
+    padding: 4px 12px 0;
+  }
+  .fb-path > .fb-path__up {
+    display: none;
+  }
+  .fb-path__here {
+    color: var(--text-dim);
+  }
+  .fb__main {
+    padding: 0 16px;
+  }
+  .fb-row {
+    grid-template: "icon name go" auto "icon branch go" auto / 18px minmax(0, 1fr) 14px;
+    align-content: center;
+    gap: 0 14px;
+    padding: 0 12px;
+    border-width: 0 0 1px;
+    border-color: var(--border);
+    border-radius: 0;
+  }
+  .fb-row__icon {
+    grid-area: icon;
+    color: var(--text);
+  }
+  .fb-row__icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .fb-row__name {
+    grid-area: name;
+    font-size: calc(14.5px * var(--font-scale));
+    font-weight: 600;
+  }
+  .fb-row__branch {
+    grid-area: branch;
+  }
+  /* Under the name here, so it starts where the name does. */
+  .fb-row__branch > span {
+    justify-content: flex-start;
+  }
+  .fb-row__branch svg,
+  .fb-row__agents {
+    display: none;
+  }
+  .fb-row__go {
+    grid-area: go;
+  }
+  .fb-skeleton > span {
+    margin-inline: 32px;
+  }
+  .fb__foot {
+    display: grid;
+    padding: 8px 16px 22px;
+  }
+  .fb__chosen {
+    color: var(--text-dim);
+  }
+  .fb__foot > .fb__cancel {
+    display: none;
+  }
+  .fb__foot > .fb__choose {
+    min-height: 44px;
+    font-size: calc(14px * var(--font-scale));
+  }
+}
+@media (forced-colors: active) {
+  .fb-row[aria-selected="true"] {
+    border-color: Highlight;
+  }
+}
+.fb-stay:not([hidden]) {
+  display: contents;
+}
+.modal.fb-confirm {
+  width: min(420px, calc(100vw - 24px));
+}
+.fb-confirm__title {
+  display: flex;
+  align-items: center;
+  min-height: 53px;
+  margin: 0;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(var(--dialog-title-size) * var(--font-scale));
+  font-weight: var(--dialog-title-weight);
+  letter-spacing: var(--dialog-title-track);
+}
+.fb-confirm__path {
+  padding: 16px 24px 0;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.fb-confirm__text,
+.fb-confirm__error {
+  margin: 0;
+  padding: 8px 24px 0;
+  font-size: calc(12.5px * var(--font-scale));
+}
+.fb-confirm__text {
+  color: var(--text-dim);
+}
+.fb-confirm__error {
+  color: var(--danger);
+}
+.fb-confirm .modal__foot {
+  margin-top: 16px;
+}

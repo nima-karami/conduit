@@ -6,7 +6,7 @@
  *      to measure frame cadence + long tasks during a load window.
  *   2. A report protocol — emitReport prints a `##PERF##` sentinel line the run-stress runner
  *      parses back into docs/runs/2026-07-07-stress-load/baseline.json, plus a human line.
- *   3. Load generators — file trees, big files, heavy markdown, and the shared arch corpus.
+ *   3. Load generators — file trees, big files, heavy markdown.
  *
  * Assert vs advisory (spec 2026-07-07-stress-load-testing.md): assertInvariant() FAILS the
  * scenario (structural regressions — windowing broke, scrollback uncapped). The numbers in
@@ -17,7 +17,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assert, closeApp, finishScenario, launchApp, makeLog } from '../harness.mjs';
-import { makeArchCorpus } from './arch-corpus.mjs';
 
 /** Init a throwaway git repo (quiet, no signing) and return its dir. */
 export function initGitRepo(dir) {
@@ -45,7 +44,6 @@ export {
   REPO,
   tapBridge,
 } from '../harness.mjs';
-export { makeArchCorpus } from './arch-corpus.mjs';
 
 /**
  * Structural invariant. Same failure semantics as assert (throws → scenario exits 1), but
@@ -181,75 +179,8 @@ export function emitReport(name, report, extra = {}) {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Canvas opener (extracted from arch-node-graph.e2e.mjs)
-// ──────────────────────────────────────────────────────────────────────────────
-
-/**
- * Open the architecture canvas via the command palette. Retried 4× because on a saturated
- * machine the palette/shortcut occasionally doesn't register (env flake, not a product bug).
- * Returns true once a node has rendered.
- */
-export async function openArchCanvas(page) {
-  await page
-    .locator('.xterm-helper-textarea')
-    .first()
-    .waitFor({ state: 'attached', timeout: 20000 });
-  for (let attempt = 0; attempt < 4; attempt++) {
-    await page
-      .locator('.xterm-helper-textarea')
-      .first()
-      .focus()
-      .catch(() => {});
-    await page.keyboard.press('Control+Backquote');
-    await page.waitForTimeout(250);
-    await page.keyboard.press('Control+Shift+P');
-    const palette = await page
-      .locator('.palette')
-      .first()
-      .waitFor({ state: 'visible', timeout: 3000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!palette) continue;
-    await page.keyboard.type('architecture');
-    await page.keyboard.press('Enter');
-    const opened = await page
-      .locator('.archnode')
-      .first()
-      .waitFor({ timeout: 8000 })
-      .then(() => true)
-      .catch(() => false);
-    if (opened) {
-      // A large corpus must auto-layout before the __archDoc effect commits — allow generous time.
-      await page.waitForFunction(() => !!window.__archDoc, null, { timeout: 30000 });
-      return true;
-    }
-    await page.keyboard.press('Escape').catch(() => {});
-  }
-  return false;
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
 // Load generators
 // ──────────────────────────────────────────────────────────────────────────────
-
-/** Wrap an ArchDoc in the on-disk `.conduit/architecture.json` envelope. */
-export function archEnvelope(doc) {
-  return { conduit: 1, kind: 'architecture', updatedAt: Date.now(), data: doc };
-}
-
-/**
- * Write a large ArchDoc corpus to a project's `.conduit/architecture.json` so opening the
- * canvas loads it through the REAL host path (requestArchitecture → readArchitectureForProject).
- */
-export function seedArchCorpus(projectRoot, opts) {
-  const doc = makeArchCorpus(opts);
-  mkdirSync(join(projectRoot, '.conduit'), { recursive: true });
-  writeFileSync(
-    join(projectRoot, '.conduit', 'architecture.json'),
-    JSON.stringify(archEnvelope(doc)),
-  );
-  return doc;
-}
 
 /** Create `count` small files under `dir` (flat). Returns dir. */
 export function makeManyFiles(dir, count) {

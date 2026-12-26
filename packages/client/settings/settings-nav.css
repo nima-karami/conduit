@@ -1,0 +1,80 @@
+/* The list and the page are surfaces of their own, as the Dashboard's are (its frame says how). */
+.settings__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.settings__main[hidden] {
+  display: none;
+}
+.settings-page:not([data-phone]) :is(.settings__nav, .settings__main) {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  box-shadow: var(--elev-1);
+}
+/* The rule above outweighs the motion's own, which draws a moving panel behind it. */
+.settings-page:not([data-phone]) :is(.settings__nav, .settings__main)[data-surface][data-moving] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.settings__head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 62px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.settings__title {
+  margin: 0;
+  font-size: calc(23px * var(--font-scale));
+  font-weight: var(--title-weight);
+  letter-spacing: var(--title-track);
+}
+.settings__headactions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.settings__navsep {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 8px 10px;
+  background: var(--border);
+}
+
+/* A phone: the whole screen, one level at a time. */
+.settings-page[data-phone] {
+  inset: 0 0 auto;
+  height: var(--phone-viewport-height, 100%);
+  background: linear-gradient(var(--panel), var(--panel)), var(--ground);
+}
+.settings-page[data-phone] .settings__body {
+  flex-direction: column;
+}
+.settings-page[data-phone] .settings__nav {
+  flex: 1;
+  width: auto;
+}
+.settings-page[data-phone] .settings__head {
+  border-bottom: 0;
+  padding: 8px 16px;
+}
+.settings-page[data-phone] :is(.settings__navitem, .settings-page__back, .settings-page__up) {
+  min-height: 44px;
+}
+.settings-page__up {
+  align-self: flex-start;
+  min-width: 44px;
+  margin: 4px 6px 0;
+}
+.settings__nav[hidden],
+.settings__pane[hidden] {
+  display: none;
+}

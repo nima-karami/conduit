@@ -1,0 +1,182 @@
+/* Liquid Night: colour, shadow and wash. The default, so it is stated on :root and another theme
+   starts from it. Shape and type are in ../liquid/shape.css.
+   Look: design/reference/liquid-night/. The Colour option's four hues are at the end. */
+:root {
+  color-scheme: dark;
+  --bg: #060409;
+  --panel: #08080c;
+  --panel-2: rgba(255, 255, 255, 0.05);
+  --raise: #101117;
+  --border: rgba(255, 255, 255, 0.158);
+  --border-2: rgba(255, 255, 255, 0.22);
+
+  --text: #ffffff;
+  --text-dim: #b3b9cc;
+  --text-faint: #8f96ae;
+
+  --accent: #ff7dac;
+  /* The solid fill of a primary control, a shade deeper than --accent, which is also text. */
+  --accent-fill: #ff4f90;
+  /* The hue of a selection wash, as channels. */
+  --hot: 255, 79, 144;
+  --cool: #2a1a78;
+
+  /* Foreground that reads on top of a solid --accent fill (e.g. .btn--primary). */
+  --on-accent: #0b0a10;
+
+  /* A switch that is off, and the knob on it either way. */
+  --control-off: #4b5270;
+  --knob: #ffffff;
+
+  --scrollbar-thumb: rgba(255, 255, 255, 0.1);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.22);
+
+  /* Neutral hover and fill wash as RGB channels; each call site keeps its own alpha. */
+  --overlay: 255, 255, 255;
+
+  --green: #5fd0a0;
+  --red: #ff8a66;
+  /* Attention. Named by role, not by colour. */
+  --amber: #f2b24c;
+  --cyan: #67c1c0;
+  --blue: #a9b8ff;
+  --violet: #c5a8ff;
+
+  /* Session identity marks (CON-147). */
+  --mark-panel: #08080c;
+  --mark-ink: #ffffff;
+  --mark-dim: #b3b9cc;
+  --mark-claude: #ee9475;
+  --mark-cube-top: #d7dae6;
+  --mark-cube-left: #8f96ae;
+  --mark-agent: #a9b8ff;
+  --mark-gemini-a: #7fa8ff;
+  --mark-gemini-b: #c5a8ff;
+  --mark-pwsh-fill: #3a78d6;
+  --mark-pwsh-ink: #ffffff;
+  --mark-opencode-frame: #3b3f4b;
+  --mark-opencode: #ffffff;
+
+  /* ---- material ---- */
+  --elev-1: 0 10px 30px rgba(0, 0, 0, 0.35); /* panels */
+  --elev-2: 0 2px 14px rgba(0, 0, 0, 0.5); /* terminal */
+  --elev-3: 0 18px 36px rgba(0, 0, 0, 0.5); /* menus, popovers */
+  --win-hairline: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  /* Dialog scrim. */
+  --scrim: rgba(4, 2, 8, 0.48);
+
+  /* The window ground where no scene is drawn: deep near-black with soft coloured light. */
+  --ground:
+    radial-gradient(
+      1100px 520px at 55% -8%,
+      color-mix(in srgb, var(--accent-fill) 24%, transparent),
+      transparent 64%
+    ),
+    radial-gradient(
+      900px 600px at 90% 108%,
+      color-mix(in srgb, var(--accent-fill) 20%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      800px 600px at -6% 104%,
+      color-mix(in srgb, var(--cool) 50%, transparent),
+      transparent 62%
+    ),
+    var(--bg);
+
+  /* ---- code surface chrome ----
+     The editor, terminal and diff surfaces. */
+  --code-base: #060608;
+  --code-line-number: #7f87a3;
+  /* The current-line row, which the contract measures --syn-keyword against ("4.11:1 on the
+     current-line row") but never named. A wash rather than Monaco's default outline box. */
+  --code-line-highlight: rgba(255, 255, 255, 0.04);
+  --code-cursor: #ff4f90;
+  --code-selection: rgba(255, 79, 144, 0.26);
+  /* Review row wash ONLY. Held inside the Specimen contract's 9-15% ceiling because the row
+     also carries a hue-bearing +/- glyph and an edge accent; no other surface may consume these
+     (spec 2026-08-31-review-fidelity §0.1). */
+  --diff-add: rgba(127, 255, 190, 0.14);
+  --diff-remove: rgba(255, 110, 100, 0.13);
+  --diff-marker: #a7b0c2; /* the neutral +/- glyph, for a row with no add/remove identity */
+  /* Every wash below is the --change-* hue at an alpha, so a changed line and the changed word
+     inside it are one colour. The Review row's --diff-add/--diff-remove are the exception: they
+     are the Specimen contract's.
+
+     Word-level emphasis on the Review row: the smallest alpha that clears AC-T2.5's 1.70 against
+     the row wash, because every point of emphasis is taken off the syntax token underneath it. */
+  --diff-word-add: rgba(95, 208, 160, 0.25);
+  --diff-word-remove: rgba(255, 138, 102, 0.28);
+  /* Monaco's diff-editor line + gutter wash. Stronger than the Review row's because a diff pane
+     has no +/- glyph to compensate; the smallest alpha clearing AC-T5.1's 1.5:1, which is also
+     the largest that keeps every --syn-* above WCAG's 3:1 (AC-T5.1 and AC-T5.2 are one constraint
+     written from both ends). */
+  --diff-editor-add: rgba(95, 208, 160, 0.23);
+  --diff-editor-remove: rgba(255, 138, 102, 0.26);
+  /* And the word span inside such a line. A SEPARATE token from the Review row's, because the two
+     sit on different washes: one alpha cannot clear 1.70 on the row and stop at 1.5 on the line,
+     and overshooting on the line costs the syntax token underneath it — 4.5 / (1.5 x 1.5) = 2.0 is
+     exactly what the composite has left to give. */
+  --diff-editor-word-add: rgba(95, 208, 160, 0.2);
+  --diff-editor-word-remove: rgba(255, 138, 102, 0.23);
+  /* Band behind a hunk's `@@` range header, whose text is --blue. */
+
+  /* Editor change decorations (spec 2026-08-27-review-supercharge §11). Measured against
+     --code-base, which is what the gutter paints on; >= 3:1. */
+  --change-added: #5fd0a0;
+  --change-modified: #f2b24c;
+  --change-deleted: #ff8a66;
+  /* The change peek's surface — a raised plate on the code base so the removed lines read as
+     a quotation of the past, not as part of the file (spec §11). */
+  --change-peek-bg: #101117;
+  /* Review notes: the thread rail, the row affordance and the editor glyph (spec
+     2026-08-27-review-supercharge §11). */
+  --note-accent: #a9b8ff;
+
+  /* Syntax palette (spec 2026-07-01-review-diff-syntax D2): one source shared by the
+     Review diff rows, markdown code blocks (hljs-theme.css) and the Monaco editor
+     (monaco-theme.ts). */
+  --syn-default: #e4e7f2;
+  /* Log severity (spec 2026-10-08-language-support §11): tuned on --code-base, not reusing
+     --danger/--warn, which are tuned for app surfaces. */
+  --syn-error: #ff8a66;
+  --syn-warn: #f2b24c;
+  --syn-comment: #7f87a3;
+  --syn-keyword: #ee7ae8;
+  --syn-string: #8fdcb8;
+  --syn-number: #ffb184;
+  --syn-type: #a9b8ff;
+  --syn-title: #a9b8ff;
+  --syn-built_in: #8fdcb8;
+  --syn-attr: #a9b8ff;
+  --syn-literal: #ee7ae8;
+  --syn-meta: #7f87a3;
+  --syn-tag: #ee7ae8;
+}
+
+:root[data-theme="liquid-night"][data-opt-colour="violet"] {
+  --accent: #b6a0ff;
+  --accent-fill: #9a7bff;
+  --hot: 154, 123, 255;
+  --cool: #0d3f8c;
+  --code-cursor: #9a7bff;
+  --code-selection: rgba(154, 123, 255, 0.26);
+}
+
+:root[data-theme="liquid-night"][data-opt-colour="ember"] {
+  --accent: #ffa271;
+  --accent-fill: #ff8446;
+  --hot: 255, 132, 70;
+  --cool: #5a1046;
+  --code-cursor: #ff8446;
+  --code-selection: rgba(255, 132, 70, 0.26);
+}
+
+:root[data-theme="liquid-night"][data-opt-colour="lagoon"] {
+  --accent: #7be3d3;
+  --accent-fill: #4fd8c5;
+  --hot: 79, 216, 197;
+  --cool: #1b2f92;
+  --code-cursor: #4fd8c5;
+  --code-selection: rgba(79, 216, 197, 0.26);
+}

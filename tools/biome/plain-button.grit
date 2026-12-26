@@ -36,5 +36,5 @@ JsxElement(opening_element=$opening, children=$children) as $button where {
     $children <: [..., elementTag($before), ..., strongElement(), ...],
     $children <: contains blockOrComponent()
   },
-  register_diagnostic(span=$button, message="Keep .btn children to a plain label and icons. Use ChoiceRow (webview/components/choice-row.tsx) for rich content.")
+  register_diagnostic(span=$button, message="Keep .btn children to a plain label and icons. Use ChoiceRow (packages/client/components/choice-row.tsx) for rich content.")
 }

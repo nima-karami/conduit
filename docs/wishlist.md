@@ -24,7 +24,7 @@ Goal lens: [[conduit-daily-driver-goal]] — make Conduit usable enough to live 
   drive or macOS `/var`→`/private/var` is keyed lexically, while git reports a linked worktree's
   gitdir canonically, so `RepoPathMap.classify` and the repo tracker's `isCovered` can miss and double-watch `.git`.
   Root fix: dual-key lexical + real, like `folderKeysOf(folders, realKeys)`
-  (`src/folder-validation.ts`). Realpath-ing git output alone was tried and rejected in review
+  (`packages/workspace/files/folder-validation.ts`). Realpath-ing git output alone was tried and rejected in review
   (2026-11-04): it breaks the lexical match for normal aliased repos.
 
 - **Terminal still reported "stuck" with the agent idle.** v0.27.0/v0.27.1 fixed two real
@@ -38,7 +38,7 @@ Goal lens: [[conduit-daily-driver-goal]] — make Conduit usable enough to live 
   it is the renderer. Needs a real-session observation before any fix.
 
 - **`readBlob` swallows non-ENOENT read errors for most persisted-state files.**
-  `readBlob` (`src/config.ts`) treats "unreadable" and "absent" identically, and
+  `readBlob` (`packages/workspace/config.ts`) treats "unreadable" and "absent" identically, and
   the app still reads `docs.json`, `repos.json`, `windows.json`, `review-marks.json` and
   `settings.json` through it. The background service also uses it for `sessions.json`,
   `scheduler.json` and the legacy `timed-messages.json` (`projects.json` and the
@@ -74,4 +74,4 @@ Goal lens: [[conduit-daily-driver-goal]] — make Conduit usable enough to live 
   client-side graceful states for git IPC (timeouts, loading/error/retry, request epochs
   cancelling stale switches, commit-file-list virtualization) and explorer/multi-repo perf (row
   rebuild memo, symlink guards, watcher→rescan decoupling). Some pieces have since landed
-  piecemeal (`detectRepos` is async, `src/with-timeout.ts` exists), so re-audit before speccing.
+  piecemeal (`detectRepos` is async, `packages/workspace/with-timeout.ts` exists), so re-audit before speccing.

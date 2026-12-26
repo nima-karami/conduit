@@ -1,0 +1,309 @@
+.people {
+  flex: 1 0 auto;
+  display: flex;
+  gap: var(--gutter);
+  font-size: calc(13px * var(--font-scale));
+}
+.people ul,
+.activity {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.people__list {
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 9px 9px 24px;
+}
+.people[data-picked] .people__list {
+  flex: 0 0 284px;
+}
+.people__list > ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.people__row,
+.people__invite,
+.people__suspended label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 12px;
+}
+.people__row {
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-ctl);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.3;
+  text-align: start;
+}
+.people__row:hover {
+  background: var(--state-hover-bg);
+}
+.people__row[aria-current] {
+  background: var(--state-sel-bg);
+}
+.people__list .person-mark {
+  --person-size: 30px;
+}
+.people__who {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.people__who > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people__who > :first-child {
+  font-weight: 600;
+}
+.people__who > :last-child {
+  color: var(--text-dim);
+}
+.people__at {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 30px;
+  color: var(--text-dim);
+}
+.people__invite .iconbtn {
+  flex-shrink: 0;
+}
+.people__error {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--danger);
+}
+.people__error:empty {
+  display: none;
+}
+.people__failed {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 20px 24px;
+}
+.people__waiting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-ctl);
+}
+.people__waiting span {
+  margin-inline-start: auto;
+  color: var(--text-dim);
+}
+.people__suspended {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.people__suspended > p {
+  margin: 0;
+  padding: 6px 12px;
+}
+.people__suspended li {
+  display: flex;
+  align-items: center;
+  padding-inline-end: 12px;
+}
+.people__suspended > .btn {
+  margin: 8px 12px 0;
+}
+.person {
+  flex: 1;
+  min-width: 0;
+  padding: 24px 15px;
+}
+.person__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 28px;
+  padding-inline-start: 7px;
+  line-height: 1.3;
+}
+.person__head .person-mark {
+  --person-size: 40px;
+}
+.person__head h2 {
+  margin: 0;
+  font-size: calc(18px * var(--font-scale));
+}
+.person__role {
+  color: var(--text-dim);
+}
+.person .selectfield {
+  --selectfield-min-width: 74px;
+  flex-shrink: 0;
+  min-height: 26px;
+  padding-block: 2px;
+  font-family: var(--label-font);
+  font-size: calc(11px * var(--font-scale));
+  letter-spacing: var(--label-track);
+  text-transform: var(--label-case);
+}
+.person__head .selectfield {
+  --selectfield-min-width: 90px;
+  min-height: 32px;
+}
+.person section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  border-bottom: 1px solid var(--border);
+}
+.person section + section {
+  margin-top: 24px;
+}
+.person h3 {
+  margin: 0;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+.person li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+}
+.person li > bdi {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+/* Quiet until the row or the head is in hand; a finger has no hover, so there they stay. */
+@media (hover: hover) {
+  .person__give-up,
+  .person__head > .iconbtn {
+    opacity: 0;
+  }
+  .person li:hover .person__give-up,
+  .person__head:hover > .iconbtn,
+  .person__give-up:focus-visible,
+  .person__head > .iconbtn:is(:focus-visible, [aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+
+.roles {
+  overflow-x: auto;
+  padding: 16px 24px 24px;
+  font-size: calc(13px * var(--font-scale));
+}
+.roles table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.roles :is(th, td) {
+  height: 46px;
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  white-space: nowrap;
+}
+.roles thead th {
+  height: 34px;
+  color: var(--text-dim);
+  font-weight: 500;
+}
+.roles__name {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+}
+.roles__name:hover {
+  text-decoration: underline;
+}
+.roles__lock {
+  margin-inline-start: 8px;
+}
+:is(.roles__lock, .roles__yes) {
+  color: var(--text-dim);
+}
+.roles__more {
+  width: 28px;
+}
+.roles__permissions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.roles__permissions label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+.roles__affected {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-dim);
+}
+.roles__replace {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.activity {
+  padding: 16px 24px 24px;
+  font-size: calc(13px * var(--font-scale));
+}
+.activity li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 43px;
+  border-bottom: 1px solid var(--border);
+}
+.activity__what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-dim);
+}
+.activity b {
+  color: var(--text);
+  font-weight: 600;
+}
+.activity time {
+  flex-shrink: 0;
+  color: var(--text-dim);
+}
+.dash[data-size="phone"] .person {
+  padding: 24px 16px;
+}
+.dash[data-size="phone"] .people__list {
+  padding-inline: 12px;
+}
+.dash[data-size="phone"] .people {
+  gap: 0;
+}

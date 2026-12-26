@@ -23,7 +23,7 @@ so that something is the Electron host.
 **The host owns every language-server process.** `electron/lsp-manager.ts` holds the servers,
 the synced-document table, the clients and the whole lifecycle; `electron/lsp-server.ts` is one
 process and its JSON-RPC connection; the renderer is a thin client over one invoke channel,
-`'lsp'`, whose messages are validated at the boundary (`src/lsp-protocol.ts`). The renderer
+`'lsp'`, whose messages are validated at the boundary (`packages/workspace/lsp-protocol.ts`). The renderer
 never sees a server URI — the host converts every one to a canonical path.
 
 **One server per server root.** The root is the highest `go.work` directory above the file,
@@ -32,7 +32,7 @@ else the nearest `go.mod`, else the workspace root (gopls ad-hoc mode). The root
 its root URI and the doc URIs agree under a junction or `subst`, and any path it returns under
 the real root is mapped back onto that spelling before the renderer sees it.
 
-**A code-defined registry, generic downstream.** `src/lsp-registry.ts` is the only file that
+**A code-defined registry, generic downstream.** `packages/workspace/lsp-registry.ts` is the only file that
 knows Go. The watcher's filter is compiled from the entry's `watchGlobs`; the renderer learns
 which languages have a server from the host (`statusSnapshot.languages`); every user-facing
 string is a template filled from the entry (`displayName`, `binary`, `installHint`,

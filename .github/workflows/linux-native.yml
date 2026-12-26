@@ -7,66 +7,90 @@ on:
   schedule:
     - cron: '17 8 * * *'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      isolated:
+        description: Use a test-plan concurrency group
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/linux-native.yml'
-      - 'build/fetch-runtime.mjs'
-      - 'build/runtime-pins.json'
-      - 'electron/**'
-      - 'esbuild.mjs'
+      - 'apps/desktop/packaging/fetch-runtime.mjs'
+      - 'packages/runtime/runtime-pins.json'
+      - 'apps/desktop/main/**'
+      - 'apps/desktop/preload/**'
+      - 'tools/build/esbuild.mjs'
+      - 'build/cloud.json'
+      - 'tools/build/bundle-boundaries.mjs'
       - 'package-lock.json'
       - 'package.json'
-      - 'server/**'
-      - 'src/**'
+      - 'apps/desktop/packaging/electron-builder.json'
+      - 'packages/node-support/**'
+      - 'packages/protocol/**'
+      - 'packages/runtime/**'
+      - 'packages/ui/**'
+      - 'apps/engine/**'
+      - 'packages/workspace/**'
+      - 'packages/git/**'
       - 'test/e2e/c2-auth.mjs'
       - 'test/e2e/c2-peer.mjs'
-      - 'test/e2e/conduit-agent-setup.e2e.mjs'
-      - 'test/e2e/conduit-mcp-helpers.mjs'
+      - 'test/e2e/scenarios/agent-tools/conduit-agent-setup.e2e.mjs'
+      - 'test/e2e/helpers/conduit-mcp-helpers.mjs'
       - 'test/e2e/coverage-capture.mjs'
       - 'test/e2e/failure-artifacts.mjs'
-      - 'test/e2e/file-manager-integration.e2e.mjs'
+      - 'test/e2e/helpers/engine-process.mjs'
+      - 'test/e2e/helpers/lsp-fixture.mjs'
+      - 'test/e2e/scenarios/code-intelligence/lsp-engine-restart.e2e.mjs'
+      - 'test/e2e/scenarios/app-platform/file-manager-integration.e2e.mjs'
       - 'test/e2e/fixtures/**'
+      - 'test/fixtures/plan-identity.md'
+      - 'test/fixtures/sample.pdf'
       - 'test/e2e/goto-matrix.mjs'
       - 'test/e2e/harness*.mjs'
       - 'test/e2e/hc-binary.mjs'
       - 'test/e2e/hc-pins.mjs'
       - 'test/e2e/hidden-window-frames.mjs'
+      - 'test/e2e/keep-env.mjs'
       - 'test/e2e/load-playwright.mjs'
       - 'test/e2e/local-guard.mjs'
-      - 'test/e2e/mac-process-helpers.mjs'
+      - 'test/e2e/helpers/mac-process-helpers.mjs'
       - 'test/e2e/main-process-patch.mjs'
-      - 'test/e2e/middle-click-fixture.mjs'
-      - 'test/e2e/middle-click-terminal.e2e.mjs'
-      - 'test/e2e/nav-history-fixture.mjs'
-      - 'test/e2e/net-helpers.mjs'
-      - 'test/e2e/net-ssh-bootstrap.e2e.mjs'
-      - 'test/e2e/paste-linux.e2e.mjs'
-      - 'test/e2e/permissions-policy-helpers.mjs'
+      - 'test/e2e/helpers/middle-click-fixture.mjs'
+      - 'test/e2e/scenarios/document-navigation/middle-click-terminal.e2e.mjs'
+      - 'test/e2e/helpers/nav-history-fixture.mjs'
+      - 'test/e2e/helpers/net-helpers.mjs'
+      - 'test/e2e/scenarios/app-platform/paste-linux.e2e.mjs'
+      - 'test/e2e/helpers/permissions-policy-helpers.mjs'
+      - 'test/e2e/helpers/policy-assignment-helpers.mjs'
+      - 'test/e2e/helpers/select-helpers.mjs'
       - 'test/e2e/platform*.mjs'
-      - 'test/e2e/primary-selection-close.e2e.mjs'
+      - 'test/e2e/scenarios/app-platform/primary-selection-close.e2e.mjs'
+      - 'test/e2e/pointer-arrives.mjs'
       - 'test/e2e/proc-table.mjs'
       - 'test/e2e/run-smoke.mjs'
+      - 'test/e2e/scenario-catalog.mjs'
       - 'test/e2e/smoke-select.mjs'
-      - 'test/unit/ensure-server-process.test.ts'
+      - 'test/integration/packages/ensure-server-process.test.ts'
       - 'tsconfig.json'
-      - 'webview/components/doc-tabs.tsx'
-      - 'webview/components/terminal-pane.tsx'
-      - 'webview/middle-click.ts'
-      - 'webview/terminal-paste.ts'
+      - 'packages/client/editor/doc-tabs.tsx'
+      - 'packages/client/terminal/terminal-pane.tsx'
+      - 'packages/client/middle-click.ts'
+      - 'packages/client/terminal/terminal-paste.ts'
 
 permissions:
   contents: read
 
 concurrency:
-  group: linux-native-${{ github.ref }}
+  group: ${{ inputs.isolated && 'test-plan-' || '' }}linux-native-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   # The version e2e.yml pins.
   PLAYWRIGHT_VERSION: 1.63.0
   SCENARIOS: >-
-    conduit-agent-setup file-manager-integration middle-click-terminal net-ssh-bootstrap paste-linux
-    primary-selection-close
+    conduit-agent-setup file-manager-integration lsp-engine-restart middle-click-terminal
+    paste-linux primary-selection-close
 
 jobs:
   linux-native:
@@ -86,9 +110,9 @@ jobs:
       # Electron downloads on first launch otherwise, inside the first scenario's time limit.
       - run: node node_modules/electron/install.js
       - run: npm run build
-      - run: node build/fetch-runtime.mjs
+      - run: node apps/desktop/packaging/fetch-runtime.mjs
       - name: Server lifecycle against the pinned hc
-        run: npx vitest run test/unit/ensure-server-process.test.ts
+        run: npx vitest run test/integration/packages/ensure-server-process.test.ts
         env:
           CONDUIT_REQUIRE_HC: '1'
       # Deliberately not a dependency; see e2e.yml.

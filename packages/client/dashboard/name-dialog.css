@@ -1,0 +1,9 @@
+.name-dialog__name.ns-input {
+  padding-inline: 12px;
+  font-size: calc(13px * var(--font-scale));
+}
+.name-dialog__actions {
+  display: flex;
+  margin-inline-start: auto;
+  gap: 8px;
+}

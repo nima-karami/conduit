@@ -111,7 +111,7 @@ Flag changes say "Restart to apply" rather than hot-swapping; a flag opts into l
 ### Tests
 
 - Unit: `resolveFlags` precedence, unknown ids dropped, `stable` fallback.
-- Unit guard (in the style of `test/unit/drag-region.test.ts`): every flag has `owner` and a valid
+- Unit guard (in the style of `apps/desktop/renderer/workbench/drag-region.test.ts`): every flag has `owner` and a valid
   `added` date; a flag older than 60 days fails unless it carries a reviewed `keep` reason.
 - Unit guard: a flag that is `true` on every channel fails ("delete me").
 

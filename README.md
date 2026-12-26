@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="Conduit" width="104" height="104" />
+<img src="packages/assets/icon.png" alt="Conduit" width="104" height="104" />
 
 # Conduit
 
@@ -43,15 +43,14 @@ real terminal, using **your own auth** — no billing middleman, no chat pane on
   conversation names with Conduit.
 - **Terminal tools** — find in scrollback, search files for selected text, and open detected
   paths, URLs and commits from output. Drop files to insert paths, or paste or drop images
-  into local and linked terminals. Use Ctrl+Backquote to leave terminal focus for app shortcuts.
+  into terminals on this and your other machines. Use Ctrl+Backquote to leave terminal focus for app shortcuts.
 - **Needs you and Messages** — answer agent questions, review drafts and approve requests
   without opening the terminal. Send messages and files to agents, and mark yourself Away
   from the status bar. Use the session bar to schedule a message, send it now or cancel it.
   Claude Code and Codex can resume after supported usage limits, even with the app closed.
-- **Links** — connect your own machines over SSH to view remote sessions. Grant Drive
-  permission to control them. Browse and edit remote files and review remote Git changes.
-  Set up Conduit and agent CLIs on a Linux machine over SSH. Invite a guest, share individual sessions or a whole Space
-  (including future sessions), and exchange messages and files.
+- **Network** — sign in to reach your agents, terminals, files and Git changes on your other
+  machines, from the desktop app or the browser. Add a machine with one command. Invite people
+  and share a session, Space or machine with a role that limits what they can do.
 - **Files and editor** — create, rename, copy, move and trash files in the Files tree.
   Undo supported file operations.
   Drag files or folders out to other apps, or into another Conduit window to import copies.
@@ -67,11 +66,10 @@ real terminal, using **your own auth** — no billing middleman, no chat pane on
 - **Viewers** — read Markdown with outlines, math and zoomable Mermaid diagrams, preview
   local HTML, open web pages in-app, and view PDFs, images and highlighted logs. Copy an open image from its
   context menu.
-- **Board, Canvas and plans** — use the command palette to open the Board or Canvas. Link
-  sessions to Board cards or start one from a card. Use Canvas for architecture diagrams
-  and review proposed changes before applying them. Open `.conduit/plans/*.md` to edit
-  interactive plans with live TypeScript blocks and Mermaid diagrams, or send block comments
-  to an agent.
+- **Plans** — open `.conduit/plans/*.md` to edit interactive plans with live TypeScript
+  blocks and Mermaid diagrams, or send block comments to an agent. To migrate an older
+  `.conduit/plan.json`, copy decisions and unresolved feedback into a new Markdown plan.
+  Keep the original until you have reviewed the copy.
 
 See the [changelog](./CHANGELOG.md) for release details.
 
@@ -81,7 +79,7 @@ Download the Windows installer or the Linux x64 `.deb` or AppImage from
 [GitHub Releases](https://github.com/nima-karami/conduit/releases). These builds support
 updates from Settings › About. The Apple silicon Mac build is self-signed and meant for the
 maintainer's own Macs, so macOS warns about it and it is unsupported for anyone else. See
-[Signing on macOS](./docs/MACOS-SIGNING.md).
+[Signing on macOS](./docs/release/macos-signing.md).
 
 Put Git on your PATH. Bulk Git actions that pass a list of files require **Git 2.25+**.
 
@@ -108,15 +106,13 @@ folder asks for **Workspace Trust** first.
 - **General** — choose the default launcher, session restore and relaunch behavior,
   close confirmations, OS open prompts and file-manager integration. Set live working-directory
   tracking, the Changes view, notifications, auto-resume and reduced motion.
-- **Appearance** — choose Aero, Aero Dark or Neon. Adjust fonts, density, backgrounds
-  (including a custom shader), surface color and opacity, and file icons. Set editor wrap,
+- **Appearance** — choose Aero, Aero Dark or Neon. Adjust fonts, density, editor and terminal
+  surface color and opacity, and file icons. Set editor wrap,
   minimap, change markers and the default HTML view. Auto save is off by default and can
   run after a delay, on focus change or on window change.
 - **Shortcuts** — change app bindings. The command palette also exposes commands for layout,
   navigation and session switching.
-- **MCP, Links and Skills** — manage agent permissions and installations, linked people
-  and machines, and bundled agent skills. Install skills for your user or a project where
-  supported.
+- **MCP** — manage agent permissions and CLI connections.
 - **Library** — share folders and files on this computer with agents, read-only, including
   agents on your other machines. Group them into collections, see exactly what agents get
   (secrets and binaries are never served), exclude items, and view the Library as a role.
@@ -150,16 +146,20 @@ assignments can opt in to supported native launch permissions.
 | Ask you for input and track the request | `request_input`, `wait_request`, `withdraw_request`, `list_requests` |
 | Work with sessions and terminals | `open_session`, `open_terminal`, `focus_session`, `close_session`, `read_screen`, `send_input`, `attach_folder` |
 | Open and close views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` |
-| Manage machine links | `list_machines`, `connect_machine`, `disconnect_machine` |
+| See your other machines | `list_machines` |
 | Read the Library their role allows | `browse_library`, `search_library`, `read_library` |
 
 ## Development
 
+Conduit keeps Desktop, Engine, Cloud and Web in `apps/`, reusable code in `packages/`, and
+developer commands in `tools/`. Tests and documentation live in `test/` and `docs/`. The [workspace guide](docs/architecture/workspaces.md) maps the shared packages, dependency rules and compatibility tests.
+
 Requires **Node 22 (≥22.22.2), 24 (≥24.15) or 26+** (`.tool-versions` pins it for asdf/mise).
 
 ```bash
-npm install
-node build/fetch-runtime.mjs  # fetch the pinned terminal runtime
+npm ci
+npm ci --prefix tools/storybook    # install the separate Storybook toolchain used by verify
+node apps/desktop/packaging/fetch-runtime.mjs  # fetch the pinned terminal runtime
 npm start                    # build (esbuild → out/) and launch
 npm run watch                # rebuild on change
 npm run verify               # the gate: format, lint, dead code, typecheck, tests, security scans

@@ -1,0 +1,751 @@
+import {
+  CHANNEL_MESSAGE_CHARS,
+  type Channel,
+  ChannelClosed,
+} from '@conduit/protocol/network/channel';
+import {
+  TERMINAL_INPUT_CHARS,
+  type TerminalSubmitStatus,
+  terminalDown,
+  terminalUp,
+  workbenchDown,
+} from '@conduit/protocol/network/channel-messages';
+import {
+  FOLDER_REPLY_MS,
+  FOLDER_SEARCH,
+  folderEntry,
+  folderError,
+  folderListing,
+} from '@conduit/protocol/network/folders';
+import type { NetworkPeer } from '@conduit/protocol/network/peer';
+import {
+  type NetworkErrorCode,
+  type NetworkResult,
+  networkFailure,
+} from '@conduit/protocol/network/result';
+import { isCountedInput } from '@conduit/workspace/conduit-mcp/draft-input';
+import type { HostCallName, HostCalls } from '@conduit/workspace/contracts/client-host';
+import { givenArguments } from '@conduit/workspace/contracts/given-arguments';
+import { EMIT_RULES, HOST_RULES } from '@conduit/workspace/contracts/host-rules';
+import { linksReplaced } from '@conduit/workspace/contracts/links-replaced';
+import type { ConfigReply } from '@conduit/workspace/contracts/machine-config';
+import type { PermissionReply } from '@conduit/workspace/contracts/machine-permissions';
+import {
+  type MachineSettings,
+  machineSettings,
+  runningUpdate,
+} from '@conduit/workspace/contracts/machine-settings';
+import { awaited } from '@conduit/workspace/contracts/no-answer';
+import { sentBy } from '@conduit/workspace/contracts/sent-by';
+import { reviewWriteId } from '@conduit/workspace/contracts/workbench-replies';
+import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
+import * as z from 'zod';
+import { CLOUD_UNREACHABLE } from './cloud-strings';
+import { createReplies, promised } from './reply';
+import { watchWindowFocus } from './window-focus';
+
+export type RemotePeer = Pick<NetworkPeer, 'open' | 'onState' | 'onEvent' | 'state'>;
+export type TerminalEvent =
+  | ReturnType<typeof terminalDown.parse>
+  | { t: 'submit-ready'; ready: boolean }
+  /** Typed here, and the machine never said it took it. */
+  | { t: 'unsent'; data: string };
+type Pending = {
+  progress(): void;
+  /** No answer will come. */
+  lost(code: NetworkErrorCode): void;
+  resolve(value: unknown): void;
+  reject(error: ChannelClosed): void;
+};
+/** What a person asked for just before the line dropped, without a sign that the machine did it. */
+export type Unsure = 'action' | 'read' | null;
+/** Of a message that is too long, the other side keeps only the start. Its refusal needs the number. */
+function numbered(message: WebviewToHost) {
+  if (!('requestId' in message) || message.requestId === undefined) return message;
+  const { type, requestId, ...rest } = message;
+  return { type, requestId, ...rest };
+}
+export const UNKNOWN = 'The connection was lost. What you did last may not have arrived.';
+/** The machine may have done it: the call had left. */
+export class Unanswered extends ChannelClosed {}
+/** Nobody waits longer for the answer to something they did. */
+const PROMISE_MS = 30_000;
+export const READING = new Set<string>(['list', 'view', 'files.read']);
+type Typed = { data: string };
+type Sink = {
+  emit(message: HostToWebview): void;
+  owner(): boolean;
+  workbench(ready: boolean, code?: NetworkErrorCode, unsure?: Unsure): void;
+  end(code: NetworkErrorCode, unsure: Unsure): void;
+  terminal(id: string, event: TerminalEvent): void;
+};
+function failure(error: unknown) {
+  return error instanceof ChannelClosed ? (error.code ?? 'machine_offline') : 'invalid';
+}
+
+export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sink) {
+  const unconfirmed = new Map<string, Set<Typed>>();
+  const replies = createReplies();
+  const pending = new Map<string, Pending>();
+  const terminals = new Map<string, Promise<Channel>>();
+  const attached = new Map<string, Channel>();
+  const submits = new Map<Channel, Set<number>>();
+  let workbench: Channel | undefined;
+  let rpc: Promise<Channel> | undefined;
+  let stopped: NetworkErrorCode | undefined;
+  let supportsSubmit: boolean | undefined;
+  let unwatchFocus: (() => void) | undefined;
+  function forgetWindow() {
+    unwatchFocus?.();
+    unwatchFocus = undefined;
+  }
+  const presses = new Set<{
+    at: number;
+    reads: boolean;
+    answer: readonly string[];
+    arrived: boolean;
+  }>();
+  function unsure(): Unsure {
+    let result: Unsure = null;
+    for (const { at, reads, arrived } of presses) {
+      if (arrived && Date.now() - at > PROMISE_MS) continue;
+      if (!reads) result = 'action';
+      else result ??= 'read';
+    }
+    presses.clear();
+    return result;
+  }
+  /** What a person did and has not left yet. */
+  const waiting = new Set<WebviewToHost>();
+  // A read that a view waits for fails there, and a launch is sent again.
+  const isPress = (post: WebviewToHost) =>
+    sentBy(post) === 'person' &&
+    reviewWriteId(post) === undefined &&
+    !awaited(post) &&
+    !(post.type === 'openRepo' && post.requestId !== undefined);
+  function pressed(post: WebviewToHost) {
+    if (!isPress(post)) return null;
+    const rule = HOST_RULES[post.type];
+    const reads = rule.owner === 'engine' && READING.has(rule.action);
+    const press = { at: Date.now(), reads, answer: promised(post), arrived: false };
+    presses.add(press);
+    return press;
+  }
+  const replySubmit = (requestId: number, status: TerminalSubmitStatus) =>
+    sink.emit({ type: 'term:submitted', requestId, status });
+  function settleSubmit(channel: Channel, requestId: number, status: TerminalSubmitStatus) {
+    const requests = submits.get(channel);
+    if (!requests?.delete(requestId)) return;
+    if (!requests.size) submits.delete(channel);
+    replySubmit(requestId, status);
+  }
+  function lostSubmits(channel: Channel) {
+    for (const requestId of submits.get(channel) ?? []) settleSubmit(channel, requestId, 'unknown');
+  }
+  function close(code: NetworkErrorCode) {
+    if (stopped) return;
+    stopped = code;
+    forgetWindow();
+    for (const call of pending.values()) call.lost(code);
+    replies.clear();
+    terminals.clear();
+    if (code === 'signed_out' || code === 'no_access') unconfirmed.clear();
+    for (const channel of attached.values()) {
+      lostSubmits(channel);
+      channel.close(code);
+    }
+    attached.clear();
+    workbench?.close(code);
+    // What never left did not happen: that is known, unlike the fate of an action that had left.
+    sink.end(code, unsure() ?? (waiting.size ? 'read' : null));
+    waiting.clear();
+  }
+  function receive(body: string) {
+    const reply = workbenchDown.parse(JSON.parse(body));
+    if ('message' in reply) {
+      const msg = reply.message;
+      if (
+        !msg ||
+        typeof msg !== 'object' ||
+        !('type' in msg) ||
+        typeof msg.type !== 'string' ||
+        !Object.hasOwn(EMIT_RULES, msg.type)
+      )
+        throw Error('Invalid event');
+      const event = msg as HostToWebview;
+      const { to } = EMIT_RULES[event.type];
+      if (to === 'shell' || to === 'removed') throw Error('Forbidden event');
+      if (to === 'owner' && !sink.owner()) return;
+      if (
+        event.type === 'state' &&
+        (!Array.isArray(event.sessions) ||
+          event.sessions.some((s) => !s || typeof s.id !== 'string' || !s.id))
+      )
+        throw Error('Invalid state');
+      if (event.type === 'state' && supportsSubmit === undefined) {
+        supportsSubmit = event.terminalSubmit === true;
+        for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: true });
+      }
+      if (event.type === 'state' && event.windowFocus === true)
+        unwatchFocus ??= watchWindowFocus((focused) => post({ type: 'window:focus', focused }));
+      if (to === 'reply' && !replies.accept(event)) return;
+      if ('requestId' in event) {
+        const answer = JSON.stringify([event.type, event.requestId]);
+        for (const press of presses) if (press.answer.includes(answer)) presses.delete(press);
+      }
+      sink.emit(event);
+    } else {
+      const call = pending.get(reply.id);
+      if (reply.ok) call?.resolve(reply.value);
+      else call?.reject(new ChannelClosed(reply.error));
+    }
+  }
+  function disconnected(opening: Promise<Channel>, code: NetworkErrorCode) {
+    if (stopped || opening !== rpc) return;
+    if (code === 'no_access' || code === 'remote_off' || code === 'signed_out') return close(code);
+    rpc = undefined;
+    supportsSubmit = undefined;
+    forgetWindow();
+    for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: false });
+    const old = workbench;
+    workbench = undefined;
+    old?.close(code);
+    for (const call of pending.values()) call.lost(code);
+    replies.clear();
+    sink.workbench(false, code, unsure());
+  }
+  function connect() {
+    if (rpc) return rpc;
+    const opening = peer.open(machine, 'rpc', 'workbench').then((ch) => {
+      if (stopped || rpc !== opening) {
+        ch.close(stopped);
+        return ch;
+      }
+      workbench = ch;
+      ch.onClose((code) => disconnected(opening, code ?? 'machine_offline'));
+      // Opening a channel does not mean the engine has accepted the workbench.
+      let confirmed = false;
+      ch.onMessage((body) => {
+        if (workbench !== ch) return;
+        receive(body);
+        if (!confirmed && workbench === ch) {
+          confirmed = true;
+          sink.workbench(true);
+        }
+      });
+      return ch;
+    });
+    rpc = opening;
+    void opening.catch((error) => disconnected(opening, failure(error)));
+    return opening;
+  }
+  function send(payload: unknown, id?: string, post?: WebviewToHost) {
+    if (stopped) return;
+    function report(code: NetworkErrorCode) {
+      if (id) pending.get(id)?.reject(new ChannelClosed(code));
+      else if (post && sentBy(post) !== 'app' && !awaited(post)) {
+        const review = reviewWriteId(post);
+        if (review === undefined) sink.emit({ type: 'error', message: reason(code) });
+        else if (code === 'limit' || code === 'invalid')
+          sink.emit({
+            type: 'review:writeResult',
+            requestId: review,
+            status: 'failed',
+            message: reason(code),
+          });
+        else if (code === 'no_access' || code === 'remote_off')
+          sink.emit({
+            type: 'review:writeResult',
+            requestId: review,
+            status: 'refused',
+            message: reason(code),
+          });
+      }
+    }
+    const body = JSON.stringify(payload);
+    if (body.length > CHANNEL_MESSAGE_CHARS) return report('limit');
+    const opening = connect();
+    let press: ReturnType<typeof pressed> = null;
+    if (post && isPress(post)) waiting.add(post);
+    void opening
+      .then(async (ch) => {
+        if (post) waiting.delete(post);
+        if (stopped || (id && !pending.has(id))) return;
+        if (workbench !== ch) return report('machine_offline');
+        if (post) {
+          replies.sent(post);
+          press = pressed(post);
+        }
+        const sending = ch.send(body);
+        if (id) pending.get(id)?.progress();
+        // Settles once the machine is done with the message, or has taken it on.
+        await sending;
+        if (id) pending.get(id)?.progress();
+        if (press?.answer.length) press.arrived = true;
+        else if (press) presses.delete(press);
+      })
+      .catch((error) => {
+        if (stopped) return;
+        if (post) waiting.delete(post);
+        const code = failure(error);
+        // The drop itself says what became of a press that had left.
+        if (!press || code === 'limit') report(code);
+        if (press && code === 'limit') presses.delete(press);
+        if (code !== 'limit') disconnected(opening, code);
+      });
+  }
+  function invoke<T>(call: HostCallName, args: unknown[]): Promise<T> {
+    if (stopped) return Promise.reject(new ChannelClosed(stopped));
+    const id = crypto.randomUUID();
+    return new Promise<T>((resolve, reject) => {
+      const delay =
+        call === 'folders.search'
+          ? FOLDER_SEARCH.ms + 2000
+          : call.startsWith('folders.')
+            ? FOLDER_REPLY_MS
+            : 30000;
+      let left = false;
+      const timeout = () => pending.get(id)?.lost('timeout');
+      let timer = setTimeout(timeout, delay);
+      function finish() {
+        clearTimeout(timer);
+        pending.delete(id);
+      }
+      pending.set(id, {
+        progress() {
+          left = true;
+          if (call === 'folders.search' || call === 'upload' || call === 'pasteFiles') {
+            clearTimeout(timer);
+            timer = setTimeout(timeout, delay);
+          }
+        },
+        lost(code) {
+          finish();
+          reject(left ? new Unanswered(code) : new ChannelClosed(code));
+        },
+        resolve(value) {
+          finish();
+          resolve(value as T);
+        },
+        reject(error) {
+          finish();
+          reject(error);
+        },
+      });
+      send({ id, call, args: givenArguments(args) }, id);
+    });
+  }
+  function post(message: WebviewToHost) {
+    if (stopped) return;
+    if (!message.type.startsWith('term:') || message.type === 'term:facts')
+      return send({ post: numbered(message) }, undefined, message);
+    if (!('sessionId' in message) || !message.sessionId) return;
+    const id = message.sessionId;
+
+    if (message.type === 'term:dispose' || message.type === 'term:start') {
+      terminals.delete(id);
+      // A closed terminal's text goes with it; a restarted one keeps what it was owed.
+      if (message.type === 'term:dispose') unconfirmed.delete(id);
+      const old = attached.get(id);
+      attached.delete(id);
+      if (old) {
+        lostSubmits(old);
+        old.close();
+      }
+    }
+    if (message.type === 'term:start') {
+      const { cols, rows } = message;
+      const opening = peer.open(machine, 'terminal', id);
+      terminals.set(id, opening);
+      let size = { cols, rows };
+      let owner: 'you' | 'other' | 'none' = 'none';
+      const emitSize = () =>
+        sink.emit({ type: 'term:size', sessionId: id, size, owner: { owner, name: null } });
+      void opening
+        .then((ch) => {
+          if (terminals.get(id) !== opening) return ch.close();
+          attached.set(id, ch);
+          sink.terminal(id, { t: 'submit-ready', ready: supportsSubmit !== undefined });
+          ch.onClose((code) => {
+            lostSubmits(ch);
+            if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
+            if (attached.get(id) === ch) attached.delete(id);
+            if (terminals.get(id) !== opening) return;
+            terminals.delete(id);
+            sink.terminal(id, { t: 'refused', error: code ?? 'machine_offline' });
+          });
+          if (terminals.get(id) !== opening) return;
+          ch.onMessage((body) => {
+            if (terminals.get(id) !== opening) return;
+            const event = terminalDown.parse(JSON.parse(body));
+            if (event.t === 'submitted') return settleSubmit(ch, event.requestId, event.status);
+            if (
+              event.t === 'ended' ||
+              (event.t === 'refused' &&
+                (event.error === 'no_access' || event.error === 'session_ended'))
+            ) {
+              lostSubmits(ch);
+            }
+            if (
+              event.t === 'refused' &&
+              (event.error === 'no_access' || event.error === 'session_ended')
+            )
+              unconfirmed.delete(id);
+            sink.terminal(id, event);
+            // The machine says so before it acknowledges the input it refused.
+            if (event.t === 'refused' && event.error === 'controlled_by_other')
+              for (const typed of [...(unconfirmed.get(id) ?? [])]) lost(id, typed);
+            switch (event.t) {
+              case 'control':
+                owner = event.you ? 'you' : event.person ? 'other' : 'none';
+                emitSize();
+                break;
+              case 'snapshot':
+              case 'size':
+                size = { cols: event.cols, rows: event.rows };
+                emitSize();
+                if (event.t === 'snapshot')
+                  sink.emit({
+                    type: 'term:data',
+                    sessionId: id,
+                    data: event.data,
+                    replay: [{ length: event.data.length, geometry: size }],
+                  });
+                break;
+              case 'output':
+                sink.emit({ type: 'term:data', sessionId: id, data: event.data });
+                break;
+              case 'ended':
+                sink.emit({ type: 'term:exit', sessionId: id, code: event.code ?? -1 });
+                terminals.delete(id);
+                ch.close();
+                break;
+              case 'refused':
+                if (event.error === 'no_access' || event.error === 'session_ended') {
+                  terminals.delete(id);
+                  ch.close(event.error);
+                }
+            }
+          });
+          return ch.send(JSON.stringify(terminalUp.parse({ t: 'attach', cols, rows })));
+        })
+        .catch((error) => {
+          if (terminals.get(id) === opening) refuse(id, failure(error));
+        });
+    } else if (message.type === 'term:submit') {
+      const { requestId, data } = message;
+      const channel = attached.get(id);
+      // A legacy Engine closes the terminal on an unknown frame. Its workbench state
+      // advertises support before the client ever sends the frame.
+      if (supportsSubmit === false) return replySubmit(requestId, 'needs_update');
+      if (!channel || supportsSubmit !== true) return replySubmit(requestId, 'unavailable');
+      const body = terminalUp.safeParse({ t: 'submit', requestId, data });
+      if (!body.success) return replySubmit(requestId, 'unavailable');
+      const pending = submits.get(channel) ?? new Set<number>();
+      if (pending.has(requestId)) return;
+      pending.add(requestId);
+      submits.set(channel, pending);
+      void channel
+        .send(JSON.stringify(body.data))
+        .catch(() => settleSubmit(channel, requestId, 'unknown'));
+    } else if (message.type === 'term:input' || message.type === 'term:resize') {
+      if (message.type === 'term:resize')
+        terminal(id, { t: 'resize', cols: message.cols, rows: message.rows });
+      else {
+        const { data } = message;
+        for (let from = 0; from < data.length; ) {
+          let end = Math.min(data.length, from + TERMINAL_INPUT_CHARS);
+          if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1])) end--;
+          type(id, data.slice(from, end));
+          from = end;
+        }
+      }
+    }
+  }
+  /**
+   * Keys stay here until the machine has handled them: a connection that dies takes what it was carrying with it,
+   * and says nothing about which of it arrived. Never sent again by itself, or a line could run twice.
+   */
+  function type(id: string, data: string) {
+    const typed = isCountedInput(data) ? { data } : null;
+    if (typed) {
+      const waiting = unconfirmed.get(id) ?? new Set();
+      unconfirmed.set(id, waiting.add(typed));
+    }
+    terminal(id, { t: 'input', data }, typed);
+  }
+  function confirmed(id: string, typed: Typed) {
+    const waiting = unconfirmed.get(id);
+    const found = waiting?.delete(typed) ?? false;
+    if (!waiting?.size) unconfirmed.delete(id);
+    return found;
+  }
+  /** With all that was typed before it and is still waiting, so the text keeps its order. */
+  function lost(id: string, typed: Typed) {
+    if (!unconfirmed.get(id)?.has(typed)) return;
+    for (const earlier of [...(unconfirmed.get(id) ?? [])]) {
+      confirmed(id, earlier);
+      sink.terminal(id, { t: 'unsent', data: earlier.data });
+      if (earlier === typed) return;
+    }
+  }
+  function refuse(id: string, code: NetworkErrorCode) {
+    if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
+    terminals.delete(id);
+    attached.get(id)?.close(code);
+    sink.terminal(id, { t: 'refused', error: code });
+  }
+  function terminal(id: string, body: unknown, typed: Typed | null = null) {
+    const opening = terminals.get(id);
+    if (!opening) {
+      if (typed) lost(id, typed);
+      return;
+    }
+    void opening
+      .then(async (ch) => {
+        if (terminals.get(id) !== opening) {
+          if (typed) lost(id, typed);
+          return;
+        }
+        await ch.send(JSON.stringify(terminalUp.parse(body)));
+        if (typed) confirmed(id, typed);
+      })
+      .catch((error) => {
+        if (typed) lost(id, typed);
+        if (terminals.get(id) === opening) refuse(id, failure(error));
+      });
+  }
+  return {
+    invoke,
+    post,
+    terminal,
+    close,
+    reconnect() {
+      if (!stopped) void connect();
+    },
+  };
+}
+
+type Invoke = ReturnType<typeof createRemoteSession>['invoke'];
+export function reason(code: NetworkErrorCode) {
+  switch (code) {
+    case 'signed_out':
+      return 'You are signed out';
+    case 'no_access':
+      return 'You no longer have access';
+    case 'session_ended':
+      return 'This session is no longer available';
+    case 'remote_off':
+      return 'Remote access is off on that machine';
+    case 'timeout':
+      return 'The machine took too long to respond';
+    case 'machine_needs_update':
+      return 'Update Conduit on the other machine to reconnect.';
+    case 'limit':
+      return 'This request exceeds the allowed limit.';
+    case 'controlled_by_other':
+      return 'Someone else controls this terminal.';
+    case 'cloud_unreachable':
+      return CLOUD_UNREACHABLE;
+    case 'invalid':
+      return 'The machine could not complete the request';
+    default:
+      return 'The machine is offline';
+  }
+}
+function validFolder(call: HostCallName, response: unknown) {
+  if (call === 'folders.cancelSearch') return true;
+  if (!response || typeof response !== 'object' || !('ok' in response)) return false;
+  if (response.ok === false && 'error' in response)
+    return (
+      folderError.safeParse(response.error).success ||
+      (call === 'folders.create' && (response.error === 'bad-name' || response.error === 'exists'))
+    );
+  if (response.ok !== true || !('value' in response)) return false;
+  const v = response.value;
+  if (!v || typeof v !== 'object') return false;
+  switch (call) {
+    case 'folders.list':
+      return folderListing.safeParse(v).success;
+    case 'folders.create':
+      return folderEntry.safeParse(v).success;
+    case 'folders.search':
+      return (
+        'matches' in v &&
+        'truncated' in v &&
+        typeof v.truncated === 'boolean' &&
+        folderEntry.array().max(FOLDER_SEARCH.results).safeParse(v.matches).success
+      );
+    case 'folders.recent':
+      return (
+        'last' in v &&
+        (v.last === null || typeof v.last === 'string') &&
+        'recent' in v &&
+        Array.isArray(v.recent) &&
+        v.recent.every((p) => typeof p === 'string')
+      );
+    case 'folders.details':
+      return (
+        Array.isArray(v) &&
+        v.length <= 64 &&
+        v.every(
+          (d) =>
+            d &&
+            typeof d.path === 'string' &&
+            ['ok', 'denied', 'blocked'].includes(d.access) &&
+            (typeof d.branch === 'string' || d.branch === null) &&
+            Number.isSafeInteger(d.agents) &&
+            d.agents >= 0,
+        )
+      );
+    default:
+      return false;
+  }
+}
+export type LibraryInvoke = <T>(method: keyof HostCalls['library'], request: unknown) => Promise<T>;
+export function createLibraryCalls(call: LibraryInvoke): HostCalls['library'] {
+  return {
+    status: (request) => call('status', request),
+    folder: (request) => call('folder', request),
+    connect: (request) => call('connect', request),
+    disconnect: (request) => call('disconnect', request),
+    locate: (request) => call('locate', request),
+    resolveFolder: (request) => call('resolveFolder', request),
+    preview: (request) => call('preview', request),
+    confirm: (request) => call('confirm', request),
+    compare: (request) => call('compare', request),
+    folderCompare: (request) => call('folderCompare', request),
+    resolve: (request) => call('resolve', request),
+    off: (request) => call('off', request),
+    discard: (request) => call('discard', request),
+  };
+}
+const setUpReply = z.strictObject({ session: z.string().min(1).max(128) });
+export function createRemoteCalls(raw: Invoke): HostCalls {
+  async function machine<T>(
+    call: HostCallName,
+    args: unknown[],
+    parse: (value: unknown) => NetworkResult<T>,
+  ): Promise<NetworkResult<T>> {
+    try {
+      const response = await raw<unknown>(call, args);
+      const failed = networkFailure.safeParse(response);
+      if (failed.success) return failed.data;
+      if (response && typeof response === 'object' && 'ok' in response && response.ok === true)
+        return parse('value' in response ? response.value : undefined);
+      return { ok: false, error: 'invalid' };
+    } catch (error) {
+      return { ok: false, error: failure(error) };
+    }
+  }
+  function parsed<T>(schema: z.ZodType<T>, value: unknown): NetworkResult<T> {
+    const result = schema.safeParse(value);
+    return result.success ? { ok: true, value: result.data } : { ok: false, error: 'invalid' };
+  }
+  const settings = (value: unknown) => parsed<MachineSettings>(machineSettings, value);
+  const replaced = (value: unknown) => parsed(linksReplaced.nullable(), value);
+  async function invoke<T>(call: HostCallName, args: unknown[]): Promise<T> {
+    try {
+      return await raw<T>(call, args);
+    } catch (error) {
+      const message = reason(failure(error));
+      if (call === 'previewOrigin' || call === 'pasteFiles' || call.startsWith('lsp:'))
+        throw Error(message);
+      return { ok: false, error: message } as T;
+    }
+  }
+  async function ownerCall<T>(
+    name: 'permissions' | 'config',
+    op: unknown,
+  ): Promise<T | { ok: false; error: 'peer_unreachable' | 'no_answer'; message: string }> {
+    try {
+      return await raw<T>(name, [op]);
+    } catch (error) {
+      const code = failure(error);
+      if (!(error instanceof Unanswered))
+        return { ok: false, error: 'peer_unreachable', message: reason(code) };
+      return {
+        ok: false,
+        error: 'no_answer',
+        message:
+          code === 'machine_offline' || code === 'cloud_unreachable' ? UNKNOWN : reason(code),
+      };
+    }
+  }
+  async function folder<T>(call: HostCallName, args: unknown[]): Promise<T> {
+    try {
+      const response = await raw<T>(call, args);
+      return validFolder(call, response) ? response : ({ ok: false, error: 'blocked' } as T);
+    } catch (error) {
+      if (!(error instanceof ChannelClosed)) throw error;
+      if (call === 'folders.cancelSearch') return undefined as T;
+      const code = error.code;
+      return {
+        ok: false,
+        error: code === 'timeout' ? 'timeout' : code === 'no_access' ? 'denied' : 'offline',
+      } as T;
+    }
+  }
+  return {
+    writeFile: (...args) => invoke('writeFile', args),
+    gitAction: (...args) => invoke('gitAction', args),
+    fsMutate: (...args) => invoke('fsMutate', args),
+    fsMove: (...args) => invoke('fsMove', args),
+    fsCopy: (...args) => invoke('fsCopy', args),
+    async readFileChunk(...args) {
+      try {
+        return await raw('readFileChunk', args);
+      } catch (error) {
+        const why = failure(error);
+        return {
+          ok: false,
+          code: why === 'no_access' || why === 'session_ended' ? 'access' : 'offline',
+          error: reason(why),
+        };
+      }
+    },
+    async upload(...args) {
+      try {
+        return await raw('upload', args);
+      } catch (error) {
+        const why = failure(error);
+        const code =
+          why === 'no_access' || why === 'session_ended' || why === 'signed_out'
+            ? 'access'
+            : why === 'machine_offline' ||
+                why === 'cloud_unreachable' ||
+                why === 'remote_off' ||
+                why === 'timeout' ||
+                why === 'machine_needs_update'
+              ? 'offline'
+              : undefined;
+        return { ok: false, error: reason(why), code };
+      }
+    },
+    pasteFiles: (...args) => invoke('pasteFiles', args),
+    previewOrigin: (...args) => invoke('previewOrigin', args),
+    lsp: (...args) => invoke(args[0].type, args),
+    library: createLibraryCalls((method, request) => raw(`library.${method}`, [request])),
+    machine: {
+      settings: () => machine('machine.settings', [], settings),
+      change: (change) => machine('machine.change', [change], settings),
+      update: (version) =>
+        machine('machine.update', [version], (value) => parsed(runningUpdate.optional(), value)),
+      setUp: (request) => machine('machine.setUp', [request], (value) => parsed(setUpReply, value)),
+    },
+    linksReplaced: {
+      get: () => machine('linksReplaced.get', [], replaced),
+      dismiss: (id) => machine('linksReplaced.dismiss', [id], replaced),
+    },
+    permissions: (op) => ownerCall<PermissionReply>('permissions', op),
+    config: (op) => ownerCall<ConfigReply>('config', op),
+    folders: {
+      list: (...args) => folder('folders.list', args),
+      recent: () => folder('folders.recent', []),
+      details: (...args) => folder('folders.details', args),
+      create: (...args) => folder('folders.create', args),
+      search: (...args) => folder('folders.search', args),
+      cancelSearch: (...args) => folder('folders.cancelSearch', args),
+    },
+  };
+}

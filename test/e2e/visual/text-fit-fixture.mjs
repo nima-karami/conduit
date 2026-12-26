@@ -2,9 +2,8 @@
  * The stress fixture for the text-fit sweep: every name the UI prints is as long, as deep, or as
  * unbreakable as a real project can make it. A long repo folder, deep directory chains, filenames
  * with no break opportunity and non-ASCII ones, a long branch, long commit subjects and authors,
- * staged + unstaged + untracked changes across many files, a second repo to attach, a board with
- * long titles and tickets, long Markdown headings for the TOC, an interactive plan and an
- * architecture doc with long component names.
+ * staged + unstaged + untracked changes across many files, a second repo to attach, long Markdown
+ * headings for the TOC and an interactive plan.
  *
  * Lives in os.tmpdir() and is rebuilt per sweep, so every pass starts from the same bytes.
  */
@@ -13,7 +12,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ARCH_FIXTURE_DOC } from './fixture-repo.mjs';
 
 const BASE = join(tmpdir(), 'conduit-textfit');
 const REPO_NAME = 'customer-reservation-platform-booking-experience-monorepo';
@@ -24,7 +22,7 @@ export const NOSPACE_FILE =
   'averyveryverylongfilenamewithoutanyspaces_component_implementation.test.tsx';
 const DEEP_DIR = 'packages/reservation-management/src/booking-confirmation-summary';
 const LONG_MD = 'docs/ARCHITECTURE-DECISIONS-AND-DESIGN-NOTES-FOR-THE-BOOKING-PLATFORM.md';
-// At the 64-character cap of PLAN_SLUG_RE (src/plan-path.ts): as long as a plan name can be.
+// At the 64-character cap of PLAN_SLUG_RE (packages/workspace/workbench/plan-path.ts): as long as a plan name can be.
 const PLAN_SLUG = 'migrate-the-reservation-service-to-the-event-sourced-ledger-arch';
 
 // Every commit gets the next fixed timestamp, so SHAs — which the UI prints and finding ids hash —
@@ -56,10 +54,6 @@ const initRepo = (root, branch) => {
   git(root, 'config', 'core.autocrlf', 'false');
   git(root, 'config', 'core.longpaths', 'true');
 };
-
-// Board/architecture timestamps are fixed for the same reason commit dates are: byte-identical
-// artifacts on every rebuild.
-const STAMP = Date.parse('2026-09-01T12:00:00Z');
 
 const LONG_IDENT = 'computeBookingConfirmationSummaryWithItineraryDetailsAndLoyaltyAdjustments';
 
@@ -147,86 +141,6 @@ export function ${LONG_IDENT}Ledger(input: { reservationIdentifierForCustomerFac
 Replay is idempotent because every event carries its source row version.
 `;
 
-const card = (id, title, notes, stage, ticket) => ({
-  id,
-  title,
-  notes,
-  stage,
-  createdAt: STAMP - 9 * 86_400_000,
-  updatedAt: STAMP - 2 * 86_400_000,
-  ...(ticket ? { ticket } : {}),
-});
-
-const BOARD = {
-  conduit: 1,
-  kind: 'board',
-  updatedAt: STAMP,
-  data: {
-    version: 1,
-    cards: [
-      card(
-        'c1',
-        'Migrate the reservation service to the event-sourced ledger architecture without downtime',
-        'Dual-write, backfill, cut over. Every step behind a flag so rollback is a config change.',
-        'wishlist',
-        {
-          key: 'BOOKINGPLATFORM-123456',
-          source: 'Jira Service Management Cloud',
-          status: 'Waiting for customer approval',
-        },
-      ),
-      card(
-        'c2',
-        'Supercalifragilisticexpialidocious_card_title_without_any_spaces_to_break_on_whatsoever',
-        'averyveryverylongnotewithoutanyspacesthatshouldwrapsomewhereinsidethecardbodyinsteadofoverflowing',
-        'wishlist',
-      ),
-      card(
-        'c3',
-        'Überprüfung der Buchungsbestätigung — 予約確認の概要と旅程の詳細を表示する',
-        'Non-ASCII titles must wrap and measure the same as ASCII ones.',
-        'planning',
-        { key: 'CON-98765', source: 'Linear', status: 'In progress' },
-      ),
-      card('c4', 'Short', 'A short card beside long ones.', 'planning'),
-      card(
-        'c5',
-        'Make the booking confirmation summary component render the itinerary details for multi-leg trips',
-        'Linked to two sessions with long names so the session rows under the card are stressed too.',
-        'building',
-        {
-          key: 'RESERVATIONS-4242',
-          source: 'GitHub Issues',
-          status: 'Needs review from the platform team',
-        },
-      ),
-      card(
-        'c6',
-        'Retire the legacy settlement batch job and its nightly cron schedule',
-        '',
-        'done',
-      ),
-    ],
-  },
-};
-
-const longArch = () => {
-  const doc = structuredClone(ARCH_FIXTURE_DOC);
-  const names = {
-    agent: 'External reservation partner integration gateway',
-    model: 'BookingConfirmationSummaryWithItineraryDetailsAggregate',
-    canvas: 'Customer-facing booking experience web application',
-    host: 'Reservation ledger event-sourcing service',
-    file: '.conduit/architecture-of-the-booking-platform.json',
-    undo: 'Überprüfung / 予約確認 audit trail',
-  };
-  for (const n of doc.graphs.root.nodes) {
-    n.title = names[n.id] ?? n.title;
-    n.subtitle = `${n.subtitle} — with a subtitle long enough to need truncating somewhere`;
-  }
-  return { conduit: 1, kind: 'architecture', updatedAt: STAMP, data: doc };
-};
-
 /**
  * Build the stress fixture from scratch.
  * @returns {{ base: string, repo: string, attached: string, plain: string, plan: { dir: string, file: string, body: string } }}
@@ -266,8 +180,6 @@ export function buildStressFixture() {
   );
   write(repo, LONG_MD, LONG_HEADINGS);
   write(repo, 'docs/CHANGELOG.md', '# Changelog\n\n## 1.0.0\n\n- first cut\n');
-  write(repo, '.conduit/board.json', JSON.stringify(BOARD, null, 2));
-  write(repo, '.conduit/architecture.json', JSON.stringify(longArch(), null, 2));
   git(repo, 'add', '-A');
   git(
     repo,

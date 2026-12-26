@@ -1,4 +1,4 @@
-/** What electron/updater.ts sends; test/unit/mac-app-scenes.test.ts keeps the wording the same. */
+/** What electron/updater.ts sends; test/e2e/visual/mac-app-scenes.test.ts keeps the wording the same. */
 export const updateMessages = (platform) => ({
   unsupported:
     platform === 'darwin'

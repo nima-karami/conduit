@@ -1,0 +1,12 @@
+{
+  "name": "@conduit/assets",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./figtree.css": "./figtree.css",
+    "./fonts/*": "./fonts/*",
+    "./icon.png": "./icon.png",
+    "./logo.png": "./logo.png",
+    "./css": "./css.d.ts"
+  }
+}

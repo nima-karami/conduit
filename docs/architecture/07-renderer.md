@@ -3,7 +3,7 @@
 [← Architecture overview](README.md) · Previous: [6. Workbench](06-workbench.md) · Next:
 [8. Build, gates, testing and release](08-build-test-release.md)
 
-The renderer is the React application in [webview/](../../webview) that draws each window.
+The renderer is the React application in [packages/client/](../../packages/client) that draws each window.
 This page covers its contract with the Electron main process, where state lives, how several
 windows stay consistent, the layout, and theming.
 
@@ -23,15 +23,15 @@ What the screens are for and how they look are in [docs/UX.md](../UX.md) and
 
 ## The bridge
 
-The preload script [electron/preload.ts](../../electron/preload.ts) exposes one object to the
+The preload script [apps/desktop/preload/index.ts](../../apps/desktop/preload/index.ts) exposes one object to the
 page, `window.agentDeck`. The name is historical; renaming it would touch most of the
 renderer. The window runs with context isolation on and Node integration off.
 
 ```mermaid
 flowchart TB
-  C["Components and stores"] --> B["webview/bridge.ts<br/>and the message bus"]
+  C["Components and stores"] --> B["packages/client/bridge.ts<br/>and the message bus"]
   B -->|"hosted"| P["window.agentDeck<br/>from the preload script"]
-  B -.->|"not hosted"| MK["Fake host<br/>webview/mock.ts"]
+  B -.->|"not hosted"| MK["Fake host<br/>packages/client/mock.ts"]
   P <-->|"messages: post and subscribe"| H["Message dispatch<br/>in Electron main"]
   P -->|"typed calls: writeFile,<br/>gitAction, lsp, fsMutate"| I["Call handlers<br/>in Electron main"]
 ```
@@ -40,14 +40,14 @@ There are three kinds of traffic:
 
 | Kind | Shape | Used for |
 |---|---|---|
-| **Messages** | `post(msg)` out, `subscribe(cb)` in. Both directions are discriminated unions in [src/protocol.ts](../../src/protocol.ts) | Almost everything: state, terminal data, file content, Git updates |
+| **Messages** | `post(msg)` out, `subscribe(cb)` in. Both directions are discriminated unions in [packages/workspace/protocol.ts](../../packages/workspace/protocol.ts) | Almost everything: state, terminal data, file content, Git updates |
 | **Typed calls** | A promise-returning function per operation | Operations that need a direct result or carry large payloads: saving a file, Git actions, language-server requests, file moves |
 | **Synchronous boot values** | Read once before the first render | Initial settings and platform facts, so the first frame is correct (V5) |
 
 - **Correlated replies.** A message that needs an answer carries a `requestId`, and the reply
-  echoes it. [webview/host-request.ts](../../webview/host-request.ts) wraps that as a promise
+  echoes it. [packages/client/host-request.ts](../../packages/client/host-request.ts) wraps that as a promise
   with a timeout.
-- **The message bus** ([webview/message-bus.ts](../../webview/message-bus.ts)) holds incoming
+- **The message bus** ([packages/client/messages/message-bus.ts](../../packages/client/messages/message-bus.ts)) holds incoming
   messages until a subscriber exists and then delivers the backlog to every subscriber.
   Before it existed, whichever component subscribed first consumed the initial state.
 - **The type contract.** The renderer's TypeScript project
@@ -56,8 +56,8 @@ There are three kinds of traffic:
 
 ### Without the host (V2)
 
-When `window.agentDeck` is absent, [webview/bridge.ts](../../webview/bridge.ts) routes every
-post to a fake host backed by [webview/mock.ts](../../webview/mock.ts), which mirrors the real
+When `window.agentDeck` is absent, [packages/client/bridge.ts](../../packages/client/bridge.ts) routes every
+post to a fake host backed by [packages/client/mock.ts](../../packages/client/mock.ts), which mirrors the real
 message shapes. The same components run unchanged. Every use of a host-only call is guarded
 for `undefined`.
 
@@ -66,12 +66,12 @@ for `undefined`.
 The renderer's requests are treated as untrusted input. The main process:
 
 - validates every write path against the session's folders
-  ([src/path-guard.ts](../../src/path-guard.ts));
-- coerces settings before storing them ([src/settings.ts](../../src/settings.ts));
+  ([packages/workspace/files/path-guard.ts](../../packages/workspace/files/path-guard.ts));
+- coerces settings before storing them ([packages/workspace/settings.ts](../../packages/workspace/settings.ts));
 - parses per-window UI state before accepting it;
 - blocks navigation away from the app page and denies new windows;
 - locks down embedded guest pages when they attach
-  ([src/webview-guard.ts](../../src/webview-guard.ts)).
+  ([apps/desktop/main/workbench/webview-guard.ts](../../apps/desktop/main/workbench/webview-guard.ts)).
 
 ## A round trip: starting a session
 
@@ -117,15 +117,15 @@ flowchart TB
 ```
 
 - **One snapshot.** The host sends a `state` message containing the sessions this window
-  owns, Spaces, launchers and settings. [webview/app.tsx](../../webview/app.tsx) holds it as
+  owns, Spaces, launchers and settings. [packages/client/app.tsx](../../packages/client/app.tsx) holds it as
   React state and derives the rest.
 - **External stores** are small module-level stores read with `useSyncExternalStore`. They
   exist for state that changes often or is read far from where it is set, such as unsaved
-  flags per file ([webview/dirty-store.ts](../../webview/dirty-store.ts)), toasts
-  ([webview/toast-store.ts](../../webview/toast-store.ts)), the overlay stack
-  ([webview/overlay-store.ts](../../webview/overlay-store.ts)), per-tab view state
-  ([webview/view-state-store.ts](../../webview/view-state-store.ts)) and review marks
-  ([webview/review-marks-store.ts](../../webview/review-marks-store.ts)).
+  flags per file ([packages/client/editor/dirty-store.ts](../../packages/client/editor/dirty-store.ts)), toasts
+  ([packages/client/overlays/toast-store.ts](../../packages/client/overlays/toast-store.ts)), the overlay stack
+  ([packages/client/overlays/overlay-store.ts](../../packages/client/overlays/overlay-store.ts)), per-tab view state
+  ([packages/client/view-state-store.ts](../../packages/client/view-state-store.ts)) and review marks
+  ([packages/client/review/review-marks-store.ts](../../packages/client/review/review-marks-store.ts)).
 - **Stores fed by the host wait for their first load** before allowing edits, so a slow
   start cannot overwrite saved data with an empty default.
 
@@ -140,24 +140,24 @@ Settings are split by who acts on them.
 
 An edit applies immediately in the window that made it, then goes to the host, which persists
 it and sends `state` to every window. Because every `state` echoes settings, a late echo
-could overwrite a newer local edit. [src/settings-sync.ts](../../src/settings-sync.ts) gates
+could overwrite a newer local edit. [packages/client/settings/settings-sync.ts](../../packages/client/settings/settings-sync.ts) gates
 that with an edit counter. The split between the two kinds is in
-[src/settings-mirror.ts](../../src/settings-mirror.ts) and
-[webview/settings-hydration.ts](../../webview/settings-hydration.ts).
+[packages/workspace/workbench/settings-mirror.ts](../../packages/workspace/workbench/settings-mirror.ts) and
+[packages/client/settings/settings-hydration.ts](../../packages/client/settings/settings-hydration.ts).
 
 Settings reach the page as attributes and CSS variables on the root element
-([webview/settings.tsx](../../webview/settings.tsx)).
+([packages/client/settings/settings.tsx](../../packages/client/settings/settings.tsx)).
 
 ### Several windows (V4)
 
 The main process is the single owner of "which window shows which session"
-([src/window-registry.ts](../../src/window-registry.ts)). On every change it sends each window
+([packages/workspace/workbench/window-registry.ts](../../packages/workspace/workbench/window-registry.ts)). On every change it sends each window
 its own filtered `state`. Moving a session to another window, or dragging its tab out, changes
 the owner without restarting the terminal. When a window closes, its sessions move to another
-window ([electron/window-session-close.ts](../../electron/window-session-close.ts)).
+window ([apps/desktop/main/shell/window-session-close.ts](../../apps/desktop/main/shell/window-session-close.ts)).
 
 The main process also tracks which sessions each window currently has on screen
-([src/window-presence.ts](../../src/window-presence.ts)). Two things use it: file watching and
+([apps/desktop/main/workbench/window-presence.ts](../../apps/desktop/main/workbench/window-presence.ts)). Two things use it: file watching and
 Git run only for visible sessions, and the permission system can require that the calling
 agent's session is on screen.
 
@@ -165,7 +165,7 @@ agent's session is on screen.
 
 ```mermaid
 flowchart TB
-  App["App — webview/app.tsx"] --> Top["TopBar — window controls, Space, search"]
+  App["App — packages/client/app.tsx"] --> Top["TopBar — window controls, Space, search"]
   App --> WB["Workbench — three regions in a user-chosen order"]
   WB --> SB["Sidebar<br/>Spaces, agent tree with state"]
   WB --> CP["Center pane"]
@@ -175,47 +175,47 @@ flowchart TB
   EG --> DV["Document tabs: editor, Markdown, PDF, image, HTML"]
   EG --> RV["Review, Git history, web tab, request tab, remote views"]
   CP --> SBar["Status bar — Needs you count, Away, branch"]
-  App --> OV["Overlays: New session, Settings, command palette,<br/>Board, Canvas, dialogs, toasts"]
+  App --> OV["Overlays: New session, Settings, command palette,<br/>dialogs, toasts"]
 ```
 
 | Region | Component |
 |---|---|
-| Top bar | [webview/components/top-bar.tsx](../../webview/components/top-bar.tsx) |
-| Sidebar | [webview/components/sidebar.tsx](../../webview/components/sidebar.tsx) |
-| Center | [webview/components/center-pane.tsx](../../webview/components/center-pane.tsx), [editor-groups.tsx](../../webview/components/editor-groups.tsx) |
-| Terminal | [webview/components/terminal-pane.tsx](../../webview/components/terminal-pane.tsx) |
-| Right pane | [webview/components/right-pane.tsx](../../webview/components/right-pane.tsx) |
-| Settings | [webview/components/settings-page.tsx](../../webview/components/settings-page.tsx) |
-| Overlays | [webview/components/modal-layer.tsx](../../webview/components/modal-layer.tsx) |
+| Top bar | [packages/client/shell/top-bar.tsx](../../packages/client/shell/top-bar.tsx) |
+| Sidebar | [packages/client/sessions/sidebar.tsx](../../packages/client/sessions/sidebar.tsx) |
+| Center | [packages/client/shell/center-pane.tsx](../../packages/client/shell/center-pane.tsx), [editor-groups.tsx](../../packages/client/editor/editor-groups.tsx) |
+| Terminal | [packages/client/terminal/terminal-pane.tsx](../../packages/client/terminal/terminal-pane.tsx) |
+| Right pane | [packages/client/shell/right-pane.tsx](../../packages/client/shell/right-pane.tsx) |
+| Settings | [packages/client/settings/settings-page.tsx](../../packages/client/settings/settings-page.tsx) |
+| Overlays | [packages/client/components/modal-layer.tsx](../../packages/client/components/modal-layer.tsx) |
 
 - **Terminals stay mounted.** The center pane renders a terminal for every running session in
   the window and hides the ones not selected, so output is never missed and switching is
   instant (V3). GPU contexts are rationed; see [2. Terminal data path](02-terminal.md).
-- **Region order is a setting** ([src/layout.ts](../../src/layout.ts)).
-- **Overlays are one stack.** [src/overlay-stack.ts](../../src/overlay-stack.ts) orders them,
+- **Region order is a setting** ([packages/workspace/layout.ts](../../packages/workspace/layout.ts)).
+- **Overlays are one stack.** [packages/client/workbench/overlay-stack.ts](../../packages/client/workbench/overlay-stack.ts) orders them,
   and one capture-phase Escape handler closes the top one. Layers use named z-index tokens
   and never ad hoc numbers.
 - **Each center view has an error boundary**
-  ([webview/components/error-boundary.tsx](../../webview/components/error-boundary.tsx)), so
+  ([packages/client/components/error-boundary.tsx](../../packages/client/components/error-boundary.tsx)), so
   a viewer crash does not take the terminals with it.
 
 ## Themes
 
 - **Three themes:** Aero, Aero Dark and Neon, registered in
-  [webview/themes.ts](../../webview/themes.ts). Conduit does not follow the operating
+  [packages/client/appearance/themes.ts](../../packages/client/appearance/themes.ts). Conduit does not follow the operating
   system's light or dark setting.
 - **Tokens.** All styling is CSS custom properties in
-  [webview/styles.css](../../webview/styles.css). A theme sets colour, shape and material.
+  [packages/client/styles.css](../../packages/client/styles.css). A theme sets colour, shape and material.
   Density sets spacing and size. The two never mix, and a test enforces it.
 - **First frame (V5).** The window is created with the theme's background colour
-  ([src/theme-ground.ts](../../src/theme-ground.ts)), and the preload reads settings
+  ([apps/desktop/main/workbench/theme-ground.ts](../../apps/desktop/main/workbench/theme-ground.ts)), and the preload reads settings
   synchronously before React renders.
 - **Embedded surfaces follow.** The terminal, the editor and diagrams read their colours from
-  the computed CSS variables ([webview/xterm-theme.ts](../../webview/xterm-theme.ts),
-  [webview/monaco-theme.ts](../../webview/monaco-theme.ts),
-  [webview/mermaid-theme.ts](../../webview/mermaid-theme.ts)).
-- **Guards.** [test/unit/theme-tokens.test.ts](../../test/unit/theme-tokens.test.ts) checks a
-  contrast matrix for each theme. [test/unit/drag-region.test.ts](../../test/unit/drag-region.test.ts)
+  the computed CSS variables ([packages/client/terminal/xterm-theme.ts](../../packages/client/terminal/xterm-theme.ts),
+  [packages/client/monaco/monaco-theme.ts](../../packages/client/monaco/monaco-theme.ts),
+  [packages/client/diagrams/mermaid-theme.ts](../../packages/client/diagrams/mermaid-theme.ts)).
+- **Guards.** [packages/client/appearance/theme-tokens.test.ts](../../packages/client/appearance/theme-tokens.test.ts) checks a
+  contrast matrix for each theme. [packages/client/workbench/drag-region.test.ts](../../packages/client/workbench/drag-region.test.ts)
   checks that anything laid over the title bar opts out of window dragging, which no
   end-to-end test can see.
 
@@ -224,11 +224,11 @@ flowchart TB
 | Alternative | Why not | Recorded in |
 |---|---|---|
 | Let the renderer keep its own copy of session state and patch it | Windows drift apart. One snapshot from the host is always right | [Multi-window spec](../specs/archive/2026-06-19-multi-window.md) |
-| Fetch initial settings asynchronously | The promise resolves one frame too late and the wrong theme flashes | [electron/preload.ts](../../electron/preload.ts) |
-| Deliver buffered messages to the first subscriber only | The first subscriber swallowed the initial state and others never saw it | [webview/message-bus.ts](../../webview/message-bus.ts) |
-| Trust every settings echo from the host | A late echo undid the user's newest edit | [src/settings-sync.ts](../../src/settings-sync.ts) |
+| Fetch initial settings asynchronously | The promise resolves one frame too late and the wrong theme flashes | [apps/desktop/preload/index.ts](../../apps/desktop/preload/index.ts) |
+| Deliver buffered messages to the first subscriber only | The first subscriber swallowed the initial state and others never saw it | [packages/client/messages/message-bus.ts](../../packages/client/messages/message-bus.ts) |
+| Trust every settings echo from the host | A late echo undid the user's newest edit | [packages/client/settings/settings-sync.ts](../../packages/client/settings/settings-sync.ts) |
 | A state-management library | Not needed so far: one snapshot plus a handful of small stores. No decision record exists; this is how the code grew | — |
-| Unmount hidden terminals | The stream is cut and switching back needs a replay | [webview/terminal-pane-mounts.ts](../../webview/terminal-pane-mounts.ts) |
+| Unmount hidden terminals | The stream is cut and switching back needs a replay | [packages/client/terminal/terminal-pane-mounts.ts](../../packages/client/terminal/terminal-pane-mounts.ts) |
 | Follow the OS light or dark setting | The themes are distinct designs, not a light and dark pair | [docs/UI.md](../UI.md) |
 | A native UI toolkit | Would mean rebuilding the editor, web views and terminal rendering | [ADR 0007](../adr/0007-three-process-split-and-terminal-runtime.md) |
 

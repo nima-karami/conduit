@@ -1,0 +1,24 @@
+/* People keep one color in every theme, so these don't follow the theme's own. */
+.person-mark {
+  --person-marker: #586490;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: var(--person-size, 26px);
+  height: var(--person-size, 26px);
+  border-radius: var(--r-round);
+  background: var(--person-marker);
+  color: #fff;
+  font-size: calc(var(--person-font, 11px) * var(--font-scale));
+  font-weight: 700;
+  line-height: 1;
+}
+.person-mark[data-hue="1"] {
+  --person-marker: #8d2a74;
+}
+.person-mark[data-hue="2"] {
+  --person-marker: #2f7a68;
+}
+.person-mark[data-hue="3"] {
+  --person-marker: #7d6530;
+}

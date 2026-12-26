@@ -11,5 +11,12 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["webview", "src/protocol.ts", "src/types.ts", "types"]
+  "exclude": ["**/*.test.ts", "**/*.test.tsx"],
+  "include": [
+    "packages/client",
+    "packages/ui",
+    "packages/workspace/protocol.ts",
+    "packages/workspace/types.ts",
+    "packages/assets/css.d.ts"
+  ]
 }

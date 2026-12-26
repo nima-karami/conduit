@@ -1,0 +1,30 @@
+[Unit]
+Description=Conduit Network Server
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=conduit-server
+Group=conduit-server
+WorkingDirectory=/opt/conduit
+ExecStart=/opt/conduit/node /opt/conduit/server.mjs --config /etc/conduit/server.json
+Restart=on-failure
+RestartSec=5s
+StateDirectory=conduit conduit-recovery
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

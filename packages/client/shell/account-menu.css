@@ -1,0 +1,38 @@
+.account {
+  --person-size: 26px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-round);
+  background: transparent;
+  color: var(--text);
+}
+.account:hover,
+.account[aria-expanded="true"] {
+  background: var(--state-sel-bg);
+}
+.account__blank {
+  display: grid;
+  place-items: center;
+  width: var(--person-size);
+  height: var(--person-size);
+  border-radius: var(--r-round);
+  background: rgba(var(--overlay), 0.1);
+  color: var(--text-dim);
+}
+.account__moon {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: var(--r-round);
+  background: var(--raise);
+  color: var(--amber);
+}

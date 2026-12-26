@@ -1,9 +1,12 @@
 import { defineConfig } from 'vitest/config';
+import { localTestWorkers } from './tools/verification/test-workers';
 
 export default defineConfig({
   test: {
-    include: ['test/{unit,integration}/**/*.test.{ts,tsx}'],
+    maxWorkers: process.env.CI ? undefined : localTestWorkers(),
+    include: ['{apps,packages,tools,test}/**/*.test.{ts,tsx}'],
     environment: 'node',
+    setupFiles: ['tools/verification/settle-imports.ts'],
     // Six suites (file-service-scope, git-actions-integration, git-info, hunk-patch-integration,
     // …) build scratch repos and shell out to REAL git — dozens of process spawns each. Vitest
     // runs test files in parallel, so on a loaded machine those spawns queue and a suite that

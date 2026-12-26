@@ -18,11 +18,11 @@ designs/
 # Autonomous build-loop machine run-state (transient, never commit)
 .autoloop/
 
-# Per-project Conduit runtime state (board/architecture/specs) — never commit
+# Per-project Conduit runtime state (review notes, plans) — never commit
 .conduit/
 
 # Claude Code local state (incl. parallel-agent worktrees). Skills Conduit installs into a project
-# stay ignored (their source is resources/skills); the repo's own skills are versioned.
+# stay ignored (their source is apps/desktop/resources/skills); the repo's own skills are versioned.
 .claude/*
 !.claude/skills/
 .claude/skills/*
@@ -31,7 +31,7 @@ designs/
 # Windows bash crash dumps (never track)
 *.stackdump
 .shots/
-build/vendor/
+apps/desktop/packaging/vendor/
 # Direct Cargo invocations can still use the crate-local target.
-native/tray/target/
-build/release-notes.md
+apps/desktop/tray/target/
+apps/desktop/packaging/release-notes.md

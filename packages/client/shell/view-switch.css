@@ -1,0 +1,28 @@
+.view-switch {
+  display: flex;
+  margin-inline-start: 11px;
+  padding: 2px;
+  border: 1px solid var(--border-2);
+  border-radius: 12px;
+  background: rgba(var(--overlay), 0.05);
+}
+.view-switch__button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: calc(var(--density-topctl-h) - 3px);
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.view-switch__button:hover {
+  background: var(--state-hover-bg);
+  color: var(--state-hover-fg);
+}
+.view-switch__button[aria-pressed="true"] {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+}

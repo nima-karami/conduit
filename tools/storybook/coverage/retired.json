@@ -1,0 +1,70 @@
+[
+  {
+    "id": "screen:sidebar-links/populated",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:sidebar-links/empty",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:sidebar-links/filtered-to-nothing",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:settings-links/populated",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:settings-links/offline",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:machine-page/populated",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:machine-page/offline",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:machine-page/pairing",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:person-page/populated",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:person-page/offline",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:person-page/pairing",
+    "reason": "The owner replaced SSH and user links by the signed-in network."
+  },
+  {
+    "id": "screen:board/populated",
+    "reason": "The owner had boards removed (2026-12-24)."
+  },
+  {
+    "id": "screen:board/empty",
+    "reason": "The owner had boards removed (2026-12-24)."
+  },
+  {
+    "id": "screen:board/drawer-open",
+    "reason": "The owner had boards removed (2026-12-24)."
+  },
+  {
+    "id": "screen:canvas/populated",
+    "reason": "The owner had the Architecture view removed (2026-12-24)."
+  },
+  {
+    "id": "screen:canvas/empty",
+    "reason": "The owner had the Architecture view removed (2026-12-24)."
+  },
+  {
+    "id": "screen:canvas/proposal-waiting",
+    "reason": "The owner had the Architecture view removed (2026-12-24)."
+  }
+]

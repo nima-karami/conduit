@@ -1,0 +1,15 @@
+{
+  "name": "@conduit/ui",
+  "private": true,
+  "version": "0.0.0",
+  "exports": {
+    "./count": "./count.ts",
+    "./status-message": "./status-message.tsx"
+  },
+  "peerDependencies": {
+    "react": "19.2.8"
+  },
+  "devDependencies": {
+    "react-dom": "19.2.8"
+  }
+}

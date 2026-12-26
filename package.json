@@ -11,368 +11,63 @@
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "build": "node esbuild.mjs",
-    "watch": "node esbuild.mjs --watch",
+    "build": "node tools/build/esbuild.mjs",
+    "watch": "node tools/build/esbuild.mjs --watch",
     "start": "npm run build && electron .",
+    "test": "node tools/verification/test-plan.mjs",
     "test:unit": "vitest run",
     "e2e": "node test/e2e/run-smoke.mjs",
-    "e2e:remote": "node tools/e2e-remote.mjs",
-    "test:smoke": "node test/e2e/run-smoke.mjs",
+    "e2e:remote": "node tools/verification/e2e-remote.mjs",
     "test:stress": "node test/e2e/stress/run-stress.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.webview.json --noEmit && tsc -p storybook/tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.webview.json --noEmit && tsc -p tools/storybook/tsconfig.json --noEmit && tsc -p tsconfig.network.json",
     "format": "biome format --write .",
     "check": "biome check .",
     "analyze": "fallow --summary",
     "fallow:check": "fallow --skip health",
-    "audit": "node tools/audit-gate.mjs",
-    "secret-scan": "node tools/secret-scan.mjs",
-    "security": "node tools/security-scan.mjs && node tools/secret-scan.mjs",
-    "check:e2e-sleeps": "node tools/check-e2e-sleeps.mjs",
-    "tray:check": "node tools/tray-check.mjs",
-    "tray:build": "node tools/tray-build.mjs",
-    "verify": "npm run check && npm run typecheck && npm run build && npm run storybook:build && npm run storybook:coverage && npm run test:unit && npm run tray:check && npm run fallow:check && npm run audit && npm run security && npm run check:e2e-sleeps",
-    "verify:quick": "node tools/verify-quick.mjs",
-    "pack": "npm run build && node build/fetch-runtime.mjs && npm run tray:build && electron-builder --dir",
-    "dist": "npm run build && node build/fetch-runtime.mjs && npm run tray:build && electron-builder --win",
-    "dist:linux": "npm run build && node build/fetch-runtime.mjs --platform linux --arch x64 && electron-builder --linux --x64 --publish never",
-    "release": "node tools/release.mjs",
-    "release:minor": "node tools/release.mjs minor",
-    "release:major": "node tools/release.mjs major",
-    "version": "node tools/sync-readme-version.mjs && git add README.md",
+    "audit": "node tools/verification/audit-gate.mjs",
+    "secret-scan": "node tools/verification/secret-scan.mjs",
+    "security": "node tools/verification/security-scan.mjs && node tools/verification/secret-scan.mjs",
+    "check:e2e-sleeps": "node tools/verification/check-e2e-sleeps.mjs",
+    "tray:check": "node tools/build/tray-check.mjs",
+    "tray:build": "node tools/build/tray-build.mjs",
+    "check:boundaries": "node tools/verification/workspace-boundaries.mjs",
+    "test:compatibility:builds": "node tools/verification/compatibility-builds.mjs",
+    "test:compatibility": "vitest run apps/engine/network/session/terminal.test.ts packages/client/host/transport.test.ts apps/web/preview.test.ts",
+    "verify": "npm run check:boundaries && npm run check && npm run typecheck && npm run build && npm run storybook:build && npm run storybook:coverage && npm run test:unit && npm run tray:check && npm run fallow:check && npm run audit && npm run security && npm run check:e2e-sleeps",
+    "verify:quick": "node tools/verification/verify-quick.mjs",
+    "pack": "npm run build && node apps/desktop/packaging/fetch-runtime.mjs && npm run tray:build && electron-builder --dir",
+    "dist": "npm run build && node apps/desktop/packaging/fetch-runtime.mjs && npm run tray:build && electron-builder --win",
+    "dist:linux": "npm run build && node apps/desktop/packaging/fetch-runtime.mjs --platform linux --arch x64 && electron-builder --linux --x64 --publish never",
+    "release": "node tools/release/release.mjs",
+    "release:minor": "node tools/release/release.mjs minor",
+    "release:major": "node tools/release/release.mjs major",
+    "version": "node tools/release/sync-readme-version.mjs && git add README.md",
     "prepare": "husky",
     "shots": "node test/e2e/visual/shoot.mjs",
     "text-fit": "node test/e2e/visual/text-fit-sweep.mjs",
-    "storybook": "node storybook/run.mjs dev",
-    "storybook:build": "node storybook/run.mjs build",
-    "storybook:coverage": "node storybook/checks/coverage.mjs",
-    "storybook:check": "node storybook/checks/render.mjs",
-    "storybook:viewers": "node storybook/checks/viewer-resources.mjs"
+    "storybook": "node tools/storybook/run.mjs dev",
+    "storybook:build": "node tools/storybook/run.mjs build",
+    "storybook:coverage": "node tools/storybook/checks/coverage.mjs",
+    "storybook:check": "node tools/storybook/checks/render.mjs",
+    "storybook:viewers": "node tools/storybook/checks/viewer-resources.mjs",
+    "verify:network:library": "node tools/verification/network-gate.mjs library",
+    "verify:network:server": "node tools/verification/network-gate.mjs server",
+    "build:network:server": "node tools/build/build-network.mjs server --out out/network",
+    "verify:network:engine": "node tools/verification/network-gate.mjs engine",
+    "verify:network:client": "node tools/verification/network-gate.mjs client",
+    "build:network:client": "node tools/build/build-network.mjs client --out out/client",
+    "build:lite": "node tools/build/build-lite.mjs",
+    "verify:lite": "node tools/installer/verify.mjs",
+    "verify:packaged-network": "node tools/verification/packaged-network-core.mjs",
+    "verify:network:deployment": "node tools/verification/network-gate.mjs deployment"
   },
   "build": {
-    "beforePack": "./build/check-runtime.mjs",
-    "afterPack": "./build/mac-sign.mjs",
-    "appId": "com.nimakarami.conduit",
-    "productName": "Conduit",
-    "artifactName": "${productName}-Setup-${version}.${ext}",
-    "directories": {
-      "output": "dist",
-      "buildResources": "assets"
-    },
-    "files": [
-      "out/**/*",
-      "!out/**/*.map",
-      "assets/icon.*",
-      "package.json",
-      "!node_modules/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": "CHANGELOG.md",
-        "to": "CHANGELOG.md"
-      },
-      {
-        "from": "resources/skills",
-        "to": "skills"
-      },
-      {
-        "from": "resources/conduit-mcp",
-        "to": "conduit-mcp"
-      },
-      {
-        "from": "assets/fonts/licenses",
-        "to": "licenses/fonts"
-      }
-    ],
-    "npmRebuild": false,
-    "win": {
-      "target": "nsis",
-      "icon": "assets/icon.ico",
-      "signtoolOptions": {
-        "rfc3161TimeStampServer": "http://timestamp.digicert.com"
-      },
-      "extraResources": [
-        {
-          "from": "build/vendor/node/node.exe",
-          "to": "runtime/node.exe"
-        },
-        {
-          "from": "build/vendor/hc",
-          "to": "runtime/hc"
-        },
-        {
-          "from": "out/server",
-          "to": "runtime/server",
-          "filter": [
-            "**/*",
-            "!**/*.map"
-          ]
-        },
-        {
-          "from": "build/vendor/tray",
-          "to": "runtime/tray"
-        },
-        {
-          "from": "build/vendor/node/LICENSE",
-          "to": "licenses/node/LICENSE"
-        },
-        {
-          "from": "assets/tray/licenses",
-          "to": "licenses/tray"
-        },
-        {
-          "from": "THIRD_PARTY_NOTICES.txt",
-          "to": "THIRD_PARTY_NOTICES.txt"
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "installerIcon": "assets/icon.ico",
-      "uninstallerIcon": "assets/icon.ico",
-      "installerHeaderIcon": "assets/icon.ico",
-      "uninstallDisplayName": "Conduit",
-      "include": "build/installer.nsh"
-    },
-    "deb": {
-      "executableArgs": [
-        "%F"
-      ],
-      "recommends": [
-        "libappindicator3-1",
-        "python3-nautilus"
-      ],
-      "fpm": [
-        "build/linux/conduit.py=/usr/share/nautilus-python/extensions/conduit.py"
-      ],
-      "mimeTypes": [
-        "inode/directory",
-        "text/plain",
-        "text/markdown",
-        "application/json",
-        "application/schema+json",
-        "application/yaml",
-        "application/toml",
-        "application/xml",
-        "text/csv",
-        "text/x-log",
-        "text/x-ini",
-        "text/javascript",
-        "application/typescript",
-        "text/typescript",
-        "text/css",
-        "text/x-scss",
-        "text/x-less",
-        "text/html",
-        "application/xhtml+xml",
-        "text/x-python",
-        "text/x-python3",
-        "text/rust",
-        "text/x-go",
-        "application/x-ruby",
-        "text/x-java",
-        "text/x-kotlin",
-        "text/x-csrc",
-        "text/x-chdr",
-        "text/x-c++src",
-        "text/x-c++hdr",
-        "text/x-csharp",
-        "application/x-php",
-        "text/x-lua",
-        "application/x-shellscript",
-        "application/x-powershell",
-        "application/sql",
-        "text/x-dockerfile",
-        "application/pdf"
-      ]
-    },
-    "linux": {
-      "target": [
-        "AppImage",
-        "deb"
-      ],
-      "icon": "build/icons",
-      "category": "Development",
-      "executableName": "conduit",
-      "maintainer": "Nima Karami <94768955+nima-karami@users.noreply.github.com>",
-      "artifactName": "${productName}-${version}-linux-x64.${ext}",
-      "extraResources": [
-        {
-          "from": "build/linux/conduit.py",
-          "to": "file-manager/conduit.py"
-        },
-        {
-          "from": "build/vendor/node/node",
-          "to": "runtime/node"
-        },
-        {
-          "from": "build/vendor/hc",
-          "to": "runtime/hc"
-        },
-        {
-          "from": "out/server",
-          "to": "runtime/server",
-          "filter": [
-            "**/*",
-            "!**/*.map"
-          ]
-        },
-        {
-          "from": "build/vendor/node/LICENSE",
-          "to": "licenses/node/LICENSE"
-        },
-        {
-          "from": "THIRD_PARTY_NOTICES.txt",
-          "to": "THIRD_PARTY_NOTICES.txt"
-        }
-      ]
-    },
-    "mac": {
-      "files": [
-        "assets/mac/*.png"
-      ],
-      "target": [
-        {
-          "target": "dmg",
-          "arch": "arm64"
-        },
-        {
-          "target": "zip",
-          "arch": "arm64"
-        }
-      ],
-      "icon": "assets/icon.png",
-      "category": "public.app-category.developer-tools",
-      "artifactName": "${productName}-${version}-mac-arm64.${ext}",
-      "identity": null,
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false,
-      "extendInfo": {
-        "CFBundleDocumentTypes": [
-          {
-            "CFBundleTypeName": "Folder",
-            "CFBundleTypeRole": "Editor",
-            "LSHandlerRank": "Alternate",
-            "LSItemContentTypes": [
-              "public.folder"
-            ]
-          },
-          {
-            "CFBundleTypeName": "Text document",
-            "CFBundleTypeRole": "Editor",
-            "LSHandlerRank": "Alternate",
-            "LSItemContentTypes": [
-              "public.text"
-            ]
-          },
-          {
-            "CFBundleTypeName": "Source file",
-            "CFBundleTypeRole": "Editor",
-            "LSHandlerRank": "Alternate",
-            "CFBundleTypeExtensions": [
-              "ts",
-              "tsx",
-              "mts",
-              "cts",
-              "jsx",
-              "mjs",
-              "cjs",
-              "jsonc",
-              "json5",
-              "jsonl",
-              "ndjson",
-              "md",
-              "mdx",
-              "markdown",
-              "scss",
-              "less",
-              "vue",
-              "svelte",
-              "astro",
-              "toml",
-              "ini",
-              "cfg",
-              "conf",
-              "env",
-              "properties",
-              "lock",
-              "rs",
-              "go",
-              "kt",
-              "kts",
-              "scala",
-              "sbt",
-              "gradle",
-              "groovy",
-              "cs",
-              "fs",
-              "fsx",
-              "vb",
-              "dart",
-              "lua",
-              "r",
-              "jl",
-              "clj",
-              "cljs",
-              "ex",
-              "exs",
-              "sol",
-              "sql",
-              "graphql",
-              "gql",
-              "proto",
-              "hcl",
-              "tf",
-              "tfvars",
-              "cmake",
-              "diff",
-              "patch",
-              "fish",
-              "ps1",
-              "bat",
-              "cmd",
-              "hbs",
-              "pug",
-              "liquid",
-              "rst",
-              "log",
-              "csproj",
-              "wgsl",
-              "zig"
-            ]
-          }
-        ]
-      },
-      "extraResources": [
-        {
-          "from": "build/vendor/node/node",
-          "to": "runtime/node"
-        },
-        {
-          "from": "build/vendor/hc",
-          "to": "runtime/hc"
-        },
-        {
-          "from": "out/server",
-          "to": "runtime/server",
-          "filter": [
-            "**/*",
-            "!**/*.map"
-          ]
-        },
-        {
-          "from": "build/vendor/node/LICENSE",
-          "to": "licenses/node/LICENSE"
-        },
-        {
-          "from": "THIRD_PARTY_NOTICES.txt",
-          "to": "THIRD_PARTY_NOTICES.txt"
-        }
-      ]
-    },
+    "extends": "./apps/desktop/packaging/electron-builder.json",
     "publish": {
       "provider": "github",
       "owner": "nima-karami",
@@ -391,54 +86,53 @@
   "devDependencies": {
     "@babel/parser": "7.29.9",
     "@biomejs/biome": "2.5.7",
+    "@milkdown/kit": "^7.22.1",
+    "@prosemirror-adapter/react": "^0.5.5",
+    "@simplewebauthn/server": "14.2.1",
     "@types/node": "26.1.2",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
+    "@types/ws": "8.18.2",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-search": "0.16.0",
+    "@xterm/headless": "6.0.0",
+    "@xterm/xterm": "6.0.0",
+    "aedes": "2.1.0",
+    "aedes-persistence": "11.0.0",
     "electron": "43.8.3",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.0",
+    "fake-indexeddb": "6.2.9",
     "fallow": "3.14.0",
+    "fastify": "5.12.10",
+    "highlight.js": "^11.11.1",
     "husky": "9.1.7",
+    "jose": "6.3.1",
     "jsdom": "^30.0.1",
     "lint-staged": "17.0.7",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "typescript": "7.0.2",
-    "vitest": "^4.1.8",
-    "yaml": "^2.9.0"
-  },
-  "dependencies": {
-    "@milkdown/kit": "^7.22.1",
-    "@milkdown/react": "^7.22.1",
-    "@prosemirror-adapter/react": "^0.5.5",
-    "@xterm/addon-fit": "0.11.0",
-    "@xterm/addon-search": "0.16.0",
-    "@xterm/addon-unicode11": "0.9.0",
-    "@xterm/addon-webgl": "^0.19.0",
-    "@xterm/headless": "6.0.0",
-    "@xterm/xterm": "6.0.0",
-    "@xyflow/react": "^12.11.0",
-    "dompurify": "3.5.1",
-    "electron-updater": "^6.8.9",
-    "highlight.js": "^11.11.1",
-    "katex": "0.18.1",
-    "lucide-react": "^1.18.0",
-    "lucide-static": "^1.18.0",
     "mermaid": "^11.15.0",
     "monaco-editor": "^0.55.1",
+    "mqtt": "5.18.0",
+    "oxc-parser": "0.155.0",
+    "oxc-resolver": "11.25.0",
     "pdfjs-dist": "^6.0.227",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
     "react-markdown": "^10.1.0",
-    "rehype-highlight": "^7.0.2",
     "rehype-katex": "^7.0.1",
-    "rehype-raw": "^7.0.0",
-    "rehype-sanitize": "^6.0.0",
-    "remark-frontmatter": "^5.0.0",
-    "remark-gfm": "^4.0.1",
-    "remark-math": "^6.0.0",
-    "remark-parse": "^11.0.0",
     "smol-toml": "1.9.1",
-    "unified": "^11.0.0",
+    "typescript": "7.0.2",
+    "vitest": "^4.1.8",
     "vscode-jsonrpc": "^9.0.2",
-    "vscode-languageserver-protocol": "^3.18.3"
+    "yaml": "^2.9.0",
+    "zod": "4.6.7"
+  },
+  "dependencies": {
+    "dompurify": "3.5.1"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc,css}": [
+      "biome check --no-errors-on-unmatched"
+    ]
   }
 }

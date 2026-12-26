@@ -17,13 +17,13 @@ running app.
 | B4 | A tested app never shows a window | Tests run while the owner works on the same desktop |
 | B5 | A release is proven on the exact tree that ships | A green run on a different commit proves nothing about the tag |
 | B6 | Third-party runtimes are pinned by hash | The app ships two binaries it does not build: Node and `hc` |
-| B7 | Three packaged platforms: Windows x64, Linux x64, macOS arm64 | [build/check-runtime.mjs](../../build/check-runtime.mjs) refuses any other |
+| B7 | Three packaged platforms: Windows x64, Linux x64, macOS arm64 | [apps/desktop/packaging/check-runtime.mjs](../../apps/desktop/packaging/check-runtime.mjs) refuses any other |
 
 ## Build pipeline
 
 ```mermaid
 flowchart TB
-  SRC["Source<br/>electron/, webview/, server/, src/"] --> ESB["esbuild.mjs"]
+  SRC["Source<br/>apps/, packages/"] --> ESB["tools/build/esbuild.mjs"]
   ESB --> APPB["App bundles<br/>main, preload, renderer, workers"]
   ESB --> SRVB["Server bundles<br/>server and supervisor"]
   PINS["runtime-pins.json<br/>URL and SHA-256"] --> FETCH["fetch-runtime.mjs"]
@@ -36,24 +36,26 @@ flowchart TB
   EB --> OUT["Windows .exe, Linux .deb and AppImage, macOS test build"]
 ```
 
-- **Bundles.** [esbuild.mjs](../../esbuild.mjs) builds everything in one parallel pass: the
+- **Bundles.** [tools/build/esbuild.mjs](../../tools/build/esbuild.mjs) builds everything in one parallel pass: the
   Electron main and preload scripts, the renderer, the Monaco, TypeScript, pdf.js and
   content-search workers, and the server and its supervisor. It also writes `out/index.html`
   with a strict Content Security Policy.
 - **Pinned runtimes.** The server does not run inside Electron (see
   [1. Process model](01-process-model.md)), so the installer carries its own Node and the `hc`
-  terminal runtime. [build/runtime-pins.json](../../build/runtime-pins.json) records a URL and
-  a SHA-256 for each platform. [build/fetch-runtime.mjs](../../build/fetch-runtime.mjs)
-  downloads into `build/vendor/`, deletes anything whose hash does not match, and never
+  terminal runtime. [packages/runtime/runtime-pins.json](../../packages/runtime/runtime-pins.json) records a URL and
+  a SHA-256 for each platform. [apps/desktop/packaging/fetch-runtime.mjs](../../apps/desktop/packaging/fetch-runtime.mjs)
+  downloads into `apps/desktop/packaging/vendor/`, deletes anything whose hash does not match, and never
   commits the result.
 - **Packaging guard.** electron-builder silently skips a missing extra resource. So
-  [build/check-runtime.mjs](../../build/check-runtime.mjs) runs before packing and fails the
+  [apps/desktop/packaging/check-runtime.mjs](../../apps/desktop/packaging/check-runtime.mjs) runs before packing and fails the
   build if Node, `hc`, their licences, the server bundles or the MCP shim are absent.
 - **Tray helper.** The Windows tray icon is a small Rust program in
-  [native/tray](../../native/tray). It is the only native code Conduit builds.
-  [tools/tray-build.mjs](../../tools/tray-build.mjs) enforces a 2 MB size budget.
+  [apps/desktop/tray](../../apps/desktop/tray). It is the only native code Conduit builds.
+  [tools/build/tray-build.mjs](../../tools/build/tray-build.mjs) enforces a 2 MB size budget.
 
-The packaging configuration is the `build` block in [package.json](../../package.json).
+[apps/desktop/packaging/electron-builder.json](../../apps/desktop/packaging/electron-builder.json) defines the shared resources and platform-specific installers.
+The `build` block in [package.json](../../package.json) loads that file and names the GitHub release
+destination used by the updater, About dialog and signing tools.
 
 ## The gate
 
@@ -72,39 +74,42 @@ flowchart TD
 
 | Step | Tool | Catches |
 |---|---|---|
+| `check:boundaries` | [Workspace checker](../../tools/verification/workspace-boundaries.mjs) | Forbidden application imports and package cycles |
 | `check` | Biome, configured in [biome.json](../../biome.json) | Formatting, lint, banned calls such as `confirm` and `alert`, file naming |
-| `typecheck` | `tsc` with [tsconfig.json](../../tsconfig.json) and [tsconfig.webview.json](../../tsconfig.webview.json) | Type errors, separately for host and renderer |
+| `typecheck` | `tsc` with [tsconfig.json](../../tsconfig.json), [tsconfig.webview.json](../../tsconfig.webview.json), [Storybook](../../tools/storybook/tsconfig.json) and [network](../../tsconfig.network.json) | Type errors across applications and stories |
 | `build` | esbuild | Bundling failures |
+| `storybook:build`, `storybook:coverage` | Storybook | Broken stories and missing coverage |
 | `test:unit` | Vitest, configured in [vitest.config.ts](../../vitest.config.ts) | Logic regressions; many tests are structural guards (see below) |
-| `tray:check` | cargo fmt, clippy, test via [tools/tray-check.mjs](../../tools/tray-check.mjs) | Rust tray regressions |
+| `tray:check` | cargo fmt, clippy, test via [tools/build/tray-check.mjs](../../tools/build/tray-check.mjs) | Rust tray regressions |
 | `fallow:check` | Fallow | Dead code |
-| `audit` | [tools/audit-gate.mjs](../../tools/audit-gate.mjs) | High or critical dependency advisories |
-| `security` | [tools/security-scan.mjs](../../tools/security-scan.mjs) and [tools/secret-scan.mjs](../../tools/secret-scan.mjs) | Semgrep findings and committed secrets |
-| `check:e2e-sleeps` | [tools/check-e2e-sleeps.mjs](../../tools/check-e2e-sleeps.mjs) | New fixed sleeps in e2e scenarios (a ratchet: the count may only fall) |
+| `audit` | [tools/verification/audit-gate.mjs](../../tools/verification/audit-gate.mjs) | High or critical dependency advisories |
+| `security` | [tools/verification/security-scan.mjs](../../tools/verification/security-scan.mjs) and [tools/verification/secret-scan.mjs](../../tools/verification/secret-scan.mjs) | Semgrep findings and committed secrets |
+| `check:e2e-sleeps` | [tools/verification/check-e2e-sleeps.mjs](../../tools/verification/check-e2e-sleeps.mjs) | New fixed sleeps in e2e scenarios (a ratchet: the count may only fall) |
 
 Two things about the gate are easy to get wrong:
 
 - **Unit tests double as architecture guards.** A rule that used to live in a document is
   turned into a test that reads the source. Examples:
-  [test/unit/hooks-path.test.ts](../../test/unit/hooks-path.test.ts) (hook shims are tracked),
-  [test/unit/drag-region.test.ts](../../test/unit/drag-region.test.ts) (overlays over the title
+  [test/repository/hooks-path.test.ts](../../test/repository/hooks-path.test.ts) (hook shims are tracked),
+  [packages/client/workbench/drag-region.test.ts](../../packages/client/workbench/drag-region.test.ts) (overlays over the title
   bar stay clickable) and
-  [test/unit/e2e-harness-guards.test.ts](../../test/unit/e2e-harness-guards.test.ts) (every
+  [test/e2e/e2e-harness-guards.test.ts](../../test/e2e/e2e-harness-guards.test.ts) (every
   scenario launches and exits through the harness).
 - **Local scans are best-effort; CI is authoritative.** Semgrep has no native Windows build, so
   the local `security` step skips with a notice when the tool is missing. The scans that count
   run in [.github/workflows/verify.yml](../../.github/workflows/verify.yml) on Ubuntu, with
   gitleaks run from a pinned binary over the full history.
 
-`verify:quick` ([tools/verify-quick.mjs](../../tools/verify-quick.mjs)) is the inner loop: it
-checks only files changed since the merge-base and runs only the affected unit tests. It is
+`verify:quick` ([tools/verification/verify-quick.mjs](../../tools/verification/verify-quick.mjs)) is the inner loop: it
+checks only files changed since the merge-base and runs affected tests. It is
 explicitly not a gate.
 
 ## Testing
 
 | Layer | Where | What it proves | When it runs |
 |---|---|---|---|
-| Unit | [test/unit](../../test/unit), 980+ files | Logic, and structural rules read from the source | In `verify`, on every change |
+| Unit | `*.test.ts(x)` beside each module | Logic, and structural rules read from the source | In `verify`, on every change |
+| Integration | [test/integration](../../test/integration) | Collaboration between components, real processes and filesystems | In `verify` |
 | End-to-end | [test/e2e](../../test/e2e) | The real app with real PTYs behaves | On remote runners, before merge |
 | Visual scenes | [test/e2e/visual](../../test/e2e/visual) | Each screen matches its design reference in three themes | When a screen is added or redesigned |
 | Stress | [test/e2e/stress](../../test/e2e/stress) | Many sessions at once; timings are advisory | On demand |
@@ -135,7 +140,7 @@ sequenceDiagram
   T-->>D: PASS, FAIL or FLAKY per scenario
 ```
 
-- **Affected selection.** [test/e2e/ci-affected.mjs](../../test/e2e/ci-affected.mjs) maps
+- **Affected selection.** [test/e2e/ci/ci-affected.mjs](../../test/e2e/ci/ci-affected.mjs) maps
   changed files to scenarios using function coverage recorded by the last nightly run. A change
   to shared infrastructure, or to code with no mapping, falls back to the full suite. A fixed
   core set always runs.
@@ -153,7 +158,7 @@ Green end-to-end tests prove behaviour, not appearance.
 [test/e2e/visual/shoot.mjs](../../test/e2e/visual/shoot.mjs) drives the hidden app to a named
 scene and captures it in the Aero, Aero Dark and Neon themes. Each new or redesigned screen
 gets a scene, and its captures are compared with the reference image under
-[design/reference](../../design/reference) before merging.
+[docs/design/reference](../design/reference) before merging.
 
 ## Release and update
 
@@ -176,26 +181,26 @@ sequenceDiagram
   Note over A: Install on quit.<br/>Agents keep running
 ```
 
-- **Tree proof (B5).** The tag step in [tools/release.mjs](../../tools/release.mjs) refuses to
-  tag unless [test/e2e/ci-full-proof.mjs](../../test/e2e/ci-full-proof.mjs) finds a passing
+- **Tree proof (B5).** The tag step in [tools/release/release.mjs](../../tools/release/release.mjs) refuses to
+  tag unless [test/e2e/ci/ci-full-proof.mjs](../../test/e2e/ci/ci-full-proof.mjs) finds a passing
   full-suite run for the same git tree: first attempt, full inventory, no failures.
 - **One publisher.** [.github/workflows/release.yml](../../.github/workflows/release.yml)
   builds with `--publish never` and uploads with a single `gh release create`.
-- **Update without stopping agents.** [electron/updater.ts](../../electron/updater.ts) uses
+- **Update without stopping agents.** [apps/desktop/main/updater.ts](../../apps/desktop/main/updater.ts) uses
   electron-updater against GitHub Releases. Because sessions live in the server and `hc`, not
   in Electron, replacing the app does not end them. That property is the reason for the
   three-process split in [1. Process model](01-process-model.md).
 - **Release notes in the app.** `CHANGELOG.md` ships inside the installer.
-  [src/changelog.ts](../../src/changelog.ts) extracts the section for the running version and
-  [src/release-notes-decision.ts](../../src/release-notes-decision.ts) decides whether to
+  [packages/workspace/workbench/changelog.ts](../../packages/workspace/workbench/changelog.ts) extracts the section for the running version and
+  [apps/desktop/main/workbench/release-notes-decision.ts](../../apps/desktop/main/workbench/release-notes-decision.ts) decides whether to
   announce it.
 
 ### Signing
 
 | Platform | State | Detail |
 |---|---|---|
-| Windows | Unsigned, signing-ready | [docs/WINDOWS-SIGNING.md](../WINDOWS-SIGNING.md) |
-| macOS | Self-signed with one long-lived certificate, updates itself; not notarized | [docs/MACOS-SIGNING.md](../MACOS-SIGNING.md), [.github/workflows/release.yml](../../.github/workflows/release.yml) |
+| Windows | Unsigned, signing-ready | [docs/release/windows-signing.md](../release/windows-signing.md) |
+| macOS | Self-signed with one long-lived certificate, updates itself; not notarized | [docs/release/macos-signing.md](../release/macos-signing.md), [.github/workflows/release.yml](../../.github/workflows/release.yml) |
 | Linux | No signing step | `.deb` and AppImage from the release workflow |
 
 ## Alternatives we rejected

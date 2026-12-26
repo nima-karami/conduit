@@ -2,7 +2,7 @@
  * Composited colour of a Review diff row, read off the live DOM.
  *
  * The trap this exists to avoid: `.rline--add`'s background is a 13-15% wash, and the element it
- * washes is NOT its own parent. `.rhunk__lines` paints nothing; the surface is `.rhunks.inkbox`,
+ * washes is NOT its own parent. `.rhunk__lines` paints nothing; the surface is `.rhunks`,
  * whose background is stated in `color(srgb …)` form, which a naive `rgb()` regex silently drops —
  * landing the measurement on `.rcard`'s `--panel` instead and inventing a ratio that no pixel has.
  * So the probe walks ancestors, understands both colour syntaxes, and composites every

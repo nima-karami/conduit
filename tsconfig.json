@@ -12,5 +12,22 @@
     "sourceMap": true,
     "types": ["node"]
   },
-  "include": ["src", "electron", "server", "test", "types"]
+  "include": [
+    "apps/desktop/main",
+    "apps/desktop/preload",
+    "apps/engine",
+    "packages/runtime",
+    "packages/node-support",
+    "test",
+    "apps/**/*.test.ts",
+    "apps/**/*.test.tsx",
+    "packages/**/*.test.ts",
+    "packages/**/*.test.tsx",
+    "tools/**/*.test.ts",
+    "tools/**/*.test.tsx",
+    "packages/workspace",
+    "packages/git",
+    "packages/client/types",
+    "packages/assets/css.d.ts"
+  ]
 }

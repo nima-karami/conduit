@@ -1,0 +1,35 @@
+.desktop-sign-in {
+  padding: 12px;
+}
+/* In the dialog the sides are the dialog's own, so the content starts where the title does. */
+.confirm > .desktop-sign-in {
+  padding: 0 0 20px;
+}
+.desktop-sign-in p {
+  margin: 0 0 8px;
+  color: var(--danger);
+  font-size: calc(12px * var(--font-scale));
+}
+.desktop-sign-in p:empty {
+  display: none;
+}
+.desktop-sign-in .btn {
+  width: 100%;
+}
+.desktop-sign-in form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.desktop-sign-in input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--state-edge);
+  border-radius: var(--r-ctl);
+  color: var(--text);
+  font-size: calc(13px * var(--font-scale));
+  font-family: var(--font-mono);
+}

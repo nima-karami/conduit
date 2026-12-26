@@ -1,0 +1,491 @@
+.lib,
+.lib-dialog {
+  font: calc(13px * var(--font-scale)) / 1.55 var(--font-ui);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.lib {
+  height: 100%;
+  min-height: 0;
+  position: relative;
+}
+.lib-muted,
+.lib-date,
+.lib-state {
+  color: var(--text-dim);
+}
+.lib-ok {
+  color: var(--success);
+}
+.lib-state {
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+.lib:has(> .lib-saved) {
+  display: flex;
+  flex-direction: column;
+}
+.lib-saved {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.lib-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.lib-grow {
+  flex: 1;
+  min-width: 0;
+}
+.lib-browse,
+.lib-reader {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  gap: var(--gutter);
+}
+.lib-reader {
+  flex: 1;
+}
+.lib-tree,
+.lib-access {
+  box-sizing: border-box;
+  flex: 0 0 clamp(190px, 21.4%, 250px);
+  padding: 9px;
+  overflow: auto;
+}
+.lib-tree {
+  display: flex;
+  flex-direction: column;
+}
+.lib-tree > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lib-tree > div + div {
+  margin-block-start: 2px;
+}
+.lib-access {
+  flex-basis: clamp(178px, 29%, 264px);
+  padding: 3px 15px 12px;
+}
+.lib-access > .lib-row {
+  min-height: 46px;
+}
+.lib-link,
+.lib-node {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: start;
+  padding: 0;
+}
+.lib-link:hover {
+  color: var(--accent);
+}
+.lib-node {
+  width: 100%;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px;
+  border-radius: var(--r-ctl);
+  font-weight: 600;
+}
+.lib-node svg {
+  flex: none;
+}
+.lib-node:hover {
+  background: var(--state-hover-bg);
+}
+.lib-node[aria-current],
+.lib-conflict-row[data-current="true"] {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+}
+.lib-node-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-folder-row,
+.lib-conflict-row {
+  box-sizing: border-box;
+  cursor: default;
+  padding-block: 4px;
+}
+.lib-conflict-row {
+  padding-inline-start: 35px;
+}
+.lib-node-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 26px;
+  place-items: center;
+  flex: none;
+}
+.lib-machine-mark {
+  display: flex;
+  color: var(--text-dim);
+}
+.lib-conflict-row > svg {
+  color: var(--amber);
+}
+@media (hover: hover) and (pointer: fine) {
+  .lib-folder-row:not(:hover, :focus-within) .lib-folder-disconnect {
+    opacity: 0;
+  }
+}
+.lib-item {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 24px;
+  overflow: auto;
+}
+.lib-item > .lib-row {
+  border-bottom: 0;
+}
+.lib-item strong.lib-grow,
+.lib-review strong {
+  font-size: calc(16px * var(--font-scale));
+}
+.lib-item strong.lib-grow {
+  font-size: calc(18px * var(--font-scale));
+}
+.lib-prose {
+  white-space: pre-wrap;
+  line-height: 1.75;
+  font-size: calc(14px * var(--font-scale));
+}
+.lib-prose p {
+  margin: 14px 0 22px;
+}
+.lib-line,
+.lib-row,
+.lib-field,
+.lib-field-inline,
+.lib-footer,
+.lib-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lib-row {
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+}
+.lib-field,
+.lib-field-inline {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.lib-field,
+.lib-box,
+button.lib-tag {
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-ctl);
+  padding: 6px 10px;
+}
+.lib-tag {
+  font: calc(12px * var(--font-scale)) / 1.4 var(--font-ui);
+  color: var(--text-dim);
+}
+button.lib-tag {
+  padding: 1px 8px;
+  background: transparent;
+}
+:is(.lib, .lib-dialog) .btn:has(> svg) {
+  gap: 6px;
+}
+.lib-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lib-access > .lib-stack {
+  gap: 0;
+}
+.lib-access > .lib-stack > :is(.lib-line, .lib-field-inline) {
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+}
+.lib-access .lib-line > .lib-grow {
+  font-weight: 600;
+}
+.lib-list,
+.lib-review {
+  padding: 16px 24px;
+  box-sizing: border-box;
+}
+.lib-review {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 12px;
+}
+.lib-scroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.lib-review p {
+  white-space: pre-wrap;
+}
+.lib-footer {
+  border-top: 1px solid var(--border);
+  padding-block: 16px 6px;
+  justify-content: flex-end;
+}
+.lib-diff {
+  overflow-wrap: anywhere;
+  font: calc(13px * var(--font-scale)) / 1.75 var(--font-mono);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  padding: 8px 0;
+  white-space: pre-wrap;
+  margin-block: 14px;
+  unicode-bidi: plaintext;
+}
+.lib-diff > .lib-muted,
+.lib-hunk > div {
+  padding-inline: 14px;
+}
+.lib-hunk + .lib-hunk {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.lib-diff [data-kind="del"] {
+  background: var(--diff-remove);
+  color: var(--text);
+}
+.lib-diff [data-kind="add"] {
+  background: var(--diff-add);
+  color: var(--text);
+}
+.lib-number {
+  min-width: 26px;
+}
+.lib-date {
+  width: 76px;
+  text-align: center;
+}
+.lib-restore {
+  width: 55px;
+}
+.lib-machine {
+  display: grid;
+  grid-template-columns: 35% 26% 26% 13%;
+  align-items: center;
+  min-height: 46px;
+  border-bottom: 1px solid var(--border);
+}
+.lib-machine:first-child {
+  min-height: 32px;
+}
+.lib-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.lib-box {
+  background: var(--panel-2);
+  padding: 14px;
+  color: var(--text-dim);
+}
+.lib-box summary {
+  list-style: none;
+  cursor: pointer;
+}
+.lib-dialog-body {
+  overflow: auto;
+  gap: 12px;
+}
+.lib-dialog-body label:where(:not(.lib-row):has(> input:is([type="checkbox"], [type="radio"]))) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lib-error {
+  position: fixed;
+  inset: auto 16px 18px auto;
+  max-width: calc(100vw - 64px);
+  background: var(--raise);
+  box-shadow: var(--elev-3);
+  padding: 10px 16px;
+  color: var(--danger);
+  z-index: calc(var(--layer-modal) + 8);
+  border-radius: var(--r-ctl);
+}
+:is(.lib-dialog, .fb-dialog) .lib-error {
+  position: static;
+  margin: 0 16px 12px;
+  box-shadow: none;
+}
+.lib:focus,
+.lib-review:focus {
+  outline: none;
+}
+.lib-back {
+  display: none;
+}
+@media (max-width: 850px) {
+  .lib-reader {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .lib-reader > * {
+    flex: 0 0 auto;
+  }
+  .lib-item {
+    padding: 12px 18px;
+  }
+  .lib-list,
+  .lib-review {
+    padding: 12px 16px;
+  }
+}
+@media (max-width: 599px) {
+  .lib-back {
+    display: block;
+  }
+  .lib-tree {
+    flex: 1;
+  }
+  .lib-browse,
+  .lib-reader {
+    gap: 0;
+  }
+  .lib-browse[data-picked="true"] .lib-tree,
+  .lib-browse[data-picked="false"] .lib-reader {
+    display: none;
+  }
+  .lib-row {
+    gap: 6px;
+    min-height: 48px;
+  }
+  .lib-list .lib-row {
+    flex-wrap: wrap;
+  }
+  .lib-date {
+    width: auto;
+  }
+  .lib-footer {
+    flex-direction: column-reverse;
+    border: 0;
+  }
+  .lib-footer button {
+    width: 100%;
+    min-height: 44px;
+  }
+  .lib-machine {
+    grid-template-columns: minmax(0, 1fr) 84px 84px 44px;
+    font-size: 12px;
+  }
+  .lib-machine .lib-line {
+    flex-wrap: nowrap;
+  }
+  .lib-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lib-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lib-line {
+    flex-wrap: wrap;
+  }
+  .lib-dialog-foot {
+    flex-wrap: wrap;
+  }
+}
+
+.lib-change-author {
+  display: flex;
+}
+@media (max-width: 599px) {
+  .lib-change {
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--phone-viewport-height, 100%);
+    box-sizing: border-box;
+    overflow: auto;
+    z-index: var(--layer-panel, 10);
+    background: var(--bg);
+    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .lib-change .lib-byline {
+    display: grid;
+    grid-template-columns: 24px 1fr;
+    gap: 12px 8px;
+  }
+  .lib-change-author {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .lib-change-name {
+    grid-column: 2;
+    grid-row: 2;
+    color: var(--text);
+  }
+  .lib-change .lib-byline > .lib-tag {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .lib-change .lib-ellipsis,
+  .lib-change .lib-hunk > [data-kind]:not([data-kind="add"], [data-kind="del"]) {
+    display: none;
+  }
+  .lib-change .lib-diff {
+    line-height: 1.7;
+  }
+}
+.lib > .lib-saved ~ .lib-browse {
+  flex: 1;
+  min-height: 0;
+}
+.lib-failed > .lib-state {
+  padding-bottom: 0;
+}
+
+/* A folder's comparison stands where a file is read. */
+.lib-reader > .lib-list {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+.lib-file {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Over separate panels a rule under the date would cross the gap between them. */
+.lib:not(.dash__panel) > .lib-saved {
+  border-bottom: 0;
+}
+.dash__panel > .settings {
+  height: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 16px 23px;
+}

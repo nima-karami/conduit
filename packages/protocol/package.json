@@ -1,0 +1,41 @@
+{
+  "name": "@conduit/protocol",
+  "private": true,
+  "version": "0.0.0",
+  "exports": {
+    "./git": "./git.ts",
+    "./reconnect": "./reconnect.ts",
+    "./strict-json": "./strict-json.ts",
+    "./public-key": "./public-key.ts",
+    "./network/access": "./network/access.ts",
+    "./network/channel": "./network/channel.ts",
+    "./network/channel-messages": "./network/channel-messages.ts",
+    "./network/cloud-api": "./network/cloud-api.ts",
+    "./network/cloud-caller": "./network/cloud-caller.ts",
+    "./network/connect-peer": "./network/connect-peer.ts",
+    "./network/content-security-policy": "./network/content-security-policy.mjs",
+    "./network/cookie-jar": "./network/cookie-jar.ts",
+    "./network/directory": "./network/directory.ts",
+    "./network/folders": "./network/folders.ts",
+    "./network/identity": "./network/identity.ts",
+    "./network/library": "./network/library.ts",
+    "./network/library-policy": "./network/library-policy.ts",
+    "./network/localhost-page": "./network/localhost-page.ts",
+    "./network/mail-batch": "./network/mail-batch.ts",
+    "./network/person-mail-request": "./network/person-mail-request.ts",
+    "./network/post-person-mail": "./network/post-person-mail.ts",
+    "./network/message-attachments": "./network/message-attachments.ts",
+    "./network/peer": "./network/peer.ts",
+    "./network/relay": "./network/relay.ts",
+    "./network/result": "./network/result.ts",
+    "./network/seal": "./network/seal.ts",
+    "./network/seal-mail": "./network/seal-mail.ts",
+    "./network/tasks": "./network/tasks.ts",
+    "./network/verify": "./network/verify.ts"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "mqtt": "5.18.0",
+    "zod": "4.6.7"
+  }
+}

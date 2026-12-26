@@ -1,0 +1,333 @@
+import { ListFilter, SlidersHorizontal, UserPlus } from 'lucide-react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { MenuButton } from '../components/menu-button';
+import { PersonMark } from '../components/person-mark';
+import { IconChevron, IconMore, IconPlus, IconSearch } from '../icons';
+import type { ViewMenuSection } from '../sessions/sidebar-view-menu';
+import { DashPanel } from './dashboard-panel';
+import { focusOpened, isMouseClick } from './dashboard-pointer-focus';
+import { DASHBOARD_STR } from './dashboard-strings';
+import { type Choice, type Filter, type SectionHeader, useDirectory } from './seams';
+import { ViewMenu } from './view-menu';
+
+const ICON = 16;
+
+function Search({ title, search }: { title: string } & Required<Pick<SectionHeader, 'search'>>) {
+  const [asked, setAsked] = useState(false);
+  const byMouse = useRef(false);
+  const field = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (asked && document.activeElement !== field.current)
+      focusOpened(field.current, byMouse.current);
+  }, [asked]);
+  const icon = useRef<HTMLButtonElement>(null);
+  const focusIcon = useRef(false);
+  if (!asked && search.text === '') {
+    return (
+      <button
+        ref={(el) => {
+          icon.current = el;
+          if (el && focusIcon.current) el.focus();
+          focusIcon.current = false;
+        }}
+        type="button"
+        className="iconbtn"
+        title={DASHBOARD_STR.search}
+        aria-label={DASHBOARD_STR.search}
+        onClick={(e) => {
+          byMouse.current = isMouseClick(e);
+          setAsked(true);
+        }}
+      >
+        <IconSearch size={ICON} />
+      </button>
+    );
+  }
+  return (
+    <span className="dash__search">
+      <IconSearch size={14} />
+      <input
+        ref={field}
+        type="text"
+        value={search.text}
+        aria-label={DASHBOARD_STR.searchIn(title)}
+        onChange={(e) => {
+          setAsked(true);
+          search.change(e.target.value);
+        }}
+        onBlur={() => setAsked(false)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          e.stopPropagation();
+          if (search.text !== '') {
+            search.change('');
+            return;
+          }
+          focusIcon.current = true;
+          setAsked(false);
+        }}
+      />
+    </span>
+  );
+}
+
+const choices = (id: string, label: string, choice: Choice | undefined): ViewMenuSection[] =>
+  choice
+    ? [
+        {
+          id,
+          label,
+          kind: 'radio',
+          options: choice.options.map((option) => ({
+            id: option.value,
+            label: option.label,
+            checked: option.value === choice.value,
+            onSelect: () => choice.pick(option.value),
+          })),
+        },
+      ]
+    : [];
+
+const filters = (filter: Filter): ViewMenuSection[] =>
+  filter.groups.map((group) => ({
+    id: group.id,
+    label: group.label,
+    kind: 'check',
+    options: [],
+    chips: [
+      {
+        label: group.label,
+        items: group.options.map(({ value, label }) => {
+          const checked = group.picked.includes(value);
+          return {
+            id: value,
+            label,
+            checked,
+            onSelect: () =>
+              filter.change(
+                group.id,
+                checked ? group.picked.filter((v) => v !== value) : [...group.picked, value],
+              ),
+          };
+        }),
+      },
+    ],
+  }));
+
+const viewSections = ({ sort, group }: SectionHeader): ViewMenuSection[] => [
+  ...choices('sort', DASHBOARD_STR.sort, sort),
+  ...choices('group', DASHBOARD_STR.group, group),
+];
+
+function FilterMenu({ filter, more = [] }: { filter: Filter; more?: ViewMenuSection[] }) {
+  return (
+    <ViewMenu
+      label={DASHBOARD_STR.filter}
+      icon={<ListFilter size={ICON} aria-hidden />}
+      customizedLabel={DASHBOARD_STR.on}
+      resetLabel={DASHBOARD_STR.clear}
+      model={{
+        sections: [...filters(filter), ...more],
+        reset: filter.groups.some(({ picked }) => picked.length > 0) ? filter.clear : null,
+      }}
+    />
+  );
+}
+
+function View({ header }: { header: SectionHeader }) {
+  const sections = viewSections(header);
+  if (sections.length === 0) return null;
+  return (
+    <ViewMenu
+      label={DASHBOARD_STR.view}
+      icon={<SlidersHorizontal size={ICON} aria-hidden />}
+      model={{ sections, reset: null }}
+    />
+  );
+}
+
+function Add({ add }: { add: NonNullable<SectionHeader['add']> }) {
+  const className = add.quiet ? 'iconbtn' : 'iconbtn dash__add';
+  const icon = <IconPlus size={ICON} />;
+  if ('menu' in add)
+    return <MenuButton label={add.label} className={className} icon={icon} items={add.menu} />;
+  return (
+    <button
+      type="button"
+      className={className}
+      title={add.label}
+      aria-label={add.label}
+      onClick={() => add.run()}
+    >
+      {icon}
+    </button>
+  );
+}
+
+function People({ ids }: { ids: readonly string[] }) {
+  const known = useDirectory()?.people ?? [];
+  return (
+    <span className="dash__people">
+      {ids.map((id) => {
+        const person = known.find((entry) => entry.id === id);
+        return person && <PersonMark key={id} person={person} />;
+      })}
+    </span>
+  );
+}
+
+function Share({ header }: { header: SectionHeader }) {
+  if (!header.share) return null;
+  return (
+    <button
+      type="button"
+      className="iconbtn"
+      title={DASHBOARD_STR.share}
+      aria-label={DASHBOARD_STR.share}
+      onClick={() => header.share?.()}
+    >
+      <UserPlus size={ICON} aria-hidden />
+    </button>
+  );
+}
+
+function Actions({ header }: { header: SectionHeader }) {
+  return (
+    <>
+      {header.actions?.map((action) => (
+        <button
+          key={action.label}
+          type="button"
+          className={action.icon ? 'iconbtn' : 'btn btn--sm'}
+          title={action.icon ? action.label : undefined}
+          aria-label={action.icon ? action.label : undefined}
+          onClick={() => action.run()}
+        >
+          {action.icon ?? action.label}
+        </button>
+      ))}
+    </>
+  );
+}
+
+function More({ menu }: { menu: SectionHeader['menu'] }) {
+  if (!menu || menu.length === 0) return null;
+  return <MenuButton label={DASHBOARD_STR.more} icon={<IconMore size={ICON} />} items={menu} />;
+}
+
+export function DashboardHeader({
+  header,
+  start,
+  split,
+}: {
+  header: SectionHeader;
+  start: ReactNode;
+  split?: boolean;
+}) {
+  const filter = header.filter && <FilterMenu filter={header.filter} />;
+  // A split page's head shows only what the design draws; these wait, ahead of it, so nothing moves.
+  const extra = (
+    <>
+      <View header={header} />
+      <Share header={header} />
+      <More menu={header.menu} />
+    </>
+  );
+  return (
+    <DashPanel
+      as="header"
+      surface={split ? 'main' : null}
+      // Choosing among what one page lists is no other page.
+      shows={header.title}
+      className="dash__head"
+    >
+      {start}
+      {header.back && (
+        <button
+          type="button"
+          className="iconbtn iconbtn--rot"
+          title={DASHBOARD_STR.back}
+          aria-label={DASHBOARD_STR.back}
+          onClick={() => header.back?.()}
+        >
+          <IconChevron size={ICON} />
+        </button>
+      )}
+      <h1 className="dash__title">{header.title}</h1>
+      {split && <span className="dash__extra">{extra}</span>}
+      {header.people && <People ids={header.people} />}
+      {header.search && <Search title={header.title} search={header.search} />}
+      {filter}
+      {!split && extra}
+      <Actions header={header} />
+      {header.add && <Add add={header.add} />}
+    </DashPanel>
+  );
+}
+
+/** The phone has no app bar in Dashboard, so these two sit in its header (NT6_01). */
+export interface PhoneTools {
+  readonly needsYou: ReactNode;
+  readonly you: ReactNode;
+}
+
+/**
+ * Without
+ * `back`, the page is one of the section's own and the section names the screen.
+ */
+export function PhoneHeader({
+  header,
+  section,
+  back,
+  tools,
+  places,
+}: {
+  header: SectionHeader;
+  section: string;
+  back?: () => void;
+  tools: PhoneTools | null;
+  places: ReactNode;
+}) {
+  const more = header.people || header.share || header.actions?.length;
+  return (
+    <>
+      <header className="dash__head">
+        {back && (
+          <button
+            type="button"
+            className="iconbtn iconbtn--rot"
+            title={DASHBOARD_STR.back}
+            aria-label={DASHBOARD_STR.back}
+            onClick={back}
+          >
+            <IconChevron size={ICON} />
+          </button>
+        )}
+        <h1 className="dash__title">{back ? header.title : section}</h1>
+        {tools?.needsYou}
+        {header.search && <Search title={header.title} search={header.search} />}
+        {/* The phone has room for one of the two icons (NT6_01), so there the choices share a menu. */}
+        {header.filter ? (
+          <FilterMenu filter={header.filter} more={viewSections(header)} />
+        ) : (
+          <View header={header} />
+        )}
+        {header.add && <Add add={header.add} />}
+        {/* Alone it would take a row of its own, so it stands with the page's other icons. */}
+        {!more && <More menu={header.menu} />}
+        {tools?.you}
+      </header>
+      {!back && places}
+      {more && (
+        <div className="dash__more">
+          {header.people && <People ids={header.people} />}
+          <span className="dash__more-actions">
+            <Share header={header} />
+            <Actions header={header} />
+            <More menu={header.menu} />
+          </span>
+        </div>
+      )}
+    </>
+  );
+}

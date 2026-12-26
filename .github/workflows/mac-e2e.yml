@@ -7,63 +7,79 @@ on:
   schedule:
     - cron: '32 8 * * *'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      isolated:
+        description: Use a test-plan concurrency group
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/mac-e2e.yml'
-      - 'assets/mac/**'
-      - 'build/fetch-runtime.mjs'
-      - 'build/runtime-pins.json'
-      - 'electron/app-menu.ts'
-      - 'electron/dock.ts'
-      - 'electron/mac-lifecycle.ts'
-      - 'electron/main.ts'
-      - 'electron/menu-states.ts'
-      - 'electron/needs-counts.ts'
-      - 'electron/open-file-intake.ts'
-      - 'electron/preload.ts'
-      - 'electron/status-item.ts'
-      - 'electron/terminal-host.ts'
-      - 'electron/updater.ts'
-      - 'electron/window-chrome.ts'
-      - 'esbuild.mjs'
+      - 'apps/desktop/assets/mac/**'
+      - 'apps/desktop/packaging/fetch-runtime.mjs'
+      - 'packages/runtime/runtime-pins.json'
+      - 'apps/desktop/main/shell/app-menu.ts'
+      - 'apps/desktop/main/shell/dock.ts'
+      - 'apps/desktop/main/shell/mac-lifecycle.ts'
+      - 'apps/desktop/main/main.ts'
+      - 'apps/desktop/main/shell/menu-states.ts'
+      - 'apps/desktop/main/shell/needs-counts.ts'
+      - 'apps/desktop/main/files/open-file-intake.ts'
+      - 'apps/desktop/preload/index.ts'
+      - 'apps/desktop/main/shell/status-item.ts'
+      - 'apps/desktop/main/terminal/terminal-host.ts'
+      - 'apps/desktop/main/updater.ts'
+      - 'apps/desktop/main/shell/window-chrome.ts'
+      - 'tools/build/esbuild.mjs'
+      - 'tools/build/bundle-boundaries.mjs'
       - 'package-lock.json'
       - 'package.json'
-      - 'src/close-guard.ts'
-      - 'src/contracts/hc.ts'
-      - 'src/contracts/mac-shell.ts'
-      - 'src/instance-names.ts'
-      - 'src/platform-words.ts'
-      - 'src/tray-counts.ts'
-      - 'src/tray-view.ts'
-      - 'test/e2e/auto-save-helpers.mjs'
+      - 'apps/desktop/packaging/electron-builder.json'
+      - 'packages/node-support/**'
+      - 'packages/runtime/**'
+      - 'packages/ui/**'
+      - 'apps/desktop/main/workbench/close-guard.ts'
+      - 'packages/workspace/contracts/hc.ts'
+      - 'packages/workspace/contracts/mac-shell.ts'
+      - 'packages/workspace/runtime/instance-names.ts'
+      - 'packages/client/workbench/platform-words.ts'
+      - 'packages/workspace/tray/tray-counts.ts'
+      - 'packages/workspace/tray/tray-view.ts'
+      - 'test/e2e/helpers/auto-save-helpers.mjs'
       - 'test/e2e/c2-auth.mjs'
       - 'test/e2e/coverage-capture.mjs'
       - 'test/e2e/failure-artifacts.mjs'
       - 'test/e2e/fixtures/echo-probe.cjs'
+      - 'test/e2e/fixtures/keep-env.mjs'
       - 'test/e2e/harness*.mjs'
       - 'test/e2e/hc-binary.mjs'
       - 'test/e2e/hidden-window-frames.mjs'
+      - 'test/e2e/keep-env.mjs'
       - 'test/e2e/load-playwright.mjs'
       - 'test/e2e/local-guard.mjs'
       - 'test/e2e/mac-*'
-      - 'test/e2e/mac-process-helpers.mjs'
+      - 'test/e2e/scenarios/**/mac-*.e2e.mjs'
+      - 'test/e2e/scenario-catalog.mjs'
+      - 'test/e2e/helpers/mac-*-helpers.mjs'
       - 'test/e2e/main-process-patch.mjs'
       - 'test/e2e/platform*.mjs'
+      - 'test/e2e/pointer-arrives.mjs'
       - 'test/e2e/proc-table.mjs'
       - 'test/e2e/run-smoke.mjs'
       - 'test/e2e/smoke-select.mjs'
-      - 'test/e2e/tray-helpers.mjs'
-      - 'webview/components/top-bar.tsx'
-      - 'webview/components/update-card.tsx'
-      - 'webview/menu-bridge.ts'
-      - 'webview/overlay-store.ts'
-      - 'webview/shortcuts.ts'
+      - 'test/e2e/helpers/tray-helpers.mjs'
+      - 'packages/client/shell/app-bar.tsx'
+      - 'packages/client/release-notes/update-card.tsx'
+      - 'packages/client/menu-bridge.ts'
+      - 'packages/client/overlays/overlay-store.ts'
+      - 'packages/client/shortcuts.ts'
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-e2e-${{ github.ref }}
+  group: ${{ inputs.isolated && 'test-plan-' || '' }}mac-e2e-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -88,12 +104,17 @@ jobs:
       # Electron downloads on first launch otherwise, inside the first scenario's time limit.
       - run: node node_modules/electron/install.js
       - run: npm run build
-      - run: node build/fetch-runtime.mjs
+      - run: node apps/desktop/packaging/fetch-runtime.mjs
       # Deliberately not a dependency; see e2e.yml.
       - run: npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
       - name: Mac scenarios
         run: |
-          names=$(basename -a -s .e2e.mjs test/e2e/mac-*.e2e.mjs)
+          names=$(node --input-type=module -e '
+            import { discoverScenarios } from "./test/e2e/scenario-catalog.mjs";
+            import { isMacScenario } from "./test/e2e/platform.mjs";
+            console.log([...discoverScenarios().keys()].filter(isMacScenario).join(" "));
+          ')
+          test -n "$names"
           node test/e2e/run-smoke.mjs $names --json mac-e2e-results.json --artifacts mac-e2e-artifacts
           node test/e2e/platform-results.mjs mac-e2e-results.json $names
       - if: failure()

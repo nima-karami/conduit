@@ -46,31 +46,31 @@ erDiagram
   }
 ```
 
-- **Session** is defined in [src/types.ts](../../src/types.ts). Its persisted part is small:
+- **Session** is defined in [packages/workspace/types.ts](../../packages/workspace/types.ts). Its persisted part is small:
   identity, name, agent, home folder and extra folders, Space, status, the conversation
   reference, the role brief, and who opened it. Everything about what it is doing right now
   (busy, needs attention, last line, repository state) is runtime-only and is stripped before
-  writing ([src/persistence.ts](../../src/persistence.ts)).
+  writing ([packages/workspace/persistence.ts](../../packages/workspace/persistence.ts)).
 - **Status** has three values: `running`, `exited` and `stale`. Stale means "we remember this
   session, but no terminal is known to be running for it".
-- **Space** is called a project in code ([src/project-store.ts](../../src/project-store.ts)).
+- **Space** is called a project in code ([apps/engine/sessions/project-store.ts](../../apps/engine/sessions/project-store.ts)).
 - **Launcher** is the thing you pick in the New session dialog. Launchers come from four
-  sources: the optional `agents.json` ([src/config.ts](../../src/config.ts)), saved custom
+  sources: the optional `agents.json` ([packages/workspace/config.ts](../../packages/workspace/config.ts)), saved custom
   commands, agent CLIs detected on `PATH`, and detected shells
-  ([src/launchers.ts](../../src/launchers.ts)). An agent definition is just a command and
+  ([packages/workspace/agents/launchers.ts](../../packages/workspace/agents/launchers.ts)). An agent definition is just a command and
   arguments (S1).
 - **Launch** is one start of a session. Each has a generation number and a launch id, and
   gets its own token. The generation is how every other part of the system tells "this
   session, now" from "this session, before the relaunch".
 
-The model class, [src/session-manager.ts](../../src/session-manager.ts), is a pure store. It
+The model class, [packages/workspace/sessions/session-manager.ts](../../packages/workspace/sessions/session-manager.ts), is a pure store. It
 spawns nothing. The server's domain layer,
-[server/domain/index.ts](../../server/domain/index.ts), drives it.
+[apps/engine/domain/index.ts](../../apps/engine/domain/index.ts), drives it.
 
 ### Who writes what
 
 The server is the only writer of session state. Each file carries its own version number
-([src/contracts/session-identity.ts](../../src/contracts/session-identity.ts)).
+([packages/workspace/contracts/session-identity.ts](../../packages/workspace/contracts/session-identity.ts)).
 
 | File in user data | Holds | Writer |
 |---|---|---|
@@ -85,7 +85,7 @@ The server is the only writer of session state. Each file carries its own versio
 | `agents.json` | Optional agent definitions | The user, by hand |
 
 The app adds only what it computes itself, such as repository state, as an in-memory overlay
-on the server's view ([electron/app-session-store.ts](../../electron/app-session-store.ts)).
+on the server's view ([apps/desktop/main/app-session-store.ts](../../apps/desktop/main/app-session-store.ts)).
 
 ## Launching a session
 
@@ -113,20 +113,20 @@ sequenceDiagram
 
 The steps that carry the design:
 
-- **Launch spec.** [src/launch-spec.ts](../../src/launch-spec.ts) turns a launcher and a
+- **Launch spec.** [apps/engine/agents/launch-spec.ts](../../apps/engine/agents/launch-spec.ts) turns a launcher and a
   folder into a concrete command line, and refuses with a reason if the folder is missing or
   the command cannot be found.
 - **Persist before spawn (S4).** The generation and launch id are written to disk before the
   terminal is started. If the server dies in between, the next server can tell whether the
   launch happened by asking `hc`, and marks anything it cannot settle as unconfirmed.
-- **MCP wiring.** [src/mcp-launch.ts](../../src/mcp-launch.ts) adds the per-CLI flags that
+- **MCP wiring.** [apps/engine/agents/mcp-launch.ts](../../apps/engine/agents/mcp-launch.ts) adds the per-CLI flags that
   point the agent at Conduit's MCP endpoint, and the token goes into the terminal's
   environment. See [4. Conduit MCP](04-conduit-mcp.md).
 - **Role brief.** An optional instruction file for the agent, stored per agent and passed in
-  the way each CLI accepts ([src/role-brief.ts](../../src/role-brief.ts),
-  [src/role-brief-host.ts](../../src/role-brief-host.ts)).
+  the way each CLI accepts ([packages/workspace/role-brief.ts](../../packages/workspace/role-brief.ts),
+  [apps/engine/agents/role-brief-host.ts](../../apps/engine/agents/role-brief-host.ts)).
 - **Native permissions.** A role can opt in to launching Claude Code or Codex with a matching
-  permission mode ([src/native-launch.ts](../../src/native-launch.ts)).
+  permission mode ([apps/engine/agents/native-launch.ts](../../apps/engine/agents/native-launch.ts)).
 
 ### Agent adapters
 
@@ -137,20 +137,20 @@ they expose enough to do it reliably:
 |---|---|---|---|
 | Runs in a terminal | Yes | Yes | Yes |
 | MCP tools | Per-launch flag | Per-launch flags | Through a one-time install into the CLI's config |
-| Exact conversation resume | `--session-id` / `--resume` ([src/agent-identity/claude.ts](../../src/agent-identity/claude.ts)) | App-server wrapper and rollout files ([src/agent-identity/codex.ts](../../src/agent-identity/codex.ts)) | No |
-| Structured signals | Hooks ([src/claude-hook-settings.ts](../../src/claude-hook-settings.ts), [src/claude-signals.ts](../../src/claude-signals.ts)) | Rollout log ([src/codex-rollout.ts](../../src/codex-rollout.ts)) | No |
+| Exact conversation resume | `--session-id` / `--resume` ([apps/engine/agent-identity/claude.ts](../../apps/engine/agent-identity/claude.ts)) | App-server wrapper and rollout files ([apps/engine/agent-identity/codex.ts](../../apps/engine/agent-identity/codex.ts)) | No |
+| Structured signals | Hooks ([apps/engine/agents/claude-hook-settings.ts](../../apps/engine/agents/claude-hook-settings.ts), [apps/engine/agents/claude-signals.ts](../../apps/engine/agents/claude-signals.ts)) | Rollout log ([apps/engine/agents/codex-rollout.ts](../../apps/engine/agents/codex-rollout.ts)) | No |
 | Auto-resume after a usage limit | Yes | Yes | No |
 
 The adapter contract is
-[src/contracts/agent-identity.ts](../../src/contracts/agent-identity.ts). Claude Code's hooks
+[packages/workspace/contracts/agent-identity.ts](../../packages/workspace/contracts/agent-identity.ts). Claude Code's hooks
 are supplied as a settings file Conduit owns and passes at launch, so the user's own settings
 are not edited. Hook events travel to the server over the same local socket the MCP shim
-uses ([src/contracts/hook-protocol.ts](../../src/contracts/hook-protocol.ts)). Fixtures that
+uses ([apps/engine/contracts/hook-protocol.ts](../../apps/engine/contracts/hook-protocol.ts)). Fixtures that
 pin both formats are in [test/fixtures/claude-hooks](../../test/fixtures/claude-hooks) and
 [test/fixtures/codex-rollout](../../test/fixtures/codex-rollout).
 
 An agent typed by hand into a shell is recognised afterwards from what was typed
-([src/conduit-mcp/typed-command.ts](../../src/conduit-mcp/typed-command.ts)) and bound to
+([apps/engine/conduit-mcp/typed-command.ts](../../apps/engine/conduit-mcp/typed-command.ts)) and bound to
 that session.
 
 ## Status and attention
@@ -179,7 +179,7 @@ flowchart TB
   A --> TR
 ```
 
-The attention service is [server/attention/index.ts](../../server/attention/index.ts).
+The attention service is [apps/engine/attention/index.ts](../../apps/engine/attention/index.ts).
 
 ### Sources, in order of trust
 
@@ -190,14 +190,14 @@ The attention service is [server/attention/index.ts](../../server/attention/inde
    ([measurement](../runs/2026-11-14-CON-21/osc7501.md)). When a program reports, the
    heuristics below are ignored for it.
 2. **Output heuristics**, for everything else.
-   [src/session-activity.ts](../../src/session-activity.ts) treats a session as having
+   [apps/engine/sessions/session-activity.ts](../../apps/engine/sessions/session-activity.ts) treats a session as having
    finished a run only if the run lasted at least two seconds or produced at least a
    kilobyte, and was then quiet for four seconds. Output in the first five seconds after
    launch is ignored. "Output stopped" alone is never enough (S2).
 3. **Stuck screens.** For known CLIs the server reads the headless screen after new output
    and matches a small rule set: usage limit reached, a rate-limit prompt, a provider error,
-   an update prompt ([src/cli-stuck-screens.ts](../../src/cli-stuck-screens.ts),
-   [src/limit-rules.ts](../../src/limit-rules.ts)).
+   an update prompt ([packages/workspace/agents/cli-stuck-screens.ts](../../packages/workspace/agents/cli-stuck-screens.ts),
+   [packages/workspace/limit-rules.ts](../../packages/workspace/limit-rules.ts)).
 4. **Structured limit signals** from Claude hooks and the Codex rollout log, which drive
    auto-resume.
 
@@ -206,7 +206,7 @@ identity, limit detection and the activity log.
 
 ### From facts to one state
 
-[src/sidebar-state.ts](../../src/sidebar-state.ts) reduces the facts to the state shown in
+[packages/workspace/sidebar-state.ts](../../packages/workspace/sidebar-state.ts) reduces the facts to the state shown in
 the sidebar, first match wins:
 
 | State | When |
@@ -223,28 +223,28 @@ session you are already looking at.
 ### Routing
 
 - **In the window:** the sidebar, the status bar count, and the Needs you pane, ordered by
-  [src/attention.ts](../../src/attention.ts). Snooze hides a session for ten minutes and
+  [packages/workspace/attention.ts](../../packages/workspace/attention.ts). Snooze hides a session for ten minutes and
   changes presentation only.
 - **Outside the window:** an OS notification and taskbar flash, raised only when the setting
   is on and no Conduit window has focus
-  ([src/os-attention.ts](../../src/os-attention.ts)). Agent-written text never appears in the
+  ([apps/desktop/main/workbench/os-attention.ts](../../apps/desktop/main/workbench/os-attention.ts)). Agent-written text never appears in the
   notification body.
 - **With no window at all:** the Windows tray shows counts, sent from the server through the
   supervisor.
 
 ## Auto-resume and timed messages
 
-Both are server-side timers ([src/scheduler.ts](../../src/scheduler.ts),
-[src/scheduler-store.ts](../../src/scheduler-store.ts)), so they work with the app closed.
+Both are server-side timers ([apps/engine/sessions/scheduler.ts](../../apps/engine/sessions/scheduler.ts),
+[apps/engine/sessions/scheduler-store.ts](../../apps/engine/sessions/scheduler-store.ts)), so they work with the app closed.
 
 - **Timed message:** the owner schedules text to be typed into a session later.
 - **Auto-resume:** when Claude Code or Codex reports a usage limit with a reset time, the
   server schedules a continue message for just after the reset
-  ([server/domain/limit-monitor.ts](../../server/domain/limit-monitor.ts)). If it cannot be
+  ([apps/engine/domain/limit-monitor.ts](../../apps/engine/domain/limit-monitor.ts)). If it cannot be
   sure the agent resumed, it raises a Needs you item instead of guessing.
 
 A job that comes due while its terminal is not running waits and fires when the terminal
-starts. The contract is [src/contracts/scheduler.ts](../../src/contracts/scheduler.ts).
+starts. The contract is [packages/workspace/contracts/scheduler.ts](../../packages/workspace/contracts/scheduler.ts).
 
 ## Restore
 
@@ -252,7 +252,7 @@ starts. The contract is [src/contracts/scheduler.ts](../../src/contracts/schedul
 |---|---|
 | App restart | Nothing to restore: the server kept everything. The renderer marks current completions as seen so it does not show false Done states |
 | Server restart | Reconcile against `hc`. Live terminals are adopted as running and their agent identity reattached. Unsettled launches are unconfirmed, with Retry and Discard. Everything else is stale |
-| Reboot | No terminals exist, so every session loads stale. Relaunch is manual or automatic by setting ([src/stale-sessions.ts](../../src/stale-sessions.ts)). A relaunch replays scrollback and, for Claude Code and Codex, resumes the exact conversation or refuses with a reason |
+| Reboot | No terminals exist, so every session loads stale. Relaunch is manual or automatic by setting ([packages/client/sessions/stale-sessions.ts](../../packages/client/sessions/stale-sessions.ts)). A relaunch replays scrollback and, for Claude Code and Codex, resumes the exact conversation or refuses with a reason |
 
 ## Alternatives we rejected
 
@@ -263,10 +263,10 @@ starts. The contract is [src/contracts/scheduler.ts](../../src/contracts/schedul
 | Self-reports only | Most CLIs report nothing, and shells never will | Architecture spec, D34 |
 | Treat "output stopped" as "finished" | It fired on every pause. Replaced by the run-length and quiet thresholds | [Attention signal quality spec](../specs/archive/2026-08-21-attention-signal-quality.md) |
 | Detect prompts by matching screen text for every CLI | Unmeasured and brittle. Only the small stuck-screen rule set exists | [CON-21 measurement](../runs/2026-11-14-CON-21/osc7501.md) |
-| Inspect the process tree to label a session | Slow and platform-specific for a cosmetic gain | [src/types.ts](../../src/types.ts) |
-| Trust a terminal's labels for identity | Labels can be set by anything that can reach the runtime. Only the token counts (S3) | [src/contracts/session-identity.ts](../../src/contracts/session-identity.ts) |
+| Inspect the process tree to label a session | Slow and platform-specific for a cosmetic gain | [packages/workspace/types.ts](../../packages/workspace/types.ts) |
+| Trust a terminal's labels for identity | Labels can be set by anything that can reach the runtime. Only the token counts (S3) | [packages/workspace/contracts/session-identity.ts](../../packages/workspace/contracts/session-identity.ts) |
 | Keep tokens in memory only | Every surviving agent became a stranger after a server restart. Token hashes are persisted instead | Architecture spec, D15 |
-| Typing into a session acknowledges it | You type into the session you are looking at; it carries no information | [server/attention/index.ts](../../server/attention/index.ts) |
+| Typing into a session acknowledges it | You type into the session you are looking at; it carries no information | [apps/engine/attention/index.ts](../../apps/engine/attention/index.ts) |
 
 ## Trade-offs and known limits
 

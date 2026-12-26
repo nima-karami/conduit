@@ -1,0 +1,9 @@
+{
+  "notYet": [],
+  "exempt": [
+    {
+      "id": "packages/client/settings/settings.tsx#SettingsProvider",
+      "reason": "Draws nothing; every story runs inside it"
+    }
+  ]
+}

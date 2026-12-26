@@ -1,12 +1,12 @@
 /**
  * The open context menu as its groups of labels, for the menus App assembles inline: no lower layer
  * can build those, so the scenario that already opens one pins its order. Menus with a builder or a
- * mountable component are pinned in test/unit (session-menu, explorer-menu, sidebar-project-menus).
+ * mountable component are pinned by colocated tests (session-menu, explorer-menu, sidebar-project-menus).
  * NOT a scenario. Order rules: docs/specs/archive/2026-06-23-context-menu-consistency.md §4.
  */
 import { assert } from './harness.mjs';
 
-/** What the running platform calls its file manager (src/platform-words.ts). */
+/** What the running platform calls its file manager (packages/client/workbench/platform-words.ts). */
 export const REVEAL =
   { win32: 'Reveal in Explorer', darwin: 'Reveal in Finder' }[process.platform] ?? 'Show in Files';
 

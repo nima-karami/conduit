@@ -1,0 +1,270 @@
+{
+  "beforePack": "./apps/desktop/packaging/check-runtime.mjs",
+  "afterPack": "./apps/desktop/packaging/mac-sign.mjs",
+  "appId": "com.nimakarami.conduit",
+  "productName": "Conduit",
+  "artifactName": "${productName}-Setup-${version}.${ext}",
+  "directories": {
+    "output": "dist",
+    "buildResources": "apps/desktop/assets"
+  },
+  "files": [
+    "out/**/*",
+    "!out/client/**/*",
+    "!out/network/**/*",
+    "!out/**/*.map",
+    "apps/desktop/assets/icon.ico",
+    "packages/assets/icon.png",
+    "package.json",
+    "!node_modules/**/*"
+  ],
+  "extraResources": [
+    {
+      "from": "CHANGELOG.md",
+      "to": "CHANGELOG.md"
+    },
+    {
+      "from": "apps/engine/resources/conduit-mcp",
+      "to": "conduit-mcp"
+    },
+    {
+      "from": "packages/assets/fonts/licenses",
+      "to": "licenses/fonts"
+    },
+    {
+      "from": "apps/desktop/packaging/vendor/hc",
+      "to": "runtime/hc"
+    },
+    {
+      "from": "out/server",
+      "to": "runtime/server",
+      "filter": ["**/*", "!**/*.map"]
+    },
+    {
+      "from": "apps/desktop/packaging/vendor/node/LICENSE",
+      "to": "licenses/node/LICENSE"
+    },
+    {
+      "from": "THIRD_PARTY_NOTICES.txt",
+      "to": "THIRD_PARTY_NOTICES.txt"
+    }
+  ],
+  "npmRebuild": false,
+  "win": {
+    "target": "nsis",
+    "icon": "apps/desktop/assets/icon.ico",
+    "signtoolOptions": {
+      "rfc3161TimeStampServer": "http://timestamp.digicert.com"
+    },
+    "extraResources": [
+      {
+        "from": "apps/desktop/packaging/vendor/node/node.exe",
+        "to": "runtime/node.exe"
+      },
+      {
+        "from": "apps/desktop/packaging/vendor/tray",
+        "to": "runtime/tray"
+      },
+      {
+        "from": "apps/desktop/assets/tray/licenses",
+        "to": "licenses/tray"
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "installerIcon": "apps/desktop/assets/icon.ico",
+    "uninstallerIcon": "apps/desktop/assets/icon.ico",
+    "installerHeaderIcon": "apps/desktop/assets/icon.ico",
+    "uninstallDisplayName": "Conduit",
+    "include": "apps/desktop/packaging/installer.nsh"
+  },
+  "deb": {
+    "executableArgs": ["%F"],
+    "recommends": ["libappindicator3-1", "python3-nautilus"],
+    "fpm": [
+      "apps/desktop/packaging/linux/conduit-url.desktop=/usr/share/applications/conduit-url.desktop",
+      "apps/desktop/packaging/linux/conduit.py=/usr/share/nautilus-python/extensions/conduit.py"
+    ],
+    "mimeTypes": [
+      "inode/directory",
+      "text/plain",
+      "text/markdown",
+      "application/json",
+      "application/schema+json",
+      "application/yaml",
+      "application/toml",
+      "application/xml",
+      "text/csv",
+      "text/x-log",
+      "text/x-ini",
+      "text/javascript",
+      "application/typescript",
+      "text/typescript",
+      "text/css",
+      "text/x-scss",
+      "text/x-less",
+      "text/html",
+      "application/xhtml+xml",
+      "text/x-python",
+      "text/x-python3",
+      "text/rust",
+      "text/x-go",
+      "application/x-ruby",
+      "text/x-java",
+      "text/x-kotlin",
+      "text/x-csrc",
+      "text/x-chdr",
+      "text/x-c++src",
+      "text/x-c++hdr",
+      "text/x-csharp",
+      "application/x-php",
+      "text/x-lua",
+      "application/x-shellscript",
+      "application/x-powershell",
+      "application/sql",
+      "text/x-dockerfile",
+      "application/pdf"
+    ]
+  },
+  "linux": {
+    "target": ["AppImage", "deb"],
+    "icon": "apps/desktop/packaging/icons",
+    "category": "Development",
+    "executableName": "conduit",
+    "maintainer": "Nima Karami <94768955+nima-karami@users.noreply.github.com>",
+    "artifactName": "${productName}-${version}-linux-x64.${ext}",
+    "extraResources": [
+      {
+        "from": "apps/desktop/packaging/linux/conduit.py",
+        "to": "file-manager/conduit.py"
+      },
+      {
+        "from": "apps/desktop/packaging/vendor/node/node",
+        "to": "runtime/node"
+      }
+    ]
+  },
+  "appImage": { "mimeTypes": ["x-scheme-handler/conduit"] },
+  "mac": {
+    "protocols": [{ "name": "Conduit", "schemes": ["conduit"] }],
+    "files": ["apps/desktop/assets/mac/*.png"],
+    "target": [
+      {
+        "target": "dmg",
+        "arch": "arm64"
+      },
+      {
+        "target": "zip",
+        "arch": "arm64"
+      }
+    ],
+    "icon": "packages/assets/icon.png",
+    "category": "public.app-category.developer-tools",
+    "artifactName": "${productName}-${version}-mac-arm64.${ext}",
+    "identity": null,
+    "hardenedRuntime": false,
+    "gatekeeperAssess": false,
+    "extendInfo": {
+      "CFBundleDocumentTypes": [
+        {
+          "CFBundleTypeName": "Folder",
+          "CFBundleTypeRole": "Editor",
+          "LSHandlerRank": "Alternate",
+          "LSItemContentTypes": ["public.folder"]
+        },
+        {
+          "CFBundleTypeName": "Text document",
+          "CFBundleTypeRole": "Editor",
+          "LSHandlerRank": "Alternate",
+          "LSItemContentTypes": ["public.text"]
+        },
+        {
+          "CFBundleTypeName": "Source file",
+          "CFBundleTypeRole": "Editor",
+          "LSHandlerRank": "Alternate",
+          "CFBundleTypeExtensions": [
+            "ts",
+            "tsx",
+            "mts",
+            "cts",
+            "jsx",
+            "mjs",
+            "cjs",
+            "jsonc",
+            "json5",
+            "jsonl",
+            "ndjson",
+            "md",
+            "mdx",
+            "markdown",
+            "scss",
+            "less",
+            "vue",
+            "svelte",
+            "astro",
+            "toml",
+            "ini",
+            "cfg",
+            "conf",
+            "env",
+            "properties",
+            "lock",
+            "rs",
+            "go",
+            "kt",
+            "kts",
+            "scala",
+            "sbt",
+            "gradle",
+            "groovy",
+            "cs",
+            "fs",
+            "fsx",
+            "vb",
+            "dart",
+            "lua",
+            "r",
+            "jl",
+            "clj",
+            "cljs",
+            "ex",
+            "exs",
+            "sol",
+            "sql",
+            "graphql",
+            "gql",
+            "proto",
+            "hcl",
+            "tf",
+            "tfvars",
+            "cmake",
+            "diff",
+            "patch",
+            "fish",
+            "ps1",
+            "bat",
+            "cmd",
+            "hbs",
+            "pug",
+            "liquid",
+            "rst",
+            "log",
+            "csproj",
+            "wgsl",
+            "zig"
+          ]
+        }
+      ]
+    },
+    "extraResources": [
+      {
+        "from": "apps/desktop/packaging/vendor/node/node",
+        "to": "runtime/node"
+      }
+    ]
+  }
+}
