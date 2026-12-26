@@ -791,16 +791,21 @@ export async function launchApp({
   return { app, page, userDataDir: udd, cleanup };
 }
 
-export async function captureHiddenWindow(app) {
-  return evaluateMain(app, async ({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
-    if (!window || window.isVisible()) return null;
-    window.webContents.invalidate();
-    // The first capture can be the compositor's previous frame.
-    await window.webContents.capturePage(undefined, { stayHidden: true });
-    const image = await window.webContents.capturePage(undefined, { stayHidden: true });
-    return image.isEmpty() ? null : image.toPNG().toString('base64');
-  });
+/** @param {Electron.Rectangle} [clip] in whole pixels; the entire window without it */
+export async function captureHiddenWindow(app, clip) {
+  return evaluateMain(
+    app,
+    async ({ BrowserWindow }, area) => {
+      const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+      if (!window || window.isVisible()) return null;
+      window.webContents.invalidate();
+      // The first capture can be the compositor's previous frame.
+      await window.webContents.capturePage(area, { stayHidden: true });
+      const image = await window.webContents.capturePage(area, { stayHidden: true });
+      return image.isEmpty() ? null : image.toPNG().toString('base64');
+    },
+    clip,
+  );
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

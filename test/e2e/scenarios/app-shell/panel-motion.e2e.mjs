@@ -6,6 +6,7 @@
  */
 import {
   assert,
+  captureHiddenWindow,
   inMotion,
   motionAtRest,
   openSession,
@@ -98,10 +99,10 @@ const differs = (page, a, b) =>
         `${values.reduce((x, y) => Math.min(x, y), Infinity)}-${values.reduce((x, y) => Math.max(x, y), 0)}`;
       return `${xs.length} pixels, x ${span(xs)}, y ${span(ys)}`;
     },
-    [a.toString('base64'), b.toString('base64')],
+    [a, b],
   );
 
-await runScenario('panel-motion', async ({ page }) => {
+await runScenario('panel-motion', async ({ app, page }) => {
   await page.addInitScript(pretendGpu);
   await page.reload();
   const session = await openSession(page, { path: process.cwd() });
@@ -221,11 +222,16 @@ await runScenario('panel-motion', async ({ page }) => {
   const picture = async () => {
     await page.evaluate(() => document.activeElement?.blur());
     await page.mouse.move(2, 2);
-    const clip = await page.locator('.topbar').boundingBox();
-    return page.screenshot({
-      clip: { ...clip, height: clip.height + 260 },
-      animations: 'disabled',
+    const bar = await page.locator('.topbar').boundingBox();
+    // Not page.screenshot: on a still page of a window never shown it can wait for a frame that never comes.
+    const taken = await captureHiddenWindow(app, {
+      x: Math.round(bar.x),
+      y: Math.round(bar.y),
+      width: Math.round(bar.width),
+      height: Math.round(bar.height) + 260,
     });
+    assert(taken, 'the window gives a picture');
+    return taken;
   };
   // The agents' icons and ages live by a clock of their own.
   await page.addStyleTag({
@@ -246,6 +252,7 @@ await runScenario('panel-motion', async ({ page }) => {
   const moving = await picture();
   await page.keyboard.press('Escape');
   await motionAtRest(page, 'the closed account menu');
+  assert(moving !== (await picture()), 'the picture shows the menu');
 
   await page.evaluate(() => {
     document.documentElement.dataset.reduceMotion = 'true';
@@ -255,7 +262,7 @@ await runScenario('panel-motion', async ({ page }) => {
   assert((await inMotion(page)) === 0, 'with motion reduced the menu is simply there');
   const still = await picture();
   assert(
-    moving.equals(still),
+    moving === still,
     `at rest the picture is the same with motion on and off, not different in ${await differs(page, moving, still)}`,
   );
   await page.keyboard.press('Escape');
