@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.84.0] — 2026-12-26
+
 ### Added
 
 - Drag an agent onto another agent to make it that agent's subagent, also when the two are on different machines. It works in the sidebar and in the Dashboard, and “Move under…” in the menu does the same.
