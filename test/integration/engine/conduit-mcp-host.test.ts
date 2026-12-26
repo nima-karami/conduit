@@ -8720,6 +8720,7 @@ describe('createConduitMcpHost — wait_sessions', () => {
         return () => {};
       },
       listMachines: () => [],
+      measuredMachines: () => Promise.reject(new Error('not used by this test')),
       selfName: () => 'this-machine',
       ownLinkName: () => undefined,
       ownMachines: () => [],
@@ -9969,6 +9970,7 @@ function quietNetwork(): NetworkPort {
     peerCapabilitiesOf: unused,
     onChange: () => () => undefined,
     listMachines: () => [],
+    measuredMachines: unused,
     selfName: () => 'this machine',
     ownLinkName: () => undefined,
     ownMachines: () => [],
@@ -10338,6 +10340,7 @@ describe('routed session tools on this machine (CON-40 S3, plan decision 5)', ()
       peerCapabilitiesOf: unused,
       onChange: () => () => undefined,
       listMachines: () => over.machines ?? [WIN],
+      measuredMachines: unused,
       selfName: () => 'this-machine',
       ownLinkName: () => undefined,
       ownMachines: () => [],

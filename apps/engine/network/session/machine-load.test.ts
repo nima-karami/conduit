@@ -1,6 +1,6 @@
-import { totalmem } from 'node:os';
+import { cpus, totalmem } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { busyPercent, parseVmStat, readMemory, readProcessors } from './machine-load';
+import { busyPercent, parseVmStat, readCapacity, readMemory, readProcessors } from './machine-load';
 
 describe('how busy the processors were', () => {
   const before = { idle: 1000, total: 4000 };
@@ -61,6 +61,14 @@ describe('what vm_stat says is used', () => {
     expect(parseVmStat('vm_stat: command not found')).toBeNull();
     expect(parseVmStat(INTEL.replace('page size of 4096 bytes', ''))).toBeNull();
     expect(parseVmStat(INTEL.replace('Anonymous pages', 'Anonyme Seiten'))).toBeNull();
+  });
+});
+
+it('knows what this machine has', () => {
+  expect(readCapacity()).toEqual({
+    processors: cpus().length,
+    memory: totalmem(),
+    arch: process.arch,
   });
 });
 

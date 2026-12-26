@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Added
 
 - **Motion** in Settings, Appearance: turn animations off, or keep only the calm ones.
+- `list_machines` tells an agent what each machine has, how busy it is and which is the freest, so a lead can spread its work.
 
 ### Changed
 

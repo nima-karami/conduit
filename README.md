@@ -146,7 +146,7 @@ assignments can opt in to supported native launch permissions.
 | Ask you for input and track the request | `request_input`, `wait_request`, `withdraw_request`, `list_requests` |
 | Work with sessions and terminals | `open_session`, `open_terminal`, `focus_session`, `close_session`, `read_screen`, `send_input`, `attach_folder` |
 | Open and close views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` |
-| See your other machines | `list_machines` |
+| See your machines, how busy they are and which is freest | `list_machines` |
 | Read the Library their role allows | `browse_library`, `search_library`, `read_library` |
 
 ## Development

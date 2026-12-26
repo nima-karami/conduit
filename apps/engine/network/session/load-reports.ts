@@ -1,62 +1,95 @@
 import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
-import { busyPercent, readMemory, readProcessors } from './machine-load';
+import type { MachineMeter } from './machine-meter';
 
-/** Short, so a page that was just opened shows numbers. */
-const FIRST_MS = 1000;
 const PERIOD_MS = 5000;
+/** As long as the Cloud passes a sample on. */
+const SERVED_MS = 20_000;
 
-/** Measures and reports how busy this machine is, only while the Cloud says somebody looks. */
+/** Reports how busy this machine is, only while the Cloud says somebody looks. */
 export function createLoadReports(
   cloud: Pick<CloudCaller, 'call'>,
   allowed: () => boolean,
-  probe: { processors: typeof readProcessors; memory: typeof readMemory } = {
-    processors: readProcessors,
-    memory: readMemory,
-  },
+  meter: Pick<MachineMeter, 'load' | 'onAgentStarted'>,
 ) {
   const stop = new AbortController();
   let running = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  function pause(ms: number) {
-    return new Promise<void>((done) => {
-      timer = setTimeout(done, ms);
+  let again = false;
+  let postedAt = Number.NEGATIVE_INFINITY;
+  let wake: (() => void) | undefined;
+  async function pause() {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await new Promise<void>((done) => {
+      wake = done;
+      timer = setTimeout(done, PERIOD_MS);
       timer.unref();
     });
+    clearTimeout(timer);
+    wake = undefined;
   }
   async function run() {
-    let before = probe.processors();
-    await pause(FIRST_MS);
-    while (!stop.signal.aborted && allowed()) {
-      const memory = await probe.memory();
-      // Asked again after the reading, which `close` or turning remote access off may have overtaken.
-      if (!memory || stop.signal.aborted || !allowed()) return;
-      const after = probe.processors();
-      const processor = busyPercent(before, after);
-      before = after;
-      if (processor !== null) {
-        const answer = await cloud.call('POST engine-load', {
-          body: { processor, memoryUsed: memory.used, memoryTotal: memory.total },
-          signal: stop.signal,
-        });
-        if (stop.signal.aborted || !answer.ok || !answer.value.wanted) return;
+    running = true;
+    try {
+      while (!stop.signal.aborted && allowed()) {
+        again = false;
+        const body = await meter.load();
+        // Asked again after the reading, which `close` or turning remote access off may have overtaken.
+        // Without numbers it stops: only an answer says that somebody still looks, and the Cloud asks anew.
+        if (!body || stop.signal.aborted || !allowed()) return;
+        const answer = await cloud.call('POST engine-load', { body, signal: stop.signal });
+        if (stop.signal.aborted || !answer.ok) return;
+        postedAt = performance.now();
+        // An agent that started meanwhile isn't in what was just sent.
+        if (again) continue;
+        if (!answer.value.wanted) return;
+        await pause();
       }
-      await pause(PERIOD_MS);
+    } catch {
+      // The Cloud's next event tries again.
+    } finally {
+      running = false;
     }
   }
+  function wanted() {
+    if (!running && !stop.signal.aborted && allowed()) void run();
+  }
+  const stopHearingStarts = meter.onAgentStarted(() => {
+    // Else a lead that looks again before its next start still sees this machine as free.
+    if (running) {
+      again = true;
+      wake?.();
+    } else if (performance.now() - postedAt < SERVED_MS) wanted();
+  });
   return {
-    wanted() {
-      if (running || stop.signal.aborted || !allowed()) return;
-      running = true;
-      void run()
-        // A machine that can't be read says nothing, and the Cloud's next event tries again.
-        .catch(() => {})
-        .finally(() => {
-          running = false;
-        });
+    wanted,
+    close() {
+      stopHearingStarts();
+      stop.abort();
+      wake?.();
+    },
+  };
+}
+
+/** Tells the Cloud once what this machine has. */
+export function createCapacityReport(
+  cloud: Pick<CloudCaller, 'call'>,
+  meter: Pick<MachineMeter, 'capacity'>,
+) {
+  const stop = new AbortController();
+  let settled = false;
+  async function send() {
+    const body = meter.capacity();
+    if (!body) return false;
+    return (await cloud.call('PUT engine-capacity', { body, signal: stop.signal })).ok;
+  }
+  return {
+    /** A heartbeat arrived. One that failed, or that an older Cloud refused, goes again with the next. */
+    async reported() {
+      if (settled || stop.signal.aborted) return;
+      settled = true;
+      settled = await send().catch(() => false);
     },
     close() {
       stop.abort();
-      clearTimeout(timer);
     },
   };
 }

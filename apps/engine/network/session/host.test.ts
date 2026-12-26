@@ -14,7 +14,11 @@ vi.mock('../access/access-check', () => ({
   }),
 }));
 const load = vi.hoisted(() => ({ wanted: vi.fn(), close: vi.fn() }));
-vi.mock('./load-reports', () => ({ createLoadReports: () => load }));
+const capacity = vi.hoisted(() => ({ reported: vi.fn(), close: vi.fn() }));
+vi.mock('./load-reports', () => ({
+  createLoadReports: () => load,
+  createCapacityReport: () => capacity,
+}));
 type Deps = Parameters<typeof createSessionHost>[0];
 
 it('measures only when somebody looks, and not after it closed', async () => {
@@ -26,6 +30,7 @@ it('measures only when somebody looks, and not after it closed', async () => {
     owner: randomUUID(),
     machine: randomUUID(),
     settings: { read: () => ({ name: 'Tower', remoteAccess: true }) },
+    meter: {},
     cloud: { call: async () => ({ ok: false, error: 'cloud_unreachable' }) },
     connect: () => ({
       accept: () => {},
@@ -52,6 +57,9 @@ it('measures only when somebody looks, and not after it closed', async () => {
   expect(load.wanted).toHaveBeenCalledOnce();
   await host.close();
   expect(load.close).toHaveBeenCalledOnce();
+  // No heartbeat arrived.
+  expect(capacity.reported).not.toHaveBeenCalled();
+  expect(capacity.close).toHaveBeenCalledOnce();
   hear('load-wanted');
   expect(load.wanted).toHaveBeenCalledOnce();
 });

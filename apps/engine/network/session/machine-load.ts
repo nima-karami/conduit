@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { cpus, freemem, totalmem } from 'node:os';
+import { arch, cpus, freemem, totalmem } from 'node:os';
+import { type MachineCapacity, machineCapacity } from '@conduit/protocol/network/machine-facts';
 
 export type Reading = { idle: number; total: number };
 
@@ -10,6 +11,12 @@ export function readProcessors(): Reading {
     reading.total += times.user + times.nice + times.sys + times.idle + times.irq;
   }
   return reading;
+}
+
+/** Null on a system that doesn't say. */
+export function readCapacity(): MachineCapacity | null {
+  const has = { processors: cpus().length, memory: totalmem(), arch: arch() };
+  return machineCapacity.safeParse(has).data ?? null;
 }
 
 /** Null when the two readings measure nothing, which is not the same as not busy. */

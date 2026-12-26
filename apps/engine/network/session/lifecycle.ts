@@ -46,6 +46,7 @@ type Deps = Pick<
   | 'version'
   | 'form'
   | 'settings'
+  | 'meter'
   | 'sizeOwner'
   | 'observe'
   | 'ended'

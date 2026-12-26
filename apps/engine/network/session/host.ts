@@ -7,7 +7,8 @@ import type { AuditSink } from '../audit-log';
 import { ANSWERING_MS } from './accept';
 import { createActivity } from './activity';
 import { createHeartbeat, heartbeatPages } from './heartbeat';
-import { createLoadReports } from './load-reports';
+import { createCapacityReport, createLoadReports } from './load-reports';
+import type { MachineMeter } from './machine-meter';
 import type { createMachineSettings } from './machine-settings';
 import type { Reported } from './placements';
 import { createRefusedAudit } from './refused-audit';
@@ -34,6 +35,8 @@ type Deps = Pick<
     cloud: CloudCaller;
     connect(options: Pick<NetworkPeerOptions, 'revoked' | 'revokedKnown'>): NetworkPeer;
     settings: ReturnType<typeof createMachineSettings>;
+    /** Without one the others see no numbers for this machine. */
+    meter?: MachineMeter;
     form: 'full' | 'lite';
     version: string;
     agents(): PageInput[0]['agents'];
@@ -121,11 +124,13 @@ export function createSessionHost(d: Deps) {
       state.remoteAccess ? d.connections() : [],
     );
   };
+  const capacity = d.meter && createCapacityReport(cloud, d.meter);
   const heartbeat = createHeartbeat(
     cloud,
     access,
     read,
     (pages) => {
+      void capacity?.reported();
       const agreed = new Map(
         pages.flatMap((page) =>
           (page.agreed ?? []).flatMap(({ people, sessions }) =>
@@ -179,9 +184,9 @@ export function createSessionHost(d: Deps) {
     ownPort: d.ownPort,
     signedOut: d.signedOut,
   });
-  const load = createLoadReports(cloud, enabled);
+  const load = d.meter && createLoadReports(cloud, enabled, d.meter);
   const stopHearingWhoLooks = peer.onEvent((event) => {
-    if (event.t === 'load-wanted') load.wanted();
+    if (event.t === 'load-wanted') load?.wanted();
   });
   return {
     peer,
@@ -208,7 +213,8 @@ export function createSessionHost(d: Deps) {
       clearTimeout(leaving);
       stopWatchingAccess();
       stopHearingWhoLooks();
-      load.close();
+      load?.close();
+      capacity?.close();
       try {
         await relay.close();
       } finally {
