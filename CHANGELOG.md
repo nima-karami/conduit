@@ -10,6 +10,7 @@ All notable user-facing changes to Conduit. Format follows
 
 - A machine that comes back online answers at once. Its folders and terminals could stay on “offline” for up to about 20 seconds more.
 - Select all in a read-only Markdown page no longer gets lost when pressed right after a click.
+- A new space no longer shows up twice for a moment.
 
 ## [0.83.0] — 2026-12-26
 

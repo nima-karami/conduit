@@ -226,6 +226,29 @@ describe('in Desktop, beside this computer’s own projects', () => {
     ]);
   });
 
+  it('shows a space made here once while the engine has not paired it yet', () => {
+    const made = { id: 'p-infra', name: 'infra', order: 2 };
+    const list = { ...local(), projects: [HELD, PLAIN, made] };
+    expect(desktop.local(list).projects).toEqual([SEEN, PLAIN, made]);
+    expect(remoteIn(SPACES.infra)).toEqual(['p-infra']);
+    const paired = { ...made, space: SPACES.infra };
+    expect(desktop.local({ ...list, projects: [HELD, PLAIN, paired] }).projects).toEqual([
+      SEEN,
+      PLAIN,
+      paired,
+    ]);
+  });
+
+  it('does not take an older project for the Cloud’s space of the same name', () => {
+    const old = { id: 'p-old', name: 'infra', order: 0 };
+    const again = createCloudSpaces(network.store, emit, listChanged, host);
+    expect(again.local({ ...local(), projects: [old] }).projects?.map(({ id }) => id)).toEqual([
+      'p-old',
+      SPACES.shop,
+      SPACES.infra,
+    ]);
+  });
+
   it('sends the list again when a space of the Cloud changes', () => {
     emit.mockClear();
     network.set({ ...demoDirectory, spaces: [] });

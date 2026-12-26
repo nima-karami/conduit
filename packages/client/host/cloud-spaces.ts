@@ -2,6 +2,7 @@ import type { Directory, SessionEntry } from '@conduit/protocol/network/director
 import { split } from '@conduit/workspace/contracts/machine-id';
 import type { SessionView } from '@conduit/workspace/contracts/server-protocol';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
+import { wireName } from '@conduit/workspace/space-sync';
 import type { Project } from '@conduit/workspace/types';
 import type { NetworkStore } from '../shell/seams';
 
@@ -32,8 +33,25 @@ export function createCloudSpaces(
   let last: State | undefined;
   const own = () => last?.projects ?? [];
   const here = (id: string) => own().find((project) => project.id === id);
+  /**
+   * Made here just now, so mine, and not yet paired with their space by the engine. It pairs them by name, so until it
+   * has, the Cloud's space of that name is this project and not a second one. An older project without a space may be
+   * another person's, which must never be taken for mine.
+   */
+  const unpaired = new Set<string>();
+  const spaceOf = ({ id, name, space }: Project) =>
+    space ??
+    (unpaired.has(id)
+      ? known?.spaces.find((entry) => entry.owner === known?.me && entry.name === wireName(name))
+          ?.id
+      : undefined);
   const held = () =>
-    new Map(own().flatMap(({ id, space }) => (space ? [[space, id] as const] : [])));
+    new Map(
+      own().flatMap((project) => {
+        const space = spaceOf(project);
+        return space ? [[space, project.id] as const] : [];
+      }),
+    );
 
   /** Mine, with other people in it: deleting it takes it from them too. */
   const shared = (space: string | undefined) =>
@@ -275,7 +293,10 @@ export function createCloudSpaces(
     /** This computer's list, with the Cloud's other spaces after its own. */
     local(state: State): State {
       const before = JSON.stringify([...held()]);
+      const old = last && new Set(own().map(({ id }) => id));
       last = state;
+      for (const { id } of own()) if (old && !old.has(id)) unpaired.add(id);
+      for (const id of unpaired) if (here(id)?.space || !here(id)) unpaired.delete(id);
       if (JSON.stringify([...held()]) !== before) placeAgain();
       return { ...state, projects: projects() };
     },
