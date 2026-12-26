@@ -321,20 +321,20 @@ describe('buildSessionMenu — entries, order and separators', () => {
   });
 });
 
-describe('close sub-agents and the multi-selection menu', () => {
-  it('offers Close all sub-agents (N) only for a lead with children, right after Close', () => {
+describe('close subagents and the multi-selection menu', () => {
+  it('offers Close all subagents (N) only for a lead with children, right after Close', () => {
     expect(labels(buildSessionMenu(input({ subAgentCount: 3 }).value))).toContain(
-      'Close all sub-agents (3)',
+      'Close all subagents (3)',
     );
     const none = labels(buildSessionMenu(input({ subAgentCount: 0 }).value));
-    expect(none.some((l) => l.startsWith('Close all sub-agents'))).toBe(false);
+    expect(none.some((l) => l.startsWith('Close all subagents'))).toBe(false);
     const menu = labels(buildSessionMenu(input({ subAgentCount: 3 }).value));
-    expect(menu.indexOf('Close all sub-agents (3)')).toBe(menu.indexOf('Close') + 1);
+    expect(menu.indexOf('Close all subagents (3)')).toBe(menu.indexOf('Close') + 1);
   });
 
-  it('Close all sub-agents is danger and calls its own action', () => {
+  it('Close all subagents is danger and calls its own action', () => {
     const { value, calls } = input({ subAgentCount: 2 });
-    const item = find(buildSessionMenu(value), 'Close all sub-agents (2)');
+    const item = find(buildSessionMenu(value), 'Close all subagents (2)');
     expect(item?.danger).toBe(true);
     item?.onClick?.();
     expect(calls).toEqual([{ action: 'closeSubAgents', arg: undefined }]);

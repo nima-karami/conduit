@@ -85,7 +85,7 @@ it('keeps opposite leads separate and delivers each worker report once', async (
   const notices = async () =>
     (await messages(leadA))
       .map(({ body }) => body)
-      .filter((body) => body.includes('Your worker’s machine'));
+      .filter((body) => body.includes('Your subagent’s machine'));
   await b.restart(async () => {
     // Let the production heartbeat deadline expire while A keeps sending heartbeats.
     await vi.waitFor(

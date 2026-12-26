@@ -81,6 +81,7 @@ export interface McpServerDeps extends Omit<McpHostDeps, 'tokens'> {
   hookClientPath: string | null;
   hookLauncher?: string;
   library?: LibraryPort;
+  taskParents?: ConduitMcpHostDeps['taskParents'];
   networkLibrary?: ConduitMcpHostDeps['networkLibrary'];
   networkAgents?: ConduitMcpHostDeps['networkAgents'];
   guidePath?: string;
@@ -121,6 +122,7 @@ export interface ServerMcp {
   /** NET's audit tap: one Activity note row. */
   recordNote(note: ActivityNote): void;
   recordObserved(sessionId: string, cli: AgentCli, entry: ObservedEntry): void;
+  tell(sessionId: string, text: string): Promise<void>;
   /** DomainDeps.closeWhenDone: a closeWhenDone program exited; see ConduitMcpHost.closeWhenDone. */
   closeWhenDone(sessionId: string): Promise<void>;
   /** DomainDeps.firstMessage. */
@@ -401,6 +403,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     libraryRoleOf: (caller) => h.libraryRoleOf(caller),
     networkPort: () => h.networkPort(),
     agentPort: h.agentPort,
+    tell: h.tell,
     configPort: () => h.configPort(),
     recordNote: (note) => h.recordNote(note),
     recordObserved: (sessionId, cli, entry) => h.recordObserved(sessionId, cli, entry),

@@ -16,5 +16,6 @@ export function sessionOpResult(
     ...(r.gains && { gains: r.gains }),
     ...(r.rules && { rules: r.rules }),
     ...(r.message && { message: r.message }),
+    ...(r.busy && { busy: r.busy }),
   };
 }

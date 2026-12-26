@@ -21,7 +21,7 @@ export const AGENTS_STR = {
     checking: 'Checking',
   } satisfies Record<SessionEntry['state'], string>,
   sorts: { recent: 'Recent', 'needs-you': 'Needs you first', name: 'Name' },
-  groups: { lead: 'Lead', machine: 'Machine', person: 'Person', state: 'State', none: 'None' },
+  groups: { lead: 'Parent', machine: 'Machine', person: 'Person', state: 'State', none: 'None' },
   connected: (n: number) => (n === 1 ? 'Connected to 1 agent' : `Connected to ${n} agents`),
   otherMachine: 'Another machine',
   someoneElse: 'Someone else',

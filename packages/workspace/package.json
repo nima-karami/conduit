@@ -155,6 +155,7 @@
     "./session-icon": "./sessions/session-icon.ts",
     "./session-manager": "./sessions/session-manager.ts",
     "./session-name": "./sessions/session-name.ts",
+    "./session-parent": "./sessions/session-parent.ts",
     "./settings": "./settings.ts",
     "./short-names": "./short-names.ts",
     "./sidebar-state": "./sidebar-state.ts",

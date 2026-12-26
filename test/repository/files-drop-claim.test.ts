@@ -16,6 +16,7 @@ const AUDITED: Record<string, string> = {
   'packages/client/files/files-view.tsx': 'scroller sets dropEffect; + Add folder only stops it',
   'packages/client/files/folder-section.tsx': 'rows and sections set dropEffect',
   'packages/client/dashboard/agents/agent-groups.tsx': 'acts only on its own agent drag',
+  'packages/client/dashboard/agents/agent-list.tsx': 'acts only on its own agent drag',
   'packages/client/dashboard/library/local-folders.tsx':
     'the collection list and editable tree set dropEffect copy on Files drags only',
   'packages/client/motion/drag-ghost.ts':

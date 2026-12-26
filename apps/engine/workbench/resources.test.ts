@@ -296,6 +296,7 @@ it('denies what it cannot yet follow to a session', () => {
     relative: 'a',
     text: 'x',
     lookup: 'x',
+    address: 'mine',
     nested: {},
   };
   const messages = Object.entries(HOST_RULES).flatMap(([type, rule]) => {

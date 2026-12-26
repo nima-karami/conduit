@@ -75,7 +75,7 @@ function world(over: Partial<ControlDeps> = {}) {
     git: async () => ({ ok: false, stdout: '', stderr: 'no' }),
     realPath: async (p) => p,
     readBytes: async () => null,
-    targets: () => [{ sessionId: 's1', handle: 'claude-2', openerSessionId: null }],
+    targets: () => [{ sessionId: 's1', handle: 'claude-2', parentSessionId: null }],
     showWindow: () => null,
     ownerWindowOf: () => null,
     windowReady: () => false,
@@ -150,8 +150,8 @@ describe('attach_folder from a remote lead, on the machine it names', () => {
     {
       sessionId: 's1',
       handle: 'claude-2',
-      openerSessionId: null,
-      remoteOpener: { handle: 'claude-3', machineId: 'm-0123abcd' },
+      parentSessionId: null,
+      remoteParent: { handle: 'claude-3', machineId: 'm-0123abcd' },
     },
   ];
 

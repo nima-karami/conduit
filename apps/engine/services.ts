@@ -50,9 +50,10 @@ import { folderKey } from '@conduit/workspace/folder-key';
 import { HcDisconnectedError } from '@conduit/workspace/hc-client';
 import { preferredShellId } from '@conduit/workspace/launchers';
 import type { HostPlatform } from '@conduit/workspace/lsp-binary';
-import { stripUnprintable } from '@conduit/workspace/network/addresses';
+import { formatAddress, stripUnprintable } from '@conduit/workspace/network/addresses';
 import { protectProfile } from '@conduit/workspace/network/fs-deny';
 import { COMMAND_AGENT_ID } from '@conduit/workspace/session-command';
+import type { SessionParent } from '@conduit/workspace/session-parent';
 import type { AgentDefinition, Project, SessionCommand } from '@conduit/workspace/types';
 import { currentWindowsPty } from '@conduit/workspace/windows-pty-info';
 import { createAgentPrograms } from './agents/agent-programs';
@@ -95,11 +96,14 @@ import { clearNetworkLetters, createSessionLifecycle } from './network/session/l
 import { createMachineSettings } from './network/session/machine-settings';
 import { withStarts } from './network/session/remote-starts';
 import { waitingQuestions } from './network/session/waiting-questions';
-import { openerOf, startForAgent, terminalFolder } from './network/tasks/agent-starts';
+import { parentAddress, startForAgent, terminalFolder } from './network/tasks/agent-starts';
+import { same } from './network/tasks/chain';
 import { callAgentTool, signedInNetwork } from './network/tasks/network-port';
 import { createRuntimeServices } from './runtime';
 import { createSizeArbiter } from './runtime/size-owner';
 import { inSpace } from './sessions/in-space';
+import type { ParentChange } from './sessions/parent-moves';
+import { parentNotices } from './sessions/parent-notices';
 import {
   detectAgentClis,
   detectShells,
@@ -272,6 +276,14 @@ export function createServices(o: ServicesOptions) {
   };
 
   let statusOf: (sessionId: string) => Partial<ServerAttentionSnapshot> = () => ({});
+  function stateOf(id: string) {
+    if (runtime.get(id)?.state !== 'live')
+      return domain.sessions.get(id)?.status === 'running' ? 'starting' : 'ended';
+    const activity = statusOf(id);
+    // A run that ended unseen counts in turns only: a local one is in no bell either.
+    if (waiting.has(id) || activity.attentionReason) return 'needs_you';
+    return activity.busy ? 'working' : 'idle';
+  }
   /** `linkId` names a person. The field keeps its name: older Desktops read it. */
   const gainOf = ({ id, name }: { id: string; name: string }) => ({ linkId: id, name });
   const withheldFrom = ({ id, projectId }: SessionView) => {
@@ -314,6 +326,48 @@ export function createServices(o: ServicesOptions) {
   };
   // Built after the domain (it reads settings) but referenced by emit, which runs earlier.
   let sessionsRelay: ReturnType<typeof createSessionLifecycle> | undefined;
+  let started = false;
+  const networkMachine = () => sessionsRelay?.machine() ?? null;
+  /** An agent as the directory last had it. */
+  const listed = ({ machine, session }: SessionParent) =>
+    sessionsRelay
+      ?.agents()
+      ?.directory()
+      ?.sessions.find((s) => s.machine === machine && s.session === session);
+  async function tellMove(change: ParentChange) {
+    const network = sessionsRelay?.agents();
+    const here = networkMachine();
+    const name = (agent: SessionParent, reader: string | null) => {
+      const at = agent.machine ?? here;
+      if (agent.machine === reader || !at)
+        return (
+          (agent.machine === null && domain.sessions.get(agent.session)?.mcpHandle) || agent.session
+        );
+      return formatAddress(agent.session, at);
+    };
+    await Promise.all(
+      parentNotices(change, name).map(async ({ to, text }) => {
+        if (to.machine === null) return m().tell(to.session, text);
+        if (!network || !here) return;
+        const from = { machine: here, session: change.session };
+        const at = { machine: to.machine, session: to.session };
+        const sent = await network.calls.message(from, at, text, randomUUID(), network.person);
+        if (!sent.ok)
+          log.warn('agents', 'An agent on another machine was not told about a move.', {
+            reason: sent.error,
+          });
+      }),
+    );
+  }
+  /** Without what its connection to the core does not know yet: then nothing waiting is decided. */
+  function settleMoves() {
+    if (started) domain.settleMoves();
+  }
+  function agentsChanged() {
+    sessionsRelay?.changed();
+    invalidateSessions();
+    settleMoves();
+  }
   let workbench: WorkbenchModule | undefined;
   /** Sessions whose agent waits for an answer to a question of Conduit's own, and how many. */
   let waiting: ReadonlyMap<string, number> = new Map();
@@ -328,6 +382,7 @@ export function createServices(o: ServicesOptions) {
     if (next === reportedQuestions) return;
     reportedQuestions = next;
     sessionsRelay?.asksChanged();
+    settleMoves();
   }
   function asksChanged(pending: readonly PendingAsk[]) {
     asks = pending;
@@ -344,9 +399,8 @@ export function createServices(o: ServicesOptions) {
     });
   const emit: ServerEventSink = (type, data) => {
     if (type === 'sessions.changed') {
-      sessionsRelay?.changed();
+      agentsChanged();
       configChanged('sessionRules');
-      invalidateSessions();
       return;
     }
     if (type === 'data.changed' && 'store' in data && data.store === 'projects')
@@ -646,6 +700,49 @@ export function createServices(o: ServicesOptions) {
         attention.forgetSession(sessionId);
       },
     },
+    parents: {
+      here: networkMachine,
+      midTask(session) {
+        if (['needs_you', 'working', 'starting'].includes(stateOf(session))) return true;
+        const here = networkMachine();
+        const row = domain.sessions.get(session);
+        const parent = here && row && parentAddress(row, here);
+        if (!parent) return false;
+        // Signed in but not connected yet: its tasks aren't known, so it may have one.
+        const calls = sessionsRelay?.agents()?.calls;
+        return (
+          !calls || calls.taskParents({ machine: here, session }).some((of) => same(of, parent))
+        );
+      },
+      hasEnded(agent) {
+        const seen = sessionsRelay?.agents()?.directory();
+        const host = seen?.machines.find(({ id }) => id === agent.machine);
+        const row = listed(agent);
+        if (row) return row.state === 'ended';
+        return !!host && host.access !== 'locked' && host.online && host.remoteAccess;
+      },
+      parentElsewhere: (agent) => listed(agent)?.openedBy ?? null,
+      mayDirect({ machine, session: agent }, session, by) {
+        const network = sessionsRelay?.agents();
+        const here = networkMachine();
+        if (!network || !here || !machine) return false;
+        const owner = network.directory()?.machines.find(({ id }) => id === machine)?.owner;
+        // A machine this one's owner can't see belongs to whoever asked.
+        const person = owner ?? by?.person ?? network.person;
+        return (
+          person === network.person ||
+          !!sessionsRelay?.access.decide(
+            { via: 'agent', person, device: machine, session: agent },
+            'message',
+            { kind: 'session', machine: here, session },
+          ).ok
+        );
+      },
+      moved: (change) =>
+        void tellMove(change).catch(() =>
+          log.warn('agents', 'An agent was not told about a move.'),
+        ),
+    },
     drafts: { noteHostInput: (sessionId, data) => m().draft.noteHostInput(sessionId, data) },
     observed: {
       record: (sessionId, cli, entry) => m().recordObserved(sessionId, cli, entry),
@@ -930,6 +1027,14 @@ export function createServices(o: ServicesOptions) {
   };
 
   mcp = createMcp({
+    taskParents(session) {
+      const machine = networkMachine();
+      const calls = sessionsRelay?.agents()?.calls;
+      if (!machine || !calls) return [];
+      return calls
+        .taskParents({ machine, session })
+        .map((of) => ({ ...of, machine: of.machine === machine ? null : of.machine }));
+    },
     library: libraryPort,
     networkLibrary: () => networkLibrary?.tools() ?? null,
     networkAgents() {
@@ -1005,11 +1110,9 @@ export function createServices(o: ServicesOptions) {
   });
   const server = mcp;
   const offChange = attention.onChange(() => {
-    sessionsRelay?.changed();
-    invalidateSessions();
+    agentsChanged();
   });
   const offEdge = attention.onEdge((edge) => emit('attention.edge', edge));
-  let started = false;
   // Startup's own health is the start() verdict; forwarding reconcile's publish would report
   // `ready` before the MCP endpoint listens (F1.4.6).
   const offHealth = runtime.onHealth((h) => {
@@ -1086,6 +1189,7 @@ export function createServices(o: ServicesOptions) {
         }
       }
       started = true;
+      settleMoves();
       return runtime.health();
     },
     beginStopping: (mode) => runtime.beginStopping(mode),
@@ -1120,6 +1224,7 @@ export function createServices(o: ServicesOptions) {
 
   if (identity) {
     sessionsRelay = createSessionLifecycle({
+      tasksChanged: settleMoves,
       agentWork: {
         start: (who, args, request, confirmed) =>
           startForAgent(
@@ -1183,22 +1288,12 @@ export function createServices(o: ServicesOptions) {
             name: session.name,
             harness: session.agentId.slice(0, 64),
             project: session.projectId ?? null,
-            // A run that ended unseen counts in turns only: a local one is in no bell either.
-            state:
-              runtime.get(session.id)?.state === 'live'
-                ? waiting.has(session.id) || activity.attentionReason
-                  ? 'needs_you'
-                  : activity.busy
-                    ? 'working'
-                    : 'idle'
-                : session.status === 'running'
-                  ? 'starting'
-                  : 'ended',
+            state: stateOf(session.id),
             lastActivity: session.lastActiveAt,
             turns: activity.completions,
             asks:
               (runtime.get(session.id)?.state === 'live' && waiting.get(session.id)) || undefined,
-            openedBy: openerOf(session.openedBy, identity.connection()?.keys.id ?? machineId),
+            openedBy: parentAddress(session, identity.connection()?.keys.id ?? machineId),
           };
         }),
       projects: domain.markedProjects,
@@ -1287,6 +1382,7 @@ export function createServices(o: ServicesOptions) {
       })
     : null;
   sessionsRelay?.access.onChanged(() => domain.recheckTimers());
+  const offNetwork = sessionsRelay?.network.onEvent(settleMoves);
   workbench = createWorkbenchModule({
     localRepoPin: domain.localRepoPin,
     e2e: o.e2e && o.env.CONDUIT_E2E === '1',
@@ -1752,6 +1848,7 @@ export function createServices(o: ServicesOptions) {
         await workbench?.close();
         sizeOwner.stop();
         offChange();
+        offNetwork?.();
         offEdge();
         offHealth();
         try {

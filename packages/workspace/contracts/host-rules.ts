@@ -82,7 +82,13 @@ const hostRules = {
     owner: 'engine',
     action: 'session.edit',
     on: 'fields',
-    fields: { sessionIds: 'session', parentId: 'session' },
+    fields: { sessionIds: 'session', parentId: 'address' },
+  },
+  'session:cancelMove': {
+    owner: 'engine',
+    action: 'session.edit',
+    on: 'fields',
+    fields: { sessionIds: 'session' },
   },
   'session:setHome': {
     owner: 'engine',
@@ -726,7 +732,7 @@ export const EMIT_RULES: EmitRules = {
   fileChanged: { to: 'subject', fields: { path: 'path' } },
   fsChanged: { to: 'subject', fields: { root: 'path', folders: 'path' } },
   'session:relaunchBatchResult': { to: 'reply', fields: { relaunched: 'session' } },
-  'session:opResult': { to: 'reply', fields: { gains: 'text', rules: 'text' } },
+  'session:opResult': { to: 'reply', fields: { busy: 'session', gains: 'text', rules: 'text' } },
   'session:locateResult': { to: 'reply', fields: { path: 'path' } },
   'agentScope:result': { to: 'reply', fields: { sessionId: 'session' } },
   'project:deletePreviewResult': { to: 'owner', fields: { rules: 'text' } },

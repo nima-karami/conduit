@@ -7,9 +7,11 @@ import {
   buildSpaceRows,
   revealActive,
   type SpaceRowModel,
+  sessionTreeParent,
   wouldCreateTreeCycle,
 } from '@conduit/workspace/agent-tree';
 import type { McpNotConnected, McpSessionBadge } from '@conduit/workspace/conduit-mcp/ui-types';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import { normalizeProjectName, renamedProjectName } from '@conduit/workspace/project-name';
 import {
   type AgentGroupKey,
@@ -58,8 +60,10 @@ import { buildAgentsPaneMenu } from '../sort-filter-menu';
 import { type Rect, triggerMenu } from '../workbench/menu-position';
 import { sessionAgentLabel } from './agent-label';
 import { agentRowTooltip } from './agent-row-tooltip';
-import type { DirectoryAgent } from './directory-agents';
+import { type DirectoryAgent, withParentElsewhere } from './directory-agents';
 import { flyToTab } from './fly-to-tab';
+import { moveAgents } from './move-agents';
+import { MOVE_STR } from './move-strings';
 import {
   AgentGroupHeader,
   type MenuAt,
@@ -208,6 +212,7 @@ export function Sidebar({
   sessionsLoaded = true,
   startInCenter = false,
   directoryAgents,
+  thisMachine = null,
   onSelectDirectory,
   onMoveSession,
   onWithheld,
@@ -238,7 +243,7 @@ export function Sidebar({
   onCloseAllStale: () => void;
   onRename: (id: string, name: string) => void;
   onRelaunch: (id: string) => void;
-  /** `scope` carries the multi-selection and the row's sub-agents, so the menu can act on them. */
+  /** `scope` carries the multi-selection and the row's subagents, so the menu can act on them. */
   onContextMenu?: (e: React.MouseEvent, session: Session, scope: RowMenuScope) => void;
   /** Shift+F10 / the Menu key on a row: the same menu, anchored to the row. */
   onRowMenu?: (session: Session, at: { anchor: Rect; keyboard: true }, scope: RowMenuScope) => void;
@@ -258,6 +263,7 @@ export function Sidebar({
   // The panel is rendered barless, so the Spaces header doubles as the panel-move drag surface.
   moveGrip?: MoveGrip;
   directoryAgents?: readonly DirectoryAgent[];
+  thisMachine?: string | null;
   onSelectDirectory?: (id: string) => void;
   onMoveSession: MoveSession;
   /** The person asks about an agent that its space's people don't see yet. */
@@ -326,12 +332,21 @@ export function Sidebar({
     const attached = new Set(sessions.map(({ id }) => id));
     return [
       ...sessions.map((session) => {
-        const remote = directoryById.get(session.id)?.remote;
-        return remote ? { ...session, remote } : session;
+        const node = withParentElsewhere<AgentNode>(session, thisMachine);
+        const listed = directoryById.get(session.id);
+        if (!listed) return node;
+        // Someone else's machine doesn't say which agent of yours is the parent. The Cloud does.
+        const { remote, treeParentId } = listed;
+        return { ...node, remote, ...(node.treeParentId === undefined && { treeParentId }) };
       }),
       ...(directoryAgents?.filter(({ id }) => !attached.has(id)) ?? []),
     ];
-  }, [sessions, directoryAgents, directoryById]);
+  }, [sessions, directoryAgents, directoryById, thisMachine]);
+  const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const treeParentOf = (id: string) => {
+    const node = nodesById.get(id);
+    return node ? sessionTreeParent(node) : null;
+  };
   const linkedMachines = useMemo(() => {
     const byId = new Map<string, { id: string; name: string; offline: boolean }>();
     for (const agent of directoryAgents ?? []) {
@@ -690,14 +705,28 @@ export function Sidebar({
   const scopeFor = (id: string): RowMenuScope => {
     const ids = selectedRows(id);
     const selected = new Set(ids);
+    const pending = sessionsById.get(id)?.pendingParent;
     return {
       selectedIds: selection.ids.includes(id) ? ids : [],
       subAgentIds: descendantIds((x) => model.rows[x]?.childIds ?? [], id).filter((x) =>
         sessionsById.has(x),
       ),
       move: {
-        targets: sessions.filter((s) => !wouldCreateTreeCycle(sessionsById, selected, s.id)),
+        targets: nodes
+          .filter((node) => !directoryById.get(node.id)?.viewOnly)
+          .filter((node) => !wouldCreateTreeCycle(treeParentOf, selected, node.id))
+          .map(({ id, name, remote }) => ({
+            id,
+            name: remote ? `${name} · ${remote.machineName}` : name,
+          })),
         run: (parentId) => void reparent(ids, parentId),
+        ...(pending && {
+          pending: {
+            ended: pending.ended === true,
+            now: () => void reparent([id], pending.parentId, 'now'),
+            cancel: () => void cancelMove(id),
+          },
+        }),
       },
     };
   };
@@ -831,31 +860,66 @@ export function Sidebar({
     setFocusAfterMove(null);
   });
 
-  async function reparent(ids: readonly string[], parentId: string | null) {
+  const nameOfNode = (id: string) => {
+    const at = split(id);
+    return nodesById.get(at.machine === thisMachine ? at.id : id)?.name;
+  };
+  async function reparent(ids: readonly string[], parentId: string | null, when?: 'now') {
+    const { moved, waiting, failure } = await moveAgents(
+      ids,
+      parentId,
+      {
+        thisMachine,
+        confirm: onConfirm,
+        describe(id) {
+          const node = nodesById.get(id);
+          const parent = treeParentOf(id);
+          return {
+            name: nameOfNode(id),
+            parent: parent ? nameOfNode(parent) : undefined,
+            machine: node?.remote?.machineName,
+            offline: node?.remote?.offline,
+          };
+        },
+      },
+      when,
+    );
+    if (failure) pushToast({ message: failure, variant: 'error' });
+    const said = [
+      failure,
+      moved.length > 0 &&
+        SIDEBAR_STR.movedAgents(moved.length, parentId === null ? undefined : nameOfNode(parentId)),
+      waiting.length > 0 && MOVE_STR.willMove(waiting.length),
+    ].filter(Boolean);
+    if (said.length > 0) setTreeAnnouncement(said.join(' '));
+    if (moved.length === 0) return;
+    if (parentId !== null) expandTreeParent?.(parentId);
+    setFocusAfterMove(moved);
+  }
+  async function cancelMove(id: string) {
     const reply = await requestHost(
-      (requestId) => ({ type: 'session:reparent', sessionIds: [...ids], parentId, requestId }),
+      (requestId) => ({ type: 'session:cancelMove', sessionIds: [id], requestId }),
       ['session:opResult'],
       10_000,
     );
-    if (!reply?.ok) {
-      const message = reply?.reason === 'cycle' ? SIDEBAR_STR.moveCycle : SIDEBAR_STR.moveFailed;
-      setTreeAnnouncement(message);
-      pushToast({ message, variant: 'error' });
-      return;
-    }
-    if (parentId !== null) expandTreeParent?.(parentId);
-    setTreeAnnouncement(
-      SIDEBAR_STR.movedAgents(
-        ids.length,
-        parentId === null ? undefined : sessionsById.get(parentId)?.name,
-      ),
-    );
-    setFocusAfterMove(ids);
+    if (!reply?.ok) pushToast({ message: MOVE_STR.failed.unknown, variant: 'error' });
   }
 
-  const treeDropHandlers = (parentId: string | null) => ({
+  const endDrag = () => {
+    dragIdRef.current = null;
+    setDragIds(null);
+    setTreeDrop(null);
+    setDropKey(null);
+  };
+  /** Null is the top level; undefined takes nothing. */
+  const treeDropHandlers = (parentId: string | null | undefined) => ({
     onDragOver: (e: React.DragEvent) => {
-      if (!dragIds || wouldCreateTreeCycle(sessionsById, dragIds, parentId)) return;
+      if (
+        parentId === undefined ||
+        !dragIds ||
+        wouldCreateTreeCycle(treeParentOf, dragIds, parentId)
+      )
+        return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
       if (!treeDrop || treeDrop.parentId !== parentId) setTreeDrop({ parentId });
@@ -865,13 +929,10 @@ export function Sidebar({
       setTreeDrop((cur) => (cur?.parentId === parentId ? null : cur));
     },
     onDrop: (e: React.DragEvent) => {
-      if (!dragIds) return;
+      if (parentId === undefined || !dragIds) return;
       e.preventDefault();
       e.stopPropagation();
-      dragIdRef.current = null;
-      setDragIds(null);
-      setTreeDrop(null);
-      setDropKey(null);
+      endDrag();
       void reparent([...dragIds], parentId);
     },
   });
@@ -1236,6 +1297,16 @@ export function Sidebar({
           tabbable={preview.id === tabId}
           onSelect={() => onSelectDirectory?.(preview.id)}
           onFold={() => toggleFold(preview.id)}
+          drag={{
+            ...treeDropHandlers(preview.viewOnly ? undefined : preview.id),
+            dropCue: treeDrop?.parentId === preview.id,
+            movable: !preview.viewOnly && !preview.remote?.offline,
+            onDragStart: (e) => {
+              setDragIds(new Set([preview.id]));
+              e.dataTransfer.effectAllowed = 'move';
+            },
+            onDragEnd: endDrag,
+          }}
           onFocus={() => {
             setFocusId(preview.id);
             treeHadFocusRef.current = true;
@@ -1247,6 +1318,10 @@ export function Sidebar({
     const descendantNeedsYou = row.state !== 'blocked' && row.effectiveState === 'blocked';
     const binding = bindings[s.id];
     const parentNote = row.parentUnavailable ? SIDEBAR_STR.parentUnavailable : undefined;
+    const next = s.pendingParent;
+    const nextName = next?.parentId ? (nameOfNode(next.parentId) ?? MOVE_STR.anotherAgent) : null;
+    const move =
+      next && (next.ended && nextName ? MOVE_STR.ended(nextName) : MOVE_STR.waits(nextName));
     return (
       <AgentRow
         key={s.id}
@@ -1259,6 +1334,7 @@ export function Sidebar({
         onRefusal={onRefusalClick ? (latest) => onRefusalClick(s.id, latest) : undefined}
         row={row}
         parentNote={parentNote}
+        move={move}
         waiting={waitingOf(s)}
         statusText={agentRowStatusText(s, row.state, askSessionIds.has(s.id))}
         icon={resolveAgentIcon({
@@ -1314,10 +1390,7 @@ export function Sidebar({
           },
           onDragEnd: (e) => {
             if (dragIdRef.current !== null) onSessionDragEnd?.(s.id, e.screenX, e.screenY);
-            dragIdRef.current = null;
-            setDragIds(null);
-            setTreeDrop(null);
-            setDropKey(null);
+            endDrag();
           },
         }}
       />

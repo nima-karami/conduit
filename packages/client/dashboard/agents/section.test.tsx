@@ -48,6 +48,7 @@ import {
 } from '../network.fake';
 import { AGENTS_STR } from './agents-strings';
 import { agentsSection } from './section';
+import { agentId } from './travelling-row';
 
 let width = 1440;
 beforeAll(() => {
@@ -576,7 +577,7 @@ describe('what a person can do to an agent', () => {
     expect(menuItem('Move to').disabled).toBe(false);
   });
 
-  const drop = async (title: string, onto: number) => {
+  const drop = async (title: string, onto: number | string) => {
     const data = { effectAllowed: '', dropEffect: '', setData() {}, setDragImage() {} };
     const fire = (el: Element, name: string) =>
       act(async () => {
@@ -585,10 +586,40 @@ describe('what a person can do to an agent', () => {
         el.dispatchEvent(event);
       });
     await fire(row(title), 'dragstart');
-    const target = document.querySelectorAll('.agents-page__group')[onto];
+    const target =
+      typeof onto === 'string' ? row(onto) : document.querySelectorAll('.agents-page__group')[onto];
     await fire(target, 'dragover');
     await fire(target, 'drop');
   };
+
+  const asked = () => h.posted.filter((m) => m.type === 'session:reparent');
+  it('an agent dropped on another becomes its subagent and stays in its space', async () => {
+    const calls: unknown[] = [];
+    const cloud: CloudReply = (route, request) => {
+      if (route === 'PUT spaces/:id/sessions') calls.push(request);
+      return demoCloud(route, request);
+    };
+    await show(createFakeNetwork({ cloud }));
+    await drop('Docs site', 'Cart page');
+    const docs = demoDirectory.sessions.find((s) => s.title === 'Docs site');
+    const cart = demoDirectory.sessions.find((s) => s.title === 'Cart page');
+    if (!docs || !cart) throw new Error('the demo lost an agent');
+    expect(asked()).toMatchObject([
+      { sessionIds: [agentId(docs, null)], parentId: agentId(cart, null) },
+    ]);
+    expect(calls).toEqual([]);
+  });
+
+  it('an agent can’t be dropped on its own subagent', async () => {
+    await show();
+    const below = demoDirectory.sessions.find((s) => s.openedBy);
+    const above = demoDirectory.sessions.find(
+      (s) => s.machine === below?.openedBy?.machine && s.session === below.openedBy.session,
+    );
+    if (!below || !above) throw new Error('the demo has no parent');
+    await drop(above.title, below.title);
+    expect(asked()).toEqual([]);
+  });
 
   const shopPeople = demoDirectory.spaces.find((space) => space.id === SPACES.shop)?.people ?? [];
   it('a move into a shared space first says who will see it', async () => {

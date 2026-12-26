@@ -128,6 +128,12 @@ export type SessionOpener =
   | { handle: string; sessionId: string; machineId?: undefined }
   | { handle: string; machineId: string; sessionId?: undefined };
 
+/** A move that waits until the agent has finished. `ended`: that parent went first, so it won't happen. */
+export interface PendingParent {
+  parentId: string | null;
+  ended?: true;
+}
+
 export interface Session extends AgentStatusFacts {
   id: string;
   name: string;
@@ -190,10 +196,11 @@ export interface Session extends AgentStatusFacts {
   command?: SessionCommand;
   /** Preserve a label supplied by an MCP opener across terminal title changes. Persisted. */
   titleLocked?: boolean;
-  /** The MCP caller that opened this session. Persisted. */
+  /** The MCP caller that opened this session. History: for who directs it now, use `parentOf`. Persisted. */
   openedBy?: SessionOpener;
-  /** Explicit sidebar placement. Absent follows the opener; null places the row at top level. */
+  /** The parent a person gave it, qualified when on another machine; null is none, absent is the opener. */
   treeParentId?: string | null;
+  pendingParent?: PendingParent;
   /** Opened with close_when_done: closes once its program exits. Persisted. */
   closeWhenDone?: boolean;
   /** The model the agent's CLI runs with, from open_session (CON-148); effectiveDef adds its flag. Persisted. */

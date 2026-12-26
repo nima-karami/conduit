@@ -57,7 +57,7 @@ import {
 
 const STATUS = '(Working|Needs you|Done|Idle|Stopped)';
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** "<name>, <status>" with nothing after it: no Space, no sub-agent note. */
+/** "<name>, <status>" with nothing after it: no Space, no subagent note. */
 const bare = (name) => new RegExp(`^${escapeRe(name)}, ${STATUS}$`);
 /** "<name>, <status>, <space>": the Space is named, as only All does. */
 const spaced = (name, space) => new RegExp(`^${escapeRe(name)}, ${STATUS}, ${escapeRe(space)}$`);

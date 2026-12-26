@@ -1,5 +1,6 @@
 import {
   type AttachmentRecord,
+  CONDUIT_HANDLE,
   type Handle,
   HUMAN_HANDLE,
   THREAD_AGENT_LIMIT,
@@ -83,7 +84,7 @@ export function MessageThread({ api, threadId, onReply, nameOf }: MessageThreadP
   }
 
   const participants = [...new Set(view.messages.flatMap((m) => [m.from, ...m.to]))];
-  const replyTo = participants.filter((h) => h !== HUMAN_HANDLE);
+  const replyTo = participants.filter((h) => h !== HUMAN_HANDLE && h !== CONDUIT_HANDLE);
   // Only open requests: an ended one has nothing left for the reader to open.
   const requestLinks = (api.state?.requests.open ?? []).filter((r) => r.thread === threadId);
 

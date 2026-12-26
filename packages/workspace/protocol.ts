@@ -474,8 +474,13 @@ export type SessionOpReason =
   | 'server-unavailable'
   | 'invalid-name'
   | 'invalid_selection'
+  /** Only a Conduit from before moves across machines says this. */
   | 'missing_session'
+  | 'agent_ended'
   | 'cycle'
+  | 'busy'
+  | 'parent_ended'
+  | 'no_access'
   | 'needs_confirmation'
   | 'links-unavailable'
   | 'delete-failed';
@@ -917,6 +922,8 @@ export type HostToWebview =
       requestId: number;
       ok: boolean;
       reason?: SessionOpReason;
+      /** The agents that stay until the person says when they may move. */
+      busy?: string[];
       gains?: MoveAccessGain[];
       rules?: SpaceRuleChange[];
       message?: string;
@@ -1241,7 +1248,15 @@ export type WebviewToHost =
   | { type: 'session:addRoot'; sessionId: string; path: string; requestId?: number }
   | { type: 'session:removeRoot'; sessionId: string; path: string; requestId?: number }
   | { type: 'session:relaunchBatch'; sessionIds: string[]; requestId: number }
-  | { type: 'session:reparent'; sessionIds: string[]; parentId: string | null; requestId: number }
+  /** `parentId` on another machine is a full address. `when` answers a `busy` reply. */
+  | {
+      type: 'session:reparent';
+      sessionIds: string[];
+      parentId: string | null;
+      when?: 'now' | 'finished';
+      requestId: number;
+    }
+  | { type: 'session:cancelMove'; sessionIds: string[]; requestId: number }
   | { type: 'session:setHome'; sessionId: string; path: string; requestId?: number }
   // The host picks a replacement and swaps it in place, home or attached (locked L11).
   | { type: 'session:locateFolder'; sessionId: string; path: string; requestId: number }

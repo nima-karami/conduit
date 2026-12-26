@@ -20,7 +20,8 @@ it('every message type round-trips through a machine prefix', () => {
     for (const [key, kind] of Object.entries(fields)) {
       if (kind === 'nested') continue;
       expect(Reflect.get(qualified, key), `${type}.${key}`).toBe(
-        ['relative', 'text', 'space'].includes(kind) ? 'value' : prefix('value'),
+        // An address keeps its own machine: router-reparent.test.ts.
+        ['relative', 'text', 'space', 'address'].includes(kind) ? 'value' : prefix('value'),
       );
     }
     expect(mapFields(qualified, fields, (v) => v.slice(prefix('').length))).toEqual(msg);

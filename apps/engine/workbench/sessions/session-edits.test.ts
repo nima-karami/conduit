@@ -80,7 +80,29 @@ describe('session edits from another device', () => {
       { type: 'session:reparent', sessionIds: ['a'], parentId: 'b', requestId: 2 },
       reach,
     );
-    expect(run).toHaveBeenCalledWith('sessions.reparent', { sessionIds: ['a'], parentId: 'b' });
-    expect(emit).toHaveBeenCalledWith({ type: 'session:opResult', requestId: 2, ok: true });
+    expect(run.mock.calls[0].slice(0, 2)).toEqual([
+      'sessions.reparent',
+      { sessionIds: ['a'], parentId: 'b' },
+    ]);
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'session:opResult', requestId: 2, ok: true }),
+    );
+  });
+  it('passes on when to move, and which agents someone must decide about', async () => {
+    const { part, run, emit } = setup();
+    const busy = { ok: false, reason: 'busy', busy: ['a'] };
+    run.mockResolvedValueOnce(busy as never);
+    const move = { type: 'session:reparent', sessionIds: ['a'], parentId: 'b' };
+    await part.post({ ...move, requestId: 2 }, reach);
+    expect(emit).toHaveBeenCalledWith({ type: 'session:opResult', requestId: 2, ...busy });
+    await part.post({ ...move, when: 'finished', requestId: 3 }, reach);
+    expect(run).toHaveBeenLastCalledWith(
+      'sessions.reparent',
+      { sessionIds: ['a'], parentId: 'b', when: 'finished' },
+      undefined,
+      expect.objectContaining({ person: 'p' }),
+    );
+    await part.post({ type: 'session:cancelMove', sessionIds: ['a'], requestId: 4 }, reach);
+    expect(run.mock.lastCall?.slice(0, 2)).toEqual(['sessions.cancelMove', { sessionIds: ['a'] }]);
   });
 });

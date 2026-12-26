@@ -504,9 +504,9 @@ export function createTransport({
           const shown = owner?.(machine) ? event : unobtrusive(event);
           if (shown) emit(qualifyMessage(machine, shown), machine);
         },
+        typing: (id, event) => terminal?.(qualify(machine, id), event),
         terminal(id, event) {
           const key = qualify(machine, id);
-          if (event.t === 'unsent') return terminal?.(key, event);
           if (event.t !== 'refused') {
             cancel(key);
             terminalRetry.delete(key);

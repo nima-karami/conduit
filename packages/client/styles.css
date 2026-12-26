@@ -1613,6 +1613,14 @@ body.resizing .panel__resize::after {
 .session__waiting:hover {
   color: var(--text);
 }
+.session__moving {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  width: 14px;
+  height: 20px;
+  color: var(--text-dim);
+}
 .session__fold {
   flex: 0 0 auto;
   height: 20px;
@@ -3473,6 +3481,17 @@ body.gh-resizing {
 /* xterm.css paints this black under its own canvas; .termwrap is the one surface. */
 .termpane .xterm .xterm-viewport {
   background-color: transparent;
+}
+/* Letters typed to another machine, until that machine shows them itself (typing-overlay.ts). */
+.typing-overlay {
+  position: absolute;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+.typing-overlay > span {
+  position: absolute;
+  inset-block: 0;
 }
 /* The lane stays xterm's 14px, because the fit reserves it; only the painted thumb is slim. */
 .termpane .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:where(.xterm *) {

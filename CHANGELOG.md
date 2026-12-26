@@ -6,6 +6,26 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Drag an agent onto another agent to make it that agent's subagent, also when the two are on different machines. It works in the sidebar and in the Dashboard, and “Move under…” in the menu does the same.
+- When an agent is still working for a parent, Conduit asks whether to move it now or when it has finished. A move that waits shows on the row in the sidebar, whose menu can make it at once or cancel it.
+- The agent, its new parent and its old parent are each told about a move.
+
+### Changed
+
+- Typing in a terminal on another machine shows each letter at once instead of after a round trip. Passwords are never shown.
+- Holding a key down or typing fast on a slow connection no longer queues up key by key.
+- When a filter hides a parent, its subagents show under the next parent up instead of at the top level.
+- The Dashboard groups agents by “Parent” instead of “Lead”.
+- Moving an agent under another one on the same machine now makes that agent its real parent. The new parent's messages direct it, “Its subagents” permissions follow it, and the old parent no longer has either. Agents you had already moved keep their place, and that place now counts.
+- Agents are told who their “parent” and “subagents” are. Lead and Worker are only permission roles.
+
+### Fixed
+
+- An agent opened from another machine sits under its parent in the sidebar on both machines, also once you open it.
+- An agent opened from another machine keeps its parent after Conduit restarts.
+
 ## [0.83.1] — 2026-12-26
 
 ### Fixed

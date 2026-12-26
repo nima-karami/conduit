@@ -32,7 +32,7 @@ export function sessionTreeParent(session: AgentNode): string | null {
 }
 
 export function wouldCreateTreeCycle(
-  sessions: ReadonlyMap<string, Session>,
+  parentOf: (id: string) => string | null,
   selected: ReadonlySet<string>,
   parentId: string | null,
 ): boolean {
@@ -40,8 +40,7 @@ export function wouldCreateTreeCycle(
   for (let id = parentId; id !== null && !visited.has(id); ) {
     if (selected.has(id)) return true;
     visited.add(id);
-    const parent = sessions.get(id);
-    id = parent ? sessionTreeParent(parent) : null;
+    id = parentOf(id);
   }
   return false;
 }
@@ -176,12 +175,25 @@ export function buildAgentTree(input: {
   const pinned = ui.pinnedIds.filter((id) => byKey.has(id));
   const pinnedSet = new Set(pinned);
 
+  const all = new Map(input.sessions.map((s) => [s.id, s]));
+  /** A parent that a filter hides passes its subagents on to the next one up. */
+  function nearestShown(s: AgentNode) {
+    const seen = new Set([s.id]);
+    for (let p = sessionTreeParent(s); p !== null && !seen.has(p); ) {
+      const shown = byKey.get(p);
+      if (shown) return shown;
+      seen.add(p);
+      const hidden = all.get(p);
+      p = hidden ? sessionTreeParent(hidden) : null;
+    }
+    return undefined;
+  }
   const parent = new Map<string, string | null>();
   for (const s of included) {
-    const p = sessionTreeParent(s);
-    const lead = p === null ? undefined : byKey.get(p);
-    const sameMachine = view.group !== 'machine' || lead?.remote?.machineId === s.remote?.machineId;
-    parent.set(s.id, lead && p !== s.id && sameMachine && !pinnedSet.has(s.id) ? p : null);
+    const above = pinnedSet.has(s.id) ? undefined : nearestShown(s);
+    const sameMachine =
+      view.group !== 'machine' || above?.remote?.machineId === s.remote?.machineId;
+    parent.set(s.id, above && sameMachine ? above.id : null);
   }
   breakCycles(parent);
 

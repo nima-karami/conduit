@@ -100,7 +100,7 @@ export function createWorkerPresence(
               worker,
               to.session,
               lead,
-              `Your worker’s machine ${entry.name} is ${state}.`,
+              `Your subagent’s machine ${entry.name} is ${state}.`,
             );
           }
         }

@@ -1,5 +1,4 @@
 import type { AgentRegistry } from '../agents/agent-registry';
-import { wouldCreateTreeCycle } from '../agents/agent-tree';
 import {
   initialNaming,
   normalizeSessionLabel,
@@ -8,7 +7,14 @@ import {
 import type { NativeNameSync, SessionNamingState } from '../contracts/agent-identity';
 import type { SessionAutoResume } from '../contracts/scheduler';
 import { folderKey } from '../files/folder-key';
-import type { BriefState, Session, SessionCommand, SessionOpener, SessionStatus } from '../types';
+import type {
+  BriefState,
+  PendingParent,
+  Session,
+  SessionCommand,
+  SessionOpener,
+  SessionStatus,
+} from '../types';
 import { COMMAND_AGENT_ID, effectiveDef } from './session-command';
 import { iconKindFromText } from './session-icon';
 import { sessionNameFromPath } from './session-name';
@@ -16,7 +22,12 @@ import { resolveTitleSync } from './session-title';
 
 export type ReparentResult =
   | { ok: true }
-  | { ok: false; reason: 'invalid_selection' | 'missing_session' | 'cycle' };
+  | {
+      ok: false;
+      reason: 'invalid_selection' | 'agent_ended' | 'parent_ended' | 'cycle' | 'no_access';
+    }
+  /** These work for a parent and stay until someone says when. The others have moved. */
+  | { ok: false; reason: 'busy'; busy: string[] };
 
 export interface SessionCreateOpts {
   name?: string;
@@ -429,20 +440,24 @@ export class SessionManager {
     }
   }
 
-  reparent(ids: readonly string[], parentId: string | null): ReparentResult {
-    const selected = new Set(ids);
-    if (selected.size === 0 || selected.size !== ids.length)
-      return { ok: false, reason: 'invalid_selection' };
-    const moved = ids.map((id) => this.sessions.get(id));
-    if (moved.some((session) => !session) || (parentId !== null && !this.sessions.has(parentId)))
-      return { ok: false, reason: 'missing_session' };
-    if (wouldCreateTreeCycle(this.sessions, selected, parentId))
-      return { ok: false, reason: 'cycle' };
-    for (const session of moved) {
-      if (session) session.treeParentId = parentId;
-    }
+  /** Only writes. apps/engine/sessions/parent-moves.ts decides whether a move may be made. */
+  setParent(id: string, parentId: string | null) {
+    const s = this.sessions.get(id);
+    if (!s || s.treeParentId === parentId) return;
+    s.treeParentId = parentId;
     this.emit();
-    return { ok: true };
+  }
+
+  setPendingParent(ids: readonly string[], pending: PendingParent | undefined) {
+    let changed = false;
+    for (const id of ids) {
+      const s = this.sessions.get(id);
+      if (!s || (!pending && !s.pendingParent)) continue;
+      if (pending) s.pendingParent = pending;
+      else delete s.pendingParent;
+      changed = true;
+    }
+    if (changed) this.emit();
   }
 
   remove(id: string) {

@@ -21,6 +21,7 @@ export function refuseAction(message: WebviewToHost, reason: string, emit: Emit)
     case 'session:setHome':
     case 'session:setProject':
     case 'session:reparent':
+    case 'session:cancelMove':
       if (message.requestId !== undefined)
         emit({
           type: 'session:opResult',
@@ -186,6 +187,7 @@ export function browserAction(message: WebviewToHost, emit: Emit) {
     case 'launcher:removeCustom':
     case 'session:relaunchBatch':
     case 'session:reparent':
+    case 'session:cancelMove':
     case 'project:deletePreview':
     case 'folder:probe':
     case 'launch:preview':

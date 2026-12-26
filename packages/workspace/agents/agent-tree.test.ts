@@ -7,6 +7,7 @@ import {
   buildAgentTree,
   buildSpaceRows,
   revealActive,
+  sessionTreeParent,
   wouldCreateTreeCycle,
 } from './agent-tree';
 
@@ -465,6 +466,20 @@ it('checks a descendant through an intermediate parent absent from the visible w
   const sessions = [S('root'), child('hidden', 'root'), child('target', 'hidden')];
   expect(tree([sessions[0], sessions[2]]).rows.target.parentId).toBeNull();
   expect(
-    wouldCreateTreeCycle(new Map(sessions.map((s) => [s.id, s])), new Set(['root']), 'target'),
+    wouldCreateTreeCycle(
+      (id) => {
+        const at = sessions.find((s) => s.id === id);
+        return at ? sessionTreeParent(at) : null;
+      },
+      new Set(['root']),
+      'target',
+    ),
   ).toBe(true);
+});
+
+it('nests under the next parent up when a filter hides the one between', () => {
+  const sessions = [S('root'), child('hidden', 'root'), child('target', 'hidden')];
+  const { rows } = tree(sessions, { matching: ['root', 'target'] });
+  expect(rows.target).toMatchObject({ parentId: 'root', depth: 1 });
+  expect(tree(sessions, { matching: ['target'] }).rows.target.parentId).toBeNull();
 });

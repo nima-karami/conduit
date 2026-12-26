@@ -2687,3 +2687,61 @@ it('sends what is typed during a re-attach in the order it was typed', async () 
     ]),
   );
 });
+
+const inputs = (s: ReturnType<typeof setup>) =>
+  bodies(s).flatMap((body) => (body.t === 'input' ? [body.data] : []));
+/** The machine gets keys and answers only when told to. */
+async function slow() {
+  const s = setup();
+  const ch = await attach(s);
+  const answers: (() => void)[] = [];
+  s.received.mockImplementation((body) =>
+    body.t === 'input' ? new Promise<void>((done) => answers.push(done)) : undefined,
+  );
+  return { s, ch, answer: () => answers.shift()?.() };
+}
+it('joins keys only while earlier ones are still under way', async () => {
+  const { s, answer } = await slow();
+  for (const key of 'abcdefgh') type(s, key);
+  await settled();
+  answer();
+  await vi.waitFor(() => expect(inputs(s)).toEqual(['a', 'b']));
+  for (let i = 0; i < 4; i++) {
+    await settled();
+    answer();
+  }
+  await vi.waitFor(() => expect(inputs(s)).toEqual(['a', 'b', 'c', 'd', 'efgh']));
+  const events = s.terminal.mock.calls.map(([, event]) => event);
+  const seqs = events.flatMap((event) => (event.t === 'typing' ? [event.seq] : []));
+  answer();
+  await vi.waitFor(() =>
+    expect(s.terminal.mock.calls.at(-1)?.[1]).toEqual({
+      t: 'typed',
+      seq: seqs.at(-1),
+    }),
+  );
+});
+it('never joins Enter to the text before it, and keeps a resize in its place', async () => {
+  const { s, answer } = await slow();
+  for (const key of ['a', 'b', 'c', 'd', 'e', 'f', '\r', 'g', 'h']) type(s, key);
+  s.transport.post({ type: 'term:resize', sessionId, cols: 90, rows: 20 });
+  type(s, 'i');
+  for (let i = 0; i < 12; i++) {
+    await settled();
+    answer();
+  }
+  await vi.waitFor(() =>
+    expect(
+      bodies(s).flatMap((b) => (b.t === 'input' ? [b.data] : b.t === 'resize' ? [b.cols] : [])),
+    ).toEqual(['a', 'b', 'c', 'd', 'ef', '\r', 'gh', 90, 'i']),
+  );
+});
+it('gives back joined keys that never left, in order', async () => {
+  const { s, ch } = await slow();
+  for (const key of 'abcdefgh') type(s, key);
+  await settled();
+  ch.close('machine_offline');
+  await vi.waitFor(() => expect(unsent(s).join('')).toBe('abcdefgh'));
+  await settled();
+  expect(unsent(s).join('')).toBe('abcdefgh');
+});

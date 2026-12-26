@@ -29,10 +29,10 @@ const SHA = 'c'.repeat(40);
 
 /** caller-1 and its peers: one it opened and one bystander in window 1, one in window 2. */
 const TARGETS: TargetSession[] = [
-  { sessionId: 'caller-1', handle: 'claude-1', openerSessionId: null },
-  { sessionId: 'opened-1', handle: 'claude-2', openerSessionId: 'caller-1' },
-  { sessionId: 'same-1', handle: 'codex-1', openerSessionId: null },
-  { sessionId: 'other-1', handle: 'codex-2', openerSessionId: null },
+  { sessionId: 'caller-1', handle: 'claude-1', parentSessionId: null },
+  { sessionId: 'opened-1', handle: 'claude-2', parentSessionId: 'caller-1' },
+  { sessionId: 'same-1', handle: 'codex-1', parentSessionId: null },
+  { sessionId: 'other-1', handle: 'codex-2', parentSessionId: null },
 ];
 
 function logRecord(sha: string, subject: string): string {
@@ -660,7 +660,7 @@ describe('close_session list forms', () => {
 
   it('children with none → empty results, not an error', async () => {
     const h = harness();
-    h.targets = h.targets.filter((t) => t.openerSessionId !== 'caller-1');
+    h.targets = h.targets.filter((t) => t.parentSessionId !== 'caller-1');
     const app = build(h);
     const { ctx, calls } = context({ reach: 'any' });
     expect(await runIt(app.prepareCloseSession(caller(), { children: true }, ctx))).toStrictEqual({
@@ -773,7 +773,7 @@ describe('close_session list forms', () => {
     const h = harness();
     const app = build(h);
     const { ctx, calls } = context({ reach: 'any' });
-    h.targets = h.targets.filter((t) => t.openerSessionId !== 'caller-1');
+    h.targets = h.targets.filter((t) => t.parentSessionId !== 'caller-1');
     const none = await app.prepareCloseSession(caller(), { children: true }, ctx);
     expect(none).toStrictEqual({ ok: true, value: { done: { ok: true, value: { results: [] } } } });
     expect(calls).toEqual([]);

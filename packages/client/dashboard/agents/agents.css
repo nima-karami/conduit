@@ -155,6 +155,12 @@ button.agents-page__space-name {
     color-mix(in srgb, var(--amber) 17%, transparent)
   );
 }
+.agent-row[data-drop] {
+  border-radius: var(--r-ctl);
+  background: var(--state-hover-bg);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
 /* Still read, so muted by colour: opacity took the text below contrast. */
 .agent-row[data-offline] > :is(.agent-row__name, .agent-row__machine) {
   --text: var(--text-dim);

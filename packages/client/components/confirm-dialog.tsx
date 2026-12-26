@@ -10,6 +10,8 @@ export interface ConfirmState {
   message: string;
   /** The files the action touches, under the message, each after what happens to it. */
   files?: readonly { lead?: string | undefined; path: string }[];
+  /** What the question is about, under the message, when it is more than one thing. */
+  items?: readonly { id: string; text: string }[];
   /** Who would newly see something, under the message. */
   viewers?: Viewers;
   confirmLabel?: string;
@@ -106,6 +108,13 @@ export function ConfirmDialog({ state, onClose }: { state: ConfirmState; onClose
                   {lead}
                   <NamedPath path={path} />
                 </li>
+              ))}
+            </ul>
+          )}
+          {state.items && (
+            <ul className="confirm__paths">
+              {state.items.map(({ id, text }) => (
+                <li key={id}>{text}</li>
               ))}
             </ul>
           )}

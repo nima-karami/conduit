@@ -57,6 +57,7 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
     agents: () => [],
     remoteAsks: () => 0,
     agentWork: { start: vi.fn(), exists: vi.fn(), deliver: vi.fn(), run: vi.fn() },
+    tasksChanged: vi.fn(),
     projects: () => ({
       list: [{ id: 'local-shop', name: 'Shop', theirs: false, cloud: null }],
       complete: true,

@@ -176,7 +176,7 @@ describe('NeedsYouMenu', () => {
     mount(p);
     open();
 
-    press(itemNamed('menuitem', 'Lead group'), 'ArrowRight');
+    press(itemNamed('menuitem', 'Parent group'), 'ArrowRight');
     expect(itemNamed('menuitemcheckbox', 'Three-process lead')).toBeTruthy();
     press(active(), 'ArrowLeft');
 

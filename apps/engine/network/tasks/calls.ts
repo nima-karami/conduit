@@ -704,6 +704,12 @@ export function createAgentCalls(d: Deps) {
       return { ok: true, value: { ...said.data, task: request } };
     },
     hasTasks: (from: SessionAddress) => tasks.active(from).length > 0,
+    /** Who gave this agent the tasks that it still works on. */
+    taskParents: (agent: SessionAddress): SessionAddress[] =>
+      tasks.active(agent).flatMap(({ chain }) => {
+        const parent = chain[chain.length - 2];
+        return parent && same(chain[chain.length - 1], agent) ? [parent] : [];
+      }),
     needsParent(from: SessionAddress, to: SessionAddress) {
       const active = tasks.active(from);
       return (

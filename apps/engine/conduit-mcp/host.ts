@@ -105,6 +105,7 @@ import {
   windowNotReady,
 } from '@conduit/workspace/conduit-mcp/tool-policy';
 import {
+  CONDUIT_HANDLE,
   type GateClosedReason,
   type Handle,
   HUMAN_HANDLE,
@@ -151,8 +152,9 @@ import { formatAddress, parseAddress } from '@conduit/workspace/network/addresse
 import { readRegularSync } from '@conduit/workspace/open-regular';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { COMMAND_AGENT_ID } from '@conduit/workspace/session-command';
+import { parentOf, type SessionParent } from '@conduit/workspace/session-parent';
 import { PTY_SETTLE_MS } from '@conduit/workspace/timed-messages';
-import type { AgentDefinition, Session, SessionOpener, SpawnSpec } from '@conduit/workspace/types';
+import type { AgentDefinition, Session, SpawnSpec } from '@conduit/workspace/types';
 import { z } from 'zod';
 import {
   claudeHookSettings,
@@ -301,7 +303,7 @@ const DELIVERED = {
   cancelled: {
     kind: 'inform',
     subject: 'Task cancelled',
-    lead: 'Your lead cancelled this task. Stop working on it.',
+    lead: 'The parent that gave you this task cancelled it. Stop working on it.',
   },
   undelivered: {
     kind: 'inform',
@@ -343,6 +345,8 @@ type HostLog = Record<
 >;
 
 export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
+  /** Who gave an agent the tasks it still works on. Absent without a network. */
+  taskParents?(sessionId: string): readonly SessionParent[];
   onConfigRulesChange?(): void;
   attention: Pick<
     McpHostDeps['attention'],
@@ -412,6 +416,8 @@ export interface ActivityNote {
 }
 
 export interface ConduitMcpHost extends LaunchPort, DraftPort {
+  /** Conduit tells an agent something. One that takes no messages is not told. */
+  tell(sessionId: string, text: string): Promise<void>;
   start(): Promise<void>;
   /**
    * Resolves once a launch of `def` can be wired: at once for an agent with no adapter, else when
@@ -976,7 +982,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         hasDefAdapter(s.id) ||
         registry.isLive(s.id) ||
         hasHistory(handle) ||
-        s.openedBy !== undefined;
+        s.openedBy !== undefined ||
+        parentOf(s) !== null;
       return listed ? [{ session: s, handle }] : [];
     });
   };
@@ -1089,6 +1096,19 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     return counters;
   };
 
+  /** The current parent, split the way list_sessions, framing and reach read it. */
+  const parentFacts = (s: Session) => {
+    const parent = parentOf(s);
+    return {
+      parentSessionId: parent?.machine === null ? parent.session : null,
+      remoteParent: parent?.machine ? { handle: parent.session, machineId: parent.machine } : null,
+    };
+  };
+  const localParentOf = (sessionId: string): string | null => {
+    const s = deps.sessions.get(sessionId);
+    return s ? parentFacts(s).parentSessionId : null;
+  };
+
   const presenceOf = (sessionId: string): Presence => {
     if (!(deps.runtime.get(sessionId)?.state === 'live')) return 'exited';
     return deps.attention.statusOf(sessionId).busy ? 'busy' : 'idle';
@@ -1098,8 +1118,10 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     listedSessions().map(({ session: s, handle }) => ({
       handle,
       sessionId: s.id,
-      openedBy: s.openedBy?.sessionId ?? null,
-      remoteOpener: remoteOpenerOf(s.openedBy),
+      ...parentFacts(s),
+      taskParents: (deps.taskParents?.(s.id) ?? []).map(({ machine, session }) =>
+        machine === null ? session : formatAddress(session, machine),
+      ),
       label: s.name,
       // A profile session is its definition's agent whatever client name it sends, as for notices.
       agent: (hasDefAdapter(s.id) ? undefined : liveKinds(s.id).at(-1)) ?? handlePrefix(handle),
@@ -1324,11 +1346,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     stampOf: (sessionId) => {
       const seen = new Set<string>([sessionId]);
       let lead = sessionId;
-      let opener = deps.sessions.get(lead)?.openedBy?.sessionId;
-      while (opener !== undefined && !seen.has(opener) && deps.sessions.get(opener) !== undefined) {
-        seen.add(opener);
-        lead = opener;
-        opener = deps.sessions.get(lead)?.openedBy?.sessionId;
+      let parent = localParentOf(lead);
+      while (parent !== null && !seen.has(parent) && deps.sessions.get(parent) !== undefined) {
+        seen.add(parent);
+        lead = parent;
+        parent = localParentOf(lead);
       }
       return {
         session: sessionId,
@@ -2161,8 +2183,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       listedSessions().map(({ session: s, handle }) => ({
         sessionId: s.id,
         handle,
-        openerSessionId: s.openedBy?.sessionId ?? null,
-        remoteOpener: remoteOpenerOf(s.openedBy),
+        ...parentFacts(s),
       })),
     ownerWindowOf: (sessionId) => deps.ownerWindowOf(sessionId),
     showWindow: (wanted) => deps.showWindow(wanted),
@@ -2648,14 +2669,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     return r?.defAdapter !== undefined && r.defAdapter.wiring !== 'cursor-global' && !r.unavailable;
   };
 
-  /** The remote opener a session names, so reach and list_sessions can show it. */
-  const remoteOpenerOf = (
-    o: SessionOpener | undefined,
-  ): { handle: string; machineId: string } | null =>
-    o !== undefined && o.sessionId === undefined
-      ? { handle: o.handle, machineId: o.machineId }
-      : null;
-
   const targetSession = (s: Session) => ({
     id: s.id,
     cwd: s.home,
@@ -2671,7 +2684,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     childrenOf: (id) =>
       deps.sessions
         .list()
-        .filter((s) => s.openedBy?.sessionId === id)
+        .filter((s) => parentFacts(s).parentSessionId === id)
         .map(targetSession),
     realPath: (p: string) => {
       try {
@@ -4045,14 +4058,21 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       persistBinding(sessionId, r);
     }
 
-    const opener = session.openedBy;
-    const lead = opener?.sessionId ? (handleOf(opener.sessionId) ?? opener.handle) : opener?.handle;
+    const parent = parentOf(session);
+    const parentName =
+      parent &&
+      (parent.machine
+        ? formatAddress(parent.session, parent.machine)
+        : (handleOf(parent.session) ??
+          (session.openedBy?.sessionId === parent.session ? session.openedBy.handle : null)));
     const machine = deps.machineLabel?.() ?? deps.machineId;
     const rolePath = deps.domain.contextRolePath?.(sessionId);
     const lines = [
       `You are in Conduit session ${handle} (id ${sessionId.slice(0, 64)}) on this machine (${machine.slice(0, 80)}).`,
-      lead ? `Opened by ${lead}, your lead.` : 'Opened by the human.',
-      'Conduit tools are mcp__conduit__*. Use the "conduit" skill or read_guide for how to message, open helpers and wait.',
+      parentName
+        ? `Your parent is ${parentName}: it directs this session.`
+        : 'You have no parent agent: you answer to the human.',
+      'Conduit tools are mcp__conduit__*. Use the "conduit" skill or read_guide for how to message, open subagents and wait.',
     ];
     if (rolePath) {
       const line = `Your role brief: ${rolePath}`;
@@ -4698,6 +4718,26 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     }
   });
   return {
+    async tell(sessionId, text) {
+      await storeSettled;
+      const handle = handleOf(sessionId);
+      if (!handle || !deps.domain.messagingOn() || !store.available()) return;
+      const record: MessageRecord = {
+        messageId: newId('m'),
+        threadId: newId('t'),
+        from: CONDUIT_HANDLE,
+        to: [handle],
+        subject: '',
+        kind: 'inform',
+        priority: 'normal',
+        sentAt: new Date(now()).toISOString(),
+        body: text,
+        attachments: [],
+      };
+      const stored = await store.append(record, []);
+      if (!stored.ok) throw new Error(stored.error.message);
+      storedFollowUp(record);
+    },
     agentPort: { deliver: deliverFromAgent, sessionOf: sessionOfHandle, run: runForAgent },
     libraryRoleOf(caller) {
       const principal = typeof caller === 'string' ? principalOf(caller) : caller;
