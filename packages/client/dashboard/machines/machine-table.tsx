@@ -13,6 +13,7 @@ import { cliName } from '../../new-session/new-session-strings';
 import { pushToast } from '../../overlays/toast-store';
 import { AskForAccessIn } from '../../sharing/ask-access';
 import type { useAccessRequests } from '../../sharing/cloud-values';
+import { DASHBOARD_STR } from '../../shell/dashboard-strings';
 import { useDialogs, useNetworkStore } from '../../shell/seams';
 import { type Rect, triggerMenu } from '../../workbench/menu-position';
 import type { Column } from '../table/columns';
@@ -265,7 +266,7 @@ export function MachineTable({
   return (
     <div ref={table} className="machine-table">
       <DataTable
-        label={MACHINES_STR.title}
+        label={DASHBOARD_STR.pages.machines}
         first={NAME}
         columns={columns.flatMap((id) => (id === 'name' ? [] : column(id, WIDTHS[id])))}
         goes={GOES}

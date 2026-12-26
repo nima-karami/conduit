@@ -5,6 +5,7 @@ import { onDemandDialog, onDemandView } from '../../on-demand-view';
 import { problem } from '../../pages/entry-page';
 import { useCloudValue } from '../../sharing/cloud-values';
 import { DashPanel } from '../../shell/dashboard-panel';
+import { DASHBOARD_STR } from '../../shell/dashboard-strings';
 import {
   type Choice,
   type Filter,
@@ -70,7 +71,7 @@ function tabsFor(here: PeopleNetwork, selected: string): NonNullable<SectionHead
   return {
     selected,
     items: [
-      { id: 'people', label: STR.title, place: at },
+      { id: 'people', label: DASHBOARD_STR.pages.people, place: at },
       { id: 'roles', label: STR.roles, place: { ...at, page: 'roles' } },
       ...(here.may('activity.see')
         ? [{ id: 'activity', label: STR.activity, place: { ...at, page: 'activity' } as const }]
@@ -189,7 +190,7 @@ const useView: Section['useView'] = (place) => {
 
   if (!here)
     return {
-      header: { title: STR.title },
+      header: { title: DASHBOARD_STR.pages.people },
       split: phone,
       content: phone ? (
         alone(<PageLoading ready={false} label={STR.loading} />)
@@ -211,7 +212,7 @@ const useView: Section['useView'] = (place) => {
     const hideable = ROLE_COLUMNS.filter((one) => one !== 'role');
     return {
       header: {
-        title: STR.title,
+        title: DASHBOARD_STR.pages.people,
         tabs: tabsFor(here, 'roles'),
         ...(phone
           ? group
@@ -291,7 +292,7 @@ const useView: Section['useView'] = (place) => {
     const hideable = ['kind', 'when'] as const;
     return {
       header: {
-        title: STR.title,
+        title: DASHBOARD_STR.pages.people,
         tabs: tabsFor(here, 'activity'),
         ...(phone
           ? group
@@ -374,7 +375,7 @@ const useView: Section['useView'] = (place) => {
   const grouped = peopleView.group;
   const hideable = PEOPLE_COLUMNS.filter((one) => one !== 'name');
   const header: SectionHeader = {
-    title: STR.title,
+    title: DASHBOARD_STR.pages.people,
     // On a phone one person is a page of their own; wider, they stand beside the list.
     ...(!oneOnPhone && { tabs: tabsFor(here, 'people') }),
     ...(phone && group),
@@ -406,7 +407,7 @@ const useView: Section['useView'] = (place) => {
             labels: STR.columns,
             groups: PEOPLE_GROUPS,
             groupLabels: STR.groups,
-            more: STR.title,
+            more: DASHBOARD_STR.pages.people,
             choice,
           })),
       ...(here.may('people.manage') && {
@@ -500,7 +501,7 @@ function PeoplePage({ onClose, children }: { onClose?(): void; children: ReactNo
 export const peopleSection: Section = {
   id: 'people',
   icon: <IconUsers size={16} />,
-  label: STR.title,
+  label: DASHBOARD_STR.pages.people,
   useNav: usePeopleNav,
   useView,
 };

@@ -2,7 +2,6 @@ import type { Level } from '@conduit/protocol/network/access';
 import type { MachineIcon } from '@conduit/protocol/network/machine-facts';
 
 export const MACHINES_STR = {
-  title: 'Machines',
   loading: 'Loading machines',
   person: 'Person',
   state: 'State',

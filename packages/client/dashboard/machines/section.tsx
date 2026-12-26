@@ -6,6 +6,7 @@ import { useMachineFacts } from '../../machines/machine-facts';
 import { onDemandView } from '../../on-demand-view';
 import { useAccessRequests, useCloudValue } from '../../sharing/cloud-values';
 import { DashPanel } from '../../shell/dashboard-panel';
+import { DASHBOARD_STR } from '../../shell/dashboard-strings';
 import {
   type Section,
   type SectionHeader,
@@ -255,12 +256,12 @@ const useView: Section['useView'] = (place) => {
               hidden,
               (next) => setView({ ...view, hidden: next }),
             ),
-            more: MACHINES_STR.title,
+            more: DASHBOARD_STR.pages.machines,
           },
         }),
   });
   const header: SectionHeader = {
-    title: machine?.name ?? MACHINES_STR.title,
+    title: machine?.name ?? DASHBOARD_STR.pages.machines,
     ...(id === undefined ? directory && listHeader() : pageHeader()),
   };
   return {
@@ -283,7 +284,7 @@ const useView: Section['useView'] = (place) => {
 export const machinesSection: Section = {
   id: 'machines',
   icon: <Monitor size={16} />,
-  label: MACHINES_STR.title,
+  label: DASHBOARD_STR.pages.machines,
   useNav,
   useView,
 };

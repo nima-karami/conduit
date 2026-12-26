@@ -51,7 +51,7 @@ const store: NetworkStore = {
   retry() {},
   origin: null,
   cloud: {
-    call: async (route) => {
+    call: async (route, ..._request) => {
       if (route !== 'GET machines') throw new Error('The dialog must not call the Cloud');
       const machines = full.machines.map(({ id }) => ({
         id,

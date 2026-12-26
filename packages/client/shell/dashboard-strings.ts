@@ -1,4 +1,6 @@
 export const DASHBOARD_STR = {
+  /** Here, so the first load doesn't bring all the text of those pages. */
+  pages: { machines: 'Machines', people: 'People' },
   navigation: 'Dashboard',
   sections: 'Sections',
   back: 'Back',

@@ -1,7 +1,6 @@
 import type { Permission } from '@conduit/protocol/network/access';
 
 export const PEOPLE_STR = {
-  title: 'People',
   roles: 'Roles',
   activity: 'Activity',
   invite: 'Invite',

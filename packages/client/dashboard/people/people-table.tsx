@@ -14,6 +14,7 @@ import { ResourceGlyph } from '../../sharing/resource-glyph';
 import { ShareDialog } from '../../sharing/share-dialog';
 import { INVITE_STR } from '../../sharing/sharing-strings';
 import { useKeptFocus } from '../../sharing/use-kept-focus';
+import { DASHBOARD_STR } from '../../shell/dashboard-strings';
 import { useNavigation } from '../../shell/seams';
 import type { Column } from '../table/columns';
 import { DataTable } from '../table/data-table';
@@ -251,7 +252,7 @@ export function PeopleTable({
         <NothingMatches onClear={onClear} />
       ) : (
         <DataTable
-          label={STR.title}
+          label={DASHBOARD_STR.pages.people}
           first={NAME}
           columns={columns.flatMap((id) => (id === 'name' ? [] : column(id, WIDTHS[id])))}
           goes={GOES}
