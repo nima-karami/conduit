@@ -57,6 +57,9 @@ try {
     const machine = content.getByRole('article', { name: bName, exact: true });
     const row = machine.getByRole('button', { name, exact: true });
     await row.waitFor();
+    await page.evaluate(() => {
+      window.__terms ??= {};
+    });
     cloud.delayRelay(LATENCY_MS);
     await row.click();
     const id = `machine:${remote}:${sessionId}`;
