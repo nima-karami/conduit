@@ -30,6 +30,11 @@ it('delegates to an existing agent, refuses a loop and lets that agent message i
   }, soon);
   const to = `${worker.session}@${away}`;
   const from = `${lead.session}@${home}`;
+  // The Cloud can list the worker before the lead's own machine has heard of it.
+  await vi.waitFor(
+    async () => expect(JSON.stringify(await use(lead, 'list_sessions'))).toContain(to),
+    soon,
+  );
   const requestId = randomUUID();
   const args = { to: [to], body: 'Check the numbers', parentTask: 'none', requestId };
   const accepted = await use(lead, 'send_message', args);

@@ -55,19 +55,26 @@ try {
       await page.evaluate((id) => {
         const layer = window.__terms[id].element.querySelector('.typing-overlay');
         window.__typing = { shown: [], seen: '' };
-        addEventListener('keydown', () => {
-          const pressed = performance.now();
+        const pressed = () => {
+          const at = performance.now();
           requestAnimationFrame(() => {
-            if (!layer.hidden) window.__typing.shown.push(performance.now() - pressed);
+            if (!layer.hidden) window.__typing.shown.push(performance.now() - at);
           });
-        });
+        };
+        // xterm stops the event at its own element.
+        addEventListener('keydown', pressed, { capture: true });
         new MutationObserver(() => {
           if (!layer.hidden) window.__typing.seen += layer.textContent;
         }).observe(layer, { attributes: true, childList: true });
       }, id);
       await page.keyboard.type('ello');
       const early = await logicalLines(page, id);
-      const { shown } = await page.evaluate(() => window.__typing);
+      const shown = await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            requestAnimationFrame(() => resolve(window.__typing.shown));
+          }),
+      );
       assert.equal(shown.length, 4, 'A letter was not on screen in the frame after its key');
       assert(Math.max(...shown) < LATENCY_MS / 2, `Letters took ${shown} ms`);
       assert(!early.some((l) => l.includes('$ hello')), 'The relay was not slow enough to tell');

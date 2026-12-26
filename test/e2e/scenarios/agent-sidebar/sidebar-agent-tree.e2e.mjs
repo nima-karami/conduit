@@ -11,7 +11,7 @@
  *   - folds: row fold hides descendants but not the promotion; group fold; ArrowDown / ArrowUp /
  *     ArrowLeft / ArrowRight skip folded rows;
  *   - closing P leaves C running as a root that now shows its own Done;
- *   - a parent owned by another window makes the child a root here.
+ *   - a parent owned by another window makes the child a root here, and an agent can be moved under it.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -315,8 +315,8 @@ await runScenario(
     );
     log('a foreign-window parent leaves its child a root ✓');
 
-    const refused = await page.evaluate(
-      async ({ c, g }) => {
+    const [moved, malformed, relaunch] = await page.evaluate(
+      async ({ c, x }) => {
         const request = (message, expected) =>
           new Promise((resolve) => {
             const subscription = window.agentDeck.subscribe((reply) => {
@@ -328,7 +328,7 @@ await runScenario(
           });
         return Promise.all([
           request(
-            { type: 'session:reparent', sessionIds: [g], parentId: c, requestId: 501 },
+            { type: 'session:reparent', sessionIds: [x], parentId: c, requestId: 501 },
             'session:opResult',
           ),
           request(
@@ -341,20 +341,21 @@ await runScenario(
           ),
         ]);
       },
-      { c, g },
+      { c, x },
     );
-    assert(!refused[0].ok && refused[0].reason === 'missing_session', 'foreign parent is refused');
+    assert(moved.ok, `a parent in another window is allowed: ${JSON.stringify(moved)}`);
     assert(
-      !refused[1].ok && refused[1].reason === 'invalid_selection',
+      !malformed.ok && malformed.reason === 'invalid_selection',
       'malformed selection is refused',
     );
     assert(
-      refused[2].relaunched.length === 0,
+      relaunch.relaunched.length === 0,
       'foreign session cannot be relaunched from this window',
     );
-    assert(
-      (await sessionOf(page, g))?.treeParentId === undefined,
-      'refused move did not set an override',
+    await waitFact(
+      () => sessionOf(page, x),
+      (s) => s?.treeParentId === c,
+      'X should have the parent in the other window',
     );
 
     phase('cleanup');
