@@ -26,6 +26,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- Search opens in the field you clicked: it widens in place with its icon and text, and narrows back when you close it.
 - The folder names above an open file list their folder again when the file is on another machine.
 - Searching file contents with a pattern works on machines that run Conduit Lite.
 - A tab you point at lights up as a shape of its own, with no stray line or corner beside the panel.

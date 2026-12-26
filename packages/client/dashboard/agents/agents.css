@@ -119,7 +119,8 @@ button.agents-page__space-name {
   cursor: pointer;
 }
 .agent-row:hover,
-.agent-row:has(.agent-row__more[aria-expanded="true"]) {
+.agent-row:has(> .agent-row__more[aria-expanded="true"]),
+.agent-row:has(> .agent-row__end > .agent-row__more[aria-expanded="true"]) {
   background: var(--state-hover-bg);
 }
 :is(.agent-list, .dtable):focus-visible .agent-row[data-cursor] {
