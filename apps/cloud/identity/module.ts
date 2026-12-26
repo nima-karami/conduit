@@ -32,7 +32,7 @@ export function createIdentityModule(
       },
       {
         name: 'machine-facts',
-        sql: 'ALTER TABLE devices ADD COLUMN added INTEGER; ALTER TABLE devices ADD COLUMN icon TEXT;',
+        sql: 'ALTER TABLE devices ADD COLUMN added INTEGER; ALTER TABLE devices ADD COLUMN icon TEXT; ALTER TABLE devices ADD COLUMN capacity TEXT;',
       },
     ],
     register(app) {

@@ -29,6 +29,9 @@ type Cloud = {
   other: Call;
   stranger: Call;
   engine: Call;
+  /** Another machine of the owner, and one of the member's. */
+  second: { id: string; call: Call };
+  theirs: { id: string; call: Call };
   advance(ms: number): void;
   /** How often the machine has been sent `load-wanted`, whether or not it does anything about it. */
   asked(): Promise<number>;
@@ -36,7 +39,14 @@ type Cloud = {
   watch(): Promise<() => NetworkEvent[]>;
 };
 
-const load = { processor: 37, memoryUsed: 123_456_789, memoryTotal: 987_654_321 };
+const load = {
+  processor: 37,
+  processorRecent: 12,
+  memoryUsed: 123_456_789,
+  memoryTotal: 987_654_321,
+  starting: 2,
+};
+const capacity = { processors: 12, memory: 34_359_738_368, arch: 'x64' };
 const path = (route: CloudRoute, id = '') => route.replace(':id', id);
 
 async function production(): Promise<Cloud> {
@@ -44,6 +54,8 @@ async function production(): Promise<Cloud> {
   const f = await createFixture({ notify: (device, event) => sent.push({ device, event }) });
   const { a, b, c, invite, network } = f;
   await invite(b, 'Admin');
+  // The fixture gives each person one machine; the owner needs a second.
+  const another = await f.addDevice(a.id, 'Alice desktop');
   const as =
     (call: (key: string, body?: unknown) => ReturnType<Call>): Call =>
     (route, args) =>
@@ -56,6 +68,8 @@ async function production(): Promise<Cloud> {
     other: as(b.call),
     stranger: as(c.call),
     engine: as(a.engine),
+    second: { id: another.machine, call: as(another.call) },
+    theirs: { id: b.machine, call: as(b.engine) },
     advance: f.advance,
     asked: async () =>
       sent.filter((s) => s.device === a.machine && s.event.t === 'load-wanted').length,
@@ -111,6 +125,12 @@ async function testCloud(): Promise<Cloud> {
   };
   const [own, other, stranger] = await Promise.all([a.id, b.id, c.id].map(browser));
   const engine = await as(machine.keys);
+  const anotherMachine = async (person: string, name: string) => {
+    const device = await cloud.device(person, 'engine', name);
+    return { id: device.id, call: await as(device.keys) };
+  };
+  const second = await anotherMachine(a.id, 'Birch');
+  const theirs = await anotherMachine(b.id, 'Cedar');
   const roles = await own.call('GET networks/:id/roles', { id: a.network });
   const admin = cloudRoutes['GET networks/:id/roles'].result
     .parse(roles.value)
@@ -134,6 +154,8 @@ async function testCloud(): Promise<Cloud> {
     other: other.call,
     stranger: stranger.call,
     engine,
+    second,
+    theirs,
     advance: (ms) => cloud.advance(ms),
     async asked() {
       // Events arrive in order, so once this one is here every earlier one is.
@@ -176,13 +198,15 @@ async function beat(cloud: Cloud, remoteAccess = true, title?: string) {
   expect(answer).toMatchObject({ ok: true });
 }
 
-async function facts(cloud: Cloud, who: Call = cloud.owner) {
+async function list(who: Call) {
   const answer = await who('GET machines');
   if (!answer.ok) throw Error(answer.error);
-  return cloudRoutes['GET machines'].result
-    .parse(answer.value)
-    .machines.find((entry) => entry.id === cloud.machine);
+  return cloudRoutes['GET machines'].result.parse(answer.value).machines;
 }
+async function facts(cloud: Cloud, who: Call = cloud.owner) {
+  return (await list(who)).find((entry) => entry.id === cloud.machine);
+}
+const listed = async (who: Call) => (await list(who)).map((entry) => entry.id).sort();
 async function report(cloud: Cloud) {
   const answer = await cloud.engine('POST engine-load', { body: load });
   if (!answer.ok) throw Error(answer.error);
@@ -207,6 +231,7 @@ describe.each([
       id: cloud.machine,
       added: expect.any(Number),
       icon: 'rocket',
+      capacity: null,
       load,
     });
     await beat(cloud, true, 'after');
@@ -216,7 +241,7 @@ describe.each([
     const read = directory.parse(answer.value);
     for (const event of events) networkEvent.parse(event);
     expect(JSON.stringify([read, events])).not.toMatch(
-      /"added"|"icon"|"load"|rocket|processor|memoryUsed|987654321/,
+      /"added"|"icon"|"load"|"capacity"|rocket|processor|memoryUsed|987654321/,
     );
   });
 
@@ -224,7 +249,13 @@ describe.each([
     const cloud = await setup();
     await beat(cloud);
     await setIcon(cloud, cloud.owner);
-    const unmeasured = { id: cloud.machine, added: expect.any(Number), icon: 'rocket', load: null };
+    const unmeasured = {
+      id: cloud.machine,
+      added: expect.any(Number),
+      icon: 'rocket',
+      capacity: null,
+      load: null,
+    };
     expect(await facts(cloud)).toEqual(unmeasured);
     expect(await facts(cloud)).toEqual(unmeasured);
     expect(await cloud.asked()).toBe(1);
@@ -337,10 +368,79 @@ describe.each([
     await nothing();
   });
 
+  it('keeps what a machine has while it is offline or has remote access off', async () => {
+    const cloud = await setup();
+    await beat(cloud);
+    expect((await facts(cloud))?.capacity).toBeNull();
+    expect(await cloud.engine('PUT engine-capacity', { body: capacity })).toMatchObject({
+      ok: true,
+    });
+    expect((await facts(cloud))?.capacity).toEqual(capacity);
+    cloud.advance(60_000);
+    expect((await facts(cloud))?.capacity).toEqual(capacity);
+    await beat(cloud, false);
+    expect(await facts(cloud)).toMatchObject({ capacity, load: null });
+  });
+
+  it('gives a machine the others of its person, and shared ones only with agents too', async () => {
+    const cloud = await setup();
+    const { machine, network, otherId, second, theirs } = cloud;
+    await beat(cloud, true, 'shared');
+    expect(await listed(cloud.engine)).toEqual([second.id]);
+    expect(await listed(second.call)).toEqual([machine]);
+    expect(await listed(theirs.call)).toEqual([]);
+
+    const expectOk = async (route: CloudRoute, args: Args) => {
+      const answer = await cloud.owner(route, args);
+      expect(answer).toMatchObject({ ok: true });
+      return answer.value;
+    };
+    const give = async (on: object, level: string, agentsToo: boolean) => {
+      const body = { network, to: otherId, on, level, agentsToo };
+      return cloudRoutes['PUT grants'].result.parse(await expectOk('PUT grants', { body })).id;
+    };
+    await expectOk('POST networks/:id/machines', { id: network, body: { machines: [machine] } });
+    await give({ kind: 'session', machine, session: 'one' }, 'control', true);
+    const made = await expectOk('POST spaces', { body: { network, name: 'Room' } });
+    const space = cloudRoutes['POST spaces'].result.parse(made).id;
+    const filled = await expectOk('PUT spaces/:id/people', {
+      id: space,
+      body: { people: [otherId] },
+    });
+    const { people } = cloudRoutes['PUT spaces/:id/people'].result.parse(filled);
+    await expectOk('PUT spaces/:id/sessions', {
+      id: space,
+      body: { in: true, machine, session: 'one', people },
+    });
+    await give({ kind: 'space', id: space }, 'view', true);
+    expect(await listed(theirs.call)).toEqual([]);
+
+    const whole = { kind: 'machine', id: machine };
+    await give(whole, 'view', false);
+    expect(await listed(theirs.call)).toEqual([]);
+    expect(await facts(cloud, cloud.other)).toMatchObject({ id: machine });
+
+    const id = await give(whole, 'view', true);
+    expect(await listed(theirs.call)).toEqual([machine]);
+    await expectOk('DELETE grants/:id', { id });
+    expect(await listed(theirs.call)).toEqual([]);
+  });
+
+  it('measures a machine that another machine asks about', async () => {
+    const cloud = await setup();
+    await beat(cloud);
+    expect(await report(cloud)).toBe(false);
+    expect((await facts(cloud, cloud.second.call))?.load).toEqual(load);
+    expect(await cloud.asked()).toBe(1);
+    expect(await report(cloud)).toBe(true);
+  });
+
   it('refuses the wrong kind of device, and anyone but the owner as icon setter', async () => {
     const cloud = await setup();
     const { machine, network, otherId } = cloud;
-    expect(await cloud.engine('GET machines')).toMatchObject(refused('no_access'));
+    expect(await cloud.owner('PUT engine-capacity', { body: capacity })).toMatchObject(
+      refused('no_access'),
+    );
     expect(await setIcon(cloud, cloud.engine)).toMatchObject(refused('no_access'));
     expect(await cloud.owner('POST engine-load', { body: load })).toMatchObject(
       refused('no_access'),
@@ -362,6 +462,13 @@ describe.each([
     );
     expect(await setIcon(cloud, cloud.owner, 'teapot')).toMatchObject(refused('invalid'));
     for (const body of [
+      { ...capacity, processors: 0 },
+      { ...capacity, arch: 'x'.repeat(33) },
+    ])
+      expect(await cloud.engine('PUT engine-capacity', { body })).toMatchObject(refused('invalid'));
+    for (const body of [
+      { ...load, processorRecent: 101 },
+      { ...load, starting: -1 },
       { ...load, processor: 101 },
       { ...load, memoryUsed: load.memoryTotal + 1 },
     ])
@@ -389,12 +496,22 @@ it('dates a machine when it joins, and not again', async () => {
   expect(await added()).toBeNull();
 });
 
-it('keeps the icon over a backup and a restart, and writes no load to disk', async () => {
+it('says nothing about a stored capacity it cannot read', async () => {
+  const f = await createFixture();
+  for (const stored of ['{', '{"processors":0}', 'null']) {
+    f.ctx.db.prepare('UPDATE devices SET capacity=? WHERE id=?').run(stored, f.a.machine);
+    const { value } = await f.a.call('GET machines');
+    expect(cloudRoutes['GET machines'].result.parse(value).machines[0].capacity).toBeNull();
+  }
+});
+
+it('keeps the icon and the capacity over a backup and a restart, and writes no load to disk', async () => {
   const f = await createFixture();
   const root = await mkdtemp(join(tmpdir(), 'machine-facts-'));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   await f.a.call(`PUT machines/${f.a.machine}/icon`, { icon: 'lab' });
   await f.a.call('GET machines');
+  await f.a.engine('PUT engine-capacity', capacity);
   expect((await f.a.engine('POST engine-load', load)).value).toEqual({ wanted: true });
   f.advance(1_000);
 
@@ -432,7 +549,7 @@ it('keeps the icon over a backup and a restart, and writes no load to disk', asy
         headers: { host: 'cloud.test', authorization: `Bearer ${token}` },
       });
       expect(response.json().value.machines).toContainEqual(
-        expect.objectContaining({ id: f.a.machine, icon: 'lab', load: null }),
+        expect.objectContaining({ id: f.a.machine, icon: 'lab', capacity, load: null }),
       );
     } finally {
       await server.close();

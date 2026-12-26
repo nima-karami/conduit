@@ -909,7 +909,13 @@ it('lets the owner of a space rename it', async () => {
 it('lists a machine’s facts for its owner and whoever has a grant on the whole machine', async () => {
   cloud.addMember(ana.network, ben.id);
   const [mine, theirs] = [await as(laptop), await as(phone)];
-  const facts = { id: engine.id, added: expect.any(Number), icon: null, load: null };
+  const facts = {
+    id: engine.id,
+    added: expect.any(Number),
+    icon: null,
+    capacity: null,
+    load: null,
+  };
   expect(await mine.call('GET machines')).toEqual({ ok: true, value: { machines: [facts] } });
   cloud.setGrants([share()]);
   expect(await theirs.call('GET machines')).toEqual({ ok: true, value: { machines: [] } });
@@ -932,7 +938,13 @@ it('asks a machine for its load only while somebody looks, and serves it for 20 
   peer.onEvent((event) => events.push(event));
   await until(() => peer.state() === 'online');
   const [client, host] = [await as(laptop), await as(engine)];
-  const load = { processor: 38, memoryUsed: 14, memoryTotal: 32 };
+  const load = {
+    processor: 38,
+    processorRecent: 21,
+    memoryUsed: 14,
+    memoryTotal: 32,
+    starting: 1,
+  };
   const served = async () => {
     const answer = await client.call('GET machines');
     if (!answer.ok) throw new Error(answer.error);
@@ -941,7 +953,6 @@ it('asks a machine for its load only while somebody looks, and serves it for 20 
   const asked = () => events.filter((event) => event.t === 'load-wanted').length;
   const report = () => host.call('POST engine-load', { body: load });
   expect(await client.call('POST engine-load', { body: load })).toEqual(refused('no_access'));
-  expect(await host.call('GET machines')).toEqual(refused('no_access'));
   expect(await report()).toEqual({ ok: true, value: { wanted: false } });
   await host.call('POST heartbeat', { body: beat() });
   expect(await served()).toEqual(load);

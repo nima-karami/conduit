@@ -40,7 +40,11 @@ import {
   type PublicJwk,
 } from '@conduit/protocol/network/identity';
 import { libraryRoutes } from '@conduit/protocol/network/library';
-import type { MachineIcon, MachineLoad } from '@conduit/protocol/network/machine-facts';
+import type {
+  MachineCapacity,
+  MachineIcon,
+  MachineLoad,
+} from '@conduit/protocol/network/machine-facts';
 import {
   MAIL_BATCH_BYTES,
   MAIL_BATCH_CONCURRENT,
@@ -133,6 +137,7 @@ type Device = Omit<TestDevice, 'keys'> & {
   wasOnline: boolean;
   added: number | null;
   icon: MachineIcon | null;
+  capacity: MachineCapacity | null;
 };
 type HeartbeatBody = z.output<(typeof cloudRoutes)['POST heartbeat']['body']>;
 type Beat = Pick<HeartbeatBody, 'machine' | 'sessions' | 'connections'>;
@@ -942,6 +947,7 @@ export async function createTestCloud(
       wasOnline: false,
       added: kind === 'engine' ? clock() : null,
       icon: null,
+      capacity: null,
     };
     devices.set(device.id, device);
     for (const other of devicesOf(person))
@@ -1029,6 +1035,7 @@ export async function createTestCloud(
       id: engine.id,
       added: engine.added,
       icon: engine.icon,
+      capacity: engine.capacity,
       load: served ? sample.load : null,
     };
   }
@@ -1305,9 +1312,19 @@ export async function createTestCloud(
     'GET directory': ({ caller }) => directoryFor(personOf(caller)),
     'GET machines': ({ caller }) => {
       const person = personOf(caller);
+      const may = (d: Device) => {
+        if (caller?.kind !== 'engine') return machineAccess(person, d) !== null;
+        if (d.id === caller.device) return false;
+        return (
+          d.person === person ||
+          grants.some(
+            (g) => g.to === person && g.agentsToo && g.on.kind === 'machine' && g.on.id === d.id,
+          )
+        );
+      };
       return {
         machines: [...devices.values()]
-          .filter((d) => d.kind === 'engine' && !d.revoked && machineAccess(person, d))
+          .filter((d) => d.kind === 'engine' && !d.revoked && may(d))
           .map(factsFor),
       };
     },
@@ -1316,6 +1333,10 @@ export async function createTestCloud(
       if (machine?.kind !== 'engine' || machine.revoked || machine.person !== personOf(caller))
         return refuse('no_access');
       machine.icon = body.icon;
+      return {};
+    },
+    'PUT engine-capacity': ({ caller, body }) => {
+      engineOf(caller).capacity = body;
       return {};
     },
     'POST engine-load': ({ caller, body }) => {

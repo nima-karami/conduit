@@ -1,4 +1,4 @@
-import type { MachineLoad } from '@conduit/protocol/network/machine-facts';
+import { type MachineLoad, machineCapacity } from '@conduit/protocol/network/machine-facts';
 import type { FastifyInstance } from 'fastify';
 import { check, routes } from '../identity/sessions';
 import type { CloudContext } from '../module';
@@ -24,6 +24,15 @@ export function createMachineFacts(ctx: CloudContext): {
     return ask !== undefined && now - ask.asked < WANTED_MS;
   };
 
+  /** What a later or damaged version wrote must not fail the whole list. */
+  function capacityOf(stored: unknown) {
+    try {
+      return machineCapacity.safeParse(JSON.parse(String(stored))).data ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   function ask(machine: string, now: number) {
     const sample = samples.get(machine);
     const stale = !sample || now - sample.at > ASK_AGAIN_MS;
@@ -38,17 +47,21 @@ export function createMachineFacts(ctx: CloudContext): {
   return {
     register(app) {
       const route = routes(app, ctx);
-      route('GET machines', ({ person }) => {
+      route('GET machines', ({ person, caller }) => {
+        const forAgents = caller.kind === 'engine';
         // Only a grant on a machine as a whole: what opens its row in the directory.
         const shared = grants(ctx, person).flatMap((g) =>
-          g.to === person && g.on.kind === 'machine' ? [g.on.id] : [],
+          g.to === person && g.on.kind === 'machine' && (!forAgents || g.agentsToo)
+            ? [g.on.id]
+            : [],
         );
         // Not view(): that reads every session, and this is asked every few seconds.
         const rows = db
           .prepare(
-            "SELECT d.id,d.added,d.icon,p.at,p.remote,p.online FROM devices d LEFT JOIN presence p ON p.machine=d.id WHERE d.kind='engine' AND d.revoked=0 AND (d.person=? OR d.id IN (SELECT value FROM json_each(?))) ORDER BY d.rowid LIMIT 1000",
+            "SELECT d.id,d.added,d.icon,d.capacity,p.at,p.remote,p.online FROM devices d LEFT JOIN presence p ON p.machine=d.id WHERE d.kind='engine' AND d.revoked=0 AND d.id IS NOT ? AND (d.person=? OR d.id IN (SELECT value FROM json_each(?))) ORDER BY d.rowid LIMIT 1000",
           )
-          .all(person, JSON.stringify(shared));
+          // A machine asks about the others: it measures itself.
+          .all(forAgents ? caller.device : null, person, JSON.stringify(shared));
         const now = clock();
         return {
           machines: rows.map((row) => {
@@ -61,7 +74,13 @@ export function createMachineFacts(ctx: CloudContext): {
               row.online &&
               now - Number(row.at) < 45_000 &&
               row.remote;
-            return { id, added: row.added, icon: row.icon, load: served ? sample.load : null };
+            return {
+              id,
+              added: row.added,
+              icon: row.icon,
+              capacity: capacityOf(row.capacity),
+              load: served ? sample.load : null,
+            };
           }),
         };
       });
@@ -72,6 +91,14 @@ export function createMachineFacts(ctx: CloudContext): {
               "UPDATE devices SET icon=? WHERE id=? AND person=? AND kind='engine' AND revoked=0",
             )
             .run(body.icon, params.id, person).changes,
+        );
+        return {};
+      });
+      route('PUT engine-capacity', ({ caller, body }) => {
+        check(
+          db
+            .prepare("UPDATE devices SET capacity=? WHERE id=? AND kind='engine' AND revoked=0")
+            .run(JSON.stringify(body), caller.device ?? null).changes,
         );
         return {};
       });
