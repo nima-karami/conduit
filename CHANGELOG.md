@@ -21,6 +21,10 @@ All notable user-facing changes to Conduit. Format follows
 
 - Away. What needs you waits under the bell.
 
+### Fixed
+
+- Searching file contents with a pattern works on machines that run Conduit Lite.
+
 ## [0.83.1] — 2026-12-26
 
 ### Fixed
