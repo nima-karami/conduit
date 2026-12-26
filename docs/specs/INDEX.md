@@ -10,6 +10,7 @@ pollutes context; see ADR 0003). New specs are `YYYY-MM-DD-<slug>.md` with
 
 | Date | Spec |
 |------|------|
+| 2026-12-26 | [preview-and-stable](2026-12-26-preview-and-stable.md) — two kinds of release: a Preview built from every merge to `main`, which the owner's machines follow, and a Stable made from a Preview that was used first. One app with one setting, and a way back |
 | 2026-12-26 | [smooth-remote-typing](2026-12-26-smooth-remote-typing.md) — letters typed in a terminal on another machine show at once and are corrected by what that machine draws; keys join into one message only when the line is slow; passwords are never drawn. Built, not released. (LITE) |
 | 2026-12-26 | [session-prewarm](2026-12-26-session-prewarm.md) — once a session is open and its terminal shows, Conduit quietly fetches the shape of the whole file tree, then the newest changed files, kept in one cache with a memory budget. Proposed. (FULL) |
 | 2026-12-26 | [cross-machine-subagents](2026-12-26-cross-machine-subagents.md) — an agent sits under its parent on every machine, and dragging it to another agent makes that agent its real parent, with a dialog when it is mid-task. Built, not released. (FULL) |
