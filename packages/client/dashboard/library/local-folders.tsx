@@ -493,10 +493,8 @@ export function LocalFolders({
   };
 
   function openViewMenu(event: MouseEvent<HTMLButtonElement>) {
-    const { left, bottom } = event.currentTarget.getBoundingClientRect();
     setMenu({
-      x: left,
-      y: bottom,
+      ...triggerMenu(event.currentTarget.getBoundingClientRect(), 'below', 'start'),
       keyboard: event.detail === 0,
       items: roles.map(({ id, name }) => ({
         label: name,

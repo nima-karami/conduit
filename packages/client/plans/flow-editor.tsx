@@ -21,6 +21,7 @@ import '@xyflow/react/dist/style.css';
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { Popover } from '../components/popover';
 import { motionLevel } from '../motion/allowed';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import type { Rect } from '../workbench/menu-position';
 import { layoutFlow } from './flow-layout';
 import type { XY } from './layered-layout';
@@ -257,6 +258,8 @@ function IdPicker({
 }) {
   const [active, setActive] = useState(0);
   const frameRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  useSlidingFill(rowsRef, '.ctxmenu__item--active', HIGHLIGHT);
 
   useEffect(() => {
     frameRef.current?.focus();
@@ -292,27 +295,29 @@ function IdPicker({
         }
       }}
     >
-      <div className="planflow__picker-title">{title}</div>
-      {options.length === 0 ? (
-        <div className="planflow__picker-empty">Nothing to choose</div>
-      ) : (
-        options.map((o, i) => (
-          <button
-            key={o.value}
-            id={`planflow-pick-${o.value}`}
-            type="button"
-            role="option"
-            aria-selected={i === active}
-            className={`ctxmenu__item planflow__picker-option${
-              i === active ? ' ctxmenu__item--active' : ''
-            }`}
-            onMouseEnter={() => setActive(i)}
-            onClick={() => onPick(o.value)}
-          >
-            {o.label}
-          </button>
-        ))
-      )}
+      <div ref={rowsRef} className="ctxmenu__scroll">
+        <div className="planflow__picker-title">{title}</div>
+        {options.length === 0 ? (
+          <div className="planflow__picker-empty">Nothing to choose</div>
+        ) : (
+          options.map((o, i) => (
+            <button
+              key={o.value}
+              id={`planflow-pick-${o.value}`}
+              type="button"
+              role="option"
+              aria-selected={i === active}
+              className={`ctxmenu__item planflow__picker-option${
+                i === active ? ' ctxmenu__item--active' : ''
+              }`}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => onPick(o.value)}
+            >
+              {o.label}
+            </button>
+          ))
+        )}
+      </div>
     </Popover>
   );
 }

@@ -17,13 +17,17 @@ export interface Shape {
   soft: number;
   /** How strongly it throws a floating thing's shadow, from 0 to 1; null is a panel's shadow. */
   lift: number | null;
+  tone: Tone;
 }
-/** Over which heights a layer turns from the panels' colours into the raised ones, in that order;
- *  upward where `from` is the lower one. Null is not at all. */
-export type Raise = readonly [from: number, to: number] | null;
+/** The panels' colours, those of what floats, or any two that CSS can write. */
+export type Tone = 'panel' | 'raised' | Paint;
+export interface Paint {
+  readonly fill: string;
+  readonly edge: string;
+}
 
 export interface Renderer {
-  draw(out: CanvasRenderingContext2D, shapes: readonly Shape[], raise: Raise): void;
+  draw(out: CanvasRenderingContext2D, shapes: readonly Shape[]): void;
   /** Reads the theme's colours and the window's size again. */
   measure(): void;
   /** Gives back the memory of the picture until the next draw. */
@@ -36,6 +40,10 @@ export const MAX_SHAPES = 24;
 const NO_REACH = 0.01;
 const NO_GAP = -1000;
 const MAX_SCALE = 2;
+const TONES: Record<Extract<Tone, string>, Paint> = {
+  panel: { fill: '--panel', edge: '--border' },
+  raised: { fill: '--raise', edge: '--border-2' },
+};
 /** Further in than any melting, rounding or gap reaches. */
 const DEEP = 40;
 
@@ -47,7 +55,9 @@ const FRAGMENT = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D D;uniform vec4 F[${MAX_SHAPES}];uniform vec4 J[${MAX_SHAPES}];uniform vec4 I[${MAX_SHAPES}];uniform vec4 C[${MAX_SHAPES}];uniform vec2 T[${MAX_SHAPES}];uniform int K[${MAX_SHAPES}];
 uniform int N;uniform float S;uniform float H;
-uniform vec3 P[2];uniform vec3 E[2];uniform vec3 G[2];uniform vec2 U;out vec4 o;
+uniform vec3 P[${MAX_SHAPES}];uniform vec3 E[${MAX_SHAPES}];uniform vec3 G[2];out vec4 o;
+// Whose colours a place has.
+int own=0;
 struct Near{vec3 d;vec3 c;};
 vec4 bow(int b,float s,out vec4 slope){float x=clamp(s,0.,1.)*${POINTS - 1}.;int i=min(int(x),${POINTS - 2});float t=x-float(i),u=1.-t;
 vec4 a=texelFetch(D,ivec2(max(i-1,0),b),0),c=texelFetch(D,ivec2(i,b),0),d=texelFetch(D,ivec2(i+1,b),0),e=texelFetch(D,ivec2(min(i+2,${POINTS - 1}),b),0);
@@ -70,6 +80,7 @@ vec3 join(vec3 a,vec3 b,float k){k=max(k*clamp(1.-dot(a.yz,b.yz),0.,1.),.01);flo
 float field(vec2 p,bool low){Near b[${MAX_SHAPES}];int m=-1;float best=1e9;
 for(int i=0;i<N;i++){if(low&&C[i].z>=0.)continue;b[i]=body(p,i,90.);if(b[i].c.x<best){best=b[i].c.x;m=i;}}
 if(m<0)return 1e4;
+if(!low)own=m;
 vec3 s=vec3(1e4,0.,1.),c=s,other=s;float gap=0.,reach=0.;bool first=true;
 for(int i=0;i<N;i++){if(low&&C[i].z>=0.)continue;
 if(i==m||(K[m]&(1<<i))!=0){if(first){s=b[i].d;c=b[i].c;reach=C[i].y;first=false;}
@@ -80,15 +91,14 @@ if(gap<-100.||other.x>60.)return s.x;
 return max(s.x,((c.x-other.x)*.5+gap*.5)/max(length(c.yz-other.yz)*.5,.12));}
 // Far inside one, and clear of all it has to keep from: there no edge can change the colour, and
 // that is most of the window.
-bool deep(vec2 p){for(int i=0;i<N;i++){vec2 q=min(p-I[i].xy,I[i].zw-p);if(min(q.x,q.y)<${DEEP}.)continue;
+bool deep(vec2 p){for(int i=N-1;i>=0;i--){vec2 q=min(p-I[i].xy,I[i].zw-p);if(min(q.x,q.y)<${DEEP}.)continue;
 bool clear=true;for(int j=0;j<N;j++){if(j==i||(K[i]&(1<<j))!=0)continue;vec2 a=max(J[j].xy-p,p-J[j].zw);if(max(a.x,a.y)<12.){clear=false;break;}}
-if(clear)return true;}return false;}
+if(clear){own=i;return true;}}return false;}
 float shadow(vec3 g,float d){return g.z/(1.+exp(1.7*d/g.y));}
 void main(){
 vec2 p=vec2(gl_FragCoord.x,H-gl_FragCoord.y)/S;
-float d=deep(p)?-1e3:field(p,false),w=max(.55,.55/S),up=U.x<=U.y?smoothstep(U.x,U.y,p.y):1.-smoothstep(U.y,U.x,p.y);
-vec3 fill=mix(P[0],P[1],up),edge=mix(E[0],E[1],up);
-fill=mix(fill,edge,smoothstep(-1.-w,-1.+w,d));
+float d=deep(p)?-1e3:field(p,false),w=max(.55,.55/S);
+vec3 fill=mix(P[own],E[own],smoothstep(-1.-w,-1.+w,d));
 float A=smoothstep(w,-w,d),shade=0.;
 if(A<1.){shade=shadow(G[0],field(p-vec2(0.,G[0].x),true));
 for(int i=0;i<N;i++)if(C[i].z>0.)shade=1.-(1.-shade)*(1.-C[i].z*shadow(G[1],body(p-vec2(0.,G[1].x),i,160.).d.x));}
@@ -136,9 +146,26 @@ export function createRenderer(onLost: () => void): Renderer {
     P: at('P'),
     E: at('E'),
     G: at('G'),
-    U: at('U'),
   };
   const colour = colourReader();
+  /** What a tone comes to, read once for each move. */
+  const mixed = new Map<Tone, readonly [fill: readonly number[], edge: readonly number[]]>();
+  const fills = new Float32Array(MAX_SHAPES * 3);
+  const edges = new Float32Array(MAX_SHAPES * 3);
+  const cssOf = (name: string) =>
+    name.startsWith('--')
+      ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+      : name;
+  function mix(tone: Tone) {
+    const known = mixed.get(tone);
+    if (known) return known;
+    const { fill, edge } = typeof tone === 'string' ? TONES[tone] : tone;
+    const under = colour(cssOf(fill)).slice(0, 3);
+    const line = colour(cssOf(edge));
+    const pair = [under, under.map((c, i) => c + (line[i] - c) * line[3])] as const;
+    mixed.set(tone, pair);
+    return pair;
+  }
   const boxes = new Float32Array(MAX_SHAPES * 4);
   /** The furthest that the strings reach. */
   const bounds = new Float32Array(MAX_SHAPES * 4);
@@ -163,19 +190,13 @@ export function createRenderer(onLost: () => void): Renderer {
       };
       const tokens = getComputedStyle(document.documentElement);
       const token = (name: string) => tokens.getPropertyValue(name).trim();
-      const fills = [colour(token('--panel')), colour(token('--raise'))];
-      const lines = [colour(token('--border')), colour(token('--border-2'))];
-      const edges = fills.map((fill, i) =>
-        [0, 1, 2].map((c) => fill[c] + (lines[i][c] - fill[c]) * lines[i][3]),
-      );
-      gl.uniform3fv(uniform.P, new Float32Array(fills.flatMap((fill) => fill.slice(0, 3))));
-      gl.uniform3fv(uniform.E, new Float32Array(edges.flat()));
+      mixed.clear();
       const shadows = ['--elev-1', '--elev-3'].flatMap((name) => shadow(token(name), colour));
       gl.uniform3fv(uniform.G, new Float32Array(shadows));
       gl.uniform1f(uniform.S, scale);
       gl.uniform1f(uniform.H, size.height);
     },
-    draw(out, shapes, raise) {
+    draw(out, shapes) {
       const { width, height } = size;
       // Setting a canvas size clears it even when it is the same size.
       if (canvas.width !== width || canvas.height !== height) {
@@ -196,7 +217,10 @@ export function createRenderer(onLost: () => void): Renderer {
         .slice(0, MAX_SHAPES);
       kinship.fill(0);
       for (const [row, i] of drawn.entries()) {
-        const { box, strings, radius, reach, kin, gap, soft, lift } = shapes[i];
+        const { box, strings, radius, reach, kin, gap, soft, lift, tone } = shapes[i];
+        const [fill, line] = mix(tone);
+        fills.set(fill, row * 3);
+        edges.set(line, row * 3);
         boxes.set(box, row * 4);
         for (let edge = 0; edge < 4; edge++) {
           const [furthest, nearest] = edge < 2 ? [Math.min, Math.max] : [Math.max, Math.min];
@@ -228,7 +252,8 @@ export function createRenderer(onLost: () => void): Renderer {
       gl.uniform2fv(uniform.T, spaces);
       gl.uniform1iv(uniform.K, kinship);
       gl.uniform1i(uniform.N, drawn.length);
-      gl.uniform2f(uniform.U, raise?.[0] ?? 1e6, raise?.[1] ?? 2e6);
+      gl.uniform3fv(uniform.P, fills);
+      gl.uniform3fv(uniform.E, edges);
       draw();
       out.globalCompositeOperation = 'copy';
       out.drawImage(canvas, 0, 0);

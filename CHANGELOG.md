@@ -14,6 +14,7 @@ All notable user-facing changes to Conduit. Format follows
 
 - When you change view, panels become the next ones: two close along their seam, one parts into two, and what keeps its place stays still.
 - Tabs inside a page and choices between two or three views look and work the same everywhere.
+- Lists and menus pour out of the field or button you press, stay one shape with it while they are open, and go back into it. The current choice has a check on the right.
 - Search, sort, filter and more sit together at the top of every Dashboard page.
 
 ### Removed

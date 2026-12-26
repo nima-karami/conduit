@@ -11,7 +11,8 @@ import { ProgramMark } from '../agent-marks/live-mark';
 import { post } from '../bridge';
 import { Popover } from '../components/popover';
 import { requestHost } from '../host-request';
-import { IconChevronDown, IconClose } from '../icons';
+import { IconCheck, IconChevronDown, IconClose } from '../icons';
+import { useSlidingLight } from '../motion/sliding-fill';
 import { moveMenuFocus } from '../overlays/menu-focus';
 import { useOverlayEntry } from '../overlays/use-overlay-entry';
 import type { Rect } from '../workbench/menu-position';
@@ -161,6 +162,7 @@ function AgentMenu({
   onCustom: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  useSlidingLight(ref, '.ctxmenu__item');
   useEffect(() => {
     ref.current
       ?.querySelector<HTMLElement>('[aria-checked="true"], [role^="menuitem"]:not(:disabled)')
@@ -183,6 +185,7 @@ function AgentMenu({
           <ProgramMark icon={iconOf(id)} size={16} />
           <span className="ns-more__label">{label}</span>
           {kind && <span className="ns-more__tag">{TAG[kind]}</span>}
+          {id === selectedId && <IconCheck size={14} className="ctxmenu__check" />}
         </button>
         {kind === 'custom' && (
           <button
@@ -211,31 +214,33 @@ function AgentMenu({
       onClose={onClose}
       onKeyDown={moveMenuFocus}
     >
-      <div role="group" className="ns-more__top">
-        {top.map(row)}
-      </div>
-      {more.length > 0 && (
-        <>
-          <div className="ctxmenu__sep" role="separator" />
-          <div role="group" className="ns-more__rest">
-            {more.map(row)}
-          </div>
-        </>
-      )}
-      <div className="ctxmenu__sep" role="separator" />
-      <button
-        type="button"
-        role="menuitem"
-        className="ctxmenu__item ns-more__custom"
-        disabled={atCap}
-        onClick={onCustom}
-      >
-        {atCap ? (
-          `Custom launcher limit reached (${MAX_CUSTOM_LAUNCHERS})`
-        ) : (
-          <span>Custom command…</span>
+      <div className="ctxmenu__scroll">
+        <div role="group" className="ns-more__top">
+          {top.map(row)}
+        </div>
+        {more.length > 0 && (
+          <>
+            <div className="ctxmenu__sep" role="separator" />
+            <div role="group" className="ns-more__rest">
+              {more.map(row)}
+            </div>
+          </>
         )}
-      </button>
+        <div className="ctxmenu__sep" role="separator" />
+        <button
+          type="button"
+          role="menuitem"
+          className="ctxmenu__item ns-more__custom"
+          disabled={atCap}
+          onClick={onCustom}
+        >
+          {atCap ? (
+            `Custom launcher limit reached (${MAX_CUSTOM_LAUNCHERS})`
+          ) : (
+            <span>Custom command…</span>
+          )}
+        </button>
+      </div>
     </Popover>
   );
 }

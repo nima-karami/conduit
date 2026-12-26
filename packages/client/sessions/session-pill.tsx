@@ -1,7 +1,8 @@
 import type { RequestView } from '@conduit/workspace/conduit-mcp/request-types';
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Popover } from '../components/popover';
 import { useConduitMcp } from '../messages/use-conduit-mcp';
-import { useSurface } from '../motion/surfaces';
+import { useSlidingLight } from '../motion/sliding-fill';
 import { openRequest } from '../requests/request-open';
 import { REQ_STR } from '../requests/request-strings';
 import {
@@ -10,6 +11,7 @@ import {
   shortestWaiting,
   sortRequests,
 } from '../requests/request-view-model';
+import type { Rect } from '../workbench/menu-position';
 
 const NO_SESSIONS: ReadonlyMap<string, SessionInfo> = new Map();
 const NO_SPACES: ReadonlyMap<string, string> = new Map();
@@ -32,33 +34,22 @@ export function SessionPill({
   onOpen(requestId: string): void;
 }): React.JSX.Element | null {
   const mine = requests.filter((r) => r.session === sessionId);
-  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<Rect | null>(null);
+  const open = anchor !== null;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
   const count = mine.length;
-  useSurface(menuRef, {
-    id: `pill-menu:${sessionId}`,
-    layer: 'menu',
-    from: () => triggerRef.current?.getBoundingClientRect() ?? null,
-  });
+  const setOpen = (on: boolean) =>
+    setAnchor(on ? (triggerRef.current?.getBoundingClientRect() ?? null) : null);
+  useSlidingLight(menuRef, ITEM_SELECTOR, open);
 
   useLayoutEffect(() => {
     if (open) itemsOf(menuRef.current)[0]?.focus();
   }, [open]);
 
   useEffect(() => {
-    if (count < 2) setOpen(false);
+    if (count < 2) setAnchor(null);
   }, [count]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (e.target instanceof Node && !rootRef.current?.contains(e.target)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
 
   if (count === 0) return null;
 
@@ -110,12 +101,6 @@ export function SessionPill({
         list[next]?.focus();
         return;
       }
-      case 'Escape':
-        if (open) {
-          e.preventDefault();
-          close();
-        }
-        return;
       case 'Tab':
         if (open) setOpen(false);
         return;
@@ -125,55 +110,61 @@ export function SessionPill({
   };
 
   return (
-    <div ref={rootRef} className="needs-pill-wrap" onKeyDown={onKeyDown}>
+    <div className="needs-pill-wrap" onKeyDown={onKeyDown}>
       <button
         ref={triggerRef}
         type="button"
         className={`needs-pill${waitingClass}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
       >
         {label}
       </button>
-      {open && (
-        <div
+      {anchor && (
+        <Popover
           ref={menuRef}
+          anchor={anchor}
+          triggerRef={triggerRef}
+          onClose={() => setOpen(false)}
+          onEscape={close}
           role="menu"
           aria-label={REQ_STR.pillStr.menu}
           className="needs-pill__menu"
         >
-          {ordered.map((r, i) => {
-            const why = cards[i].whyNow;
-            const state =
-              why.kind === 'waiting'
-                ? REQ_STR.waiting(why.secondsLeft)
-                : why.kind === 'urgent'
-                  ? REQ_STR.urgent
-                  : null;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                role="menuitem"
-                className="needs-pill__item"
-                onClick={() => {
-                  setOpen(false);
-                  onOpen(r.id);
-                }}
-              >
-                <span className="needs-pill__title">{r.title}</span>
-                {state !== null && (
-                  <span
-                    className={`needs-pill__state${why.kind === 'waiting' ? ' needs-pill__state--attn' : ''}`}
-                  >
-                    {state}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+          <div className="ctxmenu__scroll">
+            {ordered.map((r, i) => {
+              const why = cards[i].whyNow;
+              const state =
+                why.kind === 'waiting'
+                  ? REQ_STR.waiting(why.secondsLeft)
+                  : why.kind === 'urgent'
+                    ? REQ_STR.urgent
+                    : null;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="menuitem"
+                  className="needs-pill__item"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpen(r.id);
+                  }}
+                >
+                  <span className="needs-pill__title">{r.title}</span>
+                  {state !== null && (
+                    <span
+                      className={`needs-pill__state${why.kind === 'waiting' ? ' needs-pill__state--attn' : ''}`}
+                    >
+                      {state}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </Popover>
       )}
     </div>
   );

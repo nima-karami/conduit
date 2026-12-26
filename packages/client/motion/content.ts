@@ -1,11 +1,17 @@
 import type { Box, Outline } from './piece';
 
 const EDGE = 130;
+/** Behind an edge that runs, over which what it uncovers is still faint. */
+const FAINT = 150;
 const ease = (t: number) => t * t * t * (10 - 15 * t + 6 * t * t);
 
-/** How a panel's content comes: uncovered from the top, or simply faded in. */
+/**
+ * How a panel's content comes: uncovered from the top, simply faded in, or uncovered by the panel's
+ * own edge as that runs in the direction of `toward`.
+ */
 export interface Entrance {
-  how: 'wipe' | 'fade';
+  how: 'wipe' | 'fade' | 'follow';
+  toward?: 'left' | 'top' | 'right' | 'bottom';
   wait: number;
   time: number;
   /** Not before this is true. */
@@ -75,10 +81,22 @@ export class Content {
     const x = Math.abs(away) > 0.2 ? away : 0;
     style.translate = x ? `${x.toFixed(1)}px` : '';
     const own: Box = [laid[0] + x, laid[1], laid[2] + x, laid[3]];
-    const wiped = this.entrance?.how === 'wipe';
-    style.opacity = this.entrance && (!wiped || this.shown === 0) ? this.shown.toFixed(3) : '';
+    const { how, toward = 'bottom' } = this.entrance ?? {};
+    const wiped = how === 'wipe';
+    const isFaded = how === 'fade' || (wiped && this.shown === 0);
+    style.opacity = isFaded ? this.shown.toFixed(3) : '';
     // The end of a strip would reach into the next panel.
     const window: Box = this.clipped ? piece : [own[0], own[1], Math.min(own[2], end), own[3]];
+    if (how === 'follow') {
+      const faint = ((1 - ease(this.shown)) * FAINT).toFixed(1);
+      cover(
+        style,
+        own,
+        window,
+        `linear-gradient(to ${toward}, #000 calc(100% - ${faint}px), transparent)`,
+      );
+      return;
+    }
     const height = this.clipped ? target[3] - target[1] : own[3] - own[1];
     const edge = ease(this.shown) * (height + EDGE);
     const image = `linear-gradient(#000 ${(edge - EDGE).toFixed(1)}px, transparent ${edge.toFixed(1)}px)`;

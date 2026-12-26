@@ -7,6 +7,14 @@ import { SessionPill } from './session-pill';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    },
+  );
 });
 
 const NOW = Date.parse('2026-11-14T12:00:00.000Z');
@@ -67,8 +75,8 @@ const press = (el: Element, key: string) =>
     el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   });
 const trigger = () => host.querySelector<HTMLElement>('button');
-const menu = () => host.querySelector<HTMLElement>('[role="menu"]');
-const items = () => Array.from(host.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
+const items = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
 
 beforeEach(() => {
   onOpen.mockClear();

@@ -2,7 +2,7 @@ import { Content, type Entrance, Farewell, type Scrolls } from './content';
 import { type Found, hidden, isRoot, LAYER_Z } from './found';
 import type { Box, Outline } from './piece';
 import { samePlace } from './section-plan';
-import type { Raise, Renderer, Shape } from './shapes';
+import type { Renderer, Shape } from './shapes';
 import type { Surface, SurfaceLayer } from './surfaces';
 
 export interface Panel<Shaped extends Outline> extends Found {
@@ -17,7 +17,7 @@ export interface Panel<Shaped extends Outline> extends Found {
 export type Next = ReadonlyMap<string, Found>;
 
 /** The empty shape of what closes fades over the last of its time. */
-const FADING_S = 0.12;
+export const FADING_S = 0.12;
 const STILL = 0.8;
 /** Around a panel there is nothing to uncover from the top. */
 const BESIDE: Entrance = { how: 'fade', wait: 0.04, time: 0.26 };
@@ -27,7 +27,7 @@ export const REPLACED: Entrance = { how: 'fade', wait: 0, time: 0.13 };
 export abstract class Layer<Shaped extends Outline = Outline> {
   readonly panels = new Map<string, Panel<Shaped>>();
   private farewells: Farewell[] = [];
-  private canvas: CanvasRenderingContext2D | null = null;
+  protected canvas: CanvasRenderingContext2D | null = null;
   moving = false;
 
   constructor(
@@ -61,9 +61,6 @@ export abstract class Layer<Shaped extends Outline = Outline> {
   protected abstract shapes(moving: readonly Panel<Shaped>[]): Shape[];
   /** Every shape at its end, at once. */
   protected abstract settleShapes(): void;
-  protected raise(): Raise {
-    return [-2, -1];
-  }
   /** It takes no part in what others do. */
   protected isAlone(_id: string, found: Found, _next: Next): boolean {
     return !!found.base;
@@ -237,11 +234,11 @@ export abstract class Layer<Shaped extends Outline = Outline> {
     this.place(this.canvas.canvas, moving);
     const longest = Math.max(...moving.map(({ going }) => going ?? Number.POSITIVE_INFINITY));
     this.canvas.canvas.style.opacity = Math.min(1, longest / FADING_S).toFixed(3);
-    renderer.draw(this.canvas, this.shapes(moving), this.raise());
+    renderer.draw(this.canvas, this.shapes(moving));
   }
 
   /** Right under the topmost panel it draws, and over that panel's own backdrop. */
-  private place(canvas: HTMLCanvasElement, moving: readonly Panel<Shaped>[]) {
+  protected place(canvas: HTMLCanvasElement, moving: readonly Panel<Shaped>[]) {
     let parent = this.host;
     let z = LAYER_Z[this.name];
     if (z === undefined) {

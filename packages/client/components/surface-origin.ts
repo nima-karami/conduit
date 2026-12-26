@@ -2,6 +2,7 @@
 
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { useSurface } from '../motion/surfaces';
+import type { Rect } from '../workbench/menu-position';
 
 /** A place that can still be asked for once what stood there is gone. */
 export type Origin = () => DOMRect | null;
@@ -55,6 +56,20 @@ export function openedFrom(): Origin | null {
     const now = control.isConnected ? control.getBoundingClientRect() : null;
     return now?.width ? now : rect;
   };
+}
+
+/** The control pressed just now, if it stands at `rect`. */
+export function pressedAt(rect: Rect): HTMLElement | null {
+  if (!press || performance.now() - press.at > FRESH_MS) return null;
+  const { control } = press;
+  return control instanceof HTMLElement && standsAt(control, rect) ? control : null;
+}
+
+export function standsAt(element: Element, rect: Rect): boolean {
+  const now = element.getBoundingClientRect();
+  return (['left', 'top', 'right', 'bottom'] as const).every(
+    (edge) => Math.abs(now[edge] - rect[edge]) < 1,
+  );
 }
 
 let toast: { element: Element; at: number } | null = null;

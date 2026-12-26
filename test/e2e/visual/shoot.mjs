@@ -618,6 +618,36 @@ const SCENES = {
     await shot('settings-release-notes');
   },
 
+  // Real presses: a list opens where its control was pressed, and only for a control that was.
+  async dropdowns({ page, clickText, dismiss, shot, nap }) {
+    await dismiss();
+    await openAccountSettings(page);
+    await clickText('.settings__navitem', 'Appearance');
+    await nap(1000);
+    const fields = page.locator('.settings__pane .selectfield');
+    await fields.first().click();
+    await nap(1000);
+    await shot('dropdown-field-down');
+    await page.keyboard.press('Escape');
+    const last = fields.last();
+    await last.evaluate((element) => {
+      element.style.position = 'fixed';
+      element.style.bottom = '20px';
+    });
+    await last.click();
+    await nap(1000);
+    await shot('dropdown-field-up');
+    await page.keyboard.press('Escape');
+    await last.evaluate((element) => element.removeAttribute('style'));
+    await page.keyboard.press('Escape');
+    await settingsGone(page);
+    await nap(500);
+    await page.locator('.viewmenu__trigger:visible').first().click();
+    await nap(1000);
+    await shot('dropdown-more-menu');
+    await page.keyboard.press('Escape');
+  },
+
   async 'new-session'({ click, dismiss, shot, nap }) {
     await dismiss();
     await click('button[aria-label="New agent"]');
@@ -989,9 +1019,11 @@ const {
   openHistory,
   openReview,
   openSession,
+  openAccountSettings,
   profileDir,
   REPO,
   runCommand,
+  settingsGone,
   showRightView,
 } = harness;
 

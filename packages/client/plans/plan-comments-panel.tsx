@@ -4,6 +4,7 @@ import type { JSX as ReactJSX, KeyboardEvent as ReactKeyboardEvent } from 'react
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { Popover } from '../components/popover';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { NoteComposer } from '../notes/note-thread';
 import { relativeTime } from '../relative-time';
 import type { Rect } from '../workbench/menu-position';
@@ -33,6 +34,8 @@ interface BlockPickerProps {
 function BlockPicker({ blocks, anchor, onPick, onClose }: BlockPickerProps) {
   const [active, setActive] = useState(0);
   const frameRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  useSlidingFill(rowsRef, '.ctxmenu__item--active', HIGHLIGHT);
   const baseId = useId();
 
   useEffect(() => {
@@ -69,22 +72,24 @@ function BlockPicker({ blocks, anchor, onPick, onClose }: BlockPickerProps) {
         }
       }}
     >
-      {blocks.map((b, i) => (
-        <button
-          key={b.hash}
-          id={`${baseId}-${i}`}
-          type="button"
-          role="option"
-          aria-selected={i === active}
-          className={`ctxmenu__item plancomment__picker-option${
-            i === active ? ' ctxmenu__item--active' : ''
-          }`}
-          onMouseEnter={() => setActive(i)}
-          onClick={() => onPick(i)}
-        >
-          {blockLabel(b, i)}
-        </button>
-      ))}
+      <div ref={rowsRef} className="ctxmenu__scroll">
+        {blocks.map((b, i) => (
+          <button
+            key={b.hash}
+            id={`${baseId}-${i}`}
+            type="button"
+            role="option"
+            aria-selected={i === active}
+            className={`ctxmenu__item plancomment__picker-option${
+              i === active ? ' ctxmenu__item--active' : ''
+            }`}
+            onMouseEnter={() => setActive(i)}
+            onClick={() => onPick(i)}
+          >
+            {blockLabel(b, i)}
+          </button>
+        ))}
+      </div>
     </Popover>
   );
 }

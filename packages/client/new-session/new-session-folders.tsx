@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Popover } from '../components/popover';
 import { requestHost } from '../host-request';
 import { IconClose, IconFolder, IconPlus } from '../icons';
+import { useSlidingLight } from '../motion/sliding-fill';
 import { moveMenuFocus } from '../overlays/menu-focus';
 import type { Rect } from '../workbench/menu-position';
 import { type FolderProbe, MAX_DIALOG_FOLDERS } from './new-session-state';
@@ -263,6 +264,7 @@ function AddFolderMenu({
   onBrowse: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  useSlidingLight(ref, '.ctxmenu__item');
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   }, []);
@@ -279,42 +281,44 @@ function AddFolderMenu({
       onClose={onClose}
       onKeyDown={moveMenuFocus}
     >
-      <div role="group" aria-label="Recent">
-        <div className="ns-addmenu__head" aria-hidden>
-          Recent
+      <div className="ctxmenu__scroll">
+        <div role="group" aria-label="Recent">
+          <div className="ns-addmenu__head" aria-hidden>
+            Recent
+          </div>
+          {recent.length === 0 ? (
+            <div className="ns-addmenu__empty">No recent folders</div>
+          ) : (
+            recent.map((r) => (
+              <button
+                key={r.path}
+                type="button"
+                role="menuitem"
+                className="ctxmenu__item ns-addmenu__item"
+                title={r.path}
+                onClick={() => onPick(r.path)}
+              >
+                <span className="ns-addmenu__folder">
+                  <span className="ns-addmenu__name">{r.name}</span>
+                  <span className="repo__path path-ltrunc">{`\u200e${r.path}\u200e`}</span>
+                </span>
+              </button>
+            ))
+          )}
         </div>
-        {recent.length === 0 ? (
-          <div className="ns-addmenu__empty">No recent folders</div>
-        ) : (
-          recent.map((r) => (
-            <button
-              key={r.path}
-              type="button"
-              role="menuitem"
-              className="ctxmenu__item ns-addmenu__item"
-              title={r.path}
-              onClick={() => onPick(r.path)}
-            >
-              <span className="ns-addmenu__folder">
-                <span className="ns-addmenu__name">{r.name}</span>
-                <span className="repo__path path-ltrunc">{`\u200e${r.path}\u200e`}</span>
-              </span>
-            </button>
-          ))
-        )}
+        <div className="ctxmenu__sep" role="separator" />
+        <button
+          type="button"
+          role="menuitem"
+          className="ctxmenu__item ns-addmenu__browse"
+          onClick={onBrowse}
+        >
+          <span className="ctxmenu__icon">
+            <IconFolder size={13} />
+          </span>
+          Browse…
+        </button>
       </div>
-      <div className="ctxmenu__sep" role="separator" />
-      <button
-        type="button"
-        role="menuitem"
-        className="ctxmenu__item ns-addmenu__browse"
-        onClick={onBrowse}
-      >
-        <span className="ctxmenu__icon">
-          <IconFolder size={13} />
-        </span>
-        Browse…
-      </button>
     </Popover>
   );
 }

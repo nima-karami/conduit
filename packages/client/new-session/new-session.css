@@ -176,11 +176,7 @@
   gap: 14px;
   width: min(420px, calc(100vw - 24px));
   padding: 14px;
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-float);
-  background: var(--raise);
-  box-shadow: var(--elev-3);
-  outline: none;
+  --popover-radius: var(--r-float);
 }
 .ns-folders__row {
   display: flex;

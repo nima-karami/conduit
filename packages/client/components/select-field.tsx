@@ -1,16 +1,17 @@
 import { type ReactNode, useContext, useId, useRef, useState } from 'react';
-import { IconCheck, IconChevronDown } from '../icons';
+import { IconChevronDown } from '../icons';
 import { selectMenuMinWidth, triggerMenu } from '../workbench/menu-position';
 import { menuToggleIntent } from '../workbench/menu-toggle';
 import { ContextMenu, type MenuState } from './context-menu';
 import { ControlHint } from './toggle';
+import { useValueFade } from './value-fade';
 
 export interface SelectOption {
   value: string;
   label: string;
   detail?: string;
   group?: string;
-  /** Drawn beside the pick while it is the value. */
+  /** Leads its row, and the field while it is the value. */
   mark?: ReactNode;
   /** Listed but not to be picked; `detail` says why. */
   disabled?: boolean;
@@ -54,6 +55,8 @@ export function SelectField({
   const openAtMouseDown = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
+  const pick = useValueFade<HTMLSpanElement>(value);
+
   const current = options.find((o) => o.value === value);
   const label = current?.label ?? value;
 
@@ -81,7 +84,8 @@ export function SelectField({
             detail: o.detail,
             disabled: o.disabled,
             wrapLabel: true,
-            icon: o.value === value ? <IconCheck size={13} /> : undefined,
+            icon: o.mark,
+            current: o.value === value,
             onClick: () => onChange(o.value),
           },
         ]),
@@ -119,7 +123,7 @@ export function SelectField({
           else open();
         }}
       >
-        <span className="selectfield__pick">
+        <span ref={pick} className="selectfield__pick">
           {current?.mark}
           <span id={valueId} className="selectfield__value">
             {label}

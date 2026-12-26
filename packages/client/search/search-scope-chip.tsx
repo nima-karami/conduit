@@ -7,8 +7,8 @@ import {
   useState,
 } from 'react';
 import { ContextMenu, type MenuItem, type MenuState } from '../components/context-menu';
-import { IconCheck, IconChevronDown, IconFolder } from '../icons';
-import { anchorPopover } from '../workbench/menu-position';
+import { IconChevronDown, IconFolder } from '../icons';
+import { triggerMenu } from '../workbench/menu-position';
 import { menuToggleIntent } from '../workbench/menu-toggle';
 
 // Spec docs/specs/2026-10-16-multi-repo-tracking.md §8–§9. No tracked set exists (parked, §6),
@@ -55,16 +55,6 @@ export function SearchScopeChip({ scope, repoLabel, onPick }: SearchScopeChipPro
       // Kept inside the search pane: from the chip's start to the pane's trailing edge.
       const pane = trigger.closest('.search')?.getBoundingClientRect();
       setMaxWidth(pane ? pane.right - anchor.left : undefined);
-      const at = anchorPopover(
-        anchor,
-        { width: 0, height: 0 },
-        {
-          align: 'start',
-          side: 'below',
-          gap: 4,
-        },
-      );
-      // Every row reserves the check column, so labels line up whichever row is checked.
       const item = (
         value: SearchScope,
         label: string,
@@ -76,15 +66,12 @@ export function SearchScopeChip({ scope, repoLabel, onPick }: SearchScopeChipPro
         key: value,
         radio: true,
         checked: scope === value,
-        icon:
-          scope === value ? <IconCheck size={13} /> : <span className="gh__reffilter-checkpad" />,
         title,
         disabled: opts.disabled ?? false,
         onClick: () => onPick(value),
       });
       setMenu({
-        x: at.x,
-        y: at.y,
+        ...triggerMenu(anchor, 'below', 'start'),
         keyboard,
         items: [
           item('tracked', STR.tracked, STR.trackedTitle),

@@ -7,6 +7,14 @@ import { NeedsYouMenu, type NeedsYouMenuProps } from './needs-you-menu';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    },
+  );
 });
 
 const OPTIONS: ReturnType<typeof filterOptions> = {
@@ -53,7 +61,7 @@ function must<T>(v: T | null | undefined): T {
 }
 
 const trigger = () => must(host.querySelector<HTMLButtonElement>('button.needs-menu__trigger'));
-const menus = () => Array.from(host.querySelectorAll<HTMLElement>('[role="menu"]'));
+const menus = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menu"]'));
 /** The items of one menu level: a submenu's items belong to it, not to the menu around it. */
 const itemsOf = (menu: HTMLElement) =>
   Array.from(menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')).filter(
@@ -61,7 +69,7 @@ const itemsOf = (menu: HTMLElement) =>
   );
 const itemNamed = (role: string, name: string) =>
   must(
-    Array.from(host.querySelectorAll<HTMLElement>(`[role="${role}"]`)).find((el) =>
+    Array.from(document.querySelectorAll<HTMLElement>(`[role="${role}"]`)).find((el) =>
       (el.textContent ?? '').trim().startsWith(name),
     ),
   );
@@ -200,7 +208,7 @@ describe('NeedsYouMenu submenu placement', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
-      const width = this.classList.contains('needs-menu__menu--sub') ? 220 : 224;
+      const width = 224;
       return { left, right: left + width, top: 100, bottom: 130, width, height: 90 } as DOMRect;
     });
   const submenu = () => {
@@ -213,12 +221,12 @@ describe('NeedsYouMenu submenu placement', () => {
   it('opens to the left when the window has no room on the right', () => {
     boxAt(window.innerWidth - 232);
     mount(props());
-    expect(submenu().style.left).toBe('-220px');
+    expect(submenu().style.left).toBe(`${window.innerWidth - 232 - 224}px`);
   });
 
   it('opens to the right when it fits there', () => {
     boxAt(40);
     mount(props());
-    expect(submenu().style.left).toBe('224px');
+    expect(submenu().style.left).toBe('264px');
   });
 });
