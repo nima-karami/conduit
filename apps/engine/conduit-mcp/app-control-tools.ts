@@ -176,7 +176,7 @@ const LIST_SESSIONS_HINT = 'list_sessions shows the current ones';
 const UNKNOWN_SESSION_HINT = `use a handle from valid; ${LIST_SESSIONS_HINT}`;
 const REACH_REFUSAL: Record<Exclude<Reach, 'any'>, string> = {
   self: 'this tool may only act on your own session',
-  opened: 'this tool may only act on your session and sessions you opened',
+  opened: 'this tool may only act on your session and your subagents',
   window: 'this tool may only act on sessions in your window',
 };
 
@@ -465,7 +465,7 @@ export function createAppControlHandlers(
     isLocalWho(who)
       ? deps
           .targets()
-          .filter((t) => t.openerSessionId === who.sessionId && t.sessionId !== who.sessionId)
+          .filter((t) => t.parentSessionId === who.sessionId && t.sessionId !== who.sessionId)
           .map((t) => ({ name: t.handle, target: t }))
       : [];
 

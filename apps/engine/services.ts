@@ -95,7 +95,7 @@ import { clearNetworkLetters, createSessionLifecycle } from './network/session/l
 import { createMachineSettings } from './network/session/machine-settings';
 import { withStarts } from './network/session/remote-starts';
 import { waitingQuestions } from './network/session/waiting-questions';
-import { openerOf, startForAgent, terminalFolder } from './network/tasks/agent-starts';
+import { parentAddress, startForAgent, terminalFolder } from './network/tasks/agent-starts';
 import { callAgentTool, signedInNetwork } from './network/tasks/network-port';
 import { createRuntimeServices } from './runtime';
 import { createSizeArbiter } from './runtime/size-owner';
@@ -1198,7 +1198,7 @@ export function createServices(o: ServicesOptions) {
             turns: activity.completions,
             asks:
               (runtime.get(session.id)?.state === 'live' && waiting.get(session.id)) || undefined,
-            openedBy: openerOf(session.openedBy, identity.connection()?.keys.id ?? machineId),
+            openedBy: parentAddress(session, identity.connection()?.keys.id ?? machineId),
           };
         }),
       projects: domain.markedProjects,

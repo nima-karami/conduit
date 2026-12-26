@@ -190,9 +190,9 @@ export interface Session extends AgentStatusFacts {
   command?: SessionCommand;
   /** Preserve a label supplied by an MCP opener across terminal title changes. Persisted. */
   titleLocked?: boolean;
-  /** The MCP caller that opened this session. Persisted. */
+  /** The MCP caller that opened this session. History: for who directs it now, use `parentOf`. Persisted. */
   openedBy?: SessionOpener;
-  /** Explicit sidebar placement. Absent follows the opener; null places the row at top level. */
+  /** The parent a person gave it, qualified when on another machine; null is none, absent is the opener. */
   treeParentId?: string | null;
   /** Opened with close_when_done: closes once its program exits. Persisted. */
   closeWhenDone?: boolean;

@@ -83,6 +83,7 @@ import {
   type ReadResult,
   type SearchResult,
 } from '../../../packages/workspace/contracts/library';
+import { qualify } from '../../../packages/workspace/contracts/machine-id';
 import type { MachineView } from '../../../packages/workspace/contracts/machines';
 import type { ServerEvents } from '../../../packages/workspace/contracts/server-protocol';
 import type {
@@ -3564,6 +3565,22 @@ describe('session context and guide', () => {
     return JSON.parse(await reply);
   };
 
+  it('names the current parent, not the opener, with its machine when it is on another', async () => {
+    const h = harness();
+    await h.host.start();
+    const linux = '11111111-1111-4111-8111-111111111111';
+    const openedBy = { handle: 'gone', sessionId: 'gone' };
+    for (const [id, treeParentId, line] of [
+      ['a', qualify(linux, 'far'), `Your parent is far@${linux}: it directs this session.`],
+      ['b', null, 'You have no parent agent: you answer to the human.'],
+    ] as const) {
+      h.sessions.set(id, session(id, { agentId: SHELL.id, openedBy, treeParentId }));
+      const { token } = await launch(h, id, SHELL, spec('/usr/bin/pwsh'));
+      h.host.onRendererInput(id, 'claude\r');
+      expect((await context(h, token)).context).toContain(line);
+    }
+  });
+
   it('claims a typed Claude handle once and refuses a nested CLI', async () => {
     const h = harness();
     await h.host.start();
@@ -3573,7 +3590,7 @@ describe('session context and guide', () => {
     h.host.onRendererInput('sh1', 'claude\r');
     const { context: first } = await context(h, token);
     expect(first).toContain('Conduit session claude-1 (id sh1)');
-    expect(first).toContain('Opened by the human.');
+    expect(first).toContain('You have no parent agent: you answer to the human.');
     expect(first?.length).toBeLessThanOrEqual(600);
     expect(first).not.toContain(token);
     expect(first).not.toContain(h.ep);
@@ -8622,6 +8639,41 @@ describe('app-control tools at the host (spec 2026-10-30-conduit-mcp-app-control
     c.call(1, 'read_screen', { session: 's2' });
     expect(resultOf(await c.reply(1))).toMatchObject({ rows: ['unregistered helper screen'] });
   });
+  it('a moved subagent answers to its new parent, and its opener loses that reach', async () => {
+    const h = harness();
+    await h.host.start();
+    const openedBy = { handle: 'fake-1', sessionId: 's1' };
+    h.sessions.set('s3', session('s3', { openedBy, treeParentId: 's2' }));
+    const old = await launch(h, 's1');
+    const next = await launch(h, 's2');
+    const moved = await launch(h, 's3');
+    h.output('s3', 'its screen');
+    const c1 = await rawClient(h.ep, old.token);
+    const c2 = await rawClient(h.ep, next.token);
+    for (const id of ['s1', 's2'])
+      await allow(h, id, { read_screen: { access: 'on', reach: 'opened' } });
+
+    c2.call(1, 'read_screen', { session: 's3' });
+    expect(resultOf(await c2.reply(1))).toMatchObject({ rows: ['its screen'] });
+    c1.call(1, 'read_screen', { session: 's3' });
+    expect((await c1.reply(1)).result).toMatchObject({ isError: true });
+
+    const own = await client(h.ep, moved.token);
+    const handle = (id: string) => h.sessions.get(id)?.mcpHandle;
+    const rows = (await own.call('list_sessions')).body.sessions;
+    expect(rows.find((row: { session_id: string }) => row.session_id === 's3').opened_by).toBe(
+      handle('s2'),
+    );
+    c1.call(2, 'send_message', { to: [handle('s3')], subject: '', body: 'from the old one' });
+    await c1.reply(2);
+    c2.call(2, 'send_message', { to: [handle('s3')], subject: '', body: 'from the new one' });
+    await c2.reply(2);
+    const inbox = JSON.stringify((await own.call('read_inbox')).body);
+    expect(inbox).toMatch(/from session fake-1 \(an agent, not your user or your parent\)/);
+    expect(inbox).toMatch(
+      /from session fake-2, your parent \(the agent that directs this session\)/,
+    );
+  });
   it('marks typed helper input as a draft for the notice gate', async () => {
     const { h, c } = await twoSessions();
     h.output('s2', 'fake❯ ');
@@ -8673,7 +8725,7 @@ describe('createConduitMcpHost — wait_sessions', () => {
     const entry: RemoteEntry = {
       handle: 'fake-9',
       sessionId: 'remote-id',
-      openedBy: null,
+      parentSessionId: null,
       label: 'remote',
       agent: 'fake',
       project: null,
@@ -10303,7 +10355,7 @@ describe('routed session tools on this machine (CON-40 S3, plan decision 5)', ()
   const REMOTE_CLAUDE: RemoteEntry = {
     handle: 'claude-1',
     sessionId: 'r1',
-    openedBy: null,
+    parentSessionId: null,
     label: 'Win Claude',
     agent: 'claude',
     project: null,

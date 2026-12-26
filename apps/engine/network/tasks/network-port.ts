@@ -94,7 +94,7 @@ export function signedInNetwork(d: Deps): NetworkPort {
       machineId: session.machine,
       machine: machineName,
       link: machine ? (machine.online ? 'up' : 'down') : 'degraded',
-      openedBy: null,
+      parentSessionId: null,
       opener: openedBy && { handle: openedBy.session, machineId: openedBy.machine },
       agent: session.harness,
       project: null,

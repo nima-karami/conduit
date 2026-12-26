@@ -117,6 +117,11 @@ describe('session-command', () => {
     expect(src.args).toEqual(['a']);
   });
 
+  it('coerceOpenedBy keeps an opener from the network, so its parent survives a restart', () => {
+    const opener = { handle: 'yecil1zf27c', machineId: '11111111-1111-4111-8111-111111111111' };
+    expect(coerceOpenedBy(opener)).toEqual(opener);
+  });
+
   it('coerceOpenedBy requires both strings', () => {
     expect(coerceOpenedBy({ handle: 'claude-1', sessionId: 's1' })).toEqual({
       handle: 'claude-1',

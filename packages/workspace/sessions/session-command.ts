@@ -1,3 +1,4 @@
+import { id as networkId } from '@conduit/protocol/network/result';
 // Node-free: the renderer imports commandLabel for card labels and the tools dialog.
 import { type AgentRegistry, RESERVED_AGENT_ID_PREFIX } from '../agents/agent-registry';
 import { commandLeaf } from '../agents/launch-args';
@@ -91,7 +92,9 @@ export function coerceOpenedBy(v: unknown): SessionOpener | undefined {
   if (machineId === undefined) return coerceLocalOpenedBy(v);
   // A remote opener's machine is what makes its handle unique; a malformed one must drop the
   // opener, never leave a remote opener reading as a local one.
-  if (typeof machineId !== 'string' || !/^m-[0-9a-f]{8}$/.test(machineId)) return undefined;
+  if (typeof machineId !== 'string') return undefined;
+  if (!/^m-[0-9a-f]{8}$/.test(machineId) && !networkId.safeParse(machineId).success)
+    return undefined;
   // A remote lead has no session here, so no sessionId is carried over from the record.
   return { handle, machineId };
 }

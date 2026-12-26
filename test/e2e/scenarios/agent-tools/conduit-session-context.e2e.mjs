@@ -100,7 +100,10 @@ await runScenario(
       const spans = request.split('You are in Conduit session ');
       assert(spans.length === 2, `Expected one context block, got ${spans.length - 1}`);
       assert(request.includes(prefix), 'Context omitted the helper identity');
-      assert(request.includes(`Opened by ${lead.handle}, your lead.`), 'Context omitted the lead');
+      assert(
+        request.includes(`Your parent is ${lead.handle}: it directs this session.`),
+        'Context omitted the lead',
+      );
       assert(existsSync(globalOutput), 'Claude did not run the global SessionStart hook');
       assert(readFileSync(globalOutput, 'utf8') === '', 'The global hook printed');
       const guide = await callTool(page, lead.sessionId, 'read_guide');

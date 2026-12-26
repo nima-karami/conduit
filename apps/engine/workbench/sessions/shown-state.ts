@@ -73,8 +73,11 @@ export function shownSessions(all: Shown, viewer: Viewer) {
     const { openedBy, treeParentId, projectId, ...own } = view;
     const shown: SessionView = files === 'owner' ? own : forOthers(view);
     const opener = openedBy?.sessionId;
-    if (openedBy && (files === 'owner' || (opener && seen.has(opener)))) shown.openedBy = openedBy;
-    if (treeParentId === null || (treeParentId && seen.has(treeParentId)))
+    const placed = treeParentId === null || (treeParentId && seen.has(treeParentId));
+    // Without the parent that replaced it, the opener would read as the parent.
+    const mayName = opener && seen.has(opener) && (treeParentId === undefined || placed);
+    if (openedBy && (files === 'owner' || mayName)) shown.openedBy = openedBy;
+    if (treeParentId !== undefined && (files === 'owner' || placed))
       shown.treeParentId = treeParentId;
     // A session can be shared without the space it is in.
     const shared = space(view.id);

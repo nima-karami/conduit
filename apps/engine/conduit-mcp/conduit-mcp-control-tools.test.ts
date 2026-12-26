@@ -878,7 +878,7 @@ describe('tool schemas (plan B5)', () => {
   it('exposes flat read_screen and send_input schemas with their contract descriptions', () => {
     const byName = new Map(toolSchemas().map((tool) => [tool.name, tool]));
     expect(byName.get('read_screen')?.description).toContain(
-      "opener sees its helpers' raw screens",
+      "parent sees its subagents' raw screens",
     );
     expect(byName.get('read_screen')?.inputSchema).toMatchObject({
       properties: {
@@ -888,7 +888,7 @@ describe('tool schemas (plan B5)', () => {
       required: ['session'],
     });
     expect(byName.get('send_input')?.description).toContain('asks the human by default');
-    expect(byName.get('send_input')?.description).toContain("helpers that don't speak MCP");
+    expect(byName.get('send_input')?.description).toContain("subagents that don't speak MCP");
     expect(byName.get('send_input')?.inputSchema).toMatchObject({
       properties: {
         session: { type: 'string' },
