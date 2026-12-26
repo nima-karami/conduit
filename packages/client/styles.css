@@ -3482,6 +3482,17 @@ body.gh-resizing {
 .termpane .xterm .xterm-viewport {
   background-color: transparent;
 }
+/* Letters typed to another machine, until that machine shows them itself (typing-overlay.ts). */
+.typing-overlay {
+  position: absolute;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+.typing-overlay > span {
+  position: absolute;
+  inset-block: 0;
+}
 /* The lane stays xterm's 14px, because the fit reserves it; only the painted thumb is slim. */
 .termpane .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:where(.xterm *) {
   box-sizing: border-box;

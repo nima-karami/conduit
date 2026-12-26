@@ -14,6 +14,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Changed
 
+- Typing in a terminal on another machine shows each letter at once instead of after a round trip. Passwords are never shown.
+- Holding a key down or typing fast on a slow connection no longer queues up key by key.
 - When a filter hides a parent, its subagents show under the next parent up instead of at the top level.
 - The Dashboard groups agents by “Parent” instead of “Lead”.
 - Moving an agent under another one on the same machine now makes that agent its real parent. The new parent's messages direct it, “sessions they opened” permissions follow it, and the old parent no longer has either. Agents you had already moved keep their place, and that place now counts.

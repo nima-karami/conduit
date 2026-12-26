@@ -506,7 +506,9 @@ export function createTransport({
         },
         terminal(id, event) {
           const key = qualify(machine, id);
-          if (event.t === 'unsent') return terminal?.(key, event);
+          // From this side, so they say nothing about the machine.
+          if (event.t === 'unsent' || event.t === 'typing' || event.t === 'typed')
+            return terminal?.(key, event);
           if (event.t !== 'refused') {
             cancel(key);
             terminalRetry.delete(key);
