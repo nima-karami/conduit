@@ -1,12 +1,13 @@
 import type { Entrance, Scrolls } from './content';
 import { type Found, toBox } from './found';
 import { inSteps } from './frames';
-import { INSIDE, isWhole, wearMoving } from './host';
+import { isWhole } from './host';
 import { hostRadius, onPixel } from './joint';
 import { FADING_S, Layer, type Panel, REPLACED } from './layer';
 import type { Box } from './piece';
 import { Pour, type Source } from './pour';
 import type { Renderer, Shape, Tone } from './shapes';
+import { seeThrough, Worn } from './worn';
 
 /** Where and when the mouse was last pressed; a key press has no place. */
 export interface Press {
@@ -31,8 +32,7 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 
 /** Dropdowns and menus: each runs out of what opened it and is drawn back into it. */
 export class PourLayer extends Layer<Pour> {
-  /** What each has put on its control while the canvas draws the edge around it. */
-  private readonly worn = new Map<string, { host: HTMLElement; off(): void }>();
+  private readonly worn = new Worn();
 
   constructor(
     private readonly press: () => Press | null,
@@ -114,20 +114,12 @@ export class PourLayer extends Layer<Pour> {
     piece.follow(this.sourceOf(panel, piece.source));
     if (isWhole(host, host.getBoundingClientRect())) return;
     // Half of the outline would stand over what hides the control.
-    this.takeOff(surface.spec.id);
+    this.worn.takeOff(surface.spec.id);
     panel.going = FADING_S;
   }
 
   private putOn({ surface: { spec } }: Pick<Found, 'surface'>) {
-    const host = spec.pours?.joined?.() ?? null;
-    if (this.worn.get(spec.id)?.host === host) return;
-    this.takeOff(spec.id);
-    if (spec.pours && host?.isConnected)
-      this.worn.set(spec.id, { host, off: wearMoving(host, spec.pours.paint) });
-  }
-  private takeOff(id: string) {
-    this.worn.get(id)?.off();
-    this.worn.delete(id);
+    this.worn.put(spec.id, spec.pours?.joined?.() ?? null, spec.pours?.paint);
   }
 
   protected override entrance(
@@ -149,7 +141,7 @@ export class PourLayer extends Layer<Pour> {
     for (const [id, panel] of panels) {
       if (panel.going !== Number.POSITIVE_INFINITY || !panel.piece.isOver) continue;
       // The control has its own look again under what is left of the picture.
-      this.takeOff(id);
+      this.worn.takeOff(id);
       panel.going = FADING_S;
     }
     return panels.some(([, { piece, going }]) => going !== null || piece.isMoving) ? 9 : 0;
@@ -181,21 +173,11 @@ export class PourLayer extends Layer<Pour> {
 
   protected override drawPanels(renderer: Renderer) {
     super.drawPanels(renderer);
-    const canvas = this.canvas?.canvas;
-    if (!canvas) return;
-    const holes = this.holes().map(
-      ([left, top, right, bottom]) => `M${left} ${top}H${right}V${bottom}H${left}Z`,
-    );
-    const { innerWidth, innerHeight } = window;
-    const clip = holes.length
-      ? `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z${holes.join('')}")`
-      : '';
-    if (canvas.style.clipPath !== clip) canvas.style.clipPath = clip;
+    if (this.canvas) seeThrough(this.canvas.canvas, this.controls());
   }
 
-  /** A control is under the canvas, and is seen through it with all that changes on it. */
-  private holes(): Box[] {
-    return [...this.worn.keys()].flatMap((id) => {
+  private controls(): Box[] {
+    return this.worn.ids.flatMap((id) => {
       const source = this.panels.get(id)?.piece.source;
       if (source?.kind !== 'joined') return [];
       const [left, top, right, bottom] = source.host;
@@ -203,8 +185,7 @@ export class PourLayer extends Layer<Pour> {
       const isCovered = [...this.panels].some(
         ([other, { going, piece }]) => other !== id && going === null && holds(piece.box, x, y),
       );
-      if (isCovered) return [];
-      return [[left + INSIDE, top + INSIDE, right - INSIDE, bottom - INSIDE] as Box];
+      return isCovered ? [] : [source.host];
     });
   }
 
@@ -227,6 +208,6 @@ export class PourLayer extends Layer<Pour> {
 
   protected override settleShapes() {
     for (const { piece } of this.panels.values()) piece.settle();
-    for (const id of [...this.worn.keys()]) this.takeOff(id);
+    this.worn.clear();
   }
 }

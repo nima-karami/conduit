@@ -1,13 +1,16 @@
 import { log } from '../log';
 import { motionAllowed } from './allowed';
 import type { Scrolls } from './content';
+import { DialogLayer } from './dialog-layer';
 import { FloatingLayer, ViewLayer } from './floating-layer';
 import { type Found, find } from './found';
 import type { Layer } from './layer';
 import { PageLayer } from './page-layer';
 import { PourLayer, type Press } from './pour-layer';
+import { takeRemovals } from './removals';
 import { createRenderer, MAX_SHAPES, type Renderer } from './shapes';
 import { type Surface, type SurfaceLayer, watchSurfaces } from './surfaces';
+import { ToastLayer } from './toast-layer';
 import { Travel } from './travel';
 
 const MAX_STEP_S = 0.05;
@@ -33,12 +36,13 @@ export function startMotion(host: HTMLElement): () => void {
   const page = new PageLayer('page', host, scrolls);
   const bar = new FloatingLayer('bar', host, scrolls);
   const view = new ViewLayer(page, host, scrolls);
+  const toast = new ToastLayer(host, scrolls);
   let press: Press | null = null;
   const layers = {
     page,
     bar,
-    dialog: new FloatingLayer('dialog', host, scrolls),
-    toast: new FloatingLayer('toast', host, scrolls),
+    dialog: new DialogLayer(host, scrolls),
+    toast,
     menu: new FloatingLayer('menu', host, scrolls),
     pour: new PourLayer(() => press, host, scrolls),
     view,
@@ -96,6 +100,10 @@ export function startMotion(host: HTMLElement): () => void {
       }
     }
     travel.forget();
+    run();
+  }
+
+  function run() {
     if (!renderer || !isMoving()) return;
     renderer.measure();
     draw();
@@ -196,6 +204,20 @@ export function startMotion(host: HTMLElement): () => void {
     },
     changed: (surface) => ask(surface.element),
   });
+  const canMove = () => !!renderer && !blind && !document.hidden && motionAllowed();
+  const stopRemovals = takeRemovals({
+    drain(row) {
+      if (!canMove()) return false;
+      toast.drain(row);
+      run();
+      return true;
+    },
+    restore(id, box, radius) {
+      if (!canMove() || !toast.restore(id, box, radius)) return false;
+      run();
+      return true;
+    },
+  });
   document.addEventListener('visibilitychange', onVisibility);
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });
   document.addEventListener('pointerdown', onPress, true);
@@ -203,6 +225,7 @@ export function startMotion(host: HTMLElement): () => void {
 
   return () => {
     stopWatching();
+    stopRemovals();
     sizes.disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('scroll', onScroll, { capture: true });

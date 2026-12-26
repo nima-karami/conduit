@@ -19,6 +19,8 @@ All notable user-facing changes to Conduit. Format follows
 - Tabs inside a page and choices between two or three views look and work the same everywhere.
 - Lists and menus pour out of the field or button you press, stay one shape with it while they are open, and go back into it. The current choice has a check on the right.
 - Search, sort, filter and more sit together at the top of every Dashboard page.
+- The review of an agent's setup leaves the button you press as a drop, opens, and goes back into it. The agents below ride along when you open one.
+- A Library collection you delete drains into its Undo notice, and goes back to its place when you undo it.
 
 ### Removed
 

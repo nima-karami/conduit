@@ -1017,8 +1017,8 @@ body.resizing .panel__resize::after {
   max-height: calc(100vh - 96px);
   display: flex;
   flex-direction: column;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
 }
@@ -1424,7 +1424,7 @@ body.resizing .panel__resize::after {
   --agent-step: 20px;
 }
 .agents {
-  /* The moving rows measure from here (sessions/use-moving-rows.ts). */
+  /* The moving rows measure from here (motion/moving-rows.ts). */
   position: relative;
   display: flex;
   flex-direction: column;
@@ -5875,8 +5875,8 @@ body.gh-resizing {
   /* The menus' opaque raised surface, not the panel material: a toast floats over live text
      with no backdrop blur of its own, and the translucent panel fill let that text read
      through the message. */
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   color: var(--text);
   font-size: calc(13px * var(--font-scale));
   font-weight: 600;
@@ -6181,7 +6181,7 @@ body.gh-resizing {
 }
 /* Drop-target highlight for drag-and-drop (D5): a subtle accent outline inside
    the row so the target folder is obvious without being distracting. */
-/* The moving rows measure from here (sessions/use-moving-rows.ts). */
+/* The moving rows measure from here (motion/moving-rows.ts). */
 .files-section__tree {
   position: relative;
 }
@@ -8153,8 +8153,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .confirm {
   width: var(--confirm-width, 400px);
   max-width: calc(100vw - 48px);
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
   padding: 0 var(--confirm-pad);
@@ -14287,6 +14287,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   text-transform: var(--label-case);
 }
 .library-collection-grid {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-content: start;

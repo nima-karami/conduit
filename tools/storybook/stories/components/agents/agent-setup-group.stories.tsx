@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { AgentSetupGroup } from '../../../../../packages/client/agent-setup/agent-setup-group';
+import { MotionStage } from '../../../../../packages/client/motion/stage';
+import { DashPanel, PanelPage } from '../../../../../packages/client/shell/dashboard-panel';
 import type { SetupPlan } from '../../../../../packages/workspace/conduit-mcp/setup-types';
-import { agentSetupStatus } from '../../../fixtures/agents';
+import { agentSetupStatus, severalAgentsStatus } from '../../../fixtures/agents';
 
 const meta = {
   title: 'Components/Agents/AgentSetupGroup',
@@ -29,33 +31,35 @@ export const Offline: Story = {
   args: { connected: false, setup: { ...meta.args.setup, status: null } },
 };
 
-export const ReviewSetup: Story = {
-  parameters: {
-    host: {
-      bridge: {
-        mcpSetup: {
-          async status() {
-            return agentSetupStatus;
-          },
-          async plan(): Promise<SetupPlan> {
-            return {
-              id: 'repair-codex-hook',
-              home: agentSetupStatus.home,
-              permissions: [],
-              entries: [
-                {
-                  cli: 'codex',
-                  item: 'hook',
-                  action: 'add',
-                  path: agentSetupStatus.clis[0].items.hook.path,
-                },
-              ],
-            };
-          },
+const planned = {
+  host: {
+    bridge: {
+      mcpSetup: {
+        async status() {
+          return agentSetupStatus;
+        },
+        async plan(): Promise<SetupPlan> {
+          return {
+            id: 'repair-codex-hook',
+            home: agentSetupStatus.home,
+            permissions: [],
+            entries: [
+              {
+                cli: 'codex',
+                item: 'hook',
+                action: 'add',
+                path: agentSetupStatus.clis[0].items.hook.path,
+              },
+            ],
+          };
         },
       },
     },
   },
+};
+
+export const ReviewSetup: Story = {
+  parameters: planned,
   play: async ({ canvas, canvasElement }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Set up all' }));
     const preview = within(canvasElement.ownerDocument.body);
@@ -64,4 +68,24 @@ export const ReviewSetup: Story = {
       expect(within(dialog).getByText(/^~\/\.codex\/hooks\.json$/)).toBeVisible(),
     );
   },
+};
+
+/** Its rows open in place, and what a row plans opens as a dialog out of its button. */
+export const SeveralAgents: Story = {
+  parameters: { ...planned, layout: 'fullscreen' },
+  args: { setup: { ...meta.args.setup, status: severalAgentsStatus } },
+  decorators: [
+    (Story) => (
+      <PanelPage value="setup">
+        <DashPanel
+          surface="main"
+          className="panel"
+          style={{ width: 640, height: 560, margin: 80, padding: 24 }}
+        >
+          <Story />
+        </DashPanel>
+        <MotionStage />
+      </PanelPage>
+    ),
+  ],
 };

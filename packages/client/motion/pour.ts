@@ -300,11 +300,7 @@ export class Pour implements Outline {
   get box(): Box {
     return this.list.box;
   }
-  /** The corners are rounder while it grows from a point, and cut into what stands on it. */
   get window(): Box {
-    const [left, top, right, bottom] = this.list.clear;
-    const round = Math.min(this.list.radius, (right - left) / 2, (bottom - top) / 2);
-    const cut = 0.3 * Math.max(0, round - this.radius);
-    return [left + cut, top + cut, right - cut, bottom - cut];
+    return this.list.within(this.radius);
   }
 }

@@ -27,6 +27,7 @@ import { ModalLayer } from '../components/modal-layer';
 import { clipboardPathText } from '../files/clipboard-paths';
 import { IconChevron } from '../icons';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
+import { useUnfolding } from '../motion/unfolding';
 import { useFocusTrap } from '../overlays/use-focus-trap';
 import type { SettingsTarget } from '../settings/settings-target';
 import { AGENT_SETUP_STR as S } from './agent-setup-strings';
@@ -202,7 +203,7 @@ function Review({
   };
 
   return (
-    <ModalLayer onDismiss={phase === 'running' ? undefined : dismiss}>
+    <ModalLayer pops onDismiss={phase === 'running' ? undefined : dismiss}>
       <div
         ref={panel}
         className="confirm agent-setup-review"
@@ -291,9 +292,17 @@ function Review({
   );
 }
 
+const GROUPS = {
+  blocks: '.mcp-install-row',
+  lines: '.agent-setup-items > li',
+  chevron: '.agent-setup-expander svg',
+};
+
 function CliRow({
   row,
   home,
+  expanded,
+  toggle,
   focus,
   spent,
   start,
@@ -302,13 +311,14 @@ function CliRow({
 }: {
   row: Cli;
   home: SetupHome;
+  expanded: boolean;
+  toggle(): void;
   focus: boolean;
   spent(): void;
   start(request: SetupRequest): void;
   refresh(): void;
   openMenu(event: MouseEvent<HTMLElement>, entries: MenuItem[]): void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const expander = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const itemList = useId();
@@ -363,7 +373,7 @@ function CliRow({
           className="btn btn--sm agent-setup-expander"
           aria-expanded={expanded}
           aria-controls={itemList}
-          onClick={() => setExpanded(!expanded)}
+          onClick={toggle}
         >
           <IconChevron size={12} />
           <span>{name}</span>
@@ -466,6 +476,9 @@ export function AgentSetupGroup({
   const summaryId = useId();
   const opener = useRef<HTMLElement | null>(null);
   const group = useRef<HTMLElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<readonly AgentCli[]>([]);
+  useUnfolding(rows, open.join(), GROUPS);
 
   function openMenu(event: MouseEvent<HTMLElement>, items: MenuItem[]) {
     event.preventDefault();
@@ -622,7 +635,7 @@ export function AgentSetupGroup({
           </button>
         </div>
       </div>
-      <div className="setgroup__body">
+      <div className="setgroup__body" ref={rows}>
         <p id={`${summaryId}-gate`} className="sr-only">
           {MCP_STR.install.singleGate}
         </p>
@@ -637,6 +650,12 @@ export function AgentSetupGroup({
               key={row.cli}
               row={row}
               home={status.home}
+              expanded={open.includes(row.cli)}
+              toggle={() =>
+                setOpen((now) =>
+                  now.includes(row.cli) ? now.filter((cli) => cli !== row.cli) : [...now, row.cli],
+                )
+              }
               focus={row.cli === focusCli}
               spent={() => {
                 if (!row.found) setShowAll(true);

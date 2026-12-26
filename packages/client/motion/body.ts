@@ -24,6 +24,8 @@ export interface Going {
   only?: readonly Edge[];
   /** Seconds until a point sets off. `s` runs along the edge from 0 to 1. */
   wait?(edge: Edge, s: number): number;
+  /** For the corners, where they go at another pace than usual. */
+  corner?: Pull;
 }
 
 const strings = (box: Box) => EDGES.map((edge) => new Float64Array(POINTS).fill(box[edge]));
@@ -65,6 +67,7 @@ export class Body {
 
   to(place: Box | ((edge: Edge, s: number) => number), radius: number, going: Going) {
     this.corner.target = radius;
+    if (going.corner) [this.corner.stiffness, this.corner.damping] = going.corner;
     this.still = false;
     for (const edge of going.only ?? EDGES)
       for (let i = 0; i < POINTS; i++) {
@@ -207,6 +210,14 @@ export class Body {
   get clear(): Box {
     const [left, top, right, bottom] = this.at;
     return [Math.max(...left), Math.max(...top), Math.min(...right), Math.min(...bottom)];
+  }
+
+  /** What stands on it is also cut by its corners while they are rounder than `radius`. */
+  within(radius: number): Box {
+    const [left, top, right, bottom] = this.clear;
+    const round = Math.min(this.radius, (right - left) / 2, (bottom - top) / 2);
+    const cut = 0.3 * Math.max(0, round - radius);
+    return [left + cut, top + cut, right - cut, bottom - cut];
   }
 
   private measure() {

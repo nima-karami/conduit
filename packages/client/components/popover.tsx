@@ -1,11 +1,4 @@
-import type {
-  CSSProperties,
-  HTMLAttributes,
-  KeyboardEvent,
-  ReactNode,
-  Ref,
-  RefObject,
-} from 'react';
+import type { HTMLAttributes, KeyboardEvent, ReactNode, Ref, RefObject } from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isWhole, wearOpen } from '../motion/host';
@@ -25,7 +18,7 @@ import {
   type Rect,
 } from '../workbench/menu-position';
 import { controlRadius, frameStyle, type Joint, Seam } from './seam';
-import { type Origin, pressedAt, standsAt } from './surface-origin';
+import { inPaint, type Origin, pressedAt, standsAt, useMenuOf } from './surface-origin';
 
 export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   /** Exactly one of `at` (a raw viewport point) or `anchor` (a trigger's rect) is given. */
@@ -88,9 +81,6 @@ const snapped = ({ left, top, right, bottom }: Rect): Rect => ({
   bottom: onPixel(bottom),
 });
 
-const inPaint = ({ fill, edge }: Paint) =>
-  ({ '--popover-background': fill, '--popover-border': edge }) as CSSProperties;
-
 type Host = Pick<Joint, 'control' | 'host' | 'hostRadius' | 'paint'>;
 function hostAt(anchor: Rect, trigger: Element | null | undefined): Host | null {
   const control = controlAt(anchor, trigger);
@@ -147,6 +137,8 @@ export function Popover({
     () => triggerRef?.current ?? found.current?.host?.control ?? null,
     [triggerRef],
   );
+
+  useMenuOf(measureRef, controlOf);
 
   /** It is at the end of the page, and the next stop is the one after its control. */
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {

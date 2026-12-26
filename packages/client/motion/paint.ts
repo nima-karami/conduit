@@ -21,7 +21,7 @@ function painted(element: Element): { fill: string; edge: string } {
   const token = (...names: string[]) =>
     names.map((name) => style.getPropertyValue(name).trim()).find(Boolean) ?? '';
   if (element.matches('[data-moving], [data-lent]')) {
-    if (element.matches('.popover, .modal, .confirm, .ctxmenu'))
+    if (element.matches('.popover, .modal, .confirm, .ctxmenu, .toast'))
       return {
         fill: token('--popover-background', '--raise'),
         edge: token('--popover-border', '--border-2'),
@@ -32,28 +32,36 @@ function painted(element: Element): { fill: string; edge: string } {
   return { fill: style.backgroundColor, edge: isBordered ? style.borderTopColor : '' };
 }
 
+const css = ([r, g, b]: Rgba) => `rgb(${[r, g, b].map((c) => Math.round(c)).join(', ')})`;
+
 /** The colours of a frame that something comes out from under. */
 export const paintOf = (frame: Element): Paint => painted(frame);
 
 /**
  * The colours of a control and of what opens out of it. A field has its own; a button has those of
- * what it stands on. Opaque, for a list also covers what is behind it.
+ * what it stands on. Opaque, for a list also covers what is behind it. A row (`isRow`) has nothing
+ * tinted around it but surfaces.
  */
-export function hostPaint(control: Element): Paint {
+export function hostPaint(control: Element, isRow = false): Paint {
   const worn = wornPaint(control);
   if (worn) return worn;
+  const isField = parse(painted(control).edge)[3] > 0;
+  return mixed(control, isField ? control : control.parentElement, isField, isRow);
+}
+
+/** The surfaces from `first` outwards, over one another, as `control` sees them. */
+function mixed(control: Element, first: Element | null, isField: boolean, isRow = false): Paint {
   const root = getComputedStyle(control);
   const plain = root.getPropertyValue('--border').trim();
-  const isField = parse(painted(control).edge)[3] > 0;
   // Pointed at or focused, its edge is another one than at rest.
   let edge = isField ? root.getPropertyValue('--edge-color').trim() || plain : '';
   const layers: Rgba[] = [];
-  for (let at = isField ? control : control.parentElement; at; at = at.parentElement) {
+  for (let at = first; at; at = at.parentElement) {
     const { fill, edge: line } = painted(at);
     const colour = parse(fill);
     const isEdged = parse(line)[3] > 0;
     // A row that is only tinted while it is pointed at is no surface.
-    if (colour[3] === 0 || (colour[3] < 1 && !isEdged && at !== control)) continue;
+    if (colour[3] === 0 || (colour[3] < 1 && !isEdged && !isRow && at !== control)) continue;
     layers.push(colour);
     if (isEdged) edge ||= line;
     if (colour[3] === 1) break;
@@ -62,6 +70,27 @@ export function hostPaint(control: Element): Paint {
     (under, layer) => over(layer, under),
     parse(root.getPropertyValue('--bg')),
   );
-  const fill = `rgb(${[r, g, b].map((c) => Math.round(c)).join(', ')})`;
-  return { fill, edge: edge || plain };
+  return { fill: css([r, g, b, 1]), edge: edge || plain };
+}
+
+/** By more than this a control's own fill says what it does, and is no surface. */
+const SIGNAL = 48;
+/**
+ * The colours of what opens away from a control. A button in a signal colour is no surface to open
+ * out of: there it is what the button stands on, and the two are not one shape.
+ */
+export function originPaint(control: Element): { paint: Paint; joined: boolean } {
+  const paint = hostPaint(control);
+  const ground = mixed(control, control.parentElement, false);
+  const [own, below] = [parse(paint.fill), parse(ground.fill)];
+  const isSignal = own.some((channel, i) => Math.abs(channel - below[i]) > SIGNAL);
+  return isSignal ? { paint: ground, joined: false } : { paint, joined: true };
+}
+
+/** The same colours as they are seen through a scrim that is there to `shown`, from 0 to 1. */
+export function dimmed({ fill, edge }: Paint, scrim: string, shown: number): Paint {
+  const [r, g, b, a] = parse(scrim);
+  const veil: Rgba = [r, g, b, a * shown];
+  const under = parse(fill);
+  return { fill: css(over(veil, under)), edge: css(over(veil, over(parse(edge), under))) };
 }

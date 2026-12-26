@@ -46,6 +46,7 @@ import { MACHINES_STR } from '../machines/machines-strings';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useDisplayHandle } from '../messages/display-handle';
 import { cardMcpStatus } from '../messages/mcp-card-status';
+import { useMovingRows } from '../motion/moving-rows';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { pushToast } from '../overlays/toast-store';
 import { type MoveSession, moveToProject, projectAnnouncer } from '../project-announcer';
@@ -87,7 +88,6 @@ import { SIDEBAR_STR } from './sidebar-strings';
 import { useSidebarTreeState } from './sidebar-tree-state';
 import { agentViewCounts, buildAgentsViewMenu, buildSpacesViewMenu } from './sidebar-view-menu';
 import { staleSessionIds } from './stale-sessions';
-import { useMovingRows } from './use-moving-rows';
 import { useStillWhilePressed } from './use-still-while-pressed';
 import type { Withheld } from './withheld';
 

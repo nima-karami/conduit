@@ -9,6 +9,8 @@
  * Same external-store shape as dirty-store.ts (useSyncExternalStore).
  */
 
+import type { Removal } from '../motion/surfaces';
+
 export type ToastVariant = 'info' | 'error';
 
 /** One optional affordance on a toast — Undo an auto-arm, Renew a missed fire (§2). One, not a
@@ -26,6 +28,7 @@ export interface Toast {
   variant: ToastVariant;
   action?: ToastAction;
   close?: ToastAction;
+  removal?: Removal;
 }
 
 export interface PushToastInput {
@@ -36,6 +39,8 @@ export interface PushToastInput {
   durationMs?: number;
   action?: ToastAction;
   close?: ToastAction;
+  /** The removed row it speaks of, which becomes it (../motion/moving-rows.ts). */
+  removal?: Removal | undefined;
 }
 
 type Listener = () => void;
@@ -65,6 +70,7 @@ export function pushToast(input: PushToastInput): string {
       variant: input.variant,
       ...(input.action ? { action: input.action } : {}),
       ...(input.close ? { close: input.close } : {}),
+      ...(input.removal ? { removal: input.removal } : {}),
     },
   ]);
   const duration = input.durationMs ?? DEFAULT_DURATION_MS;

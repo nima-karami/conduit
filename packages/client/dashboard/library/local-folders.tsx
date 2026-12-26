@@ -25,11 +25,13 @@ import { LibraryPreview, type LibraryRowAction, LibraryTree } from '../../librar
 import { libraryError, useLibraryState } from '../../library/library-state';
 import { LIBRARY_STR as S } from '../../library/library-strings';
 import { useConduitMcp } from '../../messages/use-conduit-mcp';
+import { useMovingRows } from '../../motion/moving-rows';
 import { pushToast } from '../../overlays/toast-store';
 import { triggerMenu } from '../../workbench/menu-position';
 
 const ROW_MENU_MIN_WIDTH = 235;
 const PICK_TIMEOUT_MS = 30 * 60_000;
+const rowIdOf = (element: HTMLElement) => element.dataset.row ?? null;
 const idPart = () => crypto.randomUUID().slice(0, 8);
 const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? S.fallbackFolder;
 
@@ -87,6 +89,7 @@ export function LocalFolders({
   const [focusSource, setFocusSource] = useState<string>();
   const listRef = useRef<HTMLUListElement>(null);
   const newRef = useRef<HTMLButtonElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const draft =
@@ -195,6 +198,7 @@ export function LocalFolders({
       danger: true,
       focusCancel: true,
       onConfirm: async () => {
+        const removal = removing(entry.id);
         const index = collections.findIndex(({ id }) => id === entry.id);
         const next = collections[index + 1] ?? collections[index - 1];
         let restoreRoles: string[] = [];
@@ -217,6 +221,7 @@ export function LocalFolders({
           pushToast({
             variant: 'info',
             message: S.deleted,
+            removal,
             action: {
               label: S.undo,
               run: () =>
@@ -522,6 +527,14 @@ export function LocalFolders({
     });
   }
 
+  const removing = useMovingRows(
+    gridRef,
+    collections.map(({ id }) => id),
+    rowIdOf,
+    false,
+    '[data-row]',
+  );
+
   const editCollection = config?.collections.find(({ id }) => id === sourceEdit?.collectionId);
   const editSource = editCollection?.sources.find(({ id }) => id === sourceEdit?.id);
   const browseProps = {
@@ -574,7 +587,7 @@ export function LocalFolders({
             onDrop={(event) => void drop(event)}
           >
             <h3>{S.collections}</h3>
-            <div className="library-collection-grid">
+            <div className="library-collection-grid" ref={gridRef}>
               <ul
                 ref={listRef}
                 className="library-collections"
@@ -588,6 +601,7 @@ export function LocalFolders({
                   return (
                     <li
                       key={entry.id}
+                      data-row={entry.id}
                       className="library-collection-row"
                       role="option"
                       aria-selected={entry.id === collection?.id}
@@ -651,6 +665,7 @@ export function LocalFolders({
               {collections.map((entry, index) => (
                 <div
                   key={entry.id}
+                  data-row={entry.id}
                   className="library-collection-actions"
                   data-selected={entry.id === collection?.id}
                   style={{ gridRow: index + 1 }}

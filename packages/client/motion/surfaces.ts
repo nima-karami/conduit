@@ -21,6 +21,25 @@ export interface Pouring {
   under?: () => HTMLElement | null;
 }
 
+/** How a dialog leaves what was pressed and goes back into it (./pop.ts). */
+export interface Popping {
+  /** The colours of what it leaves. Without them it has its own. */
+  paint: Paint | null;
+  /** What was pressed, where it stands or last stood. */
+  from: () => DOMRect | null;
+  /** That, while it is in the page and one surface with the dialog. */
+  leaves: () => HTMLElement | null;
+  /** What it goes back into, and whether the two are one surface. */
+  returns: () => { control: HTMLElement; joined: boolean } | null;
+}
+
+/** A row that a person has removed (./moving-rows.ts), for the notice that it becomes. */
+export interface Removal {
+  readonly id: string;
+  /** The colours of what the row stood on. */
+  readonly paint: Paint;
+}
+
 export interface SurfaceSpec {
   /** Stable across pages. In the page what counts is where panels stand (./section-plan.ts). */
   id: string;
@@ -32,6 +51,10 @@ export interface SurfaceSpec {
   /** The surface it stays attached to while open. */
   joined?: string;
   pours?: Pouring | undefined;
+  /** For a dialog. */
+  pops?: Popping | undefined;
+  /** The removed row that this notice is made of. */
+  removal?: Removal | undefined;
   /** What it shows, where that can change without another element: other content is uncovered anew. */
   shows?: string;
   /** Where it stands, if that can change without its size. */
