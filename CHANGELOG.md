@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.83.1] — 2026-12-26
+
 ### Fixed
 
 - A machine that comes back online answers at once. Its folders and terminals could stay on “offline” for up to about 20 seconds more.
