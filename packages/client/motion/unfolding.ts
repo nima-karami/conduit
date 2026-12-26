@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react';
 import { motionAllowed } from './allowed';
 import { POINTS } from './body';
 import { clamp, flow, water } from './drop';
@@ -296,13 +296,15 @@ function ruleOf(list: HTMLElement, group: HTMLElement) {
 /**
  * Opens and closes the groups of a list. `open` changes with what is open; the page shows or hides
  * the lines itself, at once. Only what a person has just pressed in the list moves. Nothing is
- * measured until then.
+ * measured until then. The function it returns tells an effect declared after it whether this
+ * commit moved a group.
  */
 export function useUnfolding(
   list: RefObject<HTMLElement | null>,
   open: string,
   { blocks, lines, chevron = '', owns, outlined }: Group,
-): void {
+): () => boolean {
+  const took = useRef(false);
   const before = useRef<Before | null>(null);
   const running = useRef<Running | null>(null);
   const last = useRef(open);
@@ -335,6 +337,7 @@ export function useUnfolding(
   });
 
   useLayoutEffect(() => {
+    took.current = false;
     if (last.current === open) return;
     last.current = open;
     const was = before.current;
@@ -346,6 +349,8 @@ export function useUnfolding(
     if (!list.current || !was || performance.now() - was.at > FRESH_MS || !motionAllowed()) return;
     const group = { blocks, lines, chevron, ...(owns && { owns }), outlined: !!outlined };
     running.current = unfold(list.current, was, group, from);
+    took.current = running.current !== null;
   });
   useLayoutEffect(() => () => running.current?.stop(), []);
+  return useCallback(() => took.current, []);
 }

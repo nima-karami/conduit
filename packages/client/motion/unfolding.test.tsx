@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useRef, useState } from 'react';
+import { act, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { setMotionSettings } from './allowed';
@@ -12,11 +12,14 @@ const GROUP = { blocks: '.group', lines: 'li', chevron: 'svg' };
 let win: FakeWindow;
 let root: Root;
 let toggle: (id: string) => void;
+/** For each commit, whether an effect after it would leave the rows alone. */
+let took: boolean[] = [];
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 beforeEach(async () => {
+  took = [];
   win = fakeWindow();
   vi.stubGlobal('innerHeight', 800);
   // One below another, as the page would lay them out.
@@ -45,7 +48,10 @@ afterEach(async () => {
 function Groups() {
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<readonly string[]>([]);
-  useUnfolding(list, open.join(), GROUP);
+  const unfolded = useUnfolding(list, open.join(), GROUP);
+  useLayoutEffect(() => {
+    took.push(unfolded());
+  });
   toggle = (id) =>
     setOpen((now) => (now.includes(id) ? now.filter((each) => each !== id) : [...now, id]));
   return (
@@ -103,6 +109,14 @@ it('leaves nothing behind when another group is opened half-way', async () => {
   win.run(3000);
   expect(styled()).toBe(0);
   expect(document.querySelector('[data-leaving]')).toBeNull();
+});
+
+it('tells whether it moved the group, so nothing else moves the same rows', async () => {
+  await press('a');
+  expect(took.at(-1)).toBe(true);
+  win.run(3000);
+  await act(async () => toggle('a'));
+  expect(took.at(-1)).toBe(false);
 });
 
 it('does not move what no person pressed', async () => {

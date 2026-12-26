@@ -24,6 +24,7 @@ import { middleClickProps } from '../middle-click';
 import { Loading } from '../motion/loading';
 import { useMovingRows } from '../motion/moving-rows';
 import { useSlidingFill } from '../motion/sliding-fill';
+import { type Group, useUnfolding } from '../motion/unfolding';
 import { pushToast } from '../overlays/toast-store';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { useSettings } from '../settings/settings';
@@ -865,12 +866,21 @@ export function FolderSection({
   // Only a selection of one row slides: the fill of several would jump from one to another as a
   // windowed list scrolls.
   useSlidingFill(treeRef, '.filerow[data-lone]');
+  // A folder counts as open once its rows are here.
+  const openFolders = rows.filter(({ node }) => node.expanded && node.children);
+  const unfolded = useUnfolding(
+    treeRef,
+    openFolders.map(({ node }) => node.path).join('\n'),
+    FOLDER_ROWS,
+  );
   useRemovable(
     useMovingRows(
       treeRef,
       rows.map((r) => r.node.path),
       filePathOf,
       false,
+      undefined,
+      () => !unfolded(),
     ),
   );
 
@@ -1136,6 +1146,14 @@ export function FolderSection({
 }
 
 const filePathOf = ({ dataset }: HTMLElement) => dataset.path ?? null;
+const FOLDER_ROWS: Group = {
+  blocks: '.filerow',
+  lines: '.filerow',
+  owns(folder, { dataset }) {
+    const [outer, inner] = [folder.dataset.path, dataset.path];
+    return !!outer && !!inner?.startsWith(outer) && /[\\/]/.test(inner[outer.length] ?? '');
+  },
+};
 
 /** The inline editable row for a create/rename draft. Enter commits, Escape and blur cancel. */
 function DraftRow({
