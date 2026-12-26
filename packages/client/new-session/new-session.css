@@ -172,11 +172,22 @@
 }
 .ns-brief-panel {
   display: flex;
+  width: min(420px, calc(100vw - 24px));
+  max-height: var(--popover-room, calc(100vh - 16px));
+  --popover-radius: var(--r-float);
+}
+/* The frame may not clip: its outline goes on around the button. */
+.ns-brief-panel__body {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 14px;
-  width: min(420px, calc(100vw - 24px));
+  min-width: 0;
   padding: 14px;
-  --popover-radius: var(--r-float);
+  overflow-y: auto;
+}
+.ns-brief-panel__body > * {
+  flex: none;
 }
 .ns-folders__row {
   display: flex;

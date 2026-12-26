@@ -117,7 +117,7 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
     if (sub !== null) itemsOf(subRef.current)[0]?.focus();
   }, [sub]);
   useSlidingLight(menuRef, ITEM_SELECTOR, open);
-  useSlidingLight(subRef, ITEM_SELECTOR, sub !== null);
+  useSlidingLight(subRef, ITEM_SELECTOR, sub ?? false);
 
   const rowOf = (key: string) =>
     menuRef.current?.querySelector<HTMLElement>(`[role="menuitem"][data-dim="${key}"]`);
@@ -298,6 +298,7 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
           key={beside.key}
           ref={subRef}
           insideRef={menuRef}
+          triggerRef={triggerRef}
           anchor={beside.anchor}
           beside
           gap={0}

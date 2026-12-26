@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { REQ_STR } from '../requests/request-strings';
 import { type filterOptions, NO_FILTERS } from '../requests/request-view-model';
 import { NeedsYouMenu, type NeedsYouMenuProps } from './needs-you-menu';
 
@@ -82,6 +83,35 @@ const open = () => click(trigger());
 const active = () => must(document.activeElement as HTMLElement | null);
 
 describe('NeedsYouMenu', () => {
+  it('Tab from the menu or a submenu goes on from the trigger and closes it', () => {
+    mount(props());
+    for (const isSub of [false, true]) {
+      open();
+      if (isSub) click(itemNamed('menuitem', REQ_STR.filterSection.session));
+      expect(menus()).toHaveLength(isSub ? 2 : 1);
+      const from = active();
+      expect(from.closest('[role="menu"]')).not.toBeNull();
+      const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      let before: Element | null = null;
+      // The browser moves on from here, right after the last listener.
+      window.addEventListener('keydown', () => (before = document.activeElement), { once: true });
+      act(() => void from.dispatchEvent(tab));
+      expect(before).toBe(trigger());
+      expect(tab.defaultPrevented).toBe(false);
+      expect(menus()).toHaveLength(0);
+    }
+  });
+
+  it('lights the rows of the submenu it goes to straight from another', () => {
+    mount(props());
+    open();
+    click(itemNamed('menuitem', REQ_STR.filterSection.session));
+    click(itemNamed('menuitem', REQ_STR.filterSection.type));
+    const row = itemsOf(menus()[1])[0];
+    act(() => void row.dispatchEvent(new Event('pointermove', { bubbles: true })));
+    expect(row.hasAttribute('data-lit')).toBe(true);
+  });
+
   it('opens from the trigger and closes on Esc, returning focus', () => {
     mount(props());
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
@@ -154,11 +184,11 @@ describe('NeedsYouMenu', () => {
   it('Escape in a submenu returns to its row and keeps the menu open', () => {
     mount(props());
     open();
-    press(itemNamed('menuitem', 'Type'), 'ArrowRight');
+    press(itemNamed('menuitem', REQ_STR.filterSection.type), 'ArrowRight');
     press(active(), 'Escape');
 
     expect(menus()).toHaveLength(1);
-    expect(active()).toBe(itemNamed('menuitem', 'Type'));
+    expect(active()).toBe(itemNamed('menuitem', REQ_STR.filterSection.type));
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
   });
 

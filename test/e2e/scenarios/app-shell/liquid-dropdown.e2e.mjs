@@ -211,7 +211,10 @@ await runScenario('liquid-dropdown', async ({ app, page }) => {
   assert(await lit(page), 'the arrow keys work in it');
   const parent = page.locator(`${MENU} .ctxmenu__item[aria-haspopup="menu"]`).first();
   await parent.hover();
-  await pollUntil(async () => (await page.locator(MENU).count()) === 2, 5000);
+  assert(
+    await pollUntil(async () => (await page.locator(MENU).count()) === 2, 5000),
+    'a submenu opens under the pointer',
+  );
   await motionAtRest(page, 'a submenu');
   const sub = await page.locator(MENU).nth(1).boundingBox();
   assert(Math.abs(sub.x - (free.x + free.width)) < 1, 'a submenu stands at the side of its menu');

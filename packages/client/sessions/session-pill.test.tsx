@@ -130,6 +130,17 @@ describe('SessionPill', () => {
     expect(menu()).toBeNull();
   });
 
+  it('Tab goes on from the pill and closes the menu', () => {
+    render([req({ id: 'a' }), req({ id: 'b', title: 'Second' })]);
+    click(trigger() as HTMLElement);
+    let before: Element | null = null;
+    // The browser moves on from here, right after the last listener.
+    window.addEventListener('keydown', () => (before = document.activeElement), { once: true });
+    press(items()[0] as HTMLElement, 'Tab');
+    expect(before).toBe(trigger());
+    expect(menu()).toBeNull();
+  });
+
   it('Esc closes the menu and returns focus to the pill', () => {
     render([req({ id: 'a' }), req({ id: 'b', title: 'Second' })]);
     click(trigger() as HTMLElement);

@@ -1,8 +1,8 @@
 import type { Entrance, Scrolls } from './content';
 import { type Found, toBox } from './found';
 import { inSteps } from './frames';
-import { INSIDE, wearMoving } from './host';
-import { hostRadius } from './joint';
+import { INSIDE, isWhole, wearMoving } from './host';
+import { hostRadius, onPixel } from './joint';
 import { FADING_S, Layer, type Panel, REPLACED } from './layer';
 import type { Box } from './piece';
 import { Pour, type Source } from './pour';
@@ -21,12 +21,11 @@ const EDGE_OF = { left: 0, up: 1, right: 2, down: 3 } as const;
 const SIDES = ['left', 'top', 'right', 'bottom'] as const;
 const holds = ([left, top, right, bottom]: Box, x: number, y: number) =>
   x >= left && x <= right && y >= top && y <= bottom;
-/** As the browser snaps what it paints, or the line would shift as the canvas goes. */
 const snapped = ([left, top, right, bottom]: Box): Box => [
-  Math.round(left),
-  Math.round(top),
-  Math.round(right),
-  Math.round(bottom),
+  onPixel(left),
+  onPixel(top),
+  onPixel(right),
+  onPixel(bottom),
 ];
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
@@ -98,11 +97,25 @@ export class PourLayer extends Layer<Pour> {
     const { piece } = panel;
     const source = this.sourceOf(panel, piece.source);
     const pressed = source.kind === 'joined' ? this.pressedIn(panel.panel, source) : undefined;
+    piece.follow(source);
     piece.close(source, pressed);
     this.putOn(panel);
     // Until it is back (see `advance`).
     panel.going = Number.POSITIVE_INFINITY;
+    this.stay(panel);
     return true;
+  }
+
+  /** The page can scroll on under a list that goes back. What it goes back into takes it along. */
+  private stay(panel: Panel<Pour>) {
+    const { piece, surface } = panel;
+    const host = surface.spec.pours?.joined?.();
+    if (!host?.isConnected || piece.source.kind !== 'joined') return;
+    piece.follow(this.sourceOf(panel, piece.source));
+    if (isWhole(host, host.getBoundingClientRect())) return;
+    // Half of the outline would stand over what hides the control.
+    this.takeOff(surface.spec.id);
+    panel.going = FADING_S;
   }
 
   private putOn({ surface: { spec } }: Pick<Found, 'surface'>) {
@@ -129,6 +142,7 @@ export class PourLayer extends Layer<Pour> {
 
   protected override advance(seconds: number) {
     const panels = [...this.panels];
+    for (const [, panel] of panels) if (panel.going === Number.POSITIVE_INFINITY) this.stay(panel);
     inSteps(seconds, (part) => {
       for (const [, { piece }] of panels) piece.step(part);
     });

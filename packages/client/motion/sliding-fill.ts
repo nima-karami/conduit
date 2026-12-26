@@ -156,15 +156,16 @@ const LIGHT = 'data-lit';
 
 /**
  * For a menu whose rows are lit by the pointer or by the focus and not by the page: one row at a
- * time has `data-lit`, the last one either came to, and its fill slides there.
+ * time has `data-lit`, the last one either came to, and its fill slides there. `opening` is false
+ * while there is no menu, and another value for each frame that `frame` comes to hold.
  */
 export function useSlidingLight(
   frame: RefObject<HTMLElement | null>,
   rows: string,
-  isOpen = true,
+  opening: string | boolean = true,
 ): void {
   useLayoutEffect(() => {
-    const list = isOpen ? frame.current : null;
+    const list = opening !== false ? frame.current : null;
     if (!list) return;
     let lit: HTMLElement | null = null;
     let running: Slide | null = null;
@@ -201,5 +202,5 @@ export function useSlidingLight(
       running?.stop();
       lit?.removeAttribute(LIGHT);
     };
-  }, [frame, rows, isOpen]);
+  }, [frame, rows, opening]);
 }

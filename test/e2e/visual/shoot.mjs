@@ -619,14 +619,18 @@ const SCENES = {
   },
 
   // Real presses: a list opens where its control was pressed, and only for a control that was.
-  async dropdowns({ page, clickText, dismiss, shot, nap }) {
+  async dropdowns({ page, clickText, dismiss, shot }) {
+    const opened = async () => {
+      await page.locator('.popover').first().waitFor();
+      await motionAtRest(page, 'a list');
+    };
     await dismiss();
     await openAccountSettings(page);
     await clickText('.settings__navitem', 'Appearance');
-    await nap(1000);
+    await motionAtRest(page, 'Appearance');
     const fields = page.locator('.settings__pane .selectfield');
     await fields.first().click();
-    await nap(1000);
+    await opened();
     await shot('dropdown-field-down');
     await page.keyboard.press('Escape');
     const last = fields.last();
@@ -635,15 +639,15 @@ const SCENES = {
       element.style.bottom = '20px';
     });
     await last.click();
-    await nap(1000);
+    await opened();
     await shot('dropdown-field-up');
     await page.keyboard.press('Escape');
     await last.evaluate((element) => element.removeAttribute('style'));
     await page.keyboard.press('Escape');
     await settingsGone(page);
-    await nap(500);
+    await motionAtRest(page, 'the workbench');
     await page.locator('.viewmenu__trigger:visible').first().click();
-    await nap(1000);
+    await opened();
     await shot('dropdown-more-menu');
     await page.keyboard.press('Escape');
   },
@@ -1015,6 +1019,7 @@ const {
   closeApp,
   finishScenario,
   launchApp,
+  motionAtRest,
   openChangesTab,
   openHistory,
   openReview,

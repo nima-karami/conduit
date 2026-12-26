@@ -112,6 +112,16 @@ export class Body {
     this.measure();
   }
 
+  /** All of it somewhere else, still in the same movement. */
+  shift(x: number, y: number) {
+    for (const edge of EDGES) {
+      const by = edge % 2 ? y : x;
+      for (const string of [this.at, this.goal, this.next])
+        for (let i = 0; i < POINTS; i++) string[edge][i] += by;
+    }
+    this.measure();
+  }
+
   /** The part of `mother` that lies in `box`: on her edges it has her shape and her movement. */
   static partOf(mother: Body, box: Box): Body {
     const part = new Body(box, mother.radius);

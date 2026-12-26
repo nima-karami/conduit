@@ -107,6 +107,18 @@ describe('closing', () => {
     });
     expect(furthest).toBeGreaterThan(FIELD[3] + 1);
   });
+  it('goes along with a field that is scrolled away under it', () => {
+    const pour = Pour.standing(BELOW, 10, DOWN);
+    pour.close(DOWN, 140);
+    run(pour, 0.06);
+    const { box } = pour;
+    pour.follow(joined([100, 150, 300, 188], 3));
+    expect(rounded(pour.box)).toEqual(rounded([box[0], box[1] - 50, box[2], box[3] - 50]));
+    expect(pour.neck?.box).toMatchObject({ 1: pour.neck?.at[1][0] });
+    run(pour, 0.8);
+    expect(pour.isOver).toBe(true);
+    expect(rounded(pour.neck?.box ?? FIELD)).toEqual([100, 150, 300, 188]);
+  });
   it('opens again from where it is', () => {
     const pour = Pour.standing(BELOW, 10, DOWN);
     pour.close(DOWN);

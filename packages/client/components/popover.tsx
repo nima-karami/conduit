@@ -1,8 +1,15 @@
-import type { CSSProperties, HTMLAttributes, ReactNode, Ref, RefObject } from 'react';
+import type {
+  CSSProperties,
+  HTMLAttributes,
+  KeyboardEvent,
+  ReactNode,
+  Ref,
+  RefObject,
+} from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { wearOpen } from '../motion/host';
-import { hostRadius } from '../motion/joint';
+import { isWhole, wearOpen } from '../motion/host';
+import { hostRadius, onPixel } from '../motion/joint';
 import { hostPaint, paintOf } from '../motion/paint';
 import type { Paint } from '../motion/shapes';
 import { type SurfaceSpec, useSurface } from '../motion/surfaces';
@@ -62,26 +69,11 @@ function shapeOf(control: Element): string {
   return id;
 }
 
-/** Scrolled half out of its pane, a control has no whole edge to be one shape with. */
-function isWhole(control: Element, { left, top, right, bottom }: Rect): boolean {
-  for (let at = control.parentElement; at; at = at.parentElement) {
-    if (getComputedStyle(at).overflow === 'visible') continue;
-    const box = at.getBoundingClientRect();
-    if (
-      left < box.left - 1 ||
-      top < box.top - 1 ||
-      right > box.right + 1 ||
-      bottom > box.bottom + 1
-    )
-      return false;
-  }
-  return true;
-}
-
+const placeOf = ({ left, top, right, bottom }: Rect) => `${left},${top},${right},${bottom}`;
 const isSame = (a: Joint, b: Joint) =>
   (['x', 'y', 'width', 'height', 'room', 'side', 'straight', 'radius', 'control'] as const).every(
     (key) => a[key] === b[key],
-  );
+  ) && placeOf(a.host) === placeOf(b.host);
 
 function controlAt(anchor: Rect, trigger: Element | null | undefined): HTMLElement | null {
   const known = trigger instanceof HTMLElement && standsAt(trigger, anchor) ? trigger : null;
@@ -89,12 +81,11 @@ function controlAt(anchor: Rect, trigger: Element | null | undefined): HTMLEleme
   return control && isWhole(control, anchor) ? control : null;
 }
 
-/** As the browser snaps what it paints. */
 const snapped = ({ left, top, right, bottom }: Rect): Rect => ({
-  left: Math.round(left),
-  top: Math.round(top),
-  right: Math.round(right),
-  bottom: Math.round(bottom),
+  left: onPixel(left),
+  top: onPixel(top),
+  right: onPixel(right),
+  bottom: onPixel(bottom),
 });
 
 const inPaint = ({ fill, edge }: Paint) =>
@@ -151,6 +142,25 @@ export function Popover({
 
   useOverlayEntry('popover', onEscape ?? onClose);
 
+  /** The control it was opened with. */
+  const controlOf = useCallback(
+    () => triggerRef?.current ?? found.current?.host?.control ?? null,
+    [triggerRef],
+  );
+
+  /** It is at the end of the page, and the next stop is the one after its control. */
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    rest.onKeyDown?.(e);
+    if (e.key !== 'Tab' || e.defaultPrevented || !(e.target instanceof Element)) return;
+    const list = e.target.closest('[role="menu"], [role="listbox"]');
+    const control = controlOf();
+    if (!list || !measureRef.current?.contains(e.target) || !(control instanceof HTMLElement))
+      return;
+    // Before the browser looks for the next stop.
+    control.focus();
+    onClose();
+  }
+
   function join(
     frame: HTMLElement,
     to: Rect,
@@ -161,6 +171,9 @@ export function Popover({
     if (isNew) found.current = { anchor: to, host: hostAt(to, triggerRef?.current) };
     const host = found.current?.host;
     if (!host) return null;
+    // Its label or what is in it can change while its list is open.
+    const now = host.control.getBoundingClientRect();
+    if (!isNew && now.width > 0) host.host = snapped(now);
     const held = isNew ? undefined : placed.current?.side;
     const place = joinPopover(host.host, size, viewport, { align, side, held });
     const { borderTopLeftRadius, borderBottomRightRadius } = getComputedStyle(frame);
@@ -178,7 +191,12 @@ export function Popover({
       const { control, side: at, paint } = joint;
       const toward = at === 'below' ? 'down' : 'up';
       const pours = { toward, paint, joined: () => control } as const;
-      return { id: shapeOf(control), layer: 'pour', pours };
+      return {
+        id: shapeOf(control),
+        layer: 'pour',
+        pours,
+        stands: `${joint.y},${placeOf(joint.host)}`,
+      };
     }
     const spec = {
       id: `popover:${id}`,
@@ -237,6 +255,7 @@ export function Popover({
     // prop change.
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    if (found.current?.host) ro.observe(found.current.host.control);
     return () => ro.disconnect();
   }, [at?.x, at?.y, anchor, width, align, side, gap, beside, height]);
 
@@ -280,7 +299,7 @@ export function Popover({
       onClose();
     };
     window.addEventListener('mousedown', onDown, true);
-    // Capture-phase so a scroll in ANY container (anchor moved) dismisses, not just window
+    // Capture-phase so a scroll in any container that moves the anchor dismisses, not just window
     // scroll — EXCEPT a scroll inside the frame's own overflow (tall popovers scroll
     // themselves), or it would dismiss the instant you drag its scrollbar. A scroll inside the
     // trigger doesn't move the trigger either: a text field scrolls its own text once it overflows.
@@ -294,6 +313,9 @@ export function Popover({
         openedOver(target)
       )
         return;
+      // The app scrolls lists and terminals by itself: only what holds the control moves it.
+      const control = controlOf() ?? (beside ? insideRef?.current : null);
+      if (control && !target.contains(control)) return;
       onClose();
     };
     if (!stays) {
@@ -307,7 +329,7 @@ export function Popover({
       window.removeEventListener('blur', onClose);
       window.removeEventListener('resize', onClose);
     };
-  }, [onClose, triggerRef, insideRef, stays]);
+  }, [onClose, triggerRef, insideRef, stays, beside, controlOf]);
 
   return createPortal(
     <div
@@ -324,6 +346,7 @@ export function Popover({
         ...(joint && frameStyle(joint)),
       }}
       {...rest}
+      onKeyDown={onKeyDown}
     >
       {joint && <Seam joint={joint} />}
       {children}

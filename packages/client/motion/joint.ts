@@ -11,6 +11,12 @@ export const filletOf = (depth: number, hostRadius: number) =>
 export const overlapOf = (depth: number, radius: number, hostRadius: number) =>
   Math.max(0, Math.min(radius + hostRadius + 1, depth - hostRadius));
 
+/** As the browser snaps what it paints, or a line would shift as the canvas goes. */
+export function onPixel(value: number): number {
+  const scale = window.devicePixelRatio || 1;
+  return Math.round(value * scale) / scale;
+}
+
 const ROUNDEST = 10;
 /** How round the control's own corners are, as far as the shared outline follows them. */
 export function hostRadius(element: Element): number {

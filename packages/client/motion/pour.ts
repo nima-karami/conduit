@@ -200,6 +200,20 @@ export class Pour implements Outline {
     });
   }
 
+  /** Its control stands somewhere else now, and all of it goes there at once. */
+  follow(source: Source) {
+    const before = this.source;
+    this.source = source;
+    if (source.kind !== 'joined' || before.kind !== 'joined') return;
+    const [x, y] = [source.host[0] - before.host[0], source.host[1] - before.host[1]];
+    if (!x && !y) return;
+    this.list.shift(x, y);
+    this.neck?.shift(x, y);
+    this.at += across(source.toward) ? y : x;
+    const [left, top, right, bottom] = this.target;
+    this.target = [left + x, top + y, right + x, bottom + y];
+  }
+
   /** `pressed` is where a row was chosen, if one was. */
   close(source: Source, pressed?: number) {
     this.source = source;

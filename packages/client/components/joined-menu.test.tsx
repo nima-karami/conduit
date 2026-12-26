@@ -9,6 +9,7 @@ import type { Box } from '../motion/piece';
 import type { Shape } from '../motion/shapes';
 import { triggerMenu } from '../workbench/menu-position';
 import { ContextMenu } from './context-menu';
+import { Popover } from './popover';
 
 const gpu = vi.hoisted(() => ({ drawn: [] as { on?: string; shapes: readonly Shape[] }[] }));
 vi.mock('../motion/shapes', () => ({
@@ -156,5 +157,71 @@ describe('a list and its field', () => {
     expect(document.querySelectorAll('canvas[data-motion], [data-moving]')).toHaveLength(0);
     expect(field().style.background).toBe(FILL);
     expect(win.waiting).toBe(0);
+  });
+
+  it('stay in line when the field changes its size or place', async () => {
+    await show('below');
+    win.put(field(), [80, 100, 300, 170]);
+    await act(async () => win.layout());
+    const { left, top, width } = menu().style;
+    expect([left, top, width]).toEqual(['80px', '170px', '220px']);
+  });
+
+  it('keep to the pixels of a scaled screen', async () => {
+    vi.stubGlobal('devicePixelRatio', 1.25);
+    await show('below', [100, 100, 300, 138.4]);
+    expect(menu().style.top).toBe('138.4px');
+  });
+
+  it('go together when the page scrolls on under them', async () => {
+    stop = startMotion(document.body.appendChild(document.createElement('div')));
+    await show(null);
+    win.hide(false);
+    await show('below');
+    win.put(menu(), [100, 138, 300, 260]);
+    await act(async () => win.layout());
+    win.run(2000);
+    await show(null);
+    win.layout();
+    win.run(50);
+    win.put(field(), [100, 60, 300, 98]);
+    win.frame();
+    const neck = gpu.drawn[gpu.drawn.length - 1].shapes[0];
+    expect(Math.abs(neck.box[1] - 60)).toBeLessThan(3);
+
+    const pane = document.body.appendChild(document.createElement('div'));
+    pane.style.overflow = 'auto';
+    win.put(pane, [0, 80, 400, 400]);
+    pane.append(host);
+    win.frame();
+    // Half hidden, it has its own look again and what is left of the picture fades.
+    expect(field().style.background).toBe(FILL);
+    win.run(200);
+    expect(document.querySelectorAll('canvas[data-motion]')).toHaveLength(0);
+  });
+});
+
+describe('a scroll', () => {
+  it('closes a menu only where it moves its control', async () => {
+    const closed = vi.fn();
+    const trigger = document.body.appendChild(document.createElement('button'));
+    const pane = document.body.appendChild(document.createElement('div'));
+    win.put(trigger, FIELD);
+    const popover = (
+      <Popover
+        anchor={trigger.getBoundingClientRect()}
+        triggerRef={{ current: trigger }}
+        onClose={closed}
+      >
+        text
+      </Popover>
+    );
+    await act(async () => root.render(popover));
+    win.frame();
+    pane.dispatchEvent(new Event('scroll'));
+    expect(closed).not.toHaveBeenCalled();
+    pane.append(trigger);
+    pane.dispatchEvent(new Event('scroll'));
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 });

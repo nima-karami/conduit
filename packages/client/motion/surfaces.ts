@@ -34,6 +34,8 @@ export interface SurfaceSpec {
   pours?: Pouring | undefined;
   /** What it shows, where that can change without another element: other content is uncovered anew. */
   shows?: string;
+  /** Where it stands, if that can change without its size. */
+  stands?: string;
   /** What is on it, and on what is joined to it, goes along when it stands somewhere else. */
   rides?: boolean;
   /** It has no panel: it stands on the background, once nothing that moves is over its place. */
@@ -84,7 +86,7 @@ export function useSurface(ref: RefObject<HTMLElement | null>, spec: SurfaceSpec
     const element = spec && ref.current;
     const known = surface.current;
     if (spec && known && known.element === element && known.spec.id === spec.id) {
-      const other = known.spec.shows !== spec.shows;
+      const other = known.spec.shows !== spec.shows || known.spec.stands !== spec.stands;
       known.spec = spec;
       if (other) watcher?.changed(known);
       return;

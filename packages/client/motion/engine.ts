@@ -17,6 +17,7 @@ const beingDragged = () => !!document.querySelector('body.resizing, [data-resizi
 
 const change = (layer: Layer, next: ReadonlyMap<string, Found>) => layer.change(next);
 const leave = (layer: Layer, surface: Surface) => layer.leaving(surface);
+const forget = (layer: Layer, id: string) => layer.forget(id);
 function paint(layer: Layer, renderer: Renderer) {
   if (layer.moving) layer.paint(renderer);
 }
@@ -24,10 +25,6 @@ function advance(layer: Layer, seconds: number) {
   if (!layer.moving) return;
   layer.step(seconds);
   if (!layer.moving) layer.release();
-}
-
-function forget(layer: Layer, id: string) {
-  layer.forget(id);
 }
 
 /** Moves the surfaces from where they were to where the page puts them, whenever it does. */
