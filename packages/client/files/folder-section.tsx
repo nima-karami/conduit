@@ -16,6 +16,7 @@ import type { ActiveTarget } from '../active-target';
 import { fsMutate, post, subscribe } from '../bridge';
 import type { MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
+import { useRemovable } from '../components/row-removal';
 import type { OpenMode } from '../editor/docs';
 import type { HtmlView } from '../html/html-view-store';
 import { IconFolder, IconPlus } from '../icons';
@@ -241,8 +242,13 @@ export function FolderSection({
     const el = treeRef.current;
     const scroller = el?.closest<HTMLElement>('.rightpane__scroll--files');
     if (!el || !scroller) return;
+    // A section on its way to its place counts from the place (motion/moving-rows.ts).
+    const off = Number.parseFloat(el.parentElement?.style.translate.split(' ')[1] ?? '') || 0;
     const top =
-      el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      el.getBoundingClientRect().top -
+      off -
+      scroller.getBoundingClientRect().top +
+      scroller.scrollTop;
     if (Math.abs(top - sectionTopRef.current) > 0.5) setSectionTop(top);
   });
 
@@ -859,11 +865,13 @@ export function FolderSection({
   // Only a selection of one row slides: the fill of several would jump from one to another as a
   // windowed list scrolls.
   useSlidingFill(treeRef, '.filerow[data-lone]');
-  useMovingRows(
-    treeRef,
-    rows.map((r) => r.node.path),
-    filePathOf,
-    false,
+  useRemovable(
+    useMovingRows(
+      treeRef,
+      rows.map((r) => r.node.path),
+      filePathOf,
+      false,
+    ),
   );
 
   // Rows that must stay mounted regardless of scroll. An active inline draft must never unmount
@@ -965,6 +973,7 @@ export function FolderSection({
 
   return (
     <div
+      data-row={key}
       className={`files-section${pane.dropTargetPath === root ? ' files-section--droptarget' : ''}`}
       role="group"
       aria-label={section.label}

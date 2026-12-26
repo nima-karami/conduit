@@ -3,7 +3,7 @@ import { compareCells, type TableView } from '../table/table-view';
 import { ROLES_STR as STR } from './people-strings';
 
 /** The permissions that have a column, each under its own id. */
-export const ROLE_PERMISSIONS = [
+const ROLE_PERMISSIONS = [
   'machines.bring',
   'library.propose',
   'library.approve',

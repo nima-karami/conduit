@@ -4,6 +4,7 @@ import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'reac
 import { ConfirmDialog, type ConfirmState } from '../../components/confirm-dialog';
 import { ContextMenu, type MenuEntry, type MenuState } from '../../components/context-menu';
 import { isSecondPress } from '../../components/menu-button';
+import { removingRow } from '../../components/row-removal';
 import { requestHost } from '../../host-request';
 import { MCP_STR } from '../../messages/conduit-mcp-strings';
 import { agentRow, openFrom } from '../../motion/travellers';
@@ -121,13 +122,15 @@ export function useAgentActions(): AgentActions {
     };
 
     const stop = (row: AgentRow) => {
-      const end = () =>
-        change(
+      const end = () => {
+        removingRow(row.key);
+        return change(
           row,
           { type: 'kill' },
           (session) => !session || session.state === 'ended',
           AGENTS_STR.stop.failed(row.session.title),
         );
+      };
       if (endWithUnsavedText(address(row), end)) return;
       setConfirm({
         title: AGENTS_STR.stop.title(row.session.title),
@@ -249,6 +252,8 @@ export function useAgentActions(): AgentActions {
                   confirmLabel: MENU.remove,
                   danger: true,
                   onConfirm: async () => {
+                    // Its heading, where the table is grouped by space.
+                    removingRow(`group ${space.id}`);
                     const removed = await store.cloud.call('DELETE spaces/:id', {
                       params: { id: space.id },
                     });

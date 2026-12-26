@@ -126,6 +126,11 @@
 .people__suspended > .btn {
   margin: 8px 12px 0;
 }
+.person,
+.people__suspended {
+  /* The moving rows measure from here (motion/moving-rows.ts). */
+  position: relative;
+}
 .person {
   flex: 1;
   min-width: 0;

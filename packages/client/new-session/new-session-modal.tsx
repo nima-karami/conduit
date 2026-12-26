@@ -815,6 +815,7 @@ export function NewSessionModal({
   if (browsing && folderCalls)
     return (
       <ModalLayer
+        pops
         surface={{ id: 'new-agent', shows: 'folders' }}
         onDismiss={() => setBrowsing(null)}
       >
@@ -851,6 +852,7 @@ export function NewSessionModal({
     const leave = () => onStarted(undelivered.id, undelivered.dropped);
     return (
       <ModalLayer
+        pops
         surface={{ id: 'new-agent', shows: 'message' }}
         handedOn={startedRef}
         onDismiss={leave}
@@ -904,6 +906,7 @@ export function NewSessionModal({
 
   return (
     <ModalLayer
+      pops
       surface={{ id: 'new-agent', shows: 'agent' }}
       handedOn={startedRef}
       onDismiss={dismiss}

@@ -65,7 +65,7 @@ export function PermissionsUpgradeDialog({
   );
   const summary = migration.summary ?? [];
   return (
-    <ModalLayer onDismiss={() => {}}>
+    <ModalLayer pops onDismiss={() => {}}>
       <div
         ref={ref}
         className="modal modal--upgrade"

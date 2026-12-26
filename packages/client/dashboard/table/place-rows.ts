@@ -80,6 +80,8 @@ export function layOut<R extends PlacedRow, G extends RowGroup<R>>(
 export function useMoves(
   body: RefObject<HTMLElement | null>,
   entries: readonly { key: string; top: number }[],
+  /** Set while something else takes the rows to their places (./table-motion.tsx). */
+  elsewhere?: RefObject<boolean>,
 ): void {
   const last = useRef<{
     entries: typeof entries | null;
@@ -93,14 +95,17 @@ export function useMoves(
     const state = last.current;
     if (state.entries !== entries) {
       state.entries = entries;
-      state.from = state.tops;
+      state.from = elsewhere?.current ? new Map() : state.tops;
+      if (elsewhere) elsewhere.current = false;
       state.tops = new Map(entries.map((entry) => [entry.key, entry.top]));
       state.until = performance.now() + 100;
       state.moved = new Set();
     }
     if (performance.now() > state.until || state.from.size === 0 || motionLevel() !== 'full')
       return;
-    for (const element of body.current?.querySelectorAll<HTMLElement>('[data-key]') ?? []) {
+    for (const element of body.current?.querySelectorAll<HTMLElement>(
+      '[data-key]:not([aria-hidden])',
+    ) ?? []) {
       const key = element.dataset.key ?? '';
       if (state.moved.has(key)) continue;
       state.moved.add(key);

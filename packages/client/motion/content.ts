@@ -74,13 +74,14 @@ export class Content {
   }
   /**
    * `laid` is the element's place and `panel` what it stands on. What stays while its panel goes
-   * elsewhere is still `away` from its place, and is not seen past `end`.
+   * elsewhere is still `away` from its place, or that far `down`, and is not seen past `end`.
    */
-  paint(laid: Box, { window: piece, target }: Outline, away = 0, end = laid[2]) {
+  paint(laid: Box, { window: piece, target }: Outline, away = 0, end = laid[2], down = 0) {
     const { style } = this.element;
     const x = Math.abs(away) > 0.2 ? away : 0;
-    style.translate = x ? `${x.toFixed(1)}px` : '';
-    const own: Box = [laid[0] + x, laid[1], laid[2] + x, laid[3]];
+    const y = Math.abs(down) > 0.2 ? down : 0;
+    style.translate = x || y ? `${x.toFixed(1)}px ${y.toFixed(1)}px` : '';
+    const own: Box = [laid[0] + x, laid[1] + y, laid[2] + x, laid[3] + y];
     const { how, toward = 'bottom' } = this.entrance ?? {};
     const wiped = how === 'wipe';
     const isFaded = how === 'fade' || (wiped && this.shown === 0);

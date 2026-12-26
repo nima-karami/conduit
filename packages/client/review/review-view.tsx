@@ -62,7 +62,7 @@ import { gitAction } from '../bridge';
 import { ConfirmDialog, type ConfirmState } from '../components/confirm-dialog';
 import { ContextMenu, type MenuItem, type MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
-import { openedFrom } from '../components/surface-origin';
+import { inPaint, poppedFrom } from '../components/surface-origin';
 import { forgetEvictedRequests, pinDiffs } from '../content-cache';
 import type { OpenMode, ReviewSource } from '../editor/docs';
 import { useFocusTargetRef } from '../editor/focus-targets';
@@ -81,6 +81,7 @@ import {
 import { ImageDiff } from '../images/image-diff';
 import { middleClickProps } from '../middle-click';
 import { useSurface } from '../motion/surfaces';
+import { type Group, useUnfolding } from '../motion/unfolding';
 import { DetachedNotes, NoteComposer, NoteThread } from '../notes/note-thread';
 import { pushToast } from '../overlays/toast-store';
 import { useEscapeKey } from '../overlays/use-escape-key';
@@ -114,7 +115,7 @@ import {
   type ReviewListState,
   VIEW_STATE_DEBOUNCE_MS,
 } from '../view-state-store';
-import { type Rect, triggerMenu } from '../workbench/menu-position';
+import { triggerMenu } from '../workbench/menu-position';
 import { menuToggleIntent } from '../workbench/menu-toggle';
 import {
   applyHunkAction,
@@ -1638,6 +1639,10 @@ export function ReviewView({
     requestOnce(abs);
   });
 
+  // A card folds by itself; the list hears of it, to move what is below in the same commit.
+  const [turns, setTurns] = useState(0);
+  const [turned] = useState(() => () => setTurns((count) => count + 1));
+  useUnfolding(scrollerRef, String(turns), CARDS);
   const setCardUi = useStableCallback((key: string, next: CardUiState) => {
     const previous = uiCacheRef.current.get(key);
     uiCacheRef.current.set(key, next);
@@ -2612,6 +2617,7 @@ export function ReviewView({
                   currentHunkIndex={key === currentPath ? (current?.hunkIndex ?? -1) : -1}
                   onSetCurrent={setCurrentFromCard}
                   onHunkCount={reportHunkCount}
+                  onTurn={turned}
                   notes={notesByKey.get(key) ?? EMPTY_NOTES}
                   notesReady={notesLoaded(notesSnapshot, normalizeRoot(c.repoRoot))}
                   composer={composer?.key === key ? composer : null}
@@ -2734,18 +2740,29 @@ function ReviewGroupHead({ group }: { group: ReviewGroup }) {
   );
 }
 
+/** A file folds: its chevron turns and what is below rides. The cards are windowed. */
+const CARDS: Group = {
+  blocks: '.rcard, .review__group',
+  lines: '.rcard > div[id]',
+  chevron: '.rcard__chev',
+  owns: (card, _body, stoodIn) => stoodIn.includes(card),
+  outlined: true,
+};
+
 /** The `?` panel. Its content is REVIEW_KEY_HELP so the printed table and the bound keys are one
  *  source (packages/client/review/review-keymap.ts) and can't drift apart. */
 function ReviewKeyHelp({ onClose }: { onClose: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
-  const [opener] = useState(openedFrom);
-  useSurface(panel, {
-    id: 'review-help',
-    layer: 'dialog',
-    from: () => opener?.() ?? null,
-  });
+  const [popping] = useState(poppedFrom);
+  useSurface(panel, { id: 'review-help', layer: 'dialog', pops: popping });
   return (
-    <div ref={panel} className="review__help" role="dialog" aria-label="Review keyboard shortcuts">
+    <div
+      ref={panel}
+      className="review__help"
+      role="dialog"
+      aria-label="Review keyboard shortcuts"
+      style={popping.paint ? inPaint(popping.paint) : undefined}
+    >
       <div className="review__helphead">
         <span>Keyboard</span>
         <button type="button" className="review__helpclose" aria-label="Close" onClick={onClose}>
@@ -2806,6 +2823,7 @@ const ReviewFileCard = memo(function ReviewFileCard({
   currentHunkIndex,
   onSetCurrent,
   onHunkCount,
+  onTurn,
   notes,
   notesReady,
   composer,
@@ -2859,6 +2877,7 @@ const ReviewFileCard = memo(function ReviewFileCard({
   currentHunkIndex: number;
   onSetCurrent: (key: string, hunkIndex: number) => void;
   onHunkCount: (key: string, count: number) => void;
+  onTurn: () => void;
   /** This file's notes, at whatever line they were last saved on. */
   notes: readonly ReviewNote[];
   /** False until the first `review:notes` push for this repo — the load gate (§4). */
@@ -3037,7 +3056,10 @@ const ReviewFileCard = memo(function ReviewFileCard({
           aria-current={isCurrentFile && currentHunkIndex < 0 ? 'true' : undefined}
           aria-controls={collapsed ? undefined : bodyId}
           aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${change.path}`}
-          onClick={() => setUi((prev) => ({ ...prev, collapsed: !prev.collapsed }))}
+          onClick={() => {
+            setUi((prev) => ({ ...prev, collapsed: !prev.collapsed }));
+            onTurn();
+          }}
         >
           <IconChevron
             size={12}

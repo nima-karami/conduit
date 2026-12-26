@@ -10,6 +10,7 @@ import { pathForDroppedFile } from '../../bridge';
 import { ConfirmDialog, type ConfirmState } from '../../components/confirm-dialog';
 import { ContextMenu, type MenuState } from '../../components/context-menu';
 import { hangOn, isSecondPress } from '../../components/menu-button';
+import { removingRow } from '../../components/row-removal';
 import { clipboardPathText } from '../../files/clipboard-paths';
 import { requestHost } from '../../host-request';
 import { IconWarning } from '../../icons';
@@ -27,11 +28,14 @@ import { libraryError, useLibraryState } from '../../library/library-state';
 import { LIBRARY_STR as S } from '../../library/library-strings';
 import { useConduitMcp } from '../../messages/use-conduit-mcp';
 import { useMovingRows } from '../../motion/moving-rows';
+import { type Group, useUnfolding } from '../../motion/unfolding';
 import { pushToast } from '../../overlays/toast-store';
 
 const ROW_MENU_MIN_WIDTH = 235;
 const PICK_TIMEOUT_MS = 30 * 60_000;
 const rowIdOf = (element: HTMLElement) => element.dataset.row ?? null;
+/** Who reads a collection, chosen below its heading. */
+const READERS: Group = { blocks: '.library-detail > *', lines: '.library-detail-title > label' };
 const idPart = () => crypto.randomUUID().slice(0, 8);
 const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? S.fallbackFolder;
 
@@ -90,6 +94,8 @@ export function LocalFolders({
   const listRef = useRef<HTMLUListElement>(null);
   const newRef = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
+  useUnfolding(detailRef, editing, READERS);
 
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const draft =
@@ -531,11 +537,14 @@ export function LocalFolders({
   }
 
   async function removeSource(entry: LibraryCollection, source: LibrarySource) {
+    // Its row in the tree (../../library/library-preview.tsx).
+    const removal = removingRow(`${entry.id}/${source.id}/`);
     if (!(await editSources(entry.id, (sources) => sources.filter(({ id }) => id !== source.id))))
       return;
     pushToast({
       variant: 'info',
       message: S.removed(source.name),
+      removal,
       action: {
         label: S.undo,
         run: () => void library.restoreSource(entry.id, source),
@@ -722,6 +731,7 @@ export function LocalFolders({
             </footer>
           </aside>
           <section
+            ref={detailRef}
             className="library-detail"
             aria-label={role ? S.viewingAs(role.name) : (collection?.name ?? S.browserLabel)}
           >

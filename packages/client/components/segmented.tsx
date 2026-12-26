@@ -1,6 +1,6 @@
 import type { FocusEvent, KeyboardEvent, ReactNode } from 'react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { useSlidingFill } from '../motion/sliding-fill';
+import { DROP, useSlidingFill } from '../motion/sliding-fill';
 import './segmented.css';
 
 export interface SegmentOption<T extends string = string> {
@@ -62,7 +62,7 @@ export function Segmented<T extends string>({
 }: SegmentedProps<T>) {
   const group = useRef<HTMLDivElement>(null);
   const tabs = variant === 'tabs';
-  useSlidingFill(group, '.segmented__option--on');
+  useSlidingFill(group, '.segmented__option--on', DROP);
   // Manual activation only: the option holding focus owns the tab stop until focus leaves.
   const [focused, setFocused] = useState<T | null>(null);
   const open = options.filter((o) => !o.disabled);

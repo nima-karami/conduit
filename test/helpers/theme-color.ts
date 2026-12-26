@@ -76,8 +76,10 @@ export const VARIANTS = THEMES.flatMap((t) => {
 export function resolve(tokens: Record<string, string>, name: string): string {
   const raw = tokens[name];
   if (!raw) throw new Error(`token ${name} is not declared`);
-  const ref = /^var\((--[\w-]+)\)$/.exec(raw);
-  return ref ? resolve(tokens, ref[1]) : raw;
+  const ref = /^var\((--[\w-]+)(?:,\s*var\((--[\w-]+)\))?\)$/.exec(raw);
+  if (!ref) return raw;
+  // A surface that has its opener's colours names its own as the fallback.
+  return resolve(tokens, ref[2] && !tokens[ref[1]] ? ref[2] : ref[1]);
 }
 
 export function channels(hex: string): [number, number, number] {

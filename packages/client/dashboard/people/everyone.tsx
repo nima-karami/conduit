@@ -11,6 +11,7 @@ import * as z from 'zod';
 import { EmptyState } from '../../components/empty-state';
 import { PersonMark } from '../../components/person-mark';
 import { IconCheck, IconClose, IconCopy } from '../../icons';
+import { useMovingRows } from '../../motion/moving-rows';
 import { useSlidingFill } from '../../motion/sliding-fill';
 import { AccountDialog, type AccountQuestion } from '../../pages/account-dialog';
 import { lastUsed } from '../../pages/account-strings';
@@ -27,6 +28,8 @@ import { useNavigation, useNetworkStore } from '../../shell/seams';
 import { PEOPLE_STR as STR } from './people-strings';
 import { inviteName, useInvites } from './use-invites';
 import type { PeopleNetwork } from './use-people';
+
+const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
 function moveBetweenRows(e: KeyboardEvent<HTMLElement>) {
   const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.people__row')];
@@ -189,6 +192,8 @@ export function Suspended({ here }: { here: PeopleNetwork }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState<AccountQuestion | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const removing = useMovingRows(form, null, rowKeyOf, false, 'li[data-row]');
   const { me } = here.directory;
   const mine = all.value?.filter(({ person }) => person === me) ?? [];
   const id = here.network.id;
@@ -224,9 +229,10 @@ export function Suspended({ here }: { here: PeopleNetwork }) {
       () => cloud.call('POST networks/:id/leave', { params: { id: network } }),
     );
   const askRemove = (person: string, name: string) =>
-    ask(STR.removeTitle(name), STR.staysOut(name), STR.removeAction, () =>
-      cloud.call('DELETE networks/:id/people/:person', { params: { id, person } }),
-    );
+    ask(STR.removeTitle(name), STR.staysOut(name), STR.removeAction, () => {
+      removing(person);
+      return cloud.call('DELETE networks/:id/people/:person', { params: { id, person } });
+    });
 
   async function confirm() {
     setBusy(true);
@@ -272,6 +278,7 @@ export function Suspended({ here }: { here: PeopleNetwork }) {
       ))}
       {others.length > 0 && (
         <form
+          ref={form}
           className="people__suspended"
           onSubmit={(e) => {
             e.preventDefault();
@@ -281,7 +288,7 @@ export function Suspended({ here }: { here: PeopleNetwork }) {
           <p>{STR.restored}</p>
           <ul>
             {others.map(({ person, personName, role }) => (
-              <li key={person}>
+              <li key={person} data-row={person}>
                 <label>
                   <input
                     type="checkbox"

@@ -1334,6 +1334,8 @@ body.resizing .panel__resize::after {
 /* ---------- Spaces (sidebar-agent-tree spec §3) ----------
    A Space row is a filter button: a name and a count. */
 .spaces {
+  /* The moving rows measure from here (motion/moving-rows.ts). */
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
@@ -1468,6 +1470,12 @@ body.resizing .panel__resize::after {
   display: flex;
   align-items: center;
   opacity: 0.7;
+}
+.proj__chevron svg {
+  transition: transform calc(0.3s * var(--motion)) var(--ease-spring);
+}
+.proj__chevron--open {
+  transform: rotate(90deg);
 }
 .proj__name {
   flex: 1 1 auto;
@@ -1676,7 +1684,7 @@ body.resizing .panel__resize::after {
   }
 }
 .session__chev {
-  transition: transform calc(0.12s * var(--motion));
+  transition: transform calc(0.3s * var(--motion)) var(--ease-spring);
 }
 .session__chev--open {
   transform: rotate(90deg);
@@ -2691,8 +2699,8 @@ body.resizing .panel__resize::after {
 .compare-dialog {
   width: 560px;
   max-width: calc(100vw - 48px);
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
   padding: 0 24px 20px;
@@ -3681,9 +3689,8 @@ body.gh-resizing {
 .term-find--md {
   top: 46px;
 }
-/* The terminal's own bar is uncovered by the motion engine instead. */
-.term-find--md,
-.term-find--review {
+/* Where the motion engine takes the bar, it uncovers it instead. */
+.term-find--md:not([data-surface]) {
   animation: modal-fade calc(0.1s * var(--motion)) ease;
 }
 .term-find__count {
@@ -4935,6 +4942,8 @@ body.gh-resizing {
   padding: 0 8px 12px 9px;
 }
 .rightpane > .rightpane__scroll--files {
+  /* The folders' motion measures from here (motion/moving-rows.ts). */
+  position: relative;
   padding-top: 6px;
 }
 .changes__header + .rightpane__scroll {
@@ -6471,9 +6480,9 @@ body.gh-resizing {
   box-sizing: border-box;
   width: min(680px, calc(100vw - 32px));
   max-height: 90vh;
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
-  background: var(--raise);
+  background: var(--popover-background, var(--raise));
   color: var(--text);
   box-shadow: var(--elev-3);
 }
@@ -7780,6 +7789,16 @@ body[data-palette-hung] .omnibar {
   letter-spacing: var(--label-track);
   text-transform: var(--label-case);
 }
+/* Gives under the press and springs back, filled or emptied. */
+.viewmenu__chip {
+  transition:
+    scale calc(0.3s * var(--motion)) var(--ease-spring),
+    background-color calc(0.2s * var(--motion)),
+    color calc(0.2s * var(--motion));
+}
+.viewmenu__chip:active {
+  scale: 0.92;
+}
 .viewmenu__chip[aria-checked="true"] {
   border-color: var(--state-sel-edge);
   background: var(--state-sel-bg);
@@ -8048,6 +8067,29 @@ button.toggle--on .toggle__knob {
     left calc(0.42s * var(--motion)) var(--ease-spring),
     right calc(0.2s * var(--motion)) cubic-bezier(0.2, 0.8, 0.3, 1);
 }
+/* Long, it is thin, like a drop on its way. Two names, so that each flip starts it again. */
+button.toggle[data-flipped] .toggle__knob {
+  animation: toggle-knob-off calc(0.42s * var(--motion)) ease-out;
+}
+button.toggle--on[data-flipped] .toggle__knob {
+  animation-name: toggle-knob-on;
+}
+@keyframes toggle-knob-off {
+  30% {
+    scale: 1 0.76;
+  }
+  70% {
+    scale: 1 1.06;
+  }
+}
+@keyframes toggle-knob-on {
+  30% {
+    scale: 1 0.76;
+  }
+  70% {
+    scale: 1 1.06;
+  }
+}
 button.toggle:enabled:active .toggle__knob {
   right: 13px;
 }
@@ -8087,12 +8129,17 @@ input[type="radio"]::before {
   content: "";
   position: absolute;
 }
+/* A drop that fills the box: across first and then down, so that it squashes as it lands. */
 input[type="checkbox"]::before {
   inset: -1.5px;
-  border-radius: var(--r-knob);
+  border-radius: 50%;
   background: var(--accent-fill);
-  transform: scale(0);
-  transition: transform calc(0.26s * var(--motion)) var(--ease-spring);
+  transform: scaleX(0);
+  scale: 1 0;
+  transition:
+    transform calc(0.24s * var(--motion)) var(--ease-spring),
+    scale calc(0.38s * var(--motion)) cubic-bezier(0.3, 1.6, 0.4, 1),
+    border-radius calc(0.3s * var(--motion)) ease-in;
 }
 input[type="radio"]::before {
   inset: 3.5px;
@@ -8105,7 +8152,11 @@ input[type="checkbox"]:is(:checked, :indeterminate),
 input[type="checkbox"]:is(:checked, :indeterminate)::before {
   border-color: var(--accent-fill);
 }
-input[type="checkbox"]:is(:checked, :indeterminate)::before,
+input[type="checkbox"]:is(:checked, :indeterminate)::before {
+  border-radius: var(--r-knob);
+  transform: scaleX(1);
+  scale: 1;
+}
 input[type="radio"]:checked::before {
   transform: scale(1);
 }
@@ -8925,8 +8976,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   z-index: 5;
   min-width: 260px;
   padding: 10px 12px;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
 }
@@ -9080,6 +9131,27 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   border-radius: 0;
   background: transparent;
   padding: 3px 12px;
+  animation: review-find-row calc(0.3s * var(--motion)) var(--ease-spring);
+}
+/* It comes out from under the header and goes back under it, and the body below goes along. */
+@keyframes review-find-row {
+  from {
+    margin-top: -28px;
+    clip-path: inset(28px 0 0);
+  }
+}
+.term-find--review.term-find--leaving {
+  pointer-events: none;
+  animation: review-find-leaves calc(0.22s * var(--motion)) ease-in forwards;
+}
+@keyframes review-find-leaves {
+  from {
+    clip-path: inset(0);
+  }
+  to {
+    margin-top: -28px;
+    clip-path: inset(28px 0 0);
+  }
 }
 /* The bar spans the document, so the status takes the slack and the controls hug the right
    edge — left-packed they would float in the middle of an empty row. */
@@ -10795,8 +10867,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   position: relative;
   width: 92vw;
   height: 90vh;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   overflow: hidden;
   box-shadow: var(--elev-3);
@@ -11028,8 +11100,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .tmdlg {
   width: min(620px, 92vw);
   padding: 0 24px 20px;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
 }
@@ -12122,6 +12194,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--text-faint);
 }
 .mcpmsg-compose__field {
+  /* The attachments are placed by their offsets in it (motion/chips.ts). */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -12238,6 +12312,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 /* Settings → MCP agent CLI rows and project entries (docs/specs/archive/2026-10-27-conduit-mcp-install.md §8, §10). */
 .mcp-install-row,
 .mcp-project__cli {
+  /* The moving rows measure from here (motion/moving-rows.ts). */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -13061,8 +13137,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   }
 }
 .reqtpl-popup .reqtpl {
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
 }
@@ -13689,6 +13765,11 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   margin: 0;
   color: var(--text-dim);
   text-align: right;
+}
+/* The moving rows measure from these two (motion/moving-rows.ts). */
+.permissions-stack--grants,
+.permissions-grants {
+  position: relative;
 }
 .permissions-stack > :is(h2, h3, h4, p, ul, fieldset) {
   margin: 0;
@@ -14475,6 +14556,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   border-top: 1px solid var(--border);
 }
 .library-tree {
+  /* The moving rows measure from here (motion/moving-rows.ts). */
+  position: relative;
   width: 100%;
   min-width: 450px;
   table-layout: fixed;
@@ -14597,6 +14680,12 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .library-tree-chevron--expanded {
   transform: rotate(90deg);
+}
+/* A row that is gone moves on as a picture, out of its table's columns. */
+.library-tree tr[aria-hidden] {
+  display: grid;
+  grid-template-columns: 34% 34% 8% 1fr;
+  align-items: center;
 }
 .library-tree-message {
   display: block;

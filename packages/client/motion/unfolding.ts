@@ -27,6 +27,13 @@ export interface Group {
   lines: string;
   /** What turns by a quarter in the head of a group. */
   chevron?: string;
+  /**
+   * Which lines are the pressed block's own. For a windowed list, which draws and drops others
+   * while a group moves.
+   */
+  owns?(pressed: HTMLElement, line: HTMLElement, stoodIn: readonly HTMLElement[]): boolean;
+  /** The groups are cards with an outline all around: nothing leans, what is below only rides. */
+  outlined?: boolean;
 }
 
 interface Before {
@@ -115,8 +122,16 @@ function unfold(
   const view = seenPart(list);
   const isSeen = ({ top, bottom }: DOMRect) => bottom > view.top && top < view.bottom;
 
-  const come = [...now.lines].filter(([line]) => !before.lines.has(line));
-  const gone = [...before.lines].filter(([line]) => !now.lines.has(line));
+  const { owns, outlined } = group;
+  const come = [...now.lines].filter(
+    ([line]) =>
+      !before.lines.has(line) &&
+      (!owns || (!!pressed && owns(pressed, line, shellsOf(line, list)))),
+  );
+  const gone = [...before.lines].filter(
+    ([line, { shells }]) =>
+      !now.lines.has(line) && (!owns || (!!pressed && owns(pressed, line, shells))),
+  );
   if (!come.length && !gone.length) return null;
   const isOpening = come.length > 0;
   const rects = isOpening ? come.map(([, rect]) => rect) : gone.map(([, { rect }]) => rect);
@@ -143,25 +158,33 @@ function unfold(
   const isStatic = getComputedStyle(list).position === 'static';
   if (isStatic) list.style.position = 'relative';
   const removals: (() => void)[] = [];
-  const lines: Line[] = isOpening
-    ? come
-        .filter(([, rect]) => isSeen(rect))
-        .slice(0, MOST)
-        .map(([element, rect]) => ({ element, rect, isCopy: false }))
-    : gone
-        .filter(([, { rect }]) => isSeen(rect))
-        .slice(0, MOST)
-        .map(([element, { rect, shells }]) => {
-          const { copy, remove } = leave(list, element, rect, shells);
-          removals.push(remove);
-          return { element: copy, rect, isCopy: true };
-        });
+  const lines: Line[] = outlined
+    ? []
+    : isOpening
+      ? come
+          .filter(([, rect]) => isSeen(rect))
+          .slice(0, MOST)
+          .map(([element, rect]) => ({ element, rect, isCopy: false }))
+      : gone
+          .filter(([, { rect }]) => isSeen(rect))
+          .slice(0, MOST)
+          .map(([element, { rect, shells }]) => {
+            const { copy, remove } = leave(list, element, rect, shells);
+            removals.push(remove);
+            return { element: copy, rect, isCopy: true };
+          });
 
   let order = 0;
+  const uncovered = new Set(come.map(([line]) => line));
   const riders = [...now.blocks]
     .flatMap(([element, rect]) => {
       const old = before.blocks.get(element);
-      if (!old || element === pressed || (!isSeen(old) && !isSeen(rect))) return [];
+      if (element === pressed || (!isSeen(rect) && !(old && isSeen(old)))) return [];
+      // One that was not drawn before stays behind those that ride, and never over them.
+      if (!old)
+        return !uncovered.has(element) && is && rect.top > is.top
+          ? [{ element, by: 0, top: rect.top }]
+          : [];
       const by = old.top - rect.top;
       return Math.abs(by) < 1 ? [] : [{ element, by, top: rect.top }];
     })
@@ -178,7 +201,7 @@ function unfold(
   turn.target = 0;
   if (chevron) chevron.style.transition = 'none';
   // The line under a group is its lower edge, and runs with it.
-  const rule = isWhole && pressed ? ruleOf(list, pressed) : null;
+  const rule = isWhole && pressed && !outlined ? ruleOf(list, pressed) : null;
 
   const paint = () => {
     const edge = body.at[3];
@@ -278,12 +301,13 @@ function ruleOf(list: HTMLElement, group: HTMLElement) {
 export function useUnfolding(
   list: RefObject<HTMLElement | null>,
   open: string,
-  { blocks, lines, chevron = '' }: Group,
+  { blocks, lines, chevron = '', owns, outlined }: Group,
 ): void {
   const before = useRef<Before | null>(null);
   const running = useRef<Running | null>(null);
   const last = useRef(open);
 
+  // Each commit: a list may come into the page long after the component that holds it.
   useLayoutEffect(() => {
     const within = list.current;
     if (!within) return;
@@ -308,7 +332,7 @@ export function useUnfolding(
       within.removeEventListener('click', onPress, true);
       within.removeEventListener('keydown', onPress, true);
     };
-  }, [list, blocks, lines]);
+  });
 
   useLayoutEffect(() => {
     if (last.current === open) return;
@@ -320,7 +344,8 @@ export function useUnfolding(
     known?.stop();
     running.current = null;
     if (!list.current || !was || performance.now() - was.at > FRESH_MS || !motionAllowed()) return;
-    running.current = unfold(list.current, was, { blocks, lines, chevron }, from);
+    const group = { blocks, lines, chevron, ...(owns && { owns }), outlined: !!outlined };
+    running.current = unfold(list.current, was, group, from);
   });
   useLayoutEffect(() => () => running.current?.stop(), []);
 }

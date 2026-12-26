@@ -40,6 +40,7 @@ import { post } from '../bridge';
 import type { ConfirmState } from '../components/confirm-dialog';
 import { ContextMenu, type MenuItem, type MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
+import { useRemovable } from '../components/row-removal';
 import { requestHost } from '../host-request';
 import { IconClose, IconPencil, IconPlus, IconSearch, IconTrash } from '../icons';
 import { MACHINES_STR } from '../machines/machines-strings';
@@ -94,6 +95,7 @@ import type { Withheld } from './withheld';
 const GROUP_NAV = 'group:';
 const groupNavId = (g: AgentGroupKey) => `${GROUP_NAV}${g}`;
 const isGroupNavId = (id: string) => id.startsWith(GROUP_NAV);
+const spaceIdOf = ({ dataset }: HTMLElement) => dataset.spaceId ?? null;
 const navIdOf = ({ dataset }: HTMLElement) =>
   dataset.sessionid ?? (dataset.agentGroup ? GROUP_NAV + dataset.agentGroup : null);
 
@@ -371,6 +373,13 @@ export function Sidebar({
       viewSpaceRows(spaceRows, spacesView, { sessions, selectedKey: selectionKey(ui.selection) }),
     [spaceRows, spacesView, sessions, ui.selection],
   );
+  const removingSpace = useMovingRows(
+    spacesRef,
+    visibleSpaceRows.map((row) => row.key),
+    spaceIdOf,
+    false,
+    ':scope > [data-space-id]:not([aria-hidden])',
+  );
   const spaceName = (row: SpaceRowModel) =>
     row.key === SPACE_KEY_ALL
       ? SIDEBAR_STR.all
@@ -421,7 +430,10 @@ export function Sidebar({
       confirmLabel: SIDEBAR_STR.deleteSpaceConfirm,
       danger: true,
       focusCancel: true,
-      onConfirm: () => void projectAnnouncer.deleteSpace(project.id, project.name),
+      onConfirm: () => {
+        removingSpace(project.id);
+        void projectAnnouncer.deleteSpace(project.id, project.name);
+      },
     });
   };
 
@@ -770,7 +782,7 @@ export function Sidebar({
   if (gap > 0) renderedTreeItems.push({ kind: 'gap', key: 'gap:end', height: gap - ROW_GAP });
   // In this order: the fill measures where the selected row ends up, before rows start to move.
   useSlidingFill(treeRef, '.session--active');
-  useMovingRows(treeRef, navIds, navIdOf, pressed);
+  useRemovable(useMovingRows(treeRef, navIds, navIdOf, pressed));
   const itemElement = useCallback((navId: string) => {
     const selector = isGroupNavId(navId)
       ? `[data-agent-group="${cssId(navId.slice(GROUP_NAV.length))}"]`

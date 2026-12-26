@@ -6,6 +6,10 @@
 .account__error:empty {
   display: none;
 }
+/* The moving rows measure from here (motion/moving-rows.ts). */
+.account-page {
+  position: relative;
+}
 .account__columns {
   display: flex;
   flex-wrap: wrap;

@@ -166,7 +166,7 @@ function value(row: MachineRow, column: ColumnId): number | string | null {
 /** Online, then offline, then locked, whatever the column or direction. */
 const part = ({ machine }: MachineRow) => (isOpen(machine) ? (machine.online ? 0 : 1) : 2);
 
-export function compareMachines({ column, reversed }: TableSort<ColumnId>) {
+function compareMachines({ column, reversed }: TableSort<ColumnId>) {
   const way = (MOST_FIRST.has(column) ? -1 : 1) * (reversed ? -1 : 1);
   return (a: MachineRow, b: MachineRow) => {
     const x = value(a, column);

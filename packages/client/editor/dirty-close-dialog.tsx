@@ -85,7 +85,7 @@ export function DirtyCloseDialog({
   };
 
   return (
-    <ModalLayer onDismiss={cancel}>
+    <ModalLayer pops onDismiss={cancel}>
       <div
         ref={dialogRef}
         className="confirm confirm--files"

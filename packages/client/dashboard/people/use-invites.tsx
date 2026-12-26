@@ -1,6 +1,7 @@
 import type { CloudAnswer } from '@conduit/protocol/network/cloud-api';
 import type { NetworkResult } from '@conduit/protocol/network/result';
 import { useMemo, useState } from 'react';
+import { removingRow } from '../../components/row-removal';
 import { AccountDialog, type AccountQuestion } from '../../pages/account-dialog';
 import { problem } from '../../pages/entry-page';
 import { nameOf } from '../../sharing/access';
@@ -11,7 +12,7 @@ import { PEOPLE_STR as STR } from './people-strings';
 import type { PeopleNetwork } from './use-people';
 
 export type Invite = CloudAnswer<'GET networks/:id/invites'>[number];
-export type Waiting = NonNullable<Invite['waiting']>;
+type Waiting = NonNullable<Invite['waiting']>;
 
 export const inviteName = (invite: Invite) => invite.waiting?.name ?? invite.email ?? STR.link;
 
@@ -40,6 +41,8 @@ export function useInvites(here: PeopleNetwork) {
     edited();
     if (!done.ok) setError(problem(done.error, { no_access: STR.notYourInvite }));
   }
+  /** Its row in the table (./people-model.ts). */
+  const removing = (invite: Invite) => removingRow(`invite:${invite.id}`);
   const answer = (invite: Invite, accept: boolean) =>
     cloud.call('POST networks/:id/invites/:invite/confirm', {
       params: { id, invite: invite.id },
@@ -62,11 +65,16 @@ export function useInvites(here: PeopleNetwork) {
         () => setError(STR.notCopied),
       );
     },
-    cancel: (invite: Invite) =>
+    cancel: (invite: Invite) => {
+      removing(invite);
       void run(
         cloud.call('DELETE networks/:id/invites/:invite', { params: { id, invite: invite.id } }),
-      ),
-    refuse: (invite: Invite) => void run(answer(invite, false)),
+      );
+    },
+    refuse: (invite: Invite) => {
+      removing(invite);
+      void run(answer(invite, false));
+    },
     askLetIn(invite: Invite, waiting: Waiting) {
       const given = invite.shares.flatMap(({ on, level }) => {
         const what = level === 'view' ? null : nameOf(here.directory, on);

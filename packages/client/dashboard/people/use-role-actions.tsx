@@ -1,6 +1,7 @@
 import type { Role } from '@conduit/protocol/network/access';
 import { useState } from 'react';
 import type { MenuEntry } from '../../components/context-menu';
+import { removingRow } from '../../components/row-removal';
 import { SelectField } from '../../components/select-field';
 import { AccountDialog } from '../../pages/account-dialog';
 import { isBelow, type Person } from '../../sharing/access';
@@ -107,6 +108,7 @@ function DeleteRole({
           label: STR.deleteAction,
           danger: true,
           run: async () => {
+            removingRow(role.id);
             const done = await cloud.call('DELETE networks/:id/roles/:role', {
               params: { id: here.network.id, role: role.id },
               body: having > 0 ? { replacement: picked } : {},

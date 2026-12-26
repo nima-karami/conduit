@@ -1,5 +1,6 @@
 import type { Role } from '@conduit/protocol/network/access';
 import { useState } from 'react';
+import { removingRow } from '../../components/row-removal';
 import { AccountDialog, type AccountQuestion } from '../../pages/account-dialog';
 import { problem } from '../../pages/entry-page';
 import type { Person } from '../../sharing/access';
@@ -74,6 +75,7 @@ export function useRoleChange(here: PeopleNetwork, onRemoved: (person: Person) =
           label: STR.removeAction,
           danger: true,
           run: async () => {
+            removingRow(them.id);
             const done = await cloud.call('DELETE networks/:id/people/:person', {
               params: { id: network.id, person: them.id },
             });

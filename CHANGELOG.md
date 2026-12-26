@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Added
 
+- Dialogs, notices, lists, groups, search fields, chips and switches move like the menus do: what opens grows out of what you pressed, and what you remove drains away while the rest closes up.
 - **Motion** in Settings, Appearance: turn animations off, or keep only the calm ones.
 - `list_machines` tells an agent what each machine has, how busy it is and which is the freest, so a lead can spread its work.
 

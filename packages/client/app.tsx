@@ -115,6 +115,7 @@ import {
 } from './components/context-menu';
 import { ErrorBoundary } from './components/error-boundary';
 import { hangOn, isSecondPress } from './components/menu-button';
+import { removingRow } from './components/row-removal';
 import { ToastStack, Toasts } from './components/toasts';
 import {
   getPinnedDiffs,
@@ -4809,12 +4810,17 @@ function Workbench() {
     void navigator.clipboard?.writeText(text);
   }, []);
 
+  /** A person's close, which a listed row shows as their removal. */
+  const closeByHand = useStableCallback((id: string) => {
+    removingRow(id);
+    killSession(id);
+  });
   // Close a session — confirm only when there's something to lose (a running agent or
   // open editor tabs); a plain idle shell closes silently. See shouldConfirmClose.
   const requestKill = useStableCallback((id: string) => {
     // Unsaved files ask regardless of confirmCloseRunning (dirty-quit-guard spec A9).
     if (sessionDirty([id]).length > 0) {
-      guardSessionRemoval([id], 'sessionClose', () => killSession(id));
+      guardSessionRemoval([id], 'sessionClose', () => closeByHand(id));
       return;
     }
     const s = sessions.find((x) => x.id === id);
@@ -4835,10 +4841,10 @@ function Workbench() {
           : `"${s.name}" is running. Closing it will terminate its terminal.`,
         confirmLabel: 'Close session',
         danger: true,
-        onConfirm: () => killSession(id),
+        onConfirm: () => closeByHand(id),
       });
     } else {
-      killSession(id);
+      closeByHand(id);
     }
   });
 
@@ -4849,7 +4855,7 @@ function Workbench() {
     (ids: string[], confirmTitle: string, confirmMessage: string) => {
       if (ids.length === 0) return;
       const killAll = () => {
-        for (const id of ids) killSession(id);
+        for (const id of ids) closeByHand(id);
       };
       if (sessionDirty(ids).length > 0) {
         guardSessionRemoval(ids, 'sessionClose', killAll);
@@ -5467,6 +5473,7 @@ function Workbench() {
           danger: true,
           focusCancel: stuck.length > 1,
           onConfirm: () => {
+            for (const node of stuck) removingRow(node.path);
             void runPass('removePermanent', stuck).then((failed) => {
               for (const f of failed) pushToast({ message: f.error, variant: 'error' });
             });
@@ -5483,6 +5490,7 @@ function Workbench() {
         danger: true,
         focusCancel: nodes.length > 1,
         onConfirm: () => {
+          for (const node of nodes) removingRow(node.path);
           void runPass('remove', nodes).then((failed) => {
             if (failed.length > 0) {
               permanently(nodes.filter((n) => failed.some((f) => f.path === n.path)));

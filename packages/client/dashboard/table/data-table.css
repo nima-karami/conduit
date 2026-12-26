@@ -57,7 +57,8 @@
 .dtable__body {
   position: relative;
 }
-.dtable__body > [role="row"]:not(.dtable__group) {
+/* A row that is gone moves on as a picture, which has no role. */
+.dtable__body > :is([role="row"], [aria-hidden]):not(.dtable__group, .dtable__drop) {
   position: absolute;
   inset-inline: 0;
   display: flex;

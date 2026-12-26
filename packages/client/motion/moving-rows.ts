@@ -60,8 +60,31 @@ const CHILDREN = ':scope > *, :scope > .loading > .loading__content > *';
 
 let removals = 0;
 
+function changeOf(
+  before: ReadonlySet<string>,
+  now: ReadonlySet<string>,
+  marked: ReadonlyMap<string, unknown>,
+  drained: ReadonlyMap<string, unknown>,
+): OrderChange {
+  const gone = [...before].filter((key) => !now.has(key));
+  const came = [...now].filter((key) => !before.has(key));
+  const kept = [...before].filter((key) => now.has(key));
+  return {
+    person: gone.some((key) => marked.has(key)) || came.some((key) => drained.has(key)),
+    onlyGone: !came.length && gone.length > 0 && [...now].every((key, i) => key === kept[i]),
+  };
+}
+
 /** Called as a person removes a row. Undefined where nothing will move. */
 export type Removes = (key: string) => Removal | undefined;
+
+/** A change of the order, for a list where something else places the rows of some changes. */
+export interface OrderChange {
+  /** A row that a person removed has gone, or one that drained is back. */
+  person: boolean;
+  /** Rows only went, and the rest kept their order. */
+  onlyGone: boolean;
+}
 
 /**
  * Rows of a flat list go to their new places, come and go, instead of jumping. `order` is every
@@ -72,13 +95,16 @@ export type Removes = (key: string) => Removal | undefined;
  * A row that has gone fades and the others close up. One that the returned function was called for
  * drains into a drop: that falls, or becomes the notice that is given what the function returned
  * (`removal` of `pushToast`), and goes back into the row if it comes back while the notice stands.
+ *
+ * Without an `order` it is that of the rows in the page, for a list that draws all of its rows.
  */
 export function useMovingRows(
   list: RefObject<HTMLElement | null>,
-  order: readonly string[],
+  order: readonly string[] | null,
   keyOf: (element: HTMLElement) => string | null,
   held: boolean,
   rows = CHILDREN,
+  takes?: (change: OrderChange) => boolean,
 ): Removes {
   const seen = useRef<{ order: string; keys: Set<string>; places: Map<string, Place[]> } | null>(
     null,
@@ -126,11 +152,13 @@ export function useMovingRows(
       else places.set(key, [place]);
     }
     const before = seen.current;
-    const now = { order: order.join('\n'), keys: new Set(order), places };
+    const ids = order ?? [...places.keys()];
+    const now = { order: ids.join('\n'), keys: new Set(ids), places };
     seen.current = now;
     // A list that had no row yet is arriving, which its loading shapes uncover.
     if (!before || before.keys.size === 0 || before.order === now.order) return;
     if (typeof matchMedia !== 'function' || !motionAllowed()) return;
+    if (takes && !takes(changeOf(before.keys, now.keys, marked.current, drained.current))) return;
 
     const view = seenPart(within);
     const isSeen = (place: RowPlace, by = 0) => {

@@ -3,6 +3,7 @@ import { countNoun } from '@conduit/workspace/menu-selection';
 import { isAncestorOf } from '@conduit/workspace/owning-session';
 import type { LocateReason, WebviewToHost } from '@conduit/workspace/protocol';
 import type { requestHost } from '../host-request';
+import type { Removal } from '../motion/surfaces';
 import type { PushToastInput } from '../overlays/toast-store';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { SERVICE_UNAVAILABLE_COPY } from '../shell/server-unavailable';
@@ -42,7 +43,8 @@ export interface FolderActionsDeps {
 
 export interface FolderActions {
   add(): Promise<FolderActionOutcome>;
-  remove(section: FolderSectionModel): Promise<FolderActionOutcome>;
+  /** `removal`: the row that was pressed, which the notice with Undo is made of. */
+  remove(section: FolderSectionModel, removal?: Removal): Promise<FolderActionOutcome>;
   makeHome(section: FolderSectionModel): Promise<void>;
   /** The one renderer Locate helper (locked L11); mf-live-edits' centre pane calls it too. */
   locate(section: FolderSectionModel): Promise<FolderActionOutcome>;
@@ -88,7 +90,7 @@ export function createFolderActions(deps: FolderActionsDeps): FolderActions {
       return { kind: 'none' };
     },
 
-    async remove(section) {
+    async remove(section, removal) {
       const key = section.key;
       const dirty = [...deps.dirtyPaths()].filter((p) => isAncestorOf(key, folderKey(p))).length;
       if (dirty > 0) {
@@ -117,6 +119,7 @@ export function createFolderActions(deps: FolderActionsDeps): FolderActions {
         ...(section.missing
           ? {}
           : {
+              removal,
               action: {
                 label: STR.undo,
                 run: () => {

@@ -70,7 +70,7 @@ export function ConfirmDialog({ state, onClose }: { state: ConfirmState; onClose
   const focusPrimary = !focusCancel && !focusClose;
 
   return (
-    <ModalLayer onDismiss={cancel}>
+    <ModalLayer pops onDismiss={cancel}>
       <div
         ref={dialogRef}
         className="confirm"

@@ -1,5 +1,13 @@
 import { ArrowUpDown, Funnel, StretchHorizontal, UserPlus } from 'lucide-react';
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type AnimationEvent,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { MenuEntry } from '../components/context-menu';
 import { MenuButton, useMenuButton } from '../components/menu-button';
 import { PersonMark } from '../components/person-mark';
@@ -17,6 +25,9 @@ const ICON = 16;
 /** What search is asked for: the sub-page on screen, where there are several. */
 const searched = ({ title, tabs }: SectionHeader) =>
   tabs?.items.find((tab) => tab.id === tabs.selected)?.label ?? title;
+
+/** Or it would play again each time a hidden page is shown. */
+const arrived = (e: AnimationEvent, mark: string) => e.currentTarget.removeAttribute(mark);
 
 type SearchProps = { title: string } & Required<Pick<SectionHeader, 'search'>>;
 
@@ -39,23 +50,52 @@ function SearchField({
 }) {
   const byMouse = useRef(false);
   const field = useRef<HTMLInputElement>(null);
+  // The field grows out of what asked for it and goes back there (./dashboard-frame.css).
+  const grown = useRef(false);
+  const seek = useRef<CSSProperties>({});
   useLayoutEffect(() => {
-    if (asked && document.activeElement !== field.current)
-      focusOpened(field.current, byMouse.current);
-  }, [asked]);
+    const input = field.current;
+    const box = input?.parentElement;
+    if (!asked || !box || document.activeElement === input) return;
+    grown.current = true;
+    const more = back?.current;
+    if (more) {
+      const way = more.getBoundingClientRect().right - box.getBoundingClientRect().right;
+      seek.current = { '--seek-from': `${way}px` } as CSSProperties;
+      box.style.setProperty('--seek-from', `${way}px`);
+    }
+    box.dataset.grows = more ? 'back' : '';
+    focusOpened(input, byMouse.current);
+  }, [asked, back]);
   const icon = useRef<HTMLButtonElement>(null);
   const focusIcon = useRef(false);
   if (!asked && search.text === '') {
-    if (back) return null;
+    if (back)
+      // What is left of the field on its way back into "…".
+      return grown.current ? (
+        <span
+          key="back"
+          className="dash__search dash__search--back"
+          style={seek.current}
+          aria-hidden
+          onAnimationEnd={(e) => {
+            e.currentTarget.hidden = true;
+          }}
+        >
+          <IconSearch size={14} />
+        </span>
+      ) : null;
     return (
       <button
         ref={(el) => {
           icon.current = el;
+          if (el && grown.current) el.dataset.shrinks = '';
           if (el && focusIcon.current) el.focus();
           focusIcon.current = false;
         }}
         type="button"
         className="iconbtn"
+        onAnimationEnd={(e) => arrived(e, 'data-shrinks')}
         title={DASHBOARD_STR.search}
         aria-label={DASHBOARD_STR.search}
         onClick={(e) => {
@@ -68,7 +108,7 @@ function SearchField({
     );
   }
   return (
-    <span className="dash__search">
+    <span className="dash__search" onAnimationEnd={(e) => arrived(e, 'data-grows')}>
       <IconSearch size={14} />
       <input
         ref={field}

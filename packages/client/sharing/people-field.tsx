@@ -2,6 +2,7 @@ import { type KeyboardEvent, useId, useMemo, useRef, useState } from 'react';
 import { PersonMark } from '../components/person-mark';
 import { Popover } from '../components/popover';
 import { IconClose } from '../icons';
+import { useChips } from '../motion/chips';
 import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import type { Rect } from '../workbench/menu-position';
 import type { Person } from './access';
@@ -26,6 +27,7 @@ export function PeopleField({
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useSlidingFill(list, '[aria-selected="true"]', HIGHLIGHT);
+  useChips(box, 'input');
   const open = anchor !== null;
   const setOpen = (on: boolean) =>
     setAnchor((at) => (on ? (at ?? box.current?.getBoundingClientRect() ?? null) : null));
@@ -74,7 +76,12 @@ export function PeopleField({
     <div className="people-field">
       <div ref={box} className="people-field__box" onClick={() => input.current?.focus()}>
         {picked.map((person) => (
-          <span key={person.id} className="people-field__person" title={person.email}>
+          <span
+            key={person.id}
+            data-chip={person.id}
+            className="people-field__person"
+            title={person.email}
+          >
             <PersonMark person={person} decorative />
             <bdi>{person.name}</bdi>
             <button

@@ -7,6 +7,7 @@ import { MenuButton } from '../../components/menu-button';
 import { PersonMark } from '../../components/person-mark';
 import { SelectField } from '../../components/select-field';
 import { IconClose, IconMore, IconPlus } from '../../icons';
+import { useMovingRows } from '../../motion/moving-rows';
 import { problem } from '../../pages/entry-page';
 import {
   isBelow,
@@ -39,6 +40,8 @@ import { PEOPLE_STR as STR } from './people-strings';
 import type { PeopleNetwork } from './use-people';
 import { useRoleChange } from './use-role-change';
 
+const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
+
 type Work = () => Promise<NetworkResult<unknown>>;
 type Shared = { what: Named; held: HeldAccess; grants: readonly Grant[] };
 
@@ -62,6 +65,7 @@ export function PersonPage({
   const [sharing, setSharing] = useState<Named | null>(null);
   const article = useRef<HTMLElement>(null);
   useKeptFocus(article);
+  const removing = useMovingRows(article, null, rowKeyOf, false, 'li[data-row]');
   const { directory, network } = here;
   const person = here.people.find((one) => one.id === id);
   if (!person) return <EmptyState variant="pane" title={STR.gone} />;
@@ -78,6 +82,7 @@ export function PersonPage({
   }
   function change({ what, held, grants }: Shared, them: Person, next: string) {
     if (next === held.level) return;
+    if (next === 'stop') removing(`reach:${resourceKey(what.on)}`);
     const work: Work = () =>
       changeAccess(cloud, {
         on: what.on,
@@ -195,7 +200,7 @@ export function PersonPage({
               {reach.map((shared) => {
                 const { what, held } = shared;
                 return (
-                  <li key={resourceKey(what.on)}>
+                  <li key={resourceKey(what.on)} data-row={`reach:${resourceKey(what.on)}`}>
                     {what.on.kind !== 'space' && <ResourceGlyph of={what} live />}
                     <bdi title={what.name}>{what.name}</bdi>
                     <AgentsToo person={person.name} held={held} />
@@ -221,7 +226,7 @@ export function PersonPage({
               </header>
               <ul>
                 {shares.map(({ what, held, grants }) => (
-                  <li key={resourceKey(what.on)}>
+                  <li key={resourceKey(what.on)} data-row={`share:${resourceKey(what.on)}`}>
                     {what.on.kind !== 'space' && <ResourceGlyph of={what} live />}
                     <bdi title={what.name}>{what.name}</bdi>
                     <button
@@ -229,7 +234,10 @@ export function PersonPage({
                       className="iconbtn person__give-up"
                       aria-label={STR.giveUp(what.name)}
                       title={STR.giveUp(what.name)}
-                      onClick={() => void run(() => endGrants(cloud, grants))}
+                      onClick={() => {
+                        removing(`share:${resourceKey(what.on)}`);
+                        void run(() => endGrants(cloud, grants));
+                      }}
                     >
                       <IconClose size={14} />
                     </button>

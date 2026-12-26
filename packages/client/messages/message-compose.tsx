@@ -16,6 +16,7 @@ import { canSave } from '../bridge';
 import { Segmented } from '../components/segmented';
 import { SelectField } from '../components/select-field';
 import { requestHost } from '../host-request';
+import { useChips } from '../motion/chips';
 import {
   type ComposeAttempt,
   type ComposeDraft,
@@ -75,6 +76,8 @@ export function MessageCompose({
   const [attachments, setAttachments] = useState<PersonMessageFile[]>(draft?.attachments ?? []);
   const [search, setSearch] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
+  const files = useRef<HTMLDivElement>(null);
+  useChips(files, 'button.iconbtn');
   const attempts = useRef(draft?.attempts ?? new Map<Handle, ComposeAttempt>());
   const personRecipients = useRef(
     draft?.personRecipients ??
@@ -449,7 +452,7 @@ export function MessageCompose({
         />
       </div>
       {showFiles && (
-        <div className="mcpmsg-compose__field">
+        <div ref={files} className="mcpmsg-compose__field">
           <div>
             <input
               ref={fileInput}
@@ -483,6 +486,7 @@ export function MessageCompose({
                 <li key={id}>
                   <button
                     type="button"
+                    data-chip={id}
                     className="mcpmsg-att"
                     disabled={phase.t === 'sending'}
                     aria-label={`Remove attachment ${file.name}`}

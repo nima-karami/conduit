@@ -66,7 +66,7 @@ export abstract class Layer<Shaped extends Outline = Outline> {
     return !!found.base;
   }
   /** How far what stands on a panel still is from its place. */
-  protected awayFrom(_panel: Panel<Shaped>): { by: number; end: number } | null {
+  protected awayFrom(_panel: Panel<Shaped>): { by: number; end?: number; down?: number } | null {
     return null;
   }
 
@@ -210,7 +210,7 @@ export abstract class Layer<Shaped extends Outline = Outline> {
     this.drawPanels(renderer);
     for (const panel of this.panels.values()) {
       const away = this.awayFrom(panel);
-      panel.content?.paint(panel.own, panel.piece, away?.by, away?.end);
+      panel.content?.paint(panel.own, panel.piece, away?.by, away?.end, away?.down);
     }
   }
 

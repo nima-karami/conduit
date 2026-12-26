@@ -12,6 +12,8 @@ interface Pace {
   trail: Pull;
 }
 const SELECTION: Pace = { lead: [330, 27], trail: [120, 18] };
+/** A choice between a few, side by side: a drop that runs to the other one. */
+export const DROP: Pace = { lead: [430, 34], trail: [200, 24] };
 /** Under a pointer that goes on it has to keep up. */
 export const HIGHLIGHT: Pace = { lead: [620, 40], trail: [340, 31] };
 
@@ -69,8 +71,16 @@ function slide(list: HTMLElement, item: HTMLElement, from: Box, pace: Pace): Sli
   fill.style.cssText = `position:absolute;left:0;top:0;width:${width}px;height:${height}px;margin:0;z-index:-1;pointer-events:none`;
   fill.style.backgroundColor = backgroundColor;
   const box = (): Box => [left.value, top.value, right.value, bottom.value];
+  // Between two that stand side by side, the longer it is drawn the thinner it is.
+  const beside = Math.abs(to[1] - from[1]) < 1;
+  const widest = Math.max(to[2] - to[0], from[2] - from[0]);
   const paint = () => {
-    const [l, t, r, b] = box();
+    let [l, t, r, b] = box();
+    if (beside && r - l > widest) {
+      const thins = ((b - t) * Math.min(0.38, 1 - Math.sqrt(widest / (r - l)))) / 2;
+      t += thins;
+      b -= thins;
+    }
     fill.style.clipPath = `inset(${t.toFixed(1)}px ${(width - r).toFixed(1)}px ${(height - b).toFixed(1)}px ${l.toFixed(1)}px round ${borderTopLeftRadius || '0px'})`;
   };
   paint();

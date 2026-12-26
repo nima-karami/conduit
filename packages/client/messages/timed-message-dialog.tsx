@@ -289,7 +289,7 @@ export function TimedMessageDialog({
   };
 
   return (
-    <ModalLayer onDismiss={requestClose}>
+    <ModalLayer pops onDismiss={requestClose}>
       <div
         ref={rootRef}
         className="tmdlg"

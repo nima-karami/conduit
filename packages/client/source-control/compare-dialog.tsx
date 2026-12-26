@@ -551,7 +551,7 @@ export function CompareDialog({
   };
 
   return (
-    <ModalLayer onDismiss={onCancel}>
+    <ModalLayer pops onDismiss={onCancel}>
       <div
         ref={rootRef}
         className="compare-dialog"

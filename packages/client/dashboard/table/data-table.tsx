@@ -12,6 +12,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import { motionAllowed } from '../../motion/allowed';
+import type { OrderChange } from '../../motion/moving-rows';
 import { useStillWhilePressed } from '../../sessions/use-still-while-pressed';
 import { type Column, placeColumns, useWidth } from './columns';
 import { layOut, MOVE_MS, type PlacedRow, ROW_PX, type RowGroup, useMoves } from './place-rows';
@@ -19,6 +21,7 @@ import { rowKeys } from './row-keys';
 import { TABLE_STR } from './table-strings';
 import type { TableSort } from './table-view';
 import { useNear } from './use-near';
+import { useTableMotion } from './use-table-motion';
 import './data-table.css';
 
 /** The row of column names, which stays in sight over the rows. */
@@ -85,7 +88,7 @@ export function DataTable<C extends string, R extends PlacedRow>({
   /** Groups that take what is dragged over them. */
   drop: { takes(group: string): boolean; drop(group: string): void };
 }) {
-  const { shown: groups, onPointerDown } = useStillWhilePressed(latest);
+  const { shown: groups, pressed, onPointerDown } = useStillWhilePressed(latest);
   const id = useId();
   const table = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -112,7 +115,20 @@ export function DataTable<C extends string, R extends PlacedRow>({
   useLayoutEffect(() => {
     drawnKeys.current = new Set(entries.slice(near.first, near.end).map((entry) => entry.key));
   });
-  useMoves(body, entries);
+  const motion = useTableMotion();
+  const order = useMemo(() => entries.map((entry) => entry.key), [entries]);
+  /** The motion that loads late places the rows of this change. */
+  const elsewhere = useRef(false);
+  const takes = (change: OrderChange) => {
+    if (elsewhere.current) return false;
+    elsewhere.current = change.person || change.onlyGone;
+    return elsewhere.current;
+  };
+  const fold = (group: string) => {
+    elsewhere.current = !!motion && motionAllowed();
+    onFold(group);
+  };
+  useMoves(body, entries, elsewhere);
 
   const rowId = (key: string) => `${id}-${key}`;
   const moveTo = (index: number) => {
@@ -236,7 +252,7 @@ export function DataTable<C extends string, R extends PlacedRow>({
                 index={index + 2}
                 style={style}
                 open={!folded.has(group.id)}
-                onFold={onFold}
+                onFold={fold}
               />
             );
           const { row, position, size } = entry;
@@ -274,6 +290,15 @@ export function DataTable<C extends string, R extends PlacedRow>({
           );
         })}
       </div>
+      {motion && (
+        <motion.TableMotion
+          body={body}
+          order={order}
+          folded={[...folded].join()}
+          held={pressed}
+          takes={takes}
+        />
+      )}
     </div>
   );
 }

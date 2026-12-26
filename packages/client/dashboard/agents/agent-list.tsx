@@ -5,6 +5,7 @@ import { useDirectory } from '../../shell/seams';
 import { useWindowSize } from '../../shell/window-size';
 import { rowKeys } from '../table/row-keys';
 import { useNear } from '../table/use-near';
+import { useTableMotion } from '../table/use-table-motion';
 import { AgentIdentity, type AgentListActions, AgentRow as Row } from './agent-row';
 import type { AgentRow } from './agent-tree';
 import { useLongPress } from './use-long-press';
@@ -40,6 +41,8 @@ export function AgentList({
     [rows.length, rowPx],
   );
   const { first, end } = useNear(list, tops);
+  const motion = useTableMotion();
+  const order = useMemo(() => rows.map((row) => row.key), [rows]);
   const people = useDirectory()?.people ?? [];
   const me = useDirectory()?.me;
   const [cursor, setCursor] = useState<string | null>(null);
@@ -101,6 +104,7 @@ export function AgentList({
         return (
           <Row
             key={row.key}
+            data-key={row.key}
             row={row}
             actions={actions}
             press={press}
@@ -137,6 +141,7 @@ export function AgentList({
           </Row>
         );
       })}
+      {motion && <motion.ListMotion list={list} order={order} />}
     </div>
   );
 }

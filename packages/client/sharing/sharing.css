@@ -92,6 +92,8 @@
   position: relative;
 }
 .people-field__box {
+  /* The chips are placed by their offsets in it (../motion/chips.ts). */
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

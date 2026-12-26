@@ -32,7 +32,11 @@ export function Toggle({
       aria-labelledby={labelledBy ?? (ariaLabel ? undefined : row)}
       aria-describedby={describedBy ?? hint}
       disabled={disabled}
-      onClick={() => onChange(!value)}
+      onClick={(e) => {
+        // The knob thins on its way, which a switch that only appears must not.
+        e.currentTarget.dataset.flipped = '';
+        onChange(!value);
+      }}
     >
       <span className="toggle__knob" />
     </button>

@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import type { MenuEntry } from '../../components/context-menu';
+import { removingRow } from '../../components/row-removal';
 import { cliName } from '../../new-session/new-session-strings';
 import { getOverlays } from '../../overlays/overlay-store';
 import { pushToast } from '../../overlays/toast-store';
@@ -116,6 +117,7 @@ export function useMachineActions(settings: KnownSettings) {
   useEffect(() => followRunning(), [settings.known]);
 
   async function remove(machine: string) {
+    removingRow(machine);
     const removed = await store.cloud.call('DELETE devices/:id', { params: { id: machine } });
     // A second try is refused when the first one worked and only its answer was lost.
     if (

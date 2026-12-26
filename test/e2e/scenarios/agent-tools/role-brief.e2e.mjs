@@ -8,7 +8,14 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, motionAtRest, runScenario, tapBridge, typeLine } from '../../harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  motionAtRest,
+  runScenario,
+  tapBridge,
+  typeLine,
+} from '../../harness.mjs';
 import {
   FAKE_AGENT_ID,
   fakeAgentProfile,
@@ -29,7 +36,7 @@ await runScenario(
     await tapResults(page);
     const work = mkdtempSync(join(tmpdir(), 'role-brief-'));
 
-    await app.evaluate(({ BrowserWindow }) =>
+    await evaluateMain(app, ({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setContentSize(1280, 620),
     );
     await page.waitForFunction(() => innerHeight === 620);
