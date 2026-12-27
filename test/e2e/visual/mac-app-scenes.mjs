@@ -19,6 +19,7 @@ import {
   REPO,
 } from '../harness.mjs';
 import { isolatedHome } from '../helpers/conduit-mcp-helpers.mjs';
+import { patchMain } from '../main-process-patch.mjs';
 import { updateMessages } from './update-messages.mjs';
 
 const CARD = '.update-card[data-update-toast]';
@@ -68,7 +69,7 @@ async function about({ app, page }, status, text) {
 const PREVIEW = '0.86.0-preview.11';
 /** About as an installed Preview shows it: main.js sends this version with every state from here on. */
 const installed = (app, version) =>
-  evaluateMain(
+  patchMain(
     app,
     ({ BrowserWindow }, version) => {
       for (const { webContents } of BrowserWindow.getAllWindows()) {
@@ -100,6 +101,8 @@ async function versions({ app, page }, { version, choose, status, text }) {
     await settings.locator('.about__version', { hasText: version }).waitFor({ state: 'visible' });
   // The mark of the choice slides there (packages/client/motion/sliding-fill.ts).
   await settings.locator('.about__channel [data-sliding-fill]').waitFor({ state: 'detached' });
+  // The scenes after this one show the app's own version again.
+  return () => installed(app);
 }
 
 async function card({ app, page }, status) {
