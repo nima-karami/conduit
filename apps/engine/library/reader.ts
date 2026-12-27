@@ -1,4 +1,5 @@
 import { basename, join } from 'node:path';
+import type { NetworkEvent } from '@conduit/protocol/network/directory';
 import type { Collection, FileChange } from '@conduit/protocol/network/library';
 import { hasSecret } from '@conduit/protocol/network/library-policy';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
@@ -40,6 +41,18 @@ const failure = (error: NetworkErrorCode, message: string = error): CallOutcome 
 });
 const success = (value: unknown): CallOutcome => ({ ok: true, value });
 const lifetime = 7 * 86400000;
+// Announcements bring news at once; this only finds what an announcement missed.
+const ASK_MS = 60000;
+const RETRY_MS = 5000;
+/** A directory event says so when a session changes state. Only these can change what may be read. */
+const concerns = (event: NetworkEvent | null) => {
+  if (!event) return true;
+  if (event.t !== 'directory') return ['library', 'access', 'signed-out'].includes(event.t);
+  const { changed, removed } = event;
+  return (['networks', 'spaces', 'people'] as const).some(
+    (kind) => changed[kind]?.length || removed[kind].length,
+  );
+};
 const matches = (c: Collection, path: string) =>
   c.paths.some((p) => path === p || path.startsWith(`${p}/`));
 function accessible(
@@ -123,6 +136,8 @@ export function createLibraryModule({
     timer: NodeJS.Timeout | undefined,
     closed = false;
   let pending: Promise<void> | undefined;
+  let wanted = false;
+  let failures = 0;
   async function update() {
     const self = network.self();
     const list = self ? network.networks() : [];
@@ -203,10 +218,32 @@ export function createLibraryModule({
       }),
     );
   }
+  async function run() {
+    // What was asked for during an update may be newer than what that update read.
+    while (wanted && !closed) {
+      wanted = false;
+      await update();
+    }
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (closed || !stop) return;
+    const failed = (network.networks() ?? []).some(({ id }) => {
+      const warning = warnings.get(id);
+      return warning && warning !== 'secret' && warning !== 'no_access';
+    });
+    failures = failed ? failures + 1 : 0;
+    const wait = failed ? Math.min(ASK_MS, RETRY_MS * 2 ** (failures - 1)) : ASK_MS;
+    // Machines that reconnected together drift apart.
+    timer = setTimeout(refresh, wait * (1 - Math.random() / 6));
+    timer.unref();
+  }
   function refresh() {
     if (closed) return Promise.resolve();
-    pending ??= update().finally(() => {
+    wanted = true;
+    pending ??= run().finally(() => {
       pending = undefined;
+      schedule();
     });
     return pending;
   }
@@ -313,6 +350,7 @@ export function createLibraryModule({
             const change = await answer(cloud.library(id, 'POST changes', { body }));
             if (closed) return failure('session_ended');
             mirror.sent(id, body.id);
+            void refresh();
             return success({
               changeId: body.id,
               pending: change.state === 'pending',
@@ -326,6 +364,7 @@ export function createLibraryModule({
               throw e;
             if (closed) return failure('session_ended');
             mirror.enqueue(id, body, self.person, role);
+            void refresh();
             return success({ changeId: body.id, pending: true, queued: true });
           }
         }
@@ -478,7 +517,7 @@ export function createLibraryModule({
     closed = true;
     controller.abort();
     stop?.();
-    clearInterval(timer);
+    clearTimeout(timer);
     closing = Promise.resolve(pending)
       .catch(() => {
         /* Refresh errors belong to the caller of refresh. */
@@ -531,11 +570,8 @@ export function createLibraryModule({
       if (closed) return;
       settings?.recover();
       stop = network.onEvent((event) => {
-        if (!event || ['library', 'access', 'directory', 'signed-out'].includes(event.t))
-          void refresh();
+        if (concerns(event)) void refresh();
       });
-      timer = setInterval(refresh, 5000);
-      timer.unref();
       void refresh();
     },
     close,

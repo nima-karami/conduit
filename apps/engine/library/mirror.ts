@@ -42,6 +42,8 @@ export type Snapshot = {
   owner?: string;
   entries: z.infer<typeof treeEntry>[];
 };
+const WRITE_MS = 3600000;
+type Moment = { at: number; written: number };
 export class CloudError extends Error {
   constructor(readonly code: NetworkErrorCode) {
     super(code);
@@ -77,16 +79,24 @@ export function createMirror(
     if (!row) return;
     return decrypt(key, network, id, row.data as Uint8Array);
   }
+  // Times move on with every contact. Writing each one would wear the disk for no news, so they are
+  // kept here and written hourly and on close.
+  const clocks = new Map<string, Moment>();
+  const contacts = new Map<string, Moment>();
   function latest(network: string, online = false) {
-    const old = Number(open(network, 'clock')?.toString() ?? 0);
+    const written = clocks.get(network)?.written ?? Number(open(network, 'clock')?.toString() ?? 0);
+    const old = clocks.get(network)?.at ?? written;
     const now = online ? clock() : Math.max(old, clock());
-    if (now !== old) save(network, 'clock', Buffer.from(String(now)));
+    const due = Math.abs(now - written) >= WRITE_MS || !written;
+    if (due) save(network, 'clock', Buffer.from(String(now)));
+    clocks.set(network, { at: now, written: due ? now : written });
     return now;
   }
   function current(network: string, refresh = false): Snapshot | undefined {
     const data = open(network, 'head');
     if (!data) return;
     const snap: Snapshot = JSON.parse(data.toString());
+    snap.updated = contacts.get(network)?.at ?? snap.updated;
     if (latest(network) - snap.updated >= 7 * 86400000) {
       discard(network);
       if (!refresh) throw new CloudError('expired');
@@ -117,6 +127,7 @@ export function createMirror(
       });
   }
   function discard(network: string) {
+    contacts.delete(network);
     db.prepare("DELETE FROM sealed WHERE network=? AND (id='head' OR length(id)=64)").run(network);
   }
   function retain(networks: Set<string>) {
@@ -138,6 +149,7 @@ export function createMirror(
       save(snapshot.network, 'head', Buffer.from(JSON.stringify(snapshot)));
       prune(snapshot.network, snapshot.entries);
       db.exec('COMMIT');
+      contacts.delete(snapshot.network);
     } catch (e) {
       db.exec('ROLLBACK');
       throw e;
@@ -155,8 +167,15 @@ export function createMirror(
       prior.version?.commit === version?.commit &&
       JSON.stringify(collections) === JSON.stringify(prior.collections)
     ) {
-      const snapshot = { ...prior, ...named, updated: latest(network, true) };
-      save(network, 'head', Buffer.from(JSON.stringify(snapshot)));
+      const at = latest(network, true);
+      const snapshot = { ...prior, ...named, updated: at };
+      const written = contacts.get(network)?.written ?? prior.updated;
+      const due =
+        Math.abs(at - written) >= WRITE_MS ||
+        snapshot.name !== prior.name ||
+        snapshot.owner !== prior.owner;
+      if (due) save(network, 'head', Buffer.from(JSON.stringify(snapshot)));
+      contacts.set(network, { at, written: due ? at : written });
       return snapshot;
     }
     const params = { n: String(version?.n ?? 0) };
@@ -264,6 +283,22 @@ export function createMirror(
     enqueue,
     sent,
     refuse,
-    close: () => db.close(),
+    close() {
+      try {
+        for (const [network, { at, written }] of clocks)
+          if (at !== written) save(network, 'clock', Buffer.from(String(at)));
+        for (const [network, { at, written }] of contacts) {
+          const head = at !== written && open(network, 'head');
+          if (head)
+            save(
+              network,
+              'head',
+              Buffer.from(JSON.stringify({ ...JSON.parse(head.toString()), updated: at })),
+            );
+        }
+      } finally {
+        db.close();
+      }
+    },
   };
 }
