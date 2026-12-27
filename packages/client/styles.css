@@ -9457,6 +9457,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .review__tools {
   order: 2;
+  /* The counts that push them to the end are gone in a narrow head. */
+  margin-left: auto;
 }
 .review__scroll {
   flex: 1;
@@ -9608,9 +9610,12 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   background: var(--panel);
   pointer-events: auto;
 }
-.rcard--done .rcard__actions {
+/* "Reviewed" stays, beside the name. */
+.rcard--done .rcard__head:not(:hover, :focus-within) .rcard__actions {
   position: static;
-  pointer-events: auto;
+}
+.rcard--done .rcard__head:not(:hover, :focus-within) :is(.rcard__open, .rcard__sbs) {
+  display: none;
 }
 .rcard__sbs {
   opacity: 0;
@@ -9642,9 +9647,13 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   opacity: 1;
 }
 @media (hover: none) {
-  .rcard__actions {
+  .rcard__head .rcard__actions,
+  .rcard--done .rcard__head:not(:hover, :focus-within) .rcard__actions {
     position: static;
     pointer-events: auto;
+  }
+  .rcard--done .rcard__head:not(:hover, :focus-within) :is(.rcard__open, .rcard__sbs) {
+    display: inline-flex;
   }
   .rcard__open,
   .rcard__reviewed,
