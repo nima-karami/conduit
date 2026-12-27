@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countBareBells, stripAnsi } from './last-line';
+import { countBareBells, stripAnsi } from './ansi';
 
 // Contract 2 of docs/specs/archive/2026-08-21-attention-signal-quality.md: a BEL only means
 // "the app wants you" when it is NOT terminating an escape string. `includes('\x07')`

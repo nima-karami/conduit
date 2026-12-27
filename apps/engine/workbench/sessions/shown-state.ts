@@ -40,7 +40,6 @@ function forOthers(s: SessionView): SessionView {
     attentionReason: s.attentionReason,
     stuckReason: s.stuckReason,
     completions: s.completions,
-    lastLine: s.lastLine,
     appIcon: s.appIcon,
     iconOverride: s.iconOverride,
     // A terminal can stand in a folder that nobody shared.

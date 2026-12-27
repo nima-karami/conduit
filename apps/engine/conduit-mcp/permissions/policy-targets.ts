@@ -17,7 +17,10 @@ export interface TargetDeps {
   // Resolves a handle or a session id.
   sessionByHandle(h: string): PolicyTargetSession | null;
   childrenOf(sessionId: string): PolicyTargetSession[];
+  /** Null when nothing is there, or when it has no place. */
   realPath(p: string): string | null;
+  /** Where a path leads, also a missing one. See `placeOf` in packages/workspace/files/place.ts. */
+  placeOf(p: string): string | null;
 }
 
 export interface TargetCaller {
@@ -69,7 +72,7 @@ function absolutePath(raw: string, caller: TargetCaller): string | null {
 
 function realOf(raw: string, caller: TargetCaller, deps: TargetDeps): string | null {
   const abs = absolutePath(raw, caller);
-  return abs === null ? null : (deps.realPath(abs) ?? abs);
+  return abs === null ? null : (deps.realPath(abs) ?? deps.placeOf(abs) ?? abs);
 }
 
 function folderTargets(
@@ -112,6 +115,11 @@ export function captureTargets(tool: ToolName, args: Args, caller: TargetCaller,
   return {
     targets,
     boundPath: (abs: string) => paths.get(path.resolve(abs)) ?? abs,
+    /** A path that nobody can judge: something is there, and the system won't say where it is. */
+    unplacedPath: () => {
+      for (const [abs, real] of paths) if (real === null && deps.placeOf(abs) === null) return abs;
+      return null;
+    },
     changedPath: () => {
       for (const [abs, real] of paths) {
         const bound = real ?? abs;

@@ -4,7 +4,8 @@ import { topLevelPaths } from '../drop-intent';
 import { presentRoots } from '../sessions/session-folders';
 import type { Session } from '../types';
 import { folderKey } from './folder-key';
-import { isInsideAnyRoot, realPathLeaf } from './path-guard';
+import { isInsideAnyRoot } from './path-guard';
+import { type Place, placeOf } from './place';
 
 export type DragOutRefusal =
   | 'bad-request'
@@ -20,8 +21,7 @@ export interface OutgoingFolders {
   missing: string[];
 }
 export interface OutgoingPathDeps {
-  /** realPathLeaf semantics. */
-  realpath(p: string): string;
+  placeOf(p: string): Place;
   exists(p: string): boolean;
   /** The dedupe key folds case; true on win32. */
   caseInsensitive: boolean;
@@ -72,9 +72,10 @@ export function validateOutgoingPaths(
     const reason = isInsideAnyRoot(p, folders.missing) ? 'folder-missing' : 'outside-folders';
     return { ok: false, reason, path: p };
   }
-  const realPresent = folders.present.map((f) => deps.realpath(f));
+  const present = folders.present.map((f) => deps.placeOf(f)).filter((f) => f !== null);
   for (const p of top) {
-    if (!isInsideAnyRoot(deps.realpath(p), realPresent)) {
+    const place = deps.placeOf(p);
+    if (place === null || !isInsideAnyRoot(place, present)) {
       return { ok: false, reason: 'symlink-escape', path: p };
     }
   }
@@ -87,7 +88,7 @@ export function validateOutgoingPaths(
 
 export function nodeOutgoingPathDeps(platform: NodeJS.Platform): OutgoingPathDeps {
   return {
-    realpath: realPathLeaf,
+    placeOf,
     exists: (p) => {
       try {
         fs.statSync(p);

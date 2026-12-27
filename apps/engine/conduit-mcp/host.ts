@@ -150,6 +150,7 @@ import { batchGuarded, firstCmdMetachar } from '@conduit/workspace/launch-args';
 import type { HostPlatform } from '@conduit/workspace/lsp-binary';
 import { formatAddress, parseAddress } from '@conduit/workspace/network/addresses';
 import { readRegularSync } from '@conduit/workspace/open-regular';
+import { findPlace, placeOf } from '@conduit/workspace/place';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { COMMAND_AGENT_ID } from '@conduit/workspace/session-command';
 import { parentOf, type SessionParent } from '@conduit/workspace/session-parent';
@@ -2168,7 +2169,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     warn: (message, data) => deps.log.warn('conduit-mcp', message, data),
     realPath: async (absPath) => {
       try {
-        return await fs.promises.realpath(absPath);
+        await fs.promises.stat(absPath);
+        return await findPlace(absPath);
       } catch {
         return null;
       }
@@ -2720,16 +2722,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         .filter((s) => parentFacts(s).parentSessionId === id)
         .map(targetSession),
     realPath: (p: string) => {
-      try {
-        return fs.realpathSync(p);
-      } catch (error) {
-        deps.log.warn('conduit-mcp', 'policy target realpath failed', {
-          path: p,
-          error: String(error),
-        });
-        return null;
-      }
+      const real = fs.existsSync(p) ? placeOf(p) : null;
+      if (real === null)
+        deps.log.warn('conduit-mcp', 'policy target has no real path', { path: p });
+      return real;
     },
+    placeOf,
   });
   const ownerPermissions = createOwnerPermissions({
     policy: policyService,
@@ -4008,6 +4006,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   ): Promise<Result<Prepared<StructuredOutput>>> => {
     const pathError = (path: string) =>
       toolError('open_failed', `Path changed after policy evaluation: ${path}`);
+    const unplaced = snapshot.unplacedPath();
+    if (unplaced !== null)
+      return {
+        ok: false,
+        error: toolError('open_failed', `Conduit can't tell where ${unplaced} really is`),
+      };
     const before = snapshot.changedPath();
     if (before !== null) return { ok: false, error: pathError(before) };
     const prepared = await prepareControl(caller, name, args, {

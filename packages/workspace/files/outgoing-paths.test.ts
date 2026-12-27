@@ -15,7 +15,7 @@ const folders: OutgoingFolders = { present: ['/w/home', '/w/extra'], missing: ['
 
 function fakeDeps(existing: string[], over: Partial<OutgoingPathDeps> = {}): OutgoingPathDeps {
   const set = new Set(existing);
-  return { realpath: (p) => p, exists: (p) => set.has(p), caseInsensitive: false, ...over };
+  return { placeOf: (p) => p, exists: (p) => set.has(p), caseInsensitive: false, ...over };
 }
 
 describe('validateOutgoingPaths', () => {
@@ -34,13 +34,13 @@ describe('validateOutgoingPaths', () => {
 
   it('501 entries → too-many before any stat', () => {
     const exists = vi.fn(() => true);
-    const realpath = vi.fn((p: string) => p);
+    const placeOf = vi.fn((p: string) => p);
     const paths = Array.from({ length: MAX_OUTGOING_PATHS + 1 }, (_, i) => `/w/home/f${i}`);
     expect(
-      validateOutgoingPaths(paths, folders, { exists, realpath, caseInsensitive: false }),
+      validateOutgoingPaths(paths, folders, { exists, placeOf, caseInsensitive: false }),
     ).toEqual({ ok: false, reason: 'too-many' });
     expect(exists).not.toHaveBeenCalled();
-    expect(realpath).not.toHaveBeenCalled();
+    expect(placeOf).not.toHaveBeenCalled();
   });
 
   it('exactly the maximum is accepted', () => {
@@ -80,7 +80,7 @@ describe('validateOutgoingPaths', () => {
 
   it('realpath outside → symlink-escape', () => {
     const d = fakeDeps(['/w/home/link'], {
-      realpath: (p) => (p === '/w/home/link' ? '/etc' : p),
+      placeOf: (p) => (p === '/w/home/link' ? '/etc' : p),
     });
     expect(validateOutgoingPaths(['/w/home/link'], folders, d)).toEqual({
       ok: false,
@@ -91,7 +91,7 @@ describe('validateOutgoingPaths', () => {
 
   it('home reached through a junction is allowed', () => {
     const map: Record<string, string> = { '/w/home': '/real/home', '/w/home/a': '/real/home/a' };
-    const d = fakeDeps(['/w/home/a'], { realpath: (p) => map[p] ?? p });
+    const d = fakeDeps(['/w/home/a'], { placeOf: (p) => map[p] ?? p });
     expect(validateOutgoingPaths(['/w/home/a'], folders, d)).toEqual({
       ok: true,
       paths: [path.resolve('/w/home/a')],

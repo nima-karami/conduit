@@ -1,5 +1,6 @@
 import * as path from 'node:path';
-import { isInsideAnyRealRoot, isInsideAnyRoot } from '@conduit/workspace/path-guard';
+import { confined } from '@conduit/workspace/path-guard';
+import { entryPlaceOf } from '@conduit/workspace/place';
 import { type ConflictPolicy, resolveConflict } from './conflict';
 import { takesRoot } from './fs-mutations';
 import { type MoveIo, stagedMove } from './staged-move';
@@ -29,101 +30,69 @@ export interface DndOpts {
   onConflict?: ConflictPolicy;
 }
 
-/** Containment check mirroring fs-mutations.contained() */
-function contained(target: string, roots: readonly string[]): boolean {
-  const abs = path.resolve(target);
-  if (!isInsideAnyRoot(abs, roots)) return false;
-  return isInsideAnyRealRoot(abs, roots);
-}
-
 type DndIo = MoveIo & { denies?: (file: string) => boolean };
 function checkedDestination(dest: string, io: DndIo) {
   if (io.denies?.(dest)) throw Error('You do not have access to this file.');
   return dest;
 }
 
+async function transfer(
+  from: string,
+  to: string,
+  roots: readonly string[],
+  io: DndIo,
+  opts: DndOpts,
+  keepSource: boolean,
+): Promise<DndResult> {
+  if (!from || !to) return { ok: false, error: 'Both source and destination are required.' };
+  if (roots.length === 0) return { ok: false, error: 'No open workspace to act in.' };
+
+  const source = confined(from, roots, entryPlaceOf);
+  if (!source.ok) return source;
+  const target = confined(to, roots, entryPlaceOf);
+  if (!target.ok) return target;
+
+  try {
+    if (!keepSource && takesRoot(from, roots))
+      return { ok: false, error: 'Refusing to move a workspace root.' };
+    const conflict = resolveConflict(source.place, target.place, opts.onConflict ?? 'error', roots);
+    if ('result' in conflict) return conflict.result;
+    const { next } = conflict;
+    const made = await stagedMove({
+      from: source.place,
+      to: checkedDestination(conflict.dest, io),
+      keepSource,
+      replace: conflict.replace,
+      next: next ? () => checkedDestination(next(), io) : undefined,
+      ...io,
+    });
+    // In the spelling it was asked for, which the file tree knows.
+    return { ok: true, path: path.join(path.dirname(path.resolve(to)), path.basename(made)) };
+  } catch (e: unknown) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /**
  * Move `from` to `to` (both paths validated against `roots`).
  * Across devices that is a recursive copy, then a delete of the source.
  */
-export async function fsMove(
+export const fsMove = (
   from: string,
   to: string,
   roots: readonly string[],
   io: DndIo,
   opts: DndOpts = {},
-): Promise<DndResult> {
-  if (!from || !to) return { ok: false, error: 'Both source and destination are required.' };
-  if (roots.length === 0) return { ok: false, error: 'No open workspace to act in.' };
-
-  // Stage 1: lexical + real-path containment for both ends.
-  if (!contained(from, roots)) {
-    return { ok: false, error: `Refusing to act outside the workspace: ${from}` };
-  }
-  if (!contained(to, roots)) {
-    return { ok: false, error: `Refusing to act outside the workspace: ${to}` };
-  }
-
-  if (takesRoot(from, roots)) return { ok: false, error: 'Refusing to move a workspace root.' };
-
-  const absFrom = path.resolve(from);
-  const conflict = resolveConflict(absFrom, path.resolve(to), opts.onConflict ?? 'error', roots);
-  if ('result' in conflict) return conflict.result;
-
-  try {
-    const { next } = conflict;
-    const made = await stagedMove({
-      from: absFrom,
-      to: checkedDestination(conflict.dest, io),
-      keepSource: false,
-      replace: conflict.replace,
-      next: next ? () => checkedDestination(next(), io) : undefined,
-      ...io,
-    });
-    return { ok: true, path: made };
-  } catch (e: unknown) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-}
+): Promise<DndResult> => transfer(from, to, roots, io, opts, false);
 
 /**
  * Copy `from` to `to` (both paths validated against `roots`).
  * Recursive — works for both files and folders.
  */
-export async function fsCopy(
+export const fsCopy = (
   from: string,
   to: string,
   roots: readonly string[],
   io: DndIo,
   opts: DndOpts = {},
-): Promise<DndResult> {
-  if (!from || !to) return { ok: false, error: 'Both source and destination are required.' };
-  if (roots.length === 0) return { ok: false, error: 'No open workspace to act in.' };
-
-  // Stage 1: lexical + real-path containment for both ends.
-  if (!contained(from, roots)) {
-    return { ok: false, error: `Refusing to act outside the workspace: ${from}` };
-  }
-  if (!contained(to, roots)) {
-    return { ok: false, error: `Refusing to act outside the workspace: ${to}` };
-  }
-
-  const absFrom = path.resolve(from);
-  const conflict = resolveConflict(absFrom, path.resolve(to), opts.onConflict ?? 'error', roots);
-  if ('result' in conflict) return conflict.result;
-
-  try {
-    const { next } = conflict;
-    const made = await stagedMove({
-      from: absFrom,
-      to: checkedDestination(conflict.dest, io),
-      keepSource: true,
-      replace: conflict.replace,
-      next: next ? () => checkedDestination(next(), io) : undefined,
-      ...io,
-    });
-    return { ok: true, path: made };
-  } catch (e: unknown) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-}
+): Promise<DndResult> => transfer(from, to, roots, io, opts, true);

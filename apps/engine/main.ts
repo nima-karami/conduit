@@ -41,6 +41,22 @@ export interface MainDependencies {
   trayProc?: TrayProc | null;
 }
 
+/** Never throws: most lines are written where nothing catches, so a full disk would end the engine. */
+function createLogFile(file: string, onFailure: (error: unknown) => void) {
+  let failing = false;
+  return {
+    write(line: string) {
+      try {
+        appendFileSync(file, `${line}\n`);
+        failing = false;
+      } catch (error) {
+        if (!failing) onFailure(error);
+        failing = true;
+      }
+    },
+  };
+}
+
 export async function runServer(
   args: string[],
   dependencies: MainDependencies = {},
@@ -120,6 +136,7 @@ export async function runServer(
   // Before compose, so no hello is answered until the secret is on disk.
   const secret = writeServerSecret(userData);
   const logPath = path.join(userData, 'server.log');
+  const logFile = createLogFile(logPath, (error) => console.error('server.log failed', error));
   const supervisorTerminal = argValue(args, '--supervisor-terminal');
   const trayProc =
     dependencies.trayProc === undefined
@@ -141,6 +158,7 @@ export async function runServer(
       userData,
       names,
       logPath,
+      logFile,
       appVersion: serverVersion,
       e2e: args.includes('--e2e'),
       shimDir: argValue(args, '--shim-dir'),
@@ -171,7 +189,7 @@ export async function runServer(
     ...(supervisorTerminal
       ? { supervisor: { name: names.supervisorName, terminal: supervisorTerminal } }
       : {}),
-    writeLog: (line) => appendFileSync(logPath, `${line}\n`),
+    writeLog: logFile.write,
     exit: async (code) => {
       shell.lifecycle.dispose();
       try {
@@ -230,6 +248,7 @@ function createServerServices(o: {
   userData: string;
   names: InstanceNames;
   logPath: string;
+  logFile: { write(line: string): void };
   appVersion: string;
   e2e: boolean;
   form: 'full' | 'lite';
@@ -249,9 +268,8 @@ function createServerServices(o: {
       // Load-time warnings come before compose and its logging settings: written at the default.
       if (shell) shell.record(level, scope, msg, data);
       else
-        appendFileSync(
-          o.logPath,
-          `${formatRecord({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) })}\n`,
+        o.logFile.write(
+          formatRecord({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) }),
         );
     };
   const log = { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') };

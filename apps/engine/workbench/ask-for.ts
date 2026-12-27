@@ -71,7 +71,8 @@ export function askFor(
       (sessionId === null || sees.session(sessionId)) &&
       (path === null || sees.file(path)),
   );
-  if (seen && (targets?.length || ALONE.has(ask.tool))) return ask;
-  // Nobody can allow for good what they can't see.
-  return { ...ask, summary: bare(ask.summary), args: {}, grantable: false };
+  // A lasting permission is for the machine's owner to give.
+  const once = { ...ask, grantable: false };
+  if (seen && (targets?.length || ALONE.has(ask.tool))) return once;
+  return { ...once, summary: bare(ask.summary), args: {} };
 }

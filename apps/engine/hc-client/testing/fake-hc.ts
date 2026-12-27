@@ -186,6 +186,14 @@ export class FakeHc {
     }
   }
 
+  /** Output of a session's program, to everyone attached to its terminal. */
+  print(session: string, output: string): void {
+    const address = this.terminals.find((t) => t.labels['conduit.session'] === session)?.address;
+    for (const { attachments } of this.connections)
+      for (const [channel, at] of attachments)
+        if (at === address) this.send(channel, Buffer.from(output));
+  }
+
   /** CLOSE after any data still waiting for credit, as hc ends a stream. */
   end(channel: number, end?: CloseReason): void {
     const payload = end ? frameJson(end) : Buffer.alloc(0);

@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { type FileHandle, lstat, open, readlink, realpath } from 'node:fs/promises';
+import { findPlace } from './place';
 
 // Opening a pipe waits for its other end, and four of those stop all file work of the process. Windows has no such flag.
 const NO_WAIT = constants.O_NONBLOCK ?? 0;
@@ -45,7 +46,7 @@ export async function openResolved(path: string): Promise<FileHandle | null> {
   try {
     const placed = await isAt(file, path);
     const opened = await file.stat({ bigint: true });
-    const real = await realpath(path);
+    const real = await findPlace(path);
     const there = await lstat(path, { bigint: true });
     if (placed && real === path && opened.dev === there.dev && opened.ino === there.ino)
       return file;

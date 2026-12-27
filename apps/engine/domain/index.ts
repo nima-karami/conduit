@@ -132,7 +132,6 @@ import type {
 import type { AgentOpsPort } from '../network/remote-operations/agent-serve';
 import { createCwdReportGate } from '../sessions/cwd-report-gate';
 import { cwdReportingAugmentation } from '../sessions/cwd-reporting';
-import { lastNonEmptyLine } from '../sessions/last-line';
 import { CwdScanner } from '../sessions/osc-cwd';
 import { createParentMoves, type ParentMoveDeps } from '../sessions/parent-moves';
 import {
@@ -596,7 +595,6 @@ export function createDomain(deps: DomainDeps): Domain {
   const restoredSessions = new Set(startup.sessions.map((s) => s.id));
   const starts = new Map<string, Promise<SessionStartResult>>();
   /** Reserved sessions whose launch is known to have failed, although it had a generation. */
-  const lastLines = new Map<string, string>();
   /** The last run's exit code, from its transition to exited until the next run starts. */
   const exitCodes = new Map<string, number | null>();
   const pasteModes = new Map<string, PasteModeState>();
@@ -813,7 +811,6 @@ export function createDomain(deps: DomainDeps): Domain {
         // Neutral until services decorates with ServerAttention's authoritative facts.
         attentionReason: null,
         completions: 0,
-        lastLine: lastLines.get(s.id) ?? '',
         ...(exitCodes.has(s.id) ? { exitCode: exitCodes.get(s.id) ?? null } : {}),
         ...(agentScope ? { agentScope } : {}),
         ...(seq === undefined ? {} : { restartSeq: seq }),
@@ -1157,12 +1154,6 @@ export function createDomain(deps: DomainDeps): Domain {
 
   const onData = (id: string, chunk: string) => {
     if (!mgr.get(id)) return;
-    const tail = runtime.tailLines(id, 1);
-    const line = lastNonEmptyLine(tail.at(-1) ?? '');
-    if (lastLines.get(id) !== line) {
-      lastLines.set(id, line);
-      changed(false);
-    }
     // see spec R2: every session, so a scheduled paste knows whether to bracket.
     pasteModes.set(id, trackBracketedPaste(pasteModes.get(id) ?? PASTE_MODE_OFF, chunk));
     if (scopes.tracks(id)) scopes.output(id, chunk);
@@ -1254,12 +1245,12 @@ export function createDomain(deps: DomainDeps): Domain {
       case 'status': {
         const before = factsOf(e.sessionId).reportedStatus;
         const after = e.status;
-        // Attention publishes text on its own cadence, so a raw report cannot force an extra resend.
+        // Attention publishes text on its own cadence, and nothing shows progress.
         const stateChanged =
           before?.state !== after?.state ||
           before?.app !== after?.app ||
-          (before?.state === 'blocked' ? before.kind : before?.progress) !==
-            (after?.state === 'blocked' ? after.kind : after?.progress);
+          (before?.state === 'blocked' && before.kind) !==
+            (after?.state === 'blocked' && after.kind);
         setFacts(e.sessionId, { reportedStatus: after }, stateChanged);
         return;
       }
@@ -1608,7 +1599,6 @@ export function createDomain(deps: DomainDeps): Domain {
     // first bytes may arrive before the spawn resolves.
     setFacts(id, { generation: ids.generation, launchId: ids.launchId });
     endEpisode(id);
-    lastLines.delete(id);
     exitCodes.delete(id);
     // Claude's visible scope is read off the final args, so a user's own --add-dir counts.
     if (plan.addDir) scopes.captured(id, scopeFromSpawnArgs(spec.cwd, scopeArgs, resolve, s));
@@ -2017,8 +2007,7 @@ export function createDomain(deps: DomainDeps): Domain {
     mgr.remove(id);
     scopes.ended(id);
     endEpisode(id);
-    for (const m of [facts, restartSeq, startRefusals, lastLines, requestedSizes, exitCodes])
-      m.delete(id);
+    for (const m of [facts, restartSeq, startRefusals, requestedSizes, exitCodes]) m.delete(id);
     pendingRelaunchMarker.delete(id);
     restoredSessions.delete(id);
     freshReplacements.delete(id);

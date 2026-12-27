@@ -360,7 +360,6 @@ describe('TerminalRuntime spawn', () => {
       .filter((f) => f.channel === channel && f.kind === FrameKind.Credit)
       .reduce((n, f) => n + Buffer.from(f.payload).readUInt32LE(0), 0);
     expect(credit).toBe(8);
-    expect(h.runtime.tailLines('s1', 1)).toEqual(['out']);
   });
 
   it('an exit is recorded from the stream end, then terminal.rm', async () => {

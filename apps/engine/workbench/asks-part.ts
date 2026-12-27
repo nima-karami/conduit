@@ -68,16 +68,11 @@ export function createAsksPart(
   }
 
   async function answer(message: unknown) {
-    const { askId, answer } = parsed(askAnswer, message);
+    const { askId, answer: given } = parsed(askAnswer, message);
     const waits = d.pending().find((ask) => ask.askId === askId);
-    if (answer === 'always' && waits?.grantable && !theirs(waits)?.grantable) {
-      d.emit({
-        type: 'error',
-        message: 'You can allow this only once, because it is about something not shared with you.',
-      });
-      // Their card closed with the answer.
-      return tell({ type: 'mcp:ask', ...waits });
-    }
+    const isOwner = waits && files('answer', waits.callerSessionId) === 'owner';
+    // An older app still offers a lasting permission to others: their answer counts once.
+    const answer = given === 'always' && !isOwner ? 'approve' : given;
     if (!waits || !(await d.answerAsk(askId, answer, d.who)))
       d.emit({
         type: 'error',

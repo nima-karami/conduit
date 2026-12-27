@@ -11,7 +11,7 @@ import { shouldIgnoreWatchPath } from '@conduit/workspace/watch-filter';
 import { createRepoTracker } from '@conduit/workspace/workbench/repo-tracker';
 import { isBroadWatchRoot } from '@conduit/workspace/workbench/watch-scope';
 import { deniedUnder } from '../../network/remote-operations/git-guard';
-import { permitted, type WindowScope } from './scope';
+import { gitPlace, permitted, type WindowScope } from './scope';
 import { createSharedLocate } from './shared-locate';
 import { createSharedReads, type Reader } from './shared-reads';
 
@@ -166,9 +166,11 @@ function createSharedTracker() {
     const name = `${++last}:`;
     let closed = false;
     const may = (root: string, id?: string) => !closed && permitted(d, root, id);
+    const names = (file: string, id: string) =>
+      !closed && permitted(d, file, id, undefined, gitPlace);
     function filter(root: string, id: string, snapshot: RepoSnapshot) {
       if (d.owner) return snapshot;
-      const denied = (rel: string) => deniedUnder(root, rel, (file) => may(file, id));
+      const denied = (rel: string) => deniedUnder(root, rel, (file) => names(file, id));
       return {
         ...snapshot,
         changes: snapshot.changes.filter(

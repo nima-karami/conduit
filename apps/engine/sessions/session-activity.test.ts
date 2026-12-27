@@ -95,10 +95,10 @@ describe('SessionActivity — busy meter (unchanged 1500 ms semantics)', () => {
     expect(a.statusOf('s').completedRun).toBe(false);
   });
 
-  it('apply decorates with fields the tracker does not own (lastLine, D6)', () => {
+  it('apply decorates with fields the tracker does not own ', () => {
     const a = make();
-    const out = a.apply([{ id: 's' } as Session], (id) => ({ lastLine: `tail of ${id}` }));
-    expect(out[0]).toMatchObject({ busy: false, lastLine: 'tail of s' });
+    const out = a.apply([{ id: 's' } as Session], (id) => ({ name: `name of ${id}` }));
+    expect(out[0]).toMatchObject({ busy: false, name: 'name of s' });
   });
 });
 

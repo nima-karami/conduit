@@ -12,7 +12,8 @@ import { PlanWriter } from '@conduit/node-support/workbench/plan-writer';
 import type { Principal } from '@conduit/protocol/network/access';
 import { HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import { isEnginePathDenied } from '@conduit/workspace/network/fs-deny';
-import { isInsideRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideRoot, UNPLACED_FOLDER } from '@conduit/workspace/path-guard';
+import { placeOf } from '@conduit/workspace/place';
 import { applyPlanCommentPatch, commentsFingerprint } from '@conduit/workspace/plan-comments';
 import type { HostToWebview } from '@conduit/workspace/protocol';
 import { contentHash, normalizeRoot } from '@conduit/workspace/review-marks';
@@ -30,7 +31,7 @@ function can(
   root: string,
   paths: string[],
   write = false,
-  realPath: RealPath = realPathLeaf,
+  realPath: RealPath = placeOf,
 ) {
   const action = write ? 'files.write' : 'files.read';
   const conduit = conduitPath(root);
@@ -43,7 +44,8 @@ function can(
             (isInsideRoot(file, conduit) && contained(file, [conduit], realPath))
           : contained(file, [root], realPath) &&
             !isEnginePathDenied(file) &&
-            !isEnginePathDenied(realPath(file))) && permitted(d, file, undefined, action, realPath),
+            !isEnginePathDenied(realPath(file) ?? file)) &&
+        permitted(d, file, undefined, action, realPath),
     )
   );
 }
@@ -130,6 +132,8 @@ export function createDocuments() {
         function requireWrite() {
           if (!valid()) throw Error('Document access changed.');
         }
+        // Its person sees why, and not an empty plan.
+        if (d.owner && placeOf(root) === null) throw Error(UNPLACED_FOLDER);
         if (rule.action === 'files.write') requireWrite();
         else if (!valid()) return;
         const reply: Dispatch = (msg) => {
@@ -166,7 +170,8 @@ export function createDocuments() {
           }
           case 'plan:setComments': {
             const { slug } = m;
-            await serialize(realPathLeaf(planCommentsPath(root, slug)), async () => {
+            const file = planCommentsPath(root, slug);
+            await serialize(placeOf(file) ?? file, async () => {
               requireWrite();
               const current = await readPlanComments(root, slug);
               requireWrite();
