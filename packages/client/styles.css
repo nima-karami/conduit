@@ -1160,168 +1160,6 @@ body.resizing .panel__resize::after {
   padding-inline: 17px;
 }
 
-/* ---------- Icon picker modal (D3) ---------- */
-.iconpicker {
-  width: 640px;
-  max-width: calc(100vw - 48px);
-  height: 540px;
-  max-height: calc(100vh - 96px);
-}
-
-.iconpicker__head {
-  position: relative;
-}
-
-.iconpicker__close {
-  position: absolute;
-  top: 50%;
-  right: 12px;
-  transform: translateY(-50%);
-  color: var(--text-dim);
-}
-
-.iconpicker__current-name {
-  font-family: var(--font-mono);
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-dim);
-}
-
-/* Search bar */
-/* Consistent with every other search box (.searchbox / omnibar): the whole box
-   lights up on focus with the search icon inside the highlighted area. */
-.iconpicker__search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 12px;
-  padding: var(--density-searchbox-pad);
-  background: var(--field-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--r-ctl);
-  color: var(--text-faint);
-  flex: 0 0 auto;
-}
-.iconpicker__search:focus-within {
-  box-shadow: var(--focus-ring-field);
-}
-
-.iconpicker__search-icon {
-  color: var(--text-dim);
-  flex: 0 0 auto;
-}
-
-.iconpicker__search-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: var(--text);
-  font: inherit;
-  font-size: calc(13px * var(--font-scale));
-  caret-color: var(--accent);
-}
-/* Suppress the inner input's own focus ring — the box already lights up via
-   :focus-within above, so only that single (outer) highlight should show. Mirrors
-   `.searchbox input:focus-visible { box-shadow: none }`. */
-.iconpicker__search-input:focus-visible {
-  box-shadow: none;
-}
-.iconpicker__search-input::placeholder {
-  color: var(--text-faint);
-}
-
-.iconpicker__search-clear {
-  background: transparent;
-  border: none;
-  color: var(--text-faint);
-  cursor: pointer;
-  font-size: 11px;
-  padding: 2px 4px;
-  border-radius: var(--r-sm);
-  line-height: 1;
-}
-
-/* Virtualized grid container */
-.iconpicker__grid-container {
-  flex: 1;
-  overflow-y: auto;
-  padding: 4px 8px;
-  min-height: 0;
-  position: relative;
-}
-
-/* Section headers (category groups) */
-.iconpicker__section-header {
-  height: 32px;
-  display: flex;
-  align-items: flex-end;
-  padding-bottom: 4px;
-  padding-left: 4px;
-  font-family: var(--label-font);
-  font-size: calc(11.5px * var(--font-scale));
-  font-weight: var(--label-weight);
-  text-transform: var(--label-case);
-  letter-spacing: var(--label-track);
-  color: var(--text-dim);
-  user-select: none;
-}
-
-/* A row of cells */
-.iconpicker__row {
-  display: flex;
-  height: 52px;
-}
-
-/* Individual icon cell */
-.iconpicker__cell {
-  flex: 0 0 52px;
-  width: 52px;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-  color: var(--text-dim);
-  cursor: pointer;
-  transition:
-    background calc(0.08s * var(--motion)),
-    color calc(0.08s * var(--motion)),
-    border-color calc(0.08s * var(--motion));
-}
-.iconpicker__cell--selected {
-  background: var(--state-sel-bg);
-  color: var(--state-on-fg);
-}
-.iconpicker__cell--selected:hover {
-  background: var(--state-sel-hover-bg);
-}
-
-:root:is([data-motion="reduced"], [data-motion="off"]) .iconpicker__cell {
-  transition: none;
-}
-
-/* Empty search state */
-.iconpicker__empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 48px 16px;
-  color: var(--text-dim);
-  font-size: calc(13px * var(--font-scale));
-}
-
-/* Footer */
-.iconpicker__foot {
-  justify-content: space-between;
-}
-
-.iconpicker__count {
-  font-size: calc(11.5px * var(--font-scale));
-  color: var(--text-dim);
-}
-
 .sidebar__scroll {
   flex: 1;
   overflow-y: auto;
@@ -15026,8 +14864,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     .change,
     .markdown-toc__item,
     .markdown-code-copy-btn,
-    .iconpicker__cell,
-    .iconpicker__search-clear,
     .commit-picker__retry,
     .cmp-combo__clear,
     .cmp-combo__row,
@@ -15085,7 +14921,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     .cmp-combo__row--active,
     .gh__row--selected,
     .review__navrow--active,
-    .iconpicker__cell--selected,
     .markdown-toc__item--active,
     .topbar__toggle[aria-pressed="true"],
     .search__toggle--on,
@@ -15131,7 +14966,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     .searchmatch,
     .search__toggle,
     .change,
-    .iconpicker__cell,
     .cmp-combo__row,
     .gh__row,
     .gh__head-btn,
@@ -15166,7 +15000,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     .searchbox,
     .search__glob,
     .search__filterstoggle,
-    .iconpicker__search,
     .gh__reffilter,
     .compare-dialog__swap,
     .cmp-combo__input,
@@ -15201,7 +15034,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   .searchbox,
   .search__glob,
   .search__filterstoggle,
-  .iconpicker__search,
   .gh__reffilter,
   .compare-dialog__swap,
   .cmp-combo__input,

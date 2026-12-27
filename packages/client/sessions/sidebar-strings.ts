@@ -198,7 +198,6 @@ export const SIDEBAR_STR = {
     timed: 'Timed message…',
     timedWaiting: (n: number) => `${number.format(n)} waiting`,
     rename: 'Rename',
-    setIcon: 'Set icon…',
     duplicate: 'Duplicate agent',
     moveSpace: 'Move to space…',
     copyHome: 'Copy home path',

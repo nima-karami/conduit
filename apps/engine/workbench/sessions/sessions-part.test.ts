@@ -522,43 +522,23 @@ it('says nothing when a read that the app made by itself fails', async () => {
   expect(got.filter((message) => message.type === 'error')).toMatchObject([{ type: 'error' }]);
 });
 
-const icon = (id: string, name: unknown) => ({ type: 'setSessionIcon', id, icon: name });
-
-it("changes an agent's icon for who has Control of it, and takes it away again", async () => {
-  const { post, got, levels, editSession } = setup();
-  levels.set('s', 'control');
-  await post(icon('s', 'rocket'));
-  await post(icon('s', null));
-  expect(editSession.mock.calls).toEqual([
-    ['s', { op: 'setIconOverride', icon: 'rocket' }],
-    ['s', { op: 'setIconOverride', icon: null }],
-  ]);
-  expect(got.filter((m) => m.type === 'error')).toEqual([]);
-});
-
-it('changes no icon for who may only view the agent, or does not see it', async () => {
+it('renames nothing for who may only view the agent, or does not see it', async () => {
   const { post, got, levels, editSession } = setup();
   levels.set('s', 'view');
-  await post(icon('s', 'rocket'));
-  await post(icon('mine', 'rocket'));
+  await post({ type: 'rename', id: 's', name: 'Tests' });
+  await post({ type: 'rename', id: 'mine', name: 'Tests' });
   expect(editSession).not.toHaveBeenCalled();
   expect(got).toMatchObject([{ type: 'error' }, { type: 'error' }]);
 });
 
-it.each(['', 'Rocket Ship', '<b>', 'x'.repeat(65), 5, undefined])(
-  'takes no icon that is not the name of one: %j',
-  async (name) => {
-    const { post, got, editSession } = setup('owner');
-    await post(icon('s', name));
-    expect(editSession).not.toHaveBeenCalled();
-    expect(got).toMatchObject([{ type: 'error' }]);
-  },
-);
-
-it('says so when the agent is gone by now', async () => {
-  const { post, got } = setup('owner');
-  await post(icon('gone', 'rocket'));
+it('refuses the icon that a client of 0.85 can still ask for, and keeps serving it', async () => {
+  const { post, got, levels, editSession, close } = setup();
+  levels.set('s', 'control');
+  await post({ type: 'setSessionIcon', id: 's', icon: 'rocket' });
   expect(got).toMatchObject([{ type: 'error' }]);
+  expect(close).not.toHaveBeenCalled();
+  await post({ type: 'rename', id: 's', name: 'Tests' });
+  expect(editSession).toHaveBeenCalledExactlyOnceWith('s', { op: 'rename', name: 'Tests' });
 });
 
 const into = (space: string) => ({

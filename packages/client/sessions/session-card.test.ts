@@ -50,7 +50,7 @@ function row(
     createElement(AgentRow, {
       session: session(o.s),
       row: { ...ROW, ...o.row },
-      icon: { type: 'kind', kind: 'claude' },
+      icon: 'claude',
       label: 'api fix, Idle',
       tooltip: 'api fix\nIdle',
       machine: o.machine,

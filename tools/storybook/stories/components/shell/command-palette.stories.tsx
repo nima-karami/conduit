@@ -22,7 +22,7 @@ const meta = {
         title: 'Preview orchard catalogue',
         group: 'Sessions',
         current: true,
-        icon: <LiveMark icon={{ type: 'kind', kind: 'claude' }} state="working" size={18} />,
+        icon: <LiveMark icon="claude" state="working" size={18} />,
         run: fn(),
       },
     ],

@@ -2,7 +2,7 @@ import { agentIconKindFromText, resolveAgentIcon } from '@conduit/workspace/agen
 import { needsSetup } from '@conduit/workspace/conduit-mcp/install-types';
 import { type Handle, HUMAN_HANDLE } from '@conduit/workspace/conduit-mcp/types';
 import type { McpThreadSummary, McpUiState } from '@conduit/workspace/conduit-mcp/ui-types';
-import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import type { SpaceSelection } from '@conduit/workspace/sidebar-state';
 import type { Session } from '@conduit/workspace/types';
 import { Bot, Mail } from 'lucide-react';
@@ -118,7 +118,7 @@ function ThreadRow({
 }: {
   t: McpThreadSummary;
   who: string;
-  icon: ResolvedSessionIcon;
+  icon: SessionIconKind;
   /** Absent once the other agent's session is gone. */
   state?: MarkState;
   id: string;
@@ -477,11 +477,11 @@ function MessagesView({
     return session && markStateOf(session);
   };
   // No agent definitions here: the handle names the CLI, and a title-detected app covers the rest.
-  const iconOf = (handle: Handle): ResolvedSessionIcon => {
+  const iconOf = (handle: Handle): SessionIconKind => {
     const session = sessionOf(handle);
     return session
       ? resolveAgentIcon({ session, agents: [], handle })
-      : { type: 'kind', kind: agentIconKindFromText(handle) ?? 'agent' };
+      : (agentIconKindFromText(handle) ?? 'agent');
   };
   const openThread = (t: McpThreadSummary) => setView({ t: 'thread', threadId: t.threadId });
   const optionId = (i: number) => `${baseId}-opt-${i}`;

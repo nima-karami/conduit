@@ -26,7 +26,6 @@ const ACTIONS: SessionMenuAction[] = [
   'setupMcp',
   'pin',
   'rename',
-  'setIcon',
   'duplicate',
   'moveSpace',
   'copyHome',
@@ -78,7 +77,6 @@ const HEAD = ['Go to', 'Pin to top'];
 const ATTENTION = ['Timed message…'];
 const TAIL = [
   'Rename',
-  'Set icon…',
   'Duplicate agent',
   'Move to space…',
   'Copy home path',
@@ -297,7 +295,6 @@ describe('buildSessionMenu — entries, order and separators', () => {
       'pauseMcp',
       'setupMcp',
       'rename',
-      'setIcon',
       'duplicate',
       'moveSpace',
       'copyHome',
@@ -492,7 +489,6 @@ describe('session menus on another machine', () => {
     const items = menu('view');
     for (const label of [
       'Rename',
-      'Set icon…',
       'Duplicate agent',
       'Relaunch',
       'Timed message…',
@@ -514,7 +510,6 @@ describe('session menus on another machine', () => {
     const items = menu('control');
     for (const label of [
       'Rename',
-      'Set icon…',
       'Timed message…',
       'Move under',
       'Close all',

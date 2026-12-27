@@ -42,7 +42,6 @@ function forOthers(s: SessionView): SessionView {
     completions: s.completions,
     lastLine: s.lastLine,
     appIcon: s.appIcon,
-    iconOverride: s.iconOverride,
     // A terminal can stand in a folder that nobody shared.
     cwd: s.cwd !== undefined && isInsideAnyRoot(s.cwd, folders) ? s.cwd : undefined,
     exitCode: s.exitCode,

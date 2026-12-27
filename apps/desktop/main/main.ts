@@ -2558,9 +2558,6 @@ app.whenReady().then(() => {
               (err) => log.warn('session', 'rename failed', { sessionId: m.id, err: String(err) }),
             );
           break;
-        case 'setSessionIcon':
-          await mutateSession(m.id, { op: 'setIconOverride', icon: m.icon });
-          break;
         case 'session:relaunchBatch': {
           const sessionIds = Array.isArray(m.sessionIds)
             ? [...new Set(m.sessionIds.filter((id) => sessionOwner.get(id) === senderId))]

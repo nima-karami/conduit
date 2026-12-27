@@ -24,7 +24,7 @@ const meta = {
               previewIds={new Set()}
               showTerminal={args.group === 1}
               split={{ disabledReason: null, onSplit: fn() }}
-              terminalIcon={{ type: 'kind', kind: 'terminal' }}
+              terminalIcon="terminal"
               terminalLabel="Compass workspace"
               onSelect={fn()}
               onClose={fn()}

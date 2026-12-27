@@ -13,6 +13,10 @@ All notable user-facing changes to Conduit. Format follows
 - A button that is busy keeps its words and shows a moving drop.
 - A terminal that connects for the first time shows Conduit's logo instead of saying "Reconnecting".
 
+### Removed
+
+- **Set icon…** for an agent. An agent always shows its program's icon, also where you chose another one before.
+
 ## [0.85.0] — 2026-12-27
 
 ### Added

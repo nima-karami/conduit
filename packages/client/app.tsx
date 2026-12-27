@@ -678,7 +678,6 @@ const SESSION_MENU_ICONS: Record<SessionMenuAction | 'mcpTools', React.ReactNode
   setupMcp: <IconSettings size={14} />,
   pin: <IconPin size={14} />,
   rename: <IconPencil size={14} />,
-  setIcon: <IconSparkle size={14} />,
   duplicate: <IconDuplicate size={14} />,
   moveSpace: <IconFolder size={14} />,
   copyHome: <IconCopy size={14} />,
@@ -761,9 +760,6 @@ const CommandPalette = onDemandDialog(() =>
 );
 const WhatsNewDialog = onDemandDialog(() =>
   import('./release-notes/whats-new-dialog').then((m) => m.WhatsNewDialog),
-);
-const IconPickerModal = onDemandDialog(() =>
-  import('./settings/icon-picker-modal').then((m) => m.IconPickerModal),
 );
 const TimedMessageDialog = onDemandDialog(() =>
   import('./messages/timed-message-dialog').then((m) => m.TimedMessageDialog),
@@ -1112,8 +1108,6 @@ function Workbench() {
     },
     [updateSidebarUi],
   );
-  // D3: session icon-picker modal state. `null` = closed; non-null = picker open for session.id.
-  const [iconPickerSessionId, setIconPickerSessionId] = useState<string | null>(null);
   const [movePicker, setMovePicker] = useState<{
     sessionId: string;
     at: { x: number; y: number };
@@ -3662,8 +3656,8 @@ function Workbench() {
 
   // Tell the host the active cwd moved (it arms the watch and rescans repos).
   // activeCwd(active) prefers the live cd-tracked dir (cwd) over home.
-  // Depend on home + cwd (not the whole session object) so a rename or
-  // icon change does NOT retrigger a potentially-expensive project reload.
+  // Depend on home + cwd (not the whole session object) so a rename
+  // does NOT retrigger a potentially-expensive project reload.
   // biome-ignore lint/correctness/useExhaustiveDependencies: intentional fine-grained dep
   useEffect(() => {
     if (active)
@@ -5175,7 +5169,6 @@ function Workbench() {
           setActiveId(s.id);
           setRenamingId(s.id);
         },
-        setIcon: () => setIconPickerSessionId(s.id),
         duplicate: () => post({ type: 'duplicate', id: s.id }),
         // Beside the row it was picked from (12e); a bare call has only the right-click point.
         moveSpace: (a) =>
@@ -5393,12 +5386,6 @@ function Workbench() {
           ...unavailable(control),
           icon: <IconPencil size={14} />,
           onClick: () => setRenamingId(s.id),
-        },
-        {
-          label: 'Set icon…',
-          ...unavailable(control),
-          icon: <IconSparkle size={14} />,
-          onClick: () => setIconPickerSessionId(s.id),
         },
         {
           label: 'Timed message…',
@@ -7759,22 +7746,6 @@ function Workbench() {
                     onClose={closeMovePicker}
                   />
                 )}
-                {iconPickerSessionId &&
-                  (() => {
-                    const pickerSession = sessions.find((s) => s.id === iconPickerSessionId);
-                    return pickerSession ? (
-                      <IconPickerModal
-                        currentIcon={pickerSession.iconOverride}
-                        onSelect={(name) =>
-                          post({ type: 'setSessionIcon', id: pickerSession.id, icon: name })
-                        }
-                        onClear={() =>
-                          post({ type: 'setSessionIcon', id: pickerSession.id, icon: null })
-                        }
-                        onClose={() => setIconPickerSessionId(null)}
-                      />
-                    ) : null;
-                  })()}
                 {timedMessageFor &&
                   (() => {
                     const target = sessions.find((s) => s.id === timedMessageFor);

@@ -1,31 +1,6 @@
-import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { build } from 'esbuild';
 import { bundleBoundaries } from './bundle-boundaries.mjs';
-
-/**
- * Splitting works by file, and one file names all 6000 icons: code that needs a few would bring
- * them all as soon as other code needs every one. So that other code gets files of its own.
- */
-const everyIconApart = {
-  name: 'every-icon-apart',
-  setup(build) {
-    const namespace = 'every-icon';
-    build.onResolve({ filter: /^lucide-react$/ }, async ({ kind, pluginData, path, ...from }) => {
-      if (kind !== 'dynamic-import' || pluginData === namespace) return;
-      const found = await build.resolve(path, { ...from, kind, pluginData: namespace });
-      return found.errors.length ? found : { path: found.path, namespace };
-    });
-    build.onResolve({ filter: /^\./, namespace }, ({ path, resolveDir }) => ({
-      path: join(resolveDir, path),
-      namespace,
-    }));
-    build.onLoad({ filter: /./, namespace }, async ({ path }) => ({
-      contents: await readFile(path, 'utf8'),
-      resolveDir: dirname(path),
-    }));
-  },
-};
 
 /** Keeps the stylesheets `keep` names; the others count as empty. */
 const onlyStyles = (keep) => ({
@@ -99,7 +74,7 @@ export async function buildBrowserClient({ version, out, ...more }) {
       outdir: out,
       splitting: true,
       chunkNames: 'chunks/[name]-[hash]',
-      plugins: [everyIconApart, onlyStyles(() => false), bundleBoundaries('web')],
+      plugins: [onlyStyles(() => false), bundleBoundaries('web')],
     }),
     styles('client.css', (path) => !fromLibrary(path)),
     styles('libraries.css', fromLibrary),

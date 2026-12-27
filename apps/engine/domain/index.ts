@@ -2153,9 +2153,6 @@ export function createDomain(deps: DomainDeps): Domain {
           return { ok: false, reason: 'invalid-name' };
         identity.sendName(id);
         return { ok: true };
-      case 'setIconOverride':
-        mgr.setIconOverride(id, typeof m.icon === 'string' ? m.icon : null);
-        return { ok: true };
       case 'setHome':
         return op(await sessionOps.setHome(id, m.path, m.keepOldHome !== false));
       case 'addRoot':

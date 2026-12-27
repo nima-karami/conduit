@@ -913,7 +913,7 @@ describe('server domain: request validation', () => {
     const h = harness();
     for (const mutation of [
       { op: 'rename', name: 'x' },
-      { op: 'setIconOverride', icon: 'a' },
+      { op: 'removeRoot', path: '/x' },
     ])
       expect(await h.call('sessions.mutate', { sessionId: 'nope', mutation })).toEqual({
         ok: false,

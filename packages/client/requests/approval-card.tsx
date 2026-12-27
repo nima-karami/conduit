@@ -236,7 +236,7 @@ export function ApprovalCard({ announce, sessions }: ApprovalCardProps) {
     >
       <div className="askcard__head">
         <LiveMark
-          icon={{ type: 'kind', kind: agentIconKindFromText(ask.callerHandle) ?? 'agent' }}
+          icon={agentIconKindFromText(ask.callerHandle) ?? 'agent'}
           state="needs_you"
           size={20}
           label=""

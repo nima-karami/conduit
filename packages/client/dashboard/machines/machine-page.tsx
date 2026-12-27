@@ -48,10 +48,7 @@ function Programs({ machine, setUp }: { machine: OpenMachine; setUp: SetUp | nul
           const missing = state === 'not_installed';
           return (
             <li key={cli} className="machine__program">
-              <ProgramMark
-                icon={{ type: 'kind', kind: agentIconKindFromText(cli) ?? 'terminal' }}
-                size={22}
-              />
+              <ProgramMark icon={agentIconKindFromText(cli) ?? 'terminal'} size={22} />
               <span>{cliName(cli)}</span>
               {version && <span className="machine__dim">{version}</span>}
               <span className="machine__end">

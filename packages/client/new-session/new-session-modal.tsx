@@ -897,10 +897,7 @@ export function NewSessionModal({
   }
 
   const agentMark = (cli: string) => (
-    <ProgramMark
-      icon={{ type: 'kind', kind: agentIconKindFromText(cli) ?? 'terminal' }}
-      size={18}
-    />
+    <ProgramMark icon={agentIconKindFromText(cli) ?? 'terminal'} size={18} />
   );
   const notReady = (agent: MachineAgent) =>
     agent.state === 'not_installed' ? DIALOG_STR.notInstalled : DIALOG_STR.notSignedIn;

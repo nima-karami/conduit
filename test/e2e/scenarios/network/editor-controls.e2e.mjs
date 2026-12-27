@@ -141,17 +141,6 @@ async function rowMenu(page, app, agent) {
   await input.press('Enter');
   await eventually(async () => !(await shows(renamed)), `${agent.tag} menu Rename`);
 
-  await menuOn(page, row, 'Set icon…');
-  const picker = page.getByRole('dialog', { name: 'Choose session icon', exact: true });
-  await picker.getByRole('textbox', { name: 'Search icons', exact: true }).fill('rocket');
-  const before = await row.innerHTML();
-  await picker.locator('.iconpicker__cell[aria-label="rocket"]').click();
-  await picker.waitFor({ state: 'hidden' });
-  await eventually(
-    async () => (await row.innerHTML()) !== before,
-    `${agent.tag} Set icon changed nothing on the row`,
-  );
-
   await setClip(app, 'nothing');
   await menuOn(page, row, 'Copy home path');
   await eventually(

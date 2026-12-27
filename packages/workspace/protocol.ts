@@ -1506,10 +1506,6 @@ export type WebviewToHost =
     }
   // `requestId` is answered with session:opResult; without it a refusal is silent.
   | { type: 'rename'; id: string; name: string; requestId?: number }
-  // Set (or clear) a user-chosen Lucide icon override for a session (D3).
-  // `icon` is a Lucide icon name in kebab-case (e.g. "rocket"); null clears the
-  // override so the session falls back to its appIcon / agent-derived icon.
-  | { type: 'setSessionIcon'; id: string; icon: string | null }
   | { type: 'relaunch'; id: string }
   | { type: 'kill'; id: string; requestId?: number }
   | { type: 'duplicate'; id: string } // clone a session (same agent + folder)

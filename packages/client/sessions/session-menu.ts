@@ -31,7 +31,6 @@ export type SessionMenuAction =
   | 'setupMcp'
   | 'pin'
   | 'rename'
-  | 'setIcon'
   | 'duplicate'
   | 'moveSpace'
   | 'copyHome'
@@ -142,7 +141,6 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
   const { control, start, owner, local } = sessionRestrictions(input.remote);
   const reasons: Partial<Record<SessionMenuAction, string | undefined>> = {
     rename: control,
-    setIcon: control,
     duplicate: start,
     relaunch: start,
     timed: control,
@@ -242,7 +240,6 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
     messaging,
     [
       item('rename', M.rename),
-      item('setIcon', M.setIcon),
       item('duplicate', M.duplicate),
       item('moveSpace', M.moveSpace),
       ...input.windowMoves,

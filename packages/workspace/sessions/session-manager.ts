@@ -359,22 +359,6 @@ export class SessionManager {
     this.emit();
   }
 
-  /**
-   * Set or clear a user-chosen Lucide icon override for a session (D3). Pass a
-   * Lucide icon name (kebab-case) to set the override, or `null`/`undefined` to
-   * clear it and fall back to appIcon / agent-derived icon.
-   */
-  setIconOverride(id: string, icon: string | null | undefined) {
-    const s = this.sessions.get(id);
-    if (!s) return;
-    if (icon) {
-      s.iconOverride = icon;
-    } else {
-      delete s.iconOverride;
-    }
-    this.emit();
-  }
-
   setMcp(id: string, patch: Partial<Pick<Session, 'mcpHandle' | 'mcpNoticesPaused'>>): boolean {
     const s = this.sessions.get(id);
     if (!s) return false;

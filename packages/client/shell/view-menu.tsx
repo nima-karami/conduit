@@ -186,7 +186,5 @@ function Option({ option, kind }: { option: ViewMenuOption; kind: 'radio' | 'che
 
 /** `other` has no mark of its own; the neutral robot stands for "any other agent". */
 function KindGlyph({ kind }: { kind: AgentKind }) {
-  return (
-    <SessionGlyph icon={{ type: 'kind', kind: kind === 'other' ? 'agent' : kind }} size={14} />
-  );
+  return <SessionGlyph icon={kind === 'other' ? 'agent' : kind} size={14} />;
 }

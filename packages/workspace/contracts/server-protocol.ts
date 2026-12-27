@@ -258,7 +258,6 @@ export type ServerLogging = Pick<AppSettings, 'logging' | 'logLevel'>;
 
 export type SessionMutation =
   | { op: 'rename'; name: string }
-  | { op: 'setIconOverride'; icon: string | null }
   /** `keepOldHome: false` is Locate-home: the missing old home is replaced, not kept as a root. */
   | { op: 'setHome'; path: string; keepOldHome?: boolean }
   | { op: 'addRoot'; path: string }

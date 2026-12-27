@@ -79,10 +79,7 @@ function Cell({ column, row }: { column: ColumnId; row: MachineRow }) {
           title={label}
           aria-label={label}
         >
-          <ProgramMark
-            icon={{ type: 'kind', kind: agentIconKindFromText(cli) ?? 'terminal' }}
-            size={20}
-          />
+          <ProgramMark icon={agentIconKindFromText(cli) ?? 'terminal'} size={20} />
         </span>
       );
     });

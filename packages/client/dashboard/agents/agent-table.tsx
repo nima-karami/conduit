@@ -110,10 +110,7 @@ function Cell({ column, row, now }: { column: ColumnId; row: TableRow; now: numb
     return (
       lead && (
         <>
-          <ProgramMark
-            icon={{ type: 'kind', kind: agentIconKindFromText(lead.harness) ?? 'terminal' }}
-            size={16}
-          />
+          <ProgramMark icon={agentIconKindFromText(lead.harness) ?? 'terminal'} size={16} />
           <span title={lead.title}>{lead.title}</span>
         </>
       )

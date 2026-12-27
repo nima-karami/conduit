@@ -910,7 +910,7 @@ function remoteRow(sessionId: string, parent: string | null, o: { label?: string
       treeParentId: parent,
     }),
     remote: { machineId: 'm1', machineName: 'win-box', offline: false },
-    icon: { type: 'kind' as const, kind: 'claude' as const },
+    icon: 'claude' as const,
     harness: 'claude',
   };
 }
@@ -1131,7 +1131,7 @@ it('uses the reported icon when filtering for Codex', async () => {
   const claude = remoteRow('review', null);
   await render({
     sessions: [],
-    remote: [{ ...codex, icon: { type: 'kind', kind: 'codex' }, harness: 'codex' }, claude],
+    remote: [{ ...codex, icon: 'codex', harness: 'codex' }, claude],
     agentsView: { kinds: ['codex'] },
   });
   expect(rowIds()).toEqual([codex.id]);
@@ -1165,7 +1165,7 @@ it('lists the only directory agent before attachment and keeps one row after it 
       {
         ...agent,
         remote: { machineId: 'other-machine', machineName: 'Workstation', offline: false },
-        icon: { type: 'kind', kind: 'codex' },
+        icon: 'codex',
         harness: 'codex',
         form: 'lite',
       },
