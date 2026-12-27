@@ -781,8 +781,6 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
         agent: e.agent,
         opened_by: remoteOpenedByOf(e.opener),
         project: null,
-        home: e.home,
-        roots: [e.home, ...e.roots],
         presence: e.presence,
         messaging: e.messaging,
         messageable: e.mayMessage !== false && (e.connectable || e.messaging === 'connected'),

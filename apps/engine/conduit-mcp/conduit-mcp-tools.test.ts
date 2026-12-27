@@ -1076,8 +1076,8 @@ describe('list_sessions with remote entries', () => {
     label: 'Laptop Claude',
     agent: 'claude',
     project: null,
-    home: '/home/laptop/a',
-    roots: ['/home/laptop/shared'],
+    home: '',
+    roots: [],
     presence: 'busy',
     messaging: 'connected',
     connectable: true,
@@ -1104,7 +1104,7 @@ describe('list_sessions with remote entries', () => {
     expect(rows.slice(-2).map((r) => r.opened_by)).toEqual(['claude-3', 'claude-9@m-0000dddd']);
   });
 
-  it('appends one row per remote entry and leaves the local rows byte-identical', async () => {
+  it('appends one row per remote entry, without the folders it cannot know, and leaves the local rows byte-identical', async () => {
     const plain = await harness({ remote: () => [] });
     const withRemote = await harness({ remote: () => [REMOTE] });
     const local = okValue(plain.tools.listSessions(CODEX)).sessions;
@@ -1118,8 +1118,6 @@ describe('list_sessions with remote entries', () => {
         agent: 'claude',
         opened_by: null,
         project: null,
-        home: '/home/laptop/a',
-        roots: ['/home/laptop/a', '/home/laptop/shared'],
         presence: 'busy',
         messaging: 'connected',
         messageable: true,

@@ -241,8 +241,9 @@ export interface ListSessionsOutput {
         /** The opener's handle; null when the opener is not a listed session (or none opened it). */
         opened_by: Handle | null;
         project: string | null;
-        home: string;
-        roots: string[];
+        /** Left out for a session on another machine: that machine tells nobody its folders. */
+        home?: string;
+        roots?: string[];
         presence: Presence;
         messaging: 'connected' | 'unavailable';
         /** What send_message accepts: an MCP adapter is defined, or a client is live. */

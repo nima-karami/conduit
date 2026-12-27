@@ -1,0 +1,22 @@
+# Bug hunt findings (CON-192)
+
+Most severe first. Checked against 0.84.0 (`6dd2a133`). Exploitable security defects are not listed here.
+
+| # | Severity | Finding | Evidence | Where | Fix | Owner |
+|---|---|---|---|---|---|---|
+| 1 | High | An agent with an open task could not direct subagents it opened on its own machine. They took its instructions for a stranger's, it could not read their screens, and a reply to its full address was refused. | Test "an agent that opens one on its own machine with a task directs it…" fails on 0.84.0 | `apps/engine/domain/index.ts`, `apps/engine/conduit-mcp/host.ts`, `apps/engine/network/tasks/network-port.ts` | Fixed in 46b6b0b6. Saved sessions are repaired. | CON-192 |
+| 2 | High | Adding a folder, removing one, making one home, and telling a running agent about new folders always failed from another device. | All four were refused by a real engine, while a rename worked. Test "the owner changes an agent's folders from another device…" | `apps/engine/workbench/sessions/session-edits.ts` | Fixed in d41cbff3 | CON-192 |
+| 3 | Medium | Locate for a missing folder cannot work from another device. | The engine answers `server-unavailable` every time | `apps/engine/workbench/refusals.ts:85` is the only engine code for it | Open the remote folder browser and send the chosen path. Needs a new message field. | Lead decides |
+| 4 | Low | `list_sessions` gave `home: ""` and `roots: [""]` for sessions on another machine. | Seen in a live 0.84.0 list | `apps/engine/conduit-mcp/tools.ts` | Fixed: the fields are left out. Folder paths are kept out of the Cloud on purpose (`apps/engine/network/session/heartbeat.ts:64`). | CON-192 |
+| 5 | Low | `survives_logout` is `null` for every machine, so it says nothing. | Seen in a live 0.84.0 list | `apps/engine/network/tasks/network-port.ts`, hard-coded | Remove the field, or have each machine publish it | Lead decides |
+| 6 | Low | 31 unit tests in the workbench and network session suites fail on a Mac. 28 pass when `TMPDIR` is a real path. The other 3 fail on unchanged code too; one of them looks for the word "private", which is in every Mac temp path. | Runs with and without a real `TMPDIR`, and on unchanged code | `apps/engine/workbench`, `apps/engine/network/session` | Use real paths in the test helpers, and a rarer word | CON-190 |
+
+## Checked, and works in 0.84.0
+
+- A session opened from another machine can reply to its parent. Checked live.
+- Its start note names the parent with its machine. Checked live.
+- Another machine cannot speak as an agent here. Three tests added in e4842dc0; each fails when the sender checks are removed.
+
+## Still to measure
+
+- About 20 more message types have no handler in the engine. Which of them a client really sends to another machine is not known yet.
