@@ -80,10 +80,12 @@ export function createReview(
   const notesFile = (root: string) => path.join(root, '.conduit', 'review-notes.json');
   const allowsNotes = (root: string, action: ReviewAction) => {
     const file = notesFile(root);
+    // The folder too: the file is made and deleted there.
+    const both = [path.dirname(file), file];
     return (
-      contained(file, [root]) &&
+      both.every((at) => contained(at, [root])) &&
       (d.ownerRepo(root, action) ||
-        (permitted(d, root, undefined, action) && permitted(d, file, undefined, action)))
+        [root, ...both].every((at) => permitted(d, at, undefined, action)))
     );
   };
   function visibleIn(root: string, action: ReviewAction) {

@@ -2,6 +2,7 @@ import fs, { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
+import { createReview } from './git/review';
 import { createHost } from './host';
 import { hostDeps } from './host-deps.fake';
 import { made, type Outgoing } from './outbox';
@@ -228,3 +229,100 @@ it.skipIf(process.platform === 'win32')('deletes notes that are a link as a link
     host.close();
   }
 });
+
+it.skipIf(process.platform === 'win32').each([
+  ['the owner', '../away'],
+  ['a guest', '.git'],
+])('keeps notes only in a folder that is allowed: %s, %s', async (who, folder) => {
+  const userData = testTempDir('review-folder-');
+  const root = join(fs.realpathSync(userData), 'repo');
+  const [kept, entry] = [join(root, 'kept.json'), join(root, folder, 'review-notes.json')];
+  for (const made of [root, join(root, folder)]) mkdirSync(made);
+  const before = JSON.stringify({ version: 1, notes: [note] });
+  fs.writeFileSync(kept, before);
+  fs.symlinkSync(kept, entry);
+  fs.symlinkSync(join(root, folder), join(root, '.conduit'));
+  const guest = who === 'a guest';
+  const session = {
+    id: 's',
+    name: 's',
+    agentId: 'claude',
+    home: root,
+    roots: [],
+    status: 'running',
+    createdAt: 1,
+    lastActiveAt: 1,
+    attentionReason: null,
+    completions: 0,
+    lastLine: '',
+    runtime: { generation: 1, spawn: 'live', reportedStatus: null, lastSize: null },
+  };
+  const host = createHost({
+    ...hostDeps(userData),
+    access: guest
+      ? {
+          decide: () => ({ ok: true, files: 'filtered' }),
+          apply: async () => ({ ok: true }),
+          onChanged: () => () => {},
+        }
+      : null,
+    machine: () => (guest ? 'm' : null),
+    sessions: { all: () => ['s'], roots: () => [root], space: () => null },
+    shown: {
+      read: () => ({ sessions: [session], agents: [], projects: [] }),
+      onChanged: () => () => {},
+    },
+  } as unknown as Parameters<typeof createHost>[0]);
+  const said: Outgoing[] = [];
+  const writer = host.open(
+    guest ? ({ person: 'ben', device: 'p', via: 'client' } as never) : 'local',
+    async (message) => {
+      const ready = made(message);
+      if (ready) said.push(ready);
+    },
+  );
+  try {
+    const patch = { op: 'delete' as const, id: note.id };
+    await writer.post(
+      { type: 'review:setNotes', requestId: 1, root, patch },
+      guest ? 'filtered' : undefined,
+    );
+    await writer.sent();
+    expect(said).toContainEqual(
+      expect.objectContaining({ type: 'review:writeResult', status: 'refused' }),
+    );
+    expect(fs.lstatSync(entry).isSymbolicLink()).toBe(true);
+    expect(readFileSync(kept, 'utf8')).toBe(before);
+  } finally {
+    writer.close();
+    host.close();
+  }
+});
+
+it.skipIf(process.platform === 'win32')(
+  'keeps the notes of a repository of your own in its folder too',
+  () => {
+    const root = join(fs.realpathSync(testTempDir('review-own-')), 'repo');
+    const [kept, away] = [join(root, 'kept.json'), `${root}-away`];
+    for (const folder of [root, away]) mkdirSync(folder);
+    fs.writeFileSync(kept, JSON.stringify({ version: 1, notes: [note] }));
+    fs.symlinkSync(kept, join(away, 'review-notes.json'));
+    fs.symlinkSync(away, join(root, '.conduit'));
+    const emit = vi.fn();
+    const review = createReview({
+      owner: true,
+      // The session is in a folder below the repository.
+      roots: () => [join(root, 'app')],
+      allow: () => true,
+      ownerRepo: () => true,
+      reviewClient: 'local',
+      userData: away,
+      emit,
+    } as unknown as Parameters<typeof createReview>[0]);
+    const patch = { op: 'delete' as const, id: note.id };
+    review.post({ type: 'review:setNotes', requestId: 1, root, patch });
+    review.close();
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ status: 'refused' }));
+    expect(fs.readdirSync(away)).toEqual(['review-notes.json']);
+  },
+);
