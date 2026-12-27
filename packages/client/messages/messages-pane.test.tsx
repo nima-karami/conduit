@@ -661,6 +661,11 @@ describe('MessagesPane picked-agent scope', () => {
     await rerender(props(api, { filterHandle: undefined }));
     expect(document.querySelector('[role="listbox"]')).toBeNull();
     expect(q('.still-water[aria-busy="true"]')).toBeTruthy();
+
+    // A machine that is offline won't report, so nothing is loading.
+    await rerender(props(api, { filterHandle: undefined, offlineMachine: 'Workstation' }));
+    expect(text()).toContain('Workstation is offline');
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     expect(text()).not.toContain('All ·');
 
     await rerender(scope(api, remoteHandle));

@@ -1,5 +1,6 @@
 import type { Directory } from '@conduit/protocol/network/directory';
 import type { Handle } from '@conduit/workspace/conduit-mcp/types';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import type { ChangeKind, RepoChanges } from '@conduit/workspace/protocol';
 import type { SpaceSelection } from '@conduit/workspace/sidebar-state';
 import type { Session } from '@conduit/workspace/types';
@@ -166,6 +167,8 @@ export function RightPane({
             !mcp.state.sessions[personTarget.session]?.handle,
         )
       : undefined;
+  const machineId = sessionId === undefined ? null : split(sessionId).machine;
+  const machine = messageDirectory?.machines.find(({ id }) => id === machineId);
   const [personMail] = useState(createPersonMailStatus);
   const mailReceipts = useSyncExternalStore(personMail.subscribe, personMail.snapshot);
   useEffect(
@@ -301,6 +304,9 @@ export function RightPane({
           spaceName={sidebarSpaceName}
           selectedAgentHandle={selectedAgentHandle}
           filterHandle={messagesFilterHandle}
+          offlineMachine={
+            machine && 'online' in machine && !machine.online ? machine.name : undefined
+          }
           onFilterHandleChange={onMessagesFilterHandleChange}
           onOpenSettings={onOpenSettings}
           initialThreadId={messagesNav.threadId}

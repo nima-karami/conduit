@@ -41,8 +41,10 @@ const preload = join(dir, 'watch-start');
 writeFileSync(
   `${preload}.js`,
   `require('electron').app.on('web-contents-created', (_event, contents) => {
-    contents.on('dom-ready', () => {
-      if (contents.getType() === 'window') contents.executeJavaScript(${JSON.stringify(WATCH)});
+    // The contents' own executeJavaScript waits until the page has loaded; its frame's doesn't.
+    contents.on('did-navigate', () => {
+      if (contents.getType() === 'window')
+        contents.mainFrame.executeJavaScript(${JSON.stringify(WATCH)});
     });
   });\n`,
 );
@@ -116,9 +118,13 @@ try {
   // From here on before the page's own code: on a slow machine a fade is over before dom-ready is heard.
   await page.context().addInitScript(WATCH);
   await page.reload();
-  await page.waitForFunction(() => window.__start && !document.getElementById('start'), null, {
-    timeout: 30000,
-  });
+  await page.waitForFunction(
+    () => window.__start?.screen && !document.getElementById('start'),
+    null,
+    {
+      timeout: 30000,
+    },
+  );
   const reloaded = await seen(page);
   assert(reloaded.start === 'again', 'a reload is no real start');
   log('reload', reloaded);
@@ -127,9 +133,13 @@ try {
   const opening = app.waitForEvent('window');
   await page.evaluate(() => window.agentDeck.post({ type: 'win:new' }));
   const second = await opening;
-  await second.waitForFunction(() => window.__start && !document.getElementById('start'), null, {
-    timeout: 30000,
-  });
+  await second.waitForFunction(
+    () => window.__start?.screen && !document.getElementById('start'),
+    null,
+    {
+      timeout: 30000,
+    },
+  );
   const further = await seen(second);
   log('further window', further);
   assert(second.url().includes('window=more'), 'a further window says that it is one');

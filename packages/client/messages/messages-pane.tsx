@@ -45,6 +45,8 @@ export interface MessagesPaneProps {
   dismissMailReceipt?(id: string): void;
   /** Undefined until the picked agent's machine reports. Null is the explicit unfiltered scope. */
   filterHandle: MessagesFilter | undefined;
+  /** The picked agent's machine while it can't report. */
+  offlineMachine?: string;
   onFilterHandleChange(handle: Handle | null): void;
   onOpenSettings(): void;
   initialThreadId: string | null;
@@ -274,6 +276,7 @@ function MessagesView({
   spaceName,
   selectedAgentHandle,
   idle,
+  offlineMachine,
 }: MessagesPaneProps & { idle: boolean }) {
   const { state } = api;
   const display = useDisplayHandle();
@@ -332,7 +335,8 @@ function MessagesView({
       {null}
     </Loading>
   );
-  if (filterHandle === undefined) return waiting;
+  if (filterHandle === undefined)
+    return offlineMachine ? <EmptyState title={MCP_STR.offline(offlineMachine)} /> : waiting;
   const activeHandle = filterHandle === NO_AGENT ? null : filterHandle;
 
   const localTargets =

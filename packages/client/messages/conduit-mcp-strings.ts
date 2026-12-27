@@ -113,6 +113,7 @@ export const MCP_STR = {
     },
   },
   firstRun: 'Agents in your sessions can message each other and you. Messages appear here.',
+  offline: (machine: string) => `${machine} is offline`,
   noUnread: 'No unread messages',
   noMessagesInScope: 'No messages in this scope',
   noMessagesForFilter: 'No messages match this filter',
