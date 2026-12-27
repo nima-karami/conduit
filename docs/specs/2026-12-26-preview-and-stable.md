@@ -28,10 +28,11 @@ update as I use it and as I go … and then we would have a more stable build."
 
 | Stage | What must be true to go on | Who acts |
 |---|---|---|
-| Pull request | Checks pass, and the end-to-end scenarios of what changed | Author |
+| Pull request | Checks pass. The author starts the end-to-end scenarios of what changed; nothing starts them by itself | Author |
 | Merge to `main` | — | Owner, or an agent that was told to |
 | **Preview** | Checks pass on `main`, and the packaged app opens on all three systems (§4) | Nobody |
 | Use | The owner works in it. A fix is a new pull request, so a new Preview | Owner |
+| Every night | The full end-to-end suite runs on `main`, as it does today. A failure blocks a Stable of that code, never the next Preview | Nobody |
 | **Stable** | A chosen Preview, the full end-to-end suite and the Mac update test (§5) | Owner |
 
 Where security sits, using the four groups of NIST's Secure Software Development Framework:
@@ -68,23 +69,26 @@ Where security sits, using the four groups of NIST's Secure Software Development
 ## 4. Making a Preview
 
 1. A push to `main` starts it. One runs at a time; if more changes arrive meanwhile, only the newest is built next.
-2. It waits for the checks of that commit. The end-to-end results are those of the pull request; the suite does not run again.
+2. It waits for the checks of that commit, not for the end-to-end suite. A Preview can therefore have a fault that the suite finds the following night.
 3. Windows, Linux and Mac are built from one commit. The version is written to `package.json` **before** the build, because it is compiled into the app and the engine.
 4. **Each built app is installed and opened on its own system.** Within 60 seconds the window shows the start screen, a new terminal answers a command, and the log has no
    `unhandled rejection`. On 26 December the Mac update test met a window that stayed empty. No scenario saw it, because they run the app unpackaged. The
    cause was that test's own build script, but a fault in the real packaging would look the same.
-5. All files go to a draft, which becomes a GitHub pre-release in one step, so no app sees a Preview with files missing. If any system
-   fails, nothing is published and the last Preview stays the newest. (For the Mac, see §9.1.)
+5. All files go to a draft, which becomes a GitHub pre-release in one step, so no app sees a Preview with files missing. If a system
+   **fails**, nothing is published and the last Preview stays the newest.
+   **No Mac free is not a failure.** GitHub sometimes has none: on 26 December it cancelled the Mac part of Conduit Lite 0.84.0, and Lite
+   was published for no system until a second try. If the Mac build hasn't started 30 minutes after the other two are ready, Windows and Linux are published, and the Mac
+   files are added when they have passed step 4. Until then a Mac that checks for updates must show "up to date", not an error. (See also §9.1.)
 6. Its notes are the `[Unreleased]` section of `CHANGELOG.md`. `release-notes.mjs` needs that case; today it wants a section for the exact version.
 
 `release.yml` leaves out tags with `-preview.`. A tag made by a workflow doesn't start it anyway, but one pushed by hand would.
 
 ## 5. Making a Stable
 
-1. The owner names a Preview, by default the newest. About 3 days of use is the advice.
+1. The owner names a Preview. The default is the newest one whose code passed a nightly end-to-end run. About 3 days of use is the advice.
 2. A release branch starts **at that Preview's commit**. Its only new commit sets the version and gives the notes their heading.
-3. The full suite, the Mac update test and the release checks run on it. Once milestone 2 of the test plan is built, results that `main` earned for the same code count. Until then
-   the full suite runs each time.
+3. The full suite, the Mac update test and the release checks run on it. Once milestone 2 of the test plan is built, the results of that night count for the same app,
+   and only what is missing runs. Until then the full suite runs each time.
 4. The owner publishes. The branch goes back into `main` through a pull request.
 5. **The change log is put together by the command, not by Git:** the section `0.85.0` is exactly the release branch's text, and `[Unreleased]` keeps what `main` added since. A plain merge
    can silently put those newer notes under 0.85.0.
@@ -148,7 +152,8 @@ change is rehearsed locally with the existing deployment check, backed up, and r
 1. **`high` Who approves the Mac build of a Preview? Needed before slice 1.** The signing certificate is in the GitHub environment `mac-signing`. Only `v*` tags can use it, and it
    waits for the owner's click each time. macOS takes an update only from the same certificate, so Previews need it too.
    - *Automatic (recommended):* a second environment with the same certificate, for `main` only, without the click. Whatever reaches `main` is then signed. `main` has no
-     protection today, so it must first accept changes only through a pull request with green checks.
+     protection today, so it must first accept changes only through a pull request with green checks. Milestone 1 of the test plan comes before that, or an old secret or a new
+     advisory would stop every merge. Checks that need a Mac are not among the required ones, since GitHub may have none.
    - *Keep the click:* Windows and Linux Previews are published without it. A separate run on the Preview's tag waits for the click and adds the Mac files. The Mac only looks at the newest Preview, so
      a click for an older one brings it nothing.
    - *Assumed until decided:* keep the click. The Mac then doesn't "update as I go".
@@ -165,12 +170,24 @@ change is rehearsed locally with the existing deployment check, backed up, and r
 3. **Stable from a Preview:** the release command starts from a chosen Preview, and puts the change log together.
 4. *Later, if needed:* a "Go back" button; feature flags; deleting old Preview files; a staging Cloud.
 
-Slices 1 and 2 are the smallest useful set. The test plan's first milestone can come before or after them; its second makes slice 3 fast.
+Slices 1 and 2 are the smallest useful set. The order with the plan "Tests that can be trusted and resumed":
+
+| Step | What | Why there |
+|---|---|---|
+| 1 | Test plan, milestone 1 | `main` can only require green checks once they are about the change |
+| 2 | Slices 1 and 2 | Both machines follow `main` |
+| 3 | Test plan, milestone 2 | Results are kept. It changes `release.mjs`, so it comes before slice 3 does |
+| 4 | Slice 3 | A Stable reuses the results of the night |
+
+Milestones 3 and 4 of the test plan fit anywhere in between.
 
 ## 11. Acceptance criteria
 
 - When a commit reaches `main` and its checks pass, the system shall publish one Preview with the files of every system that §9.1 lets it sign.
-- If a built app doesn't pass §4 step 4 on any system, then the system shall publish nothing.
+- If a built app fails §4 step 4 on any system, then the system shall publish nothing.
+- If no Mac has started 30 minutes after Windows and Linux are ready, then the system shall publish those two, and add the Mac files once they pass.
+- While a Preview lacks its Mac files, when a Mac checks for updates, the app shall show that it is up to date.
+- When the nightly suite fails on `main`, the next Preview shall still be published.
 - While a Preview is being built, when several commits reach `main`, the system shall build only the newest of them next.
 - For each row of §3's table, the updater shall offer what the row says, tested against a recorded feed.
 - When a Preview tag is pushed by hand, `release.yml` shall not run.
