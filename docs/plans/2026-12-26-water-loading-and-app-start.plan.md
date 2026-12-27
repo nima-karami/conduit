@@ -42,9 +42,10 @@ The rest of that spec is not approved and is not part of this plan.
 
 ```tsx
 /** `ready` content is drawn over what waited for it. `label` is said to screen readers while it waits. */
-export function Loading(p: { ready: boolean; kind: Kind; label: string; children: ReactNode }): JSX.Element;
+// `room`: the height in px it holds while it waits, where the box takes its height from its content.
+export function Loading(p: { ready: boolean; kind: Kind; label: string; room?: number; children: ReactNode }): JSX.Element;
 /** Only the waiting half, where the content comes in another element. */
-export function Waiting(p: { kind: Kind; label: string }): JSX.Element;
+export function Waiting(p: { kind: Kind; label: string; room?: number }): JSX.Element;
 /** The logo, for a page, a dialog or a terminal. */
 export function LogoWaiting(p: { label: string; size?: number }): JSX.Element;
 /** In the place of a control's icon while it works. Decorative: the control says so itself. */
@@ -90,6 +91,10 @@ The list of places is the spec's inventory; each group gets its part verbatim in
 
 Kept as they are: old content that says "Updating", the "Closing…" scrim, Stop in place of Reload, and progress in percent.
 Error states, retries and time limits don't change. `styles.css` belongs to C; D sends it the blocks to delete.
+CON-193 (log lines) and CON-192 (small fixes) are merged before this and touch `app.tsx`, `bridge.ts`, `on-demand*`, `motion/engine.ts`,
+`messages/`, `folder-browser/`, `files/`, `requests/`, `images/`, `terminal/` and `themes/`. In those files only the loading lines
+change: nothing is moved or reformatted. A new log line gives type, code and place, never an error's text.
+
 Then `motion/loading.*`, `components/spinner.*` and `editor/loading-notice.tsx` are deleted.
 
 ## Slice 3: one test step on the merged tree
@@ -108,6 +113,8 @@ Then `motion/loading.*`, `components/spinner.*` and `editor/loading-notice.tsx` 
 | Typing in the terminal and a click on a tab while the start plays arrive | `app-start.e2e.mjs`, real mouse and keyboard |
 | One loading family is left: no `Spinner`, `Bones`, `*skel*`, `agents__bone`, `mermaid-loading` | `test/repository/one-loading-look.test.ts` new |
 | Existing scenarios that wait for "Loading diff…" and `loading-dialog.e2e.mjs` | adapted to the label, not loosened |
+| With 20 agents and restored terminals, the first click that works comes no later than on `origin/main` | measured on the built app, both versions, 5 starts each, hidden, same profile |
+| Memory is back at its level once the loading looks are gone | heap and canvas count after 50 arrivals, against before |
 | GitHub's machines have no graphics card, so there the fade is tested; the full motion runs in the local capture step | said in the report, not hidden |
 
 ## SURFACES
