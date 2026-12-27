@@ -8,7 +8,7 @@ import {
   type ServerSnapshot,
   versionOrder,
 } from '@conduit/workspace/contracts/server-protocol';
-import { formatRecord, type LogLevel, levelEnabled } from '@conduit/workspace/logging';
+import { type LogLevel, type LogRecord, levelEnabled } from '@conduit/workspace/logging';
 import { AUTH_REQUIRED_MESSAGE, secretMatches } from '@conduit/workspace/server-secret';
 import { DEFAULT_SETTINGS } from '@conduit/workspace/settings';
 import { ServerLifecycle, type ShellCore } from './lifecycle/shell';
@@ -79,7 +79,7 @@ export interface ComposeOptions {
   disconnected?: (peer: Peer) => void;
   /** A peer completed hello. */
   connected?: (peer: Peer) => void;
-  writeLog?: (line: string) => void;
+  writeLog?: (record: LogRecord) => void;
   /** The per-start secret every peer must present in `hello.auth` before any other method. */
   secret: string;
 }
@@ -90,15 +90,13 @@ export function compose(options: ComposeOptions) {
     logLevel: DEFAULT_SETTINGS.logLevel,
   };
   const record = (
-    level: Exclude<LogLevel, 'off'>,
+    level: LogRecord['level'],
     scope: string,
     msg: string,
     data?: Record<string, unknown>,
   ) => {
     if (logging.logging && levelEnabled(logging.logLevel, level)) {
-      options.writeLog?.(
-        formatRecord({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) }),
-      );
+      options.writeLog?.({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) });
     }
   };
   const log = (level: Exclude<LogLevel, 'off'>, message: string) =>

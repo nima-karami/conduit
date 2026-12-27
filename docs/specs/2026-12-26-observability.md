@@ -78,7 +78,7 @@ Measured on 2026-12-26 at `6dd2a1333`. "Real logs" are one computer's files, 202
 |---|---|---|---|
 | `time` | Timestamp | `2026-12-26T21:30:58.341Z` | UTC |
 | `severity` | SeverityText | `ERROR` | TRACE, DEBUG, INFO, WARN, ERROR, FATAL |
-| `event` | EventName | `pty.spawn` | Made from scope and message, which is fixed text. The thing to count and group by |
+| `event` | EventName | `pty.spawn` | Made from scope and message, which is fixed text (`pty` + `spawn`). The thing to count and group by |
 | `message` | Body | `Terminal started` | Fixed text. Values go in `attributes` |
 | `scope` | InstrumentationScope | `pty` | As today |
 | `trace_id` | TraceId | 32 hex digits | Present when the record belongs to an action |
@@ -102,10 +102,11 @@ Measured on 2026-12-26 at `6dd2a1333`. "Real logs" are one computer's files, 202
 - One helper logs an error's type, code and stack frames, and never its text. A JavaScript stack begins with the text, so only the
   parsed frames are kept. `apps/engine/services.ts:571` already does this for network calls.
 - The cost is real: error text often helps. The fixed `message`, the code and the frames have to be enough.
-- Every process records an uncaught error with a direct write, through Node's `uncaughtExceptionMonitor`. That event only observes, so
-  how the process ends doesn't change.
+- The app and the server record an uncaught error with a direct write, through Node's `uncaughtExceptionMonitor`. That event only
+  observes, so how the process ends doesn't change. In the app's main process a rejection doesn't reach it, so the app also listens
+  for unhandled rejections, and goes on as before. The supervisor's own failures stay in its terminal.
 - For Google's Error Reporting, Conduit Cloud adds a `stack_trace` built from the fixed message and the frames.
-- `error.group` is a hash of the event, type, code and the top frames of our own code, without line numbers. The same fault keeps
+- `error.group` is a hash of the event, type, code and the top 3 frames, without line numbers. The same fault keeps
   its group when ids differ.
 - Repeats are limited. A window of one minute opens at a group's first record. After 10 records in it, one summary carries the
   count of the rest. It is also written when the process stops normally.

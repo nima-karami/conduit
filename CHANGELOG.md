@@ -32,6 +32,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- **Copy diagnostics** now starts with what went wrong, grouped and counted, and holds the last 24 hours of the app's, server's, supervisor's and tray's logs.
+- A crash of Conduit or its server now leaves a record in its log, and errors are recorded by type and place, without their text. One error that keeps repeating no longer fills the log.
 - Conduit's logs no longer grow without limit, and scrolling a terminal no longer fills the app's log. Each log keeps at most 25 MB and 30 days. Older ones are deleted the first time you start this version.
 - Passwords, tokens and keys are now hidden in the background service's log as well as the app's, including ones inside a message or a folder name.
 - Search opens in the field you clicked: it widens in place with its icon and text, and narrows back when you close it.

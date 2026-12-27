@@ -45,7 +45,7 @@ const webglRecordsSince = (since) =>
         return [];
       }
     })
-    .filter((r) => r.ts >= since && typeof r.msg === 'string' && r.msg.startsWith('webgl '));
+    .filter((r) => Date.parse(r.time) >= since && r.message?.startsWith('webgl '));
 
 // A point in the window gutter, outside every panel.
 const GUTTER = { x: 2, y: 440 };
@@ -214,7 +214,7 @@ await runScenario('terminal-gpu-reset', async ({ app, page, log }) => {
     `the window painted white after the second reset: ${JSON.stringify(white)}`,
   );
   assert(
-    webglRecords.some((r) => r.msg === 'webgl reattach' || r.msg === 'webgl unavailable'),
+    webglRecords.some((r) => r.message === 'webgl reattach' || r.message === 'webgl unavailable'),
     'no re-attach or WebGL-unavailable record after the second reset',
   );
 });

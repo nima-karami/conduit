@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -5,7 +6,6 @@ import { createLogFile, type LogFile, readLogTail } from '@conduit/node-support/
 import {
   buildDiagnosticsHeader,
   type DiagnosticsInfo,
-  formatRecord,
   type LogLevel,
   type LogRecord,
   levelEnabled,
@@ -13,6 +13,7 @@ import {
   redactText,
 } from '@conduit/workspace/logging';
 import { app } from 'electron';
+import { diagnosticsBody, MB } from './diagnostics';
 
 /** Bound the recent-tail surfaced in Settings→About: at most this many lines or bytes. */
 const TAIL_MAX_LINES = 200;
@@ -20,6 +21,8 @@ const TAIL_MAX_BYTES = 256 * 1024;
 
 /** The daily files versions up to 0.84 wrote. */
 const DAILY_LOGS = /^conduit-\d{8}(-\d+)?\.log$/;
+/** tray.log has one older file. */
+const OLD_TRAY_LOG = /^tray\.log\.1$/;
 
 type Scope = string;
 type Level = Exclude<LogLevel, 'off'>;
@@ -48,6 +51,7 @@ export class Logger {
     this.appLog = createLogFile({
       path: this.appPath,
       legacy: DAILY_LOGS,
+      source: { service: 'conduit-app', version: app.getVersion(), instance: randomUUID() },
       onFailure: (error) => {
         if (!app.isPackaged) console.error('[logger] log file failed', error);
       },
@@ -69,14 +73,16 @@ export class Logger {
     return this.level === 'off';
   }
 
-  /** The last `n` lines of the app's log, bounded, for the Settings→About tail. */
-  readTail(n: number): string {
-    return this.tailOf({ path: this.appPath, legacy: DAILY_LOGS }, n);
+  /** At a normal stop, so that counts of repeated errors aren't lost. */
+  close(): void {
+    if (!this.isOff()) this.appLog.close();
   }
 
-  private tailOf(log: { path: string; legacy?: RegExp }, n: number): string {
+  /** The last `n` lines of the app's log, bounded, for the Settings→About tail. */
+  readTail(n: number): string {
     // Redacted again here: lines written by earlier versions never were. A line at a time, so that
     // a cut-off shape can't take the lines after it.
+    const log = { path: this.appPath, legacy: DAILY_LOGS };
     return readLogTail(log, Math.min(n, TAIL_MAX_LINES), TAIL_MAX_BYTES)
       .split('\n')
       .map(redactText)
@@ -84,28 +90,35 @@ export class Logger {
   }
 
   /**
-   * Assemble a diagnostics bundle (Slice B): a version/OS header (NOT a process.env dump) +
-   * the tails of the app's and the server's logs. Writes a single
-   * `conduit-diagnostics-<ts>.txt` into the logs dir and returns its absolute path so the
+   * Assemble a diagnostics bundle (Slice B): a version/OS header (NOT a process.env dump), what
+   * went wrong, then the last day of the app's, server's, supervisor's and tray's logs. Writes a
+   * single `conduit-diagnostics-<ts>.txt` into the logs dir and returns its absolute path so the
    * caller can reveal it. Best-effort: returns null on any failure (never throws).
    */
   buildDiagnostics(info: Omit<DiagnosticsInfo, 'ts'>): string | null {
     try {
       fs.mkdirSync(this.dir, { recursive: true });
-      const header = buildDiagnosticsHeader({ ...info, ts: Date.now() });
-      const body = this.isOff()
-        ? '(logging is off — no recent log content)'
-        : this.readTail(TAIL_MAX_LINES);
-      const out = path.join(this.dir, `conduit-diagnostics-${Date.now()}.txt`);
-      const server = this.tailOf(
-        { path: path.join(app.getPath('userData'), 'server.log') },
-        TAIL_MAX_LINES,
+      const now = Date.now();
+      const header = buildDiagnosticsHeader({ ...info, ts: now });
+      const userData = app.getPath('userData');
+      const inProfile = (name: string) => ({ name, path: path.join(userData, name) });
+      const body = diagnosticsBody(
+        [
+          {
+            name: 'conduit.log',
+            path: this.appPath,
+            legacy: DAILY_LOGS,
+            maxBytes: 2 * MB,
+            note: this.isOff() ? '(logging is off — no recent log content)' : undefined,
+          },
+          { ...inProfile('server.log'), maxBytes: 2 * MB },
+          { ...inProfile('supervisor.log'), maxBytes: MB / 2 },
+          { ...inProfile('tray.log'), legacy: OLD_TRAY_LOG, maxBytes: MB / 2 },
+        ],
+        now,
       );
-      fs.writeFileSync(
-        out,
-        `${header}${body}\n\n=== server.log ===\n${server || '(server log unavailable)'}\n`,
-        { mode: 0o600 },
-      );
+      const out = path.join(this.dir, `conduit-diagnostics-${now}.txt`);
+      fs.writeFileSync(out, `${header}${body}`, { mode: 0o600 });
       return out;
     } catch {
       return null;
@@ -129,12 +142,23 @@ export class Logger {
   }
 
   private emit(level: Level, scope: Scope, msg: string, data?: Record<string, unknown>): void {
-    if (!levelEnabled(this.level, level)) return;
     const record: LogRecord = { ts: Date.now(), level, scope, msg };
     if (data) record.data = data;
-    this.appLog.append(formatRecord(record));
+    this.write(record);
+  }
+
+  /** A record that is already made, such as a crash's. */
+  write(record: LogRecord): void {
+    const { level } = record;
+    if (!levelEnabled(this.level, level)) return;
+    this.appLog.write(record);
     if (!app.isPackaged) {
-      const fn = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
+      const fn =
+        level === 'error' || level === 'fatal'
+          ? console.error
+          : level === 'warn'
+            ? console.warn
+            : console.log;
       const shown = redactRecord(record);
       fn(`[${shown.scope}] ${shown.msg}`, shown.data ?? '');
     }

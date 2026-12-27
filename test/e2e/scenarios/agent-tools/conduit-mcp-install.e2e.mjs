@@ -185,12 +185,12 @@ await runScenario(
         .find(
           (r) =>
             r.scope === 'conduit-mcp' &&
-            r.data?.sessionId === sid &&
-            (r.msg === 'notice late echo submitted' ||
-              (r.msg === 'notice result' && r.data.outcome === 'submitted')),
-        )?.ts;
+            r.attributes?.sessionId === sid &&
+            (r.message === 'notice late echo submitted' ||
+              (r.message === 'notice result' && r.attributes.outcome === 'submitted')),
+        )?.time;
     assert(await until(submittedAt, NOTICE_WITHIN_MS), 'the first notice had no submission record');
-    const lastNoticeAt = submittedAt();
+    const lastNoticeAt = Date.parse(submittedAt());
     log('the notice was typed and the fake read the message ✓');
 
     // 4. amendment A1: unbound clients are pull-only

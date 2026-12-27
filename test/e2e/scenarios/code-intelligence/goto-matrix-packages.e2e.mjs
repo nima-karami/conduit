@@ -203,9 +203,9 @@ runScenario('goto-matrix-packages', async ({ app, page, log, userDataDir }) => {
       const mark = Date.now();
       const after = await nav('src/pkg/uses-typed.ts', 'markerR25TypedPkg', 1, 'f12');
       const reads = packageReads(userDataDir);
-      const fresh = reads.filter((r) => r.ts >= mark);
+      const fresh = reads.filter((r) => Date.parse(r.time) >= mark);
       // Without an earlier read in the log, "none since" would prove nothing.
-      const logged = reads.some((r) => r.ts < mark);
+      const logged = reads.some((r) => Date.parse(r.time) < mark);
       return {
         pass:
           landed(after, 'typed-pkg/index.d.ts', 'markerR25TypedPkg') &&

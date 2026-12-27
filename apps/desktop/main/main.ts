@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { recordCrashes } from '@conduit/node-support/record-crashes';
 import { hostPlatformOf } from '@conduit/node-support/workbench/lsp-search-context';
 
 import type { FolderCalls } from '@conduit/protocol/network/folders';
@@ -848,6 +849,7 @@ app.whenReady().then(() => {
   // updated live on a settings change. `off` (via logLevel) or logging=false silences it.
   const log = new Logger(settings.logging ? settings.logLevel : 'off');
   hostLog = log;
+  recordCrashes((record) => log.write(record), { rejections: true });
   log.info('app', 'ready', { version: aboutInfo.version, e2e: process.env.CONDUIT_E2E === '1' });
   // The only record of a GPU-process restart, which blanks WebGL terminals (packages/client/terminal/terminal-gpu.ts)
   // and is the leading suspect for the unexplained green flash.
@@ -3350,6 +3352,7 @@ app.whenReady().then(() => {
     if (layoutPersistTimer) clearTimeout(layoutPersistTimer);
     workbench.stop();
     stopUpdater();
+    log.close();
   });
 
   // Every close of a window (custom ✕, Alt+F4, taskbar) goes through the guard; the close re-fires

@@ -1,9 +1,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  createErrorLimiter,
   formatRecord,
   LOG_ROLL_BYTES,
   type LogFileInfo,
+  type LogRecord,
+  type LogSource,
   logsToDelete,
   shouldRoll,
   tailLines,
@@ -18,7 +21,9 @@ interface LogPath {
 
 export interface LogFile {
   /** Never throws. */
-  append(line: string): void;
+  write(r: LogRecord): void;
+  /** Writes the counts of repeats still open. For a normal stop; a later write still works. */
+  close(): void;
 }
 
 const RETRY_MS = 60_000;
@@ -69,7 +74,7 @@ function logFolder(o: LogPath) {
 }
 
 /** Only the process that writes the log calls this: it also rolls and deletes. */
-export function createLogFile(o: LogPath & { now?: () => number }): LogFile {
+export function createLogFile(o: LogPath & { source: LogSource; now?: () => number }): LogFile {
   const now = o.now ?? Date.now;
   const { dir, stem, activeName, report, statOf, rolledFiles } = logFolder(o);
 
@@ -96,7 +101,7 @@ export function createLogFile(o: LogPath & { now?: () => number }): LogFile {
   }
 
   function firstTs(): number | null {
-    const head = Buffer.alloc(32);
+    const head = Buffer.alloc(64);
     try {
       const fd = fs.openSync(o.path, 'r');
       try {
@@ -108,9 +113,11 @@ export function createLogFile(o: LogPath & { now?: () => number }): LogFile {
       if (!isMissing(error)) report(error);
       return null;
     }
-    // `ts` is the first field of every record.
-    const ts = /^\{"ts":(\d+)[,}]/.exec(head.toString('utf8'));
-    return ts ? Number(ts[1]) : null;
+    // The time is the first field of every record; versions up to 0.84 named it `ts`.
+    const found = /^\{"(?:time":"([^"]+)"|ts":(\d+)[,}])/.exec(head.toString('utf8'));
+    if (!found) return null;
+    const ts = found[1] ? Date.parse(found[1]) : Number(found[2]);
+    return Number.isNaN(ts) ? null : ts;
   }
 
   let rollRetryAt = 0;
@@ -167,7 +174,7 @@ export function createLogFile(o: LogPath & { now?: () => number }): LogFile {
     // On a line of its own: a full disk can have cut the last one short.
     const cut = lost > 0 && (statOf(o.path)?.size ?? 0) > 0;
     const notice = lost
-      ? `${cut ? '\n' : ''}${formatRecord({ ts: at, level: 'warn', scope: 'log', msg: 'lines lost', data: { count: lost } })}\n`
+      ? `${cut ? '\n' : ''}${formatRecord({ ts: at, level: 'warn', scope: 'log', msg: 'lines lost', data: { count: lost } }, o.source)}\n`
       : '';
     try {
       fs.appendFileSync(o.path, `${notice}${line}\n`, { mode: MODE });
@@ -179,8 +186,21 @@ export function createLogFile(o: LogPath & { now?: () => number }): LogFile {
     }
   }
 
+  const limiter = createErrorLimiter();
+
+  function writeAll(records: () => LogRecord[]): void {
+    try {
+      for (const r of records()) append(formatRecord(r, o.source));
+    } catch (error) {
+      report(error);
+    }
+  }
+
   maintain();
-  return { append };
+  return {
+    write: (r) => writeAll(() => limiter.admit(r)),
+    close: () => writeAll(() => limiter.flush(Number.POSITIVE_INFINITY)),
+  };
 }
 
 /** The end of a file, from the first whole line inside `maxBytes`. */

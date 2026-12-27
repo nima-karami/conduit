@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createLogFile, type LogFile } from '@conduit/node-support/log-file';
+import { recordCrashes } from '@conduit/node-support/record-crashes';
 import {
   directStopAll,
   hcBinaryOf,
@@ -14,7 +16,6 @@ import { stopAll } from '@conduit/runtime/lifecycle/stop-all';
 import { SHIM_LEAF } from '@conduit/workspace/conduit-mcp/install-entries';
 import type { InstanceNames } from '@conduit/workspace/contracts/session-identity';
 import { instanceNames } from '@conduit/workspace/instance-names';
-import { formatRecord } from '@conduit/workspace/logging';
 import { runtimeBinaryName } from '@conduit/workspace/runtime-binary';
 import { readServerSecret } from '@conduit/workspace/server-secret';
 import { version } from '../../package.json';
@@ -124,7 +125,13 @@ export async function runServer(
   // Made by the winner only: making it rolls and deletes files.
   const logFile = createLogFile({
     path: logPath,
+    source: { service: 'conduit-server', version: serverVersion, instance: randomUUID() },
     onFailure: (error) => console.error('server.log failed', error),
+  });
+  // Until compose has the settings, records are written at the default, which is on.
+  const stopRecording = recordCrashes((r) => {
+    if (composed) composed.record(r.level, r.scope, r.msg, r.data);
+    else logFile.write(r);
   });
   const supervisorTerminal = argValue(args, '--supervisor-terminal');
   const trayProc =
@@ -161,6 +168,11 @@ export async function runServer(
   }
   const core = dependencies.core ?? services?.core;
   if (!core) throw new Error('Server core composition failed');
+  // At a normal stop, so that counts of repeated errors aren't lost.
+  const closeLog = () => {
+    stopRecording();
+    if (shell.logging.logging && shell.logging.logLevel !== 'off') logFile.close();
+  };
   const shell = compose({
     transport,
     core,
@@ -178,7 +190,7 @@ export async function runServer(
     ...(supervisorTerminal
       ? { supervisor: { name: names.supervisorName, terminal: supervisorTerminal } }
       : {}),
-    writeLog: logFile.append,
+    writeLog: logFile.write,
     exit: async (code) => {
       shell.lifecycle.dispose();
       try {
@@ -187,6 +199,7 @@ export async function runServer(
       } catch (error) {
         logError(error);
       } finally {
+        closeLog();
         // A handle a service left open must not keep a stopped server alive; the supervisor waits on it.
         if (dependencies.exit) await dependencies.exit(code);
         else process.exit(code);
@@ -227,6 +240,7 @@ export async function runServer(
       shell.lifecycle.dispose();
       await services?.close();
       await transport.close();
+      closeLog();
     },
   };
 }
@@ -256,10 +270,7 @@ function createServerServices(o: {
       const shell = o.shell();
       // Load-time warnings come before compose and its logging settings: written at the default.
       if (shell) shell.record(level, scope, msg, data);
-      else
-        o.logFile.append(
-          formatRecord({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) }),
-        );
+      else o.logFile.write({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) });
     };
   const log = { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') };
   const runtimeDir = o.platform === 'win32' ? undefined : process.env.XDG_RUNTIME_DIR;

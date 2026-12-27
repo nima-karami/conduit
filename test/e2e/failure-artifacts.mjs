@@ -95,7 +95,7 @@ export function saveHostLog(sinceMs) {
     const file = join(HOST_LOG_DIR, name);
     if (statSync(file).mtimeMs < sinceMs) continue;
     for (const line of readFileSync(file, 'utf8').split('\n')) {
-      const ts = Number(/^\{"ts":(\d+)/.exec(line)?.[1]);
+      const ts = Date.parse(/^\{"time":"([^"]+)"/.exec(line)?.[1]);
       if (ts >= sinceMs) lines.push(line);
     }
   }

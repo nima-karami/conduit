@@ -86,6 +86,8 @@ At most 5 MB: 2 MB each for app and server, 0.5 MB each for the other two, newes
 one string (`hc`, `runtime`, `window`, `persist`) get a fixed message and put the text in a named attribute only when its source is ours and holds no error text.
 - Check: a repository test parses every log call and fails on a message that isn't a plain string, and on error text in a call. A wrapper that forwards a
   message is listed by name in the test, and its callers are checked instead. Until the second commit the test names the two held-back files as exceptions.
+The second commit also makes the writer treat anything under `error` or `err` as an error, so that a thrown string can't carry its text in. Before
+that, the held-back files would lose their only detail. Slice 2 is released only with both commits.
 
 **Notes with T4:** `CHANGELOG.md`; the spec's lines on `event`, attribute names and logging switched off.
 

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { formatRecord, type LogRecord, type LogSource } from '@conduit/workspace/logging';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../test/helpers/temp-roots';
 import { createLogFile, readLogTail } from './log-file';
@@ -50,6 +51,7 @@ function setup() {
     createLogFile({
       path: file,
       legacy,
+      source: SOURCE,
       now: () => clock.now,
       onFailure: (error) => failures.push(error),
     });
@@ -71,7 +73,12 @@ function setup() {
   return { dir, file, clock, failures, open, tail, names, rolled, text, put };
 }
 
-const record = (msg: string, ts = START) => JSON.stringify({ ts, level: 'info', msg });
+const SOURCE: LogSource = { service: 'conduit-server', version: '1', instance: 'i' };
+const record = (msg: string, ts = START): LogRecord => ({ ts, level: 'info', scope: 's', msg });
+/** The line `write(record(msg))` leaves. */
+const line = (msg: string, ts = START) => formatRecord(record(msg, ts), SOURCE);
+/** A line as versions up to 0.84 wrote it. */
+const oldLine = (msg: string, ts = START) => JSON.stringify({ ts, level: 'info', msg });
 /** The name a roll at `at` takes. */
 const rolledName = (at: number) =>
   `server-${new Date(at).toISOString().replace(/[-:.]/g, '')}-${process.pid}.log`;
@@ -80,30 +87,43 @@ describe('rolling', () => {
   it('rolls at 5 MB into a file named for the time and the process', () => {
     const x = setup();
     const log = x.open();
-    log.append(record('a'.repeat(5 * MB)));
-    log.append(record('next'));
+    log.write(record('a'.repeat(5 * MB)));
+    log.write(record('next'));
     expect(x.names()).toEqual([rolledName(START), 'server.log']);
-    expect(fs.readFileSync(x.file, 'utf8')).toBe(`${record('next')}\n`);
+    expect(fs.readFileSync(x.file, 'utf8')).toBe(`${line('next')}\n`);
   });
 
   it('rolls a file whose first record is 7 days old, at the first write of a day', () => {
     const x = setup();
     const log = x.open();
-    log.append(record('first'));
+    log.write(record('first'));
     x.clock.now = START + 6 * DAY;
-    log.append(record('sixth'));
+    log.write(record('sixth'));
     expect(x.rolled()).toEqual([]);
     x.clock.now = START + 7 * DAY;
-    log.append(record('seventh'));
+    log.write(record('seventh'));
     expect(x.rolled()).toEqual([rolledName(x.clock.now)]);
-    expect(fs.readFileSync(x.file, 'utf8')).toBe(`${record('seventh')}\n`);
+    expect(fs.readFileSync(x.file, 'utf8')).toBe(`${line('seventh')}\n`);
+  });
+
+  it.each([
+    ['new', line],
+    ['old', oldLine],
+  ])('rolls a file by the age of its %s-shaped first record', (_shape, written) => {
+    const x = setup();
+    x.put('server.log', `${written('first', START - 6 * DAY)}\n`);
+    x.open();
+    expect(x.rolled()).toEqual([]);
+    x.put('server.log', `${written('first', START - 7 * DAY)}\n`);
+    x.open();
+    expect(x.rolled()).toHaveLength(1);
   });
 
   it('keeps the days before through 20 starts in a day', () => {
     const x = setup();
     for (let day = 0; day < 3; day++) {
       x.clock.now = START + day * DAY;
-      for (let start = 0; start < 20; start++) x.open().append(record(`${day}-${start}`));
+      for (let start = 0; start < 20; start++) x.open().write(record(`${day}-${start}`));
     }
     expect(x.text()).toContain('0-0');
     expect(x.text()).toContain('2-19');
@@ -112,28 +132,28 @@ describe('rolling', () => {
   it('goes on in the same file when a roll fails, and tries again a minute later', () => {
     const x = setup();
     const log = x.open();
-    log.append(record('a'.repeat(5 * MB)));
+    log.write(record('a'.repeat(5 * MB)));
     // A folder with something in it where the rolled file should go makes the rename fail anywhere.
     const blocker = path.join(x.dir, rolledName(START));
     fs.mkdirSync(path.join(blocker, 'inside'), { recursive: true });
-    log.append(record('kept'));
+    log.write(record('kept'));
     expect(fs.readFileSync(x.file, 'utf8')).toContain('kept');
     expect(x.failures).toHaveLength(1);
     fs.rmSync(blocker, { recursive: true });
     x.clock.now = START + 59_000;
-    log.append(record('too-soon'));
+    log.write(record('too-soon'));
     expect(x.rolled()).toEqual([]);
     x.clock.now = START + 60_000;
-    log.append(record('after'));
+    log.write(record('after'));
     expect(x.rolled()).toEqual([rolledName(x.clock.now)]);
-    expect(fs.readFileSync(x.file, 'utf8')).toBe(`${record('after')}\n`);
+    expect(fs.readFileSync(x.file, 'utf8')).toBe(`${line('after')}\n`);
   });
 
   it.skipIf(!canLink)('writes to an active file that is a link, and never rolls it', () => {
     const x = setup();
-    const target = x.put('elsewhere.txt', `${record('a'.repeat(5 * MB), START - 30 * DAY)}\n`);
+    const target = x.put('elsewhere.txt', `${line('a'.repeat(5 * MB), START - 30 * DAY)}\n`);
     fs.symlinkSync(target, x.file);
-    x.open().append(record('through'));
+    x.open().write(record('through'));
     expect(x.rolled()).toEqual([]);
     expect(fs.lstatSync(x.file).isSymbolicLink()).toBe(true);
     expect(fs.readFileSync(target, 'utf8')).toContain('through');
@@ -141,11 +161,11 @@ describe('rolling', () => {
 
   it('keeps the last lines of a 30 MB file from before', () => {
     const x = setup();
-    x.put('server.log', `${'x'.repeat(30 * MB)}\n${record('last-old')}\n`);
+    x.put('server.log', `${'x'.repeat(30 * MB)}\n${oldLine('last-old')}\n`);
     const log = x.open();
-    log.append(record('first-new'));
+    log.write(record('first-new'));
     expect(x.rolled()).toHaveLength(1);
-    expect(x.tail(2, 1024)).toBe(`${record('last-old')}\n${record('first-new')}`);
+    expect(x.tail(2, 1024)).toBe(`${oldLine('last-old')}\n${line('first-new')}`);
   });
 
   it('loses no line with two writers on one path', () => {
@@ -156,7 +176,7 @@ describe('rolling', () => {
       const msg = `line-${i}-`;
       written.push(msg);
       x.clock.now += 1;
-      writers[i % 2].append(record(msg + 'a'.repeat(MB / 2)));
+      writers[i % 2].write(record(msg + 'a'.repeat(MB / 2)));
     }
     expect(x.rolled().length).toBeGreaterThan(0);
     const all = x.text();
@@ -181,10 +201,10 @@ describe('deleting', () => {
     const x = setup();
     x.put(old(1), 'a', 22);
     const log = x.open();
-    log.append(record('today'));
+    log.write(record('today'));
     expect(x.names()).toContain(old(1));
     x.clock.now = START + 2 * DAY;
-    log.append(record('later'));
+    log.write(record('later'));
     expect(x.names()).not.toContain(old(1));
   });
 
@@ -245,12 +265,12 @@ describe('deleting', () => {
 describe('writing', () => {
   it.skipIf(process.platform === 'win32')('lets only the user read the log files', () => {
     const x = setup();
-    const before = [x.put('server.log', `${record('a')}\n`), x.put(rolledName(START - 1), 'b')];
+    const before = [x.put('server.log', `${oldLine('a')}\n`), x.put(rolledName(START - 1), 'b')];
     for (const file of before) fs.chmodSync(file, 0o664);
     const log = x.open();
     for (const file of before) expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     fs.rmSync(x.file);
-    log.append(record('new'));
+    log.write(record('new'));
     expect(fs.statSync(x.file).mode & 0o777).toBe(0o600);
   });
 
@@ -258,27 +278,27 @@ describe('writing', () => {
     const x = setup();
     fs.mkdirSync(x.file);
     const log = x.open();
-    log.append(record('one'));
-    log.append(record('two'));
+    log.write(record('one'));
+    log.write(record('two'));
     expect(x.failures).toHaveLength(1);
     fs.rmdirSync(x.file);
     x.clock.now = START + 59_000;
-    log.append(record('three'));
+    log.write(record('three'));
     expect(fs.existsSync(x.file)).toBe(false);
     x.clock.now = START + 60_000;
-    log.append(record('four'));
+    log.write(record('four'));
     const lines = fs.readFileSync(x.file, 'utf8').split('\n');
-    expect(JSON.parse(lines[0])).toEqual({
-      ts: START + 60_000,
-      level: 'warn',
-      scope: 'log',
-      msg: 'lines lost',
-      data: { count: 3 },
+    expect(JSON.parse(lines[0])).toMatchObject({
+      time: new Date(START + 60_000).toISOString(),
+      severity: 'WARN',
+      event: 'log.lines_lost',
+      message: 'lines lost',
+      attributes: { count: 3 },
     });
-    expect(lines.slice(1)).toEqual([record('four'), '']);
+    expect(lines.slice(1)).toEqual([line('four'), '']);
     fs.rmSync(x.file);
     fs.mkdirSync(x.file);
-    log.append(record('five'));
+    log.write(record('five'));
     expect(x.failures).toHaveLength(2);
   });
 });
@@ -288,13 +308,52 @@ describe('a line cut short by a full disk', () => {
     const x = setup();
     const log = x.open();
     fs.mkdirSync(x.file);
-    log.append(record('lost'));
+    log.write(record('lost'));
     fs.rmdirSync(x.file);
-    fs.writeFileSync(x.file, '{"ts":1,"lev');
+    fs.writeFileSync(x.file, '{"time":"20');
     x.clock.now = START + 60_000;
-    log.append(record('next'));
+    log.write(record('next'));
     const lines = fs.readFileSync(x.file, 'utf8').trim().split('\n');
-    expect(lines.slice(1).map((line) => JSON.parse(line).msg)).toEqual(['lines lost', 'next']);
+    expect(lines.slice(1).map((text) => JSON.parse(text).message)).toEqual(['lines lost', 'next']);
+  });
+});
+
+describe('a record that can’t be written', () => {
+  it('is reported, not thrown', () => {
+    const x = setup();
+    const log = x.open();
+    log.write({ ...record('big'), data: { size: 1n } });
+    expect(x.failures).toHaveLength(1);
+    log.write(record('next'));
+    expect(fs.readFileSync(x.file, 'utf8')).toBe(`${line('next')}\n`);
+  });
+});
+
+describe('repeats', () => {
+  const failed = (ts: number): LogRecord => ({
+    ...record('failed', ts),
+    level: 'error',
+    data: { error: new RangeError('x') },
+  });
+  const read = (file: string) =>
+    fs
+      .readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .map((text) => JSON.parse(text));
+
+  it('are counted, and close writes the open count', () => {
+    const x = setup();
+    const log = x.open();
+    for (let i = 0; i < 500; i++) log.write(failed(START + i));
+    expect(read(x.file)).toHaveLength(10);
+    log.close();
+    const lines = read(x.file);
+    expect(lines).toHaveLength(11);
+    expect(lines[10].attributes).toEqual({ repeats: 490 });
+    expect(lines[10].error.group).toBe(lines[0].error.group);
+    log.close();
+    expect(read(x.file)).toHaveLength(11);
   });
 });
 
@@ -303,16 +362,16 @@ describe('tail', () => {
     const x = setup();
     x.put(rolledName(START - 2), 'a\nb\n', 2);
     x.put(rolledName(START - 1), 'c\nd\n', 1);
-    x.put('server.log', `${record('e')}\n`);
-    expect(x.tail(4, 1024)).toBe(`b\nc\nd\n${record('e')}`);
+    x.put('server.log', `${oldLine('e')}\n`);
+    expect(x.tail(4, 1024)).toBe(`b\nc\nd\n${oldLine('e')}`);
     expect(x.tail(0, 1024)).toBe('');
   });
 
   it('stops at the byte limit without showing part of a line', () => {
     const x = setup();
     x.put(rolledName(START - 1), 'older\n', 1);
-    x.put('server.log', `${record('first')}\n${record('second')}\n`);
-    expect(x.tail(10, record('second').length + 5)).toBe(record('second'));
+    x.put('server.log', `${oldLine('first')}\n${oldLine('second')}\n`);
+    expect(x.tail(10, oldLine('second').length + 5)).toBe(oldLine('second'));
   });
 
   it('is empty when there is no log yet', () => {

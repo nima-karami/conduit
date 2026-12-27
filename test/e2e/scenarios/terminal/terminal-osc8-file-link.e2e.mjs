@@ -44,7 +44,7 @@ function uriRefusals(userData) {
     .split('\n')
     .filter(Boolean)
     .map((l) => JSON.parse(l))
-    .filter((r) => r.scope === 'links' && r.msg === 'uri-refused');
+    .filter((r) => r.scope === 'links' && r.message === 'uri-refused');
 }
 
 const body = (tag) =>
@@ -303,7 +303,7 @@ runScenario('terminal-osc8-file-link', async ({ app, page, log }) => {
   await assertNothingOpened(tabs7, 'a UNC-form OSC 8 target', '/x');
   const refusals = uriRefusals(userData).slice(refusalsBefore);
   assert(
-    refusals.length === 1 && refusals[0].data?.reason === 'undecodable',
+    refusals.length === 1 && refusals[0].attributes?.reason === 'undecodable',
     `the host should log one uri-refused (undecodable), got ${JSON.stringify(refusals)}`,
   );
   log('step 7: UNC-form OSC 8 target refused and logged ✓');
