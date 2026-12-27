@@ -6,7 +6,7 @@
 import { createHmac } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { isInsideRoot } from '@conduit/workspace/path-guard';
+import { isInsideRoot, realLeaf } from '@conduit/workspace/path-guard';
 import {
   MAX_PREVIEW_BYTES,
   type PreviewReason,
@@ -77,6 +77,17 @@ export type PreviewStat =
   | { kind: 'missing' }
   | { kind: 'unreadable'; detail: string };
 
+/** Rejects when the real location can't be confirmed. A missing file resolves through its folder. See ADR 0005 §3. */
+export async function previewRealPath(p: string): Promise<string> {
+  try {
+    return await fs.promises.realpath(p);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return realLeaf(p);
+    throw e;
+  }
+}
+
 /** `fs`-backed `stat` adapter for `previewVerdictForPath`, shared with `html:canPreview`. */
 export async function previewStat(p: string): Promise<PreviewStat> {
   try {
@@ -108,7 +119,13 @@ export async function previewVerdictForPath(
   if (!isInsideRoot(absPath, root)) {
     return { ok: false, reason: 'blocked', status: 404, detail: 'Outside the open workspace.' };
   }
-  const real = await realPath(absPath);
+  let real: string;
+  try {
+    real = await realPath(absPath);
+  } catch (e) {
+    const detail = (e as NodeJS.ErrnoException).code ?? 'Unknown error.';
+    return { ok: false, reason: 'unreadable', status: 500, detail };
+  }
   if (!isInsideRoot(real, realRoot)) {
     return { ok: false, reason: 'blocked', status: 404, detail: 'Resolves outside the workspace.' };
   }

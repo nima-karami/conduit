@@ -75,6 +75,10 @@ with confinement moved **into the main process**.
    token's first half names the root and its second half the folder it led to, so a restarted
    engine, which keeps no list, still refuses a link that moved. Pinned by the same unit test.
 
+   *Amended 2026-12-26, second:* a preview is refused when the file's real location can't be
+   confirmed. Desktop opens the file the way the remote channel does (`openResolved`) and applies
+   the size limit to the opened file.
+
 4. **Traversal is refused at the parse boundary, and the parse is hand-written.** Measured: the
    WHATWG `URL` parser collapses dot segments before anything can inspect them — `.../a/../b`,
    `.../a/%2e%2e/b` and `.../a/%2E%2E/b` all yield pathname `/b`. A traversal check built on

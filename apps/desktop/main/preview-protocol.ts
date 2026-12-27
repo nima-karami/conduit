@@ -3,12 +3,13 @@
  * decides which file each address may have, on every load: see apps/engine/workbench/preview/confine.ts.
  */
 
-import * as fs from 'node:fs';
 import { Readable } from 'node:stream';
 import type { ServerMethods } from '@conduit/workspace/contracts/server-protocol';
+import { openResolved } from '@conduit/workspace/open-regular';
 import {
   buildPreviewUrl,
   isPreviewUrl,
+  MAX_PREVIEW_BYTES,
   PREVIEW_SCHEME,
   type PreviewReason,
   parsePreviewUrl,
@@ -73,11 +74,18 @@ function failure(reason: PreviewReason, status: 404 | 413 | 500, contentType = '
 /**
  * The file as a streamed body. Opened before the Response exists so an unreadable file still
  * fails the request, and the handle closes with the stream (end, error or cancel).
+ *
+ * Opened at the location the engine confirmed. See ADR 0005 §3.
  */
 export async function previewFileResponse(file: string, contentType: string): Promise<Response> {
-  const handle = await fs.promises.open(file, 'r');
+  const handle = await openResolved(file);
+  if (!handle) return failure('missing', 404, contentType);
   try {
     const { size } = await handle.stat();
+    if (size > MAX_PREVIEW_BYTES) {
+      await handle.close();
+      return failure('too-large', 413, contentType);
+    }
     const body = Readable.toWeb(handle.createReadStream()) as ReadableStream<Uint8Array>;
     return new Response(body, {
       headers: {

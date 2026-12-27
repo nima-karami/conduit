@@ -1,12 +1,12 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { realLeaf } from '../../../../packages/workspace/files/path-guard';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildPreviewUrl, parsePreviewUrl } from '../../../../packages/workspace/preview-url';
 import {
   createPreviewTokens,
   type PreviewStat,
+  previewRealPath,
   previewStat,
   previewTargetForPath as targetForPath,
   previewVerdictForRequest as verdictForRequest,
@@ -173,10 +173,24 @@ describe('previewVerdictForRequest — against the real filesystem', () => {
   it("serves X's own file under X's token and Y's file under Y's token", async () => {
     const open = [rx, ry];
     expect(
-      (await previewVerdictForRequest(await req(rx, 'page.html'), open, previewStat, realLeaf)).ok,
+      (
+        await previewVerdictForRequest(
+          await req(rx, 'page.html'),
+          open,
+          previewStat,
+          previewRealPath,
+        )
+      ).ok,
     ).toBe(true);
     expect(
-      (await previewVerdictForRequest(await req(ry, 'secret.txt'), open, previewStat, realLeaf)).ok,
+      (
+        await previewVerdictForRequest(
+          await req(ry, 'secret.txt'),
+          open,
+          previewStat,
+          previewRealPath,
+        )
+      ).ok,
     ).toBe(true);
   });
 
@@ -187,7 +201,7 @@ describe('previewVerdictForRequest — against the real filesystem', () => {
         `${buildPreviewUrl(await rootTokenFor(rx), ['page.html'])}${suffix}`,
       );
       if (!parsed) throw new Error(`did not parse with ${suffix}`);
-      const v = await previewVerdictForRequest(parsed, open, previewStat, realLeaf);
+      const v = await previewVerdictForRequest(parsed, open, previewStat, previewRealPath);
       expect(v).toMatchObject({ ok: true, path: path.join(rx, 'page.html') });
     }
   });
@@ -197,14 +211,14 @@ describe('previewVerdictForRequest — against the real filesystem', () => {
       await req(rx, 'ylink', 'secret.txt'),
       [rx, ry],
       previewStat,
-      realLeaf,
+      previewRealPath,
     );
     expect(v).toMatchObject({ ok: false, reason: 'blocked', status: 404 });
     const precheck = await previewTargetForPath(
       path.join(rx, 'ylink', 'secret.txt'),
       [rx, ry],
       previewStat,
-      realLeaf,
+      previewRealPath,
     );
     expect(precheck).toMatchObject({ ok: false, reason: 'blocked' });
   });
@@ -226,9 +240,9 @@ describe('a root that is itself a link', () => {
   afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
 
   const ask = async (address: Awaited<ReturnType<typeof req>>, open = [at('root')], by = tokens) =>
-    verdictForRequest(by, address, open, previewStat, realLeaf);
+    verdictForRequest(by, address, open, previewStat, previewRealPath);
   const precheck = (file: string, open = [at('root')]) =>
-    previewTargetForPath(file, open, previewStat, realLeaf);
+    previewTargetForPath(file, open, previewStat, previewRealPath);
   const refused = { ok: false, reason: 'blocked', status: 404 };
 
   it('serves its own files, and the precheck names an address the handler serves', async () => {
@@ -291,6 +305,32 @@ describe('a root that is itself a link', () => {
     expect(await ask(await req(at('other'), 'page.html'), open)).toMatchObject({
       path: at('two', 'page.html'),
     });
+  });
+
+  it.each(['EACCES', 'EIO'])(
+    'refuses a file whose real location is not confirmed (%s)',
+    async (code) => {
+      link('two', 'one/out');
+      const { realpath } = fs.promises;
+      const spy = vi.spyOn(fs.promises, 'realpath').mockImplementation((async (p: string) => {
+        if (p.includes(`${path.sep}out`)) throw Object.assign(new Error(code), { code });
+        return realpath(p);
+      }) as typeof realpath);
+      try {
+        for (const root of [at('root'), at('one')]) {
+          const verdict = await ask(await req(root, 'out', 'page.html'), [root]);
+          expect(verdict).toMatchObject({ ok: false, reason: 'unreadable', status: 500 });
+        }
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
+  it('answers the same for a missing file outside as for one that is there', async () => {
+    link('two', 'one/out');
+    for (const name of ['page.html', 'gone.html'])
+      expect(await ask(await req(at('root'), 'out', name))).toMatchObject(refused);
   });
 
   it('refuses everything once the root leads nowhere', async () => {

@@ -1,14 +1,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { realLeaf } from '@conduit/workspace/path-guard';
 import { buildPreviewUrl, isPreviewUrl, PREVIEW_SCHEME } from '@conduit/workspace/preview-url';
 import type { HostToWebview } from '@conduit/workspace/protocol';
 import { z } from 'zod';
 import { RpcFault } from '../../transport/pipe';
 import { type ClientPart, parsed, typeOf } from '../part';
 import type { Reach } from '../reach';
-import { type PreviewTokens, previewStat, previewTargetForPath } from './confine';
+import { type PreviewTokens, previewRealPath, previewStat, previewTargetForPath } from './confine';
 
 const KEY_BYTES = 32;
 
@@ -45,7 +44,13 @@ export function createPreviewPart(d: {
 }): ClientPart {
   async function addressOf(file: string, reach: Reach): Promise<Answer> {
     if (!(await reach.opens(file))) return { ok: false, reason: 'blocked' };
-    const target = await previewTargetForPath(d.tokens, file, d.roots(), previewStat, realLeaf);
+    const target = await previewTargetForPath(
+      d.tokens,
+      file,
+      d.roots(),
+      previewStat,
+      previewRealPath,
+    );
     if (!target.ok) return { ok: false, reason: target.reason, detail: target.detail };
     const below = path.relative(target.real, target.path).split(path.sep);
     const url = buildPreviewUrl(target.token, below);
