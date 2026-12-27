@@ -910,15 +910,17 @@ export async function leaveTerminalFocus(page, { selected, closed } = {}) {
  * `running`, because `SessionStatus` has no "not yet spawned". `attention-signal` failed exactly
  * this way, intermittently, for weeks.
  *
- * Best-effort on purpose: a session whose agent prints nothing would otherwise hang here, so the
- * barrier expires rather than throwing. It closes the race for every real shell without turning
- * a quiet agent into a failure.
+ * A lost start fails here, not in whatever the scenario does next. `silent: true` skips the wait for
+ * an agent that prints nothing.
  *
  * @param {object} page
- * @param {{ path: string, agentId?: string, roots?: string[], projectId?: string | null }} opts
+ * @param {{ path: string, agentId?: string, roots?: string[], projectId?: string | null, silent?: boolean }} opts
  * @returns {Promise<string>} The new session id.
  */
-export async function openSession(page, { path, agentId = defaultShellAgent(), roots, projectId }) {
+export async function openSession(
+  page,
+  { path, agentId = defaultShellAgent(), roots, projectId, silent = false },
+) {
   await tapBridge(page);
   const before = await page.evaluate(() => (window.__sessions || []).map((s) => s.id));
   await page.evaluate(
@@ -939,12 +941,12 @@ export async function openSession(page, { path, agentId = defaultShellAgent(), r
     },
   );
   await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
-  // A session the app opens on its own (e.g. its startup folder) can appear after `before` was taken,
-  // so prefer the new session whose folder name matches; the basename survives realpath aliasing.
+  // A session the scenario did not ask for can appear after `before` was taken, so take the one whose
+  // folder name matches; the basename survives realpath aliasing.
   const want = path.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop().toLowerCase();
   const sid = await page
     .waitForFunction(
-      ({ ids, name, since }) => {
+      ({ ids, name }) => {
         const fresh = (window.__sessions || []).filter((s) => !ids.includes(s.id));
         const base = (h) =>
           String(h ?? '')
@@ -953,17 +955,30 @@ export async function openSession(page, { path, agentId = defaultShellAgent(), r
             .split('/')
             .pop()
             .toLowerCase();
-        const match = fresh.find((s) => base(s.home) === name);
-        if (match) return match.id;
-        return Date.now() - since > 10000 ? (fresh[0]?.id ?? null) : null;
+        return fresh.find((s) => base(s.home) === name)?.id ?? null;
       },
-      { ids: before, name: want, since: Date.now() },
+      { ids: before, name: want },
       { timeout: 20000 },
     )
+    .catch(async (cause) => {
+      const homes = await page.evaluate(() => (window.__sessions || []).map((s) => s.home));
+      throw new Error(`No session opened in "${want}"; sessions: ${JSON.stringify(homes)}`, {
+        cause,
+      });
+    })
     .then((h) => h.jsonValue());
+  if (silent) return sid;
   await page
     .waitForFunction((id) => (window.__capBy?.[id] ?? '').length > 0, sid, { timeout: 20000 })
-    .catch(() => {});
+    .catch(async (cause) => {
+      const session = await page.evaluate(
+        (id) => (window.__sessions || []).find((s) => s.id === id),
+        sid,
+      );
+      throw new Error(`${agentId} printed nothing after its start: ${JSON.stringify(session)}`, {
+        cause,
+      });
+    });
   return sid;
 }
 

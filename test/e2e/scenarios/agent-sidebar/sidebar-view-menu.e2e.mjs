@@ -85,8 +85,8 @@ await runScenario(
     await tapBridge(page);
 
     phase('three kinds of agent');
-    const a = await openSession(page, { path: dirs[0], agentId: CLAUDE });
-    const b = await openSession(page, { path: dirs[1], agentId: CODEX });
+    const a = await openSession(page, { path: dirs[0], agentId: CLAUDE, silent: true });
+    const b = await openSession(page, { path: dirs[1], agentId: CODEX, silent: true });
     const c = await openSession(page, { path: dirs[2], agentId: GONE });
     assert(
       await until(

@@ -615,7 +615,7 @@ const rowCantStart = (page, id) =>
   }, id);
 
 async function phaseCantStart({ page, sid }) {
-  const nope = await openSession(page, { path: S, agentId: 'nope-agent' });
+  const nope = await openSession(page, { path: S, agentId: 'nope-agent', silent: true });
   await page.waitForFunction(
     (id) => window.__sessions?.some((s) => s.id === id && s.status !== 'running'),
     nope,

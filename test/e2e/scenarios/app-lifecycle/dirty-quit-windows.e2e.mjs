@@ -94,7 +94,7 @@ await runPhases('dirty-quit-windows', {
     const { app, page } = launched;
     const root = makeRoot();
     const w2 = await newWindow(app, page);
-    const sid = await openSession(w2.page, { path: root, agentId: 'quick-exit' });
+    const sid = await openSession(w2.page, { path: root, agentId: 'quick-exit', silent: true });
     await w2.page.waitForFunction(
       (id) => (window.__sessions || []).find((s) => s.id === id)?.status === 'exited',
       sid,
