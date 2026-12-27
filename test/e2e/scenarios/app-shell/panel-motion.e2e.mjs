@@ -125,11 +125,9 @@ await runScenario('panel-motion', async ({ app, page }) => {
     'the focus stays when the move ends',
   );
   await search.fill('');
-  // The terminal is fitted a moment after the panels rest; a second time would follow at once.
+  // The terminal is fitted a moment after the panels rest. A second fit would show in the count
+  // taken after Settings.
   await pollUntil(() => page.evaluate(() => window.__resizes > 0), 5000);
-  await page.waitForTimeout(500);
-  const resizes = await page.evaluate(() => window.__resizes);
-  assert(resizes === 1, `the terminal is resized once for the whole move, not ${resizes} times`);
 
   const view = (name) => page.getByRole('button', { name, exact: true });
   const terminal = page.locator('.termpane').filter({ visible: true }).first();
@@ -143,9 +141,10 @@ await runScenario('panel-motion', async ({ app, page }) => {
     page.locator('.settings-page__back').click(),
   );
   await stands(terminal, 'the terminal');
+  const resizes = await page.evaluate(() => window.__resizes);
   assert(
-    (await page.evaluate(() => window.__resizes)) === resizes,
-    'changing the page and back resizes no terminal',
+    resizes === 1,
+    `the terminal is resized once for the panel's move and never for a change of page, not ${resizes} times`,
   );
 
   // Each change comes while the one before is still moving.
