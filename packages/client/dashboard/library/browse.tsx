@@ -32,6 +32,8 @@ const FOLDERS: Group = { blocks: '.lib-tree > div', lines: '.lib-tree > div > * 
 type ConnectedFolder = LocalStatus['folders'][number];
 type Connection = { on: FolderMachine; prefix: string };
 type Compared = { machine: string; prefix: string; path: string };
+/** What the person chose to read: a file, or a conflict to compare. */
+export type LibraryChoice = { path: string; comparing?: Compared };
 
 const nameOf = (on: FolderMachine, dir: ReturnType<typeof useLibrary>['dir']) =>
   shown(on.browse?.name ?? dir.machines.find((m) => m.id === on.id)?.name ?? 'This computer');
@@ -117,10 +119,14 @@ function FolderRows({
 }
 
 export function Browse({
+  choice: { path: selected, comparing },
+  choose,
   open,
   erase,
   folder,
 }: {
+  choice: LibraryChoice;
+  choose(choice: LibraryChoice): void;
   open: Open;
   erase(path: string): void;
   folder(on: FolderMachine, existing: string): void;
@@ -131,14 +137,9 @@ export function Browse({
     useLibrary();
   /** A machine that lost an answer may have done it all the same: read what it has now. */
   const act = (job: () => Promise<unknown>) => run(() => job().finally(refresh));
-  const [selected, select] = useState(''),
-    [comparing, compare] = useState<Compared>(),
-    [collapsed, fold] = useState<string[]>([]);
+  const [collapsed, fold] = useState<string[]>([]);
   useUnfolding(tree, collapsed.join('\n'), FOLDERS);
-  const pick = (path: string) => {
-    select(path);
-    compare(undefined);
-  };
+  const pick = (path: string) => choose({ path });
   const [disconnect, ask] = useState<Connection>();
   const [locating, locate] = useState<Connection>();
   const [draft, setDraft] = useState<{ entry: Entry; initial: string; upload: boolean }>();
@@ -234,10 +235,7 @@ export function Browse({
                       on={on}
                       folder={f}
                       compared={compared && comparing}
-                      compare={(file) => {
-                        select('');
-                        compare(file);
-                      }}
+                      compare={(file) => choose({ path: '', comparing: file })}
                       disconnect={() => ask({ on, prefix: f.prefix })}
                       locate={() =>
                         on.browse

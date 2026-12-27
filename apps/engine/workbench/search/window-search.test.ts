@@ -41,6 +41,7 @@ it('a closed client stops its search and its watchers', async () => {
     onReposChanged: vi.fn(),
     onWatchedPath: vi.fn(),
     lostFolders: vi.fn(),
+    rootReady: vi.fn(),
     setLiveRoots: vi.fn(),
     roots: () => [root],
     allow: () => true,
@@ -103,6 +104,7 @@ it('a new query cancels only its own window’s earlier query and suppresses its
     onReposChanged: vi.fn(),
     onWatchedPath: vi.fn(),
     lostFolders: vi.fn(),
+    rootReady: vi.fn(),
     setLiveRoots: vi.fn(),
     createWatcher: () => ({ setFolders: vi.fn(), stop: vi.fn() }),
     search: async (_, q, cancel) => {
@@ -162,6 +164,7 @@ it('drops hidden or revoked watches and suppresses a search completed after revo
     onReposChanged: vi.fn(),
     onWatchedPath: vi.fn(),
     lostFolders: vi.fn(),
+    rootReady: vi.fn(),
     setLiveRoots: vi.fn(),
     search: async (_, __, cancel) => {
       allowed = false;
@@ -224,6 +227,7 @@ it('reports lost folders, watcher exhaustion and a failed file search to the win
     onReposChanged: vi.fn(),
     onWatchedPath: vi.fn(),
     lostFolders,
+    rootReady: vi.fn(),
     setLiveRoots: vi.fn(),
   });
   try {
@@ -284,6 +288,7 @@ it('shares three session scans and a project listing across three local windows'
       onReposChanged: vi.fn(),
       onWatchedPath: vi.fn(),
       lostFolders: vi.fn(),
+      rootReady: vi.fn(),
       setLiveRoots: vi.fn(),
       createWatcher: () => ({ setFolders: vi.fn(), stop: vi.fn() }),
     });
@@ -348,6 +353,7 @@ it('runs a deferred repository scan when its hidden session is shown', async () 
     onReposChanged: vi.fn(),
     onWatchedPath: vi.fn(),
     lostFolders: vi.fn(),
+    rootReady: vi.fn(),
     setLiveRoots: vi.fn(),
     createWatcher(fire) {
       onFire = fire;
@@ -415,6 +421,7 @@ async function scanWindows(
       onReposChanged: vi.fn(),
       onWatchedPath: vi.fn(),
       lostFolders: vi.fn(),
+      rootReady: vi.fn(),
       setLiveRoots: vi.fn(),
       createWatcher(fire) {
         changed = fire;

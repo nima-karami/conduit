@@ -10,6 +10,7 @@
  * Windows only.
  */
 
+import { copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   assert,
@@ -22,6 +23,9 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('rich-content', 'cmd.exe shell session');
 
@@ -29,9 +33,11 @@ const log = makeLog('rich-content');
 
 // Committed fixture files (tiny: PNG=69B, SVG=~60B, MD=~300B).
 const FIXTURES = join(REPO, 'test', 'e2e', 'fixtures');
-const PNG_PATH = join(FIXTURES, 'sample.png').replace(/\\/g, '/');
-const SVG_PATH = join(FIXTURES, 'sample.svg').replace(/\\/g, '/');
-const MD_PATH = join(FIXTURES, 'sample.md').replace(/\\/g, '/');
+for (const name of ['sample.png', 'sample.svg', 'sample.md'])
+  copyFileSync(join(FIXTURES, name), join(project, name));
+const PNG_PATH = join(project, 'sample.png').replace(/\\/g, '/');
+const SVG_PATH = join(project, 'sample.svg').replace(/\\/g, '/');
+const MD_PATH = join(project, 'sample.md').replace(/\\/g, '/');
 
 /** Post readFile and wait for the fileContent response. */
 async function readFileViaIpc(page, filePath, timeoutMs = 12000) {
@@ -136,7 +142,7 @@ try {
 
   await tapBridge(page);
   // Open a session so the host is live and handling readFile requests.
-  await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
 
   // ── Test 1: PNG → doc.image with base64 data URL ────────────────────────────
   log('Test 1: PNG image preview via IPC');

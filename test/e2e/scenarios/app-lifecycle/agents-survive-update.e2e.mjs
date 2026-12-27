@@ -330,7 +330,7 @@ async function run() {
       'MCP disconnected after update',
     );
 
-    const launched = await launchApp({ userDataDir: userData, openFolder: false });
+    const launched = await launchApp({ userDataDir: userData });
     app = launched.app;
     const page = launched.page;
     const banner = page.getByRole('region', { name: "Conduit's background service" });

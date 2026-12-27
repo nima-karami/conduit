@@ -18,8 +18,10 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 if (!e2ePlatformSupported()) {
   console.log('[shortcut-precedence] SKIP — suite does not run on this platform (macOS)');
@@ -32,15 +34,13 @@ const log = makeLog('shortcut-precedence');
 
 let launched;
 try {
-  launched = await launchApp({ openFolder: false });
+  launched = await launchApp();
   const { app, page } = launched;
 
-  const sid = await openSession(page, { path: REPO });
+  const sid = await openSession(page, { path: project });
   log(`session ${sid}`);
 
-  // Focus the ACTIVE terminal's key sink deterministically. The app starts with a second session
-  // whose pane stays mounted but hidden, and focusing that textarea silently does nothing — which
-  // once let Alt+Left pass here only because it navigated to the other session's terminal.
+  // Only the visible pane: focusing a hidden one's textarea silently does nothing.
   const activeTerminal = page.locator('.termhost:visible .xterm-helper-textarea').first();
   await activeTerminal.waitFor({ state: 'attached', timeout: 20000 });
   await page.locator('.termhost:visible .termpane').first().click();
@@ -130,8 +130,8 @@ try {
   // have nowhere to go and the check could not fail: open two files, return to the Terminal tab,
   // and confirm Back is live before pressing. A fired navBack would land on a doc tab and blur
   // the terminal; a stray browser-back would blank the app.
-  await openViaTree(page, REPO, ['README.md']);
-  await openViaTree(page, REPO, ['package.json']);
+  await openViaTree(page, project, ['README.md']);
+  await openViaTree(page, project, ['package.json']);
   await page.locator('.tabbar > button.tab:not([role="tab"])').first().click();
   await page.waitForFunction(
     () => !document.querySelector('.tabbar [role="tab"].tab--active'),
@@ -184,6 +184,7 @@ try {
 
   log('all assertions passed ✓');
   await closeApp(app, page);
+  await finishScenario(0);
 } catch (err) {
   console.error('[shortcut-precedence] FAIL', err);
   if (launched) await closeApp(launched.app, launched.page).catch(() => {});

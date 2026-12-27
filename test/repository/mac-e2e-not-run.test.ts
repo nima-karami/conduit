@@ -8,13 +8,24 @@ import { EXIT_NOT_RUN } from '../e2e/platform.mjs';
 
 const HARNESS = pathToFileURL(join(process.cwd(), 'test', 'e2e', 'harness.mjs')).href;
 
+/** Sets the platform. The harness reads /proc on Linux, and elsewhere there is none: an empty one stands in for it. */
+const pretend = (platform: string) => `
+  import fs from 'node:fs';
+  import { syncBuiltinESMExports } from 'node:module';
+  Object.defineProperty(process, 'platform', { value: '${platform}' });
+  if (process.platform === 'linux' && !fs.existsSync('/proc')) {
+    const { readdirSync } = fs;
+    fs.readdirSync = (dir, ...rest) => (dir === '/proc' ? [] : readdirSync(dir, ...rest));
+    syncBuiltinESMExports();
+  }`;
+
 /** The harness in its own process, as if on `platform`. No app can start, whatever the result. */
 function harnessOn(platform: string, code: string, env: Record<string, string> = {}) {
   return spawnSync(
     process.execPath,
     [
       '--import',
-      `data:text/javascript,Object.defineProperty(process,'platform',{value:'${platform}'})`,
+      `data:text/javascript,${encodeURIComponent(pretend(platform))}`,
       '--input-type=module',
       '-e',
       `const h = await import(${JSON.stringify(HARNESS)}); ${code}`,

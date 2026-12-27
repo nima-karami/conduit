@@ -12,6 +12,9 @@ All notable user-facing changes to Conduit. Format follows
 - A crash of Conduit or its server now leaves a record in its log, and errors are recorded by type and place, without their text. One error that keeps repeating no longer fills the log.
 - Conduit's logs no longer grow without limit, and scrolling a terminal no longer fills the app's log. Each log keeps at most 25 MB and 30 days. Older ones are deleted the first time you start this version.
 - Passwords, tokens and keys are now hidden in the background service's log as well as the app's, including ones inside a message or a folder name.
+- Library keeps the file you chose, and an edit you are typing, while Conduit reconnects. Before, each attempt to reach Conduit Cloud could put you back at the first file.
+- While a file or folder is moved or replaced, its temporary name `.conduit-moving-…` no longer shows in the file tree, in search or in quick open.
+- A commit or file change made right after a project opens shows at once, instead of with the next change.
 - A folder that is deleted right after it was added or located is shown as missing within seconds, also when it still looked present at the first check.
 - When Conduit's background service can't finish its start, it ends, says why in its log, and is started again. Before, it stayed as it was and refused everything, for example after an update.
 - A signed-in machine no longer stops when the disk is full at the moment a space changes or a subagent's machine goes offline.

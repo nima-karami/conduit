@@ -12,7 +12,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, openSession, phase, REPO, runScenario, typeLine } from '../../harness.mjs';
+import { assert, openSession, phase, runScenario, typeLine } from '../../harness.mjs';
 import { selectRow } from '../../helpers/attention-footer-helpers.mjs';
 import {
   callTool,
@@ -22,6 +22,9 @@ import {
   tapMcp,
   until,
 } from '../../helpers/conduit-mcp-helpers.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 /** hc reads 7501 fields separated by ':', measured in docs/runs/2026-11-14-CON-21/osc7501.md. */
 function report7501(page, sid, payload) {
@@ -55,7 +58,7 @@ await runScenario(
     await tapMcp(page);
 
     phase('attend from OSC 7501');
-    const repo = REPO.replace(/\\/g, '/');
+    const repo = project.replace(/\\/g, '/');
     const R = await openSession(page, { path: repo });
     const P = await openSession(page, { path: repo });
     await selectRow(page, P);

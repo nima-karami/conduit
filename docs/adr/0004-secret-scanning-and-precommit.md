@@ -5,6 +5,8 @@ Status: Accepted
 
 > **Status on 2026-12-13.** The version, test count, and audit results below record the 2026-06-15 run. CI still scans Git history. The local pre-commit hook invokes lint-staged, and the full local gate calls the security scripts through `npm run security`. See `.github/workflows/verify.yml`, `.husky/pre-commit` and `package.json`.
 
+> **Status on 2026-12-26.** CI scans the full history nightly, at release and in runs started by hand. A pull request or a push to `main` scans its own commits, and audits dependencies only when it changes them, so an old secret or a new advisory no longer fails an unrelated change. See `tools/verification/fresh-scope.mjs` and `docs/plans/2026-12-26-reliable-tests.plan.md`, decision 6.
+
 ## Context
 
 A re-audit against the current agent-readiness rubric

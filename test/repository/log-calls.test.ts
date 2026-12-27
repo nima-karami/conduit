@@ -189,6 +189,12 @@ const FORWARDERS: { file: string; name: string; why: string; callers?: [string, 
     why: "the repo tracker's log calls",
   },
   { file: 'apps/engine/services.ts', name: 'warn', why: "the agent runtime's warnings" },
+  {
+    file: 'apps/engine/services.ts',
+    name: 'trash',
+    why: 'the two messages of a slow trash',
+    callers: ['apps/engine/workbench/files/trash.ts', 'tell'],
+  },
   { file: 'apps/engine/mcp/index.ts', name: 'warn', why: "the token and binding stores' warnings" },
   { file: 'apps/engine/mcp/install.ts', name: 'setup', why: "agent setup's warnings" },
   {

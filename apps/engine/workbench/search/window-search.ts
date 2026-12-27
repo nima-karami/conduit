@@ -43,6 +43,7 @@ export interface WindowSearchDeps extends WindowScope {
   onFirstRepoScan?(): void;
   onWatchedPath(key: string): void;
   lostFolders(roots: string[]): void;
+  rootReady(root: string, unread: readonly string[]): void;
   setLiveRoots(roots: string[]): void;
   createWatcher?: SessionFolderRuntimeDeps['createWatcher'];
   suspect: SessionFolderRuntimeDeps['suspect'];
@@ -267,6 +268,7 @@ export function createWindowSearch(d: WindowSearchDeps) {
           },
           onPath: d.onWatchedPath,
           onLost: (roots) => d.lostFolders([...roots]),
+          onReady: d.rootReady,
           onLive: (roots) => {
             live = roots;
             d.setLiveRoots([...roots]);

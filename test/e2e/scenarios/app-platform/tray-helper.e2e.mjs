@@ -7,10 +7,10 @@ import {
   launchApp,
   openSession,
   ownHc,
-  REPO,
   shutdownApp,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import {
   injectStop,
   isAlive,
@@ -20,14 +20,16 @@ import {
   waitUntil,
 } from '../../helpers/tray-helpers.mjs';
 
+const project = sampleProject();
+
 await windowsOnlyScenario('tray-helper', 'Windows tray helper and cmd.exe shell');
 
 let launched;
 let code = 0;
 try {
-  launched = await launchApp({ openFolder: false });
+  launched = await launchApp();
   const { app, page, userDataDir } = launched;
-  const sid = await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  const sid = await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
   const hello = await waitForMessage(userDataDir, 'in', (m) => m.type === 'hello');
   const pid = hello.message.pid;
   await waitForMessage(userDataDir, 'in', (m) => m.type === 'shown');

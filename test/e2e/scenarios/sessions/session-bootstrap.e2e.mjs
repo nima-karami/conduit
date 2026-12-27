@@ -11,24 +11,32 @@
  * The assertion has to be made on a VIRGIN page: `tapBridge` re-posts `ready`, which is exactly
  * the prod that hides the bug. So this scenario never posts anything to the host.
  *
- * The session itself comes from the harness launching `electron <REPO>`: main.ts's cold-launch
+ * The session itself comes from the harness launching the app with a folder: main.ts's cold-launch
  * `openArg(process.argv)` opens that directory as a session before the window loads.
  */
 
 import { assert, closeApp, runScenario } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 
-runScenario('session-bootstrap', async ({ app, page, log }) => {
-  await page.locator('.tabbar-wrap').first().waitFor({ state: 'attached', timeout: 20000 });
+runScenario(
+  'session-bootstrap',
+  async ({ app, page, log }) => {
+    await page.locator('.tabbar-wrap').first().waitFor({ state: 'attached', timeout: 20000 });
 
-  const view = await page.evaluate(() => ({
-    empty: !!document.querySelector('.center-empty'),
-    tabbar: !!document.querySelector('.tabbar-wrap'),
-    cards: document.querySelectorAll('.session').length,
-  }));
-  log(`centre: ${JSON.stringify(view)}`);
-  assert(view.tabbar, 'the centre pane must show the tab strip for the cold-launch session');
-  assert(!view.empty, 'the empty-state CTA must not be shown when the host owns a session');
-  assert(view.cards >= 1, `the session rail must list the cold-launch session, got ${view.cards}`);
+    const view = await page.evaluate(() => ({
+      empty: !!document.querySelector('.center-empty'),
+      tabbar: !!document.querySelector('.tabbar-wrap'),
+      cards: document.querySelectorAll('.session').length,
+    }));
+    log(`centre: ${JSON.stringify(view)}`);
+    assert(view.tabbar, 'the centre pane must show the tab strip for the cold-launch session');
+    assert(!view.empty, 'the empty-state CTA must not be shown when the host owns a session');
+    assert(
+      view.cards >= 1,
+      `the session rail must list the cold-launch session, got ${view.cards}`,
+    );
 
-  await closeApp(app, page);
-});
+    await closeApp(app, page);
+  },
+  { openFolder: sampleProject() },
+);

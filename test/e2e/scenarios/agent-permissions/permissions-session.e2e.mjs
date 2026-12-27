@@ -213,5 +213,5 @@ await runScenario(
     await activity.waitFor();
     log('agent drawer, keyboard tabs, durable exact native profile and scoped Activity verified');
   },
-  { userDataDir, env, openFolder: false },
+  { userDataDir, env },
 );

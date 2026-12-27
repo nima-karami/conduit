@@ -85,7 +85,7 @@ const electronPath = require('electron');
 async function launch() {
   const app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   const page = await app.firstWindow();

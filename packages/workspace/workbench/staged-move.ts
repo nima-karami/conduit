@@ -4,6 +4,7 @@ import { checkEntries } from '@conduit/workspace/place';
 import { flush, flushFolder } from './item-content';
 import {
   type Copying,
+  endWait,
   inTurn,
   isCode,
   isTaken,
@@ -89,8 +90,22 @@ export async function removeCopied(
   isCopied: (aside: string) => Promise<boolean>,
   record?: MoveRecord,
 ): Promise<void> {
-  // Out of the way first: whoever saves to the old name from here on makes a file that is not deleted.
   const aside = waitingIn(path.dirname(from));
+  try {
+    await removeAside(from, to, aside, isCopied, record);
+  } finally {
+    endWait(aside);
+  }
+}
+
+async function removeAside(
+  from: string,
+  to: string,
+  aside: string,
+  isCopied: (aside: string) => Promise<boolean>,
+  record?: MoveRecord,
+): Promise<void> {
+  // Out of the way first: whoever saves to the old name from here on makes a file that is not deleted.
   try {
     await record?.set({ from, staged: aside, to, copy: false, moving: true });
     checkEntries(from);
@@ -128,11 +143,24 @@ export async function removeCopied(
  * place-new.ts. Rejects with what the person should read.
  */
 export async function stagedMove(job: Job): Promise<string> {
-  const { from } = job;
-  let { to } = job;
-  const folder = path.dirname(to);
+  const folder = path.dirname(job.to);
   const made = await mkdir(folder, { recursive: true });
   const staged = waitingIn(folder);
+  try {
+    return await moveBy(staged, folder, made, job);
+  } finally {
+    endWait(staged);
+  }
+}
+
+async function moveBy(
+  staged: string,
+  folder: string,
+  made: string | undefined,
+  job: Job,
+): Promise<string> {
+  const { from } = job;
+  let { to } = job;
   const record = job.moves?.begin();
   let entry: Unfinished = { from, copy: false };
   const tell = async (more: Partial<Unfinished>) => {

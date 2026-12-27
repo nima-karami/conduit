@@ -5,6 +5,11 @@ on:
     - cron: '2 9 * * *'
   workflow_dispatch:
   workflow_call:
+    inputs:
+      isolated:
+        description: Use a test-plan concurrency group
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/mac-remote.yml'
@@ -22,29 +27,6 @@ on:
       - 'apps/engine/**'
       - 'packages/workspace/**'
       - 'packages/git/**'
-      - 'test/e2e/c2-auth.mjs'
-      - 'test/e2e/c2-peer.mjs'
-      - 'test/e2e/helpers/conduit-mcp-helpers.mjs'
-      - 'test/e2e/coverage-capture.mjs'
-      - 'test/e2e/failure-artifacts.mjs'
-      - 'test/e2e/fixtures/**'
-      - 'test/fixtures/plan-identity.md'
-      - 'test/fixtures/sample.pdf'
-      - 'test/e2e/harness*.mjs'
-      - 'test/e2e/hc-binary.mjs'
-      - 'test/e2e/hc-pins.mjs'
-      - 'test/e2e/hidden-window-frames.mjs'
-      - 'test/e2e/load-playwright.mjs'
-      - 'test/e2e/local-guard.mjs'
-      - 'test/e2e/helpers/mac-process-helpers.mjs'
-      - 'test/e2e/main-process-patch.mjs'
-      - 'test/e2e/helpers/net-helpers.mjs'
-      - 'test/e2e/helpers/permissions-policy-helpers.mjs'
-      - 'test/e2e/helpers/policy-assignment-helpers.mjs'
-      - 'test/e2e/platform*.mjs'
-      - 'test/e2e/proc-table.mjs'
-      - 'test/e2e/smoke-select.mjs'
-      - 'test/helpers/**'
       - 'apps/engine/network/remote-operations/agent-setup-commands.test.ts'
       - 'apps/engine/sessions/cwd-reporting*.test.ts'
       - 'packages/workspace/network/fs-deny.test.ts'
@@ -52,9 +34,18 @@ on:
 permissions:
   contents: read
 
+# A replaced commit of a pull request would hold the Mac its newer one waits for.
+concurrency:
+  group: ${{ inputs.isolated && 'test-plan-' || '' }}mac-remote-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   mac-remote:
     runs-on: macos-latest
+    # One Mac at a time for a branch or pull request, shared by all its Mac jobs: GitHub often has too few.
+    concurrency:
+      group: mac-machine-${{ github.ref }}
+      queue: max
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

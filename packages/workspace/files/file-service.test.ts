@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
 import { langFromPathAndText } from '../lang';
 import type { DirEntryDTO } from '../protocol';
+import { endWait, waitingIn } from '../workbench/place-new';
 import { FILE_GONE } from './file-gone';
 import {
   buildImageDiff,
@@ -81,6 +82,16 @@ describe('fileService readers', () => {
     fs.writeFileSync(path.join(d, 'a.ts'), 'x');
     const entries = await readDir(d);
     expect(entries?.map((e) => e.name)).toEqual(['dist', 'node_modules', 'src', 'a.ts']);
+  });
+
+  it('readDir leaves out an item on its way to a new name', async () => {
+    const d = tmp();
+    const waiting = waitingIn(d);
+    for (const file of [waiting, path.join(d, 'a.ts')]) fs.writeFileSync(file, 'x');
+    const names = async () => (await readDir(d))?.map((e) => e.name);
+    expect(await names()).toEqual(['a.ts']);
+    endWait(waiting);
+    expect(await names()).toEqual([path.basename(waiting), 'a.ts']);
   });
 
   it('readDir tells an empty folder from one it cannot read', async () => {

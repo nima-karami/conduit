@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
+import { readDir } from '../files/file-service';
 import { fsCopy, fsMove } from './fs-dnd';
 import { rename } from './fs-mutations';
 
@@ -333,7 +334,33 @@ it('looks at links in a folder and never through them', async () => {
   expect(read(outside)).toBe('changed meanwhile');
 }, 3000);
 
-it('says where an unfinished copy is left', async () => {
+const listed = async (dir = root) => (await readDir(dir))?.map((e) => e.name);
+
+it('lists nothing by its waiting name while it replaces an item', async () => {
+  const [from, to] = [put(at('a'), 'new'), put(at('to', 'a'), 'old')];
+  let during: unknown;
+  const slow = async (item: string) => {
+    expect(fs.readdirSync(at('to')).filter(isWaiting)).toHaveLength(1);
+    during = await listed(at('to'));
+    await trash(item);
+  };
+  const done = fsMove(from, to, [root], { trash: slow }, { onConflict: 'replace' });
+  expect(await done).toMatchObject({ ok: true });
+  expect(during).toEqual(['a']);
+  expect(read(to)).toBe('new');
+});
+
+it('lists an original that could not be put back', async () => {
+  const from = put(at('a'), 'mine');
+  before.set('unlink', failing('EACCES'));
+  before.set('rename', (path) => {
+    if (isWaiting(path)) failing('EACCES')();
+  });
+  expect(await rename(from, at('b'), [root], { direct: true })).toMatchObject({ ok: false });
+  expect((await listed())?.filter(isWaiting)).toHaveLength(1);
+});
+
+it('says where an unfinished copy is left, and lists it', async () => {
   const from = put(at('a'), 'x');
   const inspect = async () => 'Refused.';
   before.set('rm', failing('EACCES'));
@@ -342,6 +369,7 @@ it('says where an unfinished copy is left', async () => {
     ok: false,
     error: expect.stringMatching(/^Refused\. An unfinished copy is left at .*\.conduit-moving-/),
   });
+  expect((await listed())?.filter(isWaiting)).toHaveLength(1);
 });
 
 it('leaves the original under its own name when it cannot be deleted', async () => {

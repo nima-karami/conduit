@@ -1,6 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import type { GitListing } from '@conduit/git/git-listing';
 import { folderKey } from '@conduit/workspace/folder-key';
+import { isOnItsWay } from '@conduit/workspace/on-its-way';
 import type { IndexedFile } from '@conduit/workspace/path-resolve';
 import type { IndexScope, SearchHit } from '@conduit/workspace/protocol';
 import { FILE_INDEX_TTL_MS } from '@conduit/workspace/workbench/file-index-ttl';
@@ -85,7 +86,7 @@ export function createProjectFileIndex(deps: ProjectFileIndexDeps): ProjectFileI
       const files: IndexedFile[] = [];
       for (const rel of listing.rels) {
         if (files.length && files.length % 2048 === 0) await setImmediate();
-        files.push({ rel, abs: `${root}/${rel}` });
+        if (!isOnItsWay(rel)) files.push({ rel, abs: `${root}/${rel}` });
       }
       return keep(cacheKey, gen, {
         files,

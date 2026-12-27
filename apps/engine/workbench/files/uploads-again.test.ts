@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { UploadPart } from '@conduit/workspace/contracts/upload';
+import { readDir } from '@conduit/workspace/file-service';
 import { inTurn } from '@conduit/workspace/workbench/place-new';
 import { expect, it, vi } from 'vitest';
 import { treeOf } from '../../../../test/helpers/link-kinds';
@@ -145,4 +146,20 @@ it('gives no name in a folder that became a link right before', async () => {
     error: expect.stringContaining('A folder was changed meanwhile'),
   });
   expect(fs.existsSync(path.join(away, 'thing'))).toBe(false);
+});
+
+// Windows does not take the right to delete from a folder this way.
+it.skipIf(process.platform === 'win32')('lists an upload only once it is left over', async () => {
+  const { folder, send } = setup();
+  expect(await send(file)).toMatchObject({ ok: true });
+  const [waiting] = fs.readdirSync(folder);
+  expect(waiting).toMatch(/^\.conduit-moving-/);
+  expect(await readDir(folder)).toEqual([]);
+  fs.chmodSync(folder, 0o500);
+  try {
+    expect(await send({ entry: 'cancel' })).toMatchObject({ ok: false });
+  } finally {
+    fs.chmodSync(folder, 0o700);
+  }
+  expect(await readDir(folder)).toMatchObject([{ name: waiting }]);
 });

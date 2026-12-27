@@ -99,6 +99,7 @@
     "./hc-client/framing": "./hc-client/framing.ts",
     "./head-blob": "./source-control/head-blob.ts",
     "./ignore-dirs": "./files/ignore-dirs.ts",
+    "./on-its-way": "./files/on-its-way.ts",
     "./input-box-rows": "./messages/input-box-rows.ts",
     "./instance-names": "./runtime/instance-names.ts",
     "./lang": "./lang.ts",

@@ -33,6 +33,9 @@ import {
   terminalFace,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('terminal-late-font', 'cmd.exe shell sessions');
 
@@ -137,7 +140,7 @@ function judge(label, m, truthCell) {
 try {
   app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   page = await app.firstWindow();
@@ -158,11 +161,11 @@ try {
   await assertFontsPending(page, 'fresh document');
 
   // ── 1. A fresh session, its font arriving after its first fit ─────────────
-  const sid = await openSession(page, { path: REPO, agentId: 'shell:cmd' });
+  const sid = await openSession(page, { path: project, agentId: 'shell:cmd' });
   assert(sid, 'No session after openRepo');
   await waitForFont(page, sid);
   // A terminal opened once the font is in: the cell size every terminal should have.
-  const control = await openSession(page, { path: REPO, agentId: 'shell:cmd' });
+  const control = await openSession(page, { path: project, agentId: 'shell:cmd' });
   const truth = await measure(page, control, 'control');
   log(`control (opened after the font): xterm ${truth.xterm}, cell ${truth.cellH}px`);
   await page.click(`[data-sessionid="${sid}"]`);

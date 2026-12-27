@@ -62,7 +62,7 @@ on:
       verify:
         description: Also run the verify gate (verify.yml) and include it in the verdict
         type: boolean
-        default: true
+        default: false
       mode:
         description: nightly = also update the e2e-state artifact and sweep stale ci/e2e refs
         type: choice

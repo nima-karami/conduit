@@ -52,7 +52,7 @@ let app;
 try {
   app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   const page = await app.firstWindow();

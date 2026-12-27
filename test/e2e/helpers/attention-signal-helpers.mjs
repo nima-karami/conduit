@@ -22,10 +22,10 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
   spyMain,
   tapBridge,
 } from '../harness.mjs';
+import { sampleProject } from './sample-project.mjs';
 
 // Arming latency = ATTENTION_QUIET_MS (4000) + up to one 750 ms sweep. The waits below
 // allow generous multiples: this suite shares a machine with other Electrons.
@@ -129,7 +129,7 @@ export async function runAttentionSignal(name, rows) {
 
     // sidB is opened LAST so it is the active session the renderer reports as visible;
     // sidA and sidC are the background sessions under test.
-    const repo = REPO.replace(/\\/g, '/');
+    const repo = sampleProject().replace(/\\/g, '/');
     const sidA = await openSession(page, { path: repo, agentId: defaultShellAgent() });
     const sidC = await openSession(page, { path: repo, agentId: defaultShellAgent() });
     const sidB = await openSession(page, { path: repo, agentId: defaultShellAgent() });

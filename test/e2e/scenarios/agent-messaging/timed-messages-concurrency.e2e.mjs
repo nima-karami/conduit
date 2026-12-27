@@ -83,7 +83,7 @@ const electronPath = require('electron');
 async function launch() {
   const app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
     // The 30 s arming floor and the clock seam are both gated on it (§7), and it launches the
     // window hidden — which is NOT the same as minimized, the state scenario B drives explicitly.

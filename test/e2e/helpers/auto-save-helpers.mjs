@@ -193,7 +193,7 @@ export async function runAutoSave(name, { before = {}, files, phases }) {
         mkdirSync(dirname(join(root, n)), { recursive: true });
         writeFileSync(join(root, n), c);
       }
-      const launched = await launchApp({ openFolder: false });
+      const launched = await launchApp();
       try {
         const { app, page } = launched;
         await openSession(page, { path: root });

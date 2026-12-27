@@ -11,10 +11,13 @@
  *
  * exit 0 pass/SKIP · 1 assertion failed · 2 infra error
  */
-import { assert, openSession, REPO, runScenario } from '../../harness.mjs';
+import { assert, openSession, runScenario } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 runScenario('terminal-path-links', async ({ page, log }) => {
-  const sid = await openSession(page, { path: REPO });
+  const sid = await openSession(page, { path: project });
 
   // The reply is matched by requestId: the pane's own resolves share the session.
   const resolve = (tokens) =>

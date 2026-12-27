@@ -197,6 +197,14 @@ describe('platform jobs', () => {
       expect([...needed].filter((file) => !isInput(file))).toEqual([]);
       const uncovered = [...needed].filter((file) => !paths.some((p) => matchesGlob(file, p)));
       expect(uncovered.sort()).toEqual([]);
+      // On a Mac, a test file that none of its commands reach only takes a machine from another job.
+      const idle = paths.filter(
+        (p) =>
+          name.startsWith('mac-') &&
+          p.startsWith('test/') &&
+          ![...needed].some((f) => matchesGlob(f, p)),
+      );
+      expect(idle).toEqual([]);
     });
   });
 

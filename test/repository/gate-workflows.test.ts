@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { freshScope } from '../../tools/verification/fresh-scope.mjs';
 import { reusableChecks } from '../e2e/ci/ci-checks-proof.mjs';
 import { type ReleaseDecision, releaseInventory } from '../e2e/ci/ci-full-proof.mjs';
 import { gate } from '../e2e/ci/ci-release-gate.mjs';
@@ -81,7 +82,10 @@ describe('verify.yml', () => {
       for (const step of job.steps) {
         const advisory = step.run === 'npx fallow health';
         expect(step['continue-on-error'], step.name ?? step.run).toBe(advisory || undefined);
-        if (step.run) expect(step.if, step.run).toBeUndefined();
+        // The one step a change may skip: see "what the fresh job of verify.yml checks".
+        const when =
+          step.run === 'npm run audit' ? "steps.scope.outputs.audit == 'true'" : undefined;
+        if (step.run) expect(step.if, step.run).toBe(when);
       }
     }
   });
@@ -99,6 +103,68 @@ describe('verify.yml', () => {
     expect(steps.findIndex((run) => run.includes('ci-checks-proof.mjs record'))).toBeGreaterThan(
       merge,
     );
+  });
+});
+
+describe('what the fresh job of verify.yml checks', () => {
+  const BASE = 'a'.repeat(40);
+  const HEAD = 'b'.repeat(40);
+  const everything = { range: '', audit: true };
+  const scope = (
+    eventName: string,
+    refType: string,
+    event: object,
+    { changed = ['CHANGELOG.md'], known = [BASE, HEAD] } = {},
+  ) =>
+    freshScope(
+      { eventName, refType, event },
+      { hasCommit: (sha) => known.includes(sha), changedFiles: () => changed },
+    );
+  const push = { before: BASE, after: HEAD };
+  const pull = { pull_request: { base: { sha: BASE }, head: { sha: HEAD } } };
+
+  it('a release tag scans the full history', () => {
+    expect(scope('push', 'tag', push)).toEqual(everything);
+  });
+
+  it('a run started by hand, the nightly and the merge queue scan the full history', () => {
+    for (const event of ['workflow_dispatch', 'schedule', 'merge_group'])
+      expect(scope(event, 'branch', {})).toEqual(everything);
+  });
+
+  it('a pull request and a pushed branch answer for their own commits', () => {
+    const own = { range: `${BASE}..${HEAD}`, audit: false };
+    expect(scope('pull_request', 'branch', pull)).toEqual(own);
+    expect(scope('push', 'branch', push)).toEqual(own);
+  });
+
+  it('audits a change to the dependencies or to the approved exceptions', () => {
+    for (const file of [
+      'package-lock.json',
+      'tools/storybook/package-lock.json',
+      'audit-exceptions.json',
+    ])
+      expect(scope('pull_request', 'branch', pull, { changed: [file] }).audit).toBe(true);
+  });
+
+  it('checks everything when the pushed range is unknown', () => {
+    const created = { before: '0'.repeat(40), after: HEAD };
+    expect(scope('push', 'branch', created)).toEqual(everything);
+    expect(scope('push', 'branch', push, { known: [HEAD] })).toEqual(everything);
+  });
+
+  it('hands the scope to the audit and the secret scan, and to nothing else', () => {
+    const { steps } = jobsOf('verify.yml').fresh;
+    const using = steps.filter((step) => JSON.stringify(step).includes('steps.scope.outputs'));
+    expect(steps.find((step) => step.id === 'scope')?.run).toBe(
+      'node tools/verification/fresh-scope.mjs',
+    );
+    expect(
+      using.map(({ run, if: when, env }) => [run?.includes('gitleaks git'), when, env]),
+    ).toEqual([
+      [false, "steps.scope.outputs.audit == 'true'", undefined],
+      [true, undefined, { RANGE: '${{ steps.scope.outputs.range }}' }],
+    ]);
   });
 });
 
@@ -185,6 +251,7 @@ describe('mac-update.yml', () => {
 it.each([
   ['linux', 'linux-native'],
   ['macos', 'mac-e2e'],
+  ['mac-remote', 'mac-remote'],
   ['mac-update', 'mac-update'],
 ])('isolates the test-plan %s job from canonical concurrency', (job, workflow) => {
   const { concurrency, on } = parse(

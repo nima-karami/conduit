@@ -13,7 +13,6 @@ import {
   launchApp,
   openSession,
   profileDir,
-  REPO,
   windowsOnlyScenario,
 } from '../../harness.mjs';
 import { isDirty } from '../../helpers/auto-save-helpers.mjs';
@@ -30,7 +29,10 @@ import {
   windowCount,
 } from '../../helpers/dirty-quit-helpers.mjs';
 import { readyUpdate, UPDATER_ENV } from '../../helpers/ready-update.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import { patchMain } from '../../main-process-patch.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('dirty-quit-windows', 'cmd.exe shell command');
 
@@ -92,7 +94,7 @@ await runPhases('dirty-quit-windows', {
     const { app, page } = launched;
     const root = makeRoot();
     const w2 = await newWindow(app, page);
-    const sid = await openSession(w2.page, { path: root, agentId: 'quick-exit' });
+    const sid = await openSession(w2.page, { path: root, agentId: 'quick-exit', silent: true });
     await w2.page.waitForFunction(
       (id) => (window.__sessions || []).find((s) => s.id === id)?.status === 'exited',
       sid,
@@ -149,9 +151,9 @@ await runPhases('dirty-quit-windows', {
     const launched = await launchApp();
     track(launched);
     const { app, page } = launched;
-    await openSession(page, { path: REPO });
+    await openSession(page, { path: project });
     const w2 = await newWindow(app, page);
-    await openSession(w2.page, { path: REPO });
+    await openSession(w2.page, { path: project });
     await answerQuitAsks(app, { proceed: true });
     // Recorded as the host sends them: an ask to a window already unloading never reaches its
     // renderer, so the renderer-side answerer can't see a second ask to the window that closed.

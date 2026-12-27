@@ -18,8 +18,10 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 if (!e2ePlatformSupported()) {
   console.log('[terminal-focus] SKIP — suite does not run on this platform (macOS)');
@@ -32,9 +34,7 @@ const log = makeLog('terminal-focus');
 
 let launched;
 try {
-  // Outside E2E mode the harness can't wait for the launch folder's dialog, which would then open
-  // over the sidebar later on. Both sessions are opened below anyway.
-  launched = await launchApp({ openFolder: false });
+  launched = await launchApp();
   const { app, page } = launched;
 
   // Opt into the terminal observability hook BEFORE any terminal mounts, so the typed-key
@@ -46,9 +46,9 @@ try {
   // Two sessions at distinct paths so their sidebar rows have distinct names to click.
   // A session is named after its folder basename, so the repo row is only called "conduit"
   // when the checkout is; derive it instead, or the scenario fails in every git worktree.
-  const repoName = REPO.split(/[\\/]/).filter(Boolean).pop();
-  const a = await openSession(page, { path: REPO });
-  const b = await openSession(page, { path: join(REPO, 'packages/client') });
+  const repoName = project.split(/[\\/]/).filter(Boolean).pop();
+  const a = await openSession(page, { path: project });
+  const b = await openSession(page, { path: join(project, 'packages/client') });
   log(`sessions: A=${a} (${repoName}) · B=${b} (client)`);
 
   const switchTo = async (name) => {

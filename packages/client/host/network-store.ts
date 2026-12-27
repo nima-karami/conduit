@@ -79,7 +79,9 @@ export function createNetworkStore(
       const request = ++revision;
       if (signal.aborted) return;
       if (peer.state() !== 'online') {
-        status = directory || peer.state() === 'offline' ? 'offline' : 'loading';
+        // Each new try is `connecting` for a moment. Until one succeeds the Cloud is still away.
+        const away = directory || status === 'offline' || peer.state() === 'offline';
+        status = away ? 'offline' : 'loading';
         notify();
         return;
       }

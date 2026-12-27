@@ -29,6 +29,9 @@ import {
   waitForShellPrompt,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('scrollback-geometry', 'ConPTY absolute painting');
 
@@ -60,7 +63,7 @@ writeFileSync(
         id: SID,
         name: 'seed',
         agentId: 'shell:cmd',
-        projectPath: REPO,
+        projectPath: project,
         status: 'running',
         createdAt: Date.now(),
         lastActiveAt: Date.now(),
@@ -85,7 +88,7 @@ let page;
 try {
   app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   page = await app.firstWindow();
@@ -108,8 +111,6 @@ try {
   await page.click(`[data-sessionid="${SID}"]`);
   await page.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), SID);
 
-  // The launch's folder-arg session prints a prompt too, so output pooled across sessions can't
-  // show that this shell is ready.
   await waitForShellPrompt(page, SID);
   await typeLine(page, SID, 'echo __SBG_SYNC__');
   await page.waitForFunction((id) => {

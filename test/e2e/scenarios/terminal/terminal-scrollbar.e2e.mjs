@@ -37,7 +37,7 @@ writeFileSync(join(folder, 'README.md'), '# Storefront\n');
 let launched;
 let code = 1;
 try {
-  launched = await launchApp({ openFolder: false });
+  launched = await launchApp();
   const { app, page } = launched;
   const resizeWindow = (height) =>
     evaluateMain(

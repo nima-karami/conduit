@@ -3,6 +3,7 @@
  * opens, a page changes or a spinner is up. Every frame is asked, so a short one is seen too.
  */
 import { assert, openSession, runScenario, settingsGone, showRightView } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 
 const watch = () => {
   window.__ran = [];
@@ -27,7 +28,7 @@ const settled = (page) =>
 
 await runScenario('animations-off', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await openSession(page, { path: process.cwd() });
+  await openSession(page, { path: sampleProject() });
   const openSettings = async () => {
     await page.locator('.account').click();
     await page.getByRole('menuitem', { name: 'Settings' }).click();

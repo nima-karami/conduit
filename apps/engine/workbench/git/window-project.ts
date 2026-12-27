@@ -36,6 +36,7 @@ export function createWindowProject(deps: WindowProjectDeps) {
     },
     onWatchedPath: changes.watched,
     lostFolders: changes.lost,
+    rootReady: changes.ready,
     setLiveRoots: changes.setLive,
   });
   function unscanned(root: string) {

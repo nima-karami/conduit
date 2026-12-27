@@ -162,5 +162,5 @@ await runScenario(
     );
     log('real deny, truthful Why, exact exception draft, and one-use agent retry verified');
   },
-  { userDataDir, env, openFolder: false },
+  { userDataDir, env },
 );

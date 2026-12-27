@@ -29,7 +29,6 @@ import {
   measureCellWidth,
   openSession,
   probeTerminalSize,
-  REPO,
   runScenario,
   TERMINAL_FACE_FILE,
   tapBridge,
@@ -39,7 +38,10 @@ import {
   waitForOutput,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import { patchMain } from '../../main-process-patch.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('terminal-local-font', 'cmd.exe shell sessions');
 
@@ -215,8 +217,8 @@ runScenario('terminal-local-font', async ({ app, page, log }) => {
   await tapHostMessages(app, { record: ['log'] });
   await page.addInitScript(instrumentTerminals);
 
-  const a = await openSession(page, { path: REPO, agentId: 'shell:cmd' });
-  const b = await openSession(page, { path: REPO, agentId: 'shell:cmd' });
+  const a = await openSession(page, { path: project, agentId: 'shell:cmd' });
+  const b = await openSession(page, { path: project, agentId: 'shell:cmd' });
   assert(a && b && a !== b, 'two shell sessions open');
   const { family: mono } = await terminalFace(page);
   const uiId = await page.evaluate(() => window.agentDeck.initialSettings?.fontUi ?? 'figtree');

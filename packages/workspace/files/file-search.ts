@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { SearchHit } from '../protocol';
 import { IGNORED } from './content-search';
+import { isOnItsWay } from './on-its-way';
 import type { IndexedFile } from './path-resolve';
 
 /**
@@ -88,6 +89,7 @@ function* fileWalk(
     if (dir === undefined) break;
     const entries = yield dir;
     for (const e of entries) {
+      if (isOnItsWay(e.name)) continue;
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (!ignore.has(e.name) && !e.name.startsWith('.git') && !prune?.(abs)) queue.push(abs);

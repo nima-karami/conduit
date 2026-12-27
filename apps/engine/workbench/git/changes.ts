@@ -4,6 +4,7 @@ import path from 'node:path';
 import { watchDirWhilePresent } from '@conduit/node-support/watch-dir';
 import { folderKey } from '@conduit/workspace/folder-key';
 import { interrogateGit } from '@conduit/workspace/git-info';
+import { isAncestorOf } from '@conduit/workspace/owning-session';
 import { readRepoChanges } from '@conduit/workspace/project-info';
 import type { RepoSnapshot } from '@conduit/workspace/protocol';
 import type { GitInfo, Session } from '@conduit/workspace/types';
@@ -26,6 +27,8 @@ interface Client extends Reader {
   shown: Set<string>;
   demand: Set<string>;
   live: readonly string[];
+  /** Those of its live roots that are watched down to the last folder. */
+  ready: Set<string>;
   dirty: (key: string | null) => void;
   delta(
     session: string,
@@ -64,6 +67,8 @@ function createSharedTracker() {
   interface GitDir {
     onPath(key: string): void;
     onLost(): void;
+    /** Whoever opens the watch has read the repository without one. */
+    unread: boolean;
     watch?: { close(): void };
   }
   const gitDirs = new Map<string, GitDir>();
@@ -74,10 +79,16 @@ function createSharedTracker() {
       if (!may()) {
         entry.watch?.close();
         entry.watch = undefined;
+        entry.unread = true;
         continue;
       }
       const ignore = (rel: string) => shouldIgnoreWatchPath(`.git/${rel}`);
-      entry.watch ??= watchDirWhilePresent(dir, { recursive: true, ignore }, (_, name) => {
+      // What changed between that read and the watch would go unseen. A folder that another watch
+      // covered until now is not read again: that would cost a git status with every switch.
+      const onReady = () => {
+        if (entry.unread && may()) entry.onLost();
+      };
+      entry.watch ??= watchDirWhilePresent(dir, { recursive: true, ignore, onReady }, (_, name) => {
         if (!may()) return;
         if (name === null) return entry.onLost();
         if (!ignore(name)) entry.onPath(folderKey(path.join(dir, name)));
@@ -108,9 +119,9 @@ function createSharedTracker() {
       const at = sessions.get(key);
       return !!at?.client.demand.has(at.id);
     },
-    watchGitDir(dir, onPath, onLost) {
+    watchGitDir(dir, onPath, onLost, found) {
       if (isBroadWatchRoot(dir, os.homedir())) return { close() {} };
-      const entry: GitDir = { onPath, onLost };
+      const entry: GitDir = { onPath, onLost, unread: found };
       gitDirs.set(dir, entry);
       rewatch();
       return {
@@ -196,6 +207,7 @@ function createSharedTracker() {
       shown: new Set(),
       demand: new Set(),
       live: [],
+      ready: new Set(),
       dirty,
       merge: d.mergeRepoGit,
       delta(sessionId, key, entry, fallback, git) {
@@ -251,6 +263,7 @@ function createSharedTracker() {
     }
     const setLive = (roots: readonly string[]) => {
       client.live = roots;
+      for (const root of client.ready) if (!roots.includes(root)) client.ready.delete(root);
       as(client, () => tracker.setLiveRoots([...new Set([...clients].flatMap((c) => c.live))]));
     };
     return {
@@ -286,6 +299,17 @@ function createSharedTracker() {
       },
       watched: (key: string) => as(client, () => tracker.onWatchedPath(key)),
       lost: (folders: readonly string[]) => as(client, () => tracker.lostFolders(folders)),
+      ready(root: string, unread: readonly string[]) {
+        // What another client's watch saw all along is known. One that isn't ready either doesn't count:
+        // the first of them to be ready has it read again.
+        const seen = (folder: string) =>
+          [...clients].some(
+            (c) => c !== client && [...c.ready].some((r) => isAncestorOf(r, folderKey(folder))),
+          );
+        client.ready.add(root);
+        const missed = unread.filter((folder) => !seen(folder));
+        if (missed.length) as(client, () => tracker.lostFolders(missed));
+      },
       setLive,
       focused: () => tracker.windowFocused(),
       background: (root: string) => tracker.backgroundRefreshState(root),

@@ -166,7 +166,6 @@ try {
   const { app } = await launchApp({
     userDataDir: profile,
     env: { ...isolatedHome(profile).env, CONDUIT_E2E: '1' },
-    openFolder: false,
   });
   const [page] = await Promise.all([
     app.waitForEvent('window'),

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
-import { writeFile } from './file-service';
+import { readDir, writeFile } from './file-service';
 
 // Windows refuses a rename over a file that a watcher or a scanner holds open for a moment.
 const held = vi.hoisted(() => ({ meanwhile: () => {} }));
@@ -98,4 +98,12 @@ it('does not save once the permission was removed while it waited', async () => 
   expect(await run.save).toEqual({ ok: false, error: 'You can no longer save this file.' });
   expect(fs.readFileSync(run.file, 'utf8')).toBe('first');
   expect(run.left()).toEqual(['kept.txt']);
+});
+
+it('lists what a save from elsewhere could not clean up', async () => {
+  const { file, left, save, removePermission } = fromElsewhere(() => removePermission());
+  vi.spyOn(fs.promises, 'rm').mockRejectedValueOnce(refused());
+  expect(await save).toMatchObject({ ok: false });
+  expect(left()).toHaveLength(2);
+  expect((await readDir(dirname(file)))?.map((e) => e.name).sort()).toEqual(left().sort());
 });

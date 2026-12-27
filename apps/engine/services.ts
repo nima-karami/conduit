@@ -117,7 +117,7 @@ import {
 } from './sessions/shells';
 import { type RpcAnswer, RpcFault, type RpcHandler, RpcProtocolFault } from './transport/pipe';
 import type { ConfigDeps } from './workbench/config/config-service';
-import { createTrash, systemTrashIo } from './workbench/files/trash';
+import { createTrash, systemTrashIo, tellSlowTrash } from './workbench/files/trash';
 import { createWorkbenchModule, type WorkbenchModule } from './workbench/module';
 
 /** C2 `sessions.changed` is coalesced to at most one per this (server-protocol.ts). */
@@ -1462,7 +1462,7 @@ export function createServices(o: ServicesOptions) {
       const peer = peers.get(connection);
       return peer ? o.emitTo(peer, ...event) : Promise.resolve(false);
     },
-    trash: createTrash(systemTrashIo()),
+    trash: tellSlowTrash(createTrash(systemTrashIo()), (msg, ms) => log.warn('files', msg, { ms })),
     terminalFacts: applyFacts,
     suspect(sessionId, folder) {
       const params = { sessionId, path: folder };
