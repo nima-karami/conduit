@@ -1,9 +1,11 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SessionView } from '../../../packages/workspace/contracts/server-protocol';
+import type { ReportedStatus } from '../../../packages/workspace/contracts/terminal-runtime';
 import type { TimedMessage } from '../../../packages/workspace/messages/timed-messages';
 import type { HookPost } from '../contracts/hook-protocol';
 import { FEED_GAP_SETTLE_MS } from '../domain/claude-feed-gap';
@@ -423,6 +425,23 @@ describe('server domain: internal subscribers on C1 data', () => {
     });
     h.runtime.fire({ type: 'exit', sessionId: id, generation: 1, code: 0, reason: 'exited' });
     expect(viewOf(h, id)).toMatchObject({ status: 'exited', runtime: { spawn: 'none' } });
+  });
+
+  it('announces another state, and not how far a program got', async () => {
+    const h = harness();
+    const id = await live(h);
+    const report = (status: ReportedStatus) =>
+      h.runtime.fire({ type: 'status', sessionId: id, status });
+    const lists = () => h.types().filter((type) => type === 'sessions.changed').length;
+    report({ state: 'working', progress: 1 });
+    // Whatever the start still had to say is out by then.
+    await wait(400);
+    const before = lists();
+    for (let progress = 2; progress < 10; progress++) report({ state: 'working', progress });
+    await wait(400);
+    expect(lists()).toBe(before);
+    report({ state: 'done' });
+    await vi.waitFor(() => expect(lists()).toBeGreaterThan(before));
   });
 
   it('marks spawn unconfirmed on a C1 unconfirmed event and live on a late registration', async () => {

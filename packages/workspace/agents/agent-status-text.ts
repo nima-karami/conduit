@@ -12,7 +12,7 @@ export function capStatusText(text: string, limit: number): string {
  */
 export function withoutMovingSign<T>(text: T): T | string {
   if (typeof text !== 'string') return text;
-  return text.replace(/^\s*[\u2800-\u28ff\u25d0-\u25d3\u25f4-\u25f7✢✳✶✻✽]+(?:\s+|$)/u, '');
+  return text.replace(/^\s*[\u2800-\u28ff\u25d0-\u25d3\u25f4-\u25f7✢✳✶✻✽](?:\s+|$)/u, '');
 }
 
 // See CON-97 §3.2.

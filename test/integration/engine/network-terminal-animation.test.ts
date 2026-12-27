@@ -54,11 +54,12 @@ it('sends no list and no report for what only moves on a terminal', async () => 
   }
   // The first time says that the agents are at work, which is news.
   await play();
-  await wait(1500);
+  // They count as at work for 1.5 seconds after their last output, and the end of that is news too.
+  await wait(700);
   const heard = editor.messages.length;
   reports = 0;
   await play();
-  await wait(1500);
+  await wait(1000);
   expect(editor.messages.slice(heard).map(({ type }) => type)).toEqual([]);
   // It reports every 15 seconds by itself.
   expect(reports).toBeLessThanOrEqual(1);

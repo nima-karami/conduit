@@ -16,6 +16,7 @@ describe('withoutMovingSign', () => {
     ['⠙', ''],
     ['project ⠙', 'project ⠙'],
     ['★ Main', '★ Main'],
+    ['⠓⠑⠇⠇⠕ ⠺⠕⠗⠇⠙', '⠓⠑⠇⠇⠕ ⠺⠕⠗⠇⠙'],
     ['Fix the login', 'Fix the login'],
     [undefined, undefined],
   ])('%s is %s', (title, shown) => expect(withoutMovingSign(title)).toBe(shown));
