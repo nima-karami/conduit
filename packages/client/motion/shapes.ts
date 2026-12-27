@@ -34,6 +34,8 @@ export interface Renderer {
   measure(): void;
   /** Gives back the memory of the picture until the next draw. */
   rest(): void;
+  /** Leaves it, compiled, to the next who asks for one: compiling costs several frames. */
+  handOn(): void;
   dispose(): void;
 }
 
@@ -140,9 +142,14 @@ function shadow(css: string, colour: (css: string) => Rgba): [number, number, nu
   return [Number.parseFloat(down), Math.max(1, Number.parseFloat(blur) / 2), colour(ink)[3]];
 }
 
+/** Gives the renderer that was handed on to its next owner. */
+let handedOn: ((onLost: () => void) => Renderer) | null = null;
+
 export function createRenderer(onLost: () => void): Renderer {
+  if (handedOn) return handedOn(onLost);
   const canvas = document.createElement('canvas');
-  const gl = openContext(canvas, true, onLost);
+  let lost = onLost;
+  const gl = openContext(canvas, true, () => lost());
   const { at, draw, dispose } = createPainter(gl, FRAGMENT);
   const uniform = {
     F: at('F'),
@@ -193,7 +200,7 @@ export function createRenderer(onLost: () => void): Renderer {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   let size = { width: 1, height: 1 };
 
-  return {
+  const renderer: Renderer = {
     measure() {
       const scale = Math.min(MAX_SCALE, window.devicePixelRatio || 1);
       size = {
@@ -274,10 +281,22 @@ export function createRenderer(onLost: () => void): Renderer {
     rest() {
       canvas.width = canvas.height = 1;
     },
+    handOn() {
+      renderer.rest();
+      lost = () => {
+        handedOn = null;
+      };
+      handedOn = (next) => {
+        handedOn = null;
+        lost = next;
+        return renderer;
+      };
+    },
     dispose() {
       dispose();
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.width = canvas.height = 1;
     },
   };
+  return renderer;
 }

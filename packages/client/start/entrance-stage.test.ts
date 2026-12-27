@@ -21,6 +21,7 @@ const renderer = vi.hoisted(() => ({
   draw: vi.fn(),
   measure: vi.fn(),
   rest: vi.fn(),
+  handOn: vi.fn(),
   dispose: vi.fn(),
 }));
 vi.mock('../motion/shapes', () => ({ createRenderer: () => renderer }));
@@ -98,7 +99,7 @@ it('covers the panels, draws them, and leaves nothing behind after 1.7 s', async
   expect(end).toHaveBeenCalledTimes(1);
   expect(traces()).toEqual([]);
   expect(document.querySelector('canvas[data-entrance]')).toBeNull();
-  expect(renderer.dispose).toHaveBeenCalled();
+  expect(renderer.handOn).toHaveBeenCalled();
 });
 
 it('hides a panel that comes into the page while it plays, and lets go of one that leaves', async () => {

@@ -50,6 +50,14 @@ function sway(startScreen: HTMLElement, picture: HTMLImageElement): void {
     over = true;
     worker.terminate();
   });
+  // Until then the picture stays: the worker's code may be slow to come, or not come at all.
+  worker.addEventListener('message', ({ data: since }: MessageEvent<number>) => {
+    if (over) return;
+    startScreen.dataset.since = String(since);
+    const wait = Math.max(0, since - performance.timeOrigin - performance.now());
+    picture.style.setProperty('--start-after', `${wait}ms`);
+    picture.dataset.drawn = '';
+  });
   void picture
     .decode()
     .then(() => createImageBitmap(picture))
@@ -69,10 +77,7 @@ function sway(startScreen: HTMLElement, picture: HTMLImageElement): void {
       startScreen.append(canvas);
       const drawing = canvas.transferControlToOffscreen();
       const since = performance.timeOrigin + performance.now() + STILL_MS;
-      startScreen.dataset.since = String(since);
       worker.postMessage({ canvas: drawing, bitmap, since, scale }, [drawing, bitmap]);
-      picture.style.setProperty('--start-after', `${STILL_MS}ms`);
-      picture.dataset.drawn = '';
     });
 }
 

@@ -166,7 +166,9 @@ export async function playEntrance(screen: HTMLElement, end: () => void): Promis
     for (const element of held.keys()) release(element);
     held.clear();
     canvas.remove();
-    renderer.dispose();
+    // The motion engine takes it as soon as the start is over.
+    if (lost || !motionAllowed()) renderer.dispose();
+    else renderer.handOn();
     end();
   };
   const step = () => {
