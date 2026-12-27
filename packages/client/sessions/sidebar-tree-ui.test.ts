@@ -13,6 +13,7 @@ import {
   type SpacesView,
 } from '../../workspace/sidebar-view';
 import type { Project, Session } from '../../workspace/types';
+import { untilSaid } from '../loading/said.testing';
 import { projectAnnouncer } from '../project-announcer';
 import type { DirectoryAgent } from './directory-agents';
 import { Sidebar } from './sidebar';
@@ -756,7 +757,7 @@ describe('states and ages', () => {
 
   it('hydrating shows a loading placeholder, not the first-run state', async () => {
     await render({ sessions: [], sessionsLoaded: false });
-    expect(document.body.textContent).toContain('Loading agents…');
+    await untilSaid('Loading agents…');
     expect(document.body.textContent).not.toContain('No agents yet');
   });
 

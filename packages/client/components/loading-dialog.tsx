@@ -74,7 +74,7 @@ export function LoadingDialog({
         aria-busy={!failed}
         tabIndex={-1}
       >
-        {!failed && <LogoWaiting label={LOAD_STR.loading} />}
+        {!failed && <LogoWaiting />}
         {failed && (
           <EmptyState
             role="alert"

@@ -253,7 +253,12 @@ function DocBody({
       />
     );
   return (
-    <Loading ready={file !== undefined} kind={fileKind(doc.path)} label="Loading…">
+    <Loading
+      ready={file !== undefined}
+      kind={fileKind(doc.path)}
+      label="Loading…"
+      framed={isHtmlDocPath(doc.path)}
+    >
       {file && (
         <FileBody
           doc={doc}

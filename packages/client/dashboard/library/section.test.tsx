@@ -3,6 +3,7 @@ import '../../components/loading-dom.testing';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, expect, it, onTestFinished, vi } from 'vitest';
+import { untilSaid } from '../../loading/said.testing';
 import { loadEverything } from '../../on-demand';
 import type { Place } from '../../shell/seams';
 import {
@@ -448,7 +449,8 @@ it('does not offer the folders of a signed-out machine while the directory is on
   await s.render();
   await s.settle();
   expect(s.host.querySelector('.settings')).toBeNull();
-  expect(s.host.querySelector('[aria-busy="true"] [role="status"]')?.textContent).toBe('Loading…');
+  expect(s.host.querySelector('[aria-busy="true"] .still-water__under')).not.toBeNull();
+  await untilSaid('Loading…');
 });
 it('has no copy in a browser', async () => {
   const s = await offlineLibrary('browser');

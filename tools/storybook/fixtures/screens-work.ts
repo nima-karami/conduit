@@ -270,7 +270,11 @@ export function showDocumentNotice(text: string | RegExp) {
 /** Waits for the document that is still on its way, by what is said to a screen reader. */
 export function showDocumentWaiting(label: string) {
   return async (page: HTMLElement) => {
-    await within(page).findByText(label, { selector: '.docpanel .still-water [role="status"]' });
+    await within(page).findByText(
+      label,
+      { selector: '.docpanel .still-water + [role="status"]' },
+      { timeout: 3000 },
+    );
   };
 }
 

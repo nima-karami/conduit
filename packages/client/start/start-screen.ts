@@ -1,6 +1,8 @@
 // Entry of start.js: what the page's HTML already shows begins to move, before the app's code is in.
 // It touches nothing of the app and leaves no global behind.
 
+import { REDUCED } from '../motion/system';
+
 const SIZE = 132;
 /** The room that drawLogo leaves around the logo to swing into. */
 const PAD = 0.32;
@@ -85,9 +87,7 @@ document.documentElement.dataset.start = isFirst() ? 'first' : 'again';
 const startScreen = document.getElementById('start');
 const picture = startScreen?.querySelector('img');
 const line = startScreen?.querySelector('p');
-if (startScreen && picture && line && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+if (startScreen && picture && line && !matchMedia(REDUCED).matches) {
   ripple(line);
   if (typeof OffscreenCanvas !== 'undefined') sway(startScreen, picture);
 }
-
-export {};

@@ -155,7 +155,7 @@ class Place implements Mover {
   }
 
   /** The content is there. Returns what takes the arrival back, for content that leaves again. */
-  arrive(content: HTMLElement, done: () => void): () => void {
+  arrive(content: HTMLElement, done: () => void, framed: boolean): () => void {
     // A box as high as its content has changed by now, and the observer hasn't said so yet.
     this.resize(this.host.clientWidth, this.host.clientHeight);
     const how = motion();
@@ -166,8 +166,7 @@ class Place implements Mover {
       return () => {};
     }
     let bent: Arriving['bent'] = null;
-    // A frame or a web view can't be bent.
-    if (how === 'water' && !content.querySelector('iframe, webview')) {
+    if (how === 'water' && !framed && !content.querySelector('iframe, webview')) {
       const map = water.map(water.time + 0.5);
       bent = { map, filter: bendFilter(water.width, water.height, map) };
     }
@@ -175,6 +174,7 @@ class Place implements Mover {
     this.arriving = arriving;
     content.style.opacity = '0';
     for (const type of WANTS) content.addEventListener(type, this.finish, LISTEN);
+    document.addEventListener('scroll', this.scrolled, LISTEN);
     move(this);
     return () => {
       if (this.arriving !== arriving) return;
@@ -224,6 +224,7 @@ class Place implements Mover {
     const { content, bent } = this.arriving;
     this.arriving = null;
     for (const type of WANTS) content.removeEventListener(type, this.finish, LISTEN);
+    document.removeEventListener('scroll', this.scrolled, LISTEN);
     content.style.removeProperty('opacity');
     content.style.removeProperty('filter');
     if (!content.getAttribute('style')) content.removeAttribute('style');
@@ -237,6 +238,13 @@ class Place implements Mover {
     this.unmeasure();
     this.canvas.remove();
   }
+
+  /** Only the box that waited is drawn: what a scroller around it brings into view would be cut off. */
+  private scrolled = ({ target }: Event): void => {
+    const content = this.arriving?.content;
+    if (content && target instanceof Node && target !== content && target.contains(content))
+      this.finish();
+  };
 
   /** Ends an arrival at once. */
   finish = (): void => {
@@ -254,12 +262,13 @@ export function createPlace(host: HTMLElement, kind: Kind, since: number): Place
   return new Place(host, kind, Math.min(DELAY, (performance.now() - since) / 1000));
 }
 
-/** The app bar's picture, which every page of ours has beside it. */
+/** The app bar's picture. On the web a page may be a level down (/invite/…); Desktop's is a file. */
+const markPath = () => (location.protocol === 'file:' ? './logo.png' : '/logo.png');
 let mark: Promise<Logo> | null = null;
 function loadMark(): Promise<Logo> {
   mark ??= (async () => {
     const image = new Image();
-    image.src = './logo.png';
+    image.src = markPath();
     await image.decode();
     return loadLogo(image);
   })().catch((error) => {

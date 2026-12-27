@@ -89,7 +89,7 @@ runScenario('review-commit-source', async ({ page, log }) => {
   await page.waitForFunction(
     () => {
       const card = document.querySelector('.review .rcard[data-path="beta.txt"]');
-      return !!card && !/Loading diff/i.test(card.textContent ?? '');
+      return !!card && !card.querySelector('.still-water[aria-busy="true"]');
     },
     null,
     { timeout: 10000 },

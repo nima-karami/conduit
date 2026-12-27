@@ -6,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 import type { Assignment } from '../../workspace/conduit-mcp/policy-types';
 import type { Session } from '../../workspace/types';
 import { pickOption, selectField } from '../components/select-field.testing';
+import { untilSaid } from '../loading/said.testing';
 import { SessionPermissionActivity } from './session-permission-activity';
 import { SessionPermissionExceptions } from './session-permission-exceptions';
 
@@ -136,7 +137,7 @@ it('shows loading, empty and error states from the activity query', async () => 
   const { host, root } = await mount(
     <SessionPermissionActivity sessionId="s1" getActivity={() => pending} />,
   );
-  expect(host.textContent).toContain('Loading activity');
+  await untilSaid('Loading activity…');
   await act(async () => finish?.({ rows: [], next: null, writable: true, error: null }));
   expect(host.textContent).toContain('No recent activity');
   await act(async () =>

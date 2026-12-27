@@ -4,6 +4,7 @@ import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { untilSaid } from '../../loading/said.testing';
 
 const h = vi.hoisted(() => ({
   posted: [] as WebviewToHost[],
@@ -286,9 +287,8 @@ describe('the Agents page', () => {
   it('shows skeleton rows first, then the first machine to add, then that there are no agents', async () => {
     const network = createFakeNetwork({ directory: null, status: 'loading' });
     await show(network);
-    expect(main().querySelector('[aria-busy="true"] [role="status"]')?.textContent).toBe(
-      'Loading agents',
-    );
+    expect(main().querySelector('[aria-busy="true"] .still-water__under')).not.toBeNull();
+    await untilSaid('Loading agents');
     const empty = { ...demoDirectory, sessions: [], spaces: [], machines: [] };
     await act(async () => network.set(empty, 'online'));
     await click(named('Add your first machine'));
@@ -1260,9 +1260,8 @@ describe('making and changing a space', () => {
     await click(named('Create'));
     expect(main().querySelector('h1')?.textContent).toBe('docs');
     expect(main().textContent).not.toContain('This space is gone');
-    expect(main().querySelector('[aria-busy="true"] [role="status"]')?.textContent).toBe(
-      'Loading agents',
-    );
+    expect(main().querySelector('[aria-busy="true"] .still-water__under')).not.toBeNull();
+    await untilSaid('Loading agents');
     await act(async () =>
       network.set({ ...demoDirectory, spaces: [...demoDirectory.spaces, made] }),
     );

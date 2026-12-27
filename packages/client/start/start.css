@@ -37,7 +37,7 @@
 #start p span[aria-hidden] > span {
   display: inline-block;
   white-space: pre;
-  animation: start-ripple 0.55s ease-in-out;
+  animation: start-ripple calc(0.55s * var(--motion)) ease-in-out;
 }
 @keyframes start-ripple {
   40% {
@@ -48,7 +48,7 @@
 }
 /* Once the worker draws the logo where the picture is. */
 #start img[data-drawn] {
-  animation: start-handover 1ms var(--start-after) forwards;
+  animation: start-handover calc(1ms * var(--motion)) var(--start-after) forwards;
 }
 @keyframes start-handover {
   to {
@@ -57,23 +57,18 @@
 }
 #start[data-entrance]::before {
   opacity: 0;
-  transition: opacity 0.2s 0.05s;
+  transition: opacity calc(0.2s * var(--motion)) calc(0.05s * var(--motion));
 }
 #start[data-entrance] p {
   opacity: 0;
   filter: blur(4px);
   transform: translateY(-7px);
   transition:
-    opacity 0.17s,
-    filter 0.17s,
-    transform 0.17s;
+    opacity calc(0.17s * var(--motion)),
+    filter calc(0.17s * var(--motion)),
+    transform calc(0.17s * var(--motion));
 }
 #start[data-fading] {
   opacity: 0;
-  transition: opacity 0.2s;
-}
-@media (prefers-reduced-motion: reduce) {
-  #start p span[aria-hidden] > span {
-    animation: none;
-  }
+  transition: opacity calc(0.2s * var(--motion));
 }

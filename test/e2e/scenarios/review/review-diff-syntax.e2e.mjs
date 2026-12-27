@@ -66,7 +66,9 @@ runScenario('review-diff-syntax', async ({ app, page, log }) => {
   await page.waitForFunction(
     () => {
       const c = document.querySelector('.review .rcard[data-path="app.ts"]');
-      return !!c && !/Loading diff/i.test(c.textContent ?? '') && !!c.querySelector('.rline');
+      return (
+        !!c && !c.querySelector('.still-water[aria-busy="true"]') && !!c.querySelector('.rline')
+      );
     },
     null,
     { timeout: 15000 },
@@ -232,7 +234,9 @@ runScenario('review-diff-syntax', async ({ app, page, log }) => {
   await page.waitForFunction(
     () => {
       const c = document.querySelector('.review .rcard[data-path="mystery.someext"]');
-      return !!c && !/Loading diff/i.test(c.textContent ?? '') && !!c.querySelector('.rline');
+      return (
+        !!c && !c.querySelector('.still-water[aria-busy="true"]') && !!c.querySelector('.rline')
+      );
     },
     null,
     { timeout: 12000 },

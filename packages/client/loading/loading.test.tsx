@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { setMotionSettings } from '../motion/allowed';
 import { type FakeWindow, fakeWindow } from '../motion/motion.fake';
 import { IconWorking, Loading, LogoWaiting, Waiting } from './loading';
+import { untilSaid } from './said.testing';
 
 let win: FakeWindow;
 let root: Root;
@@ -146,7 +147,6 @@ function expectAtRest(): void {
 it('draws nothing for the first moment, and what arrives then leaves no trace', async () => {
   await show(false);
   expect(busy()).toBe('true');
-  expect(find('[role="status"]')?.textContent).toBe('Loading sessions');
   await measured();
   await run(130);
   expect(paintings).toHaveLength(0);
@@ -324,13 +324,64 @@ it('does not bend content that holds a frame', async () => {
   expectAtRest();
 });
 
-it('says what it waits for where the content comes elsewhere', async () => {
+it('waits alone where the content comes elsewhere', async () => {
   await render(<Waiting kind="code" label="Loading file" />);
   expect(busy()).toBe('true');
-  expect(find('[role="status"]')?.textContent).toBe('Loading file');
   await measured();
   await run(600);
   expect(canvas()?.style.opacity).toBe('1');
+});
+
+it.each([
+  [
+    'content',
+    <Loading key="1" ready={false} kind="rows" label="Loading sessions">
+      {null}
+    </Loading>,
+  ],
+  ['content that comes elsewhere', <Waiting key="2" kind="rows" label="Loading sessions" />],
+  ['the logo', <LogoWaiting key="3" label="Loading sessions" />],
+])('says what it waits for only after a second, beside the busy box: %s', async (_name, node) => {
+  await render(node);
+  const status = find('[role="status"]');
+  expect(status?.textContent).toBe('');
+  expect(status?.closest('[aria-busy]')).toBeNull();
+  await untilSaid('Loading sessions');
+  expect(find('[role="status"]')).toBe(status);
+});
+
+it('says nothing where the name is on what is around the logo', async () => {
+  await render(<LogoWaiting />);
+  expect(find('[role="status"]')).toBeNull();
+});
+
+it('does not bend content that will hold a frame', async () => {
+  await seen();
+  await render(
+    <Loading ready kind="rows" label="Loading sessions" framed>
+      Rows
+    </Loading>,
+  );
+  expect(filters()).toBe(0);
+  expect(content().style.opacity).toBe('0');
+  await run(260);
+  expectAtRest();
+});
+
+it('ends the arrival when something around it scrolls, and only then', async () => {
+  await seen();
+  await show(true);
+  const scroll = (target: Element) =>
+    act(async () => {
+      target.dispatchEvent(new Event('scroll'));
+    });
+  const elsewhere = document.body.appendChild(document.createElement('div'));
+  await scroll(elsewhere);
+  elsewhere.remove();
+  await scroll(find('button') as HTMLElement);
+  expect(filters()).toBe(2);
+  await scroll(host);
+  expectAtRest();
 });
 
 it('brings the logo after the same moment', async () => {
@@ -347,10 +398,15 @@ it('brings the logo after the same moment', async () => {
       }
     },
   );
+  let address = '';
   Object.defineProperty(HTMLImageElement.prototype, 'decode', {
     configurable: true,
-    value: async () => {},
+    async value(this: HTMLImageElement) {
+      address = this.src;
+    },
   });
+  const home = location.href;
+  history.replaceState(null, '', '/invite/token');
   await render(<LogoWaiting label="Opening terminal" />);
   await measured();
   await run(130);
@@ -358,6 +414,9 @@ it('brings the logo after the same moment', async () => {
   await run(500);
   expect(canvas()?.style.opacity).toBe('1');
   expect(paintings.length).toBeGreaterThan(0);
+  // Not beside the page, which on the web can be a level down.
+  expect(new URL(address).pathname).toBe('/logo.png');
+  history.replaceState(null, '', home);
   Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
 });
 

@@ -61,11 +61,23 @@ function Under({
   );
 }
 
-const Said = ({ label }: { label: string }) => (
-  <span className="sr-only" role="status">
-    {label}
-  </span>
-);
+/** see docs/specs/2026-12-26-ui-polish-and-search.md §9: a quick load says nothing. */
+const SAID_AFTER_MS = 1000;
+
+/** Beside the busy box and there before its words: a reader may keep back what is said inside a busy
+    one, and what comes with its text. */
+function Said({ label }: { label: string }) {
+  const [due, setDue] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setDue(true), SAID_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <span className="sr-only" role="status">
+      {due && label}
+    </span>
+  );
+}
 
 /** `ready` content is drawn over what waited for it. `label` is said to screen readers while it waits. */
 export function Loading({
@@ -73,10 +85,13 @@ export function Loading({
   kind,
   label,
   room,
+  framed = false,
   children,
 }: Look & {
   ready: boolean;
   label: string;
+  /** The content holds a frame or a web view, now or soon, and those can't be bent. */
+  framed?: boolean;
   children: ReactNode;
 }): JSX.Element {
   /** At rest: no look is left. */
@@ -92,18 +107,20 @@ export function Loading({
       setSettled(true);
       return;
     }
-    return waited.arrive(content.current, () => setSettled(true));
+    return waited.arrive(content.current, () => setSettled(true), framed);
   }, [ready, settled, kind]);
   return (
-    <div className="still-water" aria-busy={ready ? undefined : true}>
-      {!settled && <Under kind={kind} room={room} place={place} />}
+    <>
+      <div className="still-water" aria-busy={ready ? undefined : true}>
+        {!settled && <Under kind={kind} room={room} place={place} />}
+        {ready && (
+          <div className="still-water__content" ref={content}>
+            {children}
+          </div>
+        )}
+      </div>
       {!ready && <Said label={label} />}
-      {ready && (
-        <div className="still-water__content" ref={content}>
-          {children}
-        </div>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -120,15 +137,24 @@ export function Waiting({
 }): JSX.Element {
   const Box = inline ? 'span' : 'div';
   return (
-    <Box className="still-water" aria-busy="true">
-      <Under kind={kind} room={room} box={Box} />
+    <>
+      <Box className="still-water" aria-busy="true">
+        <Under kind={kind} room={room} box={Box} />
+      </Box>
       <Said label={label} />
-    </Box>
+    </>
   );
 }
 
 /** The logo, for a page, a dialog or a terminal. */
-export function LogoWaiting({ label, size = 72 }: { label: string; size?: number }): JSX.Element {
+export function LogoWaiting({
+  label,
+  size = 72,
+}: {
+  /** Left out where the page or the dialog around it has the name already. */
+  label?: string;
+  size?: number;
+}): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const code = useOnDemand(drawing, true);
   const since = useSince();
@@ -137,16 +163,18 @@ export function LogoWaiting({ label, size = 72 }: { label: string; size?: number
     return code.createLogo(host.current, size, since);
   }, [code, size, since]);
   return (
-    <div className="still-water still-water--logo" aria-busy="true">
-      {/* The room the logo will take, so that nothing moves when it comes. */}
-      <div
-        ref={host}
-        className="still-water__logo"
-        style={{ minHeight: size * 1.64 }}
-        aria-hidden="true"
-      />
-      <Said label={label} />
-    </div>
+    <>
+      <div className="still-water still-water--logo" aria-busy="true">
+        {/* The room the logo will take, so that nothing moves when it comes. */}
+        <div
+          ref={host}
+          className="still-water__logo"
+          style={{ minHeight: size * 1.64 }}
+          aria-hidden="true"
+        />
+      </div>
+      {label && <Said label={label} />}
+    </>
   );
 }
 

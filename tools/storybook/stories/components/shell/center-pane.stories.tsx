@@ -255,7 +255,8 @@ export const SplitTerminals: Story = {
 
 export const DocumentLoading: Story = {
   args: { ...DocumentTab.args, files: new Map() },
-  play: async ({ canvas }) => expect(await canvas.findByText('Loading…')).toBeVisible(),
+  play: async ({ canvas }) =>
+    expect(await canvas.findByText('Loading…', undefined, { timeout: 3000 })).toBeVisible(),
 };
 export const DocumentReadError: Story = {
   args: {

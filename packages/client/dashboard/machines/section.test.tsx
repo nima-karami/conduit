@@ -9,6 +9,7 @@ import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { untilSaid } from '../../loading/said.testing';
 
 const h = vi.hoisted(() => ({
   machine: null as null | ((id: string | null) => unknown),
@@ -1104,7 +1105,7 @@ describe('a machine’s page', () => {
       return demoCloud(route, request);
     };
     await show(at(MACHINES.workstation), createFakeNetwork({ cloud }));
-    expect(text(main())).toContain('Loading who has access');
+    await untilSaid('Loading who has access');
     await open();
     expect(text(main())).not.toContain('Loading who has access');
     expect(text(main())).toContain('Payment tests');

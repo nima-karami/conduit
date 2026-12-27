@@ -94,7 +94,7 @@ export function EntryWaiting({
     return (
       <main className="entry" aria-busy="true" aria-label={ENTRY_STR.loading}>
         <ThemeGround />
-        <LogoWaiting label={ENTRY_STR.loading} />
+        <LogoWaiting />
       </main>
     );
   return (

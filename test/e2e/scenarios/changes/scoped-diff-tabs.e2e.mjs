@@ -367,17 +367,22 @@ async function editOnDiskRefreshes(page, root) {
   log('on-disk edit refreshed (Working Tree) in place, cursor kept on line 18 ✓');
 }
 
-/** Records every "Loading diff…" the center pane ever shows from now on. */
+/** Records every time the center pane waits for something from now on. */
 const armLoadingObserver = (page) =>
   page.evaluate(() => {
     window.__loadingSeen = [];
     const center = document.querySelector('.centerpane');
     const check = () => {
-      if (center?.textContent?.includes('Loading diff…')) window.__loadingSeen.push(Date.now());
+      if (center?.querySelector('.still-water[aria-busy="true"]'))
+        window.__loadingSeen.push(Date.now());
     };
     window.__loadingObs?.disconnect();
     window.__loadingObs = new MutationObserver(check);
-    window.__loadingObs.observe(center, { subtree: true, childList: true, characterData: true });
+    window.__loadingObs.observe(center, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ['aria-busy'],
+    });
   });
 
 async function stagingEmptiesWorkingTree(page) {

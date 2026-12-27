@@ -55,7 +55,10 @@ export const Populated: Story = {
 export const Loading: Story = {
   parameters: { host: { on: { 'plan:load': fn() } } satisfies StoryHostSpec },
   play: async ({ canvas }) =>
-    expect(await canvas.findByText('Loading plan')).toHaveAttribute('role', 'status'),
+    expect(await canvas.findByText('Loading plan', undefined, { timeout: 3000 })).toHaveAttribute(
+      'role',
+      'status',
+    ),
 };
 export const LoadError: Story = {
   parameters: {

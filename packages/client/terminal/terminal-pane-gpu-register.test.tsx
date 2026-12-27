@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HostToWebview, ServerUiState, WebviewToHost } from '../../workspace/protocol';
 import { installTransport, networkEvents } from '../bridge';
+import { untilSaid } from '../loading/said.testing';
 import { TerminalPane } from './terminal-pane';
 
 const gpu = vi.hoisted(() => {
@@ -216,15 +217,16 @@ describe('TerminalPane GPU registration', () => {
       act(async () => networkEvents.terminal(to, event));
     const snapshot = { t: 'snapshot', data: '', cols: 80, rows: 24 } as const;
     // Not connected yet: the logo waits, and no veil speaks of a reconnection.
-    const connecting = () => host.querySelector('.term-connecting [role="status"]')?.textContent;
+    const connecting = () => host.querySelector('.term-connecting [role="status"]') !== null;
     expect(said()).toBeNull();
-    expect(connecting()).toBe('Connecting…');
+    expect(connecting()).toBe(true);
+    await untilSaid('Connecting…');
     await tell({ t: 'refused', error: 'machine_offline' });
     expect(said()).toBe('Reconnecting — input paused');
-    expect(connecting()).toBeUndefined();
+    expect(connecting()).toBe(false);
     await tell(snapshot);
     expect(said()).toBeNull();
-    expect(connecting()).toBeUndefined();
+    expect(connecting()).toBe(false);
     await tell({ t: 'refused', error: 'controlled_by_other' });
     await tell({ t: 'refused', error: 'machine_offline' }, 'another');
     expect(said()).toBeNull();
@@ -247,7 +249,7 @@ describe('TerminalPane GPU registration', () => {
         r.render(<TerminalPane sessionId="s1" rootsSig="" visible serverState={{ state }} />),
       );
     await show('connecting');
-    expect(host.textContent).toContain('Connecting…');
+    await untilSaid('Connecting…');
     expect(host.textContent).not.toContain('input paused');
     await show('connected');
     expect(host.textContent).not.toContain('Connecting…');
