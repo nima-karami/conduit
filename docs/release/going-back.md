@@ -11,7 +11,8 @@ Preview. The newer file is kept in `state-backups`, inside the profile folder. Y
 
 ## 1. Before you start
 
-1. In **Settings → About → Updates**, choose **Stable**.
+1. In **Settings → About → Versions**, choose **Stable**. If it says that macOS still installs a version when you quit, quit,
+   open Conduit once more, and go on with that version.
 2. Download the last Stable from the [releases page](https://github.com/nima-karami/conduit/releases). Don't install it yet.
 3. Quit Conduit.
 

@@ -101,7 +101,7 @@ Where security sits, using the four groups of NIST's Secure Software Development
 
 ## 6. In the app
 
-**Settings → About → Updates** gets one choice next to the existing status: **Stable** or **Preview**.
+**Settings → About** gets one choice below the existing status of Updates, called Versions: **Stable** or **Preview**.
 
 - Stable: "Versions that were used as a Preview first."
 - Preview: "Every change soon after it is made. Something may break."
