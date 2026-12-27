@@ -560,7 +560,7 @@ describe('a dialog that leaves what was pressed', () => {
       return control && { control, joined: true };
     },
   };
-  const page = (open: boolean) => (
+  const page = (open: boolean, at = DIALOG) => (
     <>
       <Panel id="main" layer="page" at={MAIN} />
       <button
@@ -568,7 +568,7 @@ describe('a dialog that leaves what was pressed', () => {
         data-testid="opener"
         ref={(element) => void (element && win.put(element, BUTTON))}
       />
-      {open && <Panel id="ask" layer="dialog" pops={pops} at={DIALOG} />}
+      {open && <Panel id="ask" layer="dialog" pops={pops} at={at} />}
     </>
   );
 
@@ -596,6 +596,26 @@ describe('a dialog that leaves what was pressed', () => {
     win.run(3000);
     expectRest();
     expect(button()?.style.opacity).toBe('');
+  });
+
+  it('takes along what is on it when it grows', async () => {
+    await show(page(true));
+    win.run(3000);
+    await show(
+      <>
+        {page(true, [400, 280, 900, 620])}
+        <Panel id="toast:t1" layer="toast" at={[1000, 820, 1300, 868]} />
+      </>,
+    );
+    const dialog = document.querySelector<HTMLElement>('[data-testid=ask]');
+    const down = () => Number.parseFloat(dialog?.style.translate.split(' ')[1] ?? '0');
+    // Where it stood.
+    expect(down()).toBeCloseTo(20, 0);
+    win.run(120);
+    expect(down()).toBeLessThan(19);
+    win.run(3000);
+    expectRest();
+    expect(dialog?.style.translate).toBe('');
   });
 });
 

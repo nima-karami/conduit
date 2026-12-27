@@ -28,6 +28,8 @@ function startOf(control: HTMLElement | null, rect: DOMRect | null, joined: bool
 export class DialogLayer extends FloatingLayer {
   private readonly worn = new Worn();
   private shades = new Map<Paint, Paint[]>();
+  /** Open ones that have changed their size: what is on them rides with their top left corner. */
+  private readonly resized = new Set<string>();
 
   constructor(host: HTMLElement, scrolls: Scrolls) {
     super('dialog', host, scrolls);
@@ -48,14 +50,21 @@ export class DialogLayer extends FloatingLayer {
       const start = startOf(control, pops.from(), !!control);
       pop = new Pop(panel, radius, start);
       this.wear(id, pops, start?.joined ? control : null);
-    }
+    } else if (known?.going === null && known.panel.some((at, i) => Math.abs(at - panel[i]) > 0.5))
+      this.resized.add(id);
     pop.open(panel, radius);
     return pop;
+  }
+
+  protected override awayFrom({ surface, panel, piece }: Panel<Gliding>) {
+    if (!this.resized.has(surface.spec.id)) return null;
+    return { by: piece.box[0] - panel[0], down: piece.box[1] - panel[1] };
   }
 
   protected override dismiss(panel: Panel<Gliding>, next: Next): boolean {
     const { piece, surface } = panel;
     const { pops, id } = surface.spec;
+    this.resized.delete(id);
     if (!pops || !(piece instanceof Pop)) return super.dismiss(panel, next);
     const back = pops.returns();
     const start = back && startOf(back.control, null, back.joined);
@@ -131,6 +140,7 @@ export class DialogLayer extends FloatingLayer {
   protected override settleShapes() {
     super.settleShapes();
     this.worn.clear();
+    this.resized.clear();
     this.shades.clear();
   }
 }
