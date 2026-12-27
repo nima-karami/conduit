@@ -1,0 +1,57 @@
+name: Compatibility
+
+# Whether this commit works with the last Stable: all eight mixes of web client, Cloud and engine. Every
+# Preview waits for it (docs/specs/2026-12-26-preview-and-stable.md §7). It publishes nothing and has no secret.
+on:
+  workflow_call:
+  workflow_dispatch:
+  # GitHub can only start a workflow by hand once main has it. Pushing such a branch works before that.
+  push:
+    branches: ['ci/compatibility/**']
+  pull_request:
+    paths:
+      - '.github/workflows/compatibility.yml'
+      - 'tools/release/preview-version.mjs'
+      - 'tools/verification/compatibility-builds.mjs'
+      - 'tools/verification/network-engine-fixture.mjs'
+      - 'tools/verification/network-runtime-proof.mjs'
+
+permissions:
+  contents: read
+
+env:
+  # The version e2e.yml pins.
+  PLAYWRIGHT_VERSION: 1.63.0
+
+jobs:
+  last-stable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - id: versions
+        run: node tools/release/preview-version.mjs
+      - name: Build this commit and the last Stable
+        shell: bash
+        env:
+          STABLE: ${{ steps.versions.outputs.stable }}
+          HUSKY: '0'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/stable" "refs/tags/$STABLE"
+          build() { cd "$1" && npm ci && npm run build && npm run build:network:server && npm run build:network:client; }
+          (build "$RUNNER_TEMP/stable") > "$RUNNER_TEMP/stable.log" 2>&1 & stable=$!
+          (build "$PWD")
+          wait "$stable" || { cat "$RUNNER_TEMP/stable.log"; exit 1; }
+      - run: node apps/desktop/packaging/fetch-runtime.mjs
+      # Deliberately not a dependency; see e2e.yml.
+      - run: |
+          npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
+          node node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      - run: npm run test:compatibility:builds -- "$RUNNER_TEMP/stable/out"
