@@ -5,6 +5,7 @@ import { useEffect, useReducer, useSyncExternalStore } from 'react';
 import type { MenuEntry, MenuState } from '../components/context-menu';
 import { hangOn } from '../components/menu-button';
 import { IconClock, IconMore } from '../icons';
+import { IconWorking } from '../loading/loading';
 import { startTimerCountdown } from '../messages/timer-countdown';
 import {
   cancelTimedMessage,
@@ -222,13 +223,20 @@ export function SessionBar({
         type="button"
         className="session-bar__schedule"
         data-mode={mode}
+        aria-busy={mode === 'firing' || undefined}
         title={label}
         aria-label={label}
         aria-haspopup={scheduled ? 'menu' : 'dialog'}
         onClick={openSchedule}
       >
-        <span aria-hidden="true" className={mode === 'firing' ? 'session-bar__spin' : undefined}>
-          {mode === 'offer' ? '!' : <IconClock size={12} />}
+        <span aria-hidden="true">
+          {mode === 'firing' ? (
+            <IconWorking size={12} />
+          ) : mode === 'offer' ? (
+            '!'
+          ) : (
+            <IconClock size={12} />
+          )}
         </span>
         {text && <span>{text}</span>}
       </button>

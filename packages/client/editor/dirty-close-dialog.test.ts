@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -102,6 +103,7 @@ describe('DirtyCloseDialog', () => {
   it("saving locks Save All and Don't Save, Cancel stays live", async () => {
     const { props } = await renderDialog({ phase: 'saving', status: 'Saving 1 file' });
     expect(button('Saving…').getAttribute('aria-disabled')).toBe('true');
+    expect(button('Saving…').getAttribute('aria-busy')).toBe('true');
     expect(button("Don't Save").getAttribute('aria-disabled')).toBe('true');
     expect(button('Cancel').hasAttribute('aria-disabled')).toBe(false);
     await act(async () => {

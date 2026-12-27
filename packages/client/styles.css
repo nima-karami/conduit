@@ -3416,13 +3416,6 @@ body.gh-resizing {
   align-items: center;
   justify-content: center;
 }
-.commitview__notice {
-  height: 100%;
-  padding: 12px;
-  color: var(--text-dim);
-  font-size: calc(11px * var(--font-scale));
-  background: var(--term-surface);
-}
 /* Transparent, not --term-surface: it fills the doc panel, which already paints that
    surface — repainting it here composites the code opacity twice. */
 .commit-diffhost {
@@ -3614,13 +3607,16 @@ body.gh-resizing {
 
 /* Over the whole terminal while C2 is down: keys are dropped host-side (D29), so say so. Above
    the follow pill and find bar, which act on input that isn't reaching the agent. */
-.term-paused {
+.term-paused,
+.term-connecting {
   position: absolute;
   inset: 0;
   z-index: 45;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+.term-paused {
   background: color-mix(in srgb, var(--term-bg) 70%, transparent);
 }
 .term-paused__label {
@@ -3786,17 +3782,6 @@ body.gh-resizing {
 }
 .session-bar .session-bar__schedule[data-mode="late"] {
   color: var(--timer-late);
-}
-.session-bar__spin {
-  animation: session-bar-spin calc(0.9s * var(--motion)) linear infinite;
-}
-@keyframes session-bar-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-:root:is([data-motion="reduced"], [data-motion="off"]) .session-bar__spin {
-  animation: none;
 }
 @media (forced-colors: active) {
   .session-bar {
@@ -5351,16 +5336,13 @@ body.gh-resizing {
   background: #fff;
   color-scheme: light;
 }
-/* Where the page will paint, not a spinner on blank (§8). Drawn with backgrounds so the
-   placeholder costs no DOM and introduces no animation. */
-.htmlview__skeleton {
+/* Over the page or the images that aren't ready, and never in their way. */
+.htmlview__wait,
+.imgdiff__wait {
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(var(--panel-2), var(--panel-2)) 24px 28px / min(42%, 280px) 14px no-repeat,
-    linear-gradient(var(--panel-2), var(--panel-2)) 24px 62px / min(72%, 520px) 10px no-repeat,
-    linear-gradient(var(--panel-2), var(--panel-2)) 24px 82px / min(64%, 460px) 10px no-repeat,
-    linear-gradient(var(--panel-2), var(--panel-2)) 24px 102px / min(68%, 490px) 10px no-repeat;
+  display: flex;
+  pointer-events: none;
 }
 /* The dirty notice and the network allow-bar. They sit BELOW the page (see html-viewer.tsx), so
    the rule that separates them from it is on top. */
@@ -5788,6 +5770,11 @@ body.gh-resizing {
   color: var(--text-dim);
   font-size: calc(12px * var(--font-scale));
   background: transparent;
+}
+/* A picture's room in a line of text, while its bytes come. */
+.markdown-img-wait {
+  display: inline-flex;
+  width: min(240px, 100%);
 }
 .markdown-img-status--broken {
   color: var(--text-dim);
@@ -6668,10 +6655,6 @@ body.gh-resizing {
 }
 .settings-machine-state p {
   margin: 0;
-}
-.settings-machine-state--loading {
-  align-items: stretch;
-  flex-direction: column;
 }
 .settings-remote-control {
   display: flex;
@@ -7824,40 +7807,6 @@ body[data-palette-hung] .omnibar {
   color: var(--state-sel-fg);
 }
 /* An empty result takes one quiet line, not the full empty-state card. */
-.agents__bones {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.agents__bone {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: var(--density-agent-row-h);
-  padding-inline: 10px;
-}
-.agents__bone::before,
-.agents__bone::after {
-  content: "";
-  background: var(--state-hover-bg);
-  border-radius: var(--r-badge);
-}
-.agents__bone::before {
-  width: 20px;
-  height: 20px;
-}
-.agents__bone::after {
-  width: 55%;
-  height: 9px;
-}
-:root[data-motion="full"] .agents__bone {
-  animation: agents-bone calc(1.1s * var(--motion)) ease-in-out infinite alternate;
-}
-@keyframes agents-bone {
-  to {
-    opacity: 0.45;
-  }
-}
 .agents__nomatch {
   display: flex;
   align-items: baseline;
@@ -9689,9 +9638,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--text-dim);
   font-size: calc(12px * var(--font-scale));
 }
-.rcard__notice--loading {
-  color: var(--text-faint);
-}
 .rcard__notice--oversize {
   color: var(--text);
 }
@@ -10982,14 +10928,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--text-dim);
 }
 
-/* Plain bars where the diagram will be. */
-.mermaid-loading {
-  height: 48px;
-  background:
-    linear-gradient(var(--panel-2), var(--panel-2)) 0 8px / min(42%, 280px) 12px no-repeat,
-    linear-gradient(var(--panel-2), var(--panel-2)) 0 28px / min(68%, 460px) 10px no-repeat;
-}
-
 .mermaid-error {
   padding: 4px 0;
   margin: 4px 0;
@@ -11323,19 +11261,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   padding: 8px 16px;
   border-bottom: 1px solid var(--border);
   text-align: left;
-}
-.plan__skel {
-  width: min(680px, 100%);
-  height: 12px;
-  border-radius: var(--r-badge);
-  background: var(--panel-2);
-}
-.plan__skel--head {
-  width: min(340px, 60%);
-  height: 22px;
-}
-.plan__skel--short {
-  width: min(420px, 60%);
 }
 /* z-index 10 clears monaco-editor's own `.minimap{z-index:5}` (CLAUDE.md); no-drag because an
    overlay inside .topbar's rect is dragged, not clicked, whatever is painted on top. */
@@ -11724,6 +11649,9 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--state-sel-fg);
 }
 .plan__save {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--text-dim);
   font-size: calc(11px * var(--font-scale));
 }
@@ -12704,37 +12632,40 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .needs-legend__close {
   align-self: flex-end;
 }
-/* Once its content stands, a loading wrapper has no box: the pane lays out as it did without it. */
+/* At rest the loading wrapper has no box: the place lays out as it would without it. */
 :is(
-  .needs-pane,
-  .mcpmsg,
-  .mcpmsg__scroll,
-  .files-section__tree,
-  .repo-head__list,
-  .permissions-activity,
-  .session-permissions__section
-) .loading[data-phase="ready"],
+  .docpanel__body,
+  .difftab,
+  .docpanel__body > .still-water > .still-water__content,
+  .imgstage__stage,
+  .mermaid-host,
+  .files-section__tree
+) > .still-water:not(:has(> .still-water__under)),
 :is(
-    .needs-pane,
-    .mcpmsg,
-    .mcpmsg__scroll,
-    .files-section__tree,
-    .repo-head__list,
-    .permissions-activity,
-    .session-permissions__section
+    .docpanel__body,
+    .difftab,
+    .docpanel__body > .still-water > .still-water__content,
+    .imgstage__stage,
+    .mermaid-host,
+    .files-section__tree
   )
-  .loading[data-phase="ready"]
-  > .loading__content {
+  > .still-water:not(:has(> .still-water__under))
+  > .still-water__content {
   display: contents;
 }
-/* A list is as tall as its rows, so that what follows it does not move to the bottom first. */
-.needs-pane > .loading {
-  flex: 0 1 auto;
+/* A viewer is as high as its panel, also while it arrives. */
+:is(.docpanel__body, .difftab, .docpanel__body > .still-water > .still-water__content)
+> .still-water {
+  height: 100%;
 }
-.needs-pane > .loading > .loading__content,
-.mcpmsg > .loading > .loading__content {
+.imgstage__stage > .still-water {
+  align-self: stretch;
+}
+.imgstage__stage > .still-water > .still-water__content {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: clip;
 }
 .needs-empty {
   display: flex;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusTargetRef } from '../editor/focus-targets';
 import { IconRotate, IconZoomIn, IconZoomOut, IconZoomReset } from '../icons';
+import { Loading } from '../loading/loading';
 import { focusWithoutRing } from '../shell/dashboard-pointer-focus';
 import { usePanZoomStage } from '../use-pan-zoom-stage';
 import { zoomPercent } from './image-zoom';
@@ -181,22 +182,24 @@ export function ImageStage({
         {loadError ? (
           <div className="viewer__notice">Could not render image.</div>
         ) : (
-          natural && (
-            <img
-              ref={imageRef}
-              src={src}
-              alt=""
-              width={natural.w}
-              height={natural.h}
-              draggable={false}
-              className={`imgstage__img${ready ? ' imgstage__img--ready' : ''}`}
-              style={{
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg)`,
-                imageRendering: pixelated ? 'pixelated' : 'auto',
-              }}
-              onError={() => setLoadError(true)}
-            />
-          )
+          <Loading ready={natural !== null} kind="picture" label="Loading image">
+            {natural && (
+              <img
+                ref={imageRef}
+                src={src}
+                alt=""
+                width={natural.w}
+                height={natural.h}
+                draggable={false}
+                className={`imgstage__img${ready ? ' imgstage__img--ready' : ''}`}
+                style={{
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg)`,
+                  imageRendering: pixelated ? 'pixelated' : 'auto',
+                }}
+                onError={() => setLoadError(true)}
+              />
+            )}
+          </Loading>
         )}
       </div>
       {showControls && !loadError && (

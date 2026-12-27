@@ -375,3 +375,13 @@ it('moves the drop of a busy control only where things may move', async () => {
   expect(paintings).toHaveLength(0);
   expect(win.waiting).toBe(0);
 });
+
+it('waits in spans in the middle of a text', async () => {
+  await render(
+    <p>
+      <Waiting kind="picture" label="Loading image" inline />
+    </p>,
+  );
+  expect(find('p')?.querySelector('div')).toBeNull();
+  expect(find('.still-water__under')?.tagName).toBe('SPAN');
+});

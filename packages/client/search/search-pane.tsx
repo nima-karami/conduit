@@ -27,6 +27,7 @@ import {
   timeOutSearch,
 } from '../files/folder-search';
 import { IconChevronDown, IconSearch } from '../icons';
+import { Waiting } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { liftGhost } from '../motion/drag-ghost';
 import type { FolderSectionModel } from '../sessions/session-sections';
@@ -554,7 +555,7 @@ export function SearchPane({
       ) : targets.length === 0 || (hideResultsWhenEmpty && !didSearch) ? null : !didSearch ? (
         <EmptyState title="Type to search across the project." icon={<IconSearch size={20} />} />
       ) : busy && results.length === 0 ? (
-        <EmptyState title="Searching…" role="status" />
+        <Waiting kind="rows" label="Searching…" />
       ) : !single && groups.length > 0 ? (
         <FolderGroups groups={groups} labelOf={labelOf} query={query} onOpenMatch={onOpenMatch} />
       ) : results.length === 0 ? (

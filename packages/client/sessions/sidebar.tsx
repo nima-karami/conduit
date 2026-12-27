@@ -45,6 +45,7 @@ import { EmptyState } from '../components/empty-state';
 import { useRemovable } from '../components/row-removal';
 import { requestHost } from '../host-request';
 import { IconClose, IconPencil, IconPlus, IconSearch, IconTrash } from '../icons';
+import { Waiting } from '../loading/loading';
 import { MACHINES_STR } from '../machines/machines-strings';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useDisplayHandle } from '../messages/display-handle';
@@ -1412,15 +1413,7 @@ export function Sidebar({
   const shown = model.groups.length > 0;
 
   let empty: React.ReactNode = null;
-  if (!sessionsLoaded)
-    empty = (
-      <div className="agents__bones" role="status">
-        <span className="sr-only">{SIDEBAR_STR.loading}</span>
-        <span className="agents__bone" aria-hidden />
-        <span className="agents__bone" aria-hidden />
-        <span className="agents__bone" aria-hidden />
-      </div>
-    );
+  if (!sessionsLoaded) empty = <Waiting kind="rows" label={SIDEBAR_STR.loading} room={132} />;
   else if (nodes.length === 0)
     empty = (
       <EmptyState

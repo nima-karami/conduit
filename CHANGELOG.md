@@ -6,6 +6,13 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Conduit starts out of its logo: the logo runs into the top bar and the panels follow one after another, in 1.7 seconds. You can click and type from the first moment. A reload, a second window and reduced motion get a short fade.
+- Everything that loads looks the same: a soft outline of what is coming, under still water, that your content then rises through. A quick load shows nothing at all, and any click or key ends the effect at once.
+- A button that is busy keeps its words and shows a moving drop.
+- A terminal that connects for the first time says "Connecting…" and no longer "Reconnecting".
+
 ## [0.85.0] — 2026-12-27
 
 ### Added

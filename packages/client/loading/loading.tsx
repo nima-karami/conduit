@@ -38,8 +38,13 @@ interface Look {
   room?: number;
 }
 
-function Under({ kind, room, place }: Look & { place?: RefObject<Place | null> }) {
-  const host = useRef<HTMLDivElement>(null);
+function Under({
+  kind,
+  room,
+  place,
+  box: Box = 'div',
+}: Look & { place?: RefObject<Place | null>; box?: 'div' | 'span' }) {
+  const host = useRef<HTMLDivElement & HTMLSpanElement>(null);
   const code = useOnDemand(drawing, true);
   const since = useSince();
   useLayoutEffect(() => {
@@ -52,7 +57,7 @@ function Under({ kind, room, place }: Look & { place?: RefObject<Place | null> }
     };
   }, [code, kind, since, place]);
   return (
-    <div ref={host} className="still-water__under" style={{ minHeight: room }} aria-hidden="true" />
+    <Box ref={host} className="still-water__under" style={{ minHeight: room }} aria-hidden="true" />
   );
 }
 
@@ -103,12 +108,22 @@ export function Loading({
 }
 
 /** Only the waiting half, where the content comes in another element. */
-export function Waiting({ kind, label, room }: Look & { label: string }): JSX.Element {
+export function Waiting({
+  kind,
+  label,
+  room,
+  inline,
+}: Look & {
+  label: string;
+  /** Spans, for a place in the middle of a text: a `div` can't stand in a paragraph. */
+  inline?: boolean;
+}): JSX.Element {
+  const Box = inline ? 'span' : 'div';
   return (
-    <div className="still-water" aria-busy="true">
-      <Under kind={kind} room={room} />
+    <Box className="still-water" aria-busy="true">
+      <Under kind={kind} room={room} box={Box} />
       <Said label={label} />
-    </div>
+    </Box>
   );
 }
 

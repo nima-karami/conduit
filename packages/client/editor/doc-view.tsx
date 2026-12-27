@@ -1,5 +1,5 @@
-import { isGoldenPath } from '@conduit/workspace/lang';
-import { isHtmlDocPath } from '@conduit/workspace/media-kind';
+import { isGoldenPath, langFromPath } from '@conduit/workspace/lang';
+import { isHtmlDocPath, mediaKindForPath, pdfKindForPath } from '@conduit/workspace/media-kind';
 import type { FileContentDTO, FileDiffDTO } from '@conduit/workspace/protocol';
 import type { Session } from '@conduit/workspace/types';
 import { planRootFromPath } from '@conduit/workspace/workbench/plan-path';
@@ -7,6 +7,8 @@ import { type ReactNode, useCallback, useRef, useSyncExternalStore } from 'react
 import { post } from '../bridge';
 import { getHtmlView, type HtmlView, subscribeHtmlView } from '../html/html-view-store';
 import { HtmlViewer } from '../html/html-viewer';
+import { Loading } from '../loading/loading';
+import type { Kind } from '../loading/skeleton';
 import { MarkdownViewer } from '../markdown/markdown-viewer';
 import { BreadcrumbBar } from '../navigation/breadcrumb-bar';
 import { PdfViewer } from '../pdf/pdf-viewer';
@@ -23,7 +25,6 @@ import { CodeViewer } from './code-viewer';
 import { getDirtySnapshot, subscribeDirty } from './dirty-store';
 import type { OpenDoc, OpenMode } from './docs';
 import { tabStateKey, useEditorGroup } from './editor-group-context';
-import { LoadingNotice } from './loading-notice';
 import { getSaveEntry } from './save-registry';
 
 export function DocView({
@@ -135,7 +136,7 @@ function DiffTabBody({
           : '';
 
   let body: ReactNode;
-  if (!diff) body = <LoadingNotice label="Loading diff…" />;
+  if (!diff) body = null;
   else if (state === 'error' || state === 'conflicted' || state === 'empty')
     body = (
       <div className="viewer__notice viewer__notice--stacked">
@@ -178,7 +179,13 @@ function DiffTabBody({
     );
   return (
     <div className="difftab" ref={bodyRef} tabIndex={-1}>
-      {body}
+      <Loading
+        ready={diff !== undefined}
+        kind={mediaKindForPath(doc.path) === 'image' ? 'picture' : 'review'}
+        label="Loading diff…"
+      >
+        {body}
+      </Loading>
       {/* Mounted with the tab, so a change of text is announced (a live region that mounts
           already holding its text often is not). */}
       <div className="sr-only" aria-live="polite">
@@ -245,7 +252,47 @@ function DocBody({
         onClose={onCloseDoc}
       />
     );
-  if (!file) return <LoadingNotice label="Loading…" />;
+  return (
+    <Loading ready={file !== undefined} kind={fileKind(doc.path)} label="Loading…">
+      {file && (
+        <FileBody
+          doc={doc}
+          stateKey={stateKey}
+          file={file}
+          htmlDefaultView={htmlDefaultView}
+          dirty={dirty}
+          onOpenFile={onOpenFile}
+          onReviewCommit={onReviewCommit}
+        />
+      )}
+    </Loading>
+  );
+}
+
+/** What the file will look like, as far as its path tells before it is read. */
+function fileKind(path: string): Kind {
+  if (mediaKindForPath(path) === 'image') return 'picture';
+  if (pdfKindForPath(path) || isHtmlDocPath(path)) return 'page';
+  return langFromPath(path) === 'markdown' ? 'text' : 'code';
+}
+
+function FileBody({
+  doc,
+  stateKey,
+  file,
+  htmlDefaultView,
+  dirty,
+  onOpenFile,
+  onReviewCommit,
+}: {
+  doc: OpenDoc;
+  stateKey: string;
+  file: FileContentDTO;
+  htmlDefaultView: HtmlView;
+  dirty: boolean;
+  onOpenFile?: ((path: string, mode?: OpenMode) => void) | undefined;
+  onReviewCommit?: (sha: string, subject: string, repoRoot?: string, sessionId?: string) => void;
+}) {
   if (file.error) return <div className="viewer__notice">{file.error}</div>;
   // Order: diff → image (handled inside CodeViewer) → pdf → html → markdown → code.
   if (file.pdf) return <PdfViewer doc={file} focusKey={stateKey} />;

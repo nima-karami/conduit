@@ -267,6 +267,13 @@ export function showDocumentNotice(text: string | RegExp) {
   };
 }
 
+/** Waits for the document that is still on its way, by what is said to a screen reader. */
+export function showDocumentWaiting(label: string) {
+  return async (page: HTMLElement) => {
+    await within(page).findByText(label, { selector: '.docpanel .still-water [role="status"]' });
+  };
+}
+
 export async function showTruncatedDocumentBanner(page: HTMLElement) {
   await within(page).findByText('Large file — showing the first 2 MB, read-only.', {
     selector: '.docpanel .viewer__banner[role="note"]',

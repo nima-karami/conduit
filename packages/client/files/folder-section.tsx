@@ -21,8 +21,8 @@ import { useRemovable } from '../components/row-removal';
 import type { OpenMode } from '../editor/docs';
 import type { HtmlView } from '../html/html-view-store';
 import { IconFolder, IconPlus } from '../icons';
+import { Loading } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
-import { Loading } from '../motion/loading';
 import { useMovingRows } from '../motion/moving-rows';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { type Group, useUnfolding } from '../motion/unfolding';
@@ -1003,33 +1003,29 @@ export function FolderSection({
             setMenu(null);
           }}
         >
-          {!loaded && roots.length === 0 && !failed && (
-            <span className="sr-only" role="status">
-              Loading…
-            </span>
-          )}
-          <Loading ready={loaded || roots.length > 0 || failed !== null} rows={4}>
-            {!loaded && roots.length === 0 ? (
-              failed === null ? (
-                <EmptyState title="Loading…" role="status" />
-              ) : (
-                <EmptyState
-                  title={failed}
-                  role="alert"
-                  action={
-                    <button
-                      type="button"
-                      className="btn btn--sm"
-                      onClick={() => {
-                        setFailed(null);
-                        post({ type: 'readDir', path: root });
-                      }}
-                    >
-                      Retry
-                    </button>
-                  }
-                />
-              )
+          <Loading
+            ready={loaded || roots.length > 0 || failed !== null}
+            kind="folders"
+            label="Loading…"
+            room={160}
+          >
+            {!loaded && roots.length === 0 && failed !== null ? (
+              <EmptyState
+                title={failed}
+                role="alert"
+                action={
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    onClick={() => {
+                      setFailed(null);
+                      post({ type: 'readDir', path: root });
+                    }}
+                  >
+                    Retry
+                  </button>
+                }
+              />
             ) : roots.length === 0 && !rootCreateDraft ? (
               <EmptyState title="No files" />
             ) : (

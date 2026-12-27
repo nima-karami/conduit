@@ -4,8 +4,8 @@ import type { PDFPageProxy } from 'pdfjs-dist';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Segmented } from '../components/segmented';
 import { useFocusTargetRef } from '../editor/focus-targets';
-import { LoadingNotice } from '../editor/loading-notice';
 import { IconChevron, IconRotate, IconSearch, IconZoomIn, IconZoomOut } from '../icons';
+import { Loading } from '../loading/loading';
 import { scrollBehavior } from '../motion/allowed';
 import { type OutlineNode, PdfDocument, PdfLoadException } from './pdf-document';
 import { PdfFindController, type PdfMatch } from './pdf-find';
@@ -90,9 +90,11 @@ export function PdfViewer({ doc, focusKey }: { doc: FileContentDTO; focusKey?: s
   if (doc.error) return <div className="viewer__notice">{doc.error}</div>;
   if (error) return <div className="viewer__notice">{error}</div>;
   if (!dataUrl) return <div className="viewer__notice">PDF could not be loaded.</div>;
-  if (!pdf) return <LoadingNotice label="Loading PDF…" />;
-
-  return <PdfReady pdf={pdf} baseDims={baseDims} focusKey={focusKey} />;
+  return (
+    <Loading ready={pdf !== null} kind="page" label="Loading PDF…">
+      {pdf && <PdfReady pdf={pdf} baseDims={baseDims} focusKey={focusKey} />}
+    </Loading>
+  );
 }
 
 function PdfReady({
@@ -126,7 +128,7 @@ function PdfReady({
   // so the toolbar's aria-pressed is truthful from the first frame (spec Lane PD2).
   const [fit, setFit] = useState<FitMode>('width');
   // Whole-document rotation (0/90/180/270, clockwise). Resets to 0 per doc because
-  // PdfReady unmounts during the load→"Loading…" gap, so this useState re-initialises.
+  // PdfReady unmounts while the next document loads, so this useState re-initialises.
   const [rotation, setRotation] = useState(0);
   const [current, setCurrent] = useState(1);
   const [sidebar, setSidebar] = useState(false);
