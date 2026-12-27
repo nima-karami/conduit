@@ -76,17 +76,23 @@ an offline machine gets one line at the top, dims what was last read and hides w
 | Size | Used for | What shows |
 |---|---|---|
 | Page | app start, a page, a dialog, a terminal that connects, a preview | the real logo, whose own pixels bend and swing back; it is never swapped for another shape |
-| Content | lists, files, diffs, history, messages | a skeleton on the rows of what comes, bent by moving water, with soft light passing over it |
+| Content | lists, files, diffs, history, messages | a rough skeleton of its kind, never of the content itself; how it moves depends on the ending, below |
 | Inline | a button at work, a menu row, "Resolving…" | a drop in the place of the control's icon; the label stays |
 
 **Timing, the same everywhere**
 1. For the first 150 ms nothing new is drawn. What was there stays. Most loads end here.
 2. Then the look fades in. It never blocks: the content can be used from the moment it is there.
 3. A look that was seen gives way to the content. One that wasn't seen leaves no trace. Two endings are drawn and the owner chooses:
-   - **Still water (default):** the waves slow down while the skeleton dissolves into the real content, which sharpens as the
-     water comes to rest. 950 ms, readable after about half of it.
-   - **Bubble:** the content grows as a drop from the middle or from the click, with the springs of `motion/body.ts`.
+   - **Still water (default):** the skeleton lies under slow water that bends it, with soft light passing over. When the content is
+     there, the bars melt into plain dark water (320 ms). Only then the content surfaces, bent and soft, and sharpens as the
+     water comes to rest. 1.1 s, readable after about 0.6 s.
+   - **Bubble:** a plain skeleton whose bars breathe in brightness over 2 s, no water. Then the content grows over it as a drop,
+     from the middle or from the click, with the springs of `motion/body.ts`.
 4. After 10 s one line says what it waits for, with Cancel or Try again where the place has one.
+
+**What a skeleton knows:** the kind of content, the size of the panel and one usual row height per kind. Bar lengths come from a
+fixed list. The content may be shorter, longer or laid out differently, so bars and content are never seen over each other.
+Kinds: code, review, rows, history, changes, folders, text, picture, page, settings.
 
 **App start** is the exception to step 1: the logo is there from the first frame, still, and starts to move after 150 ms, with
 "Control your agents from anywhere" under it. When loading ends, one thing leads to the
@@ -110,7 +116,7 @@ when the app really starts, not on a reload or a reconnect.
 Progress that is known (an update) is a level of the same water and keeps its percentage.
 
 **Technique**
-- Waiting: one 2D canvas per place at a third of its size, drawn on the CPU 30 times a second. No WebGL context.
+- Waiting under water: one 2D canvas per place at a third of its size, drawn on the CPU 30 times a second. No WebGL context. Bubble waits in plain CSS.
 - Arriving: an SVG filter (`feDisplacementMap`, then a blur) on the real DOM content. It is taken off at rest, so text is sharp
   and can be selected. Chrome moves whole pixels only, so the content is bent twice, half a pixel apart, and averaged.
 - App start: the panels are drawn by one WebGL2 shader for the length of the entrance. Without WebGL2 it fades.
@@ -121,10 +127,10 @@ Measured with the prototype in headless Chrome on a 745 × 808 panel, on a busy 
 
 | | Drawing one waiting frame | Arrival, mean / p95 per frame |
 |---|---|---|
-| Still water, graphics card | 2.7 ms | 3.4 / 4.7 ms |
-| Still water, no graphics card | 2.1 ms | 12.1 / 20.1 ms |
-| Bubble, graphics card | 2.3 ms | 4.3 / 16.9 ms |
-| Bubble, no graphics card | 2.2 ms | 14.1 / 29.2 ms |
+| Still water, graphics card | 2.4 to 2.7 ms | 3.5 / 8 ms |
+| Still water, no graphics card | 1.9 ms | 7.8 / 21 ms |
+| Bubble, graphics card | none | 5.5 / 16 ms |
+| Bubble, no graphics card | none | 11 / 26 ms |
 
 So without a graphics card the arrival is a 200 ms fade, as `motionAllowed()` already decides for other motion. ASSUMED: Safari
 and Firefox, for the browser version, can run the filter; where not, they get the fade.
@@ -135,8 +141,8 @@ unreachable "Loading…" state (`files/folder-section.tsx:1014`).
 
 **Edge cases:** ten panes loading together share one clock, so they move as one; reduced motion shows a still, blurred skeleton that
 fades in 200 ms, and motion off shows it without the fade; a load that fails turns into the error of that place, never an
-endless look; content that arrives in parts replaces its own lines only; the placeholder has the size of the content where the
-size is known (an image, a PDF page), so nothing jumps.
+endless look; content that arrives in parts replaces its own lines only; where the size is known
+before the content (an image, a PDF page), the skeleton has it.
 
 ## 5. Settings
 
