@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import type { FakeHc } from '../../../apps/engine/hc-client/testing/fake-hc';
 import recording from '../../fixtures/terminal-animation/claude.json';
 import { enrollEngine, startLiveNetworkCloud, unwrap } from './live-network-cloud';
 import { agentOf, soon, startNetworkEngine, workbench } from './network-engine';
@@ -13,6 +14,7 @@ it('sends no list and no report for what only moves on a terminal', async () => 
   const alice = await user('Alice');
   const engine = await startNetworkEngine(origin, { listen: true });
   beforeClose(engine.stop);
+  const hc: FakeHc = engine.fake;
   const machine = await enrollEngine(engine, origin, alice.api);
   const { session: agent } = await agentOf(engine);
   // A shell is named after its terminal's title, whatever runs in it.
@@ -45,10 +47,10 @@ it('sends no list and no report for what only moves on a terminal', async () => 
       await wait(time - at);
       at = time;
       for (const id of [agent, shell]) {
-        engine.fake.print(id, output);
+        hc.print(id, output);
         const title = titleIn(output);
-        const terminal = engine.fake.terminals.find((t) => t.labels['conduit.session'] === id);
-        if (title && terminal) engine.fake.emit(terminal, 'title', { title });
+        const terminal = hc.terminals.find((t) => t.labels['conduit.session'] === id);
+        if (title && terminal) hc.emit(terminal, 'title', { title });
       }
     }
   }
