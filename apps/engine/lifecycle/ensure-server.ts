@@ -10,9 +10,9 @@ import { HC_PINNED_VERSION } from '@conduit/workspace/contracts/hc';
 import {
   SERVER_PROTOCOL_GENERATION,
   type ServerMethods,
-  versionOrder,
 } from '@conduit/workspace/contracts/server-protocol';
 import type { InstanceNames } from '@conduit/workspace/contracts/session-identity';
+import { versionOrder } from '@conduit/workspace/contracts/version-order';
 import { HcDisconnectedError, HcRpcError } from '@conduit/workspace/hc-client';
 import { coreStartCwd, instanceNames } from '@conduit/workspace/instance-names';
 import { readServerSecret } from '@conduit/workspace/server-secret';

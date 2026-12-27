@@ -74,6 +74,7 @@
     "./contracts/remote-policy": "./contracts/remote-policy.ts",
     "./contracts/scheduler": "./contracts/scheduler.ts",
     "./contracts/server-protocol": "./contracts/server-protocol.ts",
+    "./contracts/version-order": "./contracts/version-order.ts",
     "./contracts/session-identity": "./contracts/session-identity.ts",
     "./contracts/terminal-link": "./contracts/terminal-link.ts",
     "./contracts/terminal-runtime": "./contracts/terminal-runtime.ts",

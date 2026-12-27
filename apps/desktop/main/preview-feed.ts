@@ -1,4 +1,4 @@
-import { versionOrder } from '@conduit/workspace/contracts/server-protocol';
+import { versionOrder } from '@conduit/workspace/contracts/version-order';
 import { isPreview } from '../../../packages/workspace/workbench/changelog';
 
 /** Where electron-builder publishes; the test holds it to package.json. */

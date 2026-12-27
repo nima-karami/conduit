@@ -6,8 +6,8 @@ import {
   type ServerMethods,
   type ServerSettings,
   type ServerSnapshot,
-  versionOrder,
 } from '@conduit/workspace/contracts/server-protocol';
+import { versionOrder } from '@conduit/workspace/contracts/version-order';
 import { formatRecord, type LogLevel, levelEnabled } from '@conduit/workspace/logging';
 import { AUTH_REQUIRED_MESSAGE, secretMatches } from '@conduit/workspace/server-secret';
 import { DEFAULT_SETTINGS } from '@conduit/workspace/settings';

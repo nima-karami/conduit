@@ -1,6 +1,6 @@
 import { join } from 'node:path';
-import { versionOrder } from '@conduit/workspace/contracts/server-protocol';
 import { SHIM_RUNTIME_DIR } from '@conduit/workspace/contracts/session-identity';
+import { versionOrder } from '@conduit/workspace/contracts/version-order';
 
 export interface RuntimeGcDeps {
   readdir(d: string): Promise<string[]>;
