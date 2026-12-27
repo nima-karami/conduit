@@ -673,12 +673,14 @@ it('asks by itself within a minute, not at the same moment as other machines, an
 it('asks at once after an agent’s own proposal, and not for news about machines and sessions', async () => {
   const { state, mod } = await setup();
   const before = state.asked;
+  // Comes with every report of a machine: its owner was just seen.
+  const someone = { id: owner, name: 'Alice', roles: [], lastSeen: 2 };
   const removed = { machines: [], sessions: [], spaces: [], people: [], networks: [] };
   state.announce({
     t: 'directory',
     from: 1,
     to: 2,
-    changed: { machines: [], sessions: [] },
+    changed: { machines: [], sessions: [], people: [someone] },
     removed,
   });
   expect(state.asked).toBe(before);

@@ -44,12 +44,15 @@ const lifetime = 7 * 86400000;
 // Announcements bring news at once; this only finds what an announcement missed.
 const ASK_MS = 60000;
 const RETRY_MS = 5000;
-/** A directory event says so when a session changes state. Only these can change what may be read. */
+/**
+ * Only these can change what may be read. A person's entry comes with every report of their machine, and an
+ * engine's access doesn't depend on roles.
+ */
 const concerns = (event: NetworkEvent | null) => {
   if (!event) return true;
   if (event.t !== 'directory') return ['library', 'access', 'signed-out'].includes(event.t);
   const { changed, removed } = event;
-  return (['networks', 'spaces', 'people'] as const).some(
+  return (['networks', 'spaces'] as const).some(
     (kind) => changed[kind]?.length || removed[kind].length,
   );
 };
