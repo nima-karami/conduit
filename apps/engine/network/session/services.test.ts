@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -1098,6 +1099,64 @@ it('another machine cannot speak as an agent here: its message is refused and ne
     .join('');
   expect(stored).toContain('Honest words');
   expect(stored).not.toContain('Forged order');
+}, 60_000);
+
+it("the owner changes an agent's folders from another device, and a guest with Control adds none", async () => {
+  const e = await startEngine({ listen: true });
+  const { machine } = await e.join();
+  const { session } = await agentOf(e);
+  const extra = join(e.userData, '..', `extra-${randomUUID()}`);
+  mkdirSync(extra);
+  onTestFinished(() => rmSync(extra, { recursive: true, force: true }));
+  const guest = e.cloud.person('Guest');
+  e.cloud.addMember(e.owner.network, guest.id);
+  const on = { kind: 'session', machine, session } as const;
+  e.cloud.setGrants([
+    {
+      by: e.owner.id,
+      to: guest.id,
+      network: e.owner.network,
+      on,
+      level: 'control',
+      agentsToo: false,
+    },
+  ]);
+  const clientOf = async (person: string) =>
+    workbench(e.cloud.connect(await e.cloud.device(person, 'client')), machine);
+  let last = 7000;
+  const ask = async (client: Awaited<ReturnType<typeof clientOf>>, message: object) => {
+    const requestId = ++last;
+    await client.post({ ...message, sessionId: session, requestId });
+    return vi.waitFor(() => {
+      const answer = client.messages.find((m) => m.requestId === requestId);
+      if (!answer) throw Error('No answer yet');
+      return answer;
+    }, soon);
+  };
+  const folders = () => {
+    const row = sessionsOf(e).find(({ id }) => id === session);
+    return row && { home: row.home, roots: row.roots };
+  };
+  const before = folders();
+  const theirs = await clientOf(guest.id);
+  for (const type of ['session:addRoot', 'session:setHome'])
+    expect(await ask(theirs, { type, path: extra })).toMatchObject({ ok: false });
+  expect(folders()).toEqual(before);
+
+  const own = await clientOf(e.owner.id);
+  const add = { type: 'session:addRoot', path: extra };
+  expect(await ask(own, add)).toMatchObject({ type: 'session:opResult', ok: true });
+  expect(folders()?.roots).toEqual([extra]);
+  expect(await ask(own, add)).toMatchObject({ ok: false, reason: 'duplicate' });
+  expect(await ask(own, { type: 'session:setHome', path: extra })).toMatchObject({ ok: true });
+  expect(folders()).toEqual({ home: extra, roots: [before?.home] });
+  const remove = { type: 'session:removeRoot', path: before?.home };
+  expect(await ask(own, remove)).toMatchObject({ ok: true });
+  expect(folders()).toEqual({ home: extra, roots: [] });
+  // The engine itself answers: this test agent takes no folders while it runs.
+  const scope = await ask(own, { type: 'session:addDirsToAgent' });
+  expect(scope).toMatchObject({ type: 'agentScope:result', sessionId: session });
+  expect(scope.reason).not.toBe('noSession');
 }, 60_000);
 
 it('migrates saved links at startup and removes the matching machine when it connects', async () => {

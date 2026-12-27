@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - An agent that has a task of its own can again direct the subagents it opens on the same machine. It could not read their screens, and they took its instructions for those of a stranger. Subagents opened before this update are repaired too.
+- Add a folder to an agent on another machine, remove one, or make one its home. These were offered but always failed. So did telling a running agent about its new folders.
 
 ## [0.84.0] — 2026-12-26
 

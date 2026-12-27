@@ -35,6 +35,7 @@ const move = z.strictObject({
 
 type OpResult = Extract<HostToWebview, { type: 'session:opResult' }>;
 type SessionCommand =
+  | 'sessions.addDirs'
   | 'sessions.restart'
   | 'sessions.reparent'
   | 'sessions.cancelMove'
@@ -70,6 +71,23 @@ const restart = z.strictObject({
   sessionId: session,
   requestId: request,
   expectedGeneration: z.number().int().positive().nullable().optional(),
+});
+
+const folder = z.strictObject({
+  type: z.enum(['session:addRoot', 'session:removeRoot', 'session:setHome']),
+  sessionId: session,
+  path: z.string().min(1),
+  requestId: request.optional(),
+});
+const folderOps = {
+  'session:addRoot': 'addRoot',
+  'session:removeRoot': 'removeRoot',
+  'session:setHome': 'setHome',
+} as const;
+const addDirs = z.strictObject({
+  type: z.literal('session:addDirsToAgent'),
+  sessionId: session,
+  requestId: request,
 });
 
 export interface SessionEditsDeps {
@@ -214,6 +232,20 @@ export function createSessionEdits(
     d.emit({ type: 'agentScope:result', requestId, ...result });
   }
 
+  async function setFolder(message: unknown) {
+    const { type, sessionId, path, requestId } = parsed(folder, message);
+    await edit(sessionId, { op: folderOps[type], path }, requestId);
+  }
+
+  async function addDirsToAgent(message: unknown) {
+    const { requestId, ...asked } = parsed(addDirs, message);
+    d.emit({
+      type: 'agentScope:result',
+      requestId,
+      ...(await run('sessions.addDirs', asked)),
+    });
+  }
+
   async function moveUnder(message: unknown) {
     const { sessionIds, parentId, when, requestId } = parsed(reparent, message);
     const asked = { sessionIds, parentId, ...(when && { when }) };
@@ -233,6 +265,8 @@ export function createSessionEdits(
           answer(result, requestId),
         );
       }
+      if (typeof type === 'string' && Object.hasOwn(folderOps, type)) return setFolder(message);
+      if (type === 'session:addDirsToAgent') return addDirsToAgent(message);
       if (type === 'session:restart') return restartSession(message);
       if (type === 'session:setProject') return setProject(message);
       if (type === 'setSessionIcon') return setSessionIcon(message);
