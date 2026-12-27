@@ -1,6 +1,6 @@
 import { Terminal } from '@xterm/headless';
 import { describe, expect, it, vi } from 'vitest';
-import { createTerminalWriter, rejoin } from './terminal-rejoin';
+import { createTerminalWriter, overlap, rejoin } from './terminal-rejoin';
 
 const HISTORY = 2000;
 const terminal = (cols = 120, rows = 40) =>
@@ -351,26 +351,38 @@ describe('a terminal that comes back after a drop', () => {
     expect(shown(window)).toEqual(numbered(1, 303));
   });
 
-  it('is as fast on lines of one character', async () => {
-    const bar = (i: number) => '#'.repeat(1 + (i % 119));
-    const { machine, window } = await both(log(1, 3000, bar));
-    await write(window, `left over\r\n${log(3001, 4000, bar)}`);
-    await write(machine, log(3001, 4070, bar));
-    const paint = paintOf(machine);
-    const at = performance.now();
-    rejoin(window, paint);
-    expect(performance.now() - at).toBeLessThan(500);
+  /** Counts what is read, as time says more about the computer than about this. */
+  function counted(text: string, reads: { count: number }): ArrayLike<string> {
+    return new Proxy([...text], {
+      get(target, key, all) {
+        if (typeof key === 'string' && key !== 'length') reads.count++;
+        return Reflect.get(target, key, all);
+      },
+    });
+  }
+  it.each([
+    ['one character over and over', () => '#'],
+    ['the same start again and again', (i: number) => (i % 50 === 49 ? 'b' : 'a')],
+    ['ordinary text', (i: number) => `line ${i % 97} word`[i % 12] ?? ' '],
+  ])('looks at each character only a few times: %s', (_, letter) => {
+    for (const length of [2_000, 8_000]) {
+      const sent = Array.from({ length }, (_, i) => letter(i)).join('');
+      // The same, but for its last character, so that each place looks right until its end.
+      const text = `${sent.slice(0, -1)}!${sent.slice(0, length / 2)}`;
+      const reads = { count: 0 };
+      expect(overlap(counted(text, reads), counted(sent, reads))).toBe(length / 2);
+      expect(reads.count).toBeLessThan(12 * length);
+    }
   });
 
-  it('joins 2,000 lines faster than a frame', async () => {
-    const { machine, window } = await both(log(1, 9000, (i) => `line ${i} ${'word '.repeat(20)}`));
-    const paint = paintOf(machine);
-    rejoin(window, paint);
-    const times = Array.from({ length: 5 }, () => {
-      const at = performance.now();
-      rejoin(window, paint);
-      return performance.now() - at;
-    });
-    expect(Math.min(...times)).toBeLessThan(16);
+  it('reads each line of the history once, however long it is', async () => {
+    for (const lines of [500, 2000]) {
+      const { machine, window } = await both(log(1, lines, (i) => `line ${i} word`));
+      const { normal } = window.buffer;
+      const getLine = vi.spyOn(normal, 'getLine');
+      rejoin({ rows: window.rows, resize() {}, write() {}, buffer: { normal } }, paintOf(machine));
+      expect(getLine.mock.calls.length).toBeLessThanOrEqual(normal.baseY);
+      getLine.mockRestore();
+    }
   });
 });
