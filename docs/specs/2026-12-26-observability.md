@@ -8,7 +8,7 @@ date: 2026-12-26
 **Tier:** FULL   **Feature type:** non-UI, with one small Settings change
 **One-line request:** CON-193: "Conduit records what happens well enough to find and explain a problem quickly." Consider
 ready-made solutions first, for the log format and for storing and analyzing logs.
-**State:** proposal. No product code until the owner agrees.
+**State:** proposal, one decision open. No product code until the owner agrees.
 
 ## Decision in short
 
@@ -26,8 +26,8 @@ the pages read, so slice 5 measures it first. If it doesn't fit, the logs stay o
 
 | Decision for the owner | Options | Default used here |
 |---|---|---|
-| **May logs from your computers ever leave them?** Open, asked 2026-12-26 | A. Never, unless you send them. B. Errors only, automatically, after switching it on once. C. Never | **A** |
-| May Conduit Cloud's own logs go to Google Cloud Logging? | Yes. No: keep them on the server only | Yes: no content, names or paths (§5) |
+| May logs from your computers ever leave them? | A. Never, unless you send them. B. Errors only, automatically, after switching it on once. C. Never | **Settled: A.** The owner's answer, relayed by the lead, 2026-12-26 |
+| **May Conduit Cloud's own logs go to Google Cloud Logging?** Open | Yes. No: keep them on the server only | Yes: no content, names or paths (§5) |
 
 ## 1. Problem frame
 
@@ -55,6 +55,7 @@ Measured on 2026-12-26 at `6dd2a1333`. "Real logs" are one computer's files, 202
 | Most app log lines are useful | Counted scopes in 81,691 real records | **No.** `scrolldiag` is 63.5% of lines and 89% of bytes |
 | Errors stand out | Counted levels | App: 88 errors, 130 warnings, 81,473 info. Server: 0 errors, 365 warnings, 42,668 info |
 | `server.log` is bounded | Read both writers (`apps/engine/main.ts:174`, `:254`) | **No.** It only appends. 6.4 MB since 2026-11-11, up to 2.1 MB in a day |
+| A failed write to `server.log` is harmless | Read the same code | **No.** Nothing catches it, so a full disk makes the code that logged fail |
 | `server.log` is redacted | Same code, and `apps/engine/compose.ts:93` | **No.** `redact()` is only called by the app's logger |
 | Redaction catches secrets | Read `redact()` | **By field name only.** Secrets inside a message or an error's text pass. `environment` is masked because it contains `env` |
 | Secrets are in the real logs | Searched for GitHub, `sk-`, JWT and bearer shapes and email addresses | None found. Home-folder paths: 27,280 app lines, 685 server lines |
@@ -123,8 +124,8 @@ and the server get one only if a real problem needs it.
 | Conduit Cloud, on the server | 200 MB in the system journal | Enough to diagnose if Google can't be reached |
 | Google Cloud Logging | 30 days | Included in the price |
 
-Each log has **one active file with a fixed name**, `server.log` as today, and rolls at 5 MB. A file for each day would make any limit on
-the number of files a limit on days. Pruning runs at start and at every roll, by total size and age. Log files are readable by their user only
+Each log has **one active file with a fixed name**, `server.log` as today, and rolls at 5 MB or after 7 days. A file for each day would make any limit on
+the number of files a limit on days. Pruning runs at start, at every roll and once a day, by total size and age. Log files are readable by their user only
 (today `664`, inside a `700` folder).
 
 ## 4. Comparison
@@ -230,7 +231,7 @@ Enforced in several ways, so that one mistake is not enough to leak:
 |---|---|---|---|
 | Logging on computers | On, `info` | Yes, as today | A first bug report needs a trail |
 | Size and age limits | §3 | No | Nobody should need to tune them |
-| Logs leave a computer | Never, unless sent by choice | No setting; an action | **Open decision** |
+| Logs leave a computer | Only when its person sends them | No setting; an action | The owner's decision |
 | Copy diagnostics | Errors by group first, then the last 24 hours of the app, server, supervisor and tray logs, up to 5 MB | No | 200 lines is too few to explain a problem |
 
 ## 8. Slices
@@ -239,13 +240,13 @@ Each slice is useful alone and is released alone.
 
 | # | Slice | Contains | Depends on |
 |---|---|---|---|
-| 1 | **Fix what we have** | Scroll debugging removed; both logs bounded by size and age; one redaction for both; files readable by their user only | — |
+| 1 | **Fix what we have** ([plan](../plans/2026-12-26-logging-slice-1.plan.md)) | Scroll debugging removed; both logs bounded by size and age; one redaction for both; files readable by their user only | — |
 | 2 | **One record, better errors** | Shared shape and writer; error helper and groups; uncaught errors in every process; supervisor output kept in a file; new Copy diagnostics | 1 |
 | 3 | **Follow an action** | Trace id between app and server; call, session and connection ids logged on both machines; `traceparent` to Conduit Cloud | 2 |
 | 4 | **Conduit Cloud speaks** | Every Cloud writer uses the shared shape, with route, result and time; declared fields; `health.summary`; journal limit; marker test | 2 |
 | 5 | **Google Cloud Logging** | Agent memory measured; logs and Error Reporting on; alerts for errors, restarts, disk and memory. The lead or owner makes the cloud changes | 4, owner's yes |
 | 6 | **Silent errors** | The 139 silent places reviewed one area at a time, network and cloud first; a check that stops new ones | 2 |
-| 7 | **Later** | One trace id across machines; browser client records kept; sending logs, if the owner chooses A or B | 3 |
+| 7 | **Later** | One trace id across machines; browser client records kept; an action to send logs, which shows what will go | 3 |
 
 **Producers and consumers**
 
@@ -298,7 +299,6 @@ Scenario: Nothing private reaches a log
 
 ## 11. Decisions Needed
 
-- [high] May logs from the owner's computers ever leave them? Default taken: never, unless sent by choice.
 - [high] May Conduit Cloud's own logs go to Google Cloud Logging? Default taken: yes, with §5's limits. Nothing is switched on
   before slice 5.
 - [normal] Is 30 days the right age limit? Default taken: yes. Longer in Google costs $0.01 per GiB a month.
