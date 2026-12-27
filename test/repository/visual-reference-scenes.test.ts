@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { CONDUIT_NETWORK_SCENES } from '../e2e/visual/conduit-network-scenes.mjs';
 import { NETWORK_SCENES } from '../e2e/visual/network-scenes.mjs';
-import { MAC_APP_SCENES } from '../e2e/visual/shoot-selection.mjs';
+import { LOADING_SCENES, MAC_APP_SCENES } from '../e2e/visual/shoot-selection.mjs';
 
 const repo = join(__dirname, '../..');
 const e2e = join(repo, 'test', 'e2e');
@@ -17,6 +17,7 @@ function sceneNames() {
   return new Set([
     ...names,
     ...MAC_APP_SCENES,
+    ...LOADING_SCENES,
     ...Object.keys(CONDUIT_NETWORK_SCENES),
     ...Object.keys(NETWORK_SCENES),
     ...(shoot.includes("await shot('empty')") ? ['empty'] : []),
