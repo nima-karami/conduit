@@ -957,7 +957,11 @@ export function Sidebar({
     prevGroupOfRowRef.current = groupOfRow;
     if (focusId === null || navIds.includes(focusId) || !treeHadFocusRef.current) return;
     const active = document.activeElement;
-    if (active && active !== document.body && !treeRef.current?.contains(active)) return;
+    if (active && active !== document.body) {
+      // Focus in the tree was put there after the row went. `focusId` may only catch up at the next render.
+      if (treeRef.current?.contains(active)) setFocusId((now) => (now === focusId ? null : now));
+      return;
+    }
     let next: string | undefined;
     let p = model.rows[focusId]?.parentId ?? null;
     while (p !== null && next === undefined) {
