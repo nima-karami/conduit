@@ -1,5 +1,4 @@
-import * as path from 'node:path';
-import { realPathLeaf } from '../files/path-guard';
+import { entryPlaceOf, placeOf } from '../files/place';
 import { repoRelPath } from './repo-rel';
 
 /**
@@ -9,6 +8,7 @@ import { repoRelPath } from './repo-rel';
 export function repoFilePath(root: string, absPath: string): string | null {
   const rel = repoRelPath(root, absPath);
   if (rel !== null) return rel;
-  const folder = realPathLeaf(path.dirname(absPath));
-  return repoRelPath(realPathLeaf(root), path.join(folder, path.basename(absPath)));
+  const top = placeOf(root);
+  const entry = entryPlaceOf(absPath);
+  return top === null || entry === null ? null : repoRelPath(top, entry);
 }

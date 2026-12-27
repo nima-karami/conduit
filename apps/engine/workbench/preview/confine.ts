@@ -6,7 +6,8 @@
 import { createHmac } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { isInsideRoot, realLeaf } from '@conduit/workspace/path-guard';
+import { isInsideRoot } from '@conduit/workspace/path-guard';
+import { findPlace, type Place } from '@conduit/workspace/place';
 import {
   MAX_PREVIEW_BYTES,
   type PreviewReason,
@@ -27,7 +28,10 @@ export interface PreviewRoot {
  */
 export function createPreviewTokens(
   key: Uint8Array,
-  realRoot: (root: string) => Promise<string> = (root) => fs.promises.realpath(root),
+  realRoot: (root: string) => Promise<Place> = async (root) => {
+    await fs.promises.access(root);
+    return findPlace(root);
+  },
 ) {
   const granted = new Map<string, PreviewRoot>();
   const half = (text: string) => createHmac('sha256', key).update(text).digest('hex').slice(0, 16);
@@ -36,8 +40,8 @@ export function createPreviewTokens(
 
   /** Undefined when the root leads nowhere, and then nothing of it is served. */
   async function grant(root: string): Promise<(PreviewRoot & { token: string }) | undefined> {
-    const real = await realRoot(root).catch(() => undefined);
-    if (real === undefined) return undefined;
+    const real = await realRoot(root).catch(() => null);
+    if (real === null) return undefined;
     const token = tokenOf({ root, real });
     granted.set(token, { root, real });
     return { token, root, real };
@@ -77,16 +81,8 @@ export type PreviewStat =
   | { kind: 'missing' }
   | { kind: 'unreadable'; detail: string };
 
-/** Rejects when the real location can't be confirmed. A missing file resolves through its folder. See ADR 0005 §3. */
-export async function previewRealPath(p: string): Promise<string> {
-  try {
-    return await fs.promises.realpath(p);
-  } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return realLeaf(p);
-    throw e;
-  }
-}
+/** Null when the real location can't be confirmed. See ADR 0005 §3. */
+export const previewRealPath = findPlace;
 
 /** `fs`-backed `stat` adapter for `previewVerdictForPath`, shared with `html:canPreview`. */
 export async function previewStat(p: string): Promise<PreviewStat> {
@@ -114,28 +110,20 @@ export async function previewVerdictForPath(
   absPath: string,
   { root, real: realRoot }: PreviewRoot,
   stat: (p: string) => Promise<PreviewStat>,
-  realPath: (p: string) => Promise<string>,
+  realPath: (p: string) => Promise<Place>,
 ): Promise<PreviewVerdict> {
   if (!isInsideRoot(absPath, root)) {
     return { ok: false, reason: 'blocked', status: 404, detail: 'Outside the open workspace.' };
   }
-  let real: string;
-  try {
-    real = await realPath(absPath);
-  } catch (e) {
-    // One answer for everything outside: the difference is itself a leak.
-    if (!isInsideRoot(await realLeaf(absPath), realRoot))
-      return {
-        ok: false,
-        reason: 'blocked',
-        status: 404,
-        detail: 'Resolves outside the workspace.',
-      };
-    const detail = (e as NodeJS.ErrnoException).code ?? 'Unknown error.';
-    return { ok: false, reason: 'unreadable', status: 500, detail };
-  }
-  if (!isInsideRoot(real, realRoot)) {
-    return { ok: false, reason: 'blocked', status: 404, detail: 'Resolves outside the workspace.' };
+  const real = await realPath(absPath);
+  // One answer for everything outside or not known to be inside: the difference is itself a leak.
+  if (real === null || !isInsideRoot(real, realRoot)) {
+    return {
+      ok: false,
+      reason: 'blocked',
+      status: 404,
+      detail: 'Outside the workspace, or its real place is not known.',
+    };
   }
   const st = await stat(real);
   if (st.kind === 'unreadable') {
@@ -156,7 +144,7 @@ export async function previewVerdictForRequest(
   parsed: { token: string; segments: readonly string[] },
   openRoots: readonly string[],
   stat: (p: string) => Promise<PreviewStat>,
-  realPath: (p: string) => Promise<string>,
+  realPath: (p: string) => Promise<Place>,
 ): Promise<PreviewVerdict> {
   const granted = await tokens.grantOf(parsed.token, openRoots);
   if (granted === undefined) return { ok: false, reason: 'unsupported', status: 404 };
@@ -188,7 +176,7 @@ export async function previewTargetForPath(
   absPath: string,
   openRoots: readonly string[],
   stat: (p: string) => Promise<PreviewStat>,
-  realPath: (p: string) => Promise<string>,
+  realPath: (p: string) => Promise<Place>,
 ): Promise<PreviewTarget> {
   // Every candidate contains absPath, so they are ancestors of one another: longer is deeper.
   const candidates = openRoots

@@ -10,13 +10,8 @@ import { isBinary } from './content-search';
 import { FILE_GONE } from './file-gone';
 import { imageMime, mediaKindForPath, pdfKindForPath } from './media-kind';
 import { type Opener, openRegular, openResolved, readRegular } from './open-regular';
-import {
-  isInsideRoot,
-  realPathLeaf,
-  validateWrite,
-  type WriteOptions,
-  type WriteResult,
-} from './path-guard';
+import { isInsideRoot, validateWrite, type WriteOptions, type WriteResult } from './path-guard';
+import { placeOf, stillAt } from './place';
 import type { GrantStore } from './read-grants';
 import { applyReplacedMode, checkReplaceable } from './user-file-replace';
 
@@ -350,8 +345,8 @@ export async function writeFile(
   } else {
     // Root containment rejected — fall back to the read-grant allowance. Resolve the
     // CURRENT real path and check it against the grants the host recorded on read.
-    const real = realPathLeaf(path.resolve(absPath));
-    if (!(await grants?.has(real))) return verdict; // neither rooted nor granted — original reason
+    const real = placeOf(absPath);
+    if (real === null || !(await grants?.has(real))) return verdict; // neither rooted nor granted — original reason
     // A grant is an exact FILE; never clobber a directory even on this branch.
     try {
       if (fs.statSync(real).isDirectory()) {
@@ -363,6 +358,9 @@ export async function writeFile(
     target = real;
   }
   const dir = path.dirname(target);
+  const leadsThere = () => stillAt(target, () => placeOf(absPath));
+  const rootOf = (file: string) =>
+    roots.map(placeOf).find((root) => root !== null && isInsideRoot(file, root));
   const place = async (): Promise<WriteResult> => {
     const tmp = remote
       ? waitingIn(dir)
@@ -386,15 +384,22 @@ export async function writeFile(
       // And only below a root that still exists — a recursive mkdir would otherwise recreate a
       // deleted root and every missing ancestor above it, outside every root.
       if (!remote && verdict.ok && !fs.statSync(dir, { throwIfNoEntry: false })) {
-        const root = roots.find((r) => isInsideRoot(target, r));
+        const root = rootOf(target);
         if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
           return { ok: false, error: `The workspace folder no longer exists: ${root ?? absPath}` };
         }
         await fs.promises.mkdir(dir, { recursive: true });
       }
+      const moved = {
+        ok: false as const,
+        error: 'A folder was changed meanwhile, so the file was not saved. Try again.',
+      };
+      if (!stillAt(target)) return moved;
       const staged = await fs.promises.open(tmp, 'wx');
       ownsTemp = true;
       try {
+        // Asked of the empty file: the text never goes to a folder that took this one's place.
+        if (!stillAt(tmp)) return moved;
         await staged.writeFile(content, 'utf8');
       } finally {
         await staged.close();
@@ -403,11 +408,10 @@ export async function writeFile(
       if (remote) {
         const lost = { ok: false as const, error: 'You can no longer save this file.' };
         const refusal = async (): Promise<WriteResult | null> => {
-          if (!(await remote.stillAllowed()) || realPathLeaf(path.resolve(absPath)) !== target)
-            return lost;
+          if (!(await remote.stillAllowed()) || !leadsThere()) return lost;
           const conflict = await versionConflict(target, remote.expected, wanted);
           if (conflict) return conflict;
-          return realPathLeaf(path.resolve(absPath)) === target ? null : lost;
+          return leadsThere() ? null : lost;
         };
         let settled: WriteResult | null = null;
         // A held file is tried again, and access or the file may have changed while it waited.
@@ -430,8 +434,12 @@ export async function writeFile(
         });
         return settled ?? { ok: true, path: target, hash: wanted };
       }
-      await renameWithSharingRetry(tmp, target);
-      return { ok: true, path: target };
+      let gone = false;
+      await renameWithSharingRetry(tmp, target, async () => {
+        gone = !leadsThere() || !stillAt(tmp);
+        if (!gone) fs.renameSync(tmp, target);
+      });
+      return gone ? moved : { ok: true, path: target };
     } catch (e: unknown) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     } finally {
@@ -449,14 +457,13 @@ export async function writeFile(
           currentHash: null,
           error: 'The file was deleted on disk.',
         };
-      const root = roots.find((r) => isInsideRoot(target, realPathLeaf(r)));
+      const root = rootOf(target);
       if (!verdict.ok || !root || !(await fs.promises.stat(root).catch(() => null))?.isDirectory())
         return { ok: false, error: 'The workspace folder no longer exists.' };
-      if (!(await remote.stillAllowed()) || realPathLeaf(path.resolve(absPath)) !== target)
+      if (!(await remote.stillAllowed()) || !leadsThere())
         return { ok: false, error: 'You can no longer save this file.' };
       await fs.promises.mkdir(dir, { recursive: true });
-      if (realPathLeaf(path.resolve(absPath)) !== target)
-        return { ok: false, error: 'You can no longer save this file.' };
+      if (!leadsThere()) return { ok: false, error: 'You can no longer save this file.' };
     }
     return await inTurn(dir, place);
   } catch (error) {
@@ -517,9 +524,10 @@ const isUnmerged = (v: unknown): v is Unmerged =>
 // Stat first: buildImageDiff only sees the buffer after it is already allocated.
 export async function readWorkImage(
   absPath: string,
+  open?: Opener,
 ): Promise<Buffer | null | typeof IMAGE_OVER_CAP> {
   try {
-    const image = await readRegular(absPath, MAX_IMAGE_BYTES);
+    const image = await readRegular(absPath, MAX_IMAGE_BYTES, open);
     return typeof image === 'number' ? IMAGE_OVER_CAP : image;
   } catch {
     return null;
@@ -531,6 +539,7 @@ export async function readDiff(
   gitShow: (p: string, ref: DiffBase) => Promise<string | Unmerged>,
   gitShowBuffer?: (p: string, ref: DiffBase) => Promise<Buffer | null | Unmerged>,
   scope: DiffScope = {},
+  open?: Opener,
 ): Promise<FileDiffDTO> {
   const base = scope.base ?? 'head';
   const side = scope.side ?? 'worktree';
@@ -544,7 +553,7 @@ export async function readDiff(
 
   if (mediaKindForPath(absPath) === 'image' && gitShowBuffer) {
     const workBuf =
-      side === 'index' ? await gitShowBuffer(absPath, 'index') : await readWorkImage(absPath);
+      side === 'index' ? await gitShowBuffer(absPath, 'index') : await readWorkImage(absPath, open);
     const headBuf = await gitShowBuffer(absPath, base);
     if (isUnmerged(workBuf) || isUnmerged(headBuf)) return conflicted;
     return buildImageDiff(absPath, workBuf, headBuf);
@@ -569,7 +578,7 @@ export async function readDiff(
   } else {
     try {
       // Stat before reading so a giant file is flagged without ever allocating its buffer.
-      const buf = await readRegular(absPath, MAX_BYTES);
+      const buf = await readRegular(absPath, MAX_BYTES, open);
       if (typeof buf === 'number')
         return { path: absPath, head: '', work: '', binary: false, oversize: { bytes: buf } };
       if (isBinary(buf)) binary = true;
@@ -604,9 +613,10 @@ export async function readDiffReply(
   gitShow: (p: string, ref: DiffBase) => Promise<string | Unmerged>,
   gitShowBuffer: ((p: string, ref: DiffBase) => Promise<Buffer | null | Unmerged>) | undefined,
   scope: DiffScope,
+  open?: Opener,
 ): Promise<FileDiffDTO> {
   try {
-    return await readDiff(absPath, gitShow, gitShowBuffer, scope);
+    return await readDiff(absPath, gitShow, gitShowBuffer, scope, open);
   } catch (e) {
     return {
       path: absPath,

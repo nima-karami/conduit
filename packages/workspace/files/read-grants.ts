@@ -1,5 +1,4 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { findPlace, type Place } from './place';
 
 /**
  * Read-grant store for the write-file trust boundary (K2 — save reliability).
@@ -31,8 +30,8 @@ export interface GrantStore {
 }
 
 export interface GrantStoreOptions {
-  /** Canonicalize a path to its comparison key. Injected so tests are deterministic. */
-  canonical: (p: string) => Promise<string>;
+  /** Canonicalize a path to its comparison key, null without one. Injected so tests are deterministic. */
+  canonical: (p: string) => Promise<Place>;
   /** Max grants retained; oldest is evicted past this (LRU-lite). Default 500. */
   cap?: number;
 }
@@ -54,6 +53,7 @@ export function createGrantStore(opts: GrantStoreOptions): GrantStore {
   return {
     async add(p: string): Promise<void> {
       const key = await opts.canonical(p);
+      if (key === null) return;
       if (grants.has(key)) grants.delete(key); // refresh recency
       grants.set(key, true);
       while (grants.size > cap) {
@@ -64,7 +64,8 @@ export function createGrantStore(opts: GrantStoreOptions): GrantStore {
       }
     },
     async has(p: string): Promise<boolean> {
-      return grants.has(await opts.canonical(p));
+      const key = await opts.canonical(p);
+      return key !== null && grants.has(key);
     },
     get size(): number {
       return grants.size;
@@ -72,19 +73,8 @@ export function createGrantStore(opts: GrantStoreOptions): GrantStore {
   };
 }
 
-/**
- * The host-side canonicalizer: resolve + follow symlinks, then case-fold on win32 to
- * match how the filesystem (and packages/workspace/files/path-guard.ts) compares paths. A missing file
- * resolves to its lexical absolute path (lower-cased on win32) — a read only ever
- * grants a file that read successfully, so the realpath call here normally succeeds.
- */
-export async function hostCanonical(p: string): Promise<string> {
-  const abs = path.resolve(p);
-  let real = abs;
-  try {
-    real = await fs.promises.realpath(abs);
-  } catch {
-    /* missing/unreadable — fall back to the lexical absolute path */
-  }
-  return process.platform === 'win32' ? real.toLowerCase() : real;
+/** The host-side canonicalizer: its place, case-folded on win32 to match how the filesystem compares paths. */
+export async function hostCanonical(p: string): Promise<Place> {
+  const place = await findPlace(p);
+  return process.platform === 'win32' ? (place?.toLowerCase() ?? null) : place;
 }

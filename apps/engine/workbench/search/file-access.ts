@@ -1,20 +1,17 @@
-import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { isInsideAnyRoot } from '@conduit/workspace/path-guard';
+import { findPlace, findPlaces } from '@conduit/workspace/place';
 import type { WindowScope } from '../git/scope';
 
 /** Keep the real roots for one pass only. Check permission again as each file is used. */
 export async function fileAccess(d: WindowScope, id?: string) {
-  const roots = d.owner
-    ? []
-    : await Promise.all(d.roots(id).map((r) => realpath(r).catch(() => null)));
-  const visible = roots.filter((r) => r !== null);
+  const visible = d.owner ? [] : await findPlaces(d.roots(id));
   return async (file: string) => {
     if (!path.isAbsolute(file) || file.includes('\0') || !d.allow('files.read', file, id))
       return false;
     if (d.owner) return true;
-    const real = await realpath(file).catch(() => null);
+    const real = await findPlace(file);
     return real !== null && isInsideAnyRoot(real, visible) && d.allow('files.read', real, id);
   };
 }

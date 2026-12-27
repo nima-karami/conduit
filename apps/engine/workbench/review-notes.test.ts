@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import fs, { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
 import { createHost } from './host';
 import { hostDeps } from './host-deps.fake';
@@ -124,6 +124,107 @@ it('replies once per delivery by request id and preserves a newer edit from anot
   } finally {
     first.close();
     second.close();
+    host.close();
+  }
+});
+
+it('saves no notes into a folder that became a link meanwhile', async () => {
+  const userData = testTempDir('review-swapped-');
+  const [root, away] = ['repo', 'away'].map((name) => join(fs.realpathSync(userData), name));
+  mkdirSync(root);
+  mkdirSync(away);
+  const host = createHost({
+    ...hostDeps(userData),
+    access: null,
+    machine: () => null,
+    sessions: { all: () => ['s'], roots: () => [root], space: () => null },
+  });
+  const writer = host.open('local', async () => {});
+  const make = fs.mkdirSync;
+  const spy = vi.spyOn(fs, 'mkdirSync').mockImplementation(((folder: string, how: object) => {
+    make(folder, how);
+    if (folder !== join(root, '.conduit')) return;
+    fs.rmdirSync(folder);
+    fs.symlinkSync(away, folder, 'junction');
+  }) as typeof make);
+  try {
+    await writer.post({ type: 'review:setNotes', root, patch: { op: 'add', note } });
+    expect(spy).toHaveBeenCalledWith(join(root, '.conduit'), { recursive: true });
+    expect(fs.readdirSync(away)).toEqual([]);
+  } finally {
+    spy.mockRestore();
+    writer.close();
+    host.close();
+  }
+});
+
+it.each(['add', 'delete'] as const)(
+  'changes no notes of another folder in the project: %s',
+  async (op) => {
+    const userData = testTempDir('review-inside-');
+    const root = join(fs.realpathSync(userData), 'repo');
+    const [notes, other] = ['.conduit', 'other'].map((name) => join(root, name));
+    for (const folder of [root, other]) mkdirSync(folder);
+    const theirs = join(other, 'review-notes.json');
+    fs.writeFileSync(theirs, 'theirs');
+    const host = createHost({
+      ...hostDeps(userData),
+      access: null,
+      machine: () => null,
+      sessions: { all: () => ['s'], roots: () => [root], space: () => null },
+    });
+    const writer = host.open('local', async () => {});
+    const post = (patch: object) =>
+      writer.post({ type: 'review:setNotes', root, patch } as Parameters<typeof writer.post>[0]);
+    const parse = JSON.parse;
+    try {
+      await post({ op: 'add', note });
+      expect(readFileSync(join(notes, 'review-notes.json'), 'utf8')).toContain('Original note');
+      let changed = false;
+      // The notes are read after the check and before the change.
+      vi.spyOn(JSON, 'parse').mockImplementation((text, ...rest) => {
+        if (!changed && `${text}`.includes('Original note')) {
+          changed = true;
+          fs.renameSync(notes, `${notes}-before`);
+          fs.symlinkSync(other, notes, 'junction');
+        }
+        return parse(text, ...rest);
+      });
+      await post(op === 'add' ? { op, note: { ...note, id: 'second' } } : { op, id: note.id });
+      expect(changed).toBe(true);
+      expect(readFileSync(theirs, 'utf8')).toBe('theirs');
+    } finally {
+      vi.restoreAllMocks();
+      writer.close();
+      host.close();
+    }
+  },
+);
+
+it.skipIf(process.platform === 'win32')('deletes notes that are a link as a link', async () => {
+  const userData = testTempDir('review-link-');
+  const root = join(fs.realpathSync(userData), 'repo');
+  const [kept, notes] = [join(root, 'kept.json'), join(root, '.conduit', 'review-notes.json')];
+  mkdirSync(join(root, '.conduit'), { recursive: true });
+  fs.writeFileSync(kept, JSON.stringify({ version: 1, notes: [] }));
+  fs.symlinkSync(kept, notes);
+  const host = createHost({
+    ...hostDeps(userData),
+    access: null,
+    machine: () => null,
+    sessions: { all: () => ['s'], roots: () => [root], space: () => null },
+  });
+  const writer = host.open('local', async () => {});
+  try {
+    await writer.post({ type: 'review:setNotes', root, patch: { op: 'add', note } });
+    expect(readFileSync(kept, 'utf8')).toContain('Original note');
+    await writer.post({ type: 'review:setNotes', root, patch: { op: 'delete', id: note.id } });
+    expect(fs.existsSync(kept)).toBe(true);
+    expect(fs.lstatSync(notes, { throwIfNoEntry: false })).toBeUndefined();
+    await writer.post({ type: 'review:setNotes', root, patch: { op: 'add', note } });
+    expect(readFileSync(notes, 'utf8')).toContain('Original note');
+  } finally {
+    writer.close();
     host.close();
   }
 });

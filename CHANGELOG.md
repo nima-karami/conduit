@@ -6,6 +6,15 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Conduit changes a file or folder only once it knows where it really is. When the system can't say, it tells you and leaves everything as it was.
+
+### Fixed
+
+- Files can be moved and opened on Windows drives that have no name of their own, such as RAM disks.
+- The first save into a new folder with an accent in its name works on older Mac disk formats.
+
 ## [0.85.0] — 2026-12-27
 
 ### Added

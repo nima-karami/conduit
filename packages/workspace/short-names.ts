@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 /**
- * Workspace roots are stored lexically (mf-model spec D15), but `realPathLeaf`, git and the
+ * Workspace roots are stored lexically (mf-model spec D15), but `placeOf`, git and the
  * preview handler all hand back realpaths, and a realpath expands 8.3 short names. A root
  * registered as `C:\Users\RUNNER~1\x` therefore refused every write under itself "(symlink)".
  *

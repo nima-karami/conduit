@@ -9,7 +9,7 @@ import {
   readWorkImage,
 } from '../files/file-service';
 import { mediaKindForPath } from '../files/media-kind';
-import { readRegular } from '../files/open-regular';
+import { type Opener, readRegular } from '../files/open-regular';
 import type {
   BlameLine,
   CommitNode,
@@ -609,6 +609,8 @@ export function parseNumstatZ(stdout: string): Map<string, { added: number; remo
 interface CommitDiffOptions {
   submodules?: boolean;
   allowPath?: (relative: string) => boolean;
+  /** Opens a working file for its text. The check by `allowPath` is older by a Git process or more. */
+  open?: Opener;
   gitBin?: string;
   timeoutMs?: number;
   log?: (msg: string) => void;
@@ -952,7 +954,7 @@ export async function getRangeDiff(
   // bytes, so buildFileDiff can flag oversize without ever buffering a giant file.
   const readWork = async (rel: string): Promise<{ buf: Buffer | null; oversizeBytes?: number }> => {
     try {
-      const data = await readRegular(join(cwd, rel), MAX_FILE_BYTES);
+      const data = await readRegular(join(cwd, rel), MAX_FILE_BYTES, opts.open);
       return typeof data === 'number' ? { buf: null, oversizeBytes: data } : { buf: data };
     } catch {
       return { buf: null };
@@ -967,7 +969,7 @@ export async function getRangeDiff(
         (rel) => readImageBlob(gitBin, `${baseRev}:${rel}`, cwd, timeoutMs),
         (rel) =>
           mode === 'two'
-            ? readWorkImage(join(cwd, rel))
+            ? readWorkImage(join(cwd, rel), opts.open)
             : readImageBlob(gitBin, `${refStr(head)}:${rel}`, cwd, timeoutMs),
       );
     }

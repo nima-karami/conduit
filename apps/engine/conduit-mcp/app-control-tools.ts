@@ -587,7 +587,8 @@ export function createAppControlHandlers(
           if (!isAbsolute(o.path as string))
             return fail('invalid_args', `use an absolute path on ${deps.selfName()}`);
           abs = resolve(o.path as string);
-          const real = ctx.boundPath?.(abs) ?? (await deps.realPath(abs)) ?? abs;
+          const real = ctx.boundPath?.(abs) ?? (await deps.realPath(abs));
+          if (real === null) return fail('path_missing', `no such path: ${abs}`);
           if (isEnginePathDenied(abs) || isEnginePathDenied(real))
             return fail(
               'attach_refused',
