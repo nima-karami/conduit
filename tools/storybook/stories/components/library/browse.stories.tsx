@@ -1,10 +1,18 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Browse } from '../../../../../packages/client/dashboard/library/browse';
+import { useState } from 'react';
+import {
+  Browse,
+  type LibraryChoice,
+} from '../../../../../packages/client/dashboard/library/browse';
 import type { FolderMachine } from '../../../../../packages/client/dashboard/library/folder-machines';
 import { LibraryStage } from '../../../fixtures/library';
 import { createLibraryDemo } from '../../screens/dashboard/library-demo';
 
 const nothing = () => {};
+function Chosen() {
+  const [choice, choose] = useState<LibraryChoice>({ path: '' });
+  return <Browse choice={choice} choose={choose} open={nothing} erase={nothing} folder={nothing} />;
+}
 
 const meta = {
   title: 'Components/Library/Browse',
@@ -17,7 +25,7 @@ type Story = StoryObj;
 export const Files: Story = {
   render: () => (
     <LibraryStage>
-      <Browse open={nothing} erase={nothing} folder={nothing} />
+      <Chosen />
     </LibraryStage>
   ),
 };
@@ -43,7 +51,7 @@ function folders(folder: NonNullable<FolderMachine['status']>['folders'][number]
       };
   return (
     <LibraryStage machines={[on]}>
-      <Browse open={nothing} erase={nothing} folder={nothing} />
+      <Chosen />
     </LibraryStage>
   );
 }

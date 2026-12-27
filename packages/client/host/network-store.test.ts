@@ -96,6 +96,27 @@ it('has the previous view while a connection is still starting and clears it at 
   store.disconnect();
   expect(cache.clear).toHaveBeenCalled();
 });
+it('stays offline while it tries again, until the Cloud answers', async () => {
+  const s = setup();
+  let state: 'connecting' | 'offline' | 'online' = 'connecting';
+  let changed = () => {};
+  await s.store.connect({
+    state: () => state,
+    onState(cb) {
+      changed = cb;
+      return () => {};
+    },
+    onEvent: () => () => {},
+  });
+  expect(s.store.status()).toBe('loading');
+  const seen: string[] = [];
+  s.store.subscribe(() => seen.push(s.store.status()));
+  for (state of ['offline', 'connecting', 'offline', 'connecting'] as const) changed();
+  expect(new Set(seen)).toEqual(new Set(['offline']));
+  state = 'online';
+  changed();
+  await vi.waitFor(() => expect(s.store.status()).toBe('online'));
+});
 it('keeps a working directory online after a failed preference save', async () => {
   const s = setup();
   await s.start();
