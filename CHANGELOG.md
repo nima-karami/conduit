@@ -12,6 +12,8 @@ All notable user-facing changes to Conduit. Format follows
 - A crash of Conduit or its server now leaves a record in its log, and errors are recorded by type and place, without their text. One error that keeps repeating no longer fills the log.
 - Conduit's logs no longer grow without limit, and scrolling a terminal no longer fills the app's log. Each log keeps at most 25 MB and 30 days. Older ones are deleted the first time you start this version.
 - Passwords, tokens and keys are now hidden in the background service's log as well as the app's, including ones inside a message or a folder name.
+- A folder that is deleted right after it was added or located is shown as missing within seconds, also when it still looked present at the first check.
+- When Conduit's background service can't finish its start, it ends, says why in its log, and is started again. Before, it stayed as it was and refused everything, for example after an update.
 - A signed-in machine no longer stops when the disk is full at the moment a space changes or a subagent's machine goes offline.
 - Agents, timed messages, spaces and requests that could not be saved, for example on a full disk, are saved within half a minute once it works again. Before, that waited for the next change, and a restart could forget them.
 - An item whose move was cut off is still put back later when Conduit can't read its note about the move at that start. Before, the note was thrown away and the item stayed under a hidden name.

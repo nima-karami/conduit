@@ -1,26 +1,19 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import * as fs from 'node:fs';
 import path from 'node:path';
+import { atomicWriteFileSync } from '@conduit/workspace/atomic-write';
 import { SERVER_SECRET_FILE } from '@conduit/workspace/server-secret';
 
 /**
- * A new value every start, so a secret copied from an earlier run stops working. Written to a
- * fresh temp file and renamed, so a reader never sees a half-written value.
+ * A new value every start, so a secret copied from an earlier run stops working. Moved into place
+ * whole, so a reader never sees a half-written value.
  */
-export function writeServerSecret(userData: string): string {
+export function writeServerSecret(userData: string, io = fs): string {
   const secret = randomBytes(32).toString('base64url');
-  writeRecord(userData, SERVER_SECRET_FILE, secret);
+  // The app reads the old one as soon as the pipe accepts it, and Windows can refuse to replace a file that is read.
+  atomicWriteFileSync(path.join(userData, SERVER_SECRET_FILE), secret, io, {
+    mode: 0o600,
+    retryLockedRename: true,
+  });
   return secret;
-}
-
-function writeRecord(userData: string, file: string, value: string): void {
-  const target = path.join(userData, file);
-  const temp = `${target}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(temp, value, { mode: 0o600 });
-    renameSync(temp, target);
-  } catch (error) {
-    rmSync(temp, { force: true });
-    throw error;
-  }
 }
