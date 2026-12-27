@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
+  closeApp,
   finishScenario,
   launchApp,
   makeLog,
@@ -67,7 +68,8 @@ const buffer = (page, sid) =>
 let code = 0;
 let launched = null;
 try {
-  launched = await launchApp({ preload });
+  // Without a folder of its own: the one terminal below is what the next start restores.
+  launched = await launchApp({ preload, openFolder: false, settleOpen: false });
   const { userDataDir } = launched;
   await over(launched.page);
   const first = await seen(launched.page);
@@ -83,10 +85,11 @@ try {
 
   const sid = await openSession(launched.page, { path: dir });
   await waitForShellPrompt(launched.page, sid, 25000);
-  await launched.cleanup();
+  // Quitting leaves the terminal running; the profile's cleanup would stop it.
+  await closeApp(launched.app, launched.page);
 
   // A real start again, now with a terminal to restore: act while it plays.
-  launched = await launchApp({ preload, userDataDir, settleOpen: false });
+  launched = await launchApp({ preload, userDataDir, openFolder: false, settleOpen: false });
   const { app, page } = launched;
   const changes = page.locator('button[data-right-view="changes"]');
   await changes.waitFor({ state: 'attached', timeout: 30000 });
