@@ -27,6 +27,9 @@ export type RequestOutcome =
 export type RequestPriority = 'normal' | 'urgent';
 export type BlockedKind = 'permission' | 'question' | 'auth' | null;
 
+/** Starts the `contentKey` of Conduit's question about a timed message that may not have arrived. */
+export const UNCONFIRMED_SEND_KEY = 'timed-message:';
+
 export interface RequestOption {
   label: string;
   description?: string;

@@ -736,8 +736,8 @@ export function FilesView({
 
   // Focus follows a folder the user just added or located, once its section arrives with the
   // next `state` (spec §10); a remove moves it to a neighbouring section's chevron.
-  const [addingThere, setAddingThere] = useState(false);
-  const addFolder = () => (elsewhere ? setAddingThere(true) : void actions.add().then(onOutcome));
+  const [addingThere, setAddingThere] = useState<{ replacing?: string } | null>(null);
+  const addFolder = () => (elsewhere ? setAddingThere({}) : void actions.add().then(onOutcome));
   const [pendingFocusKey, setPendingFocusKey] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sections is the re-trigger; handles are refs
   useEffect(() => {
@@ -850,7 +850,13 @@ export function FilesView({
             <MissingFolder
               key={section.key}
               section={section}
-              onLocate={() => void actions.locate(section).then(onOutcome)}
+              onLocate={
+                !mayAdd
+                  ? undefined
+                  : elsewhere
+                    ? () => setAddingThere({ replacing: section.path })
+                    : () => void actions.locate(section).then(onOutcome)
+              }
               onRemove={section.kind === 'attached' ? () => void removeFolder(section) : undefined}
             />
           ) : (
@@ -886,12 +892,14 @@ export function FilesView({
       {addingThere && (
         <RemoteAddFolder
           sessionId={sessionId}
+          replacing={addingThere.replacing}
           onAdded={(path) => {
-            setAddingThere(false);
-            onOutcome({ kind: 'added', key: folderKey(path), name: repoBaseName(path) });
+            setAddingThere(null);
+            const kind = addingThere.replacing === undefined ? 'added' : 'located';
+            onOutcome({ kind, key: folderKey(path), name: repoBaseName(path) });
           }}
           onClose={() => {
-            setAddingThere(false);
+            setAddingThere(null);
             if (homePath !== undefined) handles.current.get(folderKey(homePath))?.focusCollapse();
           }}
         />

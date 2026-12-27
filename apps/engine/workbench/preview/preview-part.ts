@@ -1,5 +1,3 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { buildPreviewUrl, isPreviewUrl, PREVIEW_SCHEME } from '@conduit/workspace/preview-url';
 import type { HostToWebview } from '@conduit/workspace/protocol';
@@ -8,26 +6,6 @@ import { RpcFault } from '../../transport/pipe';
 import { type ClientPart, parsed, typeOf } from '../part';
 import type { Reach } from '../reach';
 import { type PreviewTokens, previewRealPath, previewStat, previewTargetForPath } from './confine';
-
-const KEY_BYTES = 32;
-
-/** Made once for each machine. It lies in the profile, which no other person's request can read. */
-export function previewKey(file: string): Uint8Array {
-  const found = existsSync(file) ? readFileSync(file) : null;
-  if (found?.length === KEY_BYTES) return found;
-  // Written beside it and moved into place whole: an address made from half a key could be guessed.
-  const temp = `${file}.${randomUUID()}`;
-  try {
-    writeFileSync(temp, randomBytes(KEY_BYTES), { mode: 0o600, flag: 'wx', flush: true });
-    if (found) renameSync(temp, file);
-    else linkSync(temp, file);
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
-  } finally {
-    rmSync(temp, { force: true });
-  }
-  return readFileSync(file);
-}
 
 type Answer = Extract<HostToWebview, { type: 'html:canPreviewResult' }>['result'];
 const question = z.strictObject({

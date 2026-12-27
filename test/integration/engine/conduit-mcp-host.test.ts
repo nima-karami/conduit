@@ -10390,7 +10390,6 @@ describe('routed session tools on this machine (CON-40 S3, plan decision 5)', ()
     agents: ['claude'],
     sessions: 1,
     last_seen: null,
-    survives_logout: true,
   };
   const REMOTE_CLAUDE: RemoteEntry = {
     handle: 'claude-1',

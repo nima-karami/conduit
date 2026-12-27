@@ -218,7 +218,6 @@ describe('routed machines: which machine a name means, and how a result names it
     agents: [],
     sessions: 0,
     last_seen: null,
-    survives_logout: true,
   });
   const port = (machines: MachineView[]): Pick<NetworkPort, 'listMachines'> => ({
     listMachines: () => machines,

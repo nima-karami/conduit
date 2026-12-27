@@ -18,6 +18,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { Principal } from '@conduit/protocol/network/access';
 import { atomicWriteFileSync } from '@conduit/workspace/atomic-write';
 import type { NetworkView, SessionReader } from '../compose/module';
+import { machineKey } from '../machine-key';
 import { createLibraryMachine } from './machine';
 import { type AgentHomes, removeLibrarySettings } from './materializer';
 import type { LibraryCloud } from './mirror';
@@ -315,13 +316,7 @@ export async function finishLibraryRemovals(directory: string, homes?: AgentHome
 
 function mirrorKey(directory: string) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const file = join(directory, 'mirror.key');
-  try {
-    writeFileSync(file, randomBytes(32), { mode: 0o600, flag: 'wx' });
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
-  }
-  return readFileSync(file);
+  return machineKey(join(directory, 'mirror.key'));
 }
 
 /** Of the agents whose folder is on this machine. An agent that isn't installed gets no folder from us. */

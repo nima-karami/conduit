@@ -32,7 +32,6 @@ export interface MachineView {
   agents: string[];
   sessions: number;
   last_seen: string | null;
-  survives_logout: boolean | null;
 }
 /** Null is unknown. What a machine has stays known while it is off. */
 export interface MachineNumbers {

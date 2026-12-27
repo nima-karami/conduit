@@ -39,6 +39,7 @@ import type {
   SessionView,
   WindowPresence,
 } from '@conduit/workspace/contracts/server-protocol';
+import { TIMER_SETTLE_ON_STOP_MS } from '@conduit/workspace/contracts/server-protocol';
 import type { InstanceNames } from '@conduit/workspace/contracts/session-identity';
 import type { ControlCommand } from '@conduit/workspace/contracts/terminal-control';
 import {
@@ -365,6 +366,9 @@ export function createServices(o: ServicesOptions) {
   function settleMoves() {
     if (started) domain.settleMoves();
   }
+  function showUnconfirmed() {
+    server.configPort().unconfirmedSends(domain.unconfirmedSends(), domain.settleUnconfirmed);
+  }
   function agentsChanged() {
     sessionsRelay?.changed();
     invalidateSessions();
@@ -428,7 +432,10 @@ export function createServices(o: ServicesOptions) {
       remoteQuestions = Math.min(data.message.state.remoteAsks?.length ?? 0, 1000);
       questionsChanged();
     }
-    if (type === 'timers.changed') workbench?.timersChanged();
+    if (type === 'timers.changed') {
+      workbench?.timersChanged();
+      if (started) showUnconfirmed();
+    }
     if (type === 'timers.fired')
       workbench?.timerFired({ type: 'timer:fired', ...data } as {
         type: 'timer:fired';
@@ -1218,9 +1225,20 @@ export function createServices(o: ServicesOptions) {
       }
       started = true;
       settleMoves();
+      showUnconfirmed();
       return runtime.health();
     },
-    beginStopping: (mode) => runtime.beginStopping(mode),
+    async beginStopping(mode) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise((resolve) => {
+        timer = setTimeout(resolve, TIMER_SETTLE_ON_STOP_MS);
+      });
+      try {
+        await Promise.all([runtime.beginStopping(mode), domain.settleTimers(deadline)]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     killSessions: () => runtime.killSessions(),
     async persist() {
       await runtime.detachStreams();

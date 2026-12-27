@@ -157,6 +157,8 @@ const aliceQuestion = (over: Partial<QuestionMessage> = {}): QuestionMessage => 
   ...over,
 });
 
+const flushed = () => new Promise((r) => setTimeout(r, 0));
+
 function onlyOpenId(service: RequestService): string {
   const [first] = service.ui().open;
   if (first === undefined) throw new Error('no open request');
@@ -188,6 +190,39 @@ it('brings back Keep or Stop when an undecided departure has a running agent aga
   service.departures([], decide);
   service.departures([sam], decide);
   expect(service.ui().open).toEqual([]);
+});
+
+it('asks about a timed message that may not have arrived until the person settles it', async () => {
+  const { service, onNew } = harness();
+  const send = { id: 'tm-1', sessionId: 's-alice', name: 'Alice', message: 'Run the tests' };
+  let sent = false;
+  const act = vi.fn(async () => sent);
+  service.unconfirmedSends([send], act);
+  service.unconfirmedSends([send], act);
+  service.onAttention([]);
+  expect(service.ui().open).toMatchObject([
+    {
+      title: 'Maybe not delivered to Alice',
+      body: 'Run the tests',
+      options: [{ label: 'Send again' }],
+    },
+  ]);
+  expect(onNew).toHaveBeenCalledOnce();
+
+  const again = { outcome: 'chosen', values: ['Send again'] };
+  await service.answerFromRenderer(onlyOpenId(service), again, null);
+  await vi.waitFor(() => expect(service.ui().open).toHaveLength(1));
+  expect(act).toHaveBeenLastCalledWith('tm-1', true);
+
+  sent = true;
+  await service.answerFromRenderer(onlyOpenId(service), again, null);
+  service.unconfirmedSends([], act);
+  await flushed();
+  expect(service.ui().open).toEqual([]);
+
+  service.unconfirmedSends([{ ...send, id: 'tm-2' }], act);
+  await service.answerFromRenderer(onlyOpenId(service), { outcome: 'dismissed' }, null);
+  expect(act).toHaveBeenLastCalledWith('tm-2', false);
 });
 
 let tmp: string | null = null;
