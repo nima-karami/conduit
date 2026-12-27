@@ -11,6 +11,7 @@ Most severe first. Checked against 0.84.0 (`6dd2a133`). Exploitable security def
 | 10 | Medium | Turning auto-resume on or off, and answering a usage limit, always failed for an agent on another machine. | A real engine refused both. Test "lets only the owner arm a resume…" | `apps/engine/workbench/timers-part.ts` | Fixed, for the machine's owner only. A possible later step: allow anyone with Control, record who armed it, and drop it when their access ends. | CON-192 |
 | 11 | Medium | A timed message was still sent after the person cancelled it, if it was waiting behind another send to the same agent. | Test "does not send a job cancelled while it waits behind another send" fails before the fix | `apps/engine/sessions/scheduler.ts` | Fixed in 73e1e949 | CON-192 |
 | 13 | Medium | A timed message is typed twice if the engine stops while sending it. It is saved as sent only after the send, which takes up to about 5 seconds. | Measured by saving the scheduler mid-send and loading it again: 2 writes, against 1 without a stop | `apps/engine/sessions/scheduler.ts`, `apps/engine/domain/index.ts` | Open. Waiting for a decision from the lead. | CON-192 |
+| 14 | Medium | If the engine stopped while making the Library's local key, the short file stayed, and the Library failed to open on every start. | Test "replaces a mirror key whose first write was cut off" fails before the fix | `apps/engine/library/compose.ts` | Fixed in 5ff39da9 | CON-192 |
 | 12 | Low | Renewing a timed message during its own send used up the renewed one without sending it. | Test "refuses to renew a job that is being sent" fails before the fix | `apps/engine/sessions/scheduler.ts` | Fixed in 73e1e949: refused with a message, as editing already was. | CON-192 |
 | 4 | Low | `list_sessions` gave `home: ""` and `roots: [""]` for sessions on another machine. | Seen in a live 0.84.0 list | `apps/engine/conduit-mcp/tools.ts` | Fixed: the fields are left out. Folder paths are kept out of the Cloud on purpose (`apps/engine/network/session/heartbeat.ts:64`). | CON-192 |
 | 9 | Low | A missing folder on another machine was shown as `machine:<id>:/path`. | Seen in the `locate-missing-home` scene | `packages/client/agent-setup/agent-scope-copy.ts` | Fixed: the prefix is left out. | CON-192 |
@@ -27,6 +28,10 @@ Most severe first. Checked against 0.84.0 (`6dd2a133`). Exploitable security def
   at once, makes one session or one message. Measured on a real engine; no permanent test yet.
 - A repeated Library proposal or friction entry is stored once: the Cloud handles one request per network at a time
   and checks the id. Read in the code (`apps/cloud/library/module.ts`, `changes.ts`, `friction.ts`), not measured.
+- Starting an agent is safe to repeat, also after a crash: one id makes at most one session. The existing tests in
+  `apps/engine/network/session/launch.test.ts` cover a crash on both sides of making it. They pass.
+- The engine saves its lists through a temporary file and a rename, so a stop leaves the old or the new file.
+  Read in the code (`packages/workspace/atomic-write.ts`).
 - Locate works between two engines. The `network/folder-browser` scenario passed at 58c7bc8a.
 
 ## Other messages without a handler in the engine

@@ -9,6 +9,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assert, openSession, phase, pollUntil, profileDir, runScenario } from '../../harness.mjs';
+import { workFolder } from '../../helpers/auto-resume-helpers.mjs';
 import { enginePid, restartEngine } from '../../helpers/engine-process.mjs';
 
 const userDataDir = profileDir('timed-message-restart');
@@ -62,7 +63,7 @@ await runScenario(
       (await page.evaluate(() => window.__open)).filter((r) =>
         r.title.startsWith('Maybe not delivered'),
       );
-    const sid = await openSession(page, { agentId });
+    const sid = await openSession(page, { path: workFolder(), agentId });
     assert(await pollUntil(() => existsSync(received), 30_000), 'the agent never started');
 
     phase('a normal restart waits for the message under way');
