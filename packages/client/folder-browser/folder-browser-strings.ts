@@ -39,6 +39,12 @@ export const FOLDER_STR = {
     duplicate: (folder: string) => `${folder} is already in this session`,
     overlaps: (folder: string) => `${folder} overlaps a folder already in this session`,
   },
+  locate: {
+    title: 'Use this folder',
+    failed: (folder: string) => `Couldn’t use ${folder}`,
+    unknown: (folder: string) => `${folder} may be in use now`,
+    unavailable: (machine: string) => `${machine} is offline or needs a newer Conduit`,
+  },
   failure: {
     offline: (machine) => `${machine} is offline`,
     denied: (_, folder) => `You don’t have permission to open ${folder}`,

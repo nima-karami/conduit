@@ -1,3 +1,4 @@
+import { split } from '@conduit/workspace/contracts/machine-id';
 import { NATIVE_LAUNCH_REFUSAL_MESSAGES } from '@conduit/workspace/contracts/native-launch';
 import { presentRoots } from '@conduit/workspace/session-folders';
 import { sessionNameFromPath } from '@conduit/workspace/session-name';
@@ -18,6 +19,8 @@ import {
 import { post } from '../bridge';
 import { getDirtySnapshot } from '../editor/dirty-store';
 import { createFolderActions } from '../files/folder-actions';
+import { useMachineChoices } from '../folder-browser/machine-choices';
+import { RemoteAddFolder } from '../folder-browser/remote-add-folder';
 import { requestHost } from '../host-request';
 import { pushToast } from '../overlays/toast-store';
 import { sessionSections } from '../sessions/session-sections';
@@ -30,6 +33,11 @@ const SET_HOME_TIMEOUT_MS = 10_000;
  *  must never take focus from the terminal (spec §9). */
 export function MissingHomeState({ session, onFixed }: { session: Session; onFixed: () => void }) {
   const [pending, setPending] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const elsewhere = split(session.id).machine;
+  const machines = useMachineChoices();
+  // Only a machine's owner may widen what others reach there (Network core §8).
+  const mayChange = elsewhere === null || machines.some(({ id, mine }) => id === elsewhere && mine);
   const id = session.id;
   // Locate is mf-files' one renderer helper (locked L11): its picker, replace and toasts.
   const actions = useMemo(
@@ -80,15 +88,17 @@ export function MissingHomeState({ session, onFixed }: { session: Session; onFix
         {nativePath(session.home)}
       </p>
       <div className="session-stale__actions">
-        <button
-          type="button"
-          className="btn btn--primary"
-          disabled={pending}
-          onClick={() => void locate()}
-        >
-          {LOCATE_LABEL}
-        </button>
-        {candidate !== undefined && (
+        {mayChange && (
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={pending}
+            onClick={() => (elsewhere ? setChoosing(true) : void locate())}
+          >
+            {LOCATE_LABEL}
+          </button>
+        )}
+        {mayChange && candidate !== undefined && (
           <button
             type="button"
             className="btn session-stale__usehome"
@@ -109,6 +119,17 @@ export function MissingHomeState({ session, onFixed }: { session: Session; onFix
           </button>
         )}
       </div>
+      {choosing && (
+        <RemoteAddFolder
+          sessionId={id}
+          replacing={session.home}
+          onAdded={() => {
+            setChoosing(false);
+            onFixed();
+          }}
+          onClose={() => setChoosing(false)}
+        />
+      )}
     </>
   );
 }

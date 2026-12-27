@@ -2173,6 +2173,18 @@ export function createDomain(deps: DomainDeps): Domain {
         if (typeof m.from !== 'string' || typeof m.to !== 'string')
           throw new RpcFault('invalid', 'Expected from/to');
         return op(await sessionOps.replaceRoot(id, m.from, m.to));
+      case 'locate': {
+        const { home, roots } = mgr.get(id) ?? { home: '', roots: [] };
+        const has = (folder: string) =>
+          [home, ...roots].some((one) => folderKey(one) === folderKey(folder));
+        // Asked again after its answer was lost.
+        if (!has(m.from) && has(m.to)) return { ok: true };
+        return op(
+          folderKey(m.from) === folderKey(home)
+            ? await sessionOps.setHome(id, m.to, false)
+            : await sessionOps.replaceRoot(id, m.from, m.to),
+        );
+      }
       case 'setProject': {
         const { projectId, confirmedGains, confirmedRules } = m;
         const confirmed = placementConfirmation({

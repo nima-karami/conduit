@@ -100,7 +100,7 @@ const hostRules = {
     owner: 'engine',
     action: 'machine.settings',
     on: 'machine',
-    fields: { sessionId: 'session', path: 'path' },
+    fields: { sessionId: 'session', path: 'path', to: 'path' },
   },
   'session:addDirsToAgent': {
     owner: 'engine',

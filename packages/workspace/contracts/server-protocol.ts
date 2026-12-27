@@ -264,6 +264,8 @@ export type SessionMutation =
   | { op: 'addRoot'; path: string }
   | { op: 'removeRoot'; path: string }
   | { op: 'replaceRoot'; from: string; to: string }
+  /** Replaces a folder that is gone, the home or an attached one. */
+  | { op: 'locate'; from: string; to: string }
   | {
       op: 'setProject';
       projectId: string | null;

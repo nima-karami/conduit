@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { qualify } from '../../workspace/contracts/machine-id';
 import type { Session } from '../../workspace/types';
 
 const replies: Array<(m: unknown) => void> = [];
@@ -14,6 +15,12 @@ vi.mock('../host-request', () => ({
 }));
 vi.mock('../overlays/toast-store', () => ({ pushToast: vi.fn() }));
 vi.mock('../bridge', () => ({ post: vi.fn() }));
+const machines = vi.hoisted(() => [] as { id: string; mine: boolean }[]);
+vi.mock('../folder-browser/machine-choices', () => ({ useMachineChoices: () => machines }));
+vi.mock('../folder-browser/remote-add-folder', () => ({
+  RemoteAddFolder: (props: { sessionId: string; replacing: string; onAdded(): void }) =>
+    createElement('button', { onClick: props.onAdded }, `${props.sessionId} ${props.replacing}`),
+}));
 
 import { pushToast } from '../overlays/toast-store';
 import { MissingHomeState, StartRefusedState } from './missing-home-state';
@@ -72,6 +79,23 @@ afterEach(async () => {
 });
 
 describe('MissingHomeState (12d)', () => {
+  it('on another machine Locate opens its folder browser, and only for its owner', async () => {
+    const machine = '00000000-0000-4000-8000-000000000010';
+    const [id, home] = [qualify(machine, 's1'), qualify(machine, '/w/gone')];
+    const there = session({ id, home, roots: [qualify(machine, '/w/e')] });
+    machines.splice(0, 1, { id: machine, mine: false });
+    await render(there);
+    expect(buttons()).toEqual([]);
+    await act(async () => root?.unmount());
+    machines.splice(0, 1, { id: machine, mine: true });
+    const onFixed = await render(there);
+    await click(byText('Locate…'));
+    expect(sent).toEqual([]);
+    await click(byText(`${id} ${home}`));
+    expect(onFixed).toHaveBeenCalledOnce();
+    expect(byText(`${id} ${home}`)).toBeUndefined();
+  });
+
   it('title, full path, Locate…', async () => {
     await render(session());
     expect(host.querySelector('h2.session-stale__title')?.textContent).toBe(

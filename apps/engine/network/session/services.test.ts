@@ -1162,6 +1162,28 @@ it("the owner changes an agent's folders from another device, and a guest with C
   const remove = { type: 'session:removeRoot', path: before?.home };
   expect(await ask(own, remove)).toMatchObject({ ok: true });
   expect(folders()).toEqual({ home: extra, roots: [] });
+  // Locate for a folder that is gone: first the home, then an attached one.
+  const [home, moved, attached] = ['home', 'moved', 'attached'].map((name) => join(extra, name));
+  for (const folder of [home, moved, attached]) mkdirSync(folder);
+  const locate = (path: string, to?: string) => ({ type: 'session:locateFolder', path, to });
+  expect(await ask(theirs, locate(extra, home))).toMatchObject({ ok: false });
+  expect(await ask(own, locate(extra))).toMatchObject({ ok: false, reason: 'server-unavailable' });
+  expect(folders()).toEqual({ home: extra, roots: [] });
+  for (let i = 0; i < 2; i++)
+    expect(await ask(own, locate(extra, home))).toMatchObject({
+      type: 'session:locateResult',
+      ok: true,
+      path: home,
+    });
+  expect(folders()).toEqual({ home, roots: [] });
+  await ask(own, { type: 'session:addRoot', path: attached });
+  rmSync(attached, { recursive: true });
+  expect(await ask(own, locate(attached, join(extra, 'none')))).toMatchObject({
+    ok: false,
+    reason: 'not-found',
+  });
+  expect(await ask(own, locate(attached, moved))).toMatchObject({ ok: true });
+  expect(folders()).toEqual({ home, roots: [moved] });
   // The engine itself answers: this test agent takes no folders while it runs.
   const scope = await ask(own, { type: 'session:addDirsToAgent' });
   expect(scope).toMatchObject({ type: 'agentScope:result', sessionId: session });

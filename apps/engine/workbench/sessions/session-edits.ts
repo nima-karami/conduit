@@ -40,6 +40,14 @@ const folder = z.strictObject({
   requestId: z.number().optional(),
 });
 
+const locate = z.strictObject({
+  type: z.literal('session:locateFolder'),
+  sessionId: z.string(),
+  path: z.string(),
+  to: z.string(),
+  requestId: z.number(),
+});
+
 type OpResult = Extract<HostToWebview, { type: 'session:opResult' }>;
 type SessionCommand =
   | 'sessions.addDirs'
@@ -173,6 +181,18 @@ export function createSessionEdits(
       requestId,
     );
   }
+  async function locateFolder(message: unknown) {
+    const { sessionId, path, to, requestId } = parsed(locate, message);
+    if (!isOwner()) throw new RpcFault('refused', 'access-ended');
+    const { ok, reason } = await d.editSession(sessionId, { op: 'locate', from: path, to });
+    d.emit({
+      type: 'session:locateResult',
+      requestId,
+      ok,
+      path: to,
+      ...(reason ? { reason } : {}),
+    });
+  }
   function run<M extends SessionCommand>(
     method: M,
     params: ServerMethods[M]['params'],
@@ -273,6 +293,7 @@ export function createSessionEdits(
       if (type === 'session:setProject') return setProject(message);
       if (type === 'session:addRoot' || type === 'session:removeRoot' || type === 'session:setHome')
         return setFolders(message);
+      if (type === 'session:locateFolder') return locateFolder(message);
       if (type === 'setSessionIcon') return setSessionIcon(message);
       return type === 'rename' ? setName(message) : null;
     },
