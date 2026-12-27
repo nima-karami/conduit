@@ -153,3 +153,13 @@ it('gives permission rules the owner’s other machines, offline ones too, and n
     { machineId: offline.id, name: 'Laptop' },
   ]);
 });
+
+it('takes an address on this machine for a local one, by id or by name', () => {
+  const { port, machine, machines, here } = setup();
+  const local = { kind: 'local', handle: 'lead' };
+  expect(port.resolve(formatAddress('lead', here))).toEqual(local);
+  expect(port.resolve('lead@Laptop')).toBeNull();
+  machines.push({ ...machine, id: here, name: 'Laptop' });
+  expect(port.resolve('lead@Laptop')).toEqual(local);
+  expect(port.resolve(formatAddress('lead', randomUUID()))).toBeNull();
+});

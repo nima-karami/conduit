@@ -1006,6 +1006,55 @@ it.each(['full', 'lite'] as const)(
   60_000,
 );
 
+it('an agent that opens one on its own machine with a task directs it, and both can write to each other', async () => {
+  const engine = await startEngine({ listen: true });
+  const { machine: here } = await engine.join();
+  const lead = await agentOf(engine);
+  const answer = z.object({ structuredContent: z.looseObject({}) });
+  const use = async (agent: typeof lead, name: string, args: object) =>
+    answer.parse(await agent.call(name, args)).structuredContent;
+  const opened = z.object({ session_id: z.string(), task: z.string() }).parse(
+    await use(lead, 'open_session', {
+      path: engine.work,
+      agent: 'claude',
+      message: 'Check the numbers',
+      requestId: randomUUID(),
+      parentTask: 'none',
+    }),
+  );
+  const worker = await connectAgent(engine, opened.session_id);
+  const { sessions } = z
+    .object({
+      sessions: z.array(
+        z.object({ handle: z.string(), session_id: z.string(), opened_by: z.string().nullable() }),
+      ),
+    })
+    .parse(await use(worker, 'list_sessions', {}));
+  const row = (id: string) => sessions.find((s) => s.session_id === id);
+  expect(row(worker.session)?.opened_by).toBe(row(lead.session)?.handle);
+  // Its reach is judged first, and no window is open here for the check that follows.
+  expect(await use(lead, 'read_screen', { session: row(worker.session)?.handle })).toMatchObject({
+    error: { code: 'window_not_ready' },
+  });
+  await use(lead, 'send_message', {
+    to: [row(worker.session)?.handle],
+    body: 'And the dates',
+    requestId: randomUUID(),
+    parentTask: 'none',
+  });
+  const { messages } = z
+    .object({ messages: z.array(z.object({ from: z.string(), body: z.string() })) })
+    .parse(await use(worker, 'read_inbox', {}));
+  const fromParent = {
+    from: row(lead.session)?.handle,
+    body: expect.stringContaining('your parent (the agent that directs this session)'),
+  };
+  expect(messages).toMatchObject([fromParent, fromParent]);
+  expect(
+    await use(worker, 'send_message', { to: [`${lead.session}@${here}`], body: 'Which year?' }),
+  ).toMatchObject({ recipients: [{ status: 'queued' }] });
+}, 60_000);
+
 it('migrates saved links at startup and removes the matching machine when it connects', async () => {
   const first = await startEngine();
   const dir = join(first.userData, 'network');

@@ -1807,6 +1807,13 @@ export function createDomain(deps: DomainDeps): Domain {
     return { guests: value.guests, rules: value.rules };
   }
 
+  /** An agent here can start one through the network too; it is still a local parent. */
+  function agentOpener({ device, session }: Extract<Principal, { via: 'agent' }>): SessionOpener {
+    return device === deps.parents.here()
+      ? { handle: mgr.get(session)?.mcpHandle ?? session, sessionId: session }
+      : { handle: session, machineId: device };
+  }
+
   async function createFromApp(
     p: Record<string, unknown>,
     /** Over this computer's pipe. Anyone else's message must name them, or the agent takes it for its owner's. */
@@ -1876,7 +1883,7 @@ export function createDomain(deps: DomainDeps): Domain {
         ...optional(
           'openedBy',
           reserved?.sender?.via === 'agent'
-            ? { handle: reserved.sender.session, machineId: reserved.sender.device }
+            ? agentOpener(reserved.sender)
             : reserved?.remote
               ? undefined
               : coerceLocalOpenedBy(p.openedBy),

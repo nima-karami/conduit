@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An agent that has a task of its own can again direct the subagents it opens on the same machine. It could not read their screens, and they took its instructions for those of a stranger. Subagents opened before this update are repaired too.
+
 ## [0.84.0] — 2026-12-26
 
 ### Added

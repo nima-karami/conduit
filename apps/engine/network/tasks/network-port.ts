@@ -223,7 +223,13 @@ export function signedInNetwork(d: Deps): NetworkPort {
           .filter((e) => e.machineId === named || e.machine === named)
           .map((e) => e.machineId),
       ]);
-      if (!found.size) return null;
+      if (!found.size) {
+        const view = d.view();
+        const own = view?.directory()?.machines.find((m) => m.id === view.machine);
+        return view && (named === view.machine || (own && open(own) && named === own.name))
+          ? { kind: 'local', handle: asked.handle }
+          : null;
+      }
       if (found.size > 1)
         return { kind: 'unknown', hint: 'more than one machine has that name; use its id' };
       const known = exact.find((e) => found.has(e.machineId));
