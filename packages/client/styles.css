@@ -9708,7 +9708,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 21px;
+  height: 24px;
 }
 .rhunk__jump,
 .rhunk__acts {
@@ -9727,6 +9727,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .rhunk__jump {
   display: block;
   flex: 0 1 auto;
+  min-height: 24px;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -9750,7 +9751,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   flex: 0 0 auto;
 }
 .rhunk__act {
-  height: 21px;
+  height: 24px;
   font-size: calc(11px * var(--font-scale));
   color: var(--text-dim);
   background: none;
