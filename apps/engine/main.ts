@@ -23,10 +23,11 @@ import { readOffer } from './cli/release-offer';
 import { compose } from './compose';
 import { argValue, requireUserData } from './lifecycle/cli-args';
 import { parseEnsureArgs } from './lifecycle/ensure-args';
-import { runEnsureServerMain } from './lifecycle/ensure-server';
+import { oneShot, runEnsureServerMain, supervisorLive } from './lifecycle/ensure-server';
+import { goBack } from './lifecycle/go-back';
 import { writeServerSecret } from './lifecycle/server-secret';
 import type { ShellCore } from './lifecycle/shell';
-import { backUpState } from './lifecycle/state-backup';
+import { backUpState, restoreState } from './lifecycle/state-backup';
 import type { PreviousShim } from './mcp/install';
 import { createServices, type Services } from './services';
 import { PipeTransport, type RpcHandler } from './transport/pipe';
@@ -114,6 +115,24 @@ export async function runServer(
           )),
     });
     if (!result.ok) process.stderr.write(`${result.reason}\n`);
+    return { code: result.ok ? 0 : 1 };
+  }
+  if (args.includes('--go-back')) {
+    const secret = readServerSecret(userData);
+    const ask = (method?: 'server.restart') =>
+      oneShot(names.serverEndpoint, secret ?? '', version, method);
+    const result = await goBack({
+      hello: async () => (secret === null ? null : (await ask()).hello),
+      restart: async () => (await ask('server.restart')).error,
+      supervisorLive: () =>
+        supervisorLive(names.supervisorName, () =>
+          hcClient(names, hcEnv, (line) => process.stderr.write(`${line}\n`)),
+        ),
+      restore: () => restoreState(userData),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: Date.now,
+    });
+    process.stdout.write(`${result.lines.join('\n')}\n`);
     return { code: result.ok ? 0 : 1 };
   }
   const form = argValue(args, '--form') === 'full' ? 'full' : 'lite';

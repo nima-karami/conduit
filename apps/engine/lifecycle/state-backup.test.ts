@@ -1,8 +1,16 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
-import { BACKUP_DIR, backUpState } from './state-backup';
+import { BACKUP_DIR, backUpState, restoreState } from './state-backup';
 
 const day = (n: number) => new Date(Date.UTC(2027, 0, n));
 const preview = (n: number) => `0.86.0-preview.${n}`;
@@ -86,4 +94,44 @@ it('leaves no half backup, and does not call the next one a Stable', () => {
   expect(list()).toEqual([]);
   expect(readFileSync(path.join(dir, BACKUP_DIR, 'last-start.json'), 'utf8')).toContain(preview(2));
   expect(existsSync(path.join(dir, 'sessions.json'))).toBe(true);
+});
+
+it('puts back only what a Stable could not read, and keeps the newer file', () => {
+  const { dir, put } = profile();
+  put('scheduler.json', '{"version":2,"runs":["old"]}');
+  backUpState(dir, preview(1), day(1));
+  put('sessions.json', '{"version":2,"sessions":["one","two"]}');
+  put('scheduler.json', '{"version":2,"runs":["old","new"]}');
+  put('agents.json', '["mine"]');
+  // Made from a Preview, so it holds the newer format too.
+  const later = backUpState(dir, preview(2), day(2)) ?? '';
+  expect(readFileSync(path.join(later, 'sessions.json'), 'utf8')).toContain('two');
+
+  expect(restoreState(dir)).toEqual(['sessions.json']);
+  const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+  expect(read('sessions.json')).toBe('{"version":1,"sessions":["one"]}');
+  expect(read('scheduler.json')).toContain('new');
+  expect(read('agents.json')).toContain('mine');
+  const kept = path.join(dir, BACKUP_DIR, readdirSync(path.join(dir, BACKUP_DIR))[0], 'newer');
+  expect(readFileSync(path.join(kept, 'sessions.json'), 'utf8')).toContain('two');
+  // Back on a version that doesn't say it ran, then the same Preview again.
+  expect(backUpState(dir, preview(2), day(3))).toMatch(/-from-stable$/);
+});
+
+it('does not put back a file that was already unreadable', () => {
+  const { dir, put } = profile();
+  put('projects.json', '{"vers');
+  backUpState(dir, preview(1), day(1));
+  put('projects.json', '{"version":1,"projects":["mine"]}');
+  expect(restoreState(dir)).toEqual([]);
+  expect(readFileSync(path.join(dir, 'projects.json'), 'utf8')).toContain('mine');
+});
+
+it('has nothing to put back without a backup, or for a file that is gone', () => {
+  const { dir } = profile();
+  expect(restoreState(dir)).toEqual([]);
+  backUpState(dir, preview(1), day(1));
+  rmSync(path.join(dir, 'sessions.json'));
+  expect(restoreState(dir)).toEqual([]);
+  expect(existsSync(path.join(dir, 'sessions.json'))).toBe(false);
 });
