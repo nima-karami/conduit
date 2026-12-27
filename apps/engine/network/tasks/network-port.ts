@@ -133,7 +133,6 @@ export function signedInNetwork(d: Deps): NetworkPort {
     agents: m.agents.filter((a) => a.state === 'ready').map((a) => a.cli),
     sessions: entries().filter((e) => e.machineId === m.id).length,
     last_seen: new Date(m.lastSeen).toISOString(),
-    survives_logout: null,
   });
   const knownSession = (machine: string, session: string) =>
     entries().find((row) => row.machineId === machine && row.sessionId === session);
