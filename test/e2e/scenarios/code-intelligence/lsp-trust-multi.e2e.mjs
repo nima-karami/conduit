@@ -3,12 +3,13 @@
  * B2 an untrusted folder with `.py` + `.rs` + `.cpp` open starts no server process and raises ONE
  * prompt listing every server's tools, one line each; B9 with an extensionless Python script
  * active, the palette's "Trust Current Folder" names Python.
+ * A project opened through a linked folder is asked about by that name, and trusting it starts Python.
  *
  * Needs basedpyright, rust-analyzer and clangd — an absent server is never a trust question, so
  * without them there is no prompt to check. Fails, never skips, when one is missing.
  * Run: node test/e2e/run-smoke.mjs lsp-trust-multi   (needs `npm run build` first)
  */
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDoc } from '../../goto-matrix.mjs';
@@ -138,4 +139,20 @@ runScenario('lsp-trust-multi', async ({ app, page, userDataDir, log }) => {
   log(`B9 palette prompt → ${why}`);
   assert(why.startsWith('Python navigation runs tools from this project'), `prompt names: ${why}`);
   log('B9 extensionless Python script active → the palette prompt names Python ✓');
+
+  // ── A linked folder ──
+  await promptBox.getByRole('button', { name: /Don.t Trust/ }).click();
+  await promptBox.waitFor({ state: 'detached', timeout: 10_000 });
+  const linked = join(mkdtempSync(join(tmpdir(), 'conduit-trust-link-')), 'linked-py');
+  symlinkSync(join(dir, 'py'), linked, 'junction');
+  const linkedSid = await openSession(page, { path: linked });
+  await openDoc(app, page, linkedSid, join(linked, 'app', 'main.py'));
+  await promptBox.waitFor({ state: 'visible', timeout: 30_000 });
+  await promptBox
+    .getByRole('button', { name: /^Trust/ })
+    .first()
+    .click();
+  const viaLink = (s) => s.root.replace(/\\/g, '/').includes('/linked-py');
+  await waitServerState(page, 'python', 'ready', log, 60_000, viaLink);
+  log('a project opened through a linked folder starts Python once trusted ✓');
 });
