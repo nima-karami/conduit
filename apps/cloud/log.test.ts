@@ -1,5 +1,6 @@
+import { networkErrorCode } from '@conduit/protocol/network/result';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { createCloudLog, type EventName, events } from './log';
+import { createCloudLog, declaredRoutes, type EventName, events } from './log';
 
 function collect(now: () => number = () => 0) {
   const lines: string[] = [];
@@ -52,6 +53,39 @@ describe('the Cloud log', () => {
     expect(records()).toHaveLength(11);
     const count = records().reduce((sum, r) => sum + (r.attributes.repeats ?? 1), 0);
     expect(count).toBe(500);
+  });
+
+  it('holds a flood over many routes and results to 60 lines a minute, and counts the rest', () => {
+    const routes = Array.from({ length: 30 }, (_, i) => `GET flood/${i}`);
+    for (const route of routes) declaredRoutes.add(route);
+    onTestFinished(() => {
+      for (const route of routes) declaredRoutes.delete(route);
+    });
+    let now = 0;
+    const { log, records } = collect(() => now);
+    const flood = () => {
+      for (let round = 0; round < 5; round++)
+        for (const route of routes)
+          for (const result of networkErrorCode.options)
+            log.event('request.refused', { ...refusal, route, result });
+    };
+    flood();
+    expect(records()).toHaveLength(60);
+    expect(log.counted().limitedLines).toBeGreaterThan(0);
+    // It takes nothing from the other kinds.
+    log.event('request.failed', { ...refusal, status: 503 });
+    log.event('handler.fault', {}, new Error());
+    expect(
+      records()
+        .slice(60)
+        .map((r) => r.event),
+    ).toContain('request.failed');
+    expect(records().at(-1).event).toBe('handler.fault');
+    now = 60_000;
+    const before = records().length;
+    flood();
+    const later = records().slice(before);
+    expect(later.filter((r) => r.event === 'request.refused')).toHaveLength(60);
   });
 
   it('writes no text of an error, of its cause, or of a folder', () => {

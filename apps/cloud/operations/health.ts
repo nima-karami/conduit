@@ -25,7 +25,7 @@ export function createHealthModule(
     data: string;
     log: CloudLog;
     requests(): Record<string, unknown>;
-    relay(): { connections(): number; takeSentBytes(): number };
+    relay(): { connections(): number; takeRefusals(): number; takeSentBytes(): number };
   },
 ): CloudModule {
   const { data, log } = options;
@@ -43,6 +43,7 @@ export function createHealthModule(
       loopDelayP99Ms: Math.round(loopDelayP99Ms),
       ...options.requests(),
       relayConnections: options.relay().connections(),
+      relayRefused: options.relay().takeRefusals(),
       databaseMb: read(() => Math.round(statSync(join(data, 'cloud.sqlite')).size / MiB)),
       freeDiskMb: read(() => {
         const disk = statfsSync(data);

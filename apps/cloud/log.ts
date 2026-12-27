@@ -25,7 +25,7 @@ const TYPES = [
   'ZodError',
 ];
 const CODES =
-  /^(MISSING_PROXY_ADDRESS|PROVIDER_API|TOKEN_EXCHANGE|ERR_SQLITE_ERROR|ERR_SQLITE_BUSY|EACCES|ENOSPC|ECONNREFUSED|ETIMEDOUT|ENOENT|EIO|ESOCKET|EAUTH|ECONNECTION)$/;
+  /^(MISSING_PROXY_ADDRESS|PROVIDER_API|TOKEN_EXCHANGE|ERR_SQLITE_ERROR|ERR_SQLITE_BUSY|EACCES|EPERM|EROFS|ENOSPC|EMFILE|EADDRINUSE|ECONNREFUSED|ECONNRESET|EPIPE|ENOTFOUND|ETIMEDOUT|ENOENT|EIO|ESOCKET|EAUTH|ECONNECTION)$/;
 
 /** `route` is one of our own patterns, filled in as the routes are registered. */
 type Kind = 'id' | 'number' | 'route' | readonly string[] | { list: Fields };
@@ -79,7 +79,7 @@ const request = (level: Event['level'], message: string): Event => ({
   limited: true,
   fields: {
     route: 'route',
-    result: ['ok', ...networkErrorCode.options],
+    result: ['ok', 'aborted', ...networkErrorCode.options],
     status: 'number',
     durationMs: 'number',
   },
@@ -123,11 +123,13 @@ export const events = {
         },
       },
       relayConnections: 'number',
+      relayRefused: 'number',
       errorGroups: { list: { group: 'id', count: 'number' } },
       databaseMb: 'number',
       freeDiskMb: 'number',
       droppedFields: 'number',
       droppedLines: 'number',
+      limitedLines: 'number',
     },
   },
   ...(Object.fromEntries(
@@ -146,6 +148,7 @@ export interface CloudLog {
   counted(): {
     droppedFields: number;
     droppedLines: number;
+    limitedLines: number;
     errorGroups: { group: string; count: number }[];
   };
   /** Writes the counts of repeats still open. */
@@ -155,6 +158,25 @@ export interface CloudLog {
 /** Lines waiting for a slow journal stay in memory, so past this they are dropped. */
 const BACKLOG_BYTES = 1024 * 1024;
 const MAX_GROUPS = 200;
+/**
+ * For each kind of request record. The limiter allows ten for one route and result, but a caller can
+ * make hundreds of such pairs, and together those would push everything else out of the journal.
+ */
+const REQUEST_LINES_PER_MINUTE = 60;
+const LAST_LINE_MS = 200;
+
+/** Waits for a slow reader, but not for long: the process is ending. */
+function writeLast(line: string): void {
+  let rest = Buffer.from(`${line}\n`);
+  const until = Date.now() + LAST_LINE_MS;
+  while (rest.length)
+    try {
+      rest = rest.subarray(writeSync(1, rest));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EAGAIN' || Date.now() > until) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+}
 
 export function createCloudLog(o: {
   version: string;
@@ -171,6 +193,8 @@ export function createCloudLog(o: {
   const limiter = createErrorLimiter();
   let droppedFields = 0;
   let droppedLines = 0;
+  let limitedLines = 0;
+  const budgets = new Map<string, { from: number; lines: number }>();
   const groups = new Map<string, number>();
   let watching = false;
 
@@ -180,7 +204,7 @@ export function createCloudLog(o: {
       process.stdout.on('error', () => droppedLines++);
       watching = true;
     }
-    if (last) writeSync(1, `${line}\n`);
+    if (last) writeLast(line);
     else if (process.stdout.writableLength > BACKLOG_BYTES) return false;
     else process.stdout.write(`${line}\n`);
     return true;
@@ -219,8 +243,24 @@ export function createCloudLog(o: {
     return { ...known(own), ...(cause && { cause: known(cause) }), frames };
   }
 
+  function withinBudget({ scope, msg }: LogRecord): boolean {
+    if (scope !== 'request') return true;
+    const at = now();
+    let budget = budgets.get(msg);
+    // A clock that was set back starts a new minute, too.
+    if (!budget || at < budget.from || at - budget.from >= 60_000) {
+      budget = { from: at, lines: 0 };
+      budgets.set(msg, budget);
+    }
+    return ++budget.lines <= REQUEST_LINES_PER_MINUTE;
+  }
+
   function send(records: LogRecord[]): void {
     for (const r of records) {
+      if (!withinBudget(r)) {
+        limitedLines++;
+        continue;
+      }
       let line = formatRecord(r, source);
       if (r.data?.error) {
         // Error Reporting reads this field.
@@ -268,9 +308,10 @@ export function createCloudLog(o: {
         .sort((a, b) => b[1] - a[1])
         .slice(0, 10)
         .map(([group, count]) => ({ group, count }));
-      const out = { droppedFields, droppedLines, errorGroups };
+      const out = { droppedFields, droppedLines, limitedLines, errorGroups };
       droppedFields = 0;
       droppedLines = 0;
+      limitedLines = 0;
       groups.clear();
       return out;
     },
@@ -287,7 +328,9 @@ export const cloudLog = createCloudLog({
 });
 
 export function recordCrashes(): void {
-  process.on('uncaughtExceptionMonitor', (error) =>
-    cloudLog.event('process.uncaught_error', {}, error),
-  );
+  // Not the monitor event: after it Node prints the error's text, which ends up in the same journal.
+  process.on('uncaughtException', (error) => {
+    cloudLog.event('process.uncaught_error', {}, error);
+    process.exit(1);
+  });
 }

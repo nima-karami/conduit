@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { networkTransaction } from '@conduit/node-support/database';
 import { isCloudOrigin } from '@conduit/protocol/network/cloud-caller';
 import { parseStrictJson } from '@conduit/protocol/strict-json';
-import fastify, { type FastifyRequest } from 'fastify';
+import fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { createDirectoryModule } from './directory/module';
 import { createRouting } from './directory/snapshots';
@@ -13,7 +13,15 @@ import { createContext, type Mailer } from './identity/accounts';
 import { createSigner } from './identity/devices';
 import { createIdentityModule } from './identity/module';
 import type { Providers } from './identity/providers';
-import { check, cookie, createLimiter, errors, hash, setCookie } from './identity/sessions';
+import {
+  check,
+  cookie,
+  createLimiter,
+  errors,
+  Failure,
+  hash,
+  setCookie,
+} from './identity/sessions';
 import { createLibraryModule } from './library/module';
 import { cloudLog, recordCrashes } from './log';
 import { createMailer } from './mail/email';
@@ -140,16 +148,18 @@ export async function startCloud(options: {
   });
   const limit = createLimiter(options.clock ?? Date.now);
   let pinning = false;
-  const blocked = (req: FastifyRequest) =>
-    pinning &&
-    req.routeOptions.url !== '/v2/heartbeat' &&
-    (req.method !== 'GET' || req.url.startsWith('/v2/auth/'));
+  function refuseWhilePinned(req: FastifyRequest, reply: FastifyReply) {
+    if (!pinning || req.routeOptions.url === '/v2/heartbeat') return;
+    if (req.method === 'GET' && !req.url.startsWith('/v2/auth/')) return;
+    requests.deliberate(reply.raw);
+    throw new Failure('cloud_unreachable');
+  }
   let backingUp: Promise<void> | undefined;
   const running = new Set<Promise<unknown>>();
   app.addHook('onRoute', (route) => {
     const handler = route.handler;
     route.handler = async function (req, reply) {
-      check(!blocked(req), 'cloud_unreachable');
+      refuseWhilePinned(req, reply);
       const task = Promise.resolve().then(() => handler.call(this, req, reply));
       running.add(task);
       try {
@@ -159,8 +169,8 @@ export async function startCloud(options: {
       }
     };
   });
-  app.addHook('onRequest', async (req) => {
-    check(!blocked(req), 'cloud_unreachable');
+  app.addHook('onRequest', async (req, reply) => {
+    refuseWhilePinned(req, reply);
     limit(req);
   });
   requestSlots(app, options.requestLimits);

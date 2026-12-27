@@ -86,21 +86,24 @@ systemd the journal holds it. It writes no log file. Install
 covers the whole computer's journal, so use the host for Conduit Cloud only.
 
 ```sh
-journalctl -u conduit-network -o cat | jq -c 'select(.severity=="ERROR" or .severity=="FATAL")'
-journalctl -u conduit-network -o cat | jq -c 'select(.trace_id=="<32 hex digits>")'
+journalctl -u conduit-network -o cat | jq -cR 'fromjson? | select(.severity=="ERROR" or .severity=="FATAL")'
+journalctl -u conduit-network -o cat | jq -cR 'fromjson? | select(.trace_id=="<32 hex digits>")'
 ```
+
+`fromjson?` skips the lines that systemd and Node write themselves.
 
 | Event | When |
 |---|---|
-| `cloud.ready`, `cloud.start_failed`, `process.uncaught_error` | Start, and an error that ends the process |
-| `request.refused`, `request.failed`, `request.slow` | A request that was refused, failed, or took over 2 seconds. Other requests are only counted |
+| `cloud.ready`, `cloud.start_failed`, `process.uncaught_error` | Start, and an error that ends the process. After `cloud.start_failed`, check the configuration, the data directory and the port |
+| `request.refused`, `request.failed`, `request.slow` | A request that was refused, failed, or took over 2 seconds. A slow one whose caller left has the result `aborted`. Other requests are only counted. Writes refused during a backup, and requests during a stop, are refusals |
 | `<place>.fault` | A fault, such as `handler.fault` or `library.fault`, with its type, code and stack frames |
 | `invites.key_replaced` | A damaged invitation key was replaced |
-| `health.summary` | Every 5 minutes and at a normal stop: memory, request counts and times, relay connections, errors, disk |
+| `health.summary` | Every 5 minutes and at a normal stop: memory, request counts and times, relay connections and how many were refused, errors, disk |
 | `traffic.summary` | Every hour and at a normal stop: the seconds covered and `relayBytes`, the bytes the relay sent |
 
 Ten records a minute are written for one route and result, and for one fault.
-The rest become one record with a `repeats` count. A record holds no name,
+The rest become one record with a `repeats` count. Each `request` event also
+stops at 60 lines a minute in all; `limitedLines` counts what was left out. A record holds no name,
 address, id of a person or device, path, query, header, body or error text. Its
 `trace_id` is the one the caller sent. An unknown address is `unmatched`.
 

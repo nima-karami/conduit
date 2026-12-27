@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
+import { Agent, request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,6 +48,26 @@ function send(method: Method, url: string, headers: Record<string, string> = {},
     headers: { host: 'cloud.test', 'content-type': 'application/json', ...headers },
   });
 }
+/** On the real listening server, so that the caller can leave in the middle of it. */
+async function beginUpload() {
+  const upload = request({
+    port: new URL(f.url).port,
+    host: '127.0.0.1',
+    path: '/v2/mail/ack',
+    method: 'POST',
+    headers: {
+      host: 'cloud.test',
+      'content-type': 'application/json',
+      'content-length': '100',
+      traceparent,
+    },
+  });
+  upload.on('error', () => {});
+  const received = once(f.app.server, 'request');
+  upload.write('{');
+  const [, response] = await received;
+  return { upload, closed: once(response, 'close') };
+}
 const signed = (token: string) => ({ authorization: `Bearer ${token}`, traceparent });
 const requests = () => log.records().filter((r) => r.event.startsWith('request.'));
 /** Records are written as each response closes, which can be just after the caller has it. */
@@ -62,23 +82,42 @@ describe('a record for each request that is refused, fails or is slow', () => {
   });
 
   it.each([
-    ['an early hook', 'GET', '/v2/health', { origin: 'https://wrong.test' }, 'GET health', 403],
-    ['a signed-out reply', 'GET', '/v2/account', {}, 'GET account', 401],
-    ['a Library hook', 'GET', '/v2/library/x/current', {}, 'GET library/:network/current', 401],
-    ['the batch hook', 'POST', '/v2/mail/batch', {}, 'POST mail/batch', 401],
-    ['an unknown address', 'GET', '/v2/code/secret', {}, 'unmatched', 404],
-  ] as const)('records a refusal by %s once', async (_, method, url, headers, route, status) => {
-    await start();
-    const reply = await send(method, url, { ...headers, traceparent });
-    expect(reply.statusCode).toBe(status);
-    await recorded(1);
-    expect(requests()[0]).toMatchObject({
-      event: 'request.refused',
-      severity: 'INFO',
-      trace_id: TRACE,
-      attributes: { route, status, durationMs: expect.any(Number), result: expect.any(String) },
-    });
-  });
+    [
+      'an early hook',
+      'GET',
+      '/v2/health',
+      { origin: 'https://wrong.test' },
+      'GET health',
+      403,
+      'no_access',
+    ],
+    ['a signed-out reply', 'GET', '/v2/account', {}, 'GET account', 401, 'signed_out'],
+    [
+      'a Library hook',
+      'GET',
+      '/v2/library/x/current',
+      {},
+      'GET library/:network/current',
+      401,
+      'signed_out',
+    ],
+    ['the batch hook', 'POST', '/v2/mail/batch', {}, 'POST mail/batch', 401, 'signed_out'],
+    ['an unknown address', 'GET', '/v2/code/secret', {}, 'unmatched', 404, 'not_found'],
+  ] as const)(
+    'records a refusal by %s once',
+    async (_, method, url, headers, route, status, result) => {
+      await start();
+      const reply = await send(method, url, { ...headers, traceparent });
+      expect(reply.statusCode).toBe(status);
+      await recorded(1);
+      expect(requests()[0]).toMatchObject({
+        event: 'request.refused',
+        severity: 'INFO',
+        trace_id: TRACE,
+        attributes: { route, status, durationMs: expect.any(Number), result },
+      });
+    },
+  );
 
   it('records a body over the limit, and answers as before', async () => {
     await start();
@@ -144,6 +183,103 @@ describe('a record for each request that is refused, fails or is slow', () => {
       severity: 'WARN',
       attributes: { route: 'GET health', result: 'ok', status: 200, durationMs: 3000 },
     });
+    for (let i = 0; i < 2; i++) await send('GET', '/v2/account');
+    // One route with two quick requests and one slow one.
+    vi.mocked(f.ctx.db.prepare).mockImplementation(prepare);
+    for (let i = 0; i < 2; i++) await send('GET', '/v2/health');
+    await f.close();
+    expect(log.of('health.summary')[0].attributes?.routes).toContainEqual({
+      route: 'GET health',
+      count: 3,
+      faults: 0,
+      p50Ms: 1,
+      p95Ms: 5000,
+    });
+  });
+
+  it('records a request that its caller gave up on after a long wait', async () => {
+    await start();
+    let at = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => at);
+    const { upload, closed } = await beginUpload();
+    at = 30_000;
+    upload.destroy();
+    await closed;
+    expect(requests()).toEqual([
+      expect.objectContaining({
+        event: 'request.slow',
+        trace_id: TRACE,
+        attributes: { route: 'POST mail/ack', result: 'aborted', durationMs: 30_000 },
+      }),
+    ]);
+  });
+
+  it('takes a write refused during a backup as a refusal, not a fault', async () => {
+    await start();
+    const target = join(tmpdir(), `cloud-log-backup-${randomUUID()}`);
+    cleanup.push(() => rm(target, { recursive: true, force: true }));
+    const pending = f.backup(target);
+    const reply = await send('POST', '/v2/mail/ack', signed(f.a.token), '{}');
+    await pending;
+    expect(reply.statusCode).toBe(503);
+    await recorded(1);
+    expect(requests()[0]).toMatchObject({
+      event: 'request.refused',
+      attributes: { route: 'POST mail/ack', result: 'cloud_unreachable', status: 503 },
+    });
+    await f.close();
+    expect(log.of('health.summary')[0].attributes).toMatchObject({ refused: 1, faults: 0 });
+  });
+
+  it('takes a request that comes during a stop as a refusal, not a fault', async () => {
+    const stopping = Promise.withResolvers<void>();
+    const goOn = Promise.withResolvers<void>();
+    cleanup.push(goOn.resolve);
+    await start({
+      modules: [
+        () => ({
+          migrations: [],
+          async close() {},
+          register(app) {
+            app.addHook('preClose', async () => {
+              stopping.resolve();
+              await goOn.promise;
+            });
+          },
+        }),
+      ],
+    });
+    // The server takes no new connection by then, so this needs one that is already open.
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    cleanup.push(() => agent.destroy());
+    const status = async () => {
+      const call = request(`${f.url}/v2/health`, { agent, headers: { host: 'cloud.test' } }).end();
+      const [response] = await once(call, 'response');
+      response.resume();
+      await once(response, 'end');
+      return response.statusCode;
+    };
+    expect(await status()).toBe(200);
+    const closed = f.close();
+    await stopping.promise;
+    expect(await status()).toBe(503);
+    goOn.resolve();
+    await closed;
+    expect(requests()).toEqual([
+      expect.objectContaining({
+        event: 'request.refused',
+        attributes: expect.objectContaining({ result: 'cloud_unreachable', status: 503 }),
+      }),
+    ]);
+  });
+
+  it('writes the open counts of repeats at a stop', async () => {
+    await start();
+    for (let i = 0; i < 13; i++) await send('GET', '/v2/account');
+    await recorded(10);
+    await f.close();
+    expect(requests()).toHaveLength(11);
+    expect(requests().at(-1)?.attributes).toMatchObject({ route: 'GET account', repeats: 3 });
   });
 
   it('leaves the same trace id in the caller’s record and its own', async () => {
@@ -180,20 +316,7 @@ describe('health.summary', () => {
       signed(f.a.token),
       JSON.stringify({ name: 'x', permissions: [], maxLevel: 'view' }),
     );
-    // A real listening server, so that a caller can leave in the middle of an upload.
-    const { port } = new URL(f.url);
-    const upload = request({
-      port,
-      host: '127.0.0.1',
-      path: '/v2/mail/ack',
-      method: 'POST',
-      headers: { host: 'cloud.test', 'content-type': 'application/json', 'content-length': '100' },
-    });
-    upload.on('error', () => {});
-    const received = once(f.app.server, 'request');
-    upload.write('{');
-    const [, response] = await received;
-    const closed = once(response, 'close');
+    const { upload, closed } = await beginUpload();
     upload.destroy();
     await closed;
     await recorded(2);
@@ -395,7 +518,12 @@ describe('the built server', () => {
     await writeFile(file, JSON.stringify(config));
     const child = spawn(process.execPath, [...preload, join(out, 'server.mjs'), '--config', file]);
     cleanup.push(() => void child.kill('SIGKILL'));
-    return { child, ...run(child) };
+    // Under systemd both streams end up in the one journal.
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    return { child, stderr: () => stderr, ...run(child) };
   };
 
   it('says why it could not start, without the text', async () => {
@@ -435,6 +563,6 @@ describe('the built server', () => {
       severity: 'FATAL',
       error: { type: 'RangeError' },
     });
-    expect(server.lines.join()).not.toContain('private-text');
+    expect(server.lines.join() + server.stderr()).not.toContain('private-text');
   });
 });

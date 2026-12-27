@@ -16,7 +16,14 @@ export const callerTrace = (req: { headers: IncomingMessage['headers'] }) =>
 /** Never the address asked for: it can hold a code or an id. */
 const named = (method: string, pattern: string) => `${method} ${pattern.replace(/^\/(v2\/)?/, '')}`;
 
-type Entry = { since: number; route: string; result?: string; trace?: string };
+type Entry = {
+  since: number;
+  route: string;
+  result?: string;
+  trace?: string;
+  /** A 503 that is meant: a request that comes during a stop or a backup. */
+  deliberate: boolean;
+};
 type Route = { count: number; faults: number; times: number[] };
 
 function percentile({ count, times }: Route, share: number) {
@@ -42,7 +49,7 @@ export function trackRequests(app: FastifyInstance, log: CloudLog) {
     const durationMs = Math.round(performance.now() - entry.since);
     const status = res.statusCode;
     const aborted = !res.writableFinished;
-    const fault = !aborted && status >= 500;
+    const fault = !aborted && status >= 500 && !entry.deliberate;
     const refused = !aborted && !fault && status >= 400;
     totals.requests++;
     if (aborted) totals.aborted++;
@@ -58,20 +65,33 @@ export function trackRequests(app: FastifyInstance, log: CloudLog) {
     const bucket = BOUNDS.findIndex((bound) => durationMs <= bound);
     route.times[bucket < 0 ? BOUNDS.length - 1 : bucket]++;
     const slow = durationMs > SLOW_MS;
-    if (aborted || !(fault || refused || slow)) return;
+    if (!(fault || refused || slow)) return;
     // Answers that are not a NetworkResult, such as an unknown address, have only their status.
-    const fallback = fault ? 'cloud_unreachable' : status === 404 ? 'not_found' : 'invalid';
-    const result = entry.result ?? (fault || refused ? fallback : 'ok');
+    const fallback = status >= 500 ? 'cloud_unreachable' : status === 404 ? 'not_found' : 'invalid';
+    const answered = entry.result ?? (fault || refused ? fallback : 'ok');
+    const result = aborted ? 'aborted' : answered;
     const event = fault ? 'request.failed' : slow ? 'request.slow' : 'request.refused';
     withTrace(entry.trace, () =>
-      log.event(event, { route: entry.route, result, status, durationMs }),
+      log.event(event, {
+        route: entry.route,
+        result,
+        // Nobody received one.
+        status: aborted ? undefined : status,
+        durationMs,
+      }),
     );
   }
 
   function track(req: IncomingMessage, res: ServerResponse): Entry {
     let entry = open.get(res);
     if (entry) return entry;
-    entry = { since: performance.now(), route: 'unmatched', trace: callerTrace(req) };
+    entry = {
+      since: performance.now(),
+      route: 'unmatched',
+      trace: callerTrace(req),
+      // Until a hook runs: Fastify answers 503 ahead of the hooks only while it is closing.
+      deliberate: true,
+    };
     open.set(res, entry);
     const tracked = entry;
     res.once('close', () => finish(tracked, res));
@@ -86,6 +106,7 @@ export function trackRequests(app: FastifyInstance, log: CloudLog) {
   });
   app.addHook('onRequest', async (req, reply) => {
     const entry = track(req.raw, reply.raw);
+    entry.deliberate = false;
     const pattern = req.routeOptions.url;
     if (pattern) entry.route = named(req.method, pattern);
   });
@@ -98,6 +119,11 @@ export function trackRequests(app: FastifyInstance, log: CloudLog) {
   });
 
   return {
+    /** The refusal that follows is meant, whatever its status says. */
+    deliberate(res: ServerResponse) {
+      const entry = open.get(res);
+      if (entry) entry.deliberate = true;
+    },
     /** The counts since the last call. */
     counted() {
       const out = {
