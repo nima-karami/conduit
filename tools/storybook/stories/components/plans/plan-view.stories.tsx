@@ -53,6 +53,14 @@ export const Populated: Story = {
   play: async ({ canvas }) => expect(await canvas.findByText('Catalogue release')).toBeVisible(),
 };
 export const Loading: Story = {
+  // It has nothing in it to be tall with: the pane around it gives the height.
+  decorators: [
+    (Story) => (
+      <div style={{ height: 640 }}>
+        <Story />
+      </div>
+    ),
+  ],
   parameters: { host: { on: { 'plan:load': fn() } } satisfies StoryHostSpec },
   play: async ({ canvas }) =>
     expect(await canvas.findByText('Loading plan', undefined, { timeout: 3000 })).toHaveAttribute(

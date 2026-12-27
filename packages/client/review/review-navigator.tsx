@@ -163,14 +163,9 @@ export function ReviewNavigator({
     setBulkMenu({ ...placement, items });
   };
 
-  const count =
-    model === null
-      ? '…'
-      : model.groups
-        ? `${plural(files.length, 'change')} · ${plural(model.groups.length, 'repo')}`
-        : working
-          ? plural(files.length, 'change')
-          : plural(files.length, 'file');
+  const count = model?.groups
+    ? `${plural(files.length, 'change')} · ${plural(model.groups.length, 'repo')}`
+    : plural(files.length, working ? 'change' : 'file');
   const stat = headerStat(linesPending, totalAdd, totalDel);
   const statText = headerStatText(stat);
 
@@ -178,19 +173,13 @@ export function ReviewNavigator({
     <div className="changes__header">
       <span
         className="changes__header-summary"
-        title={
-          model !== null && files.length === 0
-            ? undefined
-            : statText
-              ? `${count} ${statText}`
-              : count
-        }
+        title={files.length === 0 ? undefined : statText ? `${count} ${statText}` : count}
       >
         {/* With no files the list below says so. */}
-        {(model === null || files.length > 0) && (
+        {files.length > 0 && (
           <>
             <span className="changes__header-count">{count}</span>
-            {model !== null && <HeaderDiffstat stat={stat} />}
+            <HeaderDiffstat stat={stat} />
           </>
         )}
       </span>
@@ -225,7 +214,13 @@ export function ReviewNavigator({
     </div>
   );
 
-  if (model === null) return <div className="rnav">{header}</div>;
+  if (model === null)
+    return (
+      <div className="rnav">
+        {header}
+        <Waiting kind="changes" label={STR.loading} room={160} />
+      </div>
+    );
 
   const blocks: NavBlock[] = model.groups
     ? model.groups.map(groupBlock)
