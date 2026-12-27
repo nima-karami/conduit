@@ -76,6 +76,27 @@ describe('verify.yml', () => {
       for (const result of NOT_PASSED) expect(records({ [job]: result }), job).toBe(false);
   });
 
+  it('ends with one check that passes only when all the others did', () => {
+    const last = jobs['all-checks'];
+    expect([...(last.needs ?? [])].sort()).toEqual(
+      Object.keys(jobs)
+        .filter((job) => job !== 'all-checks')
+        .sort(),
+    );
+    expect(last.if).toBe('always()');
+    expect(last.steps[0].run).toContain('[ "$PASSED" = true ]');
+    const all = { evidence: 'success', fresh: 'success', deployment: 'success', record: 'success' };
+    const passes = (patch = {}, evidence = 'false') =>
+      jobRuns({ if: last.steps[0].env?.PASSED }, results({ ...all, ...patch }, reused(evidence)));
+    expect(passes()).toBe(true);
+    // The tree passed before: the rest is skipped on purpose.
+    expect(passes({ record: 'skipped' }, 'true')).toBe(true);
+    for (const job of Object.keys(all))
+      for (const result of NOT_PASSED) expect(passes({ [job]: result }), job).toBe(false);
+    for (const job of ['evidence', 'fresh', 'deployment'])
+      for (const result of NOT_PASSED) expect(passes({ [job]: result }, 'true'), job).toBe(false);
+  });
+
   it('never turns a failing step into a pass, apart from the advisory hotspots', () => {
     for (const [name, job] of Object.entries(jobs)) {
       expect(job['continue-on-error'], name).toBeUndefined();

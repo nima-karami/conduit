@@ -358,3 +358,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bubblewrap
           npm run verify:network:deployment
+
+  # The one check that a pull request needs (docs/release/previews.md). GitHub takes a skipped check for a
+  # passed one, also one skipped because an earlier job failed, so requiring the others would let a failure in.
+  all-checks:
+    needs: [evidence, fresh, verify, storybook, storybook-browser, stories, record, deployment]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          PASSED: >-
+            ${{ needs.evidence.result == 'success' &&
+            needs.fresh.result == 'success' &&
+            needs.deployment.result == 'success' &&
+            (needs.evidence.outputs.reused == 'true' || needs.record.result == 'success') }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          [ "$PASSED" = true ]
