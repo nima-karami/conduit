@@ -1049,8 +1049,16 @@ export type HostToWebview =
         /** This build can never update itself; `message` says why and what to do. */
         | 'unsupported'
         /** macOS rejected the downloaded update's signature; the installed version is untouched. */
-        | 'refused';
+        | 'refused'
+        /** The setting is Preview, and none was ever published. */
+        | 'no-preview'
+        /** The setting is Stable on an installed Preview, which stays: nothing is offered. */
+        | 'preview-kept';
       version?: string;
+      /** A newer Preview that lacks this system's files. */
+      notReady?: string;
+      /** macOS already has this version and installs it on quit, though the setting changed since. */
+      willInstall?: string;
       releaseNotes?: string;
       percent?: number;
       message?: string;
