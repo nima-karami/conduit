@@ -106,6 +106,8 @@ when, never content), excludes the owner adds, **Locate** for a moved folder, an
 6. Each machine shows, per harness: version in use, **Waiting for you**, **Applying**, **Up to date**, **Conflict**, **Not
    installed** or **Offline**. The session menu shows the version it started with, and "Restart to use version {n}"
    when newer.
+7. Confirmation covers changes that arrive through the Library. It is not a limit on programs that already run
+   on the machine under its owner's account.
 
 ### 2.6 History
 1. Choosing a version opens its changes, and any two can be compared. **Restore** makes a change that brings an old version back, and goes
