@@ -20,6 +20,9 @@ Most severe first. Checked against 0.84.0 (`6dd2a133`). Exploitable security def
 - A session opened from another machine can reply to its parent. Checked live.
 - Its start note names the parent with its machine. Checked live.
 - Another machine cannot speak as an agent here. Three tests added in e4842dc0; each fails when the sender checks are removed.
+- On one machine, `open_session` and `send_message` are safe to repeat. The same request sent twice, in turn or
+  at once, makes one session or one message. Measured on a real engine; no permanent test yet.
+- Locate works between two engines. The `network/folder-browser` scenario passed at 58c7bc8a.
 
 ## Other messages without a handler in the engine
 
