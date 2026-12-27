@@ -71,29 +71,54 @@ an offline machine gets one line at the top, dims what was last read and hides w
 | A terminal on first launch says "Reconnecting — input paused", as the state starts as `connecting` | `app.tsx:872`, `terminal/terminal-link.ts:35` |
 | Text as a loader: "Loading history…", "Loading diff…", "Searching…" and more | `source-control/`, `review/`, `search/` |
 
-**Changes: one material, three sizes.** The Conduit mark melts, runs and becomes the mark again.
+**Changes: one material, three sizes.** Everything that waits is under slow, dark water. Nothing thin, fast or bright.
 
 | Size | Used for | What shows |
 |---|---|---|
-| Page | app start, a page, a dialog, a terminal that connects, a preview | the mark, liquid, in the middle |
-| Content | lists, files, diffs, history, messages | lines of the same liquid, laid out like what comes: code lines, rows, a picture frame, a page, a diagram |
+| Page | app start, a page, a dialog, a terminal that connects, a preview | the real logo, whose own pixels bend and swing back; it is never swapped for another shape |
+| Content | lists, files, diffs, history, messages | a skeleton on the rows of what comes, bent by moving water, with soft light passing over it |
 | Inline | a button at work, a menu row, "Resolving…" | a drop in the place of the control's icon; the label stays |
 
 **Timing, the same everywhere**
 1. For the first 150 ms nothing new is drawn. What was there stays. Most loads end here.
-2. Then the look fades in over 120 ms. It never blocks: when the content is there, it shows at once.
-3. A look that was seen pours into the content (at most 240 ms). One that wasn't seen leaves no trace.
+2. Then the look fades in. It never blocks: the content can be used from the moment it is there.
+3. A look that was seen gives way to the content. One that wasn't seen leaves no trace. Two endings are drawn and the owner chooses:
+   - **Still water (default):** the waves slow down while the skeleton dissolves into the real content, which sharpens as the
+     water comes to rest. 950 ms, readable after about half of it.
+   - **Bubble:** the content grows as a drop from the middle or from the click, with the springs of `motion/body.ts`.
 4. After 10 s one line says what it waits for, with Cancel or Try again where the place has one.
 
-App start is the exception to step 1: the mark is there from the first frame, still, and starts to move after 150 ms. It needs
-no font and no script. Progress that is known (an update) keeps its percentage.
+**App start** is the exception to step 1: the logo is there from the first frame, still, and starts to move after 150 ms, with
+"Control your agents from anywhere" under it. Then the logo flies to its place in the app bar, and the bar and the panels flow
+in as water and part. Their content surfaces and sharpens. About 1.4 s in all; the middle panel is readable after about 0.7 s.
+Progress that is known (an update) is a level of the same water and keeps its percentage.
+
+**Technique**
+- Waiting: one 2D canvas per place at a third of its size, drawn on the CPU 30 times a second. No WebGL context.
+- Arriving: an SVG filter (`feDisplacementMap`, then a blur) on the real DOM content. It is taken off at rest, so text is sharp
+  and can be selected. Chrome moves whole pixels only, so the content is bent twice, half a pixel apart, and averaged.
+- App start: the panels are drawn by one WebGL2 shader for the length of the entrance. Without WebGL2 it fades.
+- The springs step at most 1/240 s. With larger steps the outline breaks into spikes on a slow computer.
+
+Measured with the prototype in headless Chrome on a 745 × 808 panel, on a busy 12-core machine (GTX 1080, and SwiftShader as
+"no graphics card"):
+
+| | Drawing one waiting frame | Arrival, mean / p95 per frame |
+|---|---|---|
+| Still water, graphics card | 2.7 ms | 3.4 / 4.7 ms |
+| Still water, no graphics card | 2.1 ms | 12.1 / 20.1 ms |
+| Bubble, graphics card | 2.3 ms | 4.3 / 16.9 ms |
+| Bubble, no graphics card | 2.2 ms | 14.1 / 29.2 ms |
+
+So without a graphics card the arrival is a 200 ms fade, as `motionAllowed()` already decides for other motion. ASSUMED: Safari
+and Firefox, for the browser version, can run the filter; where not, they get the fade.
 
 **Removed:** the two spinners, the five private line styles, the "Loading…" texts (kept as names for screen readers), and the
 unreachable "Loading…" state (`files/folder-section.tsx:1014`).
 **Kept:** old content with "Updating" while a refresh runs; the "Closing…" scrim; Stop in place of Reload in a web tab.
 
-**Edge cases:** ten panes loading together share one clock, so they move as one; the liquid look needs no GPU and is still in
-reduced motion (a slow change of opacity) and off (no change); a load that fails turns into the error of that place, never an
+**Edge cases:** ten panes loading together share one clock, so they move as one; reduced motion shows a still, blurred skeleton that
+fades in 200 ms, and motion off shows it without the fade; a load that fails turns into the error of that place, never an
 endless look; content that arrives in parts replaces its own lines only; the placeholder has the size of the content where the
 size is known (an image, a PDF page), so nothing jumps.
 
@@ -323,7 +348,7 @@ If it isn't, the lines are kept up to date while output comes in, at the cost of
 |---|---|
 | Nothing typed | the kinds with their signs, Recent |
 | Only a sign | `@` and `>` show the latest used, `/` the recent files; `#` and `$` nothing until two characters |
-| Waiting | old results stay for 150 ms, then the liquid lines, per group |
+| Waiting | old results stay for 150 ms, then a skeleton under water, per group |
 | Partly there | results as they come; the selected row stays selected and doesn't move |
 | No match | one line, and the same words with another kind or without `~` as rows |
 | Limit reached | the last row says how many are shown, and opens the search in Files for `#` |
@@ -403,6 +428,7 @@ Each is drawn as recommended, with the alternative named on the board. None stop
 
 - [high] Header controls — default: version D. Others: A, B, C on the page "Header controls".
 - [high] Side panel — default: A, two panels. Others: B, one tree; C, Changes as the contents list of the review.
+- [high] How loaded content arrives — default: Still water. Other: Bubble.
 - [high] The bell's number counts only what needs me — default: yes; news is a dot. Today messages count too.
 - [normal] Agents that finished come back into the bell, as News — default: yes. They were taken out of the count on purpose; as a
   dot they don't add to it.
