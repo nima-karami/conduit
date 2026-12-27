@@ -106,6 +106,14 @@ it.skipIf(process.platform === 'win32')('opens a file only at the path it was gi
   expect(await openResolved(at('folder/page'))).toBeNull();
 });
 
+it.skipIf(process.platform === 'win32')(
+  'says that a file is gone when its link leads nowhere',
+  async () => {
+    symlinkSync(at('gone'), at('link'));
+    await expect(openResolved(at('link'))).rejects.toMatchObject({ code: 'ENOENT' });
+  },
+);
+
 it('opens no folder, and tells the size of a file that is over the limit', async () => {
   mkdirSync(at('folder'));
   await expect(openRegular(at('folder'))).rejects.toThrow();

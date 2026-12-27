@@ -37,8 +37,10 @@ export async function openResolved(path: string): Promise<FileHandle | null> {
   try {
     file = await openFile(path, NO_LINKS);
   } catch (error) {
-    if (NO_LINKS && (error as NodeJS.ErrnoException).code === 'ELOOP') return null;
-    throw error;
+    if (!NO_LINKS || (error as NodeJS.ErrnoException).code !== 'ELOOP') throw error;
+    // A link that leads nowhere is a file that is gone: this rejects with ENOENT.
+    await realpath(path);
+    return null;
   }
   try {
     const placed = await isAt(file, path);
