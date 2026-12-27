@@ -131,6 +131,7 @@ export class ProjectWatcher {
   }
 
   private open(key: string, dir: string): void {
+    let opening = true;
     try {
       const watch = watchDir(
         dir,
@@ -144,6 +145,10 @@ export class ProjectWatcher {
             this.onWatchLimit?.();
           },
           onSkip: (rel, err) => this.log?.(`skipped unreadable folder ${dir}/${rel}: ${err}`),
+          // A folder that took a while to watch can have changed meanwhile, without an event.
+          onReady: () => {
+            if (!opening) this.missed(key);
+          },
         },
         (event, filename) => this.onEvent(key, filename ?? '', event),
         (err) => {
@@ -153,6 +158,7 @@ export class ProjectWatcher {
           this.live();
         },
       );
+      opening = false;
       this.watches.set(key, watch);
       this.lostKeys.delete(key);
     } catch (e) {
@@ -161,6 +167,13 @@ export class ProjectWatcher {
       this.log?.(`failed to watch ${dir}: ${e}`);
       this.lost(key);
     }
+  }
+
+  private missed(key: string): void {
+    const hit = this.foldersUnder(key);
+    this.onLost?.(hit.map((i) => this.folders[i]));
+    this.dirs = null;
+    this.mark(hit);
   }
 
   private lost(key: string): void {
@@ -189,11 +202,8 @@ export class ProjectWatcher {
     if (this.isBroad(watchKey) && isBroadRootDotfileEvent(filename)) return;
     if (!filename) {
       const hit = this.foldersUnder(watchKey);
-      const lost = hit.map((i) => this.folders[i]);
-      this.onSuspect?.(lost);
-      this.onLost?.(lost);
-      this.dirs = null;
-      this.mark(hit);
+      this.onSuspect?.(hit.map((i) => this.folders[i]));
+      this.missed(watchKey);
       return;
     }
     const segs = filename.split(/[\\/]/).filter(Boolean);
