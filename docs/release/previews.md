@@ -74,3 +74,9 @@ Leave `mac-signing` as it is: releases keep waiting for the owner's click.
 
 **What neither setting protects against:** anything signed in to GitHub as the owner can change these settings. That includes an
 agent on a computer where `gh` uses the owner's account.
+
+## Later
+
+**A version check between machines.** Each Preview is checked against the last Stable only, so two machines on different Previews may not
+understand each other. The app already has the words for it (`peer_incompatible`: "that machine runs a Conduit version that cannot talk to
+this one"), but nothing in the engine or the Cloud sends that answer. A real check would let the app say "update the other machine". Until then, updating both is the remedy.

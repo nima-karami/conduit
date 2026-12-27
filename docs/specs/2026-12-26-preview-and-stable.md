@@ -103,15 +103,14 @@ Where security sits, using the four groups of NIST's Secure Software Development
 
 **Settings → About** gets one choice below the existing status of Updates, called Versions: **Stable** or **Preview**.
 
-- Stable: "Versions that were used as a Preview first."
-- Preview: "Every change soon after it is made. Something may break."
+- Only Preview has a line of its own: "Something may break."
 
 | State | What shows |
 |---|---|
 | Setting is Preview | The check runs every 30 minutes instead of every 4 hours |
 | A Preview is installed | A "Preview" label at the version, whatever the setting is: a Stable must not call itself a Preview |
 | Switched to Preview | A check at once, then the states Updates has today |
-| Switched to Stable while on a Preview | "You keep this Preview. To return to Stable, read the steps first, then install it from the releases page.", with a link to each |
+| Switched to Stable while on a Preview | "You keep this Preview.", with links to the steps below and to the releases page |
 | Switched to Stable with a Preview already downloaded | It isn't installed when Conduit quits. On a Mac, macOS already has it, so the text says that it will still be installed |
 | Offline, or an app that can't update itself | The choice is saved; the message is the one Updates shows today |
 | A newer Preview exists without this system's files | "Preview 12 isn't ready for this system yet", never "up to date". The newest one that has them is offered, if it is newer than the installed one |
@@ -144,7 +143,7 @@ This becomes normal: one updates before the other. Conduit has a protocol number
 - A Preview works with the last Stable on the other machine. A new message is sent only when the other side said it understands it.
 - **Nothing in CI checks this today.** `npm run test:compatibility:builds` exists, but no workflow runs it. Slice 1 runs it against the last Stable for each Preview, and a failure stops
   the Preview for every system.
-- Two machines can run different Previews. Slice 2 measures whether the version check between machines covers that, and fixes it if not.
+- Two machines can run different Previews. Nothing checks that, and for now it stays so: both follow `main` closely. See [Later](../release/previews.md#later).
 - Conduit Cloud is updated first, and always works with the last Stable.
 
 Conduit Lite stays on Stable. Neither of the owner's machines uses it: Awby is a full install.

@@ -63,7 +63,7 @@ const answering = (status: Omit<UpdateStatus, 'type'>, version?: string) =>
     },
   });
 const pick = (name: string) => async (page: HTMLElement) => {
-  await userEvent.click(await within(page).findByRole('radio', { name }));
+  await userEvent.click(await within(page).findByRole('radio', { name: new RegExp(`^${name}`) }));
 };
 
 export const Preview = screenStory('settings-about/preview', {

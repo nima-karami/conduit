@@ -2093,16 +2093,14 @@ function UpdateChannelControl({
         label={t.channel}
         value={channel}
         options={[
-          { id: 'stable', label: t.stable, describedBy: 'about-channel-hint' },
-          { id: 'preview', label: t.preview, describedBy: 'about-channel-hint' },
+          { id: 'stable', label: t.stable },
+          { id: 'preview', label: t.preview, name: `${t.preview}. ${t.previewHint}` },
         ]}
         onChange={(updateChannel) => update({ updateChannel })}
         // Each value walked through would be saved, and the update on offer taken back.
         selectOnArrow={false}
       />
-      <p className="about__channelnote" id="about-channel-hint">
-        {channel === 'preview' ? t.previewHint : t.stableHint}
-      </p>
+      {channel === 'preview' && <p className="about__channelnote">{t.previewHint}</p>}
       <div role="status">
         {notReady && <p className="about__channelnote">{t.notReady(notReady)}</p>}
         {status?.willInstall && (

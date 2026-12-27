@@ -92,14 +92,12 @@ export const CHROME_STR = {
     releasesPage: 'Releases page',
     channel: 'Versions',
     stable: 'Stable',
-    stableHint: 'Versions that were used as a Preview first.',
     preview: 'Preview',
-    previewHint: 'Every change soon after it is made. Something may break.',
+    previewHint: 'Something may break.',
     noPreview: 'No Preview yet',
     notReady: (version: string) =>
       `Preview ${version.split('-preview.')[1] ?? version} isn't ready for this system yet`,
-    previewKept:
-      'You keep this Preview. To return to Stable, read the steps first, then install it from the releases page.',
+    previewKept: 'You keep this Preview.',
     goingBack: 'How to return to Stable',
     willInstall: (version: string) =>
       `macOS already has v${version} and still installs it when you quit Conduit.`,
