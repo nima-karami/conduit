@@ -21,6 +21,7 @@ All notable user-facing changes to Conduit. Format follows
 - A terminal's name no longer changes with the sign that an agent turns in front of its title while it works.
 - Agents on another machine show their current name and state again after the connection dropped, also when none of them was on screen at that moment. They kept the old ones until you opened one.
 - Only the owner of a machine can give an agent a lasting permission there; anyone else's answer counts once.
+- Links inside a shared project no longer lead other people to files outside it.
 
 ## [0.85.0] — 2026-12-27
 
