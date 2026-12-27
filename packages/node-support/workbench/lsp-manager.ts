@@ -50,6 +50,7 @@ import {
   addTrusted,
   addTrustedLink,
   isTrusted,
+  isTrustedAt,
   parentFolder,
   removeTrusted,
   sameFolder,
@@ -406,10 +407,16 @@ export class LspManager {
   /** By its name and by where that leads now: a link must not carry trust to another folder. */
   private isFolderTrusted(folder: string): boolean {
     const store = this.deps.trustStore.get();
-    if (!isTrusted(store, folder, this.deps.platform)) return false;
-    if (!this.deps.realRoot) return true;
+    if (!this.deps.realRoot) return isTrusted(store, folder, this.deps.platform);
     const real = this.deps.realRoot(folder);
-    return !!real && isTrusted(store, real, this.deps.platform);
+    return !!real && isTrustedAt(store, folder, real, this.deps.platform);
+  }
+
+  /** A server runs by its folder's name, so a link that moved takes it to another folder. */
+  private stoppedByMove(rec: ServerRecord): boolean {
+    if (!rec.handle || this.isRootTrusted(rec)) return false;
+    this.applyTrust();
+    return true;
   }
 
   /** Where a folder leads when that isn't itself; null when it leads nowhere. */
@@ -617,6 +624,7 @@ export class LspManager {
       if (created) this.docs.delete(doc.key);
       return { serverKey: null, state: 'restricted' };
     }
+    const moved = server !== undefined && this.stoppedByMove(server);
     const clientText = msg.text;
     if (!this.claim(doc)) {
       const disk =
@@ -646,6 +654,7 @@ export class LspManager {
     }
     if (!rec) return { serverKey: null, state: 'no-root' };
     this.hold(rec);
+    if (moved) return { serverKey: rec.publicKey, state: 'restricted' };
     this.requestLaunch(rec, 'visible');
     this.refreshResidency();
     return { serverKey: rec.publicKey, state: rec.state };
@@ -1447,6 +1456,7 @@ export class LspManager {
     }
     if (this.deps.canUse && !this.deps.canUse(clientId(client), msg.path, rec.lexicalRoot))
       return { kind: 'unavailable', reason: 'restricted' };
+    if (this.stoppedByMove(rec)) return { kind: 'unavailable', reason: 'restricted' };
     if (doc.identity && this.writers.get(doc.identity) !== doc) {
       const disk =
         (await this.deps.readTarget(doc.path, clientId(client)))?.replace(/^\uFEFF/, '') ?? null;

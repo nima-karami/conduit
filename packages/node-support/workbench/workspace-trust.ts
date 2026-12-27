@@ -43,6 +43,18 @@ export function isTrusted(store: TrustStore, path: string, platform: HostPlatfor
   return folders.some((t) => isWithin(key, t, platform));
 }
 
+/** The folder has to be trusted by its name and at the place that leads to now. A link's own name says
+ *  nothing about that place: another folder can stand there since. */
+export function isTrustedAt(
+  store: TrustStore,
+  path: string,
+  real: string,
+  platform: HostPlatform,
+): boolean {
+  const places = { trusted: [...store.trusted, ...(store.links ?? []).map((l) => l.real)] };
+  return isTrusted(store, path, platform) && isTrusted(places, real, platform);
+}
+
 /** What a person trusted, by the name they know it by. */
 export function trustedFolders(store: TrustStore): string[] {
   return [...store.trusted, ...(store.links ?? []).map((l) => l.path)];
@@ -54,7 +66,10 @@ const withLinks = (trusted: readonly string[], links: readonly TrustedLink[]): T
 export function addTrusted(store: TrustStore, path: string, platform: HostPlatform): TrustStore {
   const key = folderKey(path, platform);
   if (key === null || store.trusted.some((t) => sameFolder(t, key, platform))) return store;
-  return withLinks([...store.trusted, key], store.links ?? []);
+  return withLinks(
+    [...store.trusted, key],
+    (store.links ?? []).filter((l) => !sameFolder(l.path, key, platform)),
+  );
 }
 
 /** In place of whatever this name stood for before. */

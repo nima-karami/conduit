@@ -7,7 +7,7 @@ import { createLanguageServers, LSP_MAX_CHARS, LSP_MAX_DOCS } from './window-lsp
 
 it('only the machine owner grants trust, and other clients stay Restricted', async () => {
   const userData = testTempDir('lsp-data-'),
-    root = testTempDir('lsp-root-'),
+    root = realpathSync.native(testTempDir('lsp-root-')),
     path = join(root, 'main.go');
   const host = createLanguageServers({ userData });
   const scope = { roots: () => [root], allow: () => true, emit: vi.fn() };
@@ -291,6 +291,10 @@ it.skipIf(process.platform === 'win32')(
       rmSync(root);
       mkdirSync(join(base, 'other'));
       symlinkSync(join(base, 'other'), root);
+      expect(await open('starter').lsp(doc)).toMatchObject({ state: 'restricted' });
+
+      rmSync(root);
+      mkdirSync(root);
       expect(await open('starter').lsp(doc)).toMatchObject({ state: 'restricted' });
     } finally {
       host.close();

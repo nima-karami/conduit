@@ -107,6 +107,25 @@ describe('TrustPrompt', () => {
     expect(paths()).toEqual([PROMPT.folder, 'D:\\clone']);
   });
 
+  it('a double-click answers one question, not the next one in its place', () => {
+    mount();
+    const press = (detail: number) =>
+      act(() => {
+        host
+          .querySelector('button')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+      });
+    act(() => applyTrustState({ trusted: [], prompt: PROMPT }));
+    host.querySelector('button')?.focus();
+    press(1);
+    act(() => applyTrustState({ trusted: [], prompt: { ...PROMPT, id: 'p2' } }));
+    expect(host.contains(document.activeElement)).toBe(false);
+    press(2);
+    expect(sent).toEqual([{ type: 'lsp:trustAnswer', promptId: 'p1', choice: 'trust' }]);
+    press(1);
+    expect(sent).toHaveLength(2);
+  });
+
   it('answers by the host prompt id only', () => {
     mount();
     act(() => applyTrustState({ trusted: [], prompt: PROMPT }));

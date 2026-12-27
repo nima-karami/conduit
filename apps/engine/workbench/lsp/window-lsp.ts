@@ -13,7 +13,7 @@ import { startLanguageServer } from '@conduit/node-support/workbench/lsp-server'
 import { watchServerRoot } from '@conduit/node-support/workbench/lsp-watcher';
 import { defaultTreeKillDeps } from '@conduit/node-support/workbench/process-tree';
 import {
-  isTrusted,
+  isTrustedAt,
   parseTrustStore,
   serializeTrustStore,
   trustedFolders,
@@ -266,8 +266,7 @@ export function createLanguageServers({
       return (
         !isEnginePathDenied(file) &&
         !isEnginePathDenied(real) &&
-        isTrusted(trustStore, file, hostPlatform) &&
-        isTrusted(trustStore, real, hostPlatform)
+        isTrustedAt(trustStore, file, real, hostPlatform)
       );
     };
     const target = (file: string) => (current() === 'owner' ? permitted(scope, file) : safe(file));

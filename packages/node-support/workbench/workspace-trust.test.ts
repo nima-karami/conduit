@@ -3,6 +3,7 @@ import {
   addTrusted,
   addTrustedLink,
   isTrusted,
+  isTrustedAt,
   parentFolder,
   parseTrustStore,
   removeTrusted,
@@ -159,6 +160,16 @@ describe('a trusted link', () => {
     expect(trustedFolders(s)).toEqual(['/p/link']);
     expect(isTrusted(s, '/real/project', 'linux')).toBe(false);
     expect(isTrusted(s, '/real/b', 'linux')).toBe(true);
+  });
+
+  it('trusts its name only for as long as that leads to the folder it was trusted for', () => {
+    expect(isTrustedAt(linked, '/p/link/a', '/real/project/a', 'linux')).toBe(true);
+    expect(isTrustedAt(linked, '/real/project', '/real/project', 'linux')).toBe(true);
+    expect(isTrustedAt(linked, '/p/link', '/p/link', 'linux')).toBe(false);
+    expect(isTrustedAt(linked, '/p/link', '/real/other', 'linux')).toBe(false);
+    const plain = addTrusted(linked, '/p/link', 'linux');
+    expect(plain).toEqual({ trusted: ['/p/link'] });
+    expect(isTrustedAt(plain, '/p/link', '/p/link', 'linux')).toBe(true);
   });
 
   it('survives the file, which holds nothing half', () => {

@@ -1629,6 +1629,45 @@ describe('LspManager — Workspace Trust (spec 2026-09-23-workspace-trust)', () 
       expect(covers(t, '/real/project')).toBe(false);
     });
 
+    it('asks about a plain folder that took the place of a trusted link', async () => {
+      const { t, to } = linked();
+      await t.open('/p/link/main.go');
+      await flush();
+      await answer(t, 'deny');
+      t.trust.store = { trusted: [], links: [{ path: '/p/link', real: '/real/project' }] };
+      to['/p/link'] = '/p/link';
+      const ask = { type: 'lsp:trustRequest', path: '/p/link/main.go', languageId: 'go' } as const;
+      expect(await t.send(1, 'e1', ask)).toEqual({ ok: true, promptId: prompt(t)?.id });
+      expect(prompt(t)?.real).toBeUndefined();
+      await answer(t, 'trust');
+      expect(t.trust.store).toEqual({ trusted: ['/p/link'] });
+      expect(await t.send(1, 'e1', ask)).toEqual({ ok: true, promptId: null });
+    });
+
+    it.each(['request', 'open'])(
+      'stops a running server on the next %s once its link moved',
+      async (by) => {
+        const { t, to } = linked();
+        await t.open('/p/link/main.go');
+        await flush();
+        await answer(t, 'trust');
+        await t.ready();
+        t.servers[0]?.answers.set('textDocument/definition', () => DEF);
+        expect((await t.req('/p/link/main.go', 'definition')).kind).toBe('locations');
+        to['/p/link'] = '/real/other';
+        if (by === 'request')
+          expect(await t.req('/p/link/main.go', 'definition')).toEqual({
+            kind: 'unavailable',
+            reason: 'restricted',
+          });
+        else expect(await t.open('/p/link/main.go')).toMatchObject({ state: 'restricted' });
+        await flush();
+        expect(t.servers).toHaveLength(1);
+        expect(t.servers[0]?.gone).toBe(true);
+        expect(t.statuses.at(-1)?.state).toBe('restricted');
+      },
+    );
+
     it('asks once more about a link trusted before its real folder was kept', async () => {
       const { t } = linked(['/p/link']);
       await t.open('/p/link/main.go');
