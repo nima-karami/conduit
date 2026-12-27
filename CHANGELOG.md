@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- Conduit no longer stops when it can't write to its log, for example on a full disk.
 - Conduit uses far less data while agents work. A window that shows another machine got the whole list of its agents again at every step of an agent's moving status.
 - A terminal's name no longer changes with the sign that an agent turns in front of its title while it works.
 - Agents on another machine show their current name and state again after the connection dropped, also when none of them was on screen at that moment. They kept the old ones until you opened one.
