@@ -26,6 +26,7 @@ import { parseEnsureArgs } from './lifecycle/ensure-args';
 import { runEnsureServerMain } from './lifecycle/ensure-server';
 import { writeServerSecret } from './lifecycle/server-secret';
 import type { ShellCore } from './lifecycle/shell';
+import { backUpState } from './lifecycle/state-backup';
 import type { PreviousShim } from './mcp/install';
 import { createServices, type Services } from './services';
 import { PipeTransport, type RpcHandler } from './transport/pipe';
@@ -138,6 +139,13 @@ export async function runServer(
     // Only the winner writes: a second start that loses the bind must not replace the live secret.
     // Before compose, so no hello is answered until the secret is on disk.
     const secret = writeServerSecret(userData);
+    let backup: unknown = null;
+    try {
+      backup = backUpState(userData, serverVersion);
+    } catch (error) {
+      // Working on matters more than the way back, and the person can't do anything about it here.
+      backup = error;
+    }
     const supervisorTerminal = argValue(args, '--supervisor-terminal');
     const trayProc =
       dependencies.trayProc === undefined
@@ -209,6 +217,8 @@ export async function runServer(
     handle = shell.handle;
     logError = (error) => shell.log('error', String(error));
     shell.log('info', 'server listening');
+    if (backup instanceof Error) shell.log('error', `state not backed up: ${backup}`);
+    else if (backup) shell.log('info', 'state backed up for this version');
     shell.lifecycle.start();
     const channel =
       trayProc && tapped
