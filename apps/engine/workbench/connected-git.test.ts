@@ -20,7 +20,7 @@ const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd });
 beforeEach(() => {
   base = realpathSync.native(testTempDir('conduit-git-part-'));
-  [repo, secret] = [path.join(base, 'shared'), path.join(base, 'private')];
+  [repo, secret] = [path.join(base, 'shared'), path.join(base, 'unshared')];
   mkdirSync(path.join(base, 'profile'));
   for (const dir of [repo, secret]) {
     mkdirSync(dir);
@@ -66,7 +66,7 @@ function setup() {
       return () => void listeners.delete(listener);
     },
   };
-  const sessions = [view('shared', repo), view('private', secret)];
+  const sessions = [view('shared', repo), view('unshared', secret)];
   const read = vi.fn(() => ({ sessions, agents: [], projects: [] }));
   host = createHost({
     ...hostDeps(base),
@@ -116,14 +116,14 @@ it('shows another person the repository, its changes and a diff of their session
   await phone.post({
     type: 'contentSearch',
     root: secret,
-    sessionId: 'private',
+    sessionId: 'unshared',
     requestId: 1,
     query: { text: 'new' },
   });
   await phone.sent();
   expect(phone.of('fileDiff')[1]).toMatchObject({ doc: { head: '', work: '' } });
   for (const m of phone.of('contentSearchResults')) expect(m.results).toEqual([]);
-  expect(JSON.stringify(phone.of('state'))).not.toContain('private');
+  expect(JSON.stringify(phone.of('state'))).not.toContain('unshared');
 });
 
 it('changes a repository only for who may, and forgets it when access ends', async () => {

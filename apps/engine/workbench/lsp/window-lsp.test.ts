@@ -450,7 +450,7 @@ it('scopes roots and status to each starter and ends the displayed status on los
       root: sub,
       state: 'ready' as const,
       pid: 12,
-      progress: 'private',
+      progress: 'withheld',
     };
     manager['deps'].broadcastStatus(status);
     expect(emit.mock.calls.at(-1)?.[0].status).toEqual({
@@ -460,16 +460,16 @@ it('scopes roots and status to each starter and ends the displayed status on los
     });
     expect(manager['deps'].canUse?.(handle.mock.calls.at(-1)?.[0] ?? -1, path, root)).toBe(false);
     handle.mockResolvedValueOnce({
-      servers: [{ ...status, busy: false, statusMessage: 'private' }],
+      servers: [{ ...status, busy: false, statusMessage: 'withheld' }],
       languages: [],
     });
     expect(JSON.stringify(await client.lsp({ type: 'lsp:statusSnapshot' }))).not.toContain(
-      'private',
+      'withheld',
     );
     handle.mockResolvedValueOnce({
       kind: 'unavailable',
       reason: 'server-error',
-      detail: 'private',
+      detail: 'withheld',
     });
     expect(
       await client.lsp({

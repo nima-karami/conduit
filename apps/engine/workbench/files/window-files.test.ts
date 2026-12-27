@@ -559,7 +559,7 @@ it('reads nothing that took the place of a file after it was checked', async () 
   const { as, sent } = open();
   const isSecret = secretsOf(path.join(base, 'profile'));
   const real = remoteReach({ roots: () => [root], files: 'filtered', isSecret });
-  put(path.join(outside, 'theirs'), 'private');
+  put(path.join(outside, 'theirs'), 'withheld');
   const swap = (file: string) => {
     rmSync(file, { force: true });
     symlinkSync(path.join(outside, 'theirs'), file);
@@ -585,7 +585,7 @@ it('reads nothing that took the place of a file after it was checked', async () 
   const picture = put(path.join(root, 'c.png'));
   await as(swapped).post({ type: 'md:image', requestId: 1, path: picture });
   expect(sent.at(-1)).toMatchObject({ type: 'md:imageResult', error: expect.any(String) });
-  expect(JSON.stringify(sent)).not.toMatch(/private|cHJpdmF0/);
+  expect(JSON.stringify(sent)).not.toMatch(/withheld|d2l0aGhl/);
 });
 
 it('watches at most 2,000 files for another device, and keeps the last list when it refuses one', async () => {
