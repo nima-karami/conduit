@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.85.1] — 2026-12-27
+
 ### Changed
 
 - Conduit changes a file or folder only once it knows where it really is. When the system can't say, it tells you and leaves everything as it was.
