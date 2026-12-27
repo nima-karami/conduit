@@ -58,10 +58,12 @@ const DEEP = 40;
 const FRAGMENT = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D D;uniform vec4 F[${MAX_SHAPES}];uniform vec4 J[${MAX_SHAPES}];uniform vec4 I[${MAX_SHAPES}];uniform vec4 C[${MAX_SHAPES}];uniform vec2 T[${MAX_SHAPES}];uniform int K[${MAX_SHAPES}];
-uniform int N;uniform float S;uniform float H;uniform float W;
+uniform int N;uniform float S;uniform float H;uniform float W;uniform bool V;
 uniform vec3 P[${MAX_SHAPES}];uniform vec3 E[${MAX_SHAPES}];uniform vec3 G[2];out vec4 o;
 // Whose colours a place has.
 int own=0;
+// How wet it is there: between two bodies the one runs into the other.
+float wet=0.;
 struct Near{vec3 d;vec3 c;};
 vec4 bow(int b,float s,out vec4 slope){float x=clamp(s,0.,1.)*${POINTS - 1}.;int i=min(int(x),${POINTS - 2});float t=x-float(i),u=1.-t;
 vec4 a=texelFetch(D,ivec2(max(i-1,0),b),0),c=texelFetch(D,ivec2(i,b),0),d=texelFetch(D,ivec2(i+1,b),0),e=texelFetch(D,ivec2(min(i+2,${POINTS - 1}),b),0);
@@ -84,7 +86,7 @@ vec3 join(vec3 a,vec3 b,float k){k=max(k*clamp(1.-dot(a.yz,b.yz),0.,1.),.01);flo
 float field(vec2 p,bool low){Near b[${MAX_SHAPES}];int m=-1;float best=1e9;
 for(int i=0;i<N;i++){if(low&&C[i].z>=0.)continue;b[i]=body(p,i,90.);if(b[i].c.x<best){best=b[i].c.x;m=i;}}
 if(m<0)return 1e4;
-if(!low)own=m;
+if(!low){own=m;if(V){float all=0.;wet=0.;for(int i=0;i<N;i++){float near=exp((best-b[i].c.x)/14.);wet+=near*C[i].w;all+=near;}wet/=all;}}
 vec3 s=vec3(1e4,0.,1.),c=s,other=s;float gap=0.,reach=0.;bool first=true;
 for(int i=0;i<N;i++){if(low&&C[i].z>=0.)continue;
 if(i==m||(K[m]&(1<<i))!=0){if(first){s=b[i].d;c=b[i].c;reach=C[i].y;first=false;}
@@ -95,18 +97,20 @@ if(gap<-100.||other.x>60.)return s.x;
 return max(s.x,((c.x-other.x)*.5+gap*.5)/max(length(c.yz-other.yz)*.5,.12));}
 // Far inside one, and clear of all it has to keep from: there no edge can change the colour, and
 // that is most of the window.
-bool deep(vec2 p){for(int i=N-1;i>=0;i--){if(C[i].w>0.)continue;vec2 q=min(p-I[i].xy,I[i].zw-p);if(min(q.x,q.y)<${DEEP}.)continue;
+bool deep(vec2 p){if(V)return false;for(int i=N-1;i>=0;i--){vec2 q=min(p-I[i].xy,I[i].zw-p);if(min(q.x,q.y)<${DEEP}.)continue;
 bool clear=true;for(int j=0;j<N;j++){if(j==i||(K[i]&(1<<j))!=0)continue;vec2 a=max(J[j].xy-p,p-J[j].zw);if(max(a.x,a.y)<12.){clear=false;break;}}
 if(clear){own=i;return true;}}return false;}
 float shadow(vec3 g,float d){return g.z/(1.+exp(1.7*d/g.y));}
 void main(){
 vec2 p=vec2(gl_FragCoord.x,H-gl_FragCoord.y)/S;
 float d=deep(p)?-1e3:field(p,false),w=max(.55,.55/S);
-float wet=C[own].w,edge=smoothstep(-1.-w,-1.+w,d);
+float edge=smoothstep(-1.-w,-1.+w,d);
 vec3 fill=mix(P[own],E[own],edge);
 if(wet>0.){
 // Its own slope tells which way the outline faces.
-vec2 n=vec2(dFdx(d),-dFdy(d))*S;float l=max(length(n),.35),deepIn=max(-d/l,0.),slope=smoothstep(.35,.95,length(n)),lit=dot(n/l,normalize(vec2(-.35,-.94)));
+vec2 n=vec2(dFdx(d),-dFdy(d))*S;
+// Where two bodies meet the slope jumps, and a line would light up there.
+float steep=length(n),l=clamp(steep,.35,1.5),deepIn=max(-d/l,0.),slope=smoothstep(.35,.95,steep)*smoothstep(2.4,1.5,steep),lit=dot(n/l,normalize(vec2(-.35,-.94)));
 vec3 wine=mix(vec3(.058,.045,.084),vec3(.088,.042,.070),smoothstep(-.1,1.05,gl_FragCoord.x/W+.25-p.y*S/(H*2.7)));
 vec3 under=mix(P[own],wine,wet);
 under+=vec3(.2,.115,.175)*wet*(exp(-deepIn/7.)*(.28+.72*max(lit,0.))+.22*exp(-deepIn/34.)*max(lit,0.))*1.05*slope;
@@ -162,6 +166,7 @@ export function createRenderer(onLost: () => void): Renderer {
     S: at('S'),
     H: at('H'),
     W: at('W'),
+    V: at('V'),
     P: at('P'),
     E: at('E'),
     G: at('G'),
@@ -272,6 +277,7 @@ export function createRenderer(onLost: () => void): Renderer {
       gl.uniform2fv(uniform.T, spaces);
       gl.uniform1iv(uniform.K, kinship);
       gl.uniform1i(uniform.N, drawn.length);
+      gl.uniform1i(uniform.V, shapes.some(({ wet }) => wet) ? 1 : 0);
       gl.uniform3fv(uniform.P, fills);
       gl.uniform3fv(uniform.E, edges);
       draw();
