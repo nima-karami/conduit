@@ -10,28 +10,22 @@ const preview = parse(text('preview.yml'));
 const system = parse(text('preview-system.yml'));
 
 describe('preview.yml', () => {
-  const plans = (event_name: string, run?: { conclusion: string; event: string }) =>
-    jobRuns(preview.jobs.plan, { github: { event_name, event: { workflow_run: run } } });
-
-  it('starts for a commit pushed to main whose checks passed, and by hand', () => {
-    expect(preview.on.workflow_run).toMatchObject({ workflows: ['verify'], branches: ['main'] });
-    expect(plans('workflow_run', { conclusion: 'success', event: 'push' })).toBe(true);
-    expect(plans('workflow_run', { conclusion: 'failure', event: 'push' })).toBe(false);
-    // The nightly run, and a pull request from a fork's main.
-    expect(plans('workflow_run', { conclusion: 'success', event: 'pull_request' })).toBe(false);
-    expect(plans('workflow_dispatch')).toBe(true);
+  it('starts only by hand', () => {
+    expect(Object.keys(preview.on)).toEqual(['workflow_dispatch']);
   });
 
   it('makes one at a time and never stops one', () => {
     expect(preview.concurrency).toEqual({ group: 'preview', 'cancel-in-progress': false });
   });
 
-  it('publishes a run started by hand only when asked to', () => {
+  it('publishes only when asked to, and only a commit on main whose checks have passed', () => {
     expect(preview.on.workflow_dispatch.inputs.publish.default).toBe(false);
     for (const job of ['windows', 'linux', 'windows-again', 'linux-again'])
-      expect(preview.jobs[job].with.publish).toBe(
-        "${{ github.event_name == 'workflow_run' || inputs.publish }}",
-      );
+      expect(preview.jobs[job].with.publish).toBe('${{ inputs.publish }}');
+    const steps: { if?: string; run?: string }[] = preview.jobs.plan.steps;
+    const gate = steps.findIndex((step) => step.if === 'inputs.publish');
+    expect(steps[gate].run).toMatch(/refs\/heads\/main[\s\S]*verify\.yml.*--commit "\$GITHUB_SHA"/);
+    expect(gate).toBeLessThan(steps.findIndex((step) => step.run?.includes('preview-version')));
   });
 
   it('gives no system a Preview that failed against the last Stable', () => {

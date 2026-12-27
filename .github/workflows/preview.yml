@@ -1,13 +1,9 @@
 name: Preview
 
-# Every change on main becomes a Preview: docs/specs/2026-12-26-preview-and-stable.md §4. It starts when the
-# checks of a commit on main have passed. Started by hand it builds and opens everything, and publishes only
-# when asked to. The Mac is not here: it needs the signing certificate, and waiting for one must hold up nobody.
+# Makes a Preview: docs/specs/2026-12-26-preview-and-stable.md §4. For now only by hand. It builds and opens
+# everything, and publishes only when asked to, from main, for a commit whose checks have passed.
+# The Mac is not here: it needs the signing certificate, and waiting for one must hold up nobody.
 on:
-  workflow_run:
-    workflows: [verify]
-    branches: [main]
-    types: [completed]
   workflow_dispatch:
     inputs:
       publish:
@@ -25,11 +21,10 @@ concurrency:
 
 jobs:
   plan:
-    # A pull request's checks can carry the branch name main too; only a push to this repository counts.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       needed: ${{ steps.plan.outputs.needed }}
       version: ${{ steps.plan.outputs.version }}
@@ -37,13 +32,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           package-manager-cache: false
+      - name: Only a commit on main whose checks have passed is published
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Publishing works only from main"; exit 1; }
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow verify.yml --branch main --event push --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          [ "$passed" -gt 0 ] || { echo "::error::verify has not passed for $GITHUB_SHA"; exit 1; }
       - id: plan
         run: node tools/release/preview-version.mjs
 
@@ -64,7 +66,7 @@ jobs:
       runner: windows-latest
       version: ${{ needs.plan.outputs.version }}
       commit: ${{ needs.plan.outputs.commit }}
-      publish: ${{ github.event_name == 'workflow_run' || inputs.publish }}
+      publish: ${{ inputs.publish }}
 
   linux:
     needs: [plan, compatibility]
@@ -75,7 +77,7 @@ jobs:
       runner: ubuntu-latest
       version: ${{ needs.plan.outputs.version }}
       commit: ${{ needs.plan.outputs.commit }}
-      publish: ${{ github.event_name == 'workflow_run' || inputs.publish }}
+      publish: ${{ inputs.publish }}
 
   # One more try for each. After that the system waits for the next Preview.
   windows-again:
