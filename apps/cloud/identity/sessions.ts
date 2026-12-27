@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
+import { withTrace } from '@conduit/node-support/trace';
 import {
   type Caller,
   type CloudBody,
@@ -16,6 +17,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { reportFault } from '../fault';
 import type { CloudContext } from '../module';
+import { callerTrace } from '../requests';
 export const secret = () => randomBytes(32).toString('base64url');
 export const hash = (s: string) => createHash('sha256').update(s).digest('base64url');
 export const cookie = (r: FastifyRequest, key: string) =>
@@ -117,13 +119,13 @@ export function routes(app: FastifyInstance, ctx: CloudContext) {
   };
 }
 export function errors(app: FastifyInstance) {
-  app.setErrorHandler((err, _req, reply) => {
+  app.setErrorHandler((err, req, reply) => {
     const result = networkFailure.parse(
       err instanceof Failure
         ? { ok: false, error: err.error, current: err.current }
         : err instanceof Error && 'statusCode' in err && Number(err.statusCode) < 500
           ? { ok: false, error: 'invalid' }
-          : reportFault(err),
+          : withTrace(callerTrace(req), () => reportFault('handler', err)),
     );
     return reply.code(httpStatus(result)).send(result);
   });
@@ -160,7 +162,7 @@ export function address(req: FastifyRequest, warn = true) {
   if (typeof forwarded === 'string' && isIP(forwarded)) return forwarded;
   if (warn && !warned.has(req.server)) {
     warned.add(req.server);
-    reportFault(Object.assign(new Error(), { code: 'MISSING_PROXY_ADDRESS' }));
+    reportFault('proxy', Object.assign(new Error(), { code: 'MISSING_PROXY_ADDRESS' }));
   }
   return 'unknown';
 }

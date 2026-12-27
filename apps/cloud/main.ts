@@ -15,6 +15,7 @@ import { createIdentityModule } from './identity/module';
 import type { Providers } from './identity/providers';
 import { check, cookie, createLimiter, errors, hash, setCookie } from './identity/sessions';
 import { createLibraryModule } from './library/module';
+import { cloudLog, recordCrashes } from './log';
 import { createMailer } from './mail/email';
 import { createMailModule } from './mail/module';
 import type { CloudContext, CloudModule } from './module';
@@ -26,12 +27,14 @@ import { RecoveryDatabase, trackRemovals } from './operations/removals';
 import { createPeopleModule } from './people/module';
 import { createNetworkRelay } from './relay';
 import { type RequestLimits, requestSlots } from './request-slots';
+import { trackRequests } from './requests';
 
 export function startProductionCloud(options: Omit<Parameters<typeof startCloud>[0], 'modules'>) {
   return startCloud({ ...options, modules: [createLibraryModule] });
 }
 
 export async function runServer(args: string[]) {
+  recordCrashes();
   if (args.length !== 2 || args[0] !== '--config') throw Error('Expected --config <file>');
   const provider = z.strictObject({
     issuer: z.string().optional(),
@@ -62,7 +65,7 @@ export async function runServer(args: string[]) {
       throw error;
     }
   }
-  console.log(JSON.stringify({ status: 'ready', port: Number(new URL(server.url).port) }));
+  cloudLog.event('cloud.ready', { port: Number(new URL(server.url).port) });
   const stop = () => {
     if (stopping) return;
     stopping = true;
@@ -70,7 +73,7 @@ export async function runServer(args: string[]) {
     void server
       .close()
       .catch((error: unknown) => {
-        reportFault(error);
+        reportFault('stop', error);
         process.exitCode = 1;
       })
       .finally(() => {
@@ -116,6 +119,8 @@ export async function startCloud(options: {
     http: { headersTimeout: 10000, connectionsCheckingInterval: 1000 },
   });
   app.server.maxConnections = 2000;
+  // Ahead of every hook and route, so that no refusal goes uncounted.
+  const requests = trackRequests(app, cloudLog);
   // Browsers connect ahead of need. Node counts such a connection as busy, so a stop would wait for it.
   const unused = new Set<Socket>();
   let stopping = false;
@@ -202,6 +207,7 @@ export async function startCloud(options: {
         journal?.close();
       } finally {
         db.close();
+        cloudLog.close();
       }
     }
   });
@@ -216,7 +222,15 @@ export async function startCloud(options: {
     modules.push(createIdentityModule(ctx, { ...options, signer, emit, mailer }));
     modules.push(createPeopleModule(ctx, { ...options, emit, mailer }));
     modules.push(createDirectoryModule(ctx, { signer, origin, canRoute, relay: () => relay }));
-    modules.push(createMailModule(ctx, createRouting(ctx, true)), createHealthModule(ctx));
+    modules.push(createMailModule(ctx, createRouting(ctx, true)));
+    modules.push(
+      createHealthModule(ctx, {
+        data,
+        log: cloudLog,
+        requests: requests.counted,
+        relay: () => relay,
+      }),
+    );
     for (const create of options.modules ?? []) modules.push(create(ctx));
     networkTransaction(db, () => {
       db.exec('CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)');
@@ -248,7 +262,7 @@ export async function startCloud(options: {
         try {
           m.tick?.(clock());
         } catch (error) {
-          reportFault(error);
+          reportFault('tick', error);
         }
     };
     tick();

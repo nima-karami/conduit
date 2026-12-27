@@ -555,3 +555,78 @@ describe('createErrorLimiter', () => {
     expect(limiter.admit(failed(101))).toHaveLength(1);
   });
 });
+
+describe('createErrorLimiter — refusals', () => {
+  const refused = (ts: number, data: Record<string, unknown> = {}, level = 'warn' as const) => ({
+    ts,
+    level,
+    scope: 'link',
+    msg: 'refused',
+    traceId: 'a'.repeat(32),
+    data: { route: 'mail', result: 'no_access', ...data },
+  });
+  const repeats = (records: LogRecord[]) => records.map((r) => r.data?.repeats);
+
+  it('limits a warning with a result, and keeps neither a trace id nor its own ids on the count', () => {
+    const limiter = createErrorLimiter();
+    const out = Array.from({ length: 30 }, (_, i) =>
+      limiter.admit(refused(i, { callId: `c-${i}`, action: 'send', method: 'POST' })),
+    ).flat();
+    expect(out).toHaveLength(10);
+    const [count] = limiter.flush(Number.POSITIVE_INFINITY);
+    expect(count).toEqual({
+      ts: 29,
+      level: 'warn',
+      scope: 'link',
+      msg: 'refused',
+      data: { action: 'send', route: 'mail', method: 'POST', result: 'no_access', repeats: 20 },
+    });
+  });
+
+  it.each(['action', 'route', 'method', 'result'])('counts each %s by itself', (name) => {
+    const limiter = createErrorLimiter();
+    const out = Array.from({ length: 24 }, (_, i) =>
+      limiter.admit(refused(i, { [name]: i % 2 ? 'one' : 'two' })),
+    ).flat();
+    expect(out).toHaveLength(20);
+  });
+
+  it('limits another level only when asked by name', () => {
+    const info = { ...refused(0), level: 'info' as const };
+    const all = createErrorLimiter();
+    const asked = createErrorLimiter();
+    const count = (o?: { repeats: boolean }, limiter = all) =>
+      Array.from({ length: 20 }, () => limiter.admit(info, o)).flat().length;
+    expect(count()).toBe(20);
+    expect(count({ repeats: true }, asked)).toBe(10);
+  });
+
+  it('leaves a warning without a result alone, and every record that is not a repeat in order', () => {
+    const limiter = createErrorLimiter();
+    const plain: LogRecord = { ts: 1, level: 'warn', scope: 'a', msg: 'b', data: { route: 'x' } };
+    for (let i = 0; i < 20; i++) expect(limiter.admit(plain)).toEqual([plain]);
+    for (let i = 0; i < 15; i++) limiter.admit(refused(i));
+    const later = refused(60_000, { result: 'other' });
+    const out = limiter.admit(later);
+    expect(repeats(out)).toEqual([5, undefined]);
+    expect(out[1]).toBe(later);
+  });
+
+  it('holds a bounded number of kinds, and lets no refusal push out an error', () => {
+    const limiter = createErrorLimiter();
+    const failed: LogRecord = {
+      ts: 0,
+      level: 'error',
+      scope: 'pty',
+      msg: 'spawn failed',
+      data: { error: { type: 'Error', frames: [] } },
+    };
+    for (let i = 0; i < 10; i++) limiter.admit(failed);
+    for (let i = 0; i < 15; i++) limiter.admit(refused(1));
+    const others = Array.from({ length: 200 }, (_, i) =>
+      limiter.admit(refused(2, { result: `r${i}` })),
+    ).flat();
+    expect(repeats(others).filter(Boolean)).toEqual([5]);
+    expect(limiter.admit(failed)).toEqual([]);
+  });
+});

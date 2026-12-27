@@ -24,7 +24,7 @@ export type LoggedError = {
 };
 
 export type LogSource = {
-  service: 'conduit-app' | 'conduit-server' | 'conduit-supervisor';
+  service: 'conduit-app' | 'conduit-server' | 'conduit-supervisor' | 'conduit-cloud';
   version: string;
   instance: string;
 };
@@ -192,11 +192,17 @@ const MAX_GROUPS = 200;
 
 type Window = { from: number; admitted: number; repeats: number; summary: LogRecord };
 
-/**
- * Limits how often one fault is written: each group gets `PER_WINDOW` records a minute, then one
- * record counting the rest. No timer: a count comes out with a later record, or at `flush`.
- */
-export function createErrorLimiter() {
+// What makes one refusal a repeat of another.
+const REFUSAL_KEYS = ['action', 'route', 'method', 'result'];
+
+/** The group of a record's error, as `formatRecord` writes it. */
+export function errorGroup(r: LogRecord): string | undefined {
+  const { error } = splitError(r.data);
+  return error && groupOf(eventOf(r.scope, r.msg), error);
+}
+
+/** One window a minute for each group: `PER_WINDOW` records, then a count of the rest. */
+function createWindows() {
   // In the order their windows opened.
   const windows = new Map<string, Window>();
 
@@ -206,31 +212,23 @@ export function createErrorLimiter() {
     if (repeats) out.push({ ...summary, data: { ...summary.data, repeats } });
   }
 
-  function flush(now: number): LogRecord[] {
-    const out: LogRecord[] = [];
+  function flush(now: number, out: LogRecord[]): void {
     for (const [group, window] of windows) {
       const age = now - window.from;
       // Below zero the clock was set back: waiting for it to catch up could hide a fault for hours.
       if (age >= 0 && age < WINDOW_MS) break;
       end(group, window, out);
     }
-    return out;
   }
 
-  function admit(r: LogRecord): LogRecord[] {
-    const out = flush(r.ts);
-    const { error } = splitError(r.data);
-    if (!error) {
-      out.push(r);
-      return out;
-    }
-    const group = groupOf(eventOf(r.scope, r.msg), error);
+  /** `kept` is all that the count repeats of the record it stands for. */
+  function admit(group: string, r: LogRecord, kept: LogRecord['data'], out: LogRecord[]): void {
     const open = windows.get(group);
     if (!open) {
       const oldest = windows.size < MAX_GROUPS ? undefined : windows.entries().next().value;
       if (oldest) end(oldest[0], oldest[1], out);
       const { ts, level, scope, msg } = r;
-      const summary = { ts, level, scope, msg, data: { error } };
+      const summary = { ts, level, scope, msg, data: kept };
       windows.set(group, { from: ts, admitted: 1, repeats: 0, summary });
       out.push(r);
     } else if (open.admitted < PER_WINDOW) {
@@ -241,6 +239,40 @@ export function createErrorLimiter() {
       // The count is dated by the last one it stands for.
       open.summary.ts = r.ts;
     }
+  }
+
+  return { admit, flush };
+}
+
+/**
+ * Limits how often one fault or one refusal is written. A refusal is a `warn` record with a
+ * `result` and no error; a program that writes them at another level asks with `repeats`. No
+ * timer: a count comes out with a later record, or at `flush`.
+ */
+export function createErrorLimiter() {
+  const faults = createWindows();
+  // Kept apart, so that a flood of refusals can't push a fault's count out early.
+  const refusals = createWindows();
+
+  function flush(now: number): LogRecord[] {
+    const out: LogRecord[] = [];
+    faults.flush(now, out);
+    refusals.flush(now, out);
+    return out;
+  }
+
+  function admit(r: LogRecord, o: { repeats?: boolean } = {}): LogRecord[] {
+    const out = flush(r.ts);
+    const { error } = splitError(r.data);
+    const event = eventOf(r.scope, r.msg);
+    if (error) faults.admit(groupOf(event, error), r, { error }, out);
+    else if (r.data?.result !== undefined && (r.level === 'warn' || o.repeats)) {
+      const { data } = r;
+      const kept = Object.fromEntries(
+        REFUSAL_KEYS.flatMap((key) => (data[key] === undefined ? [] : [[key, data[key]]])),
+      );
+      refusals.admit(JSON.stringify([event, kept]), r, kept, out);
+    } else out.push(r);
     return out;
   }
 

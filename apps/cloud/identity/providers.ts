@@ -139,7 +139,7 @@ export function providers(
             ...(google ? { expectedNonce: flow.nonce, idTokenExpected: true } : {}),
           })
           .catch((error) => {
-            reportFault(Object.assign(new Error(), { code: 'TOKEN_EXCHANGE' }));
+            reportFault('sign_in', Object.assign(new Error(), { code: 'TOKEN_EXCHANGE' }));
             throw error;
           });
         async function github(endpoint: string) {
@@ -152,7 +152,7 @@ export function providers(
             check(r.ok);
             return await r.json();
           } catch (error) {
-            reportFault(Object.assign(new Error(), { code: 'PROVIDER_API' }));
+            reportFault('sign_in', Object.assign(new Error(), { code: 'PROVIDER_API' }));
             throw error;
           }
         }

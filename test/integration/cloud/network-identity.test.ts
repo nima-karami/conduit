@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startCloud } from '../../../apps/cloud/main';
 import { startMailSink } from '../../../packages/test-support/network/mail-sink';
 import { startTestProvider } from '../../../packages/test-support/network/test-provider';
+import { captureCloudLog } from '../../helpers/cloud-log';
 
 const origin = 'https://localhost';
 let cloud: Awaited<ReturnType<typeof startCloud>>,
@@ -482,16 +483,13 @@ it('limits challenges per source and device, anonymous writes by address and cap
 });
 it('database faults are reported safely and tick survives', async () => {
   await login();
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    cloud.ctx.db.exec('DROP TABLE flows');
-    expect(() => cloud.tick()).not.toThrow();
-    expect((await request('auth/github/start')).statusCode).toBe(503);
-    expect(log).toHaveBeenCalled();
-    expect(JSON.stringify(log.mock.calls)).not.toContain('flows');
-  } finally {
-    log.mockRestore();
-  }
+  using log = captureCloudLog();
+  cloud.ctx.db.exec('DROP TABLE flows');
+  expect(() => cloud.tick()).not.toThrow();
+  expect((await request('auth/github/start')).statusCode).toBe(503);
+  expect(log.of('tick.fault')).not.toEqual([]);
+  expect(log.of('handler.fault')).not.toEqual([]);
+  expect(log.text()).not.toContain('flows');
 });
 it('refuses deletion with other members and anonymizes activity after a member deletes their account', async () => {
   await login();
@@ -575,15 +573,15 @@ it('retires a browser key after cookie loss, reenrollment and logout', async () 
     expect((await call('challenges', { device })).error).toBe('no_access');
 });
 it('rejects malformed passkeys without reporting a server fault', async () => {
-  using log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  using log = captureCloudLog();
   expect((await call('auth/passkey/verify', { assertion: { id: 5 } })).error).toBe('invalid');
-  expect(log).not.toHaveBeenCalled();
+  expect(log.records().filter((r) => r.severity === 'ERROR')).toEqual([]);
 });
 it('reports a missing proxy address once and compares known addresses', async () => {
-  using log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  using log = captureCloudLog();
   await login();
   await call('join', engine);
-  expect(log).toHaveBeenCalledTimes(1);
+  expect(log.of('proxy.fault')).toHaveLength(1);
   const headers = { host: 'localhost', origin, cookie, 'x-forwarded-for': '192.0.2.2' };
   const { code } = (
     await cloud.app.inject({ url: '/v2/join', method: 'POST', headers, payload: engine })
@@ -610,10 +608,11 @@ it('logs a failed exchange without content and redirects expired state', async (
     return `auth/github/callback?state=${state}&code=sensitive`;
   };
   const path = await start();
-  using log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  using log = captureCloudLog();
   expect((await request(path)).headers.location).toContain('provider');
-  expect(log).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(log.mock.calls)).not.toContain('sensitive');
+  expect(log.of('sign_in.fault').map((r) => r.error?.code)).toEqual(['TOKEN_EXCHANGE']);
+  expect(log.records()).toHaveLength(1);
+  expect(log.text()).not.toContain('sensitive');
   const late = await start();
   now += 600001;
   expect((await request(late)).headers.location).toContain('expired');

@@ -1,4 +1,4 @@
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createRelayOutput } from './relay-output';
@@ -34,4 +34,27 @@ it('sheds the largest backlog at the shared limit and reclaims its allowance', a
     for (const socket of server.clients) socket.terminate();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+it('counts the bytes that were sent once, and not those dropped with a connection', () => {
+  const output = createRelayOutput();
+  const done: ((error?: Error) => void)[] = [];
+  const socket = Object.assign(new EventEmitter(), {
+    readyState: WebSocket.OPEN,
+    CLOSED: WebSocket.CLOSED,
+    send: (_chunk: Buffer, callback: (error?: Error) => void) => void done.push(callback),
+    resume() {},
+    pause() {},
+    terminate() {},
+  });
+  const stream = output(socket as unknown as WebSocket);
+  stream.write(Buffer.alloc(300));
+  stream.write(Buffer.alloc(500));
+  expect(output.takeSentBytes()).toBe(0);
+  done[0]();
+  expect(output.takeSentBytes()).toBe(300);
+  expect(output.takeSentBytes()).toBe(0);
+  stream.destroy();
+  done[1](new Error('closed'));
+  expect(output.takeSentBytes()).toBe(0);
 });

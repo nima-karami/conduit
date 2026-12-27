@@ -88,7 +88,7 @@ export async function createNetworkRelay(
     try {
       return valid.get(hash(token), device, ctx.clock());
     } catch (error) {
-      reportFault(error);
+      reportFault('relay', error);
       return undefined;
     }
   }
@@ -370,6 +370,8 @@ export async function createNetworkRelay(
   }, 7500);
   return {
     recheck,
+    connections: () => live.size,
+    takeSentBytes: output.takeSentBytes,
     devices: () => addresses.keys(),
     epoch: (device: string) => sessions(device)[0]?.epoch ?? null,
     location(device: string) {

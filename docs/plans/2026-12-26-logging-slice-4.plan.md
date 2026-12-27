@@ -62,6 +62,15 @@ export interface CloudLog {
 
 A value that can't be read is left out. It never stops the summary.
 
+## `traffic.summary`, every hour and at a normal stop
+
+Asked for by the lead on 2026-12-27, to decide whether the server's network plan should change. It holds two numbers: the seconds it covers and
+`relayBytes`, the bytes the relay sent. No person, machine or address.
+
+- Counted in `relay-output.ts`, in the callback that runs once a piece was really sent. Bytes dropped with a closed connection don't count.
+- **Not counted:** API answers, the web files (nginx sends them), and what encryption and WebSocket framing add. Google's own network graph shows the
+  server's total. The README says so.
+
 ## Tasks
 
 **T1. The writer.** `log.ts` with the table, `stack_trace`, the limit for refusals; version in the build.
@@ -84,6 +93,10 @@ reads it.
 **T4. `health.summary`,** and the journal limit in `apps/cloud/deploy/`: a `journald` file with `SystemMaxUse=200M`, and a README section on
 reading the log and what it holds.
 - Checks: with a fake clock, a summary comes every 5 minutes and at stop; its counts match the requests made; the timer doesn't keep the process alive.
+
+**T4b. `traffic.summary`.**
+- Checks: with a fake clock, bytes that were sent are counted once, bytes dropped with a connection aren't, and the count starts again after each line;
+  the line holds only the two declared numbers.
 
 **T5. The marker test.** With one marker in a header, a query, a body, a name, a file path in the Library and a provider's answer, make calls that
 succeed, are refused and fail. The marker is in no line. The test first proves it would see one that leaked.

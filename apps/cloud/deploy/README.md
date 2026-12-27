@@ -76,7 +76,37 @@ check that its bootstrap and service worker load, that its responses set no
 cookies and that `/v2/account` and `/index.html` on the preview host return 404.
 The wildcard host serves only three files under `/__conduit/`. Never forward
 preview requests to the API. Keep access logs off because URLs can carry codes.
-Monitor health, service restarts, application fault codes, disk and memory use.
+Monitor health, service restarts, the log's fault records, disk and memory use.
+
+## Read the log
+
+Conduit Cloud writes one JSON line for each event to standard output, so under
+systemd the journal holds it. It writes no log file. Install
+[journald.conf](journald.conf) to keep the journal within 200 MB. That limit
+covers the whole computer's journal, so use the host for Conduit Cloud only.
+
+```sh
+journalctl -u conduit-network -o cat | jq -c 'select(.severity=="ERROR" or .severity=="FATAL")'
+journalctl -u conduit-network -o cat | jq -c 'select(.trace_id=="<32 hex digits>")'
+```
+
+| Event | When |
+|---|---|
+| `cloud.ready`, `cloud.start_failed`, `process.uncaught_error` | Start, and an error that ends the process |
+| `request.refused`, `request.failed`, `request.slow` | A request that was refused, failed, or took over 2 seconds. Other requests are only counted |
+| `<place>.fault` | A fault, such as `handler.fault` or `library.fault`, with its type, code and stack frames |
+| `invites.key_replaced` | A damaged invitation key was replaced |
+| `health.summary` | Every 5 minutes and at a normal stop: memory, request counts and times, relay connections, errors, disk |
+| `traffic.summary` | Every hour and at a normal stop: the seconds covered and `relayBytes`, the bytes the relay sent |
+
+Ten records a minute are written for one route and result, and for one fault.
+The rest become one record with a `repeats` count. A record holds no name,
+address, id of a person or device, path, query, header, body or error text. Its
+`trace_id` is the one the caller sent. An unknown address is `unmatched`.
+
+`relayBytes` leaves out API answers, the web files (nginx sends those) and what
+encryption and WebSocket framing add. Google's network graph for the host shows
+the server's total.
 
 ## Back up and restore
 

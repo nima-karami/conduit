@@ -302,6 +302,16 @@ it('has no log call with a changing message or an error’s text', () => {
   expect(stale).toEqual([]);
 });
 
+// Conduit Cloud writes declared events only (apps/cloud/log.ts). `conduit-cloud` speaks to a person.
+it('has no console call in Conduit Cloud', () => {
+  const cloud = join(root, 'apps/cloud');
+  const found = readdirSync(cloud, { recursive: true, encoding: 'utf8' })
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => /\.ts$/.test(file) && !/(\.test\.ts|^operations\/command\.ts)$/.test(file))
+    .filter((file) => /\bconsole\s*[.[]/.test(readFileSync(join(cloud, file), 'utf8')));
+  expect(found).toEqual([]);
+});
+
 it.each([
   ['a template message', 'log.warn("a", `b $' + '{c}`)'],
   ['a variable message', 'deps.log.info(message, { a })'],
