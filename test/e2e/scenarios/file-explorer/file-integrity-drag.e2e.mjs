@@ -32,18 +32,23 @@ import {
 import { dragFilesTo } from '../../helpers/native-file-drag-helpers.mjs';
 
 /**
- * A replace takes the source away first and lands it last. The step to the trash between them starts
- * a program on Windows, which the app itself gives a minute.
+ * Confirms the replace and waits for its real end. It takes the source away first and lands it last, with
+ * the step to the trash between them. On Windows that step was measured at 0.9 s at most, so one that needs
+ * longer than this hangs.
  */
-const replaced = (root, name, folder) =>
-  waitFor(
+async function replace({ page, root, log }, name, folder) {
+  await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();
+  const from = Date.now();
+  await waitFor(
     () =>
       !existsSync(join(root, name)) &&
       existsSync(join(root, folder, name)) &&
       disk(root, `${folder}/${name}`) === 'src\n',
     `${name} to take the place of ${folder}/${name}`,
-    60_000,
+    15_000,
   );
+  log(`replacing ${folder}/${name} took ${Date.now() - from} ms`);
+}
 
 async function phaseDragMove({ app, page, root, log }) {
   await setMode(page, 'off');
@@ -105,8 +110,7 @@ async function phaseDragReplace({ page, root, log }) {
 
   await dragFilesTo(page, rRows.nth(1), row(page, 'rdir'), [join(root, 'r.ts')]);
   await page.locator('.confirm .btn--danger').first().waitFor({ state: 'visible', timeout: 8000 });
-  await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();
-  await replaced(root, 'r.ts', 'rdir');
+  await replace({ page, root, log }, 'r.ts', 'rdir');
   await waitFor(
     async () => (await page.locator('.tabbar [role="tab"]', { hasText: 'r.ts' }).count()) === 1,
     'one r.ts tab left',
@@ -150,8 +154,7 @@ async function phaseDragReplaceDirty({ app, page, root, log, shot }) {
 
   await dragFilesTo(page, qRows.nth(1), row(page, 'qdir'), [join(root, 'q.ts')]);
   await page.locator('.confirm .btn--danger').first().waitFor({ state: 'visible', timeout: 8000 });
-  await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();
-  await replaced(root, 'q.ts', 'qdir');
+  await replace({ page, root, log }, 'q.ts', 'qdir');
   await sleep(500);
   assert(disk(root, 'qdir/q.ts') === 'src\n', 'the moved file is on disk, unwritten');
   assert(
