@@ -14,6 +14,13 @@ All notable user-facing changes to Conduit. Format follows
 
 - Files can be moved and opened on Windows drives that have no name of their own, such as RAM disks.
 - The first save into a new folder with an accent in its name works on older Mac disk formats.
+- An item whose move was cut off in an earlier version comes back once its project is open. If it can't, Conduit says where it is.
+- Conduit Cloud answers a request that is too large and keeps running.
+- Conduit no longer stops when it can't write to its log, for example on a full disk.
+- Conduit uses far less data while agents work. A window that shows another machine got the whole list of its agents again at every step of an agent's moving status.
+- A terminal's name no longer changes with the sign that an agent turns in front of its title while it works.
+- Agents on another machine show their current name and state again after the connection dropped, also when none of them was on screen at that moment. They kept the old ones until you opened one.
+- Only the owner of a machine can give an agent a lasting permission there; anyone else's answer counts once.
 
 ## [0.85.0] — 2026-12-27
 
