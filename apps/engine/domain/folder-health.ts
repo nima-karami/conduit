@@ -26,6 +26,9 @@ const isDir = (p: string) =>
     () => false,
   );
 
+/** How long after a lost watch its folder is looked at once more. */
+export const SUSPECT_AGAIN_MS = 2_000;
+
 /**
  * The health half of apps/desktop/main/terminal/session-folder-runtime.ts: marks and clears missing folders on the
  * session records. Watchers, repo scans and plan reconcile stay in the app (W7), which reports a
@@ -36,6 +39,7 @@ export class ServerFolderHealth {
   private readonly loggedRejections = new Map<string, SessionOpReason>();
   private focusedWindow: number | null = null;
   private visible = new Set<string>();
+  private readonly again = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly deps: ServerFolderHealthDeps) {
     this.health = new FolderHealth({
@@ -57,6 +61,16 @@ export class ServerFolderHealth {
   /** `only` limits the check to the session's own folders; the app's watcher may cover others. */
   suspect(sessionId: string, path: string): Promise<void> {
     this.deps.log.warn('folders', 'watch suspect', { sessionId, path });
+    // While it is being deleted it can still look present, and with its watch gone nothing would tell of the end.
+    const key = JSON.stringify([sessionId, folderKey(path)]);
+    clearTimeout(this.again.get(key));
+    this.again.set(
+      key,
+      setTimeout(() => {
+        this.again.delete(key);
+        void this.check(sessionId, [path]);
+      }, SUSPECT_AGAIN_MS),
+    );
     return this.check(sessionId, [path]);
   }
 
@@ -76,6 +90,8 @@ export class ServerFolderHealth {
   }
 
   dispose(): void {
+    for (const timer of this.again.values()) clearTimeout(timer);
+    this.again.clear();
     this.health.dispose();
   }
 
