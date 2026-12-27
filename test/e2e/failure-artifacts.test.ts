@@ -44,7 +44,7 @@ it('keeps what a failure is read by', () => {
     ts: 1798400744109,
     msg: 'fsMove',
     data: { id: randomUUID(), launch: randomBytes(16).toString('hex'), ok: true, ms: 4200 },
-    at: 'C:\\Users\\me\\AppData\\Local\\Temp\\conduit-ud-2100-3a33f466-lbHzbn\\server.log',
+    at: 'C:\\Users\\me\\AppData\\Local\\Temp\\conduit-ud-5068-595d784a-library-offline-94KWXB\\server.log',
   });
   expect(maskSecrets(line)).toBe(line);
 });
@@ -52,17 +52,21 @@ it('keeps what a failure is read by', () => {
 it("saves each profile's engine and supervisor log, masked, and passes over one that is gone", () => {
   const dir = attempt();
   const base = testTempDir('conduit-profiles-');
-  const [one, two, gone] = ['one', 'two', 'gone'].map((name) => join(base, name));
-  for (const profile of [one, two]) mkdirSync(profile);
+  const [one, two, gone] = ['one', 'two', 'gone'].map((name) => join(base, name, 'user-data'));
+  for (const profile of [one, two]) mkdirSync(profile, { recursive: true });
   const secret = writeServerSecret(one);
   writeFileSync(join(one, 'server.log'), `first ${secret}\n`);
   writeFileSync(join(one, 'tray.log'), `tray ${secret}\n`);
   writeFileSync(join(two, 'server.log'), 'second\n');
   saveEngineLogs([one, two, gone]);
-  expect(readdirSync(dir).sort()).toEqual(['one-server.log', 'one-tray.log', 'two-server.log']);
-  expect(readFileSync(join(dir, 'one-server.log'), 'utf8')).toBe('first [masked]\n');
-  expect(readFileSync(join(dir, 'one-tray.log'), 'utf8')).toBe('tray [masked]\n');
-  expect(readFileSync(join(dir, 'two-server.log'), 'utf8')).toBe('second\n');
+  expect(readdirSync(dir).sort()).toEqual([
+    'one-user-data-server.log',
+    'one-user-data-tray.log',
+    'two-user-data-server.log',
+  ]);
+  expect(readFileSync(join(dir, 'one-user-data-server.log'), 'utf8')).toBe('first [masked]\n');
+  expect(readFileSync(join(dir, 'one-user-data-tray.log'), 'utf8')).toBe('tray [masked]\n');
+  expect(readFileSync(join(dir, 'two-user-data-server.log'), 'utf8')).toBe('second\n');
 });
 
 it('saves nothing outside the runner', () => {

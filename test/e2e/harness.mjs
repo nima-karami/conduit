@@ -173,8 +173,6 @@ export async function shutdownApp(app, page) {
  * @param {...{app?: {cleanup: () => Promise<void>}, server?: {userData: string, stop: () => Promise<void>}}} profiles
  */
 export async function cleanupProfiles(...profiles) {
-  // Whether the scenario failed isn't known here. A pass drops them with its artifacts.
-  keepEngineLogs();
   const errors = [];
   const failed = new Set();
   const forEach = async (step) => {
@@ -251,6 +249,7 @@ const appProfiles = new Map();
 const launchingProfiles = new Set();
 const rejectedLaunches = new Set();
 const closingProfiles = new Map();
+let passed = false;
 const whyUnverified = new Map();
 const unverifiedTeardown = (dir) =>
   new Error(
@@ -304,9 +303,10 @@ export function disownServer(userData) {
   ownedProfiles.delete(userData);
 }
 
-function keepEngineLogs() {
+function keepEngineLogs(...profiles) {
+  if (passed) return;
   try {
-    saveEngineLogs(ownedProfiles);
+    saveEngineLogs(profiles);
   } catch (e) {
     console.error('[harness] engine logs not saved:', e?.message || e);
   }
@@ -316,6 +316,8 @@ async function teardownProfile(dir) {
   if (!ownedProfiles.has(dir)) return true;
   if (closingProfiles.has(dir)) return closingProfiles.get(dir);
   whyUnverified.delete(dir);
+  // Who asked for this deletes the profile next, and may only then learn that the scenario failed.
+  keepEngineLogs(dir);
   const cleanup = (async () => {
     if (launchingProfiles.has(dir)) {
       whyUnverified.set(dir, 'its app was still launching');
@@ -604,7 +606,7 @@ function lowerAppTree(app) {
  */
 export async function captureFailure() {
   if (!attemptDir()) return;
-  keepEngineLogs();
+  keepEngineLogs(...ownedProfiles);
   const apps = [...liveApps];
   const work = (async () => {
     for (const app of apps) await stopTrace(app);
@@ -632,6 +634,7 @@ export function finishScenario(code) {
         // Local runs share tmpdir()/conduit-e2e-logs, so this may hold other runs' lines too.
         if (firstLaunchAt !== undefined) saveHostLog(firstLaunchAt);
       } else if (dir) {
+        passed = true;
         rmSync(dir, { recursive: true, force: true });
       }
       if (code === 0) for (const d of linuxFixtureDirs) rmSync(d, { recursive: true, force: true });

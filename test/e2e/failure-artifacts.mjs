@@ -8,7 +8,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 /** `$E2E_ARTIFACT_DIR/<scenario>/attempt-<n>/`, or null unless the runner set all three. */
 export function attemptDir(env = process.env) {
@@ -109,12 +109,12 @@ export function saveHostLog(sinceMs) {
 /**
  * The artifacts of a public repository are public. A record's own fields are masked by the engine, so this is for
  * what an error's text or an address can carry: the server secret, a session's or an account's token, a private key.
- * Shorter random names, such as session and launch ids, stay.
+ * Shorter random names, such as session and launch ids, stay, and so do our own `conduit-…` folders.
  */
 export function maskSecrets(text) {
   return text
     .replace(/\bM[CI][A-Za-z0-9+/]{38,}={0,2}/g, '[masked]')
-    .replace(/[A-Za-z0-9_-]{40,}/g, '[masked]')
+    .replace(/(?<![\w-])(?!conduit-)[\w-]{40,}/g, '[masked]')
     .replace(/\b(Bearer\s+)[^\s"'\\]+/gi, '$1[masked]')
     .replace(/([?&#](?:[\w-]*(?:token|secret|key|code))=)[^&\s"'\\]+/gi, '$1[masked]');
 }
@@ -135,6 +135,8 @@ export function saveEngineLogs(profiles) {
         if (e?.code === 'ENOENT') continue;
         throw e;
       }
-      writeFileSync(join(dir, `${basename(profile)}-${name}`), maskSecrets(text));
+      // Several machines of one scenario can each call theirs `user-data`.
+      const whose = `${basename(dirname(profile))}-${basename(profile)}`;
+      writeFileSync(join(dir, `${whose}-${name}`), maskSecrets(text));
     }
 }
