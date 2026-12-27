@@ -29,15 +29,26 @@ export function nextPreview(tags) {
   };
 }
 
+/**
+ * Whether this very commit has a Preview already: its checks can run twice.
+ * @param {string[][]} refs each tag's commit and name
+ */
+export const isMade = (refs, commit) =>
+  refs.some(([at, tag]) => at === commit && PREVIEW.test(tag ?? ''));
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   // From the remote: a checkout may lack a tag, and a number must never be used twice.
-  const tags = execFileSync('git', ['ls-remote', '--tags', '--refs', 'origin'], {
-    encoding: 'utf8',
-  })
+  const refs = git('ls-remote', '--tags', '--refs', 'origin')
     .split('\n')
-    .map((line) => line.split('refs/tags/')[1] ?? '');
-  const { version, stable } = nextPreview(tags);
-  console.log(`${version}, checked against ${stable}`);
+    .map((line) => line.split(/\s+refs\/tags\//));
+  const { version, stable } = nextPreview(refs.map(([, tag]) => tag ?? ''));
+  const commit = git('rev-parse', 'HEAD');
+  const needed = !isMade(refs, commit);
+  console.log(needed ? `${version}, checked against ${stable}` : `${commit} has a Preview already`);
   if (process.env.GITHUB_OUTPUT)
-    appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nstable=${stable}\n`);
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `version=${version}\nstable=${stable}\ncommit=${commit}\nneeded=${needed}\n`,
+    );
 }

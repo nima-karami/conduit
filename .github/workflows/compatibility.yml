@@ -4,6 +4,8 @@ name: Compatibility
 # Preview waits for it (docs/specs/2026-12-26-preview-and-stable.md §7). It publishes nothing and has no secret.
 on:
   workflow_call:
+    inputs:
+      commit: { type: string, required: true }
   workflow_dispatch:
   # GitHub can only start a workflow by hand once main has it. Pushing such a branch works before that.
   push:
@@ -30,6 +32,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          # Empty when it is started alone: then the commit that started it.
+          ref: ${{ inputs.commit }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v5
