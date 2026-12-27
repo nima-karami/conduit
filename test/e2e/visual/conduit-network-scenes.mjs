@@ -35,4 +35,16 @@ export const CONDUIT_NETWORK_SCENES = {
     storyId: 'components-agents-missinghomestate--locate-on-another-machine',
     viewport: desktop,
   },
+  'timed-maybe-not-delivered': {
+    storyId: 'components-agents-timedmessagedialog--maybe-not-delivered',
+    viewport: desktop,
+  },
+  'bell-maybe-not-delivered': {
+    storyId: 'components-messages-needsyou--maybe-not-delivered',
+    viewport: desktop,
+  },
+  'request-maybe-not-delivered': {
+    storyId: 'components-messages-requesttemplate--maybe-not-delivered',
+    viewport: desktop,
+  },
 };

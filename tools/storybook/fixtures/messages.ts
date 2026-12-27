@@ -56,13 +56,35 @@ export const linkedRequest: typeof orchardRequest = {
   title: 'Review the packing report',
   remote: { machineName: 'Orchard preview' },
 };
+/** A timed message Conduit was typing when it stopped. */
+export const maybeNotDelivered: typeof orchardRequest = {
+  ...orchardRequest,
+  id: 'maybe-not-delivered',
+  contentKey: 'timed-message:tm-1',
+  source: 'scheduler',
+  requester: 'conduit',
+  kind: 'choose',
+  title: 'Maybe not delivered to Catalogue reviewer',
+  body: 'Run the tests again and fix what fails',
+  options: [{ label: 'Send again' }],
+  multi: false,
+  waiting: false,
+  waitingUntil: null,
+};
 export const requestList: McpUiState['requests'] = {
   ...workMcpState.requests,
   open: [orchardRequest, linkedRequest],
   ended: [endedRequest],
 };
 export function messagesHost(
-  state: 'populated' | 'empty' | 'loading' | 'error' | 'disabled' | 'ended' = 'populated',
+  state:
+    | 'populated'
+    | 'empty'
+    | 'loading'
+    | 'error'
+    | 'disabled'
+    | 'ended'
+    | 'maybe-not-delivered' = 'populated',
   attachment: 'text' | 'missing' | 'loading' = 'text',
 ): StoryHostSpec {
   const enabled = state !== 'disabled';
@@ -91,7 +113,7 @@ export function messagesHost(
               ? requestList
               : {
                   ...workMcpState.requests,
-                  open: [],
+                  open: state === 'maybe-not-delivered' ? [maybeNotDelivered] : [],
                   ended: state === 'ended' ? [endedRequest] : [],
                 },
         },
