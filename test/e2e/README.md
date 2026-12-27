@@ -13,8 +13,8 @@ The GUI scenarios run separately from `npm run verify`.
   scenarios, `--shards N` to set shard count, or `--no-wait` to dispatch and return exit code 3.
   The wait timeout defaults to 60 minutes. Set it with `--timeout <min>`. The timer starts
   when the run starts.
-  `--full` and `--affected` request the verify job by default. Named runs opt in with `--verify`.
-  `--no-verify` turns the job off.
+  A run is end-to-end tests only; `verify.yml` runs by itself on pull requests, `main` and releases.
+  `--verify` adds that gate to the run and its verdict.
 - **`--affected`** diffs HEAD against its merge-base with `origin/main`. Changes to host
   entry points, network code and link contracts, the build script, package manifests or the
   E2E workflow run the full suite. A docs-only diff can exit 0 without pushing. Changes under

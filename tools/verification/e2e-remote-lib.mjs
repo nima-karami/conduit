@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { repeatRates } from '../../test/e2e/ci/ci-merge-results.mjs';
 
 export const USAGE =
-  'usage: npm run e2e:remote -- [--affected (default) | --release | --full | --rerun <runId> | <name>…] [--repeat N] [--shards N] [--no-wait] [--verify | --no-verify] [--out <dir>] [--timeout <min>]';
+  'usage: npm run e2e:remote -- [--affected (default) | --release | --full | --rerun <runId> | <name>…] [--repeat N] [--shards N] [--no-wait] [--verify] [--out <dir>] [--timeout <min>]';
 
 const IN_FLIGHT = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
 
@@ -17,7 +17,7 @@ export function parseArgs(argv) {
     names: [],
     shards: 0,
     wait: true,
-    verify: undefined,
+    verify: false,
     out: null,
     timeoutMin: 60,
     repeat: 1,
@@ -39,7 +39,6 @@ export function parseArgs(argv) {
       o.rerun = Number(id);
     } else if (a === '--no-wait') o.wait = false;
     else if (a === '--verify') o.verify = true;
-    else if (a === '--no-verify') o.verify = false;
     else if (a === '--repeat') {
       const n = Number(argv[++i]);
       if (!Number.isInteger(n) || n < 2 || n > 50) {
@@ -67,7 +66,6 @@ export function parseArgs(argv) {
   if (o.release) o.affected = true;
   else if (!o.full && o.rerun === null && !o.names.length) o.affected = true;
   o.names = [...new Set(o.names)].sort();
-  o.verify ??= o.full || o.affected;
   return o;
 }
 
