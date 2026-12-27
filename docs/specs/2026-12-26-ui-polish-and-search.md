@@ -89,8 +89,22 @@ an offline machine gets one line at the top, dims what was last read and hides w
 4. After 10 s one line says what it waits for, with Cancel or Try again where the place has one.
 
 **App start** is the exception to step 1: the logo is there from the first frame, still, and starts to move after 150 ms, with
-"Control your agents from anywhere" under it. Then the logo flies to its place in the app bar, and the bar and the panels flow
-in as water and part. Their content surfaces and sharpens. About 1.4 s in all; the middle panel is readable after about 0.7 s.
+"Control your agents from anywhere" under it. When loading ends, one thing leads to the
+next. In ms after loading ends:
+
+| | Starts | Calm |
+|---|---|---|
+| The logo finishes its swing, the tagline dissolves | 0 | 250 |
+| The logo glides to its place on a gentle arc | 325 | 840 |
+| The app bar spreads from where it lands | 850 | 1520 |
+| The left panel grows down out of the bar | 1025 | 1640 |
+| The middle panel grows out of the left one | 1340 | 2030 |
+| The right panel grows out of the middle one | 1680 | 2300 |
+| The bottom bar | 1840 | 2350 |
+
+The text of a panel surfaces when the panel is almost calm, row after row, 30 to 35 ms apart. All is still after 2.5 s. "Brisk" is
+the same run 1.45 times faster (1.7 s); the owner chooses. Easing: the goal of each spring moves from a standstill and spends the
+longer half slowing down, and the spring follows it (stiffness 290, damping ratio 0.9). No body overshoots.
 The entrance never delays a person: clicks and typing work as soon as the app can take them, also while it plays. It plays only
 when the app really starts, not on a reload or a reconnect.
 Progress that is known (an update) is a level of the same water and keeps its percentage.
@@ -433,6 +447,7 @@ Each is drawn as recommended, with the alternative named on the board. None stop
 - [high] Header controls — default: version D. Others: A, B, C on the page "Header controls".
 - [high] Side panel — default: A, two panels. Others: B, one tree; C, Changes as the contents list of the review.
 - [high] How loaded content arrives — default: Still water. Other: Bubble.
+- [normal] Tempo of the start entrance — default: Calm, 2.5 s. Other: Brisk, 1.7 s.
 - [high] The bell's number counts only what needs me — default: yes; news is a dot. Today messages count too.
 - [normal] Agents that finished come back into the bell, as News — default: yes. They were taken out of the count on purpose; as a
   dot they don't add to it.
