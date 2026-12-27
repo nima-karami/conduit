@@ -91,6 +91,7 @@ export function createSignIn({
       .then(async () => {
         if (id) await engine['network.acknowledgeRemovalWarning']?.({ id });
       })
+      // The warning comes back if it wasn't acknowledged.
       .catch(() => {})
       .finally(() => {
         if (id) warnings.delete(id);
@@ -294,6 +295,7 @@ export function createSignIn({
       if (controller.signal.aborted) return;
       cancelled = true;
       clearTimeout(retry);
+      // Whoever started that sign-out hears of its failure.
       await leaving?.catch(() => {});
       if (controller.signal.aborted) return;
       await tasks.save();
@@ -466,6 +468,7 @@ export function createSignIn({
     if (!remove && (notice || leaving)) cancelled = true;
     if (leaving) {
       if (remove) throw new ChannelClosed('conflict');
+      // Whoever started that sign-out hears of its failure.
       await leaving.catch(() => {});
     }
     leaving = runSignOut(remove, expected);

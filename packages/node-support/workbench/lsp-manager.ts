@@ -562,6 +562,7 @@ export class LspManager {
   private enqueue<T>(path: string, step: () => T | Promise<T>): Promise<T> {
     const prev = this.chains.get(path) ?? Promise.resolve();
     const next = prev.then(step, step);
+    // The caller has the failure. The next step only waits for this one.
     const tail = next.catch(() => {});
     this.chains.set(path, tail);
     void tail.then(() => {

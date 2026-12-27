@@ -32,6 +32,7 @@ export function watchLibraryApprovals(
     const request = new AbortController();
     directoryRequest = request;
     const { signal } = request;
+    // The Cloud caller records it. The last directory read stays in use.
     const answer = await cloud.call('GET directory', { signal }).catch(() => undefined);
     if (signal.aborted) return;
     directoryRequest = undefined;

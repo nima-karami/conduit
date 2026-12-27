@@ -141,6 +141,7 @@ export function client(
       return await machine.connect({ network, token: preview.token, collection: saved.id });
     } catch (error) {
       if (error instanceof Unanswered) {
+        // The unanswered call is the one to report.
         const status = await machine.status({ network }).catch(() => undefined);
         if (paths.every((path) => status?.folders.some((one) => one.prefix === path))) return [];
         // A dropped reply may leave the connection in progress. The next preview can use the same collection.
@@ -168,6 +169,7 @@ export function client(
     } catch (error) {
       if (!unanswered(error) && !(error instanceof Refusal && error.code === 'conflict'))
         throw error;
+      // The first error is the one to report.
       const found = await find().catch(() => undefined);
       if (found === undefined) throw error;
       return found;

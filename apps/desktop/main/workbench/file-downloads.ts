@@ -53,6 +53,7 @@ export function installFileDownloads(
 
   async function clean(windowId: number, job: Job) {
     job.removeListeners();
+    // A finished download has closed it already.
     await job.file.close().catch(() => {});
     await rm(job.staging, { recursive: true, force: true });
     if (jobs.get(windowId) === job) jobs.delete(windowId);
@@ -87,6 +88,7 @@ export function installFileDownloads(
         const id = randomUUID();
         const close = () => {
           job.cancelled = true;
+          // Nobody waits for it any more. At worst the temporary folder stays.
           void job.turn.then(() => clean(windowId, job)).catch(() => {});
         };
         const navigate = (
@@ -120,6 +122,7 @@ export function installFileDownloads(
         jobs.set(windowId, job);
         return { ok: true, id };
       } catch {
+        // The person hears of the failure. At worst the temporary folder stays.
         if (staging) await rm(staging, { recursive: true, force: true }).catch(() => {});
         return { ok: false, error: 'Could not prepare the download.' };
       } finally {
@@ -158,6 +161,7 @@ export function installFileDownloads(
         return { ok: true };
       } catch {
         job.cancelled = true;
+        // The person hears of the failure. At worst the temporary folder stays.
         await clean(windowId, job).catch(() => {});
         return { ok: false, error: 'Could not save the download.' };
       }

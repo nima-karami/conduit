@@ -303,6 +303,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
     if (!unanswered.delete(frame.body.id)) return;
     report(frame.body.id, error, request, failure);
     audit(request, error);
+    // The channel is gone, and the caller with it.
     void channel.send(refusal(frame.body.id, error)).catch(() => {});
   }
   /**
@@ -433,6 +434,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
           if (id !== undefined && unanswered.get(id) === request) unanswered.delete(id);
         }
       })();
+      // The person's own calls have reported it above.
       return finished.catch(() => {});
     }
     // Each call gets its own trace, which lasts as long as its work does.
@@ -445,6 +447,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
         resolve();
         if (id !== undefined && unanswered.get(id) === request) {
           unanswered.delete(id);
+          // The channel is gone, and the caller with it.
           void answer(frame, 'timeout', request)?.catch(() => {});
         }
       }, CALL_MS);

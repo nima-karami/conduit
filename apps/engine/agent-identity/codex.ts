@@ -157,6 +157,7 @@ export function createCodexIdentityAdapter(deps: CodexIdentityDeps = {}) {
       // The response acknowledges our request. The broadcast has no request ID.
       await state.peer.request('thread/name/set', { threadId: id, name });
     });
+    // The caller has the failure. The next write only waits for this one.
     state.writes = write.catch(() => undefined);
     return write;
   }

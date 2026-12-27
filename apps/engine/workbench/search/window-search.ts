@@ -67,6 +67,7 @@ export function createWindowSearch(d: WindowSearchDeps) {
   let turn: Promise<unknown> = Promise.resolve();
   function inTurn<T>(run: () => T | Promise<T>): Promise<T> {
     const mine = turn.then(run);
+    // The caller has the failure. The next search only waits for this one.
     turn = mine.catch(() => {});
     return mine;
   }

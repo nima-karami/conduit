@@ -94,6 +94,7 @@ async function readAnswer(response: Response, progress: () => void): Promise<unk
     }
     return parseStrictJson(text + decoder.decode(), ANSWER_BYTES);
   } finally {
+    // The answer is complete, or its error is on its way.
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }

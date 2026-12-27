@@ -39,6 +39,7 @@ export function watchDirectory(
     reading = request;
     const answer = await cloud
       .call('GET directory', { signal: request.signal })
+      // The Cloud caller records it, and this reads again below.
       .catch(() => undefined);
     if (request.signal.aborted) return;
     reading = undefined;

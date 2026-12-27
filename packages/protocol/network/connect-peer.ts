@@ -274,6 +274,7 @@ async function createConnection(
     stop.removeEventListener('abort', end);
     for (const link of links.values()) drop(link);
     links.clear();
+    // It is closed either way.
     void client.endAsync(true).catch(() => {});
   }
   const ended = new Promise<void>((resolve) => {

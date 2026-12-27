@@ -328,6 +328,7 @@ export function createTerminalService(port: TerminalPort) {
               drain();
               await channel
                 .send(JSON.stringify({ t: 'refused', error: 'controlled_by_other' }))
+                // The channel is gone, and the viewer with it.
                 .catch(() => {});
               return 'controlled_by_other' as const;
             }

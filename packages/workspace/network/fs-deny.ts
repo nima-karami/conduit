@@ -292,6 +292,7 @@ function settingsNow() {
         return { policy, problem };
       }
     })();
+    // The caller has the failure. The next read only waits for this one.
     reading = read.catch(() => {});
     return read;
   });

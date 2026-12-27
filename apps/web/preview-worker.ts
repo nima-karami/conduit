@@ -25,6 +25,7 @@ async function recover() {
   });
 }
 async function clientPort() {
+  // No port is an answer too: the next request asks again.
   binding ??= recover().catch(() => undefined);
   const current = binding;
   const port = await current;

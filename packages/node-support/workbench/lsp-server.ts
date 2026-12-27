@@ -281,6 +281,7 @@ export function startLanguageServer(opts: StartServerOptions): LspServerHandle {
       clearTimeout(timer);
     }
   })();
+  // Whoever waits for it gets the failure, and nobody may be waiting yet.
   initialized.catch(() => {});
 
   const request = <R>(
@@ -351,12 +352,14 @@ export function startLanguageServer(opts: StartServerOptions): LspServerHandle {
     },
     notify: (method, params) => {
       if (exited) return;
+      // The server is gone, and `onExit` tells.
       conn.sendNotification(method, params).catch(() => {});
     },
     request,
     async stop() {
       if (exited) return;
       await Promise.race([
+        // The process is ended below either way.
         conn.sendRequest('shutdown').catch(() => {}),
         exitedP,
         new Promise((r) => setTimeout(r, SHUTDOWN_WAIT_MS)),

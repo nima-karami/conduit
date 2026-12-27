@@ -370,6 +370,7 @@ export function initUpdater(
     send(macAccepted && macDownload ? macDownload : { type: 'updateStatus', status: 'up-to-date' });
     missingFeedTimer ??= setTimeout(() => {
       missingFeedTimer = null;
+      // The updater's `error` event reports it.
       void autoUpdater.checkForUpdates().catch(() => {});
     }, MISSING_FEED_RETRY_MS);
   };
@@ -444,9 +445,11 @@ export function initUpdater(
     macInstallRequested = false;
   });
 
+  // The updater's `error` event reports it.
   void autoUpdater.checkForUpdates().catch(() => {});
 
   intervalId = setInterval(() => {
+    // The updater's `error` event reports it.
     void autoUpdater.checkForUpdates().catch(() => {});
   }, CHECK_INTERVAL_MS);
 
@@ -535,6 +538,7 @@ export function checkForUpdate(): void {
     lastSend?.(unsupported);
     return;
   }
+  // The updater's `error` event reports it.
   void autoUpdater.checkForUpdates().catch(() => {});
 }
 

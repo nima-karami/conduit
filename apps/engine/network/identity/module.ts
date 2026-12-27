@@ -389,6 +389,7 @@ export function createNetworkIdentity(options: Options) {
     return answer(method, params);
   }
   async function currentState() {
+    // Only its end matters here: the state says how it went.
     await going?.catch(() => {});
     return calls['network.state']({});
   }
@@ -493,6 +494,7 @@ export function createNetworkIdentity(options: Options) {
         if (!(state.state === 'refused' && state.reason === 'identity_storage'))
           update({ state: 'refused', reason: 'identity_storage' });
         answerable();
+        // A stop ends the wait early.
         await wait(reconnectDelay(attempt), undefined, { signal, ref: false }).catch(() => {});
         if (signal.aborted) return;
       }
@@ -571,6 +573,7 @@ export function createNetworkIdentity(options: Options) {
       cancel();
       active = undefined;
       listeners.clear();
+      // Only its end matters here: the state says how it went.
       await going?.catch(() => {});
       removals.close();
     },
