@@ -145,6 +145,7 @@ function windowsPowershell() {
  */
 export async function windowsCheckReady(signal: AbortSignal) {
   for (let attempt = 0; !signal.aborted; attempt++) {
+    // An abort ends the wait early.
     await wait(reconnectDelay(attempt), undefined, { signal, ref: false }).catch(() => {});
     if (signal.aborted) return;
     const from = performance.now();

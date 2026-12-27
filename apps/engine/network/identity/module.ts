@@ -508,8 +508,8 @@ export function createNetworkIdentity(options: Options) {
           update({ state: 'refused', reason: 'identity_storage' });
         answerable();
         if (removals.ready()) options.failed?.('read identity', error);
-        // A stop ends either wait early.
         if (storageCheckTimedOut(error)) await windowsCheckReady(signal);
+        // A stop ends the wait early.
         else await wait(reconnectDelay(attempt), undefined, { signal, ref: false }).catch(() => {});
         if (signal.aborted) return;
       }

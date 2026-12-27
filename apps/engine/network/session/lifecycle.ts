@@ -87,7 +87,9 @@ type Deps = Pick<
   tasksChanged(): void;
   identity: Identity;
   dir: string;
-  warn(error?: unknown): void;
+  warn(): void;
+  /** The sessions stay closed to other machines, until the next try if there is one. */
+  notOpened(error: unknown): void;
   /** Letters of an earlier membership may still be readable here. */
   notCleared(): void;
   reportRefused: Parameters<typeof createSessionHost>[0]['reportRefused'];
@@ -610,7 +612,7 @@ export function createSessionLifecycle(d: Deps) {
   }
   const update = () => {
     void sync().catch(async (error: unknown) => {
-      d.warn(error);
+      d.notOpened(error);
       const signal = identity.connection()?.signal;
       if (!signal || !storageCheckTimedOut(error)) return;
       await windowsCheckReady(signal);

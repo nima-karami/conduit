@@ -54,7 +54,7 @@ function start(...failures: object[]) {
     signal: new AbortController().signal,
     cloud: { call: async () => ({ ok: false, error: 'cloud_unreachable' }) },
   };
-  const warn = vi.fn();
+  const notOpened = vi.fn();
   const life = createSessionLifecycle({
     dir,
     identity: { connection: () => connection, member: () => id, onChange: () => () => {} },
@@ -62,11 +62,12 @@ function start(...failures: object[]) {
     spacesChanged: () => {},
     agentWork: { deliver: vi.fn() },
     tasksChanged: () => {},
-    warn,
+    warn: vi.fn(),
+    notOpened,
     notCleared: vi.fn(),
   } as unknown as Deps);
   onTestFinished(() => life.close());
-  return () => warn.mock.calls.map(([error]) => error?.code);
+  return () => notOpened.mock.calls.map(([error]) => error?.code);
 }
 
 it('opens the sessions after checks that ran out of time', async () => {
