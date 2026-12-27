@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- When Conduit's background service can't finish its start, it ends, says why in its log, and is started again. Before, it stayed as it was and refused everything, for example after an update.
 - A signed-in machine no longer stops when the disk is full at the moment a space changes or a subagent's machine goes offline.
 - Agents, timed messages, spaces and requests that could not be saved, for example on a full disk, are saved within half a minute once it works again. Before, that waited for the next change, and a restart could forget them.
 - An item whose move was cut off is still put back later when Conduit can't read its note about the move at that start. Before, the note was thrown away and the item stayed under a hidden name.

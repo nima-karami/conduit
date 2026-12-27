@@ -480,7 +480,7 @@ export function createServices(o: ServicesOptions) {
     path.join(o.userData, 'profile-version'),
     JSON.stringify({ form, version: o.appVersion }),
     fs,
-    { mode: 0o600, syncData: true },
+    { mode: 0o600, syncData: true, retryLockedRename: true },
   );
   const desktopStartup =
     form === 'full' ? createDesktopStartup((on) => emit('desktop.setStartup', { on })) : null;
