@@ -31,8 +31,21 @@ describe('search and the app bar', () => {
     vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({ bottom: 68, height: 56 } as DOMRect);
     const palette = open();
     expect(palette?.classList.contains('palette--hung')).toBe(true);
-    expect(palette?.style.getPropertyValue('--palette-bar')).toBe('68px');
+    expect(palette?.style.getPropertyValue('--palette-top')).toBe('25px');
+    expect(palette?.style.getPropertyValue('--palette-head')).toBe('43px');
     expect(document.activeElement).toBe(palette?.querySelector('input'));
+  });
+
+  it('keeps its field at the height of the bar’s own', () => {
+    const bar = document.body.appendChild(document.createElement('header'));
+    bar.className = 'topbar';
+    const own = bar.appendChild(document.createElement('button'));
+    own.className = 'omnibar';
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({ bottom: 68, height: 56 } as DOMRect);
+    vi.spyOn(own, 'getBoundingClientRect').mockReturnValue({ top: 20, height: 30 } as DOMRect);
+    const palette = open();
+    expect(palette?.style.getPropertyValue('--palette-top')).toBe('20px');
+    expect(palette?.style.getPropertyValue('--palette-head')).toBe('48px');
   });
 
   it('floats on its own where there is no app bar', () => {

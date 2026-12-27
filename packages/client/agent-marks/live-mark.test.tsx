@@ -3,6 +3,7 @@ import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setMotionSettings } from '../motion/allowed';
 import { LiveMark, type MarkState, ProgramMark } from './live-mark';
 import { loopOf, type MarkFigure, type Pose, pose, samePose, stillPose } from './pose';
 
@@ -51,7 +52,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  delete document.documentElement.dataset.reduceMotion;
+  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -166,7 +167,7 @@ describe('the shared loop', () => {
     render(<LiveMark icon={CLAUDE} state="working" />);
     pass(400);
     await act(async () => {
-      document.documentElement.dataset.reduceMotion = 'true';
+      setMotionSettings({ animationsEnabled: true, reduceMotion: true });
     });
     expect(timers()).toBe(0);
     const held = drawn();
@@ -174,7 +175,7 @@ describe('the shared loop', () => {
     render(<LiveMark icon={CLAUDE} state="working" />);
     expect(drawn()).toBe(held);
     await act(async () => {
-      document.documentElement.dataset.reduceMotion = 'false';
+      setMotionSettings({ animationsEnabled: true, reduceMotion: false });
     });
     expect(timers()).toBe(1);
   });
@@ -229,7 +230,7 @@ describe('the film of a loop', () => {
     render(<LiveMark icon={CODEX} state="working" />);
     pass(100);
     await act(async () => {
-      document.documentElement.dataset.reduceMotion = 'true';
+      setMotionSettings({ animationsEnabled: true, reduceMotion: true });
     });
     expect(film()).toBeNull();
   });

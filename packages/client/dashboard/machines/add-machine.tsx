@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { ModalLayer } from '../../components/modal-layer';
-import { SegmentedRadios } from '../../components/segmented-radios';
+import { Segmented } from '../../components/segmented';
 import { Spinner } from '../../components/spinner';
 import { IconCheck, IconCopy } from '../../icons';
 import { pushToast } from '../../overlays/toast-store';
@@ -50,7 +50,7 @@ export function AddMachine({
     );
   const isCopied = copied === command;
   return (
-    <ModalLayer onDismiss={close}>
+    <ModalLayer pops onDismiss={close}>
       <div
         ref={frame}
         className="modal ns add-machine"
@@ -65,13 +65,7 @@ export function AddMachine({
           </span>
         </div>
         <div className="ns__body">
-          <SegmentedRadios
-            label={ADD.system}
-            value={system}
-            options={OPTIONS}
-            onChange={setSystem}
-            className="add-machine__system"
-          />
+          <Segmented label={ADD.system} value={system} options={OPTIONS} onChange={setSystem} />
           <div className="add-machine__command">
             <code>{command}</code>
             <button

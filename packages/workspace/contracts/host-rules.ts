@@ -367,7 +367,6 @@ const hostRules = {
     on: 'machine',
     fields: { activityId: 'lookup' },
   },
-  'mcp:setAway': { owner: 'engine', action: 'machine.settings', on: 'machine', fields: {} },
   'mcp:askAnswer': { owner: 'engine', action: 'answer', on: 'fields', fields: { askId: 'lookup' } },
   'mcp:uiResult': {
     owner: 'engine',

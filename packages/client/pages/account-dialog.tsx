@@ -48,7 +48,7 @@ export function AccountDialog({
     setError(problem(done.error, confirm.own));
   }
   return (
-    <ModalLayer onDismiss={busy ? undefined : close}>
+    <ModalLayer pops onDismiss={busy ? undefined : close}>
       <div
         ref={dialog}
         className="confirm"

@@ -41,11 +41,15 @@ async function closeAgent(page, row) {
 
 async function appBar(page, local, remote) {
   phase('App bar views, history, search and palette');
-  const view = page.getByRole('group', { name: 'View', exact: true });
-  await visibleControl(page, button(view, 'Dashboard'), 'Dashboard switch');
-  await button(view, 'Dashboard').click();
+  const view = page.getByRole('radiogroup', { name: 'View', exact: true });
+  await visibleControl(
+    page,
+    view.getByRole('radio', { name: 'Dashboard', exact: true }),
+    'Dashboard switch',
+  );
+  await view.getByRole('radio', { name: 'Dashboard', exact: true }).click();
   await page.getByRole('navigation', { name: 'Dashboard', exact: true }).waitFor();
-  await button(view, 'Editor').press('Enter');
+  await view.getByRole('radio', { name: 'Editor', exact: true }).press('Enter');
   await page.locator('.sidebar:visible').waitFor();
 
   const active = (agent) =>
@@ -60,7 +64,7 @@ async function appBar(page, local, remote) {
   await active(remote);
   // Picking an agent is not a history stop on Desktop; switching the view is.
   const dashboard = page.getByRole('navigation', { name: 'Dashboard', exact: true });
-  await button(view, 'Dashboard').click();
+  await view.getByRole('radio', { name: 'Dashboard', exact: true }).click();
   await dashboard.waitFor();
   const back = page.locator('.topbar__nav button').nth(0);
   const forward = page.locator('.topbar__nav button').nth(1);
@@ -362,23 +366,14 @@ async function remoteSpace(page, remote, directory) {
 }
 
 async function accountMenu(page) {
-  phase('Picture menu: Away and return');
+  phase('Picture menu');
   const account = page.locator('button.account');
   await visibleControl(page, account, 'Picture menu');
   await account.click();
-  await page.locator('.ctxmenu__item', { hasText: 'Away' }).click();
-  await page
-    .locator('.ctxmenu')
-    .last()
-    .getByRole('menuitem')
-    .filter({ hasText: /hour|Until/i })
-    .first()
-    .click();
-  const away = account.locator('.account__moon');
-  await away.waitFor();
-  await account.click();
-  await page.locator('.ctxmenu__item', { hasText: 'back' }).click();
-  await away.waitFor({ state: 'hidden' });
+  const settings = page.locator('.ctxmenu__item', { hasText: 'Settings' });
+  await visibleControl(page, settings, 'Settings in the picture menu');
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'hidden' });
 }
 
 async function windowControls(page, app) {

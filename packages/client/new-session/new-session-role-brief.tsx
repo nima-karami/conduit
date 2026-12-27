@@ -1,5 +1,6 @@
 import { BRIEF_MAX_BYTES, briefByteCount } from '@conduit/workspace/role-brief';
-import { type KeyboardEvent, useId, useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
+import { Segmented } from '../components/segmented';
 import type { BriefAction, BriefDialogState, BriefMode } from './role-brief-state';
 import { BRIEF_STR } from './role-brief-strings';
 import './new-session.css';
@@ -28,7 +29,6 @@ export function NewSessionRoleBrief({
   const labelId = useId();
   const statusId = useId();
   const errorId = useId();
-  const groupRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const reading = useRef(false);
@@ -46,18 +46,6 @@ export function NewSessionRoleBrief({
     : state.agentHas
       ? ['agent', 'none', 'text', 'file']
       : ['none', 'text', 'file'];
-
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (step === undefined) return;
-    e.preventDefault();
-    const at = Math.max(modes.indexOf(state.mode), 0);
-    const next = modes[(at + step + modes.length) % modes.length];
-    dispatch({ type: 'setMode', mode: next });
-    requestAnimationFrame(() => {
-      groupRef.current?.querySelector<HTMLElement>(`[data-mode="${next}"]`)?.focus();
-    });
-  };
 
   const bytes = briefByteCount(state.text);
   const textError = state.mode === 'text' && bytes > BRIEF_MAX_BYTES;
@@ -89,32 +77,13 @@ export function NewSessionRoleBrief({
       <span id={labelId} className="ns__label">
         {BRIEF_STR.label}
       </span>
-      <div
-        ref={groupRef}
-        className="ns-brief__modes"
-        role="radiogroup"
-        aria-labelledby={labelId}
-        onKeyDown={onKey}
-      >
-        {modes.map((m) => {
-          const on = m === state.mode;
-          return (
-            <button
-              key={m}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              data-mode={m}
-              tabIndex={on ? 0 : -1}
-              className={`ns-pill${on ? ' ns-pill--on' : ''}`}
-              onClick={() => dispatch({ type: 'setMode', mode: m })}
-            >
-              {LABEL[m]}
-            </button>
-          );
-        })}
-      </div>
-
+      <Segmented
+        label={BRIEF_STR.label}
+        labelledBy={labelId}
+        value={state.mode}
+        options={modes.map((id) => ({ id, label: LABEL[id] }))}
+        onChange={(mode) => dispatch({ type: 'setMode', mode })}
+      />
       {state.mode === 'agent' && (
         <div className="ns-brief__agent">
           {state.agentFirstLine && <span className="ns-brief__first">{state.agentFirstLine}</span>}

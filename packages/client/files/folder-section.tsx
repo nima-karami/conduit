@@ -17,16 +17,18 @@ import type { ActiveTarget } from '../active-target';
 import { fsMutate, post, subscribe } from '../bridge';
 import type { MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
+import { useRemovable } from '../components/row-removal';
 import type { OpenMode } from '../editor/docs';
 import type { HtmlView } from '../html/html-view-store';
 import { IconFolder, IconPlus } from '../icons';
 import { middleClickProps } from '../middle-click';
 import { Loading } from '../motion/loading';
+import { useMovingRows } from '../motion/moving-rows';
 import { useSlidingFill } from '../motion/sliding-fill';
+import { type Group, useUnfolding } from '../motion/unfolding';
 import { pushToast } from '../overlays/toast-store';
 import type { TreeStore } from '../prewarm/tree-store';
 import type { FolderSectionModel } from '../sessions/session-sections';
-import { useMovingRows } from '../sessions/use-moving-rows';
 import { useSettings } from '../settings/settings';
 import { rendererPlatform } from '../workbench/platform-words';
 import { type DeleteOutcome, deleteOutcomeAnnouncement } from './delete-confirm';
@@ -61,7 +63,7 @@ import {
   selectRange,
   toggle as toggleSelection,
 } from './file-tree-selection';
-import { FolderBar } from './folder-bar';
+import { FolderBar, type FolderMenuPlace } from './folder-bar';
 import type { FsOp } from './fs-undo';
 import { TreeChevron, TreeChevronSpacer } from './tree-chevron';
 import { computeSectionWindow } from './tree-window';
@@ -124,10 +126,10 @@ export interface FilesPaneApi {
   announce(msg: string): void;
   /** Brings the row at this absolute content offset of the shared scroller into view. */
   scrollTo(top: number): void;
-  openFolderMenu(
-    section: FolderSectionModel,
-    at: { x: number; y: number; keyboard: boolean },
-  ): void;
+  openFolderMenu(section: FolderSectionModel, at: FolderMenuPlace): void;
+  /** The button whose menu is open. */
+  menuButton: Element | null;
+  closeMenu(): void;
 }
 
 export interface FolderSectionProps {
@@ -239,8 +241,13 @@ export function FolderSection({
     const el = treeRef.current;
     const scroller = el?.closest<HTMLElement>('.rightpane__scroll--files');
     if (!el || !scroller) return;
+    // A section on its way to its place counts from the place (motion/moving-rows.ts).
+    const off = Number.parseFloat(el.parentElement?.style.translate.split(' ')[1] ?? '') || 0;
     const top =
-      el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      el.getBoundingClientRect().top -
+      off -
+      scroller.getBoundingClientRect().top +
+      scroller.scrollTop;
     if (Math.abs(top - sectionTopRef.current) > 0.5) setSectionTop(top);
   });
 
@@ -836,11 +843,22 @@ export function FolderSection({
   // Only a selection of one row slides: the fill of several would jump from one to another as a
   // windowed list scrolls.
   useSlidingFill(treeRef, '.filerow[data-lone]');
-  useMovingRows(
+  // A folder counts as open once its rows are here.
+  const openFolders = rows.filter(({ node }) => node.expanded && node.children);
+  const unfolded = useUnfolding(
     treeRef,
-    rows.map((r) => r.node.path),
-    filePathOf,
-    false,
+    openFolders.map(({ node }) => node.path).join('\n'),
+    FOLDER_ROWS,
+  );
+  useRemovable(
+    useMovingRows(
+      treeRef,
+      rows.map((r) => r.node.path),
+      filePathOf,
+      false,
+      undefined,
+      () => !unfolded(),
+    ),
   );
 
   // Rows that must stay mounted regardless of scroll. An active inline draft must never unmount
@@ -942,6 +960,7 @@ export function FolderSection({
 
   return (
     <div
+      data-row={key}
       className={`files-section${pane.dropTargetPath === root ? ' files-section--droptarget' : ''}`}
       role="group"
       aria-label={section.label}
@@ -958,6 +977,8 @@ export function FolderSection({
         onRefresh={refreshAll}
         onNewFile={() => startCreate(createTarget, 'file')}
         onNewFolder={() => startCreate(createTarget, 'dir')}
+        openOn={pane.menuButton}
+        onCloseMenu={pane.closeMenu}
         onMenu={(at) => pane.openFolderMenu(section, at)}
       />
       {!collapsed && (
@@ -1102,6 +1123,14 @@ export function FolderSection({
 }
 
 const filePathOf = ({ dataset }: HTMLElement) => dataset.path ?? null;
+const FOLDER_ROWS: Group = {
+  blocks: '.filerow',
+  lines: '.filerow',
+  owns(folder, { dataset }) {
+    const [outer, inner] = [folder.dataset.path, dataset.path];
+    return !!outer && !!inner?.startsWith(outer) && /[\\/]/.test(inner[outer.length] ?? '');
+  },
+};
 
 /** The inline editable row for a create/rename draft. Enter commits, Escape and blur cancel. */
 function DraftRow({

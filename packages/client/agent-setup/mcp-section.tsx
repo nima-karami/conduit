@@ -1,5 +1,6 @@
 import type { Session } from '@conduit/workspace/types';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Segmented } from '../components/segmented';
 import { type ConduitMcpApi, useConduitMcp } from '../messages/use-conduit-mcp';
 import { type ActivityScope, PermissionsActivity } from '../permissions/permissions-activity';
 import type { ActivityExceptionSource } from '../permissions/permissions-activity-why';
@@ -103,7 +104,6 @@ export function McpSection({
       retrying.current = false;
     }
   };
-  const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
   const tabsId = useId();
   useEffect(() => () => registerBack(null), [registerBack]);
   return (
@@ -115,39 +115,19 @@ export function McpSection({
           </h2>
         )}
       </div>
-      <div className="mcp-section__tabs" role="tablist" aria-label={MCP_SECTION_STR.tablistLabel}>
-        {tabs.map((id, index) => (
-          <button
-            key={id}
-            ref={(node) => {
-              tabButtons.current[index] = node;
-            }}
-            type="button"
-            role="tab"
-            id={`${tabsId}-${id}`}
-            aria-selected={tab === id}
-            aria-controls={`${tabsId}-section`}
-            tabIndex={tab === id ? 0 : -1}
-            className={
-              tab === id ? 'mcp-section__tab mcp-section__tab--active' : 'mcp-section__tab'
-            }
-            onClick={() => onTabChange(id)}
-            onKeyDown={(event) => {
-              let next: number;
-              if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-              else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
-              else if (event.key === 'Home') next = 0;
-              else if (event.key === 'End') next = tabs.length - 1;
-              else return;
-              event.preventDefault();
-              onTabChange(tabs[next]);
-              tabButtons.current[next]?.focus();
-            }}
-          >
-            {MCP_SECTION_STR.tabs[id]}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        variant="tabs"
+        className="mcp-section__tabs"
+        label={MCP_SECTION_STR.tablistLabel}
+        value={tab}
+        options={tabs.map((id) => ({
+          id,
+          label: MCP_SECTION_STR.tabs[id],
+          tabId: `${tabsId}-${id}`,
+          controls: `${tabsId}-section`,
+        }))}
+        onChange={onTabChange}
+      />
       <div
         className={
           tab === 'roles' || tab === 'agents'

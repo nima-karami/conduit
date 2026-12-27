@@ -141,6 +141,7 @@ export interface AppSettings {
   restoreSessions: boolean;
   autoSwitchSession: boolean;
   confirmCloseRunning: boolean;
+  animationsEnabled: boolean; // off: nothing moves at all
   reduceMotion: boolean;
   wordWrap: boolean; // soft-wrap long lines in the code editor (Alt+Z toggles)
   // Minimap in the code editor. Default ON as of spec 2026-08-27-review-supercharge §5, which
@@ -258,6 +259,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   restoreSessions: true,
   autoSwitchSession: true,
   confirmCloseRunning: true,
+  animationsEnabled: true,
   reduceMotion: false,
   wordWrap: false,
   editorMinimap: true,
@@ -502,6 +504,7 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     restoreSessions: bool(payload.restoreSessions, DEFAULT_SETTINGS.restoreSessions),
     autoSwitchSession: bool(payload.autoSwitchSession, DEFAULT_SETTINGS.autoSwitchSession),
     confirmCloseRunning: bool(payload.confirmCloseRunning, DEFAULT_SETTINGS.confirmCloseRunning),
+    animationsEnabled: bool(payload.animationsEnabled, DEFAULT_SETTINGS.animationsEnabled),
     reduceMotion: bool(payload.reduceMotion, DEFAULT_SETTINGS.reduceMotion),
     wordWrap: bool(payload.wordWrap, DEFAULT_SETTINGS.wordWrap),
     editorMinimap: bool(payload.editorMinimap, DEFAULT_SETTINGS.editorMinimap),

@@ -32,7 +32,7 @@
  *      nothing else in this file can catch it regressing to hover-gated).
  *  12. D11 again, at the acceptance's own count — five consecutive PDF→PDF switches, zero
  *      "could not be opened" notices (assertion 8 only proves the first switch).
- *  13. PD3/D13 — a window resize narrow→wide re-fits, and Fit width's aria-pressed still
+ *  13. PD3/D13 — a window resize narrow→wide re-fits, and Fit width's aria-checked still
  *      matches reality (pre-fix 5 of 5 resizes kept a stale scale under aria-pressed="true").
  *
  * Fixtures are generated here (a hand-encoded PNG via node:zlib, a hand-written PDF with a
@@ -366,8 +366,8 @@ const probePdf = () => {
     scrollW: scroll?.scrollWidth ?? 0,
     fitWidthPressed:
       document
-        .querySelector('.pdfview__fit[aria-label="Fit width"]')
-        ?.getAttribute('aria-pressed') ?? null,
+        .querySelector('[role="radio"][aria-label="Fit width"]')
+        ?.getAttribute('aria-checked') ?? null,
     notices: Array.from(document.querySelectorAll('.viewer__notice')).map((e) => e.textContent),
   };
 };
@@ -719,7 +719,7 @@ runScenario('viewer-robustness', async ({ app, page, log }) => {
 
   assert(
     second.fitWidthPressed === 'true',
-    `D12 no fit on open: Fit width reads aria-pressed="${second.fitWidthPressed}" on a freshly ` +
+    `D12 no fit on open: Fit width reads aria-checked="${second.fitWidthPressed}" on a freshly ` +
       'opened landscape document. It must open fitted, and the toolbar must say so truthfully.',
   );
   assert(
@@ -729,7 +729,7 @@ runScenario('viewer-robustness', async ({ app, page, log }) => {
       'needed a horizontal scroll immediately.',
   );
   log(
-    `PASS 9 (D12): opens fit-to-width (aria-pressed=true), no h-overflow (${second.scrollW} <= ${second.clientW}) ✓`,
+    `PASS 9 (D12): opens fit-to-width (aria-checked=true), no h-overflow (${second.scrollW} <= ${second.clientW}) ✓`,
   );
 
   // ── 12. Five consecutive PDF → PDF switches all load (Lane D acceptance) ─────
@@ -797,7 +797,7 @@ runScenario('viewer-robustness', async ({ app, page, log }) => {
   );
   assert(
     narrow.fitWidthPressed === 'true',
-    `D13 untruthful toolbar: Fit width reads aria-pressed="${narrow.fitWidthPressed}" while the ` +
+    `D13 untruthful toolbar: Fit width reads aria-checked="${narrow.fitWidthPressed}" while the ` +
       'fit is still active after a resize.',
   );
 
@@ -818,13 +818,13 @@ runScenario('viewer-robustness', async ({ app, page, log }) => {
   );
   assert(
     wide.fitWidthPressed === 'true',
-    `D13 untruthful toolbar: Fit width reads aria-pressed="${wide.fitWidthPressed}" after ` +
+    `D13 untruthful toolbar: Fit width reads aria-checked="${wide.fitWidthPressed}" after ` +
       'widening the window back.',
   );
   log(
     `PASS 13 (PD3/D13): page re-fitted ${beforeResize.canvasCssW} → ${narrow.canvasCssW} → ` +
       `${wide.canvasCssW}px across ${beforeResize.clientW} → ${narrow.clientW} → ${wide.clientW}px, ` +
-      'aria-pressed truthful throughout ✓',
+      'aria-checked truthful throughout ✓',
   );
 
   const shotDir = join(process.env.TEMP || tmpdir(), 'claude-scratch');

@@ -1,5 +1,5 @@
 import type { SessionEntry } from '@conduit/protocol/network/directory';
-import { wouldCreateTreeCycle } from '@conduit/workspace/agent-tree';
+import { wouldCreateTreeCycle } from '@conduit/workspace/tree-cycle';
 import {
   CornerDownRight,
   LogOut,
@@ -13,6 +13,8 @@ import {
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog, type ConfirmState } from '../../components/confirm-dialog';
 import { ContextMenu, type MenuEntry, type MenuState } from '../../components/context-menu';
+import { isSecondPress } from '../../components/menu-button';
+import { removingRow } from '../../components/row-removal';
 import { requestHost } from '../../host-request';
 import { MCP_STR } from '../../messages/conduit-mcp-strings';
 import { agentRow, openFrom } from '../../motion/travellers';
@@ -51,7 +53,7 @@ export function useAgentActions(): AgentActions {
     placeNow.current = place;
   }, [place]);
   const { share, moveAgent, endWithUnsavedText } = useDialogs();
-  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [menu, setMenu] = useState<(MenuState & { row: string }) | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renamingSpace, setRenamingSpace] = useState<Space | null>(null);
@@ -182,13 +184,15 @@ export function useAgentActions(): AgentActions {
     };
 
     const stop = (row: AgentRow) => {
-      const end = () =>
-        change(
+      const end = () => {
+        removingRow(row.key);
+        return change(
           row,
           { type: 'kill' },
           (session) => !session || session.state === 'ended',
           AGENTS_STR.stop.failed(row.session.title),
         );
+      };
       if (endWithUnsavedText(address(row), end)) return;
       setConfirm({
         title: AGENTS_STR.stop.title(row.session.title),
@@ -295,8 +299,12 @@ export function useAgentActions(): AgentActions {
     };
 
     const openMenu: AgentListActions['menu'] = (row, at, keyboard) => {
+      if (isSecondPress(menu, at)) {
+        setMenu(null);
+        return;
+      }
       const opening = {};
-      setMenu({ ...at, keyboard, opening, items: rowMenu(row) });
+      setMenu({ ...at, keyboard, opening, row: row.key, items: rowMenu(row) });
       if (!mine(row) || row.machine.online === false) return;
       const { machine, harness } = row.session;
       void needsSetUp(machine === store.thisMachine ? null : machine, programOf(harness)).then(
@@ -332,6 +340,8 @@ export function useAgentActions(): AgentActions {
                   confirmLabel: MENU.remove,
                   danger: true,
                   onConfirm: async () => {
+                    // Its heading, where the table is grouped by space.
+                    removingRow(`group ${space.id}`);
                     const removed = await store.cloud.call('DELETE spaces/:id', {
                       params: { id: space.id },
                     });
@@ -379,6 +389,7 @@ export function useAgentActions(): AgentActions {
           );
       },
       menu: openMenu,
+      menuOn: menu?.trigger ? menu.row : null,
       overlays: (
         <>
           {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}

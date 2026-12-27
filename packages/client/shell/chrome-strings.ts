@@ -27,7 +27,6 @@ export const CHROME_STR = {
   maximize: 'Maximize',
   restore: 'Restore',
   close: 'Close',
-  away: 'Away',
   /** The picture's name while signed out. */
   you: 'You',
   settingsItem: 'Settings',

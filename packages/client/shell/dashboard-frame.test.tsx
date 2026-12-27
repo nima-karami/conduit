@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, type ReactNode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DashboardSection } from '../dashboard/sections';
 import { watchSurfaces } from '../motion/surfaces';
 import { onDemandView } from '../on-demand-view';
@@ -43,8 +43,6 @@ const MACHINES: DashboardPlace = { view: 'dashboard', section: 'machines' };
 const LAPTOP: DashboardPlace = { view: 'dashboard', section: 'machines', machine: 'm1' };
 const CHANGES: DashboardPlace = { view: 'dashboard', section: 'library', page: 'changes' };
 
-const newSpace = vi.fn();
-const rename = vi.fn();
 const clear = vi.fn();
 const change = vi.fn();
 let extra: Partial<SectionHeader>;
@@ -53,21 +51,7 @@ const agents: Section = {
   id: 'agents',
   icon: <i />,
   label: 'Agents',
-  useNav: () => ({
-    count: 7,
-    alwaysOpen: true,
-    children: [
-      {
-        id: 'shop',
-        label: 'shop',
-        count: 4,
-        place: SHOP,
-        menu: [{ label: 'Rename', onClick: rename }],
-      },
-    ],
-    overlays: <p>space dialogs</p>,
-    add: { label: 'New space', run: newSpace },
-  }),
+  useNav: () => ({ count: 7 }),
   useView(place) {
     const [text, setText] = useState('');
     const space = place.view === 'dashboard' && place.section === 'agents' && place.space;
@@ -77,15 +61,11 @@ const agents: Section = {
     };
   },
 };
-const plain = (
-  id: 'machines' | 'people' | 'library',
-  label: string,
-  children: ReturnType<Section['useNav']>['children'] = [],
-): Section => ({
+const plain = (id: 'machines' | 'people' | 'library', label: string): Section => ({
   id,
   icon: <i />,
   label,
-  useNav: () => ({ children }),
+  useNav: () => ({}),
   useView: (place) => ({
     header: {
       title:
@@ -96,12 +76,30 @@ const plain = (
     content: <p>{label} content</p>,
   }),
 });
-const sections = [
-  agents,
-  plain('machines', 'Machines'),
-  plain('people', 'People'),
-  plain('library', 'Library', [{ id: 'changes', label: 'Changes', count: 2, place: CHANGES }]),
-];
+const LIBRARY: DashboardPlace = { view: 'dashboard', section: 'library' };
+const library: Section = {
+  ...plain('library', 'Library'),
+  useNav: () => ({ badge: <b>2</b> }),
+  useView(place) {
+    const changes = place.view === 'dashboard' && 'page' in place && place.page === 'changes';
+    const [text, setText] = useState('');
+    return {
+      header: {
+        title: 'Library',
+        tabs: {
+          selected: changes ? 'changes' : 'files',
+          items: [
+            { id: 'files', label: 'Files', place: LIBRARY },
+            { id: 'changes', label: 'Changes', count: 2, place: CHANGES },
+          ],
+        },
+        search: { text, change: setText },
+      },
+      content: <p>Library content</p>,
+    };
+  },
+};
+const sections = [agents, plain('machines', 'Machines'), plain('people', 'People'), library];
 
 let root: Root;
 let host: HTMLElement;
@@ -171,6 +169,8 @@ const type = (input: HTMLElement, text: string) =>
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 const heading = () => [...host.querySelectorAll('h1')].find(visible)?.textContent;
+const tabs = () =>
+  [...host.querySelectorAll('[role="tab"]')].filter(visible).map((tab) => tab.ariaLabel);
 const scroller = () =>
   [...host.querySelectorAll<HTMLElement>('.dash__content')].find(visible) as HTMLElement;
 
@@ -200,30 +200,28 @@ it('gives up a whole page as it was when the next one is split into panels', asy
 });
 
 describe('navigation', () => {
-  it('spaces always show; pages show only in their own section', async () => {
+  it('lists only the sections, on every page', async () => {
     await show(AGENTS);
-    expect(labels()).toEqual(['Agents', 'shop', 'New space', 'Machines', 'People', 'Library']);
+    expect(labels()).toEqual(['Agents', 'Machines', 'People', 'Library']);
     await show(CHANGES);
-    expect(labels()).toContain('shop');
-    expect(labels()).toContain('Changes');
+    expect(labels()).toEqual(['Agents', 'Machines', 'People', 'Library']);
   });
 
-  it('marks one place as current, the section for a page it does not list', async () => {
+  it('marks its section as current on every page of it', async () => {
     const current = () =>
       [...nav().querySelectorAll('[aria-current]')].map((b) => b.textContent?.replace(/\d+$/, ''));
+    await show(CHANGES);
+    expect(current()).toEqual(['Library']);
     await show(SHOP);
-    expect(current()).toEqual(['shop']);
+    expect(current()).toEqual(['Agents']);
     await show(LAPTOP);
     expect(current()).toEqual(['Machines']);
   });
 
-  it('goes to a section, and New space is an action', async () => {
+  it('goes to a section', async () => {
     await show(AGENTS);
     await click(named('Machines', nav()));
     expect(go).toHaveBeenCalledWith(MACHINES);
-    await click(named('New space', nav()));
-    expect(newSpace).toHaveBeenCalledOnce();
-    expect(go).toHaveBeenCalledOnce();
   });
 
   it('keeps the navigation button focused when a section finishes loading', async () => {
@@ -254,12 +252,12 @@ describe('navigation', () => {
   });
 
   it('is one tab stop, and arrows move through it', async () => {
-    await show(SHOP);
+    await show(CHANGES);
     const stops = [...nav().querySelectorAll('button')].filter((b) => b.tabIndex === 0);
-    expect(stops.map((b) => b.textContent)).toEqual(['shop4']);
-    named('shop', nav()).focus();
-    await press('ArrowDown');
-    expect(document.activeElement).toBe(named('New space', nav()));
+    expect(stops.map((b) => b.textContent)).toEqual(['Library2']);
+    named('Library', nav()).focus();
+    await press('ArrowUp');
+    expect(document.activeElement).toBe(named('People', nav()));
     await press('Home');
     expect(document.activeElement).toBe(named('Agents', nav()));
     await press('End');
@@ -268,6 +266,32 @@ describe('navigation', () => {
     expect(document.activeElement).toBe(named('Agents', nav()));
     await press('ArrowUp');
     expect(document.activeElement).toBe(named('Library', nav()));
+  });
+});
+
+describe('tabs', () => {
+  it('stand after the title, say which page is shown, and go to another', async () => {
+    await show(CHANGES);
+    const lead = named('Changes (2)').closest('.dash__lead');
+    expect(lead?.querySelector('h1')?.textContent).toBe('Library');
+    expect(tabs()).toEqual(['Files', 'Changes (2)']);
+    expect(named('Changes (2)').getAttribute('aria-selected')).toBe('true');
+    await click(named('Files'));
+    expect(go).toHaveBeenCalledWith(LIBRARY);
+  });
+
+  it('search is asked for the page on screen, and each keeps its scroll', async () => {
+    await show(CHANGES);
+    await click(named('Search'));
+    expect(named('Search Changes')).toBeDefined();
+    await act(async () => {
+      scroller().scrollTop = 80;
+      scroller().dispatchEvent(new Event('scroll'));
+    });
+    await show(LIBRARY);
+    expect(scroller().scrollTop).toBe(0);
+    await show(CHANGES);
+    expect(scroller().scrollTop).toBe(80);
   });
 });
 
@@ -452,29 +476,15 @@ describe('narrow windows', () => {
     expect(document.activeElement).toBe(named('Sections'));
   });
 
-  it('on a phone the chosen place is scrolled into the row’s view', async () => {
+  it('on a phone the sections are tabs at the bottom and a section’s tabs are along the top', async () => {
     width = 390;
-    const into = vi.fn();
-    Element.prototype.scrollIntoView = into;
-    onTestFinished(() => void Reflect.deleteProperty(Element.prototype, 'scrollIntoView'));
-    await show(SHOP);
-    expect(into.mock.contexts.at(-1)).toBe(
-      named('shop', host.querySelector<HTMLElement>('.dash__places') as HTMLElement),
-    );
-  });
-
-  it('on a phone the sections are tabs at the bottom and spaces are along the top', async () => {
-    width = 390;
-    await show(SHOP);
-    expect(heading()).toBe('Agents');
+    await show(CHANGES);
+    expect(heading()).toBe('Library');
     expect(labels()).toEqual(['Agents', 'Machines', 'People', 'Library']);
     expect(host.textContent).toMatch(/bell.*picture/);
-    const places = host.querySelector('.dash__places') as HTMLElement;
-    expect([...places.querySelectorAll('button')].map((b) => b.ariaLabel ?? b.textContent)).toEqual(
-      ['All', 'shop', 'New space'],
-    );
-    await click(named('All', places));
-    expect(go).toHaveBeenCalledWith(AGENTS);
+    expect(tabs()).toEqual(['Files', 'Changes (2)']);
+    await click(named('Files'));
+    expect(go).toHaveBeenCalledWith(LIBRARY);
   });
 
   it('draws the bell and the picture once, in the section on screen', async () => {
@@ -493,46 +503,5 @@ describe('narrow windows', () => {
     expect(heading()).toBe('Laptop');
     await click(named('Back'));
     expect(back).toHaveBeenCalledOnce();
-  });
-});
-
-describe('the menu of a space', () => {
-  const item = (label: string) =>
-    [...document.querySelectorAll<HTMLElement>('.dash__nav .dash__item')].find((el) =>
-      el.textContent?.includes(label),
-    );
-  const ask = async (label: string) => {
-    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40 });
-    await act(async () => item(label)?.dispatchEvent(event));
-    return event;
-  };
-
-  it('has the actions of its header, and draws what they open', async () => {
-    await show(AGENTS);
-    expect(document.querySelector('.dash__nav')?.textContent).toContain('space dialogs');
-    expect((await ask('shop')).defaultPrevented).toBe(true);
-    const entry = document.querySelector<HTMLElement>('[role="menuitem"]');
-    expect(entry?.textContent).toBe('Rename');
-    await act(async () => entry?.click());
-    expect(rename).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[role="menu"]')).toBeNull();
-    expect(go).not.toHaveBeenCalled();
-  });
-
-  it('opens on a phone from the row of spaces', async () => {
-    width = 390;
-    await show(SHOP);
-    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
-    await act(async () => named('shop').dispatchEvent(event));
-    expect(document.querySelector('[role="menuitem"]')?.textContent).toBe('Rename');
-    expect(host.querySelector('.dash__places')?.textContent).toContain('space dialogs');
-  });
-
-  it('is not there for a section or a place without actions', async () => {
-    await show(CHANGES);
-    for (const label of ['Machines', 'Changes']) {
-      await ask(label);
-      expect(document.querySelector('[role="menu"]')).toBeNull();
-    }
   });
 });

@@ -63,7 +63,7 @@ export function NameDialog({
     setError(problem);
   };
   return (
-    <ModalLayer onDismiss={close}>
+    <ModalLayer pops onDismiss={close}>
       <form
         ref={frame}
         className="modal ns"

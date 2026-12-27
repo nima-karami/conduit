@@ -9,6 +9,9 @@ import type {
 } from '@conduit/workspace/conduit-mcp/setup-types';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
+import { useMovingRows } from '../motion/moving-rows';
+
+const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
 type OnAct = (req: ProjectSetupRequest) => Promise<ProjectSetupResult | null>;
 
@@ -66,6 +69,7 @@ function ProjectCli({
   const [failure, setFailure] = useState<{ path: string; code: string } | null>(null);
   const blockRef = useRef<HTMLDivElement>(null);
   const focusNext = useRef(false);
+  const removing = useMovingRows(blockRef, null, rowKeyOf, false, '.mcp-project__entry[data-row]');
 
   // spec §10: after an action focus moves to the first enabled button of what the user acted on.
   useLayoutEffect(() => {
@@ -81,14 +85,16 @@ function ProjectCli({
     setFailure(!result || result.ok ? null : { path, code: result.code });
     setPending(false);
   };
-  const remove = (entryScope: ProjectScope, path: string) =>
+  const remove = (entryScope: ProjectScope, path: string) => {
+    removing(entryScope);
     void run({ cli, action: 'remove', path: projectPath, entryScope }, path);
+  };
 
   return (
     <div className="mcp-project__cli" ref={blockRef} aria-busy={pending || undefined}>
       <span className="mcp-project__name">{S.cliName[cli]}</span>
       {project.entries.map((e) => (
-        <div key={e.scope} className="mcp-project__entry">
+        <div key={e.scope} data-row={e.scope} className="mcp-project__entry">
           <span className="mcp-project__scope">{S.projectScope[e.scope]}</span>
           <span className="mcp-project__state">
             {S.projectState[e.state]}

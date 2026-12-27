@@ -1,6 +1,5 @@
 import { PanelLeft } from 'lucide-react';
 import {
-  type ButtonHTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
   useCallback,
@@ -8,10 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ContextMenu, type MenuState } from '../components/context-menu';
-import { useLongPress } from '../dashboard/agents/use-long-press';
 import { type DashboardSection, SECTIONS } from '../dashboard/sections';
-import { IconPlus } from '../icons';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { useSurface } from '../motion/surfaces';
 import { keepToastsAbove } from '../overlays/toast-side';
@@ -21,87 +17,13 @@ import { DashPanel, PanelPage } from './dashboard-panel';
 import { quietPointerFocus } from './dashboard-pointer-focus';
 import { DASHBOARD_STR } from './dashboard-strings';
 import { type DashboardPlace, placeKey } from './navigation';
-import {
-  type Place,
-  type Section,
-  type SectionChild,
-  type SectionHeader,
-  type SectionId,
-  type SectionNav,
-  useNavigation,
-} from './seams';
+import { type Place, type Section, type SectionId, useNavigation } from './seams';
 import { useMarked } from './use-marked';
 import { useWindowSize } from './window-size';
 import './dashboard-frame.css';
 
 /** Where a section's own row and the phone's tab lead. */
 const top = (section: SectionId): DashboardPlace => ({ view: 'dashboard', section });
-
-const isAt = (place: DashboardPlace, child: SectionChild) =>
-  placeKey(child.place) === placeKey(place);
-
-function Count({ count, waiting }: Pick<SectionChild, 'count' | 'waiting'>) {
-  return (
-    <>
-      {waiting !== undefined && waiting > 0 && (
-        <span
-          className="dash__waiting"
-          role="img"
-          title={DASHBOARD_STR.waiting(waiting)}
-          aria-label={DASHBOARD_STR.waiting(waiting)}
-        />
-      )}
-      {count !== undefined && <span className="dash__count">{count.toLocaleString()}</span>}
-    </>
-  );
-}
-
-/** A place's own actions, asked for with a right click, the menu key or a long press. */
-function PlaceButton({
-  entry,
-  onGo,
-  children,
-  ...button
-}: {
-  entry: Pick<SectionChild, 'place' | 'menu'>;
-  onGo: (place: Place) => void;
-} & Pick<
-  ButtonHTMLAttributes<HTMLButtonElement>,
-  'className' | 'tabIndex' | 'aria-current' | 'children'
->) {
-  const [menu, setMenu] = useState<MenuState | null>(null);
-  const press = useLongPress();
-  const open = (at: { x: number; y: number }, keyboard: boolean) => {
-    if (entry.menu?.length) setMenu({ ...at, keyboard, items: [...entry.menu] });
-  };
-  return (
-    <>
-      <button
-        type="button"
-        {...button}
-        onPointerDown={(e) => press.start(e, (at) => open(at, false))}
-        onPointerMove={press.move}
-        onPointerUp={press.stop}
-        onPointerCancel={press.stop}
-        onTouchEnd={press.lift}
-        onClick={() => {
-          if (!press.took()) onGo(entry.place);
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          press.stop();
-          // The menu key asks at a point of the browser's choosing.
-          const { left, bottom } = e.currentTarget.getBoundingClientRect();
-          const keyboard = e.button !== 2 && !e.ctrlKey;
-          open(keyboard ? { x: left, y: bottom } : { x: e.clientX, y: e.clientY }, keyboard);
-        }}
-      >
-        {children}
-      </button>
-      {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
-    </>
-  );
-}
 
 function NavSection({
   section,
@@ -112,11 +34,8 @@ function NavSection({
   place: DashboardPlace;
   onGo: (place: Place) => void;
 }) {
-  const { count, children, alwaysOpen, add, overlays } = section.useNav();
-  const inside = place.section === section.id;
-  const open = inside || alwaysOpen === true;
-  const child = inside ? children.find((entry) => isAt(place, entry)) : undefined;
-  const current = inside && !child;
+  const { count, badge } = section.useNav();
+  const current = place.section === section.id;
   return (
     <li>
       <button
@@ -124,53 +43,25 @@ function NavSection({
         className="dash__item"
         tabIndex={current ? 0 : -1}
         aria-current={current ? 'page' : undefined}
-        aria-expanded={children.length > 0 || add ? open : undefined}
         onClick={() => onGo(top(section.id))}
       >
         <span className="dash__icon" aria-hidden>
           {section.icon}
         </span>
         <span className="dash__label">{section.label}</span>
-        <Count count={count} />
+        {badge ??
+          (count !== undefined && <span className="dash__count">{count.toLocaleString()}</span>)}
       </button>
-      {open && (children.length > 0 || add) && (
-        <ul className="dash__children" data-section={section.id}>
-          {children.map((entry) => (
-            <li key={entry.id}>
-              <PlaceButton
-                className="dash__item dash__item--child"
-                tabIndex={entry === child ? 0 : -1}
-                aria-current={entry === child ? 'page' : undefined}
-                entry={entry}
-                onGo={onGo}
-              >
-                <span className="dash__label">{entry.label}</span>
-                <Count count={entry.count} waiting={entry.waiting} />
-                {entry.badge}
-              </PlaceButton>
-            </li>
-          ))}
-          {add && (
-            <li>
-              <button
-                type="button"
-                className="dash__item dash__item--child"
-                tabIndex={-1}
-                onClick={() => add.run()}
-              >
-                <span className="dash__icon" aria-hidden>
-                  <IconPlus size={14} />
-                </span>
-                <span className="dash__label">{add.label}</span>
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
-      {overlays}
     </li>
   );
 }
+
+/** One person, machine, space or review: a page under one of the section's own. */
+const isDetail = (place: DashboardPlace) =>
+  ('space' in place && place.space !== undefined) ||
+  ('machine' in place && place.machine !== undefined) ||
+  ('review' in place && place.review !== undefined) ||
+  (place.section === 'people' && typeof place.page === 'object');
 
 function moveInNavigation(e: KeyboardEvent<HTMLElement>) {
   const items = [...e.currentTarget.querySelectorAll<HTMLElement>('.dash__item')];
@@ -249,82 +140,6 @@ function OverNavigation({
   );
 }
 
-function PhonePlaces({
-  section,
-  nav: { children, add, overlays },
-  place,
-}: {
-  section: DashboardSection;
-  nav: SectionNav;
-  place: DashboardPlace;
-}) {
-  const { go } = useNavigation();
-  const row = useRef<HTMLDivElement>(null);
-  const child = children.find((entry) => isAt(place, entry));
-  // All comes first in the row.
-  const chosen = child ? children.indexOf(child) + 1 : 0;
-  // The row scrolls sideways, and a place chosen from elsewhere can be past its edge.
-  useLayoutEffect(() => {
-    row.current?.children[chosen]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [chosen]);
-  if (children.length === 0 && !add) return null;
-  const all = { id: section.id, label: DASHBOARD_STR.all, place: top(section.id) };
-  return (
-    <div className="dash__places" ref={row}>
-      {[all, ...children].map((entry) => (
-        <PlaceButton
-          key={entry.id}
-          className="dash__place"
-          aria-current={entry === (child ?? all) ? 'page' : undefined}
-          entry={entry}
-          onGo={go}
-        >
-          {entry.label}
-        </PlaceButton>
-      ))}
-      {add && (
-        <button
-          type="button"
-          className="dash__place"
-          title={add.label}
-          aria-label={add.label}
-          onClick={() => add.run()}
-        >
-          <IconPlus size={14} />
-        </button>
-      )}
-      {overlays}
-    </div>
-  );
-}
-
-function PhoneSectionHeader({
-  section,
-  place,
-  tools,
-  header,
-}: {
-  section: DashboardSection;
-  place: DashboardPlace;
-  tools: PhoneTools | null;
-  header: SectionHeader;
-}) {
-  const { back } = useNavigation();
-  const nav = section.useNav();
-  const listed =
-    placeKey(place) === placeKey(top(section.id)) ||
-    nav.children.some((entry) => isAt(place, entry));
-  return (
-    <PhoneHeader
-      header={header}
-      section={section.label}
-      back={listed ? undefined : back}
-      tools={tools}
-      places={<PhonePlaces section={section} nav={nav} place={place} />}
-    />
-  );
-}
-
 function Page({
   shown,
   label,
@@ -389,6 +204,7 @@ function SectionPageBody({
   split,
   wrapped,
 }: SectionPageProps & ReturnType<Section['useView']> & { wrapped?: boolean }) {
+  const { back } = useNavigation();
   const scroller = useRef<HTMLDivElement>(null);
   const [offsets] = useState(() => new Map<string, number>());
   const key = placeKey(place);
@@ -404,7 +220,12 @@ function SectionPageBody({
       className="dash__view"
     >
       {phone ? (
-        <PhoneSectionHeader section={section} place={place} tools={tools} header={header} />
+        <PhoneHeader
+          header={header}
+          section={section.label}
+          back={isDetail(place) ? back : header.back}
+          tools={tools}
+        />
       ) : (
         <DashboardHeader header={header} start={start} split={split} />
       )}

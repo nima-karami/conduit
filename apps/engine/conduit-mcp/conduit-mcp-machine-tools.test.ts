@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Result } from '../../../packages/workspace/conduit-mcp/types';
-import type { MachineView } from '../../../packages/workspace/contracts/machines';
+import type { ListMachinesOutput } from '../../../packages/workspace/contracts/machines';
 import { type ControlHandlers, isFail, type Prepared } from './control-tools';
 import { createMachineTools, type MachineToolDeps } from './machine-tools';
 import type { NetworkPort } from './remote-routing';
@@ -8,20 +8,34 @@ import { toolSchemas } from './tool-schemas';
 import type { Caller } from './tools';
 
 const CALLER: Caller = { handle: 'claude-1', sessionId: 's1' };
-const VIEW: MachineView = {
-  machine: 'win-box',
-  machine_id: 'm-0000000a',
-  target: 'win-box',
-  state: 'up',
-  mode: 'full',
-  os: 'windows',
-  arch: 'x64',
-  conduit_version: '1.4.0',
-  agents: ['claude'],
-  sessions: 2,
-  last_seen: '2026-11-16T10:00:00.000Z',
-  survives_logout: true,
+const NUMBERS = { arch: 'x64', processors: 8, memory_gb: 32, load: null };
+const LISTED: ListMachinesOutput = {
+  machines: [
+    {
+      machine: 'win-box',
+      machine_id: 'm-0000000a',
+      target: 'win-box',
+      state: 'up',
+      mode: 'full',
+      os: 'windows',
+      conduit_version: '1.4.0',
+      agents: ['claude'],
+      sessions: 2,
+      last_seen: '2026-11-16T10:00:00.000Z',
+      survives_logout: true,
+      ...NUMBERS,
+    },
+  ],
+  this_machine: {
+    machine: 'this-machine',
+    machine_id: 'm-0000000b',
+    agents: [],
+    sessions: 0,
+    ...NUMBERS,
+  },
+  freest: 'win-box',
 };
+const ctx = { signal: new AbortController().signal };
 /** The pipeline the host gives control tools, minus the rate budget and the ask. */
 const prepared: ControlHandlers['prepared'] = async (_tool, _caller, check) => {
   const c = await check({
@@ -58,6 +72,7 @@ function portWith(over: Partial<NetworkPort>): NetworkPort {
     onChange: unused,
     call: unused,
     listMachines: () => [],
+    measuredMachines: unused,
     selfName: () => 'this-machine',
     ownLinkName: unused,
     ownMachines: unused,
@@ -66,7 +81,10 @@ function portWith(over: Partial<NetworkPort>): NetworkPort {
 }
 
 function rig(network: NetworkPort | undefined) {
-  const deps: MachineToolDeps = { network: () => network };
+  const deps: MachineToolDeps = {
+    network: () => network,
+    mayOpen: ({ handle }) => handle === CALLER.handle,
+  };
   return { tools: createMachineTools(deps, prepared) };
 }
 
@@ -79,23 +97,28 @@ async function runOf<T>(r: Result<Prepared<T>>): Promise<Result<T>> {
 }
 
 describe('list_machines', () => {
-  it('returns the pinned machines as an object, one view each (MCP structuredContent is an object)', async () => {
-    const { tools } = rig(portWith({ listMachines: () => [VIEW] }));
-    expect(await runOf(await tools.prepareListMachines(CALLER, {}))).toEqual({
+  it('returns the machines as an object (MCP structuredContent is an object), asked with the caller’s right and signal', async () => {
+    const measuredMachines = vi.fn(async () => LISTED);
+    const { tools } = rig(portWith({ measuredMachines }));
+    expect(await runOf(await tools.prepareListMachines(CALLER, {}, ctx))).toEqual({
       ok: true,
-      value: { machines: [VIEW] },
+      value: LISTED,
     });
+    expect(measuredMachines).toHaveBeenLastCalledWith({ mayOpen: true, signal: ctx.signal });
+    const other = { ...CALLER, handle: 'claude-2' };
+    await runOf(await tools.prepareListMachines(other, {}, ctx));
+    expect(measuredMachines).toHaveBeenLastCalledWith({ mayOpen: false, signal: ctx.signal });
   });
 
   it('takes no arguments', async () => {
     const { tools } = rig(portWith({}));
-    const r = await runOf(await tools.prepareListMachines(CALLER, { extra: true }));
+    const r = await runOf(await tools.prepareListMachines(CALLER, { extra: true }, ctx));
     expect(r).toMatchObject({ ok: false, error: { code: 'invalid_args' } });
   });
 
   it('without a network it says host_unavailable, not an empty list', async () => {
     const { tools } = rig(undefined);
-    const r = await runOf(await tools.prepareListMachines(CALLER, {}));
+    const r = await runOf(await tools.prepareListMachines(CALLER, {}, ctx));
     expect(r).toMatchObject({ ok: false, error: { code: 'host_unavailable' } });
   });
 });

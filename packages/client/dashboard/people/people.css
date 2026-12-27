@@ -5,6 +5,7 @@
   font-size: calc(13px * var(--font-scale));
 }
 .people ul,
+.person ul,
 .activity {
   margin: 0;
   padding: 0;
@@ -125,6 +126,11 @@
 .people__suspended > .btn {
   margin: 8px 12px 0;
 }
+.person,
+.people__suspended {
+  /* The moving rows measure from here (motion/moving-rows.ts). */
+  position: relative;
+}
 .person {
   flex: 1;
   min-width: 0;
@@ -195,13 +201,13 @@
 /* Quiet until the row or the head is in hand; a finger has no hover, so there they stay. */
 @media (hover: hover) {
   .person__give-up,
-  .person__head > .iconbtn {
+  .person__head > .iconbtn:not(.person__close) {
     opacity: 0;
   }
   .person li:hover .person__give-up,
-  .person__head:hover > .iconbtn,
+  .person__head:hover > .iconbtn:not(.person__close),
   .person__give-up:focus-visible,
-  .person__head > .iconbtn:is(:focus-visible, [aria-expanded="true"]) {
+  .person__head > .iconbtn:not(.person__close):is(:focus-visible, [aria-expanded="true"]) {
     opacity: 1;
   }
 }
@@ -306,4 +312,169 @@
 }
 .dash[data-size="phone"] .people {
   gap: 0;
+}
+
+/* ---------- wider than a phone: tables ---------- */
+.people-page {
+  display: flex;
+  min-height: 100%;
+  font-size: calc(13px * var(--font-scale));
+}
+.people-page__table {
+  flex: 1;
+  min-width: 0;
+}
+.ptable {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 8px 20px 32px;
+  outline: none;
+}
+/* So that whoever is open can be as tall as what shows of the page. */
+.dash__content:has(> .people-page) {
+  container-type: size;
+}
+.people-page > :is(.person, [aria-busy]) {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  box-sizing: border-box;
+  flex: 0 0 min(396px, 45%);
+  height: 100cqh;
+  overflow-y: auto;
+  border-inline-start: 1px solid var(--border);
+  padding-top: 16px;
+  outline: none;
+}
+:root[data-motion="full"] .people-page > .person {
+  animation: person-part calc(0.42s * var(--motion)) cubic-bezier(0.3, 1.12, 0.4, 1);
+}
+@keyframes person-part {
+  from {
+    transform: translateX(-14px);
+    opacity: 0;
+  }
+}
+.ptable > .people__waiting {
+  margin-top: 8px;
+}
+.ptable__row {
+  border-bottom: 1px solid var(--border);
+  outline: none;
+}
+.ptable__row[data-opens] {
+  cursor: pointer;
+}
+.ptable__row:hover {
+  background: var(--state-hover-bg);
+}
+.ptable__row[data-selected] {
+  background: var(--state-sel-bg);
+}
+/* A layer over the ground, so hover still shows through it. */
+.ptable__row[data-waiting] {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--amber) 17%, transparent),
+    color-mix(in srgb, var(--amber) 17%, transparent)
+  );
+}
+.dtable:focus-visible .ptable__row[data-cursor] {
+  border-radius: var(--r-ctl);
+  box-shadow: var(--focus-ring-inset);
+  outline: var(--focus-outline);
+}
+.ptable__name {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding-inline: 8px 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ptable__title {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+}
+.ptable__name .person-mark {
+  --person-size: 26px;
+}
+.ptable__mark {
+  flex: 0 0 26px;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+}
+.ptable__link {
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ptable__link:hover {
+  text-decoration: underline;
+}
+.ptable__own {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ptable__end > .ptable__own {
+  flex: none;
+}
+.ptable__end {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 4px;
+  display: flex;
+  align-items: center;
+}
+.ptable__yes {
+  display: inline-flex;
+  color: var(--text);
+}
+.ptable__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-round);
+  background: var(--green);
+}
+/* A role reads as the text of its column until the row is in hand. */
+.ptable .selectfield {
+  --selectfield-min-width: 0;
+  flex: 0 0 auto;
+  min-height: 28px;
+  margin-inline-start: -10px;
+  padding: 0 8px 0 9px;
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+  font-weight: 500;
+}
+.ptable .selectfield:is(:hover, .selectfield--open) {
+  background: var(--state-hover-bg);
+  color: var(--text);
+}
+.ptable .selectfield--open {
+  border-color: var(--state-edge-open);
+}
+/* Quiet until the row is in hand, and there for as long as its menu is open. */
+@media (hover: hover) {
+  .ptable__more:not([data-done]),
+  .ptable .selectfield__caret {
+    opacity: 0;
+  }
+  .ptable__row:hover :is(.ptable__more, .selectfield__caret),
+  .dtable:focus-visible .ptable__row[data-cursor] :is(.ptable__more, .selectfield__caret),
+  .ptable__more:is(:focus-visible, [aria-expanded="true"]),
+  .ptable .selectfield:is(:focus-visible, .selectfield--open) .selectfield__caret {
+    opacity: 1;
+  }
 }

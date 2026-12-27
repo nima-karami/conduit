@@ -42,7 +42,7 @@ import { isUnderRoot } from '@conduit/workspace/repo-rel';
 import { normalizeRoot } from '@conduit/workspace/review-marks';
 import { coupledAdapterId } from '@conduit/workspace/session-agent-identity';
 import { sessionNameFromPath } from '@conduit/workspace/session-name';
-import type { ChangesViewMode, RightPaneTab } from '@conduit/workspace/settings';
+import type { AppSettings, ChangesViewMode, RightPaneTab } from '@conduit/workspace/settings';
 import {
   defaultNewAgentProject,
   parseSidebarUi,
@@ -114,6 +114,8 @@ import {
   type MenuState,
 } from './components/context-menu';
 import { ErrorBoundary } from './components/error-boundary';
+import { hangOn, isSecondPress } from './components/menu-button';
+import { removingRow } from './components/row-removal';
 import { ToastStack, Toasts } from './components/toasts';
 import {
   getPinnedDiffs,
@@ -356,7 +358,6 @@ import { type MoveSession, projectAnnouncer } from './project-announcer';
 import type { UpdateStatus } from './release-notes/update-card';
 import type { ReleaseNotesView } from './release-notes/whats-new-dialog';
 // Never on demand: a download that fails would hide a question someone waits on.
-import { ApprovalCard } from './requests/approval-card';
 import { requestAskFocus, useAsks } from './requests/mcp-ask-store';
 import { openRequest, setRequestOpeners } from './requests/request-open';
 import { sortRequests } from './requests/request-view-model';
@@ -436,6 +437,7 @@ import { CHROME_STR } from './shell/chrome-strings';
 import { DashboardFrame } from './shell/dashboard-frame';
 import { quietPointerFocus } from './shell/dashboard-pointer-focus';
 import { reorderDock } from './shell/dock-reorder';
+import { EditorOutline } from './shell/editor-outline';
 import { type Where, whereIs } from './shell/location';
 import { personAsked, webAgent, webTarget } from './web/web-target';
 import './shell/compact-editor.css';
@@ -524,6 +526,7 @@ import { ThemeGround } from './themes/theme-ground';
 import { isDialogEntry, isTerminalEntry } from './typing-guard';
 import { useStableCallback } from './use-stable-callback';
 import { fileViewStateIds, renameViewState } from './view-state-store';
+import { whenIdle } from './when-idle';
 import { type Rect, triggerMenu } from './workbench/menu-position';
 import { platformWords, rendererPlatform } from './workbench/platform-words';
 import { insertionEdge, isUnchangedInsertion, moveBefore } from './workbench/reorder';
@@ -691,6 +694,9 @@ const permissionStoreNotice = onDemand(() =>
   import('./permissions/permission-store-notice').then((m) => m.PermissionStoreNotice),
 );
 
+const ApprovalCard = onDemandView(() =>
+  import('./requests/approval-card').then((m) => m.ApprovalCard),
+);
 const changesActions = onDemand(() => import('./source-control/changes-actions'));
 // One download: a bar that came after the terminal would move and resize it.
 const editorView = onDemandViews(async () => {
@@ -728,8 +734,18 @@ const Sidebar = editorView((code) => code.Sidebar);
 const BranchChip = onDemandView(() =>
   import('./source-control/branch-chip').then((m) => m.BranchChip),
 );
+/** All that has to be here before the Editor's panels are drawn. */
+const editorCode = onDemand(async () => {
+  const [code] = await Promise.all([editing.load(), CenterPane.preload()]);
+  return code;
+});
 /** Brings the Editor's code, or says that it couldn't. */
-const EditorCode = onDemandView(async () => (await editing.load()).NavKeybindings);
+const EditorCode = onDemandView<{ shortcuts: AppSettings['shortcuts']; outline: React.ReactNode }>(
+  async () => (await editorCode.load()).NavKeybindings,
+  ({ outline }) => outline,
+);
+/** The Editor before anyone asks for it. If it can't come, the one who asks is told. */
+const prefetchEditor = () => void Promise.allSettled([EditorCode.preload()]);
 const DesktopSignInDialog = onDemandDialog(() =>
   import('./sign-in/desktop-sign-in').then((m) => m.DesktopSignInDialog),
 );
@@ -851,6 +867,7 @@ function Workbench() {
   const closeSignIn = useCallback(() => setSignInOpen(false), []);
   const remoteOf = useMemo(() => remoteSessionLookup(directory), [directory]);
   const code = useOnDemand(editing, false);
+  const editorHere = useOnDemand(editorCode, false) !== null;
   const [state, setState] = useState<StateMsg | null>(null);
   const [serverState, setServerState] = useState<ServerUiState>({ state: 'connecting' });
   const [activeId, setActiveId] = useState<string | undefined>();
@@ -1973,6 +1990,8 @@ function Workbench() {
   // Desktop draws the Editor behind Dashboard from the start; a browser once a person goes there.
   const [editorOpened, setEditorOpened] = useState(hasEverything);
   if (!editorOpened && view === 'editor' && appNavigation.settled) setEditorOpened(true);
+  const dashboardStands = view === 'dashboard' && directory !== null;
+  useEffect(() => (dashboardStands ? whenIdle(prefetchEditor) : undefined), [dashboardStands]);
 
   const changePhoneTab = useStableCallback((tab: PhoneTab) => {
     if (phoneSurface && activeId)
@@ -3393,8 +3412,6 @@ function Workbench() {
       togglePanel: toggleRightView,
       openPanel,
       status: statusModel,
-      presence: mcp.state?.requests?.presence ?? null,
-      setAway: mcp.setAway,
       commandHint: comboLabel('openCommands', settings.shortcuts) ?? '',
       focusAttention,
       update: {
@@ -3415,8 +3432,6 @@ function Workbench() {
       },
     }),
     [
-      mcp.state?.requests?.presence,
-      mcp.setAway,
       explorerOpen,
       settings.shortcuts,
       rightTab,
@@ -4841,12 +4856,17 @@ function Workbench() {
     void navigator.clipboard?.writeText(text);
   }, []);
 
+  /** A person's close, which a listed row shows as their removal. */
+  const closeByHand = useStableCallback((id: string) => {
+    removingRow(id);
+    killSession(id);
+  });
   // Close a session — confirm only when there's something to lose (a running agent or
   // open editor tabs); a plain idle shell closes silently. See shouldConfirmClose.
   const requestKill = useStableCallback((id: string) => {
     // Unsaved files ask regardless of confirmCloseRunning (dirty-quit-guard spec A9).
     if (sessionDirty([id]).length > 0) {
-      guardSessionRemoval([id], 'sessionClose', () => killSession(id));
+      guardSessionRemoval([id], 'sessionClose', () => closeByHand(id));
       return;
     }
     const s = sessions.find((x) => x.id === id);
@@ -4867,10 +4887,10 @@ function Workbench() {
           : `"${s.name}" is running. Closing it will terminate its terminal.`,
         confirmLabel: 'Close session',
         danger: true,
-        onConfirm: () => killSession(id),
+        onConfirm: () => closeByHand(id),
       });
     } else {
-      killSession(id);
+      closeByHand(id);
     }
   });
 
@@ -4881,7 +4901,7 @@ function Workbench() {
     (ids: string[], confirmTitle: string, confirmMessage: string) => {
       if (ids.length === 0) return;
       const killAll = () => {
-        for (const id of ids) killSession(id);
+        for (const id of ids) closeByHand(id);
       };
       if (sessionDirty(ids).length > 0) {
         guardSessionRemoval(ids, 'sessionClose', killAll);
@@ -4951,14 +4971,16 @@ function Workbench() {
   // `scope` is the row's multi-selection and subagents (CON-167); a multi-selection gets its own menu.
   const openSessionMenu = (
     s: Session,
-    at: { x: number; y: number } | { anchor: Rect; keyboard: boolean },
+    at:
+      | { x: number; y: number }
+      | (Pick<MenuState, 'trigger'> & { anchor: Rect; keyboard: boolean }),
     scope: RowMenuScope = NO_SCOPE,
   ) => {
     const point = 'anchor' in at ? { x: at.anchor.left, y: at.anchor.bottom } : at;
     const showMenu = (items: MenuEntry[]) =>
       setMenu(
         'anchor' in at
-          ? { ...triggerMenu(at.anchor), keyboard: at.keyboard, items }
+          ? { ...triggerMenu(at.anchor), trigger: at.trigger, keyboard: at.keyboard, items }
           : { ...at, items },
       );
     const move = scope.move;
@@ -5504,6 +5526,7 @@ function Workbench() {
           danger: true,
           focusCancel: stuck.length > 1,
           onConfirm: () => {
+            for (const node of stuck) removingRow(node.path);
             void runPass('removePermanent', stuck).then((failed) => {
               for (const f of failed) pushToast({ message: f.error, variant: 'error' });
             });
@@ -5520,6 +5543,7 @@ function Workbench() {
         danger: true,
         focusCancel: nodes.length > 1,
         onConfirm: () => {
+          for (const node of nodes) removingRow(node.path);
           void runPass('remove', nodes).then((failed) => {
             if (failed.length > 0) {
               permanently(nodes.filter((n) => failed.some((f) => f.path === n.path)));
@@ -6204,6 +6228,14 @@ function Workbench() {
         run: goForward,
       },
       {
+        id: 'cmd:animations',
+        title: settings.animationsEnabled ? 'Animations: off' : 'Animations: on',
+        keywords: ['motion', 'accessibility'],
+        group: 'Commands',
+        icon: <IconSparkle size={14} />,
+        run: () => update({ animationsEnabled: !settings.animationsEnabled }),
+      },
+      {
         id: 'cmd:reduceMotion',
         title: settings.reduceMotion ? 'Reduce motion: off' : 'Reduce motion: on',
         keywords: ['animation', 'accessibility'],
@@ -6797,6 +6829,28 @@ function Workbench() {
   const commitWidth = (region: Region, w: number) =>
     update(region === 'sessions' ? { leftWidth: w } : { rightWidth: w });
 
+  const sessionsWidth = narrow
+    ? '--narrow-sidebar-width'
+    : phoneSurface
+      ? '--compact-panel-width'
+      : '--left-w';
+  const explorerWidth = phoneSurface
+    ? '--compact-panel-width'
+    : narrow || explorerCollapsed
+      ? '--rail-w'
+      : '--right-w';
+  const editorOutline = !phoneSurface && (
+    <EditorOutline
+      agent={active !== undefined}
+      sides={visibleOrder
+        .filter((region) => region !== 'sessions' || !narrow)
+        .map((region) => ({
+          region,
+          widthVar: region === 'sessions' ? sessionsWidth : explorerWidth,
+        }))}
+    />
+  );
+
   const renderRegion = (region: Region) => {
     const reorderEdge = insertionEdge(
       dockInsertion,
@@ -6906,14 +6960,18 @@ function Workbench() {
                           }
                         : undefined
                     }
-                    onSessionMenu={(anchor, keyboard) =>
-                      openSessionMenu(session, { anchor, keyboard })
-                    }
+                    onSessionMenu={(button, keyboard) => {
+                      const place = hangOn(button);
+                      if (isSecondPress(menu, place)) setMenu(null);
+                      else openSessionMenu(session, { ...place, keyboard });
+                    }}
                     onPermissions={(opener) =>
                       openWorkspacePermissions(session.id, undefined, opener)
                     }
                     onOpen={() => openTimedMessages(session.id)}
-                    onScheduleMenu={setMenu}
+                    onScheduleMenu={(next) =>
+                      setMenu((open) => (isSecondPress(open, next) ? null : next))
+                    }
                   />
                 );
               }}
@@ -7014,9 +7072,7 @@ function Workbench() {
           key="sessions"
           region="sessions"
           title="Sessions"
-          widthVar={
-            narrow ? '--narrow-sidebar-width' : phoneSurface ? '--compact-panel-width' : '--left-w'
-          }
+          widthVar={sessionsWidth}
           compact={!!phoneSurface || narrow}
           hidden={narrow && drawer !== 'sessions'}
           drawer={drawer === 'sessions' ? drawer : undefined}
@@ -7099,13 +7155,7 @@ function Workbench() {
         key="explorer"
         region="explorer"
         title="Explorer"
-        widthVar={
-          phoneSurface
-            ? '--compact-panel-width'
-            : narrow || explorerCollapsed
-              ? '--rail-w'
-              : '--right-w'
-        }
+        widthVar={explorerWidth}
         compact={!!phoneSurface || narrow || explorerCollapsed}
         tabPanel={
           phoneTab
@@ -7199,6 +7249,7 @@ function Workbench() {
                   openDiff(joinPath(repoRoot, rel), undefined, { diffScope, mode })
                 }
                 setMenu={setMenu}
+                menuButton={menu?.trigger?.current}
                 revealPath={(path) => post({ type: 'revealInExplorer', path })}
                 openExternalApp={(path) => post({ type: 'openExternalPath', path })}
                 openWithChooser={(path) => post({ type: 'openWith', path })}
@@ -7282,8 +7333,6 @@ function Workbench() {
   const accountMenu = (
     <AccountMenu
       person={me}
-      presence={mcp.state?.requests?.presence ?? null}
-      setAway={mcp.setAway}
       settingsCombo={comboHint('openSettings', settings.shortcuts)}
       openSettings={(opener) => {
         settingsOpenerRef.current = opener;
@@ -7481,8 +7530,13 @@ function Workbench() {
                     onDropCapture={onDockDrop}
                     {...quietPointerFocus}
                   >
-                    {editorOpened && <EditorCode shortcuts={settings.shortcuts} />}
-                    {editorOpened && code && (phoneTab || phonePage) && view === 'editor' && (
+                    {editorOpened && (
+                      <EditorCode
+                        shortcuts={settings.shortcuts}
+                        outline={!editorHere && editorOutline}
+                      />
+                    )}
+                    {editorOpened && editorHere && (phoneTab || phonePage) && view === 'editor' && (
                       <CompactEditorHeader
                         tab={phoneTab}
                         name={
@@ -7507,15 +7561,16 @@ function Workbench() {
                         pick={compactEditor.pick}
                         menu={
                           active &&
-                          ((event) =>
-                            openSessionMenu(active, {
-                              anchor: event.currentTarget.getBoundingClientRect(),
-                              keyboard: event.detail === 0,
-                            }))
+                          ((event) => {
+                            const place = hangOn(event.currentTarget);
+                            if (isSecondPress(menu, place)) setMenu(null);
+                            else
+                              openSessionMenu(active, { ...place, keyboard: event.detail === 0 });
+                          })
                         }
                       />
                     )}
-                    {editorOpened && code && visibleOrder.map(renderRegion)}
+                    {editorOpened && editorHere && visibleOrder.map(renderRegion)}
                     {hostSessions.some(({ id }) => split(id).machine !== null) && (
                       <ReadMachinePolicies sessions={hostSessions} onRead={setMachinePolicies} />
                     )}

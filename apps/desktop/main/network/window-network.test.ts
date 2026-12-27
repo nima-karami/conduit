@@ -187,6 +187,8 @@ it('forwards exactly the approved Cloud calls from a window', async () => {
     [
       'DELETE devices/:id',
       'GET directory',
+      'GET machines',
+      'PUT machines/:id/icon',
       'GET mail/returned',
       'POST mail/ack',
       'GET preferences',

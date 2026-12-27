@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useSlidingFill } from '../../motion/sliding-fill';
+import { type Group, useUnfolding } from '../../motion/unfolding';
 import { DashPanel } from '../../shell/dashboard-panel';
 import { Access } from './access';
 import { Editor } from './add-folder';
@@ -25,6 +26,8 @@ import { Item } from './item';
 import type { LocalStatus } from './machine';
 import { PickFolder } from './pick-folder';
 import { shown } from './shown';
+
+const FOLDERS: Group = { blocks: '.lib-tree > div', lines: '.lib-tree > div > * + *' };
 
 type ConnectedFolder = LocalStatus['folders'][number];
 type Connection = { on: FolderMachine; prefix: string };
@@ -131,6 +134,7 @@ export function Browse({
   const [selected, select] = useState(''),
     [comparing, compare] = useState<Compared>(),
     [collapsed, fold] = useState<string[]>([]);
+  useUnfolding(tree, collapsed.join('\n'), FOLDERS);
   const pick = (path: string) => {
     select(path);
     compare(undefined);

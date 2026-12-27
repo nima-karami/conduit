@@ -27,6 +27,8 @@ const at = (section: SectionId, within?: string): DashboardPlace =>
       ? { view: 'dashboard', section, machine: within }
       : { view: 'dashboard', section };
 
+const CHANGES: DashboardPlace = { view: 'dashboard', section: 'library', page: 'changes' };
+
 const rows = (count: number) => (
   <ul style={{ margin: 0, padding: '12px 24px', listStyle: 'none' }}>
     {Array.from({ length: count }, (_, i) => (
@@ -43,19 +45,7 @@ const agents: Section = {
   label: 'Agents',
   useNav: () => ({
     count: 7,
-    alwaysOpen: true,
-    children: [
-      {
-        id: 'shop',
-        label: 'shop',
-        count: 4,
-        waiting: 1,
-        place: at('agents', 'shop'),
-        menu: [{ label: 'Rename', onClick: fn() }],
-      },
-      { id: 'infra', label: 'infra', count: 3, place: at('agents', 'infra') },
-    ],
-    add: { label: 'New space', run: fn() },
+    children: [],
   }),
   useView(place) {
     const [text, change] = useState('');
@@ -117,11 +107,39 @@ const plain = (id: SectionId, label: string, icon: ReactNode, count?: number): S
     content: rows(5),
   }),
 });
+const library: Section = {
+  id: 'library',
+  icon: <Library size={16} />,
+  label: 'Library',
+  useNav: () => ({ count: 2 }),
+  useView: (place) => {
+    const at = { view: 'dashboard', section: 'library' } as const;
+    return {
+      header: {
+        title: 'Library',
+        tabs: {
+          selected:
+            (place.view === 'dashboard' && 'page' in place && String(place.page)) || 'files',
+          items: [
+            { id: 'files', label: 'Files', place: at },
+            { id: 'changes', label: 'Changes', count: 2, place: CHANGES },
+            { id: 'history', label: 'History', place: { ...at, page: 'history' } },
+            { id: 'machines', label: 'Machines', place: { ...at, page: 'machines' } },
+            { id: 'friction', label: 'Friction', place: { ...at, page: 'friction' } },
+          ],
+        },
+        search: { text: '', change: fn() },
+        add: { label: 'Add', run: fn() },
+      },
+      content: rows(5),
+    };
+  },
+};
 const sections = [
   agents,
   plain('machines', 'Machines', <Monitor size={16} />, 5),
   plain('people', 'People', <Users size={16} />, 3),
-  plain('library', 'Library', <Library size={16} />),
+  library,
 ];
 
 function Frame({ start }: { start: DashboardPlace }) {
@@ -189,22 +207,34 @@ export const NarrowNavigationOpen: Story = {
 };
 export const Phone: Story = {
   beforeEach: atWindowSize('phone'),
-  args: { place: at('agents', 'shop') },
+  args: { place: CHANGES },
   render: ({ place }) => (
     <div style={{ width: 390, height: 844, display: 'flex' }}>
       <Frame start={place} />
     </div>
   ),
   play: async ({ canvas }) => {
-    await expect(await canvas.findByRole('heading', { name: 'Agents' })).toBeVisible();
-    await expect(await canvas.findByRole('button', { name: 'All' })).not.toHaveAttribute(
-      'aria-current',
-    );
-    await expect(canvas.getByRole('button', { name: 'shop' })).toHaveAttribute(
-      'aria-current',
-      'page',
+    await expect(await canvas.findByRole('heading', { name: 'Library' })).toBeVisible();
+    await expect(await canvas.findByRole('tab', { name: 'Changes (2)' })).toHaveAttribute(
+      'aria-selected',
+      'true',
     );
   },
+};
+export const LibraryTabs: Story = {
+  args: { place: CHANGES },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('tab', { name: 'History' }));
+    await expect(canvas.getByRole('tab', { name: 'History' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(canvas.getByRole('heading', { name: 'Library' })).toBeVisible();
+  },
+};
+export const LibraryTabsNarrow: Story = {
+  beforeEach: atWindowSize('narrow'),
+  args: { place: CHANGES },
 };
 /** All there is of Editor on a phone while no agent is picked. */
 export const PhoneNoAgents: Story = {

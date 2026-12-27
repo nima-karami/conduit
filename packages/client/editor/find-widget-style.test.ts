@@ -68,7 +68,9 @@ describe('find widget restyle', () => {
     // two further compounds, which is the depth of the deepest thing the widget contains.
     const bad: string[] = [];
     for (const rule of findWidgetRules) {
-      for (const sel of rule.selectors) {
+      for (const selector of rule.selectors) {
+        // The motion level on <html> is a condition on the rule, not a step down Monaco's DOM.
+        const sel = selector.replace(':root:not([data-motion="full"]) ', '');
         if (!sel.startsWith(ANCHOR)) {
           bad.push(`not anchored: ${sel}`);
           continue;
@@ -97,7 +99,7 @@ describe('find widget restyle', () => {
   it('gives the widget a reduced-motion escape Monaco does not ship', () => {
     // findWidget.css animates it in with `transition: transform 200ms linear` and has no guard.
     const guard =
-      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.find-widget[^}]*\{[^}]*transition:\s*none/;
+      /:root:not\(\[data-motion="full"\]\)[^{}]*\.find-widget\s*\{[^}]*transition:\s*none/;
     expect(guard.test(SRC)).toBe(true);
   });
 

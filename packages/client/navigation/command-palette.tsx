@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModalLayer } from '../components/modal-layer';
 import { IconSearch } from '../icons';
 import { middleClickProps } from '../middle-click';
+import { glide } from '../motion/gliding-field';
 import { useSurface } from '../motion/surfaces';
 import { BarOutline, barMenuSurface } from '../shell/bar-menu';
 import { matchCombo } from '../shortcuts';
@@ -119,20 +120,33 @@ function PathTitle({ text, query }: { text: string; query: string }) {
 /** The phone layout keeps its own structure (../shell/window-size.ts). */
 const PHONE_MAX_WIDTH = 599;
 
-/** Where the app bar ends, or null where there is none to hang from. */
-function useAppBarBottom(): number | null {
-  const [bottom, setBottom] = useState<number | null>(null);
+const barField = () => document.querySelector<HTMLElement>('.topbar .omnibar');
+/** Without a field in the bar, ours stands this far above where the bar ends. */
+const FIELD_ABOVE = 43;
+
+interface BarPlace {
+  /** Where the bar ends. */
+  bottom: number;
+  /** Where its own field starts. */
+  field: number;
+}
+
+/** Null where there is no app bar to hang from. */
+function useAppBar(): BarPlace | null {
+  const [place, setPlace] = useState<BarPlace | null>(null);
   useLayoutEffect(() => {
     const measure = () => {
       const bar = document.querySelector('.topbar')?.getBoundingClientRect();
       // A bar that is not shown has no height, and hanging from it would put the field off screen.
-      setBottom(bar && bar.height > 0 && window.innerWidth > PHONE_MAX_WIDTH ? bar.bottom : null);
+      if (!bar?.height || window.innerWidth <= PHONE_MAX_WIDTH) return setPlace(null);
+      const field = barField()?.getBoundingClientRect();
+      setPlace({ bottom: bar.bottom, field: field?.height ? field.top : bar.bottom - FIELD_ABOVE });
     };
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, []);
-  return bottom;
+  return place;
 }
 
 export function CommandPalette({
@@ -155,19 +169,25 @@ export function CommandPalette({
   const [query, setQuery] = useState(initialQuery);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
-  const barBottom = useAppBarBottom();
-  const hung = barBottom !== null;
+  const bar = useAppBar();
+  const hung = bar !== null;
+  const field = useRef<HTMLDivElement>(null);
   // The app bar's own field gives way; see has-cost.test.ts for why this is not `:has()`.
   useLayoutEffect(() => {
     if (!hung) return;
+    const own = field.current;
+    const theirs = barField();
+    if (own && theirs) glide(own, theirs);
     document.body.setAttribute('data-palette-hung', '');
-    return () => document.body.removeAttribute('data-palette-hung');
+    return () => {
+      document.body.removeAttribute('data-palette-hung');
+      // Another view may have brought a bar of its own.
+      const back = barField();
+      if (own && back) glide(back, own);
+    };
   }, [hung]);
-  const panel = useRef<HTMLDivElement>(null);
-  useSurface(
-    panel,
-    hung ? barMenuSurface('search', () => document.querySelector('.topbar .omnibar')) : null,
-  );
+  const drop = useRef<HTMLDivElement>(null);
+  useSurface(drop, hung ? barMenuSurface('search', barField) : null);
 
   // `>` prefix switches to commands; an empty query shows recents.
   const { source, term } = useMemo(() => {
@@ -234,76 +254,87 @@ export function CommandPalette({
       {...(hung && { style: { zIndex: 'var(--layer-popover)' } })}
     >
       <div
-        ref={panel}
         className={hung ? 'palette palette--hung' : 'palette'}
-        style={hung ? ({ '--palette-bar': `${barBottom}px` } as CSSProperties) : undefined}
+        style={
+          bar
+            ? ({
+                '--palette-top': `${bar.field}px`,
+                '--palette-head': `${bar.bottom - bar.field}px`,
+              } as CSSProperties)
+            : undefined
+        }
         onClick={(e) => e.stopPropagation()}
       >
         <div className="palette__head">
-          <input
-            className="palette__input"
-            autoFocus
-            placeholder={placeholder}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(0);
-            }}
-            onKeyDown={onKey}
-          />
-          <IconSearch size={14} className="palette__glass" />
+          <div ref={field} className={hung ? 'palette__field gliding-field' : 'palette__field'}>
+            <input
+              data-glide="words"
+              className="palette__input"
+              autoFocus
+              placeholder={placeholder}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActive(0);
+              }}
+              onKeyDown={onKey}
+            />
+            <IconSearch size={14} className="palette__glass gliding-field__end" />
+          </div>
         </div>
-        {hung && <BarOutline />}
-        <div className="palette__list" ref={listRef}>
-          {flat.length === 0 && <div className="palette__empty">No matches</div>}
-          {groups.map(({ g, rows }) => (
-            <div className="palette__group" key={g}>
-              <div className="palette__gtitle">{g}</div>
-              {rows.map((entry) => {
-                idx++;
-                const isActive = idx === active;
-                const myIdx = idx;
-                return (
-                  <div
-                    key={entry.id}
-                    className={`palette__row ${isActive ? 'palette__row--active' : ''} ${
-                      entry.current ? 'palette__row--current' : ''
-                    }`}
-                    data-active={isActive}
-                    aria-current={entry.current || undefined}
-                    onMouseMove={() => setActive(myIdx)}
-                    onClick={() => {
-                      entry.run();
-                      onClose();
-                    }}
-                    {...middleClickProps(entry.runBackground ?? null)}
-                  >
-                    {entry.icon && <span className="palette__icon">{entry.icon}</span>}
-                    {entry.titleIsPath ? (
-                      <span className="palette__title palette__title--path" title={entry.title}>
-                        <PathTitle text={entry.title} query={term} />
-                      </span>
-                    ) : (
-                      <span className="palette__title">
-                        <Highlighted text={entry.title} query={term} />
-                      </span>
-                    )}
-                    {entry.subtitle && <span className="palette__sub">{entry.subtitle}</span>}
-                    {entry.badge && (
-                      <span
-                        className="palette__badge"
-                        data-tone={entry.badgeTone ?? 'neutral'}
-                        title={entry.badgeTitle}
-                      >
-                        {entry.badge}
-                      </span>
-                    )}
-                    {entry.combo && <kbd className="palette__combo">{entry.combo}</kbd>}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+        <div ref={drop} className="palette__drop">
+          {hung && <BarOutline />}
+          <div className="palette__list" ref={listRef}>
+            {flat.length === 0 && <div className="palette__empty">No matches</div>}
+            {groups.map(({ g, rows }) => (
+              <div className="palette__group" key={g}>
+                <div className="palette__gtitle">{g}</div>
+                {rows.map((entry) => {
+                  idx++;
+                  const isActive = idx === active;
+                  const myIdx = idx;
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`palette__row ${isActive ? 'palette__row--active' : ''} ${
+                        entry.current ? 'palette__row--current' : ''
+                      }`}
+                      data-active={isActive}
+                      aria-current={entry.current || undefined}
+                      onMouseMove={() => setActive(myIdx)}
+                      onClick={() => {
+                        entry.run();
+                        onClose();
+                      }}
+                      {...middleClickProps(entry.runBackground ?? null)}
+                    >
+                      {entry.icon && <span className="palette__icon">{entry.icon}</span>}
+                      {entry.titleIsPath ? (
+                        <span className="palette__title palette__title--path" title={entry.title}>
+                          <PathTitle text={entry.title} query={term} />
+                        </span>
+                      ) : (
+                        <span className="palette__title">
+                          <Highlighted text={entry.title} query={term} />
+                        </span>
+                      )}
+                      {entry.subtitle && <span className="palette__sub">{entry.subtitle}</span>}
+                      {entry.badge && (
+                        <span
+                          className="palette__badge"
+                          data-tone={entry.badgeTone ?? 'neutral'}
+                          title={entry.badgeTitle}
+                        >
+                          {entry.badge}
+                        </span>
+                      )}
+                      {entry.combo && <kbd className="palette__combo">{entry.combo}</kbd>}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </ModalLayer>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hcTerminalOf, ownHc, pollUntil } from '../harness.mjs';
-import { showMachines } from './dashboard.mjs';
+import { openAgentOnMachine, showMachines } from './dashboard.mjs';
 import { visibleBox } from './visible-box.mjs';
 
 const wait = 30000;
@@ -61,10 +61,7 @@ export async function askingAgent({ peer, bName }) {
   /** Opens its terminal in this window. */
   async function openAgent(page) {
     await showMachines(page);
-    await page
-      .getByRole('article', { name: bName, exact: true })
-      .getByRole('button', { name, exact: true })
-      .click();
+    await openAgentOnMachine(page, bName, name);
     await visibleBox(
       page,
       page.locator('.terminal-grid-scroll:visible').filter({ has: page.locator('.xterm') }),

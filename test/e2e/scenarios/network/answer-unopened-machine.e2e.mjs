@@ -14,8 +14,8 @@ try {
       ['Editor', 'allowed', 'Allow once', /^(?!.*(denied|timeout|null))/],
     ]) {
       await page
-        .getByRole('group', { name: 'View', exact: true })
-        .getByRole('button', { name: view, exact: true })
+        .getByRole('radiogroup', { name: 'View', exact: true })
+        .getByRole('radio', { name: view, exact: true })
         .click();
       phase(`its question comes here by itself in ${view}: ${label}`);
       const result = await agent.ask(agent.typedThere, folder);

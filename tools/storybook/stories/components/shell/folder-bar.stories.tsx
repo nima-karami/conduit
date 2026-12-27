@@ -28,6 +28,8 @@ const meta = {
     onNewFile: fn(),
     onNewFolder: fn(),
     onMenu: fn(),
+    openOn: null,
+    onCloseMenu: fn(),
   },
 } satisfies Meta<typeof FolderBar>;
 export default meta;

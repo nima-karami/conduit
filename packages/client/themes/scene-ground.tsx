@@ -17,23 +17,22 @@ const GROUND: CSSProperties = {
 export function SceneGround(props: {
   themeId: string;
   options: Record<string, string>;
-  reduceMotion: boolean;
 }): JSX.Element | null {
-  const { themeId, options, reduceMotion } = props;
+  const { themeId, options } = props;
   if (!hasScene(themeId)) return null;
-  return <Ground key={themeId} themeId={themeId} options={options} reduceMotion={reduceMotion} />;
+  return <Ground key={themeId} themeId={themeId} options={options} />;
 }
 
-function Ground({ themeId, options, reduceMotion }: SceneProps & { themeId: SceneThemeId }) {
+function Ground({ themeId, options }: SceneProps & { themeId: SceneThemeId }) {
   const loaded = useOnDemand(host, true);
   const ground = useRef<HTMLDivElement>(null);
   const scene = useRef<SceneHandle | null>(null);
-  const latest = useRef<SceneProps>({ options, reduceMotion });
+  const latest = useRef<SceneProps>({ options });
 
   useLayoutEffect(() => {
-    latest.current = { options, reduceMotion };
+    latest.current = { options };
     scene.current?.update(latest.current);
-  }, [options, reduceMotion]);
+  }, [options]);
 
   useEffect(() => {
     if (!loaded || !ground.current) return;

@@ -25,3 +25,29 @@ export const agentSetupStatus: SetupStatus = {
   ],
   attention: [{ cli: 'codex', item: 'hook', state: 'missing' }],
 };
+
+const [codexSetup] = agentSetupStatus.clis;
+export const severalAgentsStatus: SetupStatus = {
+  ...agentSetupStatus,
+  clis: [
+    codexSetup,
+    {
+      ...codexSetup,
+      cli: 'claude',
+      items: {
+        ...codexSetup.items,
+        mcp: { state: 'current', path: '/demo/compass/.claude.json' },
+        hook: { state: 'current', path: '/demo/compass/.claude/settings.json' },
+      },
+    },
+    {
+      ...codexSetup,
+      cli: 'cursor',
+      items: {
+        ...codexSetup.items,
+        mcp: { state: 'missing', path: '/demo/compass/.cursor/mcp.json' },
+        hook: { state: 'unsupported', path: '' },
+      },
+    },
+  ],
+};

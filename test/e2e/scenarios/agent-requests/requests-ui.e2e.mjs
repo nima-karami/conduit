@@ -1,12 +1,11 @@
 /**
- * requests-ui: the Needs you list, the request pop-up and tab, the session pill and Away, driven in
+ * requests-ui: the Needs you list, the request pop-up and tab and the session pill, driven in
  * the real app (plan docs/plans/2026-11-14-request-queue-ui.plan.md U2–U5; design CON-10 iter-7).
  *   (a) a fake agent asks a choose and waits: the list has one card, the status bar counts it
  *       with a countdown, and the asking session's tab bar shows the pill.
  *   (b) Enter on the card opens the pop-up with its title focused; picking 1 and Send answers it,
  *       and the agent's waiting call returns the pick.
  *   (c) a review request opens as a tab beside the session; Approve as written + Send ends it.
- *   (d) Away from the status bar shows the banner; I'm back ends it and the digest appears.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -115,18 +114,6 @@ await runScenario(
       'the review was not answered from its tab',
     );
     log('review tab answers ✓');
-
-    phase('Away and the digest');
-    await page.locator('button.account').click();
-    await page.getByRole('menuitem', { name: 'Away', exact: true }).hover();
-    await page.locator('[role="menuitem"]', { hasText: "Until I'm back" }).click();
-    await openNeedsYou(page);
-    await page.locator('.needs-away__banner').waitFor({ timeout: 10_000 });
-    await shot(page, 'needs-away');
-    await page.locator('.needs-away__back').click();
-    await page.locator('.needs-digest').waitFor({ timeout: 10_000 });
-    await shot(page, 'needs-digest');
-    log('Away banner, then the return digest ✓');
   },
   { userDataDir: fakeAgentProfile('requests-ui') },
 );

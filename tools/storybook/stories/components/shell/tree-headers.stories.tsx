@@ -54,6 +54,10 @@ function Changes({ view }: { view: ChangesViewMode }) {
 function Panels({ width }: { width: number }) {
   const pane = (name: string, children: React.ReactNode) => (
     <aside className="rightpane" data-testid={name} style={{ width, flex: 'none', height: 520 }}>
+      {/* The app's panel has this title row, which holds the Changes tools. */}
+      <div className="panel-head">
+        <span className="panel-title">{name === 'files' ? 'Files' : 'Changes'}</span>
+      </div>
       {children}
     </aside>
   );

@@ -137,6 +137,8 @@ export const networkEvent = z.discriminatedUnion('t', [
   z.strictObject({ t: z.literal('request-answered'), on: resource, allowed: z.boolean() }),
   z.strictObject({ t: z.literal('device-signed-in'), device: id }),
   z.strictObject({ t: z.literal('signed-out') }),
+  /** To a machine: somebody is looking at how busy it is. */
+  z.strictObject({ t: z.literal('load-wanted') }),
 ]);
 export type NetworkEvent = z.infer<typeof networkEvent>;
 

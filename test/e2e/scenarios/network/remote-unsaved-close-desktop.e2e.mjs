@@ -18,7 +18,7 @@ async function checkWindowClose({ app, page, peer, directory }) {
   await showAgents(page);
   await page
     .getByRole('region', { name: 'Agents', exact: true })
-    .getByRole('treeitem')
+    .locator('.agent-row')
     .filter({ hasText: TITLE })
     .click();
   await showRightView(page, 'files');

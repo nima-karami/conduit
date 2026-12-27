@@ -9,12 +9,6 @@ const bodiesOf = (css: string, selector: string) =>
     .filter((m) => m[1].trim() === selector)
     .map((m) => m[2]);
 
-/** Contents of every `@media <query> { … }` block (one level of nesting). */
-const mediaBlocks = (query: string) =>
-  [...CSS.matchAll(/@media\s*([^{]+)\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/g)]
-    .filter((m) => m[1].trim() === query)
-    .map((m) => m[2]);
-
 describe('tree chevron stylesheet', () => {
   it('the old row chevron rules are deleted', () => {
     expect(CSS).not.toContain('filerow__chev');
@@ -22,8 +16,9 @@ describe('tree chevron stylesheet', () => {
 
   it('.treechev rotates 90deg when open and snaps under reduced motion', () => {
     expect(bodiesOf(CSS, '.treechev--open').join('')).toMatch(/transform:\s*rotate\(90deg\)/);
-    const reduced = mediaBlocks('(prefers-reduced-motion: reduce)').flatMap((b) =>
-      bodiesOf(b, '.treechev'),
+    const reduced = bodiesOf(
+      CSS,
+      ':root:is([data-motion="reduced"], [data-motion="off"]) .treechev',
     );
     expect(reduced.join('')).toMatch(/transition:\s*none/);
   });

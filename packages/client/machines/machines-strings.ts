@@ -7,4 +7,5 @@ export const MACHINES_STR = {
   useThisSize: 'Use this size',
   machineReconnected: (name: string) => `${name} reconnected`,
   paneOffline: (name: string) => `${name} is offline`,
+  memory: (used: string, total: string) => `${used} / ${total} GB`,
 };

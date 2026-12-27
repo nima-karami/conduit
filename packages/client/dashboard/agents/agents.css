@@ -60,28 +60,6 @@ button.agents-page__space-name {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agents-page__people {
-  display: flex;
-  gap: 5px;
-  margin-inline-end: -5px;
-}
-.agents-page__people .person-mark {
-  --person-size: 26px;
-}
-.agents-page__tools {
-  display: flex;
-  gap: 4px;
-  margin-inline-end: 6px;
-}
-@media (hover: hover) {
-  .agents-page__tools {
-    opacity: 0;
-  }
-  .agents-page__space:hover .agents-page__tools,
-  .agents-page__tools:is(:focus-within, :has(> [aria-expanded="true"])) {
-    opacity: 1;
-  }
-}
 .agents-page__head,
 .agents-page__block {
   margin: 0;
@@ -140,16 +118,18 @@ button.agents-page__space-name {
   font-size: calc(13px * var(--font-scale));
   cursor: pointer;
 }
-.agent-row:hover {
+.agent-row:hover,
+.agent-row:has(> .agent-row__more[aria-expanded="true"]),
+.agent-row:has(> .agent-row__end > .agent-row__more[aria-expanded="true"]) {
   background: var(--state-hover-bg);
 }
-.agent-list:focus-visible .agent-row[data-cursor] {
+:is(.agent-list, .dtable):focus-visible .agent-row[data-cursor] {
   border-radius: var(--r-ctl);
   box-shadow: var(--focus-ring-inset);
   outline: var(--focus-outline);
 }
 /* A layer over the ground, so hover still shows through it. */
-.agent-row:has(> .live-mark[data-state="needs_you"]) {
+.agent-row[data-needs-you] {
   background-image: linear-gradient(
     color-mix(in srgb, var(--amber) 17%, transparent),
     color-mix(in srgb, var(--amber) 17%, transparent)
@@ -162,7 +142,7 @@ button.agents-page__space-name {
   outline-offset: -1px;
 }
 /* Still read, so muted by colour: opacity took the text below contrast. */
-.agent-row[data-offline] > :is(.agent-row__name, .agent-row__machine) {
+.agent-row[data-offline] :is(.agent-row__name, .dtable__cell) {
   --text: var(--text-dim);
   color: var(--text-dim);
 }
@@ -204,23 +184,8 @@ button.agents-page__space-name {
   --person-size: 18px;
 }
 /* Whatever ends the row is pushed to its end. */
-.agent-row > .agent-row__person,
-.agent-row__machine {
+.agent-row > .agent-row__person {
   margin-inline-start: auto;
-}
-.agent-row__machine {
-  flex: 0 0 160px;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-dim);
-}
-.agent-row__machine > span:not(.agent-row__person) {
-  min-width: 0;
-  overflow-x: clip;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .agent-row__offline {
   flex: 0 0 14px;
@@ -234,13 +199,80 @@ button.agents-page__space-name {
   inset-inline-end: 0;
   opacity: 0;
 }
+.agent-row__end {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+}
 .agent-row:hover .agent-row__more,
-.agent-list:focus-visible .agent-row[data-cursor] .agent-row__more {
+.agent-row__more[aria-expanded="true"],
+:is(.agent-list, .dtable):focus-visible .agent-row[data-cursor] .agent-row__more {
   opacity: 1;
 }
 /* A finger has no hover to find it with. */
 @media (hover: none) {
   .agent-row__more {
+    opacity: 1;
+  }
+}
+
+/* ---------- the table ---------- */
+.dtable .agent-row {
+  gap: 0;
+}
+.agent-table__name {
+  flex: 1;
+  padding-inline-end: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.agent-table__name .agent-row__connected {
+  margin-inline-start: 2px;
+}
+.agent-table__space {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  overflow-x: clip;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.agent-table__space:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.dtable__cell .person-mark {
+  --person-size: 20px;
+}
+.agents-page__tools {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.agents-page__people {
+  display: flex;
+  gap: 5px;
+}
+.agents-page__people .person-mark {
+  --person-size: 22px;
+}
+@media (hover: hover) {
+  .agents-page__tools {
+    opacity: 0;
+  }
+  .dtable__group:hover .agents-page__tools,
+  .agents-page__tools:is(:focus-within, :has(> [aria-expanded="true"])) {
     opacity: 1;
   }
 }

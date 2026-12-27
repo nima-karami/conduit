@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setMotionSettings } from '../motion/allowed';
 import type { ToScene } from './scene';
 import { mountScene } from './scene-host';
 
@@ -86,8 +87,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const mount = (reduceMotion = false) =>
-  mountScene(parent, 'liquid-night', { options: { colour: 'violet' }, reduceMotion });
+const asks = (reduceMotion: boolean) =>
+  setMotionSettings({ animationsEnabled: true, reduceMotion });
+const mount = (reduceMotion = false) => {
+  asks(reduceMotion);
+  return mountScene(parent, 'liquid-night', { options: { colour: 'violet' } });
+};
 const worker = () => FakeWorker.all.at(-1) as FakeWorker;
 const visibility = (to: boolean) => {
   visible = to;
@@ -134,10 +139,11 @@ describe('starting', () => {
     reduced = false;
     mediaListener?.();
     expect(worker().last('state')?.state.still).toBe(false);
-    handle.update({ options: { colour: 'ember' }, reduceMotion: true });
+    handle.update({ options: { colour: 'ember' } });
+    asks(true);
     expect(worker().last('state')?.state).toEqual({ options: { colour: 'ember' }, still: true });
     const count = worker().sent.length;
-    handle.update({ options: { colour: 'ember' }, reduceMotion: true });
+    handle.update({ options: { colour: 'ember' } });
     expect(worker().sent.length).toBe(count);
   });
 
@@ -198,7 +204,7 @@ describe('fallback', () => {
       expect(parent.children).toHaveLength(0);
       expect(parent.dataset.scene).toBe('off');
       expect(warn).toHaveBeenCalledTimes(1);
-      handle.update({ options: {}, reduceMotion: false });
+      handle.update({ options: {} });
       handle.dispose();
     },
   );

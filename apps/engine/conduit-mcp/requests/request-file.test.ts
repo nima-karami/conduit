@@ -3,12 +3,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RequestRecord } from '../../../../packages/workspace/conduit-mcp/request-types';
 import { tempRoots } from '../../../../test/helpers/temp-roots';
-import {
-  emptyPresence,
-  parseRequestsFile,
-  type RequestsFile,
-  serializeRequestsFile,
-} from './request-file';
+import { parseRequestsFile, type RequestsFile, serializeRequestsFile } from './request-file';
 import { createRequestsIo } from './request-file-fs';
 
 const NOW = Date.parse('2026-11-14T12:00:00.000Z');
@@ -54,7 +49,7 @@ const record = (over: Partial<RequestRecord> = {}): RequestRecord => ({
   ...over,
 });
 
-const EMPTY: RequestsFile = { version: 1, requests: [], presence: emptyPresence(NOW) };
+const EMPTY: RequestsFile = { version: 1, requests: [] };
 
 describe('request file', () => {
   it('round-trips a file', () => {
@@ -90,35 +85,23 @@ describe('request file', () => {
           },
         }),
       ],
-      presence: {
-        state: 'away',
-        since: '2026-11-14T11:40:00.000Z',
-        until: null,
-        lastAway: { from: '2026-11-14T10:00:00.000Z', to: '2026-11-14T10:30:00.000Z' },
-      },
     };
     const text = serializeRequestsFile(file);
     expect(JSON.parse(text)).toEqual(file);
-    const parsed = parseRequestsFile(text, NOW);
+    const parsed = parseRequestsFile(text);
     expect(parsed.kind).toBe('ok');
     expect(parsed.file).toEqual(file);
   });
 
   it('null text is empty', () => {
-    const parsed = parseRequestsFile(null, NOW);
+    const parsed = parseRequestsFile(null);
     expect(parsed.kind).toBe('empty');
     expect(parsed.file).toEqual(EMPTY);
-    expect(emptyPresence(NOW)).toEqual({
-      state: 'here',
-      since: '2026-11-14T12:00:00.000Z',
-      until: null,
-      lastAway: null,
-    });
   });
 
   it('garbage is corrupt and empty', () => {
     for (const text of ['not json{', '[1,2]', '42', 'null', '{"version":0,"requests":[]}']) {
-      const parsed = parseRequestsFile(text, NOW);
+      const parsed = parseRequestsFile(text);
       expect(parsed.kind, text).toBe('corrupt');
       expect(parsed.file, text).toEqual(EMPTY);
     }
@@ -126,7 +109,7 @@ describe('request file', () => {
 
   it('version 2 is newer', () => {
     const text = JSON.stringify({ ...EMPTY, version: 2, requests: [record()] });
-    const parsed = parseRequestsFile(text, NOW);
+    const parsed = parseRequestsFile(text);
     expect(parsed.kind).toBe('newer');
     expect(parsed.file).toEqual(EMPTY);
   });
@@ -147,8 +130,8 @@ describe('request file', () => {
       { ...good, title: undefined },
       null,
     ];
-    const text = JSON.stringify({ version: 1, requests, presence: EMPTY.presence });
-    const parsed = parseRequestsFile(text, NOW);
+    const text = JSON.stringify({ version: 1, requests });
+    const parsed = parseRequestsFile(text);
     expect(parsed.kind).toBe('ok');
     expect(parsed.file.requests).toEqual([good, good2]);
     expect(parsed.dropped).toBe(5);
@@ -196,9 +179,8 @@ describe('request file', () => {
     const file: RequestsFile = {
       version: 1,
       requests: [answeredPermission, expiredPermission],
-      presence: EMPTY.presence,
     };
-    const parsed = parseRequestsFile(serializeRequestsFile(file), NOW);
+    const parsed = parseRequestsFile(serializeRequestsFile(file));
     expect(parsed.kind).toBe('ok');
     expect(parsed.dropped).toBe(0);
     expect(parsed.file).toEqual(file);
@@ -209,10 +191,7 @@ describe('request file', () => {
       ...record({ source: 'policy', kind: 'permission' }),
       permission: { tool: 'not_a_tool', why: 'x', targets: [], lateGrant: null },
     };
-    const parsed = parseRequestsFile(
-      JSON.stringify({ version: 1, requests: [bad], presence: EMPTY.presence }),
-      NOW,
-    );
+    const parsed = parseRequestsFile(JSON.stringify({ version: 1, requests: [bad] }));
     expect(parsed.file.requests).toEqual([]);
     expect(parsed.dropped).toBe(1);
   });
@@ -229,9 +208,7 @@ describe('request file', () => {
       JSON.stringify({
         version: 1,
         requests: [noPermission, strayPermission],
-        presence: EMPTY.presence,
       }),
-      NOW,
     );
     expect(parsed.file.requests).toEqual([]);
     expect(parsed.dropped).toBe(2);
@@ -249,9 +226,7 @@ describe('request file', () => {
       JSON.stringify({
         version: 1,
         requests: [policyConfirm, agentPermission],
-        presence: EMPTY.presence,
       }),
-      NOW,
     );
     expect(parsed.file.requests).toEqual([]);
     expect(parsed.dropped).toBe(2);
@@ -278,10 +253,7 @@ describe('request file', () => {
         at: '2026-11-14T11:20:00.000Z',
       },
     };
-    const parsed = parseRequestsFile(
-      JSON.stringify({ version: 1, requests: [stored], presence: EMPTY.presence }),
-      NOW,
-    );
+    const parsed = parseRequestsFile(JSON.stringify({ version: 1, requests: [stored] }));
     expect(parsed.kind).toBe('ok');
     expect(parsed.dropped).toBe(0);
     expect(parsed.file.requests).toHaveLength(1);
@@ -296,25 +268,22 @@ describe('request file', () => {
   it('a record without the permission field reads as permission null', () => {
     const legacy: Record<string, unknown> = { ...record() };
     delete legacy.permission;
-    const parsed = parseRequestsFile(
-      JSON.stringify({ version: 1, requests: [legacy], presence: EMPTY.presence }),
-      NOW,
-    );
+    const parsed = parseRequestsFile(JSON.stringify({ version: 1, requests: [legacy] }));
     expect(parsed.kind).toBe('ok');
     expect(parsed.file.requests).toEqual([record()]);
     expect(parsed.file.requests[0]?.permission).toBeNull();
   });
 
-  it('bad presence falls back to here', () => {
-    const text = JSON.stringify({
-      version: 1,
-      requests: [record()],
-      presence: { state: 'sleeping', since: 'x', until: null, lastAway: null },
-    });
-    const parsed = parseRequestsFile(text, NOW);
+  it.each([
+    { state: 'away', since: '2026-11-14T11:00:00.000Z', until: null, lastAway: null },
+    { state: 'sleeping' },
+  ])('a file an earlier build saved with presence $state keeps its requests', (presence) => {
+    const text = JSON.stringify({ version: 1, requests: [record()], presence });
+    const parsed = parseRequestsFile(text);
     expect(parsed.kind).toBe('ok');
-    expect(parsed.file.requests).toEqual([record()]);
-    expect(parsed.file.presence).toEqual(emptyPresence(NOW));
+    expect(parsed.dropped).toBe(0);
+    expect(parsed.file).toEqual({ version: 1, requests: [record()] });
+    expect(JSON.parse(serializeRequestsFile(parsed.file))).not.toHaveProperty('presence');
   });
 
   it('io writes atomically and reads back', async () => {

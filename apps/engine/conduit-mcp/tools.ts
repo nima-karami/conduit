@@ -119,7 +119,6 @@ export interface ToolDeps {
   onStored(msg: MessageRecord): void;
   onThreadLimit(threadId: string, by: Handle): void;
   warn(message: string, data: Record<string, unknown>): void;
-  humanPresence(): 'here' | 'away';
 }
 export interface ToolHandlers {
   listSessions(caller: Caller): Result<ListSessionsOutput>;
@@ -798,7 +797,7 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
         ok: true,
         value: {
           sessions: [...local, ...remote],
-          human: { handle: HUMAN_HANDLE, presence: deps.humanPresence() },
+          human: { handle: HUMAN_HANDLE },
         },
       };
     },

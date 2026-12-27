@@ -1,21 +1,14 @@
-import type { Role } from '@conduit/protocol/network/access';
 import { Lock as IconLock } from 'lucide-react';
-import { useState } from 'react';
 import { MenuButton } from '../../components/menu-button';
-import { SelectField } from '../../components/select-field';
 import { IconCheck, IconMore } from '../../icons';
-import { AccountDialog } from '../../pages/account-dialog';
-import { isBelow } from '../../sharing/access';
-import { edited } from '../../sharing/cloud-values';
-import { useNetworkStore } from '../../shell/seams';
 import { ROLES_STR as STR } from './people-strings';
-import { RoleDialog, upTo } from './role-dialog';
-import { roleLoss } from './role-loss';
+import { upTo } from './role-dialog';
 import type { PeopleNetwork } from './use-people';
+import { holders, useRoleActions } from './use-role-actions';
 
 const SHOWN = ['machines.bring', 'library.propose', 'library.approve', 'people.manage'] as const;
-type Open = { role?: Role; from?: Role };
 
+/** The roles on a phone. Wider windows have `RolesTable`. */
 export function RolesPage({
   here,
   adding,
@@ -26,11 +19,7 @@ export function RolesPage({
   adding: boolean;
   onAdded(): void;
 }) {
-  const [open, setOpen] = useState<Open | null>(null);
-  const [deleting, setDeleting] = useState<Role | null>(null);
-  const manages = here.may('roles.manage');
-  const having = (role: Role) => here.people.filter((one) => here.roleOf(one)?.id === role.id);
-  const shown = open ?? (adding ? {} : null);
+  const actions = useRoleActions(here, adding, onAdded);
   return (
     <div className="roles">
       <table>
@@ -44,12 +33,12 @@ export function RolesPage({
                 {STR.columns[one]}
               </th>
             ))}
-            {manages && <td />}
+            {actions.manages && <td />}
           </tr>
         </thead>
         <tbody>
           {here.roles.map((role) => {
-            const editable = manages && !role.builtIn && isBelow(role, here.mine);
+            const editable = actions.editable(role);
             return (
               <tr key={role.id}>
                 <th scope="row">
@@ -58,7 +47,7 @@ export function RolesPage({
                       type="button"
                       className="roles__name"
                       aria-label={STR.edit(role.name)}
-                      onClick={() => setOpen({ role })}
+                      onClick={() => actions.edit(role)}
                     >
                       {role.name}
                     </button>
@@ -76,7 +65,7 @@ export function RolesPage({
                     </span>
                   )}
                 </th>
-                <td>{having(role).length}</td>
+                <td>{holders(here, role).length}</td>
                 <td>{upTo(role)}</td>
                 {SHOWN.map((one) => (
                   <td key={one}>
@@ -87,26 +76,12 @@ export function RolesPage({
                     )}
                   </td>
                 ))}
-                {manages && (
+                {actions.manages && (
                   <td className="roles__more">
                     <MenuButton
                       label={STR.more(role.name)}
                       icon={<IconMore size={15} />}
-                      items={[
-                        ...(editable
-                          ? [{ label: STR.editAction, onClick: () => setOpen({ role }) }]
-                          : []),
-                        { label: STR.duplicate, onClick: () => setOpen({ from: role }) },
-                        ...(editable
-                          ? [
-                              {
-                                label: STR.delete,
-                                danger: true,
-                                onClick: () => setDeleting(role),
-                              },
-                            ]
-                          : []),
-                      ]}
+                      items={actions.menu(role)}
                     />
                   </td>
                 )}
@@ -115,82 +90,7 @@ export function RolesPage({
           })}
         </tbody>
       </table>
-      {shown && (
-        <RoleDialog
-          network={here.network.id}
-          mine={here.mine}
-          {...shown}
-          people={shown.role ? having(shown.role) : []}
-          onClose={() => {
-            setOpen(null);
-            onAdded();
-          }}
-        />
-      )}
-      {deleting && (
-        <DeleteRole
-          here={here}
-          role={deleting}
-          having={having(deleting).length}
-          onClose={() => setDeleting(null)}
-        />
-      )}
+      {actions.dialogs}
     </div>
-  );
-}
-
-function DeleteRole({
-  here,
-  role,
-  having,
-  onClose,
-}: {
-  here: PeopleNetwork;
-  role: Role;
-  having: number;
-  onClose(): void;
-}) {
-  const { cloud } = useNetworkStore();
-  const others = here.roles.filter((one) => one.id !== role.id && isBelow(one, here.mine));
-  // The one that allows least, so nobody gains anything by default.
-  const least = others.reduce<Role | undefined>(
-    (low, next) => (low && low.permissions.length <= next.permissions.length ? low : next),
-    undefined,
-  );
-  const [picked, setPicked] = useState(least?.id);
-  const next = others.find(({ id }) => id === picked);
-  return (
-    <AccountDialog
-      question={{
-        title: STR.deleteTitle(role.name),
-        body: having > 0 && (
-          <>
-            <span className="roles__replace">
-              {STR.has(having)}
-              <SelectField
-                ariaLabel={STR.replacement}
-                value={picked ?? ''}
-                options={others.map(({ id, name }) => ({ value: id, label: name }))}
-                onChange={setPicked}
-              />
-            </span>
-            {next && roleLoss(having, role, next).join('\n')}
-          </>
-        ),
-        confirm: {
-          label: STR.deleteAction,
-          danger: true,
-          run: async () => {
-            const done = await cloud.call('DELETE networks/:id/roles/:role', {
-              params: { id: here.network.id, role: role.id },
-              body: having > 0 ? { replacement: picked } : {},
-            });
-            edited();
-            return done;
-          },
-        },
-      }}
-      onClose={onClose}
-    />
   );
 }

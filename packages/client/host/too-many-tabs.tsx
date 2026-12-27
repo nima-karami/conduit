@@ -27,7 +27,7 @@ function Dialog({ again }: { again(): void }) {
   const title = useId();
   useFocusTrap(ref);
   return (
-    <ModalLayer>
+    <ModalLayer pops>
       <div ref={ref} className="confirm" role="alertdialog" aria-modal aria-labelledby={title}>
         <div className="confirm__head">
           <span id={title} className="confirm__title">

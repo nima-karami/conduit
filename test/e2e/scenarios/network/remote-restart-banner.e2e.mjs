@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finishScenario, phase, pollUntil, REPO } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { openAgentOnMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
 let exit = 0;
@@ -32,10 +32,7 @@ try {
       const before = (await session()).runtime.generation;
       assert(before > 0);
       const { content } = await showMachines(page);
-      await content
-        .getByRole('article', { name: bName, exact: true })
-        .getByRole('button', { name: 'Remote Claude', exact: true })
-        .click();
+      await openAgentOnMachine(content, bName, 'Remote Claude');
 
       phase('an owner device sees the folder-change warning and confirms Restart');
       const edit = await peer.c2.call('sessions.mutate', {

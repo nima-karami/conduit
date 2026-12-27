@@ -102,8 +102,6 @@ const chrome: WorkbenchChromeContextValue = {
     waitingUntil: null,
   },
   commandHint: '',
-  presence: null,
-  setAway: noop,
   focusAttention: noop,
   update: { status: null, dismissed: false, dismiss: noop, reveal: noop, openNotes: noop },
 };
@@ -184,10 +182,7 @@ describe('top bar in macOS full screen (mac-app spec §4)', () => {
       /\.topbar--mac\.topbar--fullscreen \.topbar__left \{\s*padding-left: 0;\s*\}/,
     );
     expect(css).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{\s*\.topbar--mac \.topbar__left \{\s*transition: none;/,
-    );
-    expect(css).toMatch(
-      /:root\[data-reduce-motion="true"\] \.topbar--mac \.topbar__left \{\s*transition: none;/,
+      /:root:is\(\[data-motion="reduced"\], \[data-motion="off"\]\) \.topbar--mac \.topbar__left \{\s*transition: none;/,
     );
   });
 });

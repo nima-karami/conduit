@@ -12,7 +12,7 @@ import { createPortal } from 'react-dom';
 import { useSurface } from '../motion/surfaces';
 import { useOverlayEntry } from '../overlays/use-overlay-entry';
 import { useReturnedFocus } from '../overlays/use-returned-focus';
-import { openedFrom, toastSince } from './surface-origin';
+import { inPaint, openedFrom, poppedFrom, toastSince } from './surface-origin';
 
 export interface ModalLayerProps
   extends Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'children'> {
@@ -27,6 +27,8 @@ export interface ModalLayerProps
   /** The dialog is the child. `id` is for two that are one dialog changing its size, and `shows`
    *  tells them apart. Null where the child paints no panel, or takes part by itself. */
   surface?: { id: string; shows?: string } | null | undefined;
+  /** It leaves what was pressed as a drop and goes back into it, in the colours of that. */
+  pops?: boolean;
   /** True once what the dialog started is to have the focus, not what opened the dialog. */
   handedOn?: RefObject<boolean>;
   children: ReactNode;
@@ -39,6 +41,7 @@ export function ModalLayer({
   opensMore,
   backdropClass = 'modal__backdrop',
   surface,
+  pops = false,
   handedOn,
   children,
   onClick,
@@ -51,6 +54,7 @@ export function ModalLayer({
 
   const id = useId();
   const [opener] = useState(openedFrom);
+  const [popping] = useState(() => (pops ? poppedFrom() : undefined));
   const backdrop = useRef<HTMLDivElement>(null);
   useReturnedFocus(backdrop, handedOn);
   const dialog = useRef<HTMLElement | null>(null);
@@ -73,6 +77,7 @@ export function ModalLayer({
           id: `dialog:${id}`,
           ...surface,
           layer: 'dialog',
+          pops: popping,
           from: () =>
             (left.current === null ? null : toastSince(left.current)) ?? opener?.() ?? null,
         },
@@ -82,7 +87,11 @@ export function ModalLayer({
     <div
       ref={backdrop}
       className={backdropClass}
-      style={{ zIndex: `calc(var(--layer-modal) + ${Math.max(depth, 0)})`, ...style }}
+      style={{
+        zIndex: `calc(var(--layer-modal) + ${Math.max(depth, 0)})`,
+        ...(popping?.paint && inPaint(popping.paint)),
+        ...style,
+      }}
       onMouseDown={(e) => {
         onMouseDown?.(e);
         pressed.current = e.target === e.currentTarget;

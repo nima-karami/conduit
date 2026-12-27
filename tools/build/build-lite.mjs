@@ -57,6 +57,8 @@ try {
       'runtime/server/supervise': 'apps/engine/supervise.ts',
       'runtime/server/folder-process': 'apps/engine/workbench/folders/folder-process.ts',
       'runtime/server/search-worker': 'apps/engine/library/search-worker.ts',
+      'runtime/server/content-search-worker':
+        'packages/workspace/workbench/content-search-worker.ts',
       'runtime/server/instance-names': 'packages/workspace/runtime/instance-names.ts',
     },
   });

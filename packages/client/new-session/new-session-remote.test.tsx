@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { type Channel, ChannelClosed, createChannels } from '@conduit/protocol/network/channel';
 import type { Directory, MachineEntry } from '@conduit/protocol/network/directory';
+import type { MachineFacts } from '@conduit/protocol/network/machine-facts';
 import type { ConfigOp, ConfigReply } from '@conduit/workspace/contracts/machine-config';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
@@ -81,7 +82,26 @@ const directoryOf = (machines: MachineEntry[]): Directory => ({
   spaces: [],
   people: [],
 });
-function createStore(first: Directory | null, thisMachine: string | null = null) {
+const GB = 1024 ** 3;
+const numbers = (id: string, processor: number): MachineFacts => ({
+  id,
+  added: null,
+  icon: null,
+  capacity: { processors: 8, memory: 32 * GB, arch: 'x64' },
+  load: {
+    processor,
+    processorRecent: processor,
+    memoryUsed: 8 * GB,
+    memoryTotal: 32 * GB,
+    starting: 0,
+  },
+});
+function createStore(
+  first: Directory | null,
+  thisMachine: string | null = null,
+  facts: MachineFacts[] = [],
+) {
+  const measured = { facts };
   let directory = first;
   let preferences = { lastView: 'editor' as const, showHiddenFolders: false, spaces: {} };
   const listeners = new Set<() => void>();
@@ -103,12 +123,20 @@ function createStore(first: Directory | null, thisMachine: string | null = null)
     thisMachine,
     retry() {},
     origin: null,
-    get cloud(): never {
-      throw new Error('The dialog must not call the Cloud');
+    cloud: {
+      // Only the machines' icons and numbers.
+      call: async (route, ..._request) => {
+        if (route !== 'GET machines') throw new Error('The dialog must not call the Cloud');
+        return { ok: true, value: { machines: measured.facts } } as never;
+      },
+      library: async () => {
+        throw new Error('The dialog must not call the Cloud');
+      },
     },
   };
   return {
     store,
+    measured,
     set(next: Directory) {
       directory = next;
       changed();
@@ -305,13 +333,14 @@ describe('the machine', () => {
     await show(store);
     await click(button('Machine'));
     expect(items().map((one) => one.textContent)).toEqual([
+      'Freest machineSam’s laptop',
+      'Sam’s laptop',
       'This computer',
       'Workstation',
-      'LaptopOffline',
       'MacRemote access is off',
-      'Sam’s laptop',
+      'LaptopOffline',
     ]);
-    expect(items().map((one) => one.disabled)).toEqual([false, false, true, true, false]);
+    expect(items().map((one) => one.disabled)).toEqual([false, false, false, false, true, true]);
   });
 
   it('lists this computer once, as itself', async () => {
@@ -321,7 +350,11 @@ describe('the machine', () => {
     );
     await show(store);
     await click(button('Machine'));
-    expect(items().map((one) => one.textContent)).toEqual(['This computer', 'Workstation']);
+    expect(items().map((one) => one.textContent)).toEqual([
+      'Freest machineThis computer',
+      'This computer',
+      'Workstation',
+    ]);
   });
 
   it('changing machine resets the folder to the last one used there', async () => {
@@ -356,9 +389,7 @@ describe('the machine', () => {
         }),
       ]),
     );
-    await show(store);
-    await pick('Machine', 'Workstation');
-    await pick('Agent', 'Claude Code');
+    await show(store, { prefill: { machineId: WORKSTATION } });
     expect(document.body.textContent).toContain('Claude Code isn’t installed on Workstation');
     expect(button('Start').disabled).toBe(true);
     await click(button('Install'));
@@ -844,6 +875,7 @@ describe('a role brief from a file, in a browser', () => {
   async function toFile() {
     h.desktop = false;
     await show(two().store);
+    await pass(2000);
     await click(button('Role brief'));
     await click(button('File'));
   }
@@ -1119,8 +1151,15 @@ describe('the space, signed in', () => {
 
   it('a new one is made in the Cloud once, however often Start is pressed', async () => {
     const made = space(uuid(22), 'docs');
-    const call = vi.fn(async () => ({ ok: true, value: made }));
-    await showOn(signedIn(call as never));
+    const call = vi.fn(async (_route: string, ..._request: unknown[]) => ({
+      ok: true,
+      value: made,
+    }));
+    const spaces = ((route: string, ...request: unknown[]) =>
+      route === 'GET machines'
+        ? Promise.resolve({ ok: true, value: { machines: [] } })
+        : call(route, ...request)) as never;
+    await showOn(signedIn(spaces));
     await createSpace('docs');
     await click(button('Start'));
     expect(call).toHaveBeenCalledWith('POST spaces', { body: { name: 'docs', network: NETWORK } });
@@ -1133,7 +1172,9 @@ describe('the space, signed in', () => {
 
   it('a new one the directory doesn’t have yet isn’t missing, and is once it goes', async () => {
     const made = space(uuid(22), 'docs');
-    const call = vi.fn(async () => ({ ok: true, value: made }));
+    const call = vi.fn(async (route: string) =>
+      route === 'GET machines' ? { ok: true, value: { machines: [] } } : { ok: true, value: made },
+    );
     const network = createStore(signedInDirectory());
     await showOn(Object.defineProperty(network.store, 'cloud', { value: { call } }));
     await createSpace('docs');
@@ -1150,7 +1191,7 @@ describe('the space, signed in', () => {
   });
 
   it('one that can’t be made starts nothing', async () => {
-    const call = vi.fn(async () => ({ ok: false, error: 'timeout' }));
+    const call = vi.fn(async (_route: string) => ({ ok: false, error: 'timeout' }));
     await showOn(signedIn(call as never));
     await createSpace('docs');
     await click(button('Start'));
@@ -1312,5 +1353,177 @@ describe('a machine that had said its remote access is off', () => {
     await click(button('Browse'));
     await pass(20_000);
     expect(far.dial).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the freest machine', () => {
+  const inBrowser = async (network: ReturnType<typeof createStore>) => {
+    h.desktop = false;
+    await show(network.store);
+  };
+  const measured = (workstationBusy: number, laptopBusy: number) =>
+    createStore(
+      directoryOf([machine(WORKSTATION, 'Workstation'), machine(LAPTOP, 'Laptop')]),
+      null,
+      [numbers(WORKSTATION, workstationBusy), numbers(LAPTOP, laptopBusy)],
+    );
+  const rows = async () => {
+    await click(button('Machine'));
+    return items().map((one) => one.textContent);
+  };
+  const close = () =>
+    act(async () =>
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+
+  it('is preselected in a browser, names its pick and starts there', async () => {
+    await inBrowser(measured(60, 10));
+    expect(button('Machine').textContent).toBe('Freest machine Laptop');
+    expect(folders()).toEqual(['/home/alex']);
+    await click(button('Start'));
+    expect(opened()[0].path).toBe(qualify(LAPTOP, '/home/alex'));
+  });
+
+  it('lists the least busy first with bars, and unknown last without one', async () => {
+    const network = createStore(
+      directoryOf([
+        machine(WORKSTATION, 'Workstation'),
+        machine(LAPTOP, 'Laptop'),
+        machine(uuid(12), 'Attic'),
+      ]),
+      null,
+      [numbers(WORKSTATION, 94), numbers(LAPTOP, 12)],
+    );
+    await inBrowser(network);
+    await pass(2000);
+    expect(await rows()).toEqual(['Freest machineLaptop', 'Laptop12%', 'Workstation94%', 'Attic']);
+    expect(document.querySelectorAll('.ctxmenu .load-bar')).toHaveLength(2);
+    expect(document.querySelectorAll('.ctxmenu .load-bar--full')).toHaveLength(1);
+  });
+
+  it('keeps the order of an open menu while the numbers change', async () => {
+    const network = measured(60, 10);
+    await inBrowser(network);
+    await click(button('Machine'));
+    network.measured.facts = [numbers(WORKSTATION, 5), numbers(LAPTOP, 70)];
+    await pass(5000);
+    expect(items().map((one) => one.textContent)).toEqual([
+      'Freest machineLaptop',
+      'Laptop70%',
+      'Workstation5%',
+    ]);
+    await close();
+    expect(button('Machine').textContent).toBe('Freest machine Laptop');
+  });
+
+  it('waits at most 2 seconds for first numbers, and holds Start meanwhile', async () => {
+    await inBrowser(two());
+    expect(button('Machine').textContent).toBe('Freest machine');
+    expect(button('Start').disabled).toBe(true);
+    await pass(2000);
+    expect(button('Machine').textContent).toBe('Freest machine Laptop');
+    expect(button('Start').disabled).toBe(false);
+  });
+
+  it('is offered in Desktop, which keeps this computer until it is chosen', async () => {
+    await show(measured(60, 10).store);
+    expect(button('Machine').textContent).toBe('This computer');
+    await pick('Machine', 'Freest machine');
+    expect(button('Machine').textContent).toBe('Freest machine Laptop');
+    expect(folders()).toEqual(['/home/alex']);
+  });
+
+  it('counts this computer under the numbers of its directory entry', async () => {
+    const network = createStore(
+      directoryOf([machine(WORKSTATION, 'Workstation'), machine(LAPTOP, 'Laptop')]),
+      LAPTOP,
+      [numbers(WORKSTATION, 60), numbers(LAPTOP, 10)],
+    );
+    await show(network.store);
+    expect(await rows()).toEqual([
+      'Freest machineThis computer',
+      'This computer10%',
+      'Workstation60%',
+    ]);
+    await close();
+    await pick('Machine', 'Freest machine');
+    expect(button('Machine').textContent).toBe('Freest machine This computer');
+  });
+
+  it('picks again only when the pick can no longer be used, and asks for that folder', async () => {
+    const network = measured(60, 10);
+    await inBrowser(network);
+    network.set(
+      directoryOf([
+        machine(WORKSTATION, 'Workstation'),
+        machine(LAPTOP, 'Laptop', { online: false }),
+      ]),
+    );
+    await settle();
+    expect(button('Machine').textContent).toBe('Freest machine Workstation');
+    expect(folders()).toEqual([WORK]);
+  });
+
+  it('keeps the pick of a start nobody confirmed, so asking again can’t start a second', async () => {
+    const network = measured(60, 10);
+    await inBrowser(network);
+    await click(button('Start'));
+    await pass(180_000);
+    network.set(
+      directoryOf([
+        machine(WORKSTATION, 'Workstation'),
+        machine(LAPTOP, 'Laptop', { online: false }),
+      ]),
+    );
+    await settle();
+    expect(button('Machine').textContent).toBe('Freest machine Laptop');
+  });
+
+  const split = () =>
+    createStore(
+      directoryOf([
+        machine(WORKSTATION, 'Workstation', {
+          agents: [{ cli: 'claude', state: 'ready', firstMessage: true, version: null }],
+        }),
+        machine(LAPTOP, 'Laptop', {
+          agents: [{ cli: 'codex', state: 'ready', firstMessage: true, version: null }],
+        }),
+      ]),
+      null,
+      [numbers(WORKSTATION, 60), numbers(LAPTOP, 10)],
+    );
+
+  it('keeps the program when a machine is chosen, and says why the others can’t be', async () => {
+    await show(split().store);
+    expect(await rows()).toEqual([
+      'Freest machineWorkstation',
+      'Workstation60%',
+      'This computer',
+      'LaptopNo Claude Code',
+    ]);
+    expect(items().at(-1)?.disabled).toBe(true);
+    await close();
+    await pick('Machine', 'Workstation');
+    expect(button('Agent').textContent).toBe('Claude Code');
+  });
+
+  it('offers a program another machine has ready, and picks a machine for it', async () => {
+    await show(split().store);
+    await pick('Machine', 'Workstation');
+    await pick('Agent', 'Codex');
+    expect(button('Agent').textContent).toBe('Codex');
+    expect(button('Machine').textContent).toBe('Freest machine Laptop');
+    await click(button('Start'));
+    expect(opened()[0]).toMatchObject({ agentId: 'codex', path: qualify(LAPTOP, '/home/alex') });
+  });
+
+  it('can’t be chosen when no machine can be used', async () => {
+    const off = { online: false };
+    await show(createStore(directoryOf([machine(WORKSTATION, 'Workstation', off)])).store, {
+      ctx: { ...ctx, agents: [], launchers: [] },
+    });
+    await click(button('Machine'));
+    expect(items()[0].textContent).toBe('Freest machine');
+    expect(items()[0].disabled).toBe(true);
   });
 });

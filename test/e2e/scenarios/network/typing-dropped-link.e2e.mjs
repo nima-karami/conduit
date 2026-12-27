@@ -9,6 +9,7 @@ import {
   phase,
   pollUntil,
 } from '../../harness.mjs';
+import { openAgentOnMachine } from '../../helpers/dashboard.mjs';
 import { observeTerminals, withSharedMachine } from '../../helpers/people.mjs';
 import { webAccount, webCloud } from '../../helpers/web-account.mjs';
 
@@ -28,7 +29,7 @@ const inOrder = (part, whole) => {
   return true;
 };
 
-async function dropped({ page: owner, guest, cloud, owner: { network }, local, directory }) {
+async function dropped({ page: owner, guest, cloud, owner: { network }, local }) {
   await observeTerminals(owner);
   const folder = fixtureMkdtemp('typing-dropped-');
   const session = await openSession(owner, { path: folder });
@@ -49,7 +50,6 @@ async function dropped({ page: owner, guest, cloud, owner: { network }, local, d
       on: { kind: 'machine', id: local },
     },
   );
-  const machine = (await directory()).machines.find((m) => m.id === local).name;
   const keys = path.join(folder, 'keys.bin');
   const received = () => (fs.existsSync(keys) ? fs.readFileSync(keys, 'latin1') : '');
 
@@ -72,7 +72,7 @@ async function dropped({ page: owner, guest, cloud, owner: { network }, local, d
       });
       await login();
       phase('the owner starts a recorder, and Sam takes control from a browser');
-      await owner.getByRole('button', { name: 'Editor', exact: true }).click();
+      await owner.getByRole('radio', { name: 'Editor', exact: true }).click();
       await owner.bringToFront();
       await owner.locator('.xterm:visible').click();
       await owner.keyboard.type(`node -e "${record}"`);
@@ -89,10 +89,7 @@ async function dropped({ page: owner, guest, cloud, owner: { network }, local, d
         .getByRole('button', { name: /^Machines\b/ })
         .click();
       const title = (await guest.directory()).sessions.find((s) => s.session === session).title;
-      await sam
-        .getByRole('article', { name: machine, exact: true })
-        .getByRole('button', { name: title, exact: true })
-        .click();
+      await openAgentOnMachine(sam, { id: local }, title);
       const bar = sam.locator('.session-bar:visible');
       await bar.getByRole('button', { name: 'Take control', exact: true }).click();
       await owner

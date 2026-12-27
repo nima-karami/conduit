@@ -39,5 +39,5 @@ export const Colour = screenStory('settings-appearance/colour', {
       expect(page.querySelector('.bgfx')).toBeNull();
     },
   ],
-  settled: '.settings__pane .themeopt .seg__btn--active',
+  settled: '.settings__pane .themeopt .segmented__option--on',
 });

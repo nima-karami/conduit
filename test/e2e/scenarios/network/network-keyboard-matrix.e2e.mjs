@@ -12,6 +12,7 @@ import {
 } from '../../harness.mjs';
 import { askingAgent } from '../../helpers/asking-agent.mjs';
 import { isolatedHome } from '../../helpers/conduit-mcp-helpers.mjs';
+import { machineOption } from '../../helpers/machine-option.mjs';
 import { ECHO_AGENT, startServer } from '../../helpers/net-helpers.mjs';
 import { twoEngineDirectory } from '../../helpers/two-engines.mjs';
 import { webAccount, webCloud } from '../../helpers/web-account.mjs';
@@ -44,6 +45,17 @@ async function keyboardActivate(page, target, label) {
   await page.keyboard.press('Enter');
 }
 
+/** A list is one tab stop: the arrows move inside it. */
+async function openFromList(page, list, name, cursor, attribute) {
+  await tabTo(page, list, name);
+  await page.keyboard.press('Home');
+  const at = list.locator(cursor);
+  for (let i = 0; i < 20 && (await at.getAttribute(attribute)) !== name; i++)
+    await page.keyboard.press('ArrowDown');
+  assert.equal(await at.getAttribute(attribute), name);
+  await page.keyboard.press('Enter');
+}
+
 async function audit(page, width, label, failures) {
   const horizontal = await page.evaluate(() => {
     const { documentElement } = document;
@@ -52,8 +64,8 @@ async function audit(page, width, label, failures) {
       if (!element.clientWidth || element.scrollWidth <= element.clientWidth + 1) continue;
       if (!element.checkVisibility({ visibilityProperty: true })) continue;
       if (!['auto', 'scroll'].includes(getComputedStyle(element).overflowX)) continue;
-      // The phone's row of places is a strip that is meant to scroll sideways.
-      if (element.matches('.dash__places')) continue;
+      // A section's tabs are a strip that is meant to scroll sideways.
+      if (element.matches('.dash__headtabs')) continue;
       panes.push({
         element: element.localName,
         label: element.getAttribute('aria-label'),
@@ -138,7 +150,9 @@ async function keyboardChoose(page, target, label) {
 
 const dashboardNav = (page) => page.getByRole('navigation', { name: 'Dashboard', exact: true });
 const viewSwitch = (page, name) =>
-  page.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name, exact: true });
+  page
+    .getByRole('radiogroup', { name: 'View', exact: true })
+    .getByRole('radio', { name, exact: true });
 async function section(page, name) {
   const nav = dashboardNav(page);
   if (!(await nav.isVisible())) {
@@ -225,7 +239,8 @@ async function openAgent({ page, bName, remote, agentSession, agentName }, check
   await page.locator('.termpane:visible .xterm-screen').waitFor();
   if (await viewSwitch(page, 'Dashboard').isVisible()) {
     // The switch is in the top bar: backwards, so the way there never enters the terminal again.
-    await tabTo(page, viewSwitch(page, 'Dashboard'), 'Dashboard', 'Shift+Tab');
+    await tabTo(page, viewSwitch(page, 'Editor'), 'Editor', 'Shift+Tab');
+    await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Enter');
   } else if (!(await dashboardNav(page).isVisible())) {
     // The phone Editor has no app bar: Back in its header leads to the Dashboard.
@@ -235,12 +250,11 @@ async function openAgent({ page, bName, remote, agentSession, agentName }, check
     await dashboardNav(page).waitFor();
   }
   await section(page, 'Machines');
-  const machine = page.getByRole('article', { name: bName, exact: true });
-  await keyboardActivate(
-    page,
-    machine.getByRole('button', { name: agentName, exact: true }),
-    agentName,
-  );
+  const machines = page.getByRole('grid', { name: 'Machines', exact: true });
+  await openFromList(page, machines, bName, '.machine-row[data-cursor]', 'data-name');
+  const running = page.getByRole('tree', { name: 'Running', exact: true });
+  const title = '.agent-row[data-cursor] .agent-row__title';
+  await openFromList(page, running, agentName, title, 'title');
   const id = `machine:${remote}:${agentSession}`;
   assert(
     await pollUntil(
@@ -315,7 +329,7 @@ async function startAgent({ page, peer, bName }, check) {
     dialog.getByRole('button', { name: 'Machine', exact: true }),
     'Machine',
   );
-  await keyboardChoose(page, page.getByRole('menuitem', { name: bName, exact: true }), bName);
+  await keyboardChoose(page, machineOption(page, bName), bName);
   await keyboardActivate(page, dialog.getByRole('button', { name: 'Agent', exact: true }), 'Agent');
   await keyboardChoose(page, page.getByRole('menuitem', { name: /^(Echo|e2e-echo)$/ }), 'Echo');
   await keyboardActivate(
@@ -407,7 +421,9 @@ async function approveLibrary({ page, owner, width }, check) {
       ],
     });
     await section(page, 'Library');
-    await navActivate(page, page.getByRole('button', { name: /^Changes\b/ }), 'Library changes');
+    // The tabs are one tab stop; the arrow that moves to the next one opens it.
+    await tabTo(page, page.getByRole('tab', { name: 'Files', exact: true }), 'Library tabs');
+    await page.keyboard.press('ArrowRight');
     const row = page.locator(`.lib-row[data-change="${change.id}"]`);
     await keyboardActivate(
       page,

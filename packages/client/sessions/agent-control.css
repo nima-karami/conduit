@@ -8,10 +8,8 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce-motion="true"]) .agent-control__take[data-pointed] {
-    animation: agent-control-point 0.35s ease-in-out 3 alternate;
-  }
+:root[data-motion="full"] .agent-control__take[data-pointed] {
+  animation: agent-control-point calc(0.35s * var(--motion)) ease-in-out 3 alternate;
 }
 @keyframes agent-control-point {
   from {

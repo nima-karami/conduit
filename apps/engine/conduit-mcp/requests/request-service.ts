@@ -10,7 +10,6 @@ import {
 import {
   type AnsweredBy,
   type AnswerInput,
-  type HumanPresence,
   isVisibleRequest,
   type ListRequestsOutput,
   type PermissionAnswerResult,
@@ -32,7 +31,7 @@ import type { DepartureChoice, DepartureRequest } from '../../network/session/de
 import type { Caller } from '../tools';
 import type { CallKey } from '../window-waits';
 import { departureKey, isDepartureRequest } from './departure-request';
-import { emptyPresence, parseRequestsFile, serializeRequestsFile } from './request-file';
+import { parseRequestsFile, serializeRequestsFile } from './request-file';
 import type { RequestsIo } from './request-file-fs';
 import { createRequestQueue, ENDED_IN_UI, type RequestQueue, type Stamp } from './request-queue';
 import {
@@ -122,15 +121,12 @@ export interface RequestService {
     answer: unknown,
     windowId: number | null,
   ): Promise<RequestAnswerResult>;
-  setAway(away: boolean, until: string | null): void;
-  humanActive(): void;
   cancelCalls(match: (w: { sessionId: string; key: CallKey }) => boolean): void;
   onSessionDeleted(sessionId: string): void;
   retryDeliveries(): void;
   purge(): void;
   ui(): RequestsUiState;
   ownerPermissions(): RequestRecord[];
-  presence(): HumanPresence;
   createPermission(sessionId: string, fields: PermissionFields, expiresAt: string): RequestRecord;
   /** Open questions of agents on other machines. They have no session here, so no list shows them. */
   remoteAsks(): RemoteAsk[];
@@ -206,12 +202,10 @@ const toPermissionAnswer = (a: AnswerInput): PermissionAnswer | null => {
 
 export function createRequestService(deps: RequestServiceDeps): RequestService {
   let writable = true;
-  let presence: HumanPresence = emptyPresence(deps.now());
   let dirty = false;
   let stopping = false;
   const activeWrites = new Set<Promise<void>>();
   let persistTimer: Timer | null = null;
-  let awayTimer: Timer | null = null;
   const inFlight = new Set<string>();
   const remoteWaits = new Map<string, (r: RequestRecord) => void>();
 
@@ -253,11 +247,7 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
   const writeNow = async (): Promise<void> => {
     if (!writable || !dirty) return;
     dirty = false;
-    const text = serializeRequestsFile({
-      version: 1,
-      requests: queue.records(),
-      presence,
-    });
+    const text = serializeRequestsFile({ version: 1, requests: queue.records() });
     try {
       await deps.io.write(text);
     } catch (e) {
@@ -329,48 +319,6 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     },
     onChanged: changed,
   });
-
-  const disarmAway = (): void => {
-    if (awayTimer === null) return;
-    deps.clearTimer(awayTimer.handle);
-    awayTimer = null;
-  };
-
-  const armAway = (until: string | null): void => {
-    disarmAway();
-    if (until === null) return;
-    awayTimer = {
-      handle: deps.setTimer(
-        () => {
-          awayTimer = null;
-          setAway(false, null);
-        },
-        Math.max(0, Date.parse(until) - deps.now()),
-      ),
-    };
-  };
-
-  const setAway = (away: boolean, until: string | null): void => {
-    if (until !== null && Number.isNaN(Date.parse(until))) {
-      deps.warn('setAway ignored: until is not a valid date', { until });
-      return;
-    }
-    const nowIso = iso(deps.now());
-    if (away) {
-      presence = { state: 'away', since: nowIso, until, lastAway: presence.lastAway };
-      armAway(until);
-    } else {
-      if (presence.state !== 'away') return;
-      presence = {
-        state: 'here',
-        since: nowIso,
-        until: null,
-        lastAway: { from: presence.since, to: nowIso },
-      };
-      disarmAway();
-    }
-    changed();
-  };
 
   const notCapped = (sessionId: string): Result<never> | null =>
     waits.countFor(sessionId) >= REQUEST_WAITS_PER_CALLER
@@ -779,12 +727,12 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     start() {
       let parsed: ReturnType<typeof parseRequestsFile>;
       try {
-        parsed = parseRequestsFile(deps.io.read(), deps.now());
+        parsed = parseRequestsFile(deps.io.read());
       } catch (e) {
         // Not writable this run: a file we could not read must not be overwritten by an empty queue.
         deps.warn('requests.json could not be read; starting empty and not saving', e);
         writable = false;
-        parsed = parseRequestsFile(null, deps.now());
+        parsed = parseRequestsFile(null);
       }
       if (parsed.kind === 'newer') {
         writable = false;
@@ -795,19 +743,7 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       if (parsed.dropped > 0) {
         deps.warn(`dropped ${parsed.dropped} unreadable request(s) from requests.json`);
       }
-      presence = parsed.file.presence;
       queue.load(parsed.file.requests);
-      if (presence.state !== 'away') return;
-      if (presence.until === null) return;
-      const untilMs = Date.parse(presence.until);
-      if (Number.isNaN(untilMs)) {
-        deps.warn('requests.json has an invalid away end; ending Away');
-        setAway(false, null);
-      } else if (untilMs <= deps.now()) {
-        setAway(false, null);
-      } else {
-        armAway(presence.until);
-      }
     },
 
     async stop() {
@@ -817,7 +753,6 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
         deps.clearTimer(persistTimer.handle);
         persistTimer = null;
       }
-      disarmAway();
       waits.dispose();
       for (const id of attendUpdates.keys()) forgetAttendUpdate(id);
       queue.dispose();
@@ -839,12 +774,6 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
 
     answerFromRenderer(requestId, answer, windowId) {
       return answerVisible(requestId, answer, { kind: 'you', windowId });
-    },
-
-    setAway,
-
-    humanActive() {
-      if (presence.state === 'away') setAway(false, null);
     },
 
     cancelCalls(match) {
@@ -872,7 +801,6 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       return {
         open: visibleOnly(queue.open()).map(view),
         ended: visibleOnly(queue.ended(ENDED_IN_UI, isVisibleRequest)).map(view),
-        presence,
       };
     },
 
@@ -884,9 +812,6 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       );
     },
 
-    presence() {
-      return presence;
-    },
     createPermission(sessionId, fields, expiresAt) {
       const created = queue.createBound(
         { requester: fields.requester, ...deps.stampOf(sessionId) },

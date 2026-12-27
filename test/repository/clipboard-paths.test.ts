@@ -11,7 +11,7 @@ const root = 'packages/client';
 const exceptions: Record<string, Record<string, string>> = {
   'app.tsx': { text: 'clipboard callback shared with Explorer', 's.name': 'agent name' },
   'dashboard/machines/add-machine.tsx': { command: 'machine setup command' },
-  'dashboard/people/everyone.tsx': { 'made.value.url': 'invitation URL' },
+  'dashboard/people/use-invites.tsx': { 'made.value.url': 'invitation URL' },
   'editor/code-viewer.tsx': { text: 'editor selection' },
   'editor/use-kept-text.ts': { text: 'unsaved file contents' },
   'html/html-viewer.tsx': { 'params.linkURL': 'web link URL' },

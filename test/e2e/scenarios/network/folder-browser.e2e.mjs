@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
+import { machineOption } from '../../helpers/machine-option.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
@@ -46,8 +47,8 @@ async function browseRemoteFolders() {
       try {
         phase('choose the machine and browse');
         await page
-          .getByRole('group', { name: 'View', exact: true })
-          .getByRole('button', { name: 'Editor', exact: true })
+          .getByRole('radiogroup', { name: 'View', exact: true })
+          .getByRole('radio', { name: 'Editor', exact: true })
           .click();
         await observeTerminals(page);
         const dialog = page.getByRole('dialog', { name: 'New agent' });
@@ -55,7 +56,7 @@ async function browseRemoteFolders() {
         const browse = async () => {
           await page.getByRole('button', { name: 'New agent', exact: true }).click();
           await dialog.getByRole('button', { name: 'Machine', exact: true }).click();
-          await page.getByRole('menuitem', { name: bName }).click();
+          await machineOption(page, bName).click();
           await dialog.getByRole('button', { name: 'Browse', exact: true }).click();
         };
         await browse();
@@ -251,6 +252,41 @@ async function browseRemoteFolders() {
         const made = join(original, '新しい app');
         await chosenIs(made);
         await startSelected(made);
+
+        phase('add a folder to that agent, take it off, undo, and make it the home');
+        const agent = async () => {
+          const { sessions } = await peer.c2.call('events.subscribe');
+          return sessions.find(({ home: at }) =>
+            [made, join(original, JAPANESE)].some((own) => realpathSync(at) === realpathSync(own)),
+          );
+        };
+        const section = (name) => page.locator(`.files__collapse[aria-label$=" ${name}"]`);
+        const menu = async (name, item) => {
+          await section(name).click({ button: 'right' });
+          await page.getByRole('menuitem', { name: item, exact: true }).click();
+        };
+        if (!(await section('新しい app').isVisible()))
+          await page.getByRole('button', { name: /^Files/ }).click();
+        await menu('新しい app', 'Add folder…');
+        await browser.getByRole('listbox').waitFor();
+        await openPath(join(original, JAPANESE));
+        await chosenIs(join(original, JAPANESE));
+        await browser.getByRole('button', { name: 'Choose', exact: true }).click();
+        await page
+          .getByRole('dialog', { name: 'Add folder' })
+          .getByRole('button', { name: 'Add folder', exact: true })
+          .click();
+        await section(JAPANESE).waitFor();
+        assert.equal((await agent()).roots?.length, 1, 'The machine should have the folder');
+        await menu(JAPANESE, 'Remove from session');
+        await section(JAPANESE).waitFor({ state: 'detached' });
+        assert.equal((await agent()).roots?.length ?? 0, 0, 'The machine should have let it go');
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        await section(JAPANESE).waitFor();
+        await menu(JAPANESE, 'Make home');
+        const moved = async () =>
+          realpathSync((await agent()).home) === realpathSync(join(original, JAPANESE));
+        assert(await pollUntil(moved, WAIT), 'The machine should have the new home');
 
         phase('keep the last list while offline and recover when the machine returns');
         await browse();

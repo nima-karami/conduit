@@ -45,6 +45,8 @@ function pointOf(row: Element, { left, top }: DOMRect): Point {
 export class Travel {
   /** Where rows were on the page that has gone. */
   private readonly from = new Map<string, Start>();
+  /** Its rows may be visible for a moment yet, but nothing arrives there. */
+  private readonly gone = new Set<HTMLElement>();
   private readonly trips = new Map<string, Trip>();
 
   constructor(private readonly scrolls: Scrolls) {}
@@ -56,6 +58,7 @@ export class Travel {
   /** `panel` goes next, or is what is left of one that has: its rows can only be measured there. */
   leaving(panel: HTMLElement) {
     for (const row of panel.querySelectorAll<HTMLElement>('[data-traveller]')) {
+      this.gone.add(row);
       const rect = row.getBoundingClientRect();
       if (!inView(rect)) continue;
       const key = row.dataset.traveller ?? '';
@@ -66,6 +69,7 @@ export class Travel {
   }
   forget() {
     this.from.clear();
+    this.gone.clear();
   }
 
   /** Another page stands. */
@@ -76,7 +80,7 @@ export class Travel {
     const starts = new Map(this.from);
     for (const [row, key] of travellers) {
       const rect = row.getBoundingClientRect();
-      if (!inView(rect) || arrived.has(key) || this.from.get(key)?.row === row) continue;
+      if (!inView(rect) || arrived.has(key) || this.gone.has(row)) continue;
       if (getComputedStyle(row).visibility === 'visible') arrived.set(key, { row, rect });
     }
     for (const [key, { x, y, to }] of this.trips)

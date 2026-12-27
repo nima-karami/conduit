@@ -7,6 +7,14 @@ import type { NavStop } from './navigation';
 const browserHistory = onDemand(() => import('./compact-browser-history'));
 type BrowserHistory = ReturnType<typeof connectCompactBrowserHistory>;
 
+/** A list is drawn anew when the window changes shape, and the agent's row in it is another element. */
+function standIn(target: HTMLElement | undefined): HTMLElement | undefined {
+  const agent = target?.dataset.agent;
+  if (!agent || target.isConnected) return target;
+  const rows = document.querySelectorAll<HTMLElement>(`[data-agent="${CSS.escape(agent)}"]`);
+  return [...rows].find((row) => row.checkVisibility());
+}
+
 export function useCompactEditorNavigation({
   compact,
   browser,
@@ -92,7 +100,7 @@ export function useCompactEditorNavigation({
 
   useLayoutEffect(() => {
     if (!restoreTo.current) return;
-    const target = focusAt.current.get(restoreTo.current);
+    const target = standIn(focusAt.current.get(restoreTo.current));
     restoreTo.current = undefined;
     if (target?.isConnected) target.focus({ preventScroll: true });
   });

@@ -158,11 +158,11 @@ describe('remote records across stop and restart', () => {
     const saved = first.store.current();
     expect(saved).not.toBeNull();
     const second = harness(saved);
-    const [rec] = parseRequestsFile(saved, T0).file.requests;
+    const [rec] = parseRequestsFile(saved).file.requests;
     expect(rec.remote).toEqual({ handle: 'bob', machineId: 'm-2' });
     second.c.advance(PERSIST_COALESCE_MS);
     await flush();
-    const after = parseRequestsFile(second.store.current(), T0).file.requests[0];
+    const after = parseRequestsFile(second.store.current()).file.requests[0];
     expect(after.state).toBe('withdrawn');
     expect(after.withdrawReason).toBe('Conduit restarted');
   });
@@ -217,9 +217,7 @@ describe('remote persistence', () => {
       serializeRequestsFile({
         version: 1,
         requests: [rec],
-        presence: { state: 'here', since: iso(T0), until: null, lastAway: null },
       }),
-      T0,
     );
     expect(parsed.dropped).toBe(0);
     expect(parsed.file.requests[0]).toEqual(rec);
@@ -262,9 +260,7 @@ describe('remote persistence', () => {
       JSON.stringify({
         version: 1,
         requests: [old],
-        presence: { state: 'here', since: iso(T0), until: null, lastAway: null },
       }),
-      T0,
     );
     expect(parsed.file.requests[0].remote ?? null).toBeNull();
   });

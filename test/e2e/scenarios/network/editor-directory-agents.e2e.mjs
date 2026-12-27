@@ -24,7 +24,7 @@ try {
     );
 
     phase('the only agent is visible before attaching its terminal');
-    const editor = page.getByRole('button', { name: 'Editor', exact: true });
+    const editor = page.getByRole('radio', { name: 'Editor', exact: true });
     await editor.click();
     const tree = page.getByRole('tree', { name: 'Agents', exact: true });
     const row = tree.getByRole('treeitem', { name: /Unopened agent/ });

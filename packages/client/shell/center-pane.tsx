@@ -42,6 +42,7 @@ import { terminalTabFocusKey, useTerminalFocusTarget } from '../editor/focus-tar
 import { SPLIT_COPY } from '../editor/split-editor-copy';
 import { IconClock, IconClose } from '../icons';
 import { getTimerSnapshot, subscribeTimers, waitingCountFor } from '../messages/timer-store';
+import { useSurface } from '../motion/surfaces';
 import { RefusalChip, type RefusalChipData } from '../requests/refusal-chip';
 import { RequestPopup } from '../requests/request-popup';
 import { RequestTab } from '../requests/request-tab';
@@ -83,6 +84,16 @@ function WaitingLine({ sessionId, onOpen }: { sessionId: string; onOpen: () => v
       <IconClock size={12} />
       {`${label} — ${count === 1 ? 'it' : 'they'} will send when this session starts.`}
     </button>
+  );
+}
+
+function ChooseAgent() {
+  const place = useRef<HTMLDivElement>(null);
+  useSurface(place, { id: 'choose-agent', layer: 'page', home: 'main', bare: true });
+  return (
+    <div ref={place} className="centerpane__bare">
+      <EmptyState title="Choose an agent" variant="pane" />
+    </div>
   );
 }
 
@@ -703,7 +714,7 @@ export function CenterPane({
       <RequestPopup sessions={sessions} />
       {showsCenterEmptyState(sessions.length, groupOne.activeDocId) ? (
         hasDiscoverableAgents ? (
-          <EmptyState title="Choose an agent" variant="pane" />
+          <ChooseAgent />
         ) : (
           <CenterEmptyState repos={repos} agents={agents} onNewSession={onNewSession} />
         )

@@ -89,7 +89,7 @@ export function MermaidZoomOverlay({ svgHtml, onClose }: { svgHtml: string; onCl
   return (
     // Backdrop-click close is an enhancement; Esc (via the overlay stack) + the close
     // button are the keyboard paths. (a11y lint group is disabled repo-wide.)
-    <ModalLayer backdropClass="mermaid-zoom__backdrop" onDismiss={onClose}>
+    <ModalLayer pops backdropClass="mermaid-zoom__backdrop" onDismiss={onClose}>
       <div
         ref={dialogRef}
         className="mermaid-zoom"

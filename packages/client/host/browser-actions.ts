@@ -209,7 +209,6 @@ export function browserAction(message: WebviewToHost, emit: Emit) {
     case 'mcp:retry':
     case 'mcp:policyRetry':
     case 'mcp:acknowledgeMigration':
-    case 'mcp:setAway':
     case 'updateServerSettings':
       refuseAction(message, 'Choose a machine before making this change.', emit);
       return true;

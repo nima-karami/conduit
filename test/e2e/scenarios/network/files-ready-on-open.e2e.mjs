@@ -10,7 +10,7 @@ import {
   pollUntil,
   showRightView,
 } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { openMachine, runningAgent, showMachines } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
@@ -59,8 +59,8 @@ try {
     });
     assert((await peer.c2.call('sessions.start', { sessionId })).ok);
     const { content } = await showMachines(page);
-    const machine = content.getByRole('article', { name: bName, exact: true });
-    const row = machine.getByRole('button', { name, exact: true });
+    await openMachine(content, bName);
+    const row = runningAgent(content, name);
     await row.waitFor();
     await page.evaluate(() => {
       window.__terms ??= {};

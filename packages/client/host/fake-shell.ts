@@ -239,12 +239,6 @@ export function createFakeShell(emit: (message: HostToWebview) => void) {
             requests: {
               open: [],
               ended: [],
-              presence: {
-                state: 'here',
-                since: new Date().toISOString(),
-                until: null,
-                lastAway: null,
-              },
             },
           },
         });

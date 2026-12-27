@@ -1,5 +1,9 @@
+import { useRef } from 'react';
 import { IconChevronDown } from '../icons';
+import { type Group, useUnfolding } from '../motion/unfolding';
 import { type TocEntry, tocIdsWithChildren, visibleTocEntries } from './md-toc';
+
+const HEADINGS: Group = { blocks: 'li', lines: 'li', chevron: '.markdown-toc__chev' };
 
 /**
  * Presentational document outline. All DOM scraping / scroll-spy lives in the parent
@@ -21,6 +25,8 @@ export function MarkdownToc({
   collapsed: Set<string>;
   onToggleCollapse: (id: string) => void;
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  useUnfolding(list, [...collapsed].join('\n'), HEADINGS);
   if (!open || entries.length === 0) return null;
 
   const withChildren = tocIdsWithChildren(entries);
@@ -28,7 +34,7 @@ export function MarkdownToc({
 
   return (
     <nav className="markdown-toc" aria-label="Document outline">
-      <ul className="markdown-toc__list">
+      <ul ref={list} className="markdown-toc__list">
         {visible.map((e) => {
           const active = e.id === activeId;
           const parent = withChildren.has(e.id);

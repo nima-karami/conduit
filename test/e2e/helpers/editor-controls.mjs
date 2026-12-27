@@ -56,7 +56,10 @@ export async function localEcho(page, home) {
     window.__terms ??= {};
   });
   const id = await openSession(page, { path: home, agentId: LINE_AGENT.id });
-  await button(page.getByRole('group', { name: 'View', exact: true }), 'Editor').click();
+  await page
+    .getByRole('radiogroup', { name: 'View', exact: true })
+    .getByRole('radio', { name: 'Editor', exact: true })
+    .click();
   await agentRow(page, id).waitFor();
   const name = (await agentRow(page, id).locator('.session__name').innerText()).trim();
   return {

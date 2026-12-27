@@ -1,4 +1,5 @@
 const LINUX_STANDARD_SCENES = new Set([
+  'dropdowns',
   'sidebar-session-tree',
   'terminal-unsent',
   'image-diff',

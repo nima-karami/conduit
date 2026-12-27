@@ -11,7 +11,8 @@ import {
   pollUntil,
   showRightView,
 } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { openMachine, runningAgent, showMachines } from '../../helpers/dashboard.mjs';
+import { machineOption } from '../../helpers/machine-option.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
@@ -31,8 +32,8 @@ try {
     ]);
     await localWindow.waitForFunction(() => !!window.agentDeck);
     await localWindow
-      .getByRole('group', { name: 'View', exact: true })
-      .getByRole('button', { name: 'Editor', exact: true })
+      .getByRole('radiogroup', { name: 'View', exact: true })
+      .getByRole('radio', { name: 'Editor', exact: true })
       .click();
     const localWork = join(dirname(home), 'local-work');
     mkdirSync(localWork);
@@ -68,9 +69,8 @@ try {
     };
     const openRemote = async () => {
       const { content } = await showMachines(page);
-      const row = content
-        .getByRole('article', { name: bName, exact: true })
-        .getByRole('button', { name, exact: true });
+      await openMachine(content, bName);
+      const row = runningAgent(content, name);
       await row.click();
       assert(
         await pollUntil(() => hasLine(page, remoteId, 'E2E-READY'), 20_000),
@@ -125,7 +125,7 @@ try {
     await page.getByRole('button', { name: 'New agent', exact: true }).first().click();
     const dialog = page.getByRole('dialog', { name: 'New agent', exact: true });
     await dialog.getByRole('button', { name: 'Machine', exact: true }).click();
-    await page.getByRole('menuitem', { name: bName }).click();
+    await machineOption(page, bName).click();
     await dialog.getByRole('button', { name: 'Browse', exact: true }).click();
     const browser = page.getByRole('dialog', { name: 'Choose a folder' });
     await browser.getByRole('option', { name: /browse-me/ }).waitFor({ timeout: 20_000 });

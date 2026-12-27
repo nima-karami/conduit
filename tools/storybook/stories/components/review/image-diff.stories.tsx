@@ -25,17 +25,17 @@ type Story = StoryObj<typeof meta>;
 export const SideBySide: Story = {};
 export const Swipe: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Swipe' }));
+    await userEvent.click(canvas.getByRole('radio', { name: 'Swipe' }));
   },
 };
 export const Onion: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Onion' }));
+    await userEvent.click(canvas.getByRole('radio', { name: 'Onion' }));
   },
 };
 export const Flip: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'A/B' }));
+    await userEvent.click(canvas.getByRole('radio', { name: 'A/B' }));
   },
 };
 export const Added: Story = {

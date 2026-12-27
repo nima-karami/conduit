@@ -1288,6 +1288,7 @@ function Appearance({
         return (
           <Section key={id} title="Interface font size">
             <Segmented<FontSize>
+              label="Interface font size"
               value={settings.fontSize}
               options={[
                 { id: 'small', label: 'S' },
@@ -1303,6 +1304,7 @@ function Appearance({
         return (
           <Section key={id} title="Density">
             <Segmented<Density>
+              label="Density"
               value={settings.density}
               options={[
                 { id: 'comfortable', label: 'Comfortable' },
@@ -1407,6 +1409,7 @@ function Appearance({
         return (
           <Section key={id} title="File icons">
             <Segmented<IconPack>
+              label="File icons"
               value={settings.iconPack}
               options={[
                 { id: 'none', label: 'None' },
@@ -1433,6 +1436,21 @@ function Appearance({
           {sec.controls.map(renderControl)}
         </SetGroup>
       ))}
+      <SetGroup title="Motion">
+        <Section title="Animations">
+          <Toggle
+            value={settings.animationsEnabled}
+            onChange={(v) => update({ animationsEnabled: v })}
+          />
+        </Section>
+        <Section title="Reduce motion">
+          <Toggle
+            value={settings.reduceMotion}
+            disabled={!settings.animationsEnabled}
+            onChange={(v) => update({ reduceMotion: v })}
+          />
+        </Section>
+      </SetGroup>
     </>
   );
 }
@@ -1822,11 +1840,6 @@ function General({
         </SetGroup>
 
         {isBrowserShell() && <SetupSuggestions />}
-        <SetGroup title="Accessibility">
-          <Section title="Reduce motion">
-            <Toggle value={settings.reduceMotion} onChange={(v) => update({ reduceMotion: v })} />
-          </Section>
-        </SetGroup>
 
         {isDesktop && <LoggingSection settings={settings} update={update} />}
         <ResetSection serverConnected={serverConnected} />

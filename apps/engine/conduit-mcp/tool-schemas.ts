@@ -487,7 +487,12 @@ const MACHINE_SCHEMAS: readonly ToolSchema[] = [
   {
     name: 'list_machines',
     description:
-      'List the machines you can reach: machine, machine_id, target, state (up, down or disabled), mode, os, arch, conduit_version, agents, sessions, last_seen.',
+      'List the machines you can reach, and this_machine, with what each has and how busy it is. Use it to decide where to start an agent. ' +
+      'Each row: machine, machine_id, state (up, down or disabled), os, arch, conduit_version, agents (programs ready to start), sessions, last_seen, processors and memory_gb (also known while it is off), and load. ' +
+      'load is null when unknown, else processor_percent (now) and processor_percent_5min (last 5 minutes), both of all processors together, memory_free_gb, and agents_starting (started in the last 2 minutes, so the other numbers may not show them yet). ' +
+      'freest is the machine with the most left among those where you can start an agent, or null; when it is this_machine, call open_session without machine. ' +
+      'It knows nothing of your task: check yourself which machine has the repository and the right system. ' +
+      'Call this again before each start instead of starting several agents from one answer.',
     inputSchema: { ...OBJECT, properties: {} },
   },
 ];

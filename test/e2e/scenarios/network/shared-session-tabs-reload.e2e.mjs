@@ -31,7 +31,7 @@ async function restoreShared({ page, cloud, peer, remote, owner, directory, open
     ),
   );
   const agents = await showAgents(page);
-  await agents.content.getByRole('treeitem').filter({ hasText: title }).waitFor();
+  await agents.content.locator('.agent-row').filter({ hasText: title }).waitFor();
   const nav = page.getByRole('navigation', { name: 'Dashboard' });
   await nav.getByRole('button', { name: /^People\b/ }).click();
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
@@ -65,7 +65,7 @@ async function restoreShared({ page, cloud, peer, remote, owner, directory, open
       await login();
       await sam
         .getByRole('region', { name: 'Agents', exact: true })
-        .getByRole('treeitem')
+        .locator('.agent-row')
         .filter({ hasText: title })
         .click();
       await showRightView(sam, 'files');

@@ -78,6 +78,12 @@ runScenario('review-compact-header', async ({ page, log }) => {
     'a single-repo Review has no repo chip',
   );
 
+  // What only shows under the pointer takes no room from the name.
+  const names = await page
+    .locator('.review .rcard__file')
+    .evaluateAll((all) => all.map((el) => [el.textContent, el.scrollWidth <= el.clientWidth]));
+  assert(names.length > 0 && names.every(([, whole]) => whole), `cut names: ${names}`);
+
   const head = await overflowMeasure(page, '.review__head');
   assert(!!head, '.review__head must be present');
   log(`head scrollWidth=${head.scrollWidth} clientWidth=${head.clientWidth}`);
@@ -257,24 +263,21 @@ runScenario('review-compact-header', async ({ page, log }) => {
   await page.keyboard.press('Escape');
   await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
 
-  // ── bar `…` menu opens ABOVE the bar (T4.2) ──────────────────────────────────────────────
+  // ── bar `…` menu stands on its button (T4.2) ─────────────────────────────────────────────
   await page.click('.review__barmore');
   await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const barMenuInfo = await page.evaluate(() => {
     const menu = document.querySelector('.ctxmenu');
-    const bar = document.querySelector('.review__actionbar');
-    if (!menu || !bar) return null;
+    const button = document.querySelector('.review__barmore');
+    if (!menu || !button) return null;
     const mr = menu.getBoundingClientRect();
-    const br = bar.getBoundingClientRect();
-    return { menuBottom: mr.bottom, barTop: br.top, menuHeight: mr.height };
+    const br = button.getBoundingClientRect();
+    return { joined: menu.dataset.joined, gap: br.top - mr.bottom };
   });
-  log(
-    `bar menu bottom=${barMenuInfo?.menuBottom} bar top=${barMenuInfo?.barTop} menu height=${barMenuInfo?.menuHeight}`,
-  );
-  assert(!!barMenuInfo, '.ctxmenu and .review__actionbar must be present');
+  log(`bar menu joined=${barMenuInfo?.joined} gap=${barMenuInfo?.gap}`);
   assert(
-    barMenuInfo.menuBottom <= barMenuInfo.barTop + 0.5,
-    `bar overflow menu (height ${barMenuInfo.menuHeight}) must open above the bar (bottom ${barMenuInfo.menuBottom} vs bar top ${barMenuInfo.barTop})`,
+    barMenuInfo?.joined === 'above' && Math.abs(barMenuInfo.gap) < 1,
+    `bar overflow menu must open upward from its button (${JSON.stringify(barMenuInfo)})`,
   );
   await page.keyboard.press('Escape');
   await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });

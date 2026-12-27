@@ -1,4 +1,5 @@
 import { type InputHTMLAttributes, useId, useRef, useState } from 'react';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import type { Rect } from '../workbench/menu-position';
 import { Popover } from './popover';
 
@@ -25,6 +26,8 @@ export function ComboField({
   const field = useRef<HTMLInputElement>(null);
   const [anchor, setAnchor] = useState<Rect | null>(null);
   const [at, setAt] = useState(-1);
+  const list = useRef<HTMLDivElement>(null);
+  useSlidingFill(list, '.ctxmenu__item--active', HIGHLIGHT);
   const words = value.trim().toLocaleLowerCase();
   const found = options
     .filter((o) => `${o.value} ${o.label}`.toLocaleLowerCase().includes(words))
@@ -86,7 +89,7 @@ export function ComboField({
           triggerRef={field}
           onClose={close}
         >
-          <div id={listId} role="listbox" className="ctxmenu__scroll">
+          <div ref={list} id={listId} role="listbox" className="ctxmenu__scroll">
             {found.map((option, index) => (
               <button
                 key={option.value}
