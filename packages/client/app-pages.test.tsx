@@ -26,6 +26,8 @@ import { createFakeNetwork } from './dashboard/network.fake';
 import { createNetworkStore } from './host/network-store';
 import { startOver } from './host/start-over';
 import { ENTRY_STR } from './pages/entry-strings';
+// Desktop has all its code before it first draws (on-demand.test.tsx), so here the card's is there too.
+import './requests/approval-card';
 import { requestAskFocus } from './requests/mcp-ask-store';
 import { SettingsProvider } from './settings/settings';
 import { takeReturnPlace } from './shell/passkey';
