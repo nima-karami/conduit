@@ -143,6 +143,7 @@ import {
   normalizeDisplayColor,
   registerTerminalQuerySwallowHandlers,
 } from './terminal-query-replies';
+import { createTerminalWriter } from './terminal-rejoin';
 import { keepScrollbarInStep } from './terminal-resize-off-screen';
 import { isViewportAtBottom, shouldHandleWheelLocally, wheelScrollLines } from './terminal-scroll';
 import { createPtySizeSync, terminalFaceLoaded } from './terminal-size';
@@ -1213,21 +1214,33 @@ export function TerminalPane({
       const stick = isViewportAtBottom(buf.viewportY, buf.baseY);
       term.write(data, stick ? () => term.scrollToBottom() : undefined);
     };
+    const writer = createTerminalWriter(term, split(sessionId).machine !== null);
     const unsub = subscribe((msg) => {
       if (msg.type === 'term:data' && msg.sessionId === sessionId) {
-        if (msg.replay) {
+        const { data, replay } = msg;
+        if (replay) {
           replayRef.current.active = true;
-          writeReplay(term, msg.data, msg.replay, fitIfVisible, () => {
-            const r = replayRef.current;
-            finishTerminalReplay(r, serverGrid, sync);
-            term.scrollToBottom();
+          writer.paint(data, replay.at(-1)?.geometry, (joined) => {
+            const buf = term.buffer.active;
+            const stay = joined.kept && !isViewportAtBottom(buf.viewportY, buf.baseY);
+            const added = joined.data.length - data.length;
+            const runs = replay.map((run, i) =>
+              i === replay.length - 1 ? { ...run, length: run.length + added } : run,
+            );
+            writeReplay(term, joined.data, runs, fitIfVisible, () => {
+              finishTerminalReplay(replayRef.current, serverGrid, sync);
+              if (!stay) term.scrollToBottom();
+            });
           });
-        } else writeAndStick(msg.data);
+        } else writer.inOrder(() => writeAndStick(data));
       } else if (msg.type === 'term:size' && msg.sessionId === sessionId) {
         applyTerminalGrid(replayRef.current, msg, serverGrid);
         scheduleFactsAfterFit();
       } else if (msg.type === 'term:exit' && msg.sessionId === sessionId) {
-        writeAndStick(`\r\n\x1b[2m[process exited with code ${msg.code}]\x1b[0m\r\n`);
+        const { code } = msg;
+        writer.exit(() =>
+          writeAndStick(`\r\n\x1b[2m[process exited with code ${code}]\x1b[0m\r\n`),
+        );
       }
     });
 
@@ -1271,6 +1284,7 @@ export function TerminalPane({
         /* listener may already be gone */
       }
       try {
+        writer.dispose();
         unsub();
       } catch {
         /* no-op */

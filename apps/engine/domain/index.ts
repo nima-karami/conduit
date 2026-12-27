@@ -114,6 +114,7 @@ import { LauncherHost } from '../agents/launcher-host';
 import { briefKeepIds, createRoleBriefHost, parseBriefRequest } from '../agents/role-brief-host';
 import { registeredIdFor } from '../conduit-mcp/agent-resolve';
 import type { McpOpenRequest } from '../conduit-mcp/control-tools';
+import type { UnconfirmedSend } from '../conduit-mcp/requests/unconfirmed-send';
 import type { HookPost } from '../contracts/hook-protocol';
 import type {
   AttentionStatusRead,
@@ -319,6 +320,11 @@ export interface Domain {
     settings: Pick<ServerSettingsStore, 'remoteView' | 'setChecked'>;
     launchers: LaunchersPort;
   };
+  /** Timed messages that were being typed when Conduit stopped. */
+  unconfirmedSends(): UnconfirmedSend[];
+  settleUnconfirmed(id: string, again: boolean): Promise<boolean>;
+  /** Starts no other timed message, and waits for the one being typed, at most until `deadline`. */
+  settleTimers(deadline: Promise<unknown>): Promise<void>;
   pendingTimers(): boolean;
   /** A Claude Code hook post the MCP endpoint authenticated (spec §3 "Claude Code adapter"). */
   hookPost(sessionId: string, post: HookPost): void;
@@ -352,6 +358,8 @@ type Handlers = {
 };
 
 const PERSIST_COALESCE_MS = 150;
+/** A full disk gets space again, and nothing else may change until then. */
+const PERSIST_RETRY_MS = 30_000;
 
 /** list_agents' source for each launcher kind (flexible-agent-contracts §4.2). */
 const SOURCE_OF_LAUNCHER: Record<LauncherKind, AgentSource> = {
@@ -608,10 +616,13 @@ export function createDomain(deps: DomainDeps): Domain {
       return false;
     }
   }
-  function writeAsync(name: string, text: string) {
+  function writeAsync(name: string, text: string, failed?: () => void) {
     const pending = new Promise<void>((resolve) => {
       atomicWriteFile(file(name), text, (err) => {
-        if (err) log.error('persist', `${name} write failed: ${String(err)}`);
+        if (err) {
+          failed?.();
+          log.error('persist', `${name} write failed: ${String(err)}`);
+        }
         resolve();
       });
     });
@@ -675,18 +686,32 @@ export function createDomain(deps: DomainDeps): Domain {
     timers: 'scheduler.json',
     projects: 'projects.json',
   };
-  const schedulePersist = (what: keyof typeof writers) => {
-    if (persistTimers.has(what)) return;
+  let disposed = false;
+  const retrying = new Set<keyof typeof writers>();
+  const schedulePersist = (what: keyof typeof writers, retry = false) => {
+    if (disposed) return;
+    if (persistTimers.has(what)) {
+      // A change doesn't wait for the retry.
+      if (retry || !retrying.has(what)) return;
+      clearTimeout(persistTimers.get(what));
+    }
+    if (retry) retrying.add(what);
+    else retrying.delete(what);
     persistTimers.set(
       what,
-      setTimeout(() => {
-        persistTimers.delete(what);
-        const text = writers[what]();
-        if (text === null) return;
-        // An older write cannot replace a synchronously committed space deletion.
-        if (what === 'projects') writeSync(fileOf[what], text);
-        else writeAsync(fileOf[what], text);
-      }, PERSIST_COALESCE_MS),
+      setTimeout(
+        () => {
+          persistTimers.delete(what);
+          retrying.delete(what);
+          const text = writers[what]();
+          if (text === null) return;
+          const again = () => schedulePersist(what, true);
+          // An older write cannot replace a synchronously committed space deletion.
+          if (what !== 'projects') writeAsync(fileOf[what], text, again);
+          else if (!writeSync(fileOf[what], text)) again();
+        },
+        retry ? PERSIST_RETRY_MS : PERSIST_COALESCE_MS,
+      ),
     );
   };
 
@@ -929,6 +954,10 @@ export function createDomain(deps: DomainDeps): Domain {
         return { ok: false, reason };
       }
       return outcome === 'submitted' ? { ok: true, joined } : { ok: false, reason: outcome };
+    },
+    saveNow: () => {
+      flush('timers');
+      timersChanged();
     },
     onChange: () => {
       schedulePersist('timers');
@@ -1797,6 +1826,13 @@ export function createDomain(deps: DomainDeps): Domain {
     return { guests: value.guests, rules: value.rules };
   }
 
+  /** An agent here can start one through the network too; it is still a local parent. */
+  function agentOpener({ device, session }: Extract<Principal, { via: 'agent' }>): SessionOpener {
+    return device === deps.parents.here()
+      ? { handle: mgr.get(session)?.mcpHandle ?? session, sessionId: session }
+      : { handle: session, machineId: device };
+  }
+
   async function createFromApp(
     p: Record<string, unknown>,
     /** Over this computer's pipe. Anyone else's message must name them, or the agent takes it for its owner's. */
@@ -1866,7 +1902,7 @@ export function createDomain(deps: DomainDeps): Domain {
         ...optional(
           'openedBy',
           reserved?.sender?.via === 'agent'
-            ? { handle: reserved.sender.session, machineId: reserved.sender.device }
+            ? agentOpener(reserved.sender)
             : reserved?.remote
               ? undefined
               : coerceLocalOpenedBy(p.openedBy),
@@ -2155,6 +2191,18 @@ export function createDomain(deps: DomainDeps): Domain {
         if (typeof m.from !== 'string' || typeof m.to !== 'string')
           throw new RpcFault('invalid', 'Expected from/to');
         return op(await sessionOps.replaceRoot(id, m.from, m.to));
+      case 'locate': {
+        const { home, roots } = mgr.get(id) ?? { home: '', roots: [] };
+        const has = (folder: string) =>
+          [home, ...roots].some((one) => folderKey(one) === folderKey(folder));
+        // Asked again after its answer was lost.
+        if (!has(m.from) && has(m.to)) return { ok: true };
+        return op(
+          folderKey(m.from) === folderKey(home)
+            ? await sessionOps.setHome(id, m.to, false)
+            : await sessionOps.replaceRoot(id, m.from, m.to),
+        );
+      }
       case 'setProject': {
         const { projectId, confirmedGains, confirmedRules } = m;
         const confirmed = placementConfirmation({
@@ -2250,8 +2298,8 @@ export function createDomain(deps: DomainDeps): Domain {
       p.mode === 'view'
         ? view(str(p, 'sessionId'))
         : start(str(p, 'sessionId'), false, false, guard),
-    'sessions.retryLaunch': (p) => start(str(p, 'sessionId'), true),
-    'sessions.resolveConversationResume': (p) => {
+    'sessions.retryLaunch': (p, guard) => start(str(p, 'sessionId'), true, false, guard),
+    'sessions.resolveConversationResume': (p, guard) => {
       const id = str(p, 'sessionId');
       const refusal = startRefusals.get(id);
       if (p.action !== 'retry' && p.action !== 'start-new')
@@ -2262,7 +2310,7 @@ export function createDomain(deps: DomainDeps): Domain {
         starts.has(id)
       )
         throw new RpcFault('refused', 'The conversation recovery request is no longer current');
-      return start(id, true, p.action === 'start-new');
+      return start(id, true, p.action === 'start-new', guard);
     },
     'sessions.discardLaunch': async (p) => {
       const id = str(p, 'sessionId');
@@ -2734,6 +2782,16 @@ export function createDomain(deps: DomainDeps): Domain {
       }
     },
     settleMoves: parentMoves.settle,
+    unconfirmedSends: () =>
+      timers.unconfirmed().map(({ id, sessionId, action }) => ({
+        id,
+        sessionId,
+        name: mgr.get(sessionId)?.name ?? 'an agent',
+        message: action.message,
+      })),
+    settleUnconfirmed: async (id: string, again: boolean) =>
+      again ? timers.sendNow(id) : timers.dismissUnconfirmed(id),
+    settleTimers: (deadline: Promise<unknown>) => timers.settleForStop(deadline),
     pendingTimers: () =>
       timers
         .list()
@@ -2756,6 +2814,7 @@ export function createDomain(deps: DomainDeps): Domain {
       if (launchers !== null) writeSync('launchers.json', launchers);
     },
     dispose: async () => {
+      disposed = true;
       unsubscribe();
       identity.dispose();
       timers.stop();

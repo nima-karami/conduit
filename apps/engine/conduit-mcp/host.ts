@@ -483,6 +483,7 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   };
   configPort(): {
     departures: RequestService['departures'];
+    unconfirmedSends: RequestService['unconfirmedSends'];
     answerRequest: RequestService['answerFromDevice'];
     permissions: PermissionPort;
     sessionRules(): Pick<
@@ -1141,6 +1142,19 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     target.includes('@')
       ? { kind: 'unknown', hint: 'no other machines' }
       : { kind: 'local', handle: target };
+  /** The network names a session here by its id; every local lookup goes by handle. */
+  const resolveTarget = (target: string): RemoteResolution => {
+    const found = deps.network?.resolve(target) ?? localResolve(target);
+    return found.kind === 'local'
+      ? { kind: 'local', handle: handleOf(found.handle) ?? found.handle }
+      : found;
+  };
+  /** An agent the network says is speaking: by its handle when it is here, or by its full address. */
+  const agentSender = (machine: string, sessionId: string): { from: string; local: boolean } => {
+    const address = formatAddress(sessionId, machine);
+    const handle = resolveTarget(address).kind === 'local' ? handleOf(sessionId) : undefined;
+    return handle === undefined ? { from: address, local: false } : { from: handle, local: true };
+  };
   const storedFollowUp = (msg: MessageRecord) => {
     if (msg.from === HUMAN_HANDLE && resetsThread(msg))
       dispatch({ t: 'thread-reset', threadId: msg.threadId });
@@ -1155,7 +1169,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   const inboundSends = new Map<string, number[]>();
   const inboundInFlight = new Map<string, Promise<Inbound>>();
   const storeInbound = async (
-    msg: MessageRecord & { origin: string },
+    msg: MessageRecord,
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
     mayDeliver?: () => boolean,
@@ -1208,7 +1222,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       sentAt: msg.sentAt,
       body: msg.body,
       attachments: written.attachments,
-      origin: msg.origin,
+      ...(msg.origin === undefined ? {} : { origin: msg.origin }),
       ...(msg.originPerson ? { originPerson: msg.originPerson } : {}),
     };
     if (framedAsHuman) record.originHuman = true;
@@ -1228,7 +1242,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     return refused;
   };
   const deliverInbound = (
-    msg: MessageRecord & { origin: string },
+    msg: MessageRecord,
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
     mayDeliver?: () => boolean,
@@ -1253,10 +1267,14 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     const { kind, subject, lead } = DELIVERED[message.kind];
     const handle = to === null ? HUMAN_HANDLE : handleOf(to);
     if (!handle) return 'session_ended';
+    // A task between two agents here also comes this way.
+    const sender = message.author
+      ? { from: formatAddress(from.session, origin), local: false }
+      : agentSender(origin, from.session);
     const record = {
       messageId: inboundMessageId(origin, message.id),
       threadId: inboundThreadId(origin, message.id, () => false),
-      from: message.author?.owner ? HUMAN_HANDLE : formatAddress(from.session, origin),
+      from: message.author?.owner ? HUMAN_HANDLE : sender.from,
       to: [handle],
       subject: message.author?.subject ?? subject,
       kind: message.author?.kind ?? kind,
@@ -1264,7 +1282,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       sentAt: new Date(now()).toISOString(),
       body: lead + message.text,
       attachments: [],
-      origin,
+      ...(sender.local ? {} : { origin }),
       ...(message.author && !message.author.owner ? { originPerson: message.author.name } : {}),
     } satisfies MessageRecord;
     if (to === null) {
@@ -1287,7 +1305,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     store,
     directory,
     remote: () => deps.network?.remoteEntries() ?? [],
-    resolve: (t) => deps.network?.resolve(t) ?? localResolve(t),
+    resolve: resolveTarget,
     taskMessage: deps.network?.taskMessage,
     enqueueRemote: (msg, entries, files) =>
       deps.network?.enqueue(msg, entries, files) ??
@@ -3351,21 +3369,22 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       };
     const listed = listedSessions();
     const targets: WaitTarget[] = [];
-    for (const v of parsed.value.sessions) {
-      if (v.includes('@')) {
-        const resolved = deps.network?.resolve(v);
-        if (resolved?.kind !== 'remote')
-          return {
-            ok: false,
-            error: toolError('unknown_session', `no session "${v}" in list_sessions`, undefined, {
-              hint: resolved?.kind === 'unknown' ? resolved.hint : 'no other machines',
-            }),
-          };
+    for (const asked of parsed.value.sessions) {
+      const resolved = resolveTarget(asked);
+      if (resolved.kind === 'unknown')
+        return {
+          ok: false,
+          error: toolError('unknown_session', `no session "${asked}" in list_sessions`, undefined, {
+            hint: resolved.hint,
+          }),
+        };
+      if (resolved.kind === 'remote') {
         const entry = resolved.entry;
         if (!targets.some((t) => t.sessionId === entry.address))
           targets.push({ sessionId: entry.address, handle: entry.address });
         continue;
       }
+      const v = resolved.handle;
       const hit = listed.find((x) => x.handle === v) ?? listed.find((x) => x.session.id === v);
       if (!hit)
         return {
@@ -5021,7 +5040,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           ? HUMAN_HANDLE
           : who.via === 'client'
             ? formatAddress(`person-${who.person}`, who.device)
-            : formatAddress(who.session, who.device);
+            : agentSender(who.device, who.session).from;
         const sent = await tools.sendMessage(
           { handle: sender, sessionId: null },
           { to: [handle], body },
@@ -5727,6 +5746,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
 
     configPort: () => ({
       departures: requestService.departures,
+      unconfirmedSends: requestService.unconfirmedSends,
       answerRequest: requestService.answerFromDevice,
       permissions: permissions.port,
       policy: policyPort,

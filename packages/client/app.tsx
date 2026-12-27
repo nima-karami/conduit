@@ -865,6 +865,14 @@ function Workbench() {
   const [signInOpen, setSignInOpen] = useState(false);
   const closeSignIn = useCallback(() => setSignInOpen(false), []);
   const remoteOf = useMemo(() => remoteSessionLookup(directory), [directory]);
+  /** The engine takes a resume from the machine's owner only. */
+  const mayArmResume = (sessionId: string) => {
+    const { machine } = split(sessionId);
+    return (
+      machine === null ||
+      directory?.machines.some(({ id, access }) => id === machine && access === 'owner') === true
+    );
+  };
   const code = useOnDemand(editing, false);
   const editorHere = useOnDemand(editorCode, false) !== null;
   const [state, setState] = useState<StateMsg | null>(null);
@@ -6948,7 +6956,7 @@ function Workbench() {
                       />
                     }
                     autoResume={
-                      isAgent
+                      isAgent && mayArmResume(session.id)
                         ? {
                             on: (session.autoResume ?? settings.autoResume) !== 'off',
                             set: (on) =>

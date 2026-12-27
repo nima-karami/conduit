@@ -83,12 +83,17 @@ let root: Root;
 const onAdded = vi.fn();
 const onClose = vi.fn();
 const settle = () => act(async () => vi.advanceTimersByTimeAsync(0));
-async function show(access: 'owner' | 'control-start' = 'owner') {
+async function show(access: 'owner' | 'control-start' = 'owner', replacing?: string) {
   const store = storeFor(access);
   await act(async () =>
     root.render(
       <NetworkStoreContext value={store}>
-        <RemoteAddFolder sessionId={SESSION} onAdded={onAdded} onClose={onClose} />
+        <RemoteAddFolder
+          sessionId={SESSION}
+          replacing={replacing}
+          onAdded={onAdded}
+          onClose={onClose}
+        />
       </NetworkStoreContext>,
     ),
   );
@@ -223,4 +228,32 @@ it('no answer doesn’t say it failed, and trying again finds out', async () => 
   await click(button('Add folder'));
   await answer({ ok: false, reason: 'duplicate' });
   expect(said()).toBe('api is already in this session');
+});
+
+it('puts the chosen folder in the place of a missing one, and says when the machine cannot', async () => {
+  const gone = qualify(MACHINE, '/home/alex/old');
+  await show('owner', gone);
+  await chooseApi();
+  expect(document.body.textContent).toContain(EVERYONE);
+  const locates = () => h.posted.filter((m) => m.type === 'session:locateFolder');
+  const reply = async (result: { ok: boolean; reason?: 'server-unavailable' }) => {
+    const requestId = locates().at(-1)?.requestId ?? -1;
+    await act(async () => {
+      for (const listener of [...h.listeners])
+        listener({ type: 'session:locateResult', requestId, ...result });
+    });
+    await settle();
+  };
+  await click(button('Use this folder'));
+  await reply({ ok: false, reason: 'server-unavailable' });
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+    'Workstation is offline or needs a newer Conduit',
+  );
+  expect(onAdded).not.toHaveBeenCalled();
+  await click(button('Use this folder'));
+  await reply({ ok: true });
+  expect(onAdded).toHaveBeenCalledWith(qualify(MACHINE, API));
+  expect(adds()).toEqual([]);
+  const asked = { sessionId: SESSION, path: gone, to: qualify(MACHINE, API) };
+  expect(locates()).toMatchObject([asked, asked]);
 });

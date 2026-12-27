@@ -23,6 +23,7 @@ import { z } from 'zod';
 import type { EngineModule, SessionReader } from '../compose/module';
 import type { PermissionPort } from '../conduit-mcp/permissions/permission-port';
 import type { RequestService } from '../conduit-mcp/requests/request-service';
+import { machineKey } from '../machine-key';
 import type { ChannelHandler } from '../network/session/accept';
 import { RpcFault } from '../transport/pipe';
 import type { AsksDeps } from './asks-part';
@@ -45,7 +46,6 @@ import {
   previewStat,
   previewVerdictForRequest,
 } from './preview/confine';
-import { previewKey } from './preview/preview-part';
 import { createResources } from './resources';
 import type { SessionEditsDeps } from './sessions/session-edits';
 import type { Shown } from './sessions/shown-state';
@@ -200,7 +200,7 @@ export function createWorkbenchModule(d: WorkbenchDeps): WorkbenchModule {
     inspections.set(connection, current);
     return current;
   }
-  const tokens = createPreviewTokens(previewKey(path.join(d.userData, 'preview.key')));
+  const tokens = createPreviewTokens(machineKey(path.join(d.userData, 'preview.key')));
   const config = createConfigService(d.config);
   const links = createLinksReplaced(path.join(d.userData, 'network', 'links-replaced.json'));
   const watching = new Set<() => void>();

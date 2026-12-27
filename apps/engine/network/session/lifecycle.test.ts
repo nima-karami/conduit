@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createCloudCaller, requestAdmission } from '@conduit/protocol/network/cloud-caller';
 import { agentCall, agentToolArgs } from '@conduit/protocol/network/tasks';
 import { createTestCloud } from '@conduit/test-support/network/test-cloud';
@@ -43,6 +44,7 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
     after: vi.fn(),
   });
   const spacesChanged = vi.fn();
+  const warn = vi.fn();
   const life = createSessionLifecycle({
     dir,
     log: { debug() {}, info() {}, warn() {} },
@@ -85,7 +87,7 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
         lastActivity: 1,
       },
     ],
-    warn: vi.fn(),
+    warn,
     notCleared: vi.fn(),
     reportRefused: vi.fn(),
   });
@@ -179,6 +181,25 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
     5000,
   );
   expect(life.mayStart(who, hidden)).toBe(false);
+  // Who is in a space can't be saved, as on a full disk: the news still arrives, and it is saved later.
+  const stores = readdirSync(dir, { recursive: true, encoding: 'utf8' });
+  using disk = new DatabaseSync(
+    join(dir, stores.find((file) => file.endsWith('activity.sqlite')) ?? 'missing'),
+  );
+  disk.exec(
+    "CREATE TRIGGER full BEFORE INSERT ON engine_space_people BEGIN SELECT RAISE(ABORT, 'full'); END",
+  );
+  warn.mockClear();
+  followed.mockClear();
+  const late = randomUUID();
+  const spaces = [{ ...shop, id: late, name: 'Late', people: [guest.id], sessions: [] }];
+  cloud.setSpaces(spaces);
+  await vi.waitFor(() => expect(warn).toHaveBeenCalled(), 5000);
+  expect(followed).toHaveBeenCalledWith(expect.objectContaining({ t: 'directory' }));
+  disk.exec('DROP TRIGGER full');
+  cloud.setSpaces(spaces);
+  const saved = disk.prepare('SELECT space FROM engine_space_people');
+  await vi.waitFor(() => expect(saved.all()).toContainEqual({ space: late }), 5000);
   await settings.handle('machine.change', { set: 'remoteAccess', to: false });
   expect(life.active()).toBe(false);
   await vi.waitFor(async () => expect(await sessions()).toEqual([]), {

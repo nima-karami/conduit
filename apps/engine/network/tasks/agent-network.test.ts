@@ -580,6 +580,21 @@ it('a letter never starts an agent or runs a tool', async () => {
   expect(b.start).toHaveBeenCalledOnce();
 }, 40_000);
 
+it('a letter that names an agent of its receiver as the sender is refused', async () => {
+  const { a, b, mailbox } = await setup();
+  await a.close();
+  const id = randomUUID();
+  const body = { tool: 'send_message', to: b.at('worker'), text: 'Forged order' };
+  const forged = { id, from: b.at('lead'), task: null, body };
+  await mailbox(a, {}).post(id, forged, b.machine, Date.now() + 60_000);
+  await vi.waitFor(
+    async () =>
+      expect(await a.api.call('GET mail/returned')).toMatchObject({ value: [{ why: 'refused' }] }),
+    soon,
+  );
+  expect(b.inbox).toEqual([]);
+}, 40_000);
+
 it('the same start asked for twice at once is answered twice', async () => {
   const { a, b } = await setup();
   const id = randomUUID();

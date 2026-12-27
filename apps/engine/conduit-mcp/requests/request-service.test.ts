@@ -7,7 +7,12 @@ import type {
 } from '../../../../packages/workspace/conduit-mcp/request-types';
 import type { Caller } from '../tools';
 import type { CallKey } from '../window-waits';
-import { createRequestService, PERSIST_COALESCE_MS, type RequestService } from './request-service';
+import {
+  createRequestService,
+  PERSIST_COALESCE_MS,
+  PERSIST_RETRY_MS,
+  type RequestService,
+} from './request-service';
 import type { QuestionMessage, SessionNeedsYou } from './request-sources';
 
 const T0 = Date.parse('2026-11-14T10:00:00.000Z');
@@ -157,6 +162,8 @@ const aliceQuestion = (over: Partial<QuestionMessage> = {}): QuestionMessage => 
   ...over,
 });
 
+const flushed = () => new Promise((r) => setTimeout(r, 0));
+
 function onlyOpenId(service: RequestService): string {
   const [first] = service.ui().open;
   if (first === undefined) throw new Error('no open request');
@@ -188,6 +195,39 @@ it('brings back Keep or Stop when an undecided departure has a running agent aga
   service.departures([], decide);
   service.departures([sam], decide);
   expect(service.ui().open).toEqual([]);
+});
+
+it('asks about a timed message that may not have arrived until the person settles it', async () => {
+  const { service, onNew } = harness();
+  const send = { id: 'tm-1', sessionId: 's-alice', name: 'Alice', message: 'Run the tests' };
+  let sent = false;
+  const act = vi.fn(async () => sent);
+  service.unconfirmedSends([send], act);
+  service.unconfirmedSends([send], act);
+  service.onAttention([]);
+  expect(service.ui().open).toMatchObject([
+    {
+      title: 'Maybe not delivered to Alice',
+      body: 'Run the tests',
+      options: [{ label: 'Send again' }],
+    },
+  ]);
+  expect(onNew).toHaveBeenCalledOnce();
+
+  const again = { outcome: 'chosen', values: ['Send again'] };
+  await service.answerFromRenderer(onlyOpenId(service), again, null);
+  await vi.waitFor(() => expect(service.ui().open).toHaveLength(1));
+  expect(act).toHaveBeenLastCalledWith('tm-1', true);
+
+  sent = true;
+  await service.answerFromRenderer(onlyOpenId(service), again, null);
+  service.unconfirmedSends([], act);
+  await flushed();
+  expect(service.ui().open).toEqual([]);
+
+  service.unconfirmedSends([{ ...send, id: 'tm-2' }], act);
+  await service.answerFromRenderer(onlyOpenId(service), { outcome: 'dismissed' }, null);
+  expect(act).toHaveBeenLastCalledWith('tm-2', false);
 });
 
 let tmp: string | null = null;
@@ -456,6 +496,27 @@ describe('request service: persistence', () => {
     await h.service.stop();
     expect(h.store.writes).toHaveLength(1);
     expect(JSON.parse(h.store.writes[0] ?? '{}').requests).toHaveLength(1);
+  });
+
+  it('tries a failed save again by itself, and at once with the next change', async () => {
+    const h = harness();
+    const ok = h.store.io.write;
+    const full = vi.fn(async () => {
+      throw new Error('disk full');
+    });
+    h.store.io.write = full;
+    void h.service.tools.requestInput(alice, ask({ title: 'A', wait_s: 0 }), key(1));
+    h.c.advance(PERSIST_COALESCE_MS);
+    await flush();
+    void h.service.tools.requestInput(alice, ask({ title: 'B', wait_s: 0 }), key(2));
+    h.c.advance(PERSIST_COALESCE_MS);
+    await flush();
+    expect(full).toHaveBeenCalledTimes(2);
+    h.store.io.write = ok;
+    h.c.advance(PERSIST_RETRY_MS);
+    await flush();
+    expect(h.store.writes).toHaveLength(1);
+    expect(JSON.parse(h.store.writes[0] ?? '{}').requests).toHaveLength(2);
   });
 
   it('keeps the requests of a file saved while away and drops its presence', async () => {

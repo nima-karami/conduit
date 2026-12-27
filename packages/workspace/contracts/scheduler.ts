@@ -50,6 +50,8 @@ export interface Job {
   /** Time jobs only (R9). */
   firedCount?: number;
   waitingSince?: number;
+  /** Time jobs only: Conduit stopped while typing it. Kept until the person sends it again or lets it go. */
+  unconfirmedAt?: number;
 }
 
 export interface LimitEpisode {

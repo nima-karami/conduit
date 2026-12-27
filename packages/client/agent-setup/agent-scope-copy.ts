@@ -4,6 +4,7 @@
 import { plural } from '@conduit/ui/count';
 import type { AgentScopeReason } from '@conduit/workspace/add-dir-delivery';
 import type { ResumeRefusalReason } from '@conduit/workspace/contracts/agent-identity';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import { sessionNameFromPath } from '@conduit/workspace/session-name';
 import type { AgentScopeView } from '@conduit/workspace/types';
 
@@ -111,8 +112,9 @@ export function asHomeFailedToast(folder: string): string {
   return `Couldn't make ${folder} the home folder`;
 }
 
-/** A Windows-shaped path in its own separators, however it was stored (QA F6). */
-export function nativePath(p: string): string {
+/** A path as its own machine writes it: no machine prefix, Windows separators however stored (QA F6). */
+export function nativePath(path: string): string {
+  const p = split(path).id;
   return /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('//') ? p.replace(/\//g, '\\') : p;
 }
 

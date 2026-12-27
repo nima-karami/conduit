@@ -97,3 +97,29 @@ it('no message of the app itself reaches the engine from elsewhere, whatever acc
   expect(apps.length).toBeGreaterThan(0);
   for (const { name, body } of apps) expect((await send(body, true)).reached, name).toBe(false);
 });
+
+/**
+ * View reads and changes nothing (docs/specs/2026-12-22-network-people-and-access.md §2.1). A name added here is
+ * open to everyone who may only look.
+ */
+const VIEW = [
+  // The terminal and the window's own state.
+  ...['term:start', 'term:resize', 'term:dispose', 'visible', 'window:focus', 'mcp:uiResult'],
+  // Messages.
+  ...['mcp:thread:get', 'mcp:attachment:get', 'mcp:codexPostureQuery'],
+  // Files.
+  ...['requestProject', 'readDir', 'readFile', 'watchFiles', 'searchFiles', 'contentSearch'],
+  ...['indexProject', 'pathExists', 'resolvePathToken', 'resolveModule', 'plan:load', 'md:image'],
+  ...['html:canPreview', 'readFileChunk', 'readTree', 'previewOrigin'],
+  ...['lsp:open', 'lsp:close', 'lsp:request', 'lsp:cancel', 'lsp:statusSnapshot', 'lsp:visible'],
+  // Changes.
+  ...['readDiff', 'git:history', 'git:commitDiff', 'git:blame', 'git:headBlob', 'git:rangeDiff'],
+  ...['git:resolveRange', 'git:refs', 'validateCommits', 'changes:subscribe', 'repo:refresh'],
+  ...['repo:context', 'review:loadNotes'],
+];
+
+it('View lets through only the messages that read', () => {
+  const needs = (...actions: string[]) =>
+    requests.flatMap(({ name, need }) => (need && actions.includes(need.action) ? [name] : []));
+  expect(needs('list', 'view', 'files.read').sort()).toEqual([...VIEW].sort());
+});

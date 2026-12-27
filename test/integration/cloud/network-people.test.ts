@@ -252,6 +252,51 @@ it('uses each built-in permission for authenticated members', async () => {
   expect((await a.call(`POST ${net}/leave`, {})).error).toBe('no_access');
   expect((await b.call(`POST ${net}/machines`, { machines: [a.machine] })).error).toBe('no_access');
 });
+it('a Guest sees only who shares with them and what is shared, a Member also the people and locked machines', async () => {
+  const { a, b, c, invite, network, net } = f;
+  await invite(b, 'Guest');
+  await invite(c, 'Member');
+  expect((await c.call(`POST ${net}/machines`, { machines: [c.machine] })).ok).toBe(true);
+  type Seen = { people: { id: string }[]; machines: { id: string; access: string }[] };
+  const seen = async (who: typeof a) => {
+    const { people, machines }: Seen = (await who.call('GET directory')).value;
+    return {
+      people: people.map(({ id }) => id).sort(),
+      machines: Object.fromEntries(machines.map(({ id, access }) => [id, access])),
+    };
+  };
+  expect(await seen(b)).toEqual({ people: [b.id], machines: { [b.machine]: 'owner' } });
+  const on = { kind: 'machine', id: a.machine };
+  const share = { network, on, to: b.id, level: 'view', agentsToo: false };
+  const { value } = await a.call('PUT grants', share);
+  expect(await seen(b)).toEqual({
+    people: [a.id, b.id].sort(),
+    machines: { [b.machine]: 'owner', [a.machine]: 'view' },
+  });
+  expect((await a.call(`DELETE grants/${value.id}`, {})).ok).toBe(true);
+  expect(await seen(b)).toEqual({ people: [b.id], machines: { [b.machine]: 'owner' } });
+  expect(await seen(a)).toEqual({
+    people: [a.id, b.id, c.id].sort(),
+    machines: { [a.machine]: 'owner', [c.machine]: 'locked' },
+  });
+  expect((await seen(c)).people).toEqual([a.id, b.id, c.id].sort());
+});
+it("not even the network's owner can share a member's machine or a session on it", async () => {
+  const { a, b, c, invite, network, net } = f;
+  await invite(b, 'Member');
+  await invite(c, 'Guest');
+  expect((await b.call(`POST ${net}/machines`, { machines: [b.machine] })).ok).toBe(true);
+  for (const on of [
+    { kind: 'machine', id: b.machine },
+    { kind: 'session', machine: b.machine, session: 's' },
+  ]) {
+    const share = { network, on, level: 'view', agentsToo: false };
+    for (const caller of [a, c])
+      for (const to of [a.id, c.id])
+        expect((await caller.call('PUT grants', { ...share, to })).error).toBe('no_access');
+    expect((await b.call('PUT grants', { ...share, to: a.id })).ok).toBe(true);
+  }
+});
 it('adopt keeps the original home after receiving an older network and creates a home after giving up the last', async () => {
   const { a, b, c, invite, network, net, ctx } = f;
   await invite(b, 'Member');

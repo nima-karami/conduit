@@ -171,3 +171,16 @@ it('refuses a parent whose person has no access to the agent', () => {
   expect(moves.move([id], farId)).toEqual({ ok: false, reason: 'no_access' });
   expect(parent(id)).toBeUndefined();
 });
+
+it('makes an opener on this machine that was saved as a remote one local again', () => {
+  const { sessions, add, moves, moved } = setup();
+  const lead = add();
+  const open = (machineId: string) =>
+    sessions.create('claude', '/w', { openedBy: { handle: lead, machineId } }).id;
+  const here = open(HERE);
+  const there = open(LINUX);
+  moves.settle();
+  expect(sessions.get(here)?.openedBy).toEqual({ handle: lead, sessionId: lead });
+  expect(sessions.get(there)?.openedBy).toEqual({ handle: lead, machineId: LINUX });
+  expect(moved).not.toHaveBeenCalled();
+});

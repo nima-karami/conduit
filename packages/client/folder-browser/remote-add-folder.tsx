@@ -1,5 +1,5 @@
 import { qualify, split } from '@conduit/workspace/contracts/machine-id';
-import type { SessionOpReason } from '@conduit/workspace/protocol';
+import type { LocateReason } from '@conduit/workspace/protocol';
 import { sessionNameFromPath } from '@conduit/workspace/session-name';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ModalLayer } from '../components/modal-layer';
@@ -11,24 +11,38 @@ import { useHiddenFolders, useMachineChoices } from './machine-choices';
 
 const ADD_TIMEOUT_MS = 15_000;
 
-function refusal(reason: SessionOpReason | undefined, folder: string, machine: string): string {
+function refusal(
+  reason: LocateReason | undefined,
+  folder: string,
+  machine: string,
+  words: typeof FOLDER_STR.add | typeof FOLDER_STR.locate,
+): string {
   if (reason === 'duplicate') return FOLDER_STR.add.duplicate(folder);
   if (reason === 'overlaps') return FOLDER_STR.add.overlaps(folder);
-  if (reason === 'server-unavailable') return FOLDER_STR.failure.offline(machine);
-  return FOLDER_STR.add.failed(folder);
+  if (reason === 'server-unavailable')
+    return 'unavailable' in words
+      ? words.unavailable(machine)
+      : FOLDER_STR.failure.offline(machine);
+  return words.failed(folder);
 }
 
-/** Add folder for a session on another machine. `sessionId` and the added path carry the machine. */
+/**
+ * Add folder for a session on another machine, or Locate for its missing folder `replacing`.
+ * `sessionId` and both paths carry the machine.
+ */
 export function RemoteAddFolder({
   sessionId,
+  replacing,
   onAdded,
   onClose,
 }: {
   sessionId: string;
+  replacing?: string;
   onAdded(path: string): void;
   onClose(): void;
 }) {
   const machineId = split(sessionId).machine;
+  const words = replacing === undefined ? FOLDER_STR.add : FOLDER_STR.locate;
   const machine = useMachineChoices().find((one) => one.id === machineId);
   const calls = useMemo(() => foldersOn(machineId), [machineId]);
   const [hidden, setHidden] = useHiddenFolders();
@@ -61,11 +75,24 @@ export function RemoteAddFolder({
     setAdding(true);
     setError(null);
     const address = qualify(machineId, path);
-    const reply = await requestHost(
-      (requestId) => ({ type: 'session:addRoot', sessionId, path: address, requestId }),
-      ['session:opResult'],
-      ADD_TIMEOUT_MS,
-    );
+    const reply =
+      replacing === undefined
+        ? await requestHost(
+            (requestId) => ({ type: 'session:addRoot', sessionId, path: address, requestId }),
+            ['session:opResult'],
+            ADD_TIMEOUT_MS,
+          )
+        : await requestHost(
+            (requestId) => ({
+              type: 'session:locateFolder',
+              sessionId,
+              path: replacing,
+              to: address,
+              requestId,
+            }),
+            ['session:locateResult'],
+            ADD_TIMEOUT_MS,
+          );
     if (asked.current !== mine) return;
     asked.current = null;
     setAdding(false);
@@ -73,9 +100,7 @@ export function RemoteAddFolder({
     else {
       const folder = sessionNameFromPath(path);
       // Adding it again is safe: the machine then says it is already there.
-      setError(
-        reply ? refusal(reply.reason, folder, machine.name) : FOLDER_STR.add.unknown(folder),
-      );
+      setError(reply ? refusal(reply.reason, folder, machine.name, words) : words.unknown(folder));
     }
   };
 
@@ -86,7 +111,7 @@ export function RemoteAddFolder({
         className={`modal ${chosen === null ? 'fb-dialog' : 'fb-confirm'}`}
         role="dialog"
         aria-modal="true"
-        aria-label={chosen === null ? FOLDER_STR.title : FOLDER_STR.add.title}
+        aria-label={chosen === null ? FOLDER_STR.title : words.title}
       >
         {/* Kept while the warning shows, so Back returns to the same folder and row. */}
         <div className="fb-stay" hidden={chosen !== null}>
@@ -101,7 +126,7 @@ export function RemoteAddFolder({
         </div>
         {chosen !== null && (
           <>
-            <h2 className="fb-confirm__title">{FOLDER_STR.add.title}</h2>
+            <h2 className="fb-confirm__title">{words.title}</h2>
             <span className="fb-confirm__path">{chosen}</span>
             <p className="fb-confirm__text">{FOLDER_STR.add.everyone}</p>
             {error && (
@@ -120,7 +145,7 @@ export function RemoteAddFolder({
                 disabled={adding}
                 onClick={() => void add(chosen)}
               >
-                {FOLDER_STR.add.title}
+                {words.title}
               </button>
             </div>
           </>
