@@ -252,6 +252,8 @@ jobs:
     needs: plan
     if: github.event_name == 'workflow_dispatch' && contains(fromJSON(needs.plan.outputs.remote), 'macos')
     uses: ./.github/workflows/mac-remote.yml
+    with:
+      isolated: true
 
   mac-update:
     name: mac-update

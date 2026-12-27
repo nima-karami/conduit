@@ -4,7 +4,7 @@ name: mac-update
 # die with the runner; the release certificate and its environment are never involved.
 on:
   schedule:
-    - cron: '47 8 * * *'
+    - cron: '47 5 * * *'
   workflow_dispatch:
   # release.yml runs this before it publishes the Mac files, unless the same tree already passed.
   workflow_call:
@@ -49,6 +49,10 @@ concurrency:
 jobs:
   mac-update:
     runs-on: macos-latest
+    # One Mac at a time for a branch or pull request, shared by all its Mac jobs: GitHub often has too few.
+    concurrency:
+      group: mac-machine-${{ github.ref }}
+      queue: max
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5

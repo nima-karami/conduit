@@ -45,7 +45,8 @@ The GUI scenarios run separately from `npm run verify`.
     When the releases can't be read, everything counts.
 - **Mac files** wait for `mac-update.yml` to pass on the release tree, earlier or in the tag run itself.
   An attempt of it on that tree in the last 90 days, in any run, that failed, timed out or was cancelled
-  after it began holds them back as a failed scenario does. A job no runner took doesn't count.
+  after it began holds them back as a failed scenario does. A job no runner took doesn't count, and
+  `restart-mac-jobs.yml` starts it again, up to eight times.
   Windows and Linux files don't wait.
 - **The Linux checks** (`verify.yml`) are skipped when the same tree already passed them on `main`, in a
   dispatched run or in the nightly, on the same Node and Ubuntu version within 14 days. Pull requests
@@ -86,6 +87,11 @@ same commands: `npm run build`, `node apps/desktop/packaging/fetch-runtime.mjs`,
 `.github/workflows/mac-e2e.yml` runs all of them on `macos-latest`, every night, by hand, and for a pull
 request that touches the Mac files. `linux-native.yml` does the same on Ubuntu for the scenarios that
 only Linux can run. In both jobs a SKIP is a failure (`platform-results.mjs`).
+
+GitHub often has no Mac free, and gives up on a job after about 15 minutes. So the Mac jobs of one branch or
+pull request wait for each other (`mac-machine-…`), and `restart-mac-jobs.yml` restarts a job that never got a
+machine. It never restarts one that did. In a release that waits for the `mac-signing` approval, another lost
+Mac job restarts only after the decision, and a restarted signed build asks for approval again.
 
 The nightly suite runs on Windows. If you add a check that only Linux makes to a shared scenario, add the
 scenario to `SCENARIOS` in `linux-native.yml` and to `LINUX_HALVES` in `test/repository/platform-jobs.test.ts`.

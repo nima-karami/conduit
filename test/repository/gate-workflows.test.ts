@@ -251,6 +251,7 @@ describe('mac-update.yml', () => {
 it.each([
   ['linux', 'linux-native'],
   ['macos', 'mac-e2e'],
+  ['mac-remote', 'mac-remote'],
   ['mac-update', 'mac-update'],
 ])('isolates the test-plan %s job from canonical concurrency', (job, workflow) => {
   const { concurrency, on } = parse(
