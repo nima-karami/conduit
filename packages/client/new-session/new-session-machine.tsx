@@ -182,7 +182,17 @@ export function useFreestPick({
   };
 }
 
-/** Live while the menu is open; the order of the rows stays as it was opened. */
+/** Rows keep the places they had in `order`; one that arrived since goes last. */
+function inOrder(rows: readonly MachineRow[], order: readonly (string | null)[] | null) {
+  if (!order) return rows;
+  const place = (row: MachineRow) => {
+    const at = order.indexOf(row.id);
+    return at === -1 ? order.length : at;
+  };
+  return [...rows].sort((a, b) => place(a) - place(b));
+}
+
+/** Live while the menu is open. */
 function RowLoad({ id }: { id: string | null }) {
   const load = useMachineFacts(false).get(id ?? '')?.load;
   return load ? <LoadBar percent={load.processor} value={`${load.processor}%`} /> : null;
@@ -206,10 +216,15 @@ export function NewSessionMachine({
   onChange(machineId: string | null): void;
   onFreest(): void;
 }) {
+  /** A row must not move under the pointer when new numbers change which is least busy. */
+  const [order, setOrder] = useState<readonly (string | null)[] | null>(null);
   // With this computer alone there is nothing to choose.
   if (selected === null && !rows.some((row) => row.id !== null)) return null;
   const gone = selected !== null && !rows.some((row) => row.id === selected);
-  const usable = rows.filter((row) => row.reason === undefined);
+  const sorted = [
+    ...rows.filter((row) => row.reason === undefined),
+    ...rows.filter((row) => row.reason !== undefined),
+  ];
   const eligible = rows.filter((row) => row.eligible);
   const wouldBe = freestMachine(eligible)?.name;
   const option = (row: MachineRow, index: number): SelectOption => ({
@@ -241,9 +256,9 @@ export function NewSessionMachine({
             disabled: eligible.length === 0,
           },
           ...(gone ? [{ value: selected, label: DIALOG_STR.machineGone, disabled: true }] : []),
-          ...usable.map(option),
-          ...rows.filter((row) => row.reason !== undefined).map(option),
+          ...inOrder(sorted, order).map(option),
         ]}
+        onOpenChange={(open) => setOrder(open ? sorted.map((row) => row.id) : null)}
         onChange={(value) => {
           if (value === FREEST) onFreest();
           else onChange(value === HERE ? null : value);

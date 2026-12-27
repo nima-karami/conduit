@@ -63,8 +63,15 @@ export function createStoryStore(machines: MachineEntry[] = demoMachines): Netwo
     origin: 'https://conduit.example',
     subscribe: () => () => {},
     retry() {},
-    get cloud(): never {
-      throw new Error('A story has no Cloud');
+    cloud: {
+      // Any screen that lists machines reads their numbers; a story's machines have none.
+      call: async (route, ..._request) => {
+        if (route !== 'GET machines') throw new Error('A story has no Cloud');
+        return { ok: true, value: { machines: [] } } as never;
+      },
+      library: async () => {
+        throw new Error('A story has no Cloud');
+      },
     },
   };
 }

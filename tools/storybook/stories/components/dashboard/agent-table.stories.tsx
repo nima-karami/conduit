@@ -90,7 +90,7 @@ export const BySpace: Story = {
   play: ({ canvas, userEvent }) => pick(canvas, userEvent, 'Space'),
 };
 export const ByLead: Story = {
-  play: ({ canvas, userEvent }) => pick(canvas, userEvent, 'Lead'),
+  play: ({ canvas, userEvent }) => pick(canvas, userEvent, 'Parent'),
 };
 export const ColumnsMenu: Story = {
   play: async ({ canvas, userEvent }) => {

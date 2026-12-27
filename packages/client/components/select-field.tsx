@@ -40,6 +40,7 @@ export function SelectField({
   disabled,
   action,
   id,
+  onOpenChange,
 }: {
   value: string;
   options: SelectOption[];
@@ -49,6 +50,8 @@ export function SelectField({
   action?: { label: string; disabled?: boolean; run(): void };
   /** For a `<label htmlFor>` beside it. */
   id?: string;
+  /** For a caller whose options must not move while the menu is open. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [menu, setMenu] = useState<Omit<MenuState, 'items'> | null>(null);
   const valueId = useId();
@@ -63,10 +66,14 @@ export function SelectField({
   const current = options.find((o) => o.value === value);
   const label = current?.label ?? value;
 
+  const show = (next: Omit<MenuState, 'items'> | null) => {
+    setMenu(next);
+    onOpenChange?.(next !== null);
+  };
   const open = () => {
     const el = triggerRef.current;
     if (!el) return;
-    setMenu({ ...triggerMenu(el.getBoundingClientRect()), opening: {} });
+    show({ ...triggerMenu(el.getBoundingClientRect()), opening: {} });
   };
   // Read while it is open: a machine that comes back must not stay disabled in it.
   const items = (): MenuState['items'] => [
@@ -122,7 +129,7 @@ export function SelectField({
           openAtMouseDown.current = menu !== null;
         }}
         onClick={() => {
-          if (menuToggleIntent(openAtMouseDown.current) === 'close') setMenu(null);
+          if (menuToggleIntent(openAtMouseDown.current) === 'close') show(null);
           else open();
         }}
       >
@@ -138,7 +145,7 @@ export function SelectField({
       {menu && (
         <ContextMenu
           menu={{ ...menu, items: items() }}
-          onClose={() => setMenu(null)}
+          onClose={() => show(null)}
           triggerRef={triggerRef}
           minWidth={selectMenuMinWidth(
             triggerRef.current?.getBoundingClientRect().width ?? 0,
