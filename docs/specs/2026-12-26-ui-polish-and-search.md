@@ -91,6 +91,8 @@ an offline machine gets one line at the top, dims what was last read and hides w
 **App start** is the exception to step 1: the logo is there from the first frame, still, and starts to move after 150 ms, with
 "Control your agents from anywhere" under it. Then the logo flies to its place in the app bar, and the bar and the panels flow
 in as water and part. Their content surfaces and sharpens. About 1.4 s in all; the middle panel is readable after about 0.7 s.
+The entrance never delays a person: clicks and typing work as soon as the app can take them, also while it plays. It plays only
+when the app really starts, not on a reload or a reconnect.
 Progress that is known (an update) is a level of the same water and keeps its percentage.
 
 **Technique**
@@ -392,6 +394,8 @@ the liquid takes the accent.
 - WHEN content is ready within 150 ms, THE app SHALL draw no loading look.
 - WHILE Reduce motion is on, THE look SHALL NOT travel or loop.
 - WHEN the first window opens, THE Conduit mark SHALL be in the first painted frame.
+- WHILE the start entrance plays, THE app SHALL take clicks and typing as soon as it can handle them.
+- WHEN the page reloads or a connection comes back, THE app SHALL NOT play the start entrance.
 - WHEN Conduit starts, a terminal SHALL NOT say "Reconnecting" before it was connected once.
 - A search of the code finds one loading component family and no `Spinner`.
 
