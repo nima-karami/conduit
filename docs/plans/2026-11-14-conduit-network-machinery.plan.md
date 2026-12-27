@@ -1,6 +1,6 @@
 # Conduit network machinery (CON-27, NET MVP) — implementation plan
 
-**Spec:** `docs/specs/2026-11-14-conduit-network.md` (NET v4, §13 locked) **Tier:** FULL
+**Spec:** `docs/specs/archive/2026-11-14-conduit-network.md` (NET v4, §13 locked) **Tier:** FULL
 **Test environment:** `docs/runs/2026-11-14-CON-27/test-env.md` (Tier 1 = two servers on this host,
 Tier 2 = local Linux VM, Tier 3 = Linux ↔ Windows over Tailscale in CI)
 

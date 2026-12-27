@@ -2,11 +2,11 @@
 
 How Conduit works for the people and agents who use it. No colours, fonts or sizes: those are
 in [UI.md](UI.md). Each load-bearing line carries `[evidence: pointer]`, `[owner, date]` or
-`[assumption]`. Paths are relative to the repo root (v0.79.0).
+`[assumption]`. Paths are relative to the repo root.
 
 **Places, flows and rules here describe the network release** `[owner, 2026-12-22]` ([ADR 0008](adr/0008-one-conduit-network.md),
-[Network core](specs/2026-12-22-network-core.md)). The shipped app (v0.79.0) still has the old layout; evidence
-pointers name today's code, which moves as §5 says.
+[Network core](specs/archive/2026-12-22-network-core.md)). It shipped in v0.83.0. Some evidence
+pointers date from before it, so a file or line may have moved.
 
 ## 1. Product
 
@@ -73,7 +73,7 @@ them.
 | Machines in your network | as needed | core | working on another machine | pointer, agents | yes (offline, new sign-in) | lost work | owner, agents | Dashboard, Machines |
 | People, roles and sharing | as needed | supporting | working with someone | pointer | yes (access requests) | harm (too much access) | owner | Dashboard, People; Share on a session or space |
 | Library | weekly | core | keeping shared instructions right | pointer, agents | yes (proposed changes) | harm (a bad instruction approved) | owner, agents | Dashboard, Library |
-| Folder browser `[owner, 2026-12-22]` | several times a session | core | choosing where an agent starts, on any machine | pointer, keyboard | no | annoyance | owner | In the New agent dialog. Behaviour: [Network core §2.9](specs/2026-12-22-network-core.md) |
+| Folder browser `[owner, 2026-12-22]` | several times a session | core | choosing where an agent starts, on any machine | pointer, keyboard | no | annoyance | owner | In the New agent dialog. Behaviour: [Network core §2.9](specs/archive/2026-12-22-network-core.md) |
 | Background service and tray | constant (unseen) | heart | always | none | yes (only on trouble) | lost work | owner | Tray, server banner |
 | Server banner (service down, restarting) | rare | core | something broke | pointer | yes | lost work | owner | Under the app bar |
 | OS notifications | daily | supporting | the window isn't focused | none | yes | annoyance | owner | OS |
@@ -119,13 +119,13 @@ only the left pane and the empty centre show.
 | Place | Its job | What lives here |
 |---|---|---|
 | **Navigation** | Choose a section; there is no second way | Agents, Machines, People, Library (with the count of waiting changes) |
-| **Header** | Act on the section | Name, its tabs (People, Roles, Activity; Files, Changes, History, Machines, Friction), search, filter, sort, add. For a space also its people, Share and a menu |
-| **Agents** | See who is working | A list grouped by space. A space shows its agents beside its Library and people |
-| **Machines** | See where agents run | A card each, with the agents running there |
-| **People** | See who shares what | Pick someone; both directions of sharing show beside the list |
+| **Header** | Act on the section | Name, its tabs (People, Roles, Activity; Files, Changes, History, Machines, Friction), search, sort, filter, add and more. For a space also its people, Share and a menu |
+| **Agents** | See who is working | One table: sort by a column, group by space, parent, machine, person, state or program, choose the columns. A space shows its agents beside its Library and people |
+| **Machines** | See where agents run, and which machine has room | One table with load, memory, programs, agents and owner; rename a machine or give it an icon in its row. The agents on a machine are on its own page |
+| **People** | See who shares what | People, Roles and Activity are tables. Change a role in the person's row; open a person beside the table to see both directions of sharing |
 | **Library** | Keep shared instructions right | Browse, read, and who can use it, side by side |
 
-On a phone, Dashboard's sections are tabs at the bottom, and an agent's Terminal, Files, Changes and Messages are tabs at its top,
+On a phone, the tables are lists, Dashboard's sections are tabs at the bottom, and an agent's Terminal, Files, Changes and Messages are tabs at its top,
 with Back.
 
 **What moved from v0.79.0**
@@ -153,7 +153,7 @@ with Back.
 - **Trigger:** a new task, or an agent needs a subagent.
 - **Steps:**
   1. Click + in the left pane's Agents heading, or add in Dashboard → the New agent dialog opens with the last launcher and folders.
-  2. Pick the machine (when there are several), agent CLI, folders and an optional role brief → Launch. Folders on another machine are picked in the folder browser.
+  2. Pick the machine (when there are several; **Freest machine** picks the least busy one that has the program), agent CLI, folders and an optional role brief → Launch. Folders on another machine are picked in the folder browser.
   3. The agent appears in the left pane under Working, and its terminal takes the centre.
 - **Agents do it too:** `open_session`, which needs approval when the effective policy is Ask `[evidence: packages/workspace/conduit-mcp/tool-policy.ts:140-179]`.
 - **Done when:** the CLI's prompt is ready in its terminal.
@@ -235,6 +235,7 @@ Badge counts are not capped today `[evidence: packages/client/messages/conduit-m
 | A group of agents for one project | **Space** (All, No space) | project `[evidence: CHANGELOG "Projects are called Spaces"]` |
 | One running program in a Conduit terminal: an agent CLI, a shell, anything | **Session**; when the program is an agent CLI you may say "agent" about what runs in it `[owner, 2026-11-14: leaning to session]` | agent (as the name of the thing in the list), terminal, process; today both "agent" and "session" are used `[evidence: packages/client/sessions/sidebar-strings.ts:62-130]` |
 | A session that another session directs | **Subagent**; the other is its **parent**, at first the opener | helper, child; lead and worker, which are permission roles |
+| The machine with the most room for another agent | **Freest machine** | best, recommended |
 | Something that needs the human | **Request**; the list is **Needs you** | notification, decision, approval (for the whole list) `[owner, 2026-11-14]` |
 | The three request types | **Approve · Answer · Review** `[owner, 2026-11-14; CON-10 iter-7]` | Permission, Choose, Question, Confirm, Attend, in the UI |
 | The two docks either side of the centre | **Left pane** and **right pane**: the docks keep their place, so the names stay true `[owner, 2026-11-14]` | side panel, explorer, sidebar |
@@ -293,7 +294,7 @@ Badge counts are not capped today `[evidence: packages/client/messages/conduit-m
 | 2026-11-14 | Built for the owner; a few other developers use it, with no onboarding for them | owner | Who it's for |
 | 2026-11-14 | Don't follow the OS light/dark setting, for now | owner | Not wanted now |
 | 2026-11-14 | Voice answers and commands are future work | owner | Not now |
-| 2026-11-14 | UX.md and UI.md live in `docs/`; the wireframe kit in `docs/design/` | owner | Keep design docs with the rest of the docs (ADR 0003 doesn't list a design folder yet) |
+| 2026-11-14 | UX.md and UI.md live in `docs/`; the wireframe kit in `docs/design/` | owner | Keep design docs with the rest of the docs (noted in ADR 0003) |
 | earlier | Agents keep running with the window closed; a three-process split | owner | Long unattended runs `[evidence: docs/adr/0007-three-process-split-and-terminal-runtime.md]` |
 | earlier | Agents run their own CLIs on the owner's subscriptions; no API-key chat UI | owner | Subscriptions can't power the SDK `[evidence: docs/specs/INDEX.md]` |
 

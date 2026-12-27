@@ -10,7 +10,7 @@ ticket: CON-35 (replaces CON-27's transport for own machines; CON-17 stays parke
 "full Conduit functionality over machine B but from machine A".
 **Tier:** FULL · **Feature type:** mostly non-UI (bootstrap, transport, tool routing, policy) plus UI
 for machines and remote panes (§9) · Shape spec: no plan, file map or code.
-**Siblings:** NET = [conduit-network](../2026-11-14-conduit-network.md) (CON-27, shipped dark in v0.66.0) ·
+**Siblings:** NET = [conduit-network](2026-11-14-conduit-network.md) (CON-27, shipped dark in v0.66.0) ·
 POL = [policy-and-permissions](../2026-11-14-policy-and-permissions.md) (built as CON-24 on branch
 `CON-24-permissions-machinery`, not on main) · REQ = [user-input-requests](2026-11-14-user-input-requests.md).
 

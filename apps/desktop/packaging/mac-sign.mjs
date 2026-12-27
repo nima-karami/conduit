@@ -1,5 +1,5 @@
 // electron-builder can't see an untrusted identity, so this afterPack hook signs instead.
-// See docs/specs/2026-12-18-mac-app.md §1.
+// See docs/specs/archive/2026-12-18-mac-app.md §1.
 import { closeSync, existsSync, openSync, readdirSync, readSync, rmSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';
 import {

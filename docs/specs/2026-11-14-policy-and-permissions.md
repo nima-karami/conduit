@@ -1,5 +1,5 @@
 ---
-status: building (CON-24) — MVP decisions locked
+status: active
 date: 2026-11-14
 ticket: CON-18 (carries CON-17's policy demand and CON-16's remote machines)
 ---
@@ -15,7 +15,7 @@ visibility over what is happening." It also carries CON-17's "a very strong poli
 CON-16's machines acting as one.
 
 **Siblings:**
-- NET = [conduit-network](2026-11-14-conduit-network.md): links, peers, revoke, link caps.
+- NET = [conduit-network](archive/2026-11-14-conduit-network.md): links, peers, revoke, link caps.
 - REQ = [user-input-requests](archive/2026-11-14-user-input-requests.md): the request object, its lifecycle,
   the queue and History.
 

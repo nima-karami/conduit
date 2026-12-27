@@ -1,5 +1,5 @@
 /**
- * Shared driver for the mac-* scenarios (docs/specs/2026-12-18-mac-app.md). Windows stay hidden, so
+ * Shared driver for the mac-* scenarios (docs/specs/archive/2026-12-18-mac-app.md). Windows stay hidden, so
  * macOS never gives them focus, a click on the Dock or a key through the menu bar: those arrive as
  * the Electron events and menu clicks they cause. Real keys and clicks are the hand checklist's.
  */

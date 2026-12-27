@@ -1,4 +1,4 @@
-// The macOS application menu. See docs/specs/2026-12-18-mac-app.md §2.
+// The macOS application menu. See docs/specs/archive/2026-12-18-mac-app.md §2.
 
 import {
   type AppMenuSurface,

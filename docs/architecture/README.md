@@ -84,11 +84,11 @@ Conduit never talks to a model provider: the agent CLIs do, with the user's own 
 flowchart TB
   subgraph App["Electron app: the window, safe to quit"]
     R["Renderer<br/>React, xterm.js, Monaco"]
-    M["Main process<br/>windows, files, Git, language servers"]
+    M["Main process<br/>windows, updates, forwards requests"]
     R <-->|"bridge: requests and state"| M
   end
   subgraph Svc["Background service: outlives the app"]
-    S["Conduit server<br/>sessions, attention, MCP host, policy, network"]
+    S["Conduit server (the Engine)<br/>sessions, attention, MCP host, policy, network<br/>files, Git, search, language servers"]
   end
   subgraph RT["Terminal runtime: conduit-hc"]
     H["Every PTY and its screen"]
@@ -105,27 +105,33 @@ flowchart TB
 
 Read it as three lifetimes:
 
-1. **The app** is a view. It owns windows and everything that only matters while someone is
-   looking: the editor, file trees, Git views, language servers. You can quit it at any time.
-2. **The server** owns everything that must keep working with no window open: the list of
-   sessions, attention state, the message bus agents use, permissions, timers and the connection to
-   other machines. A small supervisor restarts it if it crashes.
+1. **The app** is a view. It owns windows and draws what they show: the editor, file trees and
+   Git views. It gets their content from the server. You can quit it at any time.
+2. **The server**, also called the Engine, does the work. It owns the list of sessions, attention
+   state, the message bus agents use, permissions, timers and the connection to other machines, and
+   it keeps them going with no window open. It also reads and writes files, runs Git, searches and
+   runs language servers for every client, whether that is a window here, a window on another
+   machine or a browser. A small supervisor restarts it if it crashes.
 3. **The terminal runtime** (`hc`) owns the PTYs. It has no policy and no knowledge of
    agents. Because it changes rarely, the server can be updated without touching a running
    terminal.
+
+The app does two things past the server: it reads terminal output directly from `hc`, and it reads
+the bytes of a local HTML preview after the server has allowed the file.
 
 The installed app and the cloud services share one repository.
 
 | Directory | Runs in | Holds |
 |---|---|---|
-| [apps/desktop/main/](../../apps/desktop/main) | App, main process | Windows, IPC dispatch, file and Git services, watchers, language servers, updater |
-| [packages/client/](../../packages/client) | Client | The React UI, terminals, editor, viewers |
+| [apps/desktop/main/](../../apps/desktop/main) | App, main process | Windows, forwarding requests to the Engine, OS integration, web tab guards, updater |
+| [packages/client/](../../packages/client) | Desktop window and browser | The React UI, terminals, editor, viewers |
 | [apps/desktop/preload/](../../apps/desktop/preload) | Electron preload | Isolated bridge between main and renderer |
-| [packages/workspace/workbench/](../../packages/workspace/workbench) | Desktop | Workbench state and types shared by Desktop processes |
+| [packages/workspace/workbench/](../../packages/workspace/workbench) | Desktop, Engine and client | Workbench logic and types they share: file changes, Git actions, search, repository tracking |
 | [apps/cloud/](../../apps/cloud) | Cloud | Sign-in, directory, relay and signed Library |
-| [apps/web/](../../apps/web) | Browser | Session control and Library review |
+| [apps/web/](../../apps/web) | Browser | The entry that runs the same client as Desktop in a browser, and its preview frames |
 | [packages/](../../packages) | Shared | Protocol, runtime, UI, Node utilities and test fixtures |
-| [apps/engine/](../../apps/engine) | Engine and supervisor | Composition of sessions, runtime, MCP, network and scrollback |
+| [apps/engine/](../../apps/engine) | Engine and supervisor | Composition of sessions, runtime, MCP, network, scrollback and workbench |
+| [apps/engine/workbench](../../apps/engine/workbench) | Engine | Files, Git, search, language servers and preview permission |
 | [packages/workspace](../../packages/workspace) | Shared | Pure logic and types used by more than one process, with no Electron or DOM imports |
 | [packages/workspace/contracts](../../packages/workspace/contracts) | Shared | The wire contracts between processes. Changing one is a protocol change |
 | [apps/engine/conduit-mcp](../../apps/engine/conduit-mcp) | Server | The MCP host: tools, messaging, requests, policy |
@@ -136,7 +142,9 @@ The installed app and the cloud services share one repository.
 
 The Desktop main process and Engine call into shared packages for contracts and domain
 logic. Shared logic can be tested without launching Electron. Build and development commands
-live under [tools/](../../tools), and design references live under [docs/design/](../design).
+live under [tools/](../../tools). The approved design is in
+[design/reference/liquid-night/](../../design/reference/liquid-night). Other design references,
+which screenshots are compared with, are under [docs/design/](../design).
 
 ## One request, end to end
 

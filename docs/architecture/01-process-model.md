@@ -37,16 +37,17 @@ flowchart TB
   HC["conduit-hc<br/>holds every terminal"]
   Sup -->|"counts and menu"| Tray
   Sup -->|"starts and restarts"| Srv
-  App <-->|"C2: requests and events"| Srv
+  App -->|"C2: requests, files and Git included"| Srv
+  Srv -->|"C2: answers and events"| App
   Srv -->|"C3: write, resize, spawn"| HC
   App -.->|"C5: watch output"| HC
 ```
 
 | Process | Entry | Owns | Must never |
 |---|---|---|---|
-| **Electron app** | [apps/desktop/main/main.ts](../../apps/desktop/main/main.ts) | Windows, the editor and language servers, Git and file views, UI settings, OS notifications, the updater | Write to a terminal, or stop the background service unless the user asked |
+| **Electron app** | [apps/desktop/main/main.ts](../../apps/desktop/main/main.ts) | Windows and what they draw, UI settings, OS notifications, web tabs, the updater. It forwards file, Git, search and language-server requests to the server. For a local HTML preview it reads the file itself, once the server allows it | Write to a terminal, or stop the background service unless the user asked |
 | **Supervisor** | [apps/engine/supervise.ts](../../apps/engine/supervise.ts) | One job: keep the server running, with backoff. On Windows it also hosts the tray helper | Hold any state |
-| **Conduit server** | [apps/engine/main.ts](../../apps/engine/main.ts) | Sessions, launchers, Spaces, attention, the MCP host, policy, timers, the network connection, scrollback, server settings. The only writer to any terminal | Restart itself. The supervisor does that |
+| **Conduit server** | [apps/engine/main.ts](../../apps/engine/main.ts) | Sessions, launchers, Spaces, attention, the MCP host, policy, timers, the network connection, scrollback, server settings. The [workbench](06-workbench.md): files, Git, search and language servers. The only writer to any terminal | Restart itself. The supervisor does that |
 | **Terminal runtime (`hc`)** | Pinned binary, see [packages/runtime/runtime-pins.json](../../packages/runtime/runtime-pins.json) | Every PTY and a screen model for each | Know anything about agents or policy |
 | **Tray helper** | [apps/desktop/tray](../../apps/desktop/tray) | The Windows tray icon and its menu | Run on other platforms |
 
@@ -92,6 +93,10 @@ build never share a server (P5).
   client, it sends `missed` and the client resubscribes. The client is
   [apps/desktop/main/engine/server-client.ts](../../apps/desktop/main/engine/server-client.ts) and the server side is
   [apps/engine/transport/pipe.ts](../../apps/engine/transport/pipe.ts).
+- **Two connections.** The app opens one connection for sessions, typing and lifecycle, and a
+  second for files, Git, search and language servers
+  ([apps/desktop/main/engine/workbench-client.ts](../../apps/desktop/main/engine/workbench-client.ts)),
+  so a key press never waits behind a large file.
 - **The pipe is the lock.** The server binds the pipe first. Losing the bind means another
   server is already running, and the newcomer exits cleanly. There is no lock file.
 - **Authentication.** At every start the server writes a fresh random secret to a file in
@@ -162,8 +167,9 @@ That path loses the protection against a tree kill but keeps the app usable.
 
 The app flushes its own state, closes its connections and exits. Nothing is told to stop. The
 server notices it has no clients. It keeps running while any terminal is live, any timer is
-pending or any agent holds a token. Only when all of those are gone, and ten minutes have
-passed, does it exit with a code that tells the supervisor "done, and you may stop the core
+pending, any agent holds a token or it is connected to your network. A signed-in server
+therefore stays up. Otherwise, ten minutes after the last client leaves, it checks, and once
+nothing is left it exits with a code that tells the supervisor "done, and you may stop the core
 too" ([apps/engine/lifecycle/shell.ts](../../apps/engine/lifecycle/shell.ts)).
 
 "Quit and stop all agents" is the explicit path that ends terminals

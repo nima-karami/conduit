@@ -48,7 +48,9 @@ erDiagram
 
 - **Session** is defined in [packages/workspace/types.ts](../../packages/workspace/types.ts). Its persisted part is small:
   identity, name, agent, home folder and extra folders, Space, status, the conversation
-  reference, the role brief, and who opened it. Everything about what it is doing right now
+  reference, the role brief, and its parent: the agent that opened it, or the one a person moved it
+  under, on any machine ([parent-moves.ts](../../apps/engine/sessions/parent-moves.ts),
+  [spec](../specs/2026-12-26-cross-machine-subagents.md)). Everything about what it is doing right now
   (busy, needs attention, last line, repository state) is runtime-only and is stripped before
   writing ([packages/workspace/persistence.ts](../../packages/workspace/persistence.ts)).
 - **Status** has three values: `running`, `exited` and `stale`. Stale means "we remember this
@@ -84,8 +86,9 @@ The server is the only writer of session state. Each file carries its own versio
 | `settings.json` | UI settings | App |
 | `agents.json` | Optional agent definitions | The user, by hand |
 
-The app adds only what it computes itself, such as repository state, as an in-memory overlay
-on the server's view ([apps/desktop/main/app-session-store.ts](../../apps/desktop/main/app-session-store.ts)).
+Repository state is not saved with a session. The server's workbench works it out for each client,
+and it is laid over the session list in memory
+([packages/workspace/workbench/app-session-store.ts](../../packages/workspace/workbench/app-session-store.ts)).
 
 ## Launching a session
 
@@ -222,8 +225,9 @@ session you are already looking at.
 
 ### Routing
 
-- **In the window:** the sidebar, the status bar count, and the Needs you pane, ordered by
-  [packages/workspace/attention.ts](../../packages/workspace/attention.ts). Snooze hides a session for ten minutes and
+- **In the window:** the sidebar, and the bell in the app bar with its count and list
+  ([packages/client/attention/needs-you.tsx](../../packages/client/attention/needs-you.tsx)),
+  ordered by [packages/workspace/attention.ts](../../packages/workspace/attention.ts). Snooze hides a session for ten minutes and
   changes presentation only.
 - **Outside the window:** an OS notification and taskbar flash, raised only when the setting
   is on and no Conduit window has focus

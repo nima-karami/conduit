@@ -5,6 +5,8 @@
 
 > **Status on 2026-12-13.** Electron still owns the language-server lifecycle and workspace trust. The registry now covers Go, C#, Python, Rust and C/C++. Each entry defines its own root discovery. The gopls rules below describe the first registry entry.
 
+> **Status on 2026-12-26.** Since v0.83.0 the engine owns the language-server lifecycle and workspace trust (`apps/engine/workbench/lsp/window-lsp.ts`, with the shared code in `packages/node-support/workbench/`), by [ADR 0008](0008-one-conduit-network.md) decision 2. Electron forwards the calls. Read "the host" below as the engine.
+
 ## Context
 
 Code navigation in Conduit came from one place: Monaco's TypeScript worker, running in the

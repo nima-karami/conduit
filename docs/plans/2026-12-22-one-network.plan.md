@@ -1,8 +1,8 @@
 # One Conduit network: implementation plan
 
-**Specs:** [Network core](../specs/2026-12-22-network-core.md) ·
-[People and access](../specs/2026-12-22-network-people-and-access.md) ·
-[Library](../specs/2026-12-22-network-library.md) · [ADR 0008](../adr/0008-one-conduit-network.md)
+**Specs:** [Network core](../specs/archive/2026-12-22-network-core.md) ·
+[People and access](../specs/archive/2026-12-22-network-people-and-access.md) ·
+[Library](../specs/archive/2026-12-22-network-library.md) · [ADR 0008](../adr/0008-one-conduit-network.md)
 **Tier:** FULL
 
 **Measured at** `network/build` b64e7614 (merge base with `main`: bbd1987d, `main` has nothing the branch lacks).

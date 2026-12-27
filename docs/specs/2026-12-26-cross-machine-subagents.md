@@ -9,7 +9,7 @@ date: 2026-12-26
 **One-line request:** "I want to make sure that agents can lead other agents across machines … if I invoke one agent from
 one machine, it doesn't show up in the agents list as agents being under each other … I need to also be able to drag and
 drop agents that are working across different machines and assign them to different leads."
-**Builds on:** [Network core](2026-12-22-network-core.md) §2.6 (tasks, `leads` connections) and
+**Builds on:** [Network core](archive/2026-12-22-network-core.md) §2.6 (tasks, `leads` connections) and
 [Spaces and agent tree](archive/2026-11-02-sidebar-agent-tree.md) §5 (hierarchy).
 
 ## 1. Problem frame

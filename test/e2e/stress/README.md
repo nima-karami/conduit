@@ -26,7 +26,7 @@ where Chromium throttles `requestAnimationFrame` to ~1 fps — so `frameGapMax` 
 gross-stall detector, not a smoothness measure. `maxStall` is the worst single freeze; `stalls`
 counts lag samples over 50 ms; `longTasks` corroborates via the Long Tasks API.
 
-The probe (`window.__conduitPerf`, `webview/perf-probe.ts`) and the pure `summarizePerf`
+The probe (`window.__conduitPerf`, `packages/client/perf-probe.ts`) and the pure `summarizePerf`
 (`packages/client/workbench/perf-stats.ts`) are unit-tested, and `whole-app.stress.mjs` self-checks that the probe
 actually distinguishes a deliberately-blocked window from an idle one.
 

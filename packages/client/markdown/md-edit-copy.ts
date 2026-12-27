@@ -1,4 +1,4 @@
-/** Markdown live editing copy in one place (docs/specs/2026-12-16-markdown-live-editing.md). */
+/** Markdown live editing copy in one place (docs/specs/archive/2026-12-16-markdown-live-editing.md). */
 export const MD_EDIT_COPY = {
   readOnlyNote: (reason: string) => `Read-only: ${reason}`,
   openSource: 'Open source',

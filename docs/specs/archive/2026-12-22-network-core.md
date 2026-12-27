@@ -1,5 +1,5 @@
 ---
-status: active
+status: implemented
 date: 2026-12-22
 supersedes: 2026-12-20-conduit-network.md, 2026-11-14-conduit-network.md, 2026-12-16-linked-machines-as-one.md
 ---
@@ -7,7 +7,7 @@ supersedes: 2026-12-20-conduit-network.md, 2026-11-14-conduit-network.md, 2026-1
 # Feature Spec: Network core (sign in, machines, sessions, agents working together)
 
 **Tier:** FULL   **Feature type:** UI, with engine and cloud work
-**Architecture and terms:** [ADR 0008](../adr/0008-one-conduit-network.md)
+**Architecture and terms:** [ADR 0008](../../adr/0008-one-conduit-network.md)
 **Ships together with:** [People and access](2026-12-22-network-people-and-access.md) · [Library](2026-12-22-network-library.md).
 
 **Request (owner, 2026-12-22):** "Essentially we're creating a network for harnesses … it needs to be one step: absolutely no
@@ -80,7 +80,7 @@ guests and links are gone and control is taken explicitly.
 6. `conduit status`, `conduit login` and `conduit logout` report, rejoin and leave. Local sessions keep running.
 
 ### 2.4 Dashboard and Editor
-[UX §5](../UX.md#5-places) is part of this spec: every place, its contents, and where each control moved. Only links are dropped.
+[UX §5](../../UX.md#5-places) is part of this spec: every place, its contents, and where each control moved. Only links are dropped.
 
 1. **App bar**, the same in both views: view switch, Back, Forward, where you are, app update (only while there is one), Needs
    you, your picture; in Desktop also window buttons. Only where you are follows the picked agent.
@@ -99,9 +99,9 @@ guests and links are gone and control is taken explicitly.
 7. **Agents** lists every session under its space. A space shows its agents beside its people and, read-only, its Library items. A
    shared space appears once, with everyone's agents. Other people's sessions carry their picture.
 8. A session sits under its parent, even across machines: the agent that opened it, or the one a person gave it to
-   ([cross-machine subagents](2026-12-26-cross-machine-subagents.md)). A Dashboard row shows name, harness icon,
+   ([cross-machine subagents](../2026-12-26-cross-machine-subagents.md)). A Dashboard row shows name, harness icon,
    machine, a state icon, and a message icon with a count when it has any. Its place in the tree shows who leads whom.
-9. **Quiet.** Every screen follows the quiet rule in [UX §9](../UX.md#9-rules-for-this-product). In §8, quoted words are the tooltip
+9. **Quiet.** Every screen follows the quiet rule in [UX §9](../../UX.md#9-rules-for-this-product). In §8, quoted words are the tooltip
    and accessible name of an icon unless the reference image prints them. Printing words the image doesn't show is a defect.
 
 ### 2.5 Attach to a session

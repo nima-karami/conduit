@@ -4,7 +4,7 @@
 [3. Sessions and agents](03-sessions-and-agents.md) · Next: [5. Network](05-network.md)
 
 Conduit exposes a Model Context Protocol server to the agents it runs. Through it an agent
-can message other agents and the human, ask the human a question, open helper sessions, read
+can message other agents and the human, ask the human a question, open subagents, read
 another session's screen, and open files and views in the app. This page covers how a call
 travels, how the caller is identified, how messages and questions are delivered, and how
 permissions are decided.
@@ -112,10 +112,11 @@ schemas in [apps/engine/conduit-mcp/tool-schemas.ts](../../apps/engine/conduit-m
 | Screen | `read_screen`, `send_input`, `focus_session` | Yes | [screen-tools.ts](../../apps/engine/conduit-mcp/screen-tools.ts) |
 | Views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` | Yes | [app-control-tools.ts](../../apps/engine/conduit-mcp/app-control-tools.ts) |
 | Machines | `list_machines` | No | [machine-tools.ts](../../apps/engine/conduit-mcp/machine-tools.ts) |
-| Library | `browse_library`, `search_library`, `read_library` | No | [apps/engine/library/service.ts](../../apps/engine/library/service.ts) |
+| Library | `browse_library`, `search_library`, `read_library`, `submit_library_proposal`, `record_friction`, `read_friction` | No | Signed in: [engine-library.ts](../../apps/engine/network/session/engine-library.ts). Local folders: [library/service.ts](../../apps/engine/library/service.ts) |
+| Tasks | `submit_worker_report`, `cancel_task` | No | [apps/engine/network/tasks/calls.ts](../../apps/engine/network/tasks/calls.ts) |
 
-"Needs a window" matters for unattended work. The first three families and the machine tools
-run with every window closed. Tools that show something run in the window that owns the
+"Needs a window" matters for unattended work. Every family marked "No" runs with every window
+closed. Tools that show something run in the window that owns the
 caller's session, and the host reaches it through
 [apps/engine/conduit-mcp/call-flow.ts](../../apps/engine/conduit-mcp/call-flow.ts).
 
@@ -153,7 +154,7 @@ flowchart TB
   the last thirty seconds.
 - **Typing goes through the single writer** described in
   [2. Terminal data path](02-terminal.md).
-- **Waiting.** `wait_sessions` lets a lead block until a helper finishes a turn, exits, needs
+- **Waiting.** `wait_sessions` lets an agent block until a subagent finishes a turn, exits, needs
   the human or sends a message. Timeouts are clamped to what the calling CLI will tolerate.
 
 ## Requests to the human
@@ -217,7 +218,7 @@ flowchart TB
 
 - **Roles.** A role (called a profile in code) maps each tool to off, ask or on, with two
   qualifiers: whether the caller's session must be on screen, and how far the tool may reach
-  (itself, sessions it opened, its window, any). Three are built in: Observer, Worker and
+  (itself, its subagents, its window, any). Three are built in: Observer, Worker and
   Lead ([policy-profiles.ts](../../packages/workspace/conduit-mcp/policy-profiles.ts)).
 - **Assignments.** A role is assigned at three levels, most specific first: one session, one
   CLI, the default.
@@ -254,10 +255,11 @@ file contents are kept. The log is capped by age and size.
 ## Library
 
 The Library lets an agent read skills, instructions and notes that the owner approved, on any
-machine in the network. Conduit Cloud holds it and each Engine keeps a sealed copy of what its
+machine in the network. An agent can also propose a change, which a person reviews before it
+applies, and record what went wrong in the friction log. Conduit Cloud holds it and each Engine keeps a sealed copy of what its
 owner may read, so reading works offline for a limited time
 ([apps/engine/library/mirror.ts](../../apps/engine/library/mirror.ts)). The design is the
-[network Library spec](../specs/2026-12-22-network-library.md).
+[network Library spec](../specs/archive/2026-12-22-network-library.md).
 
 ## Installing into each CLI
 

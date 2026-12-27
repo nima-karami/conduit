@@ -1,5 +1,5 @@
 ---
-status: proposal
+status: active
 date: 2026-11-07
 card: CON-146
 ---

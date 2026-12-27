@@ -152,7 +152,8 @@ throwaway certificate, or with `--unsigned` in place of `--cert`, and a differen
 
 ## How the signing step works
 
-electron-builder doesn't list untrusted certificates, so `identity` stays `null` in `package.json` and
+electron-builder doesn't list untrusted certificates, so `identity` stays `null` in
+[electron-builder.json](../../apps/desktop/packaging/electron-builder.json) and
 [apps/desktop/packaging/mac-sign.mjs](../../apps/desktop/packaging/mac-sign.mjs) signs from the `afterPack` hook. It signs the frameworks,
 the helper apps, `node` and `conduit-hc`, then the app. It takes `CONDUIT_MAC_KEYCHAIN` and
 `CONDUIT_MAC_SHA256`. With neither, the build is unsigned and loses its `app-update.yml`, so it never

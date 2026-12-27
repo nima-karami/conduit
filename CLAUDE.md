@@ -50,7 +50,7 @@ spec/ADR/test, not here.
 
 **Security (host-enforced; the renderer is never load-bearing)**
 - `conduit-preview:` confinement is in `apps/engine/workbench/preview/confine.ts`: one token per root = one
-  origin; every path checked with `isInsideRoot` AND `realPathLeaf` against **that token's** root;
+  origin; every path checked with `isInsideRoot` AND `realLeaf` against **that token's** root;
   URL hand-parsed because `new URL()` collapses `..`. Any widening is a security change (ADR 0005).
 - Web-tab popups are on; only `createGuestOpenGate` (`apps/desktop/main/workbench/webview-guard.ts`) — a fresh real
   gesture per open — keeps them from being a page→OS-browser channel.
@@ -81,6 +81,7 @@ spec/ADR/test, not here.
   `npm ci --prefix tools/storybook`, and run `npm run storybook:build` before unit tests in a fresh worktree.
 - `.btn` is for labels and takes the theme’s case and tracking. Use [ChoiceRow](packages/client/components/choice-row.tsx) for choices with rich content.
 - Add a [visual scene](test/e2e/visual/shoot.mjs) for each new or redesigned screen. Compare its screenshots with the design reference before merging.
+- The approved look is `design/reference/liquid-night/` (`docs/UI.md`, ADR 0010).
 - Name each `docs/design/reference/<target>/<scene>.png` after its screenshot scene ID, including any state suffix.
 - Any overlay over `.topbar` needs `-webkit-app-region: no-drag` — the drag mask ignores z-order
   and no e2e can see it (guard: `packages/client/workbench/drag-region.test.ts`).

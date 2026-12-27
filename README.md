@@ -32,7 +32,7 @@ real terminal, using **your own auth** — no billing middleman, no chat pane on
 
 - **Sessions and Spaces** — group terminals into Spaces, sort and filter the sidebar, and
   see what each reporting agent is doing. Move sessions between windows without restarting.
-  Helper sessions sit under their lead. Select several rows to move, relaunch or close them.
+  Subagents sit under their parent, on any machine. Drag an agent onto another to move it there. Select several rows to move, relaunch or close them.
 - **Launchers** — Conduit detects shells and the `claude`, `codex`, `cursor-agent`, `gemini`,
   `aider` and `opencode` commands on your PATH. Save another command as a custom launcher.
   Set a role brief at launch and attach extra folders. Claude Code receives launch-time
@@ -45,8 +45,8 @@ real terminal, using **your own auth** — no billing middleman, no chat pane on
   paths, URLs and commits from output. Drop files to insert paths, or paste or drop images
   into terminals on this and your other machines. Use Ctrl+Backquote to leave terminal focus for app shortcuts.
 - **Needs you and Messages** — answer agent questions, review drafts and approve requests
-  without opening the terminal. Send messages and files to agents, and mark yourself Away
-  from the status bar. Use the session bar to schedule a message, send it now or cancel it.
+  without opening the terminal. Send messages and files to agents.
+  Use the session bar to schedule a message, send it now or cancel it.
   Claude Code and Codex can resume after supported usage limits, even with the app closed.
 - **Network** — sign in to reach your agents, terminals, files and Git changes on your other
   machines, from the desktop app or the browser. Add a machine with one command. Invite people
@@ -103,22 +103,30 @@ folder asks for **Workspace Trust** first.
 
 ## Configuration
 
-- **General** — choose the default launcher, session restore and relaunch behavior,
+Which sections you see depends on whether you are signed in, and whether you use the desktop app
+or the browser.
+
+- **Account** and **Network** — when signed in, manage your devices, sign-in methods and
+  passkeys, and rename, hand over, leave or delete a network.
+- **General** — choose the default terminal, session restore and relaunch behavior,
   close confirmations, OS open prompts and file-manager integration. Set live working-directory
-  tracking, the Changes view, notifications, auto-resume and reduced motion.
-- **Appearance** — choose Aero, Aero Dark or Neon. Adjust fonts, density, editor and terminal
-  surface color and opacity, and file icons. Set editor wrap,
-  minimap, change markers and the default HTML view. Auto save is off by default and can
-  run after a delay, on focus change or on window change.
+  tracking, the Changes view, notifications and auto-resume. Set log verbosity, copy diagnostics,
+  and reset the layout or all settings.
+- **Agents and launchers** — add or remove launchers and edit `agents.json`.
+- **Usage limits** — edit the rules that recognize an agent's usage-limit message.
+- **Appearance** — pick the color of the Liquid Night theme: Magenta, Violet, Ember or Lagoon.
+  Adjust fonts, density, code surface color and opacity, and file icons. Set editor wrap,
+  minimap, change markers and the default HTML view. Turn animations off or reduce motion.
+  Auto save is off by default and can run after a delay, on focus change or on window change.
 - **Shortcuts** — change app bindings. The command palette also exposes commands for layout,
   navigation and session switching.
 - **MCP** — manage agent permissions and CLI connections.
-- **Library** — share folders and files on this computer with agents, read-only, including
-  agents on your other machines. Group them into collections, see exactly what agents get
-  (secrets and binaries are never served), exclude items, and view the Library as a role.
-  Which roles read which collections is set in **MCP › Roles**.
-- **About** — check for updates, read release notes, set log verbosity, copy diagnostics
-  and reset the layout or settings.
+- **Library** — signed out, share folders and files on this computer with its agents, read-only.
+  Group them into collections, see exactly what agents get (secrets and binaries are never
+  served), exclude items, and view the Library as a role. Which roles read which collections is
+  set in **MCP › Roles**. Signed in, this section opens the Library in the Dashboard, which
+  your network shares. Agents can propose changes there, and a person approves them.
+- **About** — check for updates and read release notes.
 
 On Windows, user files live in `%APPDATA%\Conduit` (`%APPDATA%\Conduit (dev)` for
 `npm start`). `settings.json` stores app settings and `server-settings.json` stores background service settings, and `sessions.json` the open sessions.
@@ -148,6 +156,8 @@ assignments can opt in to supported native launch permissions.
 | Open and close views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` |
 | See your machines, how busy they are and which is freest | `list_machines` |
 | Read the Library their role allows | `browse_library`, `search_library`, `read_library` |
+| When signed in, propose Library changes and use the friction log | `submit_library_proposal`, `record_friction`, `read_friction` |
+| When signed in, report on a task or cancel one they gave | `submit_worker_report`, `cancel_task` |
 
 ## Development
 

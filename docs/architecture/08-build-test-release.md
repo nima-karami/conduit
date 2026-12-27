@@ -33,7 +33,7 @@ flowchart TB
   SRVB --> EB
   RT --> EB
   TRAY --> EB
-  EB --> OUT["Windows .exe, Linux .deb and AppImage, macOS test build"]
+  EB --> OUT["Windows .exe, Linux .deb and AppImage,<br/>macOS .dmg and .zip"]
 ```
 
 - **Bundles.** [tools/build/esbuild.mjs](../../tools/build/esbuild.mjs) builds everything in one parallel pass: the
@@ -111,12 +111,13 @@ explicitly not a gate.
 | Unit | `*.test.ts(x)` beside each module | Logic, and structural rules read from the source | In `verify`, on every change |
 | Integration | [test/integration](../../test/integration) | Collaboration between components, real processes and filesystems | In `verify` |
 | End-to-end | [test/e2e](../../test/e2e) | The real app with real PTYs behaves | On remote runners, before merge |
-| Visual scenes | [test/e2e/visual](../../test/e2e/visual) | Each screen matches its design reference in three themes | When a screen is added or redesigned |
+| Visual scenes | [test/e2e/visual](../../test/e2e/visual) | Each screen matches its design reference, in every registered theme | When a screen is added or redesigned |
 | Stress | [test/e2e/stress](../../test/e2e/stress) | Many sessions at once; timings are advisory | On demand |
 
 ### End-to-end tests run remotely
 
-A scenario is one file in [test/e2e](../../test/e2e) that launches the built app through
+A scenario is one file, `<feature>/<name>.e2e.mjs`, under
+[test/e2e/scenarios](../../test/e2e/scenarios). It launches the built app through
 `launchElectron` in [test/e2e/harness.mjs](../../test/e2e/harness.mjs), drives it with
 Playwright and exits through `finishScenario`. The window is created hidden when
 `CONDUIT_E2E=1`, and on Linux the harness adds `--ozone-platform=headless` (requirement B4).
@@ -145,8 +146,8 @@ sequenceDiagram
   to shared infrastructure, or to code with no mapping, falls back to the full suite. A fixed
   core set always runs.
 - **Flake policy.** [test/e2e/run-smoke.mjs](../../test/e2e/run-smoke.mjs) retries a failure
-  once. A pass on retry is reported as `FLAKY`, and `FLAKY` fails the run. A release needs a
-  full run with no retries.
+  once. A pass on retry is reported as `FLAKY`, and `FLAKY` fails the run. A scenario
+  that failed or was flaky on a tree also blocks a release of that tree; the fix is a new commit.
 - **Quarantine.** [test/e2e/quarantine.json](../../test/e2e/quarantine.json) lists scenarios
   whose failure is known and tracked. They still run. Editing the file needs review.
 
@@ -156,7 +157,8 @@ The layout and rules are in [test/e2e/README.md](../../test/e2e/README.md).
 
 Green end-to-end tests prove behaviour, not appearance.
 [test/e2e/visual/shoot.mjs](../../test/e2e/visual/shoot.mjs) drives the hidden app to a named
-scene and captures it in the Aero, Aero Dark and Neon themes. Each new or redesigned screen
+scene and captures it in the default theme, or with `--theme=all` in every theme in
+[the registry](../../packages/workspace/themes/registry.ts), which today holds one. Each new or redesigned screen
 gets a scene, and its captures are compared with the reference image under
 [docs/design/reference](../design/reference) before merging.
 
@@ -170,7 +172,7 @@ sequenceDiagram
   participant R as Releases
   participant A as Installed app
   Note over M: npm run release:<br/>bump, date the changelog,<br/>commit on release/vX.Y.Z
-  M->>C: e2e:remote --full
+  M->>C: e2e:remote --release, or --full
   C-->>M: Proof stored for the tree
   Note over M: Fast-forward main.<br/>Tag only if the proof exists
   M->>C: Push the tag
@@ -182,8 +184,10 @@ sequenceDiagram
 ```
 
 - **Tree proof (B5).** The tag step in [tools/release/release.mjs](../../tools/release/release.mjs) refuses to
-  tag unless [test/e2e/ci/ci-full-proof.mjs](../../test/e2e/ci/ci-full-proof.mjs) finds a passing
-  full-suite run for the same git tree: first attempt, full inventory, no failures.
+  tag unless [test/e2e/ci/ci-full-proof.mjs](../../test/e2e/ci/ci-full-proof.mjs) finds proof
+  for the same git tree. Either a full-suite run or a `--release` run will do. A `--release` run
+  covers the scenarios affected since the previous release. No scenario may have failed or been
+  flaky on that tree.
 - **One publisher.** [.github/workflows/release.yml](../../.github/workflows/release.yml)
   builds with `--publish never` and uploads with a single `gh release create`.
 - **Update without stopping agents.** [apps/desktop/main/updater.ts](../../apps/desktop/main/updater.ts) uses
@@ -220,6 +224,5 @@ sequenceDiagram
 ## Known gaps
 
 - A local `verify` can pass without running Semgrep or gitleaks when neither is installed.
-- `check:e2e-sleeps` runs in the local gate but not in the CI workflow.
 - [ADR 0004](../adr/0004-secret-scanning-and-precommit.md) says pre-commit scans for secrets.
   Today pre-commit runs only Biome through lint-staged.

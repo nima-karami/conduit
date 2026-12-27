@@ -1,5 +1,8 @@
 # Handoff: Conduit visual & UX revamp
 
+> **Superseded by [ADR 0010](../../../adr/0010-theme-system.md) (2026-12-24).** The three themes described here
+> were removed. Liquid Night is the one theme: see [UI.md](../../../UI.md). Kept as a record.
+
 ## Overview
 
 A full visual/UX revamp of **Conduit** — an Electron control tower for running several CLI coding

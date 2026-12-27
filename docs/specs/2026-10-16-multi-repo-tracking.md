@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: active
 date: 2026-10-16
 ---
 

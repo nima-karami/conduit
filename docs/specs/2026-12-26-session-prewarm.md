@@ -10,7 +10,7 @@ date: 2026-12-26
 non-blocking … the terminal window [is] more important … the mapping of the file tree (or perhaps some of the files that are
 … modified more recently) … make sure that we don't end up having memory leaks."
 **Builds on:** [Demand-driven resources](2026-11-03-demand-driven-resources.md) (hidden sessions hold no watch and run no
-git) and [Network core](2026-12-22-network-core.md) §2.5 (nothing is asked of a machine before a session is opened).
+git) and [Network core](archive/2026-12-22-network-core.md) §2.5 (nothing is asked of a machine before a session is opened).
 
 ## 1. Problem frame
 

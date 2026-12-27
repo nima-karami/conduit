@@ -1,11 +1,11 @@
 # ADR 0008: One Conduit network: cloud control plane, engines as nodes
 
-**Status:** accepted 2026-12-22 by the owner, not built · **Date:** 2026-12-22
-**Specs:** `docs/specs/2026-12-22-network-core.md`, `docs/specs/2026-12-22-network-people-and-access.md`,
-`docs/specs/2026-12-22-network-library.md` · **Whiteboard:** https://claude.ai/artifact/FTxKLhqVNFV2ssKsRDLMB5
+**Status:** accepted 2026-12-22 by the owner; built and shipped in v0.83.0 (see As built) · **Date:** 2026-12-22
+**Specs:** `docs/specs/archive/2026-12-22-network-core.md`, `docs/specs/archive/2026-12-22-network-people-and-access.md`,
+`docs/specs/archive/2026-12-22-network-library.md` · **Whiteboard:** https://claude.ai/artifact/FTxKLhqVNFV2ssKsRDLMB5
 **Design canvas:** https://claude.ai/artifact/Uxi8ZiJTXqXt6GEcttbz6J
 **Replaces:** the link topology in `docs/architecture/05-links.md` (rules L1 and L2), requirement R7 ("no hosted service, no accounts, no relay")
-in `docs/architecture/README.md`, and the enrollment design in `docs/specs/2026-12-20-conduit-network.md`. ADR 0007's process split stays.
+in `docs/architecture/README.md`, and the enrollment design in `docs/specs/archive/2026-12-20-conduit-network.md`. ADR 0007's process split stays.
 
 ## Context
 
@@ -81,6 +81,17 @@ signs in to, where the machine and the client in use don't matter.
 - The cloud now has a cost, an uptime duty and other people's data. It needs backups, monitoring, a
   security log and account deletion before anyone else is invited.
 - `docs/architecture/05-links.md` is rewritten when the links are removed.
+
+## As built (2026-12-26)
+
+Shipped in v0.83.0. The architecture page is now [05-network.md](../architecture/05-network.md); it replaces
+`05-links.md`, which this ADR names. Still open against the decisions above:
+
+- **Decision 1:** no rotation of device keys was found in the code. Certificates renew, with the same keys.
+- **Decision 2:** for a local HTML preview the engine decides whether a file may be shown, but Desktop reads
+  its bytes from disk (`apps/desktop/main/preview-protocol.ts`). Previews from other machines come from their engine.
+- **Decision 12:** folder Libraries still work beside the network's Library, as
+  [Network library §2.8](../specs/archive/2026-12-22-network-library.md) allows.
 
 ## Rejected
 

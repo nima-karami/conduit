@@ -1,6 +1,6 @@
 # Conduit Network implementation plan
 
-**Spec** [2026-12-20 Conduit Network](../specs/2026-12-20-conduit-network.md)
+**Spec** [2026-12-20 Conduit Network](../specs/archive/2026-12-20-conduit-network.md)
 **Tier** FULL. The network adds independent trust, storage, Engine and browser boundaries with explicit integration points.
 
 ## Architecture

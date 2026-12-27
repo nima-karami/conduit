@@ -10,4 +10,4 @@ access is set in MCP › Roles, where the table gains a Library column and the r
 Settings page.
 
 Next: build directly in the app's design language (owner: "Go ahead and build them"); references are
-the four wireframes in `design/reference/wireframe/`.
+the four wireframes in `docs/design/reference/wireframe/`.

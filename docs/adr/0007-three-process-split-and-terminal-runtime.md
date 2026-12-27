@@ -3,10 +3,12 @@
 **Status:** accepted 2026-11-02 (proposed 2026-11-01, revision 9.1; built on `feat/three-process`,
 see §As built) · **Date:** 2026-11-01
 **Design:** `docs/specs/archive/2026-11-01-three-process-architecture.md` · **Program:**
-`docs/specs/archive/2026-11-01-three-process-program.md` · **Spike:** `docs/specs/2026-11-01-hc-runtime-spike.md`
+`docs/specs/archive/2026-11-01-three-process-program.md` · **Spike:** `docs/specs/archive/2026-11-01-hc-runtime-spike.md`
 · **Reviews:** `docs/runs/2026-11-01-three-process-design/`
 
 > **Status on 2026-12-13.** The app, service and terminal runtime still have separate lifetimes. Since v0.67.0, the app authenticates to the service with a per-start secret. As of v0.75.0, deliberately detached processes on Linux and macOS can survive their terminal session. Those changes supersede the corresponding spike residuals below. The pre-split PTY and MCP paths in Context are historical. The current MCP host is `apps/engine/conduit-mcp/host.ts`.
+
+> **Status on 2026-12-26.** [ADR 0008](0008-one-conduit-network.md) decision 2 replaced "Repo tracking stays in the app" (Consequences): since v0.83.0 the engine does it.
 
 ## Context
 
