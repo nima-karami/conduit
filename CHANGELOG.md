@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A terminal on another machine no longer shows its older text twice after the connection dropped, and it keeps the lines and the place you had. Text still shows twice when the program ended meanwhile.
+
 ## [0.85.0] — 2026-12-27
 
 ### Added
