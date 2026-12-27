@@ -1800,6 +1800,30 @@ describe('LspManager — Workspace Trust (spec 2026-09-23-workspace-trust)', () 
       expect(prompt(t)).toBeNull();
     });
 
+    it('asks nothing about a link to a folder that was declined by its own name, until asked to', async () => {
+      const t = setup({
+        roots: ['/real/project', '/p/link'],
+        files: ['/real/project/go.mod', '/p/link/go.mod'],
+        trusted: [],
+      });
+      t.deps.realRoot = (path) => (path === '/p/link' ? '/real/project' : path);
+      t.realpaths.set('/p/link', '/real/project');
+      await t.open('/real/project/main.go');
+      await flush();
+      await answer(t, 'deny');
+      expect(await t.open('/p/link/main.go')).toMatchObject({ state: 'restricted' });
+      await flush();
+      expect(prompt(t)).toBeNull();
+      const ask = { type: 'lsp:trustRequest', path: '/p/link/main.go', languageId: 'go' } as const;
+      expect(await t.send(1, 'e1', ask)).toEqual({ ok: true, promptId: prompt(t)?.id });
+      expect(prompt(t)).toMatchObject({ folder: '/p/link', real: '/real/project' });
+      await t.show(['/p/link/main.go']);
+      expect(await answer(t, 'trust')).toEqual({ ok: true });
+      await t.ready();
+      expect(t.startServer).toHaveBeenCalledTimes(1);
+      expect(t.statuses.at(-1)?.state).toBe('ready');
+    });
+
     it('asks once more about a link trusted before its real folder was kept', async () => {
       const { t } = linked(['/p/link']);
       await t.open('/p/link/main.go');

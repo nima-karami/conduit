@@ -143,8 +143,11 @@ runScenario('lsp-trust-multi', async ({ app, page, userDataDir, log }) => {
   // ── A linked folder ──
   await promptBox.getByRole('button', { name: /Don.t Trust/ }).click();
   await promptBox.waitFor({ state: 'detached', timeout: 10_000 });
-  const linked = join(mkdtempSync(join(tmpdir(), 'conduit-trust-link-')), 'linked-py');
-  symlinkSync(join(dir, 'py'), linked, 'junction');
+  // A project of its own: the one above was declined, and a link to it raises no new question.
+  const linkDir = mkdtempSync(join(tmpdir(), 'conduit-trust-link-'));
+  writePythonFixture(join(linkDir, 'real-py'));
+  const linked = join(linkDir, 'linked-py');
+  symlinkSync(join(linkDir, 'real-py'), linked, 'junction');
   const linkedSid = await openSession(page, { path: linked });
   await openDoc(app, page, linkedSid, join(linked, 'app', 'main.py'));
   await promptBox.waitFor({ state: 'visible', timeout: 30_000 });
