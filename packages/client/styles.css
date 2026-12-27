@@ -9595,19 +9595,21 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   font-family: var(--font-mono);
   white-space: nowrap;
 }
-/* Header action group: Open file (icon only) and Mark reviewed. Open side-by-side sits between
-   them as a plain .iconbtn, which only needs hiding with the others. Until they show they take no
-   room from the file's name, and then they stand over the end of the row. */
+/* Header action group: open the file, open it side by side, and Mark reviewed. Until it shows it
+   takes no room from the file's name, and then it stands over the end of the row. */
 .rcard__actions {
   position: absolute;
   right: 8px;
   display: flex;
   align-items: center;
   gap: 6px;
+  background: var(--panel);
+  opacity: 0;
   pointer-events: none;
 }
-.rcard__head:is(:hover, :focus-within) .rcard__actions {
-  background: var(--panel);
+.rcard__head:is(:hover, :focus-within) .rcard__actions,
+.rcard--done .rcard__actions {
+  opacity: 1;
   pointer-events: auto;
 }
 /* "Reviewed" stays, beside the name. */
@@ -9616,9 +9618,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .rcard--done .rcard__head:not(:hover, :focus-within) :is(.rcard__open, .rcard__sbs) {
   display: none;
-}
-.rcard__sbs {
-  opacity: 0;
 }
 .rcard__open,
 .rcard__reviewed {
@@ -9634,7 +9633,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   padding: 0 7px;
   cursor: pointer;
   white-space: nowrap;
-  opacity: 0;
 }
 .rcard__reviewed {
   font-family: var(--label-font);
@@ -9642,23 +9640,15 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   text-transform: var(--label-case);
   letter-spacing: var(--label-track);
 }
-.rcard__head:is(:hover, :focus-within) :is(.rcard__open, .rcard__reviewed, .rcard__sbs),
-.rcard__reviewed[aria-pressed="true"] {
-  opacity: 1;
-}
 @media (hover: none) {
   .rcard__head .rcard__actions,
   .rcard--done .rcard__head:not(:hover, :focus-within) .rcard__actions {
     position: static;
+    opacity: 1;
     pointer-events: auto;
   }
   .rcard--done .rcard__head:not(:hover, :focus-within) :is(.rcard__open, .rcard__sbs) {
     display: inline-flex;
-  }
-  .rcard__open,
-  .rcard__reviewed,
-  .rcard__sbs {
-    opacity: 1;
   }
 }
 .rcard__open:hover,

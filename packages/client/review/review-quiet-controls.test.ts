@@ -17,9 +17,8 @@ const QUIET: Array<[control: string, reveal: RegExp]> = [
   ['.review__tools > .iconbtn', /\.review__head:focus-within [^{]*\.review__tools/],
   ['.review__scope', /\.review__head:focus-within [^{]*\.review__scope/],
   ['.review__actionbar', /\.review:is\(:hover, :focus-within\) \.review__actionbar/],
-  ['.rcard__reviewed', /\.rcard__head:is\(:hover, :focus-within\) [^{]*\.rcard__reviewed/],
-  ['.rcard__open', /\.rcard__head:is\(:hover, :focus-within\) [^{]*\.rcard__open/],
-  ['.rcard__sbs', /\.rcard__head:is\(:hover, :focus-within\) [^{]*\.rcard__sbs/],
+  // Holds Open file, Open side-by-side and Mark reviewed.
+  ['.rcard__actions', /\.rcard__head:is\(:hover, :focus-within\) \.rcard__actions/],
   ['.rhunk__acts', /\.rhunk:is\(:hover, :focus-within\) [^{]*\.rhunk__acts/],
 ];
 
