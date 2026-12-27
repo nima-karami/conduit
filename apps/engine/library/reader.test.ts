@@ -735,6 +735,24 @@ it('proposes an edit in a connected folder soon after the Cloud could not be rea
   writeFileSync(join(root, 'local'), 'second');
   await vi.waitFor(() => expect(state.posts.length).toBeGreaterThan(before), 9000);
 }, 15_000);
+it('proposes an edit soon also after many failures', async () => {
+  const { state, mod, dir } = await setup();
+  const root = join(dir, 'files');
+  mkdirSync(root);
+  writeFileSync(join(root, 'local'), 'first');
+  await mod.folders.connect(network, root, 'notes/f', [], await mod.folders.preview(root, []));
+  await mod.refresh();
+  const before = state.posts.length;
+  state.offline = true;
+  for (let i = 0; i < 6; i++) await mod.refresh();
+  // The proposal fails, and so does the refresh it asks for.
+  const failed = vi.fn();
+  state.onOffline = failed;
+  writeFileSync(join(root, 'local'), 'second');
+  await vi.waitFor(() => expect(failed.mock.calls.length).toBeGreaterThan(1), 5000);
+  state.offline = false;
+  await vi.waitFor(() => expect(state.posts.length).toBeGreaterThan(before), 12_000);
+}, 25_000);
 it('keeps when it last heard at least every hour, so that a crash costs little', async () => {
   const { state, mod, dir } = await setup();
   const before = readFileSync(join(dir, 'library.sqlite'));

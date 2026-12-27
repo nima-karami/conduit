@@ -105,6 +105,8 @@ it('tells the lead later when the notice could not be saved at first', async () 
   await settle();
   expect(warn).toHaveBeenCalledOnce();
   expect(tell).not.toHaveBeenCalled();
+  // Other news meanwhile, which fails too, doesn't cancel the next try.
+  expect(() => presence.update([{ ...worker, agents: [] }], [link])).toThrow('full');
   db.exec('DROP TRIGGER full');
   await settle();
   expect(tell).toHaveBeenCalledOnce();

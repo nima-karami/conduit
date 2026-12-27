@@ -134,7 +134,11 @@ export function createLibraryModule({
     cloud,
     mirror,
     () => network.self()?.person,
-    () => void refresh(),
+    () => {
+      // An edit doesn't wait as long as what failed before it.
+      failures = 0;
+      void refresh();
+    },
   );
   const legacy = local && createLocalReads(local, folders);
   const imports = local && createFolderImport(local, folders, () => network.self());
