@@ -83,10 +83,10 @@ an offline machine gets one line at the top, dims what was last read and hides w
 1. For the first 150 ms nothing new is drawn. What was there stays. Most loads end here.
 2. Then the look fades in. It never blocks: the content can be used from the moment it is there.
 3. A look that was seen gives way to the content. One that wasn't seen leaves no trace. Two endings are drawn and the owner chooses:
-   - **Still water (default):** the skeleton lies under slow water that bends it, with soft light passing over. When the content is
+   - **Still water (chosen by the owner):** the skeleton lies under slow water that bends it, with soft light passing over. When the content is
      there, the bars melt into plain dark water (320 ms). Only then the content surfaces, bent and soft, and sharpens as the
      water comes to rest. 1.1 s, readable after about 0.6 s.
-   - **Bubble:** a plain skeleton whose bars breathe in brightness over 2 s, no water. Then the content grows over it as a drop,
+   - **Bubble (not chosen, don't build it):** a plain skeleton whose bars breathe in brightness over 2 s, no water. Then the content grows over it as a drop,
      from the middle or from the click, with the springs of `motion/body.ts`.
 4. After 10 s one line says what it waits for, with Cancel or Try again where the place has one.
 
@@ -452,7 +452,7 @@ Each is drawn as recommended, with the alternative named on the board. None stop
 
 - [high] Header controls — default: version D. Others: A, B, C on the page "Header controls".
 - [high] Side panel — default: A, two panels. Others: B, one tree; C, Changes as the contents list of the review.
-- [high] How loaded content arrives — default: Still water. Other: Bubble.
+- Decided by the owner on 2026-12-26: loaded content arrives as "Still water", not as "Bubble".
 - Decided by the owner on 2026-12-26: the start entrance takes 1.7 s ("Brisk"), not 2.5 s.
 - [high] The bell's number counts only what needs me — default: yes; news is a dot. Today messages count too.
 - [normal] Agents that finished come back into the bell, as News — default: yes. They were taken out of the count on purpose; as a
