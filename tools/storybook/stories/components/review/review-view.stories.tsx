@@ -143,7 +143,10 @@ export const GroupedWithFold: Story = {
   play: async ({ canvas, canvasElement }) => {
     await expect(await canvas.findByRole('heading', { level: 3, name: /Compass/ })).toBeVisible();
     await expect(await canvas.findByTitle('Show all')).toBeVisible();
-    await userEvent.click(await canvas.findByRole('button', { name: 'More review actions' }));
+    const more = await canvas.findByRole('button', { name: 'More review actions' });
+    // Simulated clicks don't hover, and the header's controls show only for the pointer or the keyboard.
+    more.focus();
+    await userEvent.click(more);
     const preview = within(canvasElement.ownerDocument.body);
     await userEvent.click(await preview.findByRole('menuitem', { name: /Keyboard shortcuts/ }));
     await expect(
