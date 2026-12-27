@@ -27,4 +27,12 @@ export const CONDUIT_NETWORK_SCENES = {
   'reports-delivery': scene('sessions', 'reports-retry'),
   history: scene('library', 'history'),
   'limit-reached': scene('library', 'limit-reached'),
+  'locate-missing-home': {
+    storyId: 'components-agents-missinghomestate--on-another-machine',
+    viewport: desktop,
+  },
+  'locate-folder': {
+    storyId: 'components-agents-missinghomestate--locate-on-another-machine',
+    viewport: desktop,
+  },
 };
