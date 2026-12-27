@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
-import { link, lstat, open, readlink, realpath, rename, symlink, unlink } from 'node:fs/promises';
+import { link, lstat, open, readlink, rename, symlink, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { STAGED_PREFIX } from '@conduit/workspace/network/fs-deny';
+import { UNPLACED_FOLDER } from '@conduit/workspace/path-guard';
+import { findPlace } from '@conduit/workspace/place';
 
 export class TakenError extends Error {
   constructor() {
@@ -154,7 +156,10 @@ export async function moveNew(
   { hidden = false, copying }: NewName = {},
 ): Promise<void> {
   const item = await infoOf(from);
-  const linksToo = process.platform !== 'win32';
+  // A Mac has links whose text can't be read, so nobody can make a second one.
+  const linksToo =
+    process.platform !== 'win32' &&
+    (!item.isSymbolicLink() || (await readlink(from).then(Boolean, () => false)));
   let second: Awaited<ReturnType<typeof secondName>>;
   try {
     if (item.isDirectory() || (item.isSymbolicLink() && !linksToo)) {
@@ -193,7 +198,8 @@ export async function moveNew(
 const tails = new Map<string, Promise<unknown>>();
 /** One at a time for each folder: between looking for a free name and taking it, no other move of this process comes. */
 export async function inTurn<T>(folder: string, run: () => Promise<T>): Promise<T> {
-  const key = await realpath(folder);
+  const key = await findPlace(folder);
+  if (key === null) throw new Error(UNPLACED_FOLDER);
   const mine = (tails.get(key) ?? Promise.resolve()).then(run);
   const tail = mine.catch(() => {});
   tails.set(key, tail);

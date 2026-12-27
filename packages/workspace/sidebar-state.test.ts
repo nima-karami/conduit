@@ -160,8 +160,8 @@ describe('advanceAgentRuntime', () => {
   it('moves stateSince only when the own derived state changes', () => {
     const a0 = S('a', { lastActiveAt: 10 });
     const r0 = step(null, [], [a0], {}, 100);
-    // An unrelated broadcast (name, cwd, lastLine) keeps the age.
-    const a1 = { ...a0, name: 'renamed', lastLine: 'x' };
+    // An unrelated broadcast (name, cwd) keeps the age.
+    const a1 = { ...a0, name: 'renamed', cwd: '/x' };
     expect(step(r0, [a0], [a1], {}, 200).stateSince.a).toBe(10);
     // Working starts.
     const a2 = { ...a1, busy: true };

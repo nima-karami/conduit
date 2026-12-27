@@ -168,12 +168,6 @@ export interface Session extends AgentStatusFacts {
   stuckReason?: string;
   /** Runtime-only server fact; an absent value on a legacy record reads as 0. */
   completions?: number;
-  /**
-   * The last non-empty line this session printed, ANSI-stripped and capped (D6). The one
-   * live line under a card's name in every state. Runtime-only: derived from the PTY tail
-   * on the existing coalesced state broadcast, never persisted.
-   */
-  lastLine?: string;
   // Sticky icon kind detected from the terminal title (e.g. running `claude` inside a
   // plain shell sets a Claude title → Claude glyph). Once set it persists across a
   // later /rename. Absent → fall back to the agent-metadata icon (iconForAgent).

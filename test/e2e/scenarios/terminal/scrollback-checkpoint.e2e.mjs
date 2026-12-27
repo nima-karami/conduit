@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { assert, finishScenario, makeLog } from '../../harness.mjs';
 import { until } from '../../helpers/conduit-mcp-helpers.mjs';
 import { ECHO_AGENT, startServer } from '../../helpers/net-helpers.mjs';
@@ -21,30 +21,28 @@ try {
     const { c2 } = server;
     const send = (data) =>
       c2.notify('term.input', { sessionId, generation: started.generation, data });
-    const sawLine = (line) =>
+    // The program names this folder right after its line, so once the server knows it, it has the line.
+    const folder = join(server.work, marker);
+    await mkdir(folder);
+    const arrived = () =>
       c2.events.some(
         (event) =>
           event.type === 'sessions.changed' &&
           event.data.sessions.some(
-            (session) => session.id === sessionId && session.lastLine.includes(line),
+            ({ id, cwd }) => id === sessionId && cwd && basename(cwd) === marker,
           ),
       );
     // Starting and readopting return before the active attach's first paint has finished.
     assert(
       await until(
         () => {
-          if (sawLine('SIZE:')) return true;
-          send('size\r');
+          if (arrived()) return true;
+          send(`in:${folder}\r`);
           return false;
         },
         15_000,
         250,
       ),
-      'fixture terminal did not respond to the readiness probe',
-    );
-    send(`${marker}\r`);
-    assert(
-      await until(() => sawLine(`ECHO:${marker}`), 15_000),
       `server did not receive fixture output for ${marker}`,
     );
   };

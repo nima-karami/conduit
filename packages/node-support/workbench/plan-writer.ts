@@ -1,4 +1,4 @@
-import { realPathLeaf } from '@conduit/workspace/path-guard';
+import { placeOf } from '@conduit/workspace/place';
 import { contentHash } from '@conduit/workspace/review-marks';
 import { planPath, planWriteRefusal, readPlanMarkdownSync, writePlanFile } from './conduit-fs';
 
@@ -33,7 +33,8 @@ export class PlanWriter {
   ): Promise<PlanWriteResult> {
     const refusal = planWriteRefusal(slug, markdown);
     if (refusal) throw new Error(refusal);
-    const key = realPathLeaf(planPath(root, slug));
+    const file = planPath(root, slug);
+    const key = placeOf(file) ?? file;
     const run = async () => {
       if (!canWrite()) throw Error('Plan access changed.');
       return this.compareThenWrite(root, slug, base, markdown);

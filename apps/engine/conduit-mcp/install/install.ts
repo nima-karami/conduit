@@ -31,7 +31,8 @@ import type {
   ProjectSetupRequest,
   ProjectSetupResult,
 } from '@conduit/workspace/conduit-mcp/setup-types';
-import { isInsideRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideRoot } from '@conduit/workspace/path-guard';
+import { entryPlaceOf, placeOf } from '@conduit/workspace/place';
 import { PERMISSION_RULES, withAllowRule } from '../permissions/cli-permissions';
 import {
   backupOnce,
@@ -368,12 +369,13 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
       const realRoot = io.realpathSync(root);
       const target = local ? userTarget('claude', deps) : projectTarget(cli, root, deps);
       const file = target.path;
-      const destination = realPathLeaf(file);
+      const destination = placeOf(file);
+      if (destination === null) return null;
       if (local) {
         if (
           cli !== 'claude' ||
           io.lstatSync(file).isSymbolicLink() ||
-          destination !== path.join(realPathLeaf(path.dirname(file)), path.basename(file))
+          destination !== entryPlaceOf(file)
         )
           return null;
       } else if (!isInsideRoot(destination, realRoot)) return null;
@@ -399,7 +401,7 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
         realRoot,
         destination,
         fingerprint(loaded.read),
-        rule && realPathLeaf(rule.realPath),
+        rule && placeOf(rule.realPath),
         rule && fingerprint(rule),
       ]);
       return { file, key };

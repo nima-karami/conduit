@@ -29,7 +29,8 @@ import {
   parseLibraryPath,
   validRelative,
 } from '@conduit/workspace/library/library-path';
-import { isInsideRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideRoot } from '@conduit/workspace/path-guard';
+import { placeOf } from '@conduit/workspace/place';
 import { collectionsForRole } from './access';
 import { LibraryConfigStore } from './config-store';
 import { openConfined, readPrefix, resolveInSource } from './confine';
@@ -124,7 +125,7 @@ export function createLibraryServer(deps: LocalLibraryDeps): LibraryServer {
       ? 'not_in_collections'
       : 'absent';
   const active = (job: IndexJob) => !signal.aborted && jobs.get(job.source.id) === job;
-  const home = realPathLeaf(deps.home);
+  const home = placeOf(deps.home);
   const privateRoot = store.privateRoot;
   const accessFor = (source: LibrarySource) => sourceAccess(source, privateRoot, signal);
 
@@ -469,7 +470,8 @@ export function createLibraryServer(deps: LocalLibraryDeps): LibraryServer {
     async checkSource(absPath): Promise<SourceCheck> {
       const refused = { verdict: 'refused', message: 'This source is unreadable.' } as const;
       if (!home || !path.isAbsolute(absPath)) return refused;
-      const real = realPathLeaf(absPath);
+      const real = placeOf(absPath);
+      if (real === null) return refused;
       if (isInsideRoot(absPath, privateRoot) || isInsideRoot(real, privateRoot)) {
         return { verdict: 'refused', message: 'Conduit never shares its private data folder.' };
       }

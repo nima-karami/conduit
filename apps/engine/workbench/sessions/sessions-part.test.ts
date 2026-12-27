@@ -28,7 +28,6 @@ const session = (id: string, more: Partial<SessionView> = {}): SessionView => ({
   lastActiveAt: 2,
   attentionReason: null,
   completions: 0,
-  lastLine: 'ready',
   runtime: {
     generation: 1,
     spawn: 'live',

@@ -4,7 +4,8 @@ import { type GitResult, gitFailureOf, mapWithConcurrency, runGit } from '@condu
 import { GIT_TIMEOUT, type GitFailure } from '@conduit/protocol/git';
 import { hasDotSegment } from '../files/canonical-path';
 import { openRegular } from '../files/open-regular';
-import { isInsideRoot, realPathLeaf } from '../files/path-guard';
+import { isInsideRoot } from '../files/path-guard';
+import { entryPlaceOf, placeOf } from '../files/place';
 import type { ChangeDTO, ChangeKind } from '../protocol';
 import { parseNumstatZ } from '../source-control/git-history';
 
@@ -282,11 +283,12 @@ export async function readRepoChanges(
   const needFileList = [...needsFile];
   // A folder in the path may be a symlink out of the repo; only a file that really sits inside
   // the top is opened, so a count never describes a file elsewhere (CON-45 G1 re-review N6).
-  const realTop = realPathLeaf(cwd);
+  const top = placeOf(cwd);
   const counts = await mapWithConcurrency(needFileList, COUNT_CONCURRENCY, (p) => {
     const abs = path.join(cwd, p);
     // The parent, not the file: a symlink leaf is counted as git stores it (countRegularFile).
-    return isInsideRoot(realPathLeaf(path.dirname(abs)), realTop)
+    const entry = entryPlaceOf(abs);
+    return top !== null && entry !== null && isInsideRoot(entry, top)
       ? countLinesOfFile(abs, MAX_FILE_BYTES)
       : Promise.resolve({ lines: 0, oversize: false });
   });
