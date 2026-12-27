@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { run as realRun } from '../../apps/desktop/packaging/mac-signature.mjs';
-import { releaseReadiness } from './mac-environment.mjs';
+import { PREVIEWS, releaseReadiness } from './mac-environment.mjs';
 import {
   createCertificate,
   createThrowaway,
@@ -54,6 +54,14 @@ const PROTECTED = {
   ],
   deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
 };
+const FOR_PREVIEWS = 'repos/owner/app/environments/mac-preview-signing';
+const ONLY_MAIN = [{ name: 'main', type: 'branch' }];
+const UNAPPROVED = { ...PROTECTED, protection_rules: [{ type: 'branch_policy' }] };
+const checks = (context: string) => ({
+  type: 'required_status_checks',
+  parameters: { required_status_checks: [{ context }] },
+});
+const CHECKED_MAIN = [{ type: 'pull_request' }, checks('all-checks')];
 const V_TAGS = [{ name: 'v*', type: 'tag' }];
 
 /** `applies: false` is a GitHub that accepts the settings but doesn't keep them. */
@@ -63,6 +71,7 @@ function fakeGitHub({
   repoSecrets = '',
   envSecrets = '',
   applies = true,
+  main = [] as object[],
 } = {}) {
   let state = environment;
   const rules = [...policies];
@@ -72,6 +81,7 @@ function fakeGitHub({
       return args.includes('--env') ? envSecrets : repoSecrets;
     }
     const path = args.find((a) => a.startsWith('repos/') || a.startsWith('users/'));
+    if (path === 'repos/owner/app/rules/branches/main') return JSON.stringify(main);
     if (path === 'users/owner') return JSON.stringify({ id: 7, type: 'User' });
     if (args.includes('PUT')) {
       const body = JSON.parse(input ?? '');
@@ -90,7 +100,9 @@ function fakeGitHub({
       return '{}';
     }
     if (!state) throw new Error('gh api exited 1: gh: Not Found (HTTP 404)');
-    return JSON.stringify(path === ENVIRONMENT ? state : { branch_policies: rules });
+    return JSON.stringify(
+      path === ENVIRONMENT || path === FOR_PREVIEWS ? state : { branch_policies: rules },
+    );
   };
 }
 
@@ -331,6 +343,64 @@ describe.skipIf(!existsSync(OPENSSL))('Mac signing certificate', () => {
     expect(existsSync(signingFile)).toBe(false);
     expect(me.secrets()).toEqual([]);
     expect(() => createThrowaway({ out }, me.deps)).toThrow(/already exists/);
+  });
+});
+
+describe('the certificate for Previews', () => {
+  const store = async (github: ReturnType<typeof fakeGitHub>) => {
+    await createCertificate({ backup }, owner({ answer: 'no' }).deps);
+    const me = owner({ passwords: [PASSWORD], github });
+    return { me, stored: storeSecrets({ backup, previews: true }, me.deps) };
+  };
+
+  it('goes to a place of its own that only main can use, and says that nobody approves', async () => {
+    const { me, stored } = await store(fakeGitHub({ main: CHECKED_MAIN }));
+    await stored;
+    const [put, post, ...secrets] = me.changes();
+    expect(put.args[3]).toBe(FOR_PREVIEWS);
+    expect(JSON.parse(put.input ?? '')).toEqual({
+      reviewers: [],
+      deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+    });
+    expect(JSON.parse(post.input ?? '')).toEqual({ name: 'main', type: 'branch' });
+    expect(secrets).toHaveLength(2);
+    for (const { args } of secrets) expect(args.join(' ')).toContain('--env mac-preview-signing');
+    expect(me.output.join('\n')).toMatch(/wait for nobody/);
+  });
+
+  it.each([
+    ['has no rules', []],
+    ['needs no pull request', [checks('all-checks')]],
+    ['needs no check', [{ type: 'pull_request' }]],
+    ['needs only another check', [{ type: 'pull_request' }, checks('verify')]],
+  ])('is not stored while main %s', async (_, main) => {
+    const { me, stored } = await store(fakeGitHub({ main }));
+    await expect(stored).rejects.toThrow(/main of owner\/app doesn't require/);
+    expect(me.changes()).toEqual([]);
+  });
+
+  it('is not stored where another branch can use it', async () => {
+    const policies = [...ONLY_MAIN, { name: '*', type: 'branch' }];
+    const { me, stored } = await store(
+      fakeGitHub({ main: CHECKED_MAIN, environment: UNAPPROVED, policies }),
+    );
+    await expect(stored).rejects.toThrow(/only the branch main/);
+    expect(me.changes()).toEqual([]);
+  });
+
+  it('is not used any more once main lost its protection', () => {
+    writeFileSync(signingFile, '{}');
+    const ready = (main: object[]) => {
+      const github = fakeGitHub({ main, environment: UNAPPROVED, policies: ONLY_MAIN });
+      return releaseReadiness({
+        repo: 'owner/app',
+        signingFile,
+        run: (_, args, o) => github(args, o?.input),
+        place: PREVIEWS,
+      });
+    };
+    expect(ready(CHECKED_MAIN)).toEqual({ ready: true });
+    expect(() => ready([])).toThrow(/doesn't require/);
   });
 });
 
