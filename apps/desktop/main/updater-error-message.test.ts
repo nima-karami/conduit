@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { formatRecord } from '@conduit/workspace/logging';
+import { formatRecord } from '@conduit/protocol/log-record';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { isPackaged: true } }));

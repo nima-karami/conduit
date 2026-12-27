@@ -4,13 +4,15 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createLogFile, type LogFile, readLogTail } from '@conduit/node-support/log-file';
 import {
-  buildDiagnosticsHeader,
-  type DiagnosticsInfo,
   type LogLevel,
   type LogRecord,
-  levelEnabled,
   redactRecord,
   redactText,
+} from '@conduit/protocol/log-record';
+import {
+  buildDiagnosticsHeader,
+  type DiagnosticsInfo,
+  levelEnabled,
 } from '@conduit/workspace/logging';
 import { app } from 'electron';
 import { diagnosticsBody, MB } from './diagnostics';

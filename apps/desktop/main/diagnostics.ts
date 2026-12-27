@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { readLogTail } from '@conduit/node-support/log-file';
-import { redactText } from '@conduit/workspace/logging';
+import { redactText } from '@conduit/protocol/log-record';
 
 const SINCE_MS = 24 * 60 * 60 * 1000;
 // Decimal, so that the four logs and the groups above them stay within 5 MB together.

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { formatRecord, type LogRecord, type LogSource } from '@conduit/workspace/logging';
+import { formatRecord, type LogRecord, type LogSource } from '@conduit/protocol/log-record';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../test/helpers/temp-roots';
 import { createLogFile, readLogTail } from './log-file';

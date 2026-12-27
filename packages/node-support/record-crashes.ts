@@ -1,4 +1,4 @@
-import { describeError, type LogRecord } from '@conduit/workspace/logging';
+import { describeError, type LogRecord } from '@conduit/protocol/log-record';
 
 /**
  * Records uncaught errors through `write`, which decides whether logging is on. The monitor event

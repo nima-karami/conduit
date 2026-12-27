@@ -1,3 +1,4 @@
+import type { LogLevel } from '@conduit/protocol/log-record';
 import type { AgentCli } from '@conduit/workspace/conduit-mcp/install-types';
 import type {
   ProjectSetupRequest,
@@ -11,7 +12,6 @@ import type {
 import { qualify, split } from '@conduit/workspace/contracts/machine-id';
 import type { AutoResumeMode } from '@conduit/workspace/contracts/scheduler';
 import type { ServerSettings } from '@conduit/workspace/contracts/server-protocol';
-import type { LogLevel } from '@conduit/workspace/logging';
 import type { AboutInfo } from '@conduit/workspace/protocol';
 import type {
   AppSettings,

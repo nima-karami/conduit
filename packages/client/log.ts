@@ -9,7 +9,7 @@
  * never crash the renderer).
  */
 
-import { describeError } from '@conduit/workspace/logging';
+import { describeError } from '@conduit/protocol/log-record';
 import { isHosted, logToHost } from './bridge';
 
 type Level = 'error' | 'warn' | 'info' | 'debug' | 'trace';

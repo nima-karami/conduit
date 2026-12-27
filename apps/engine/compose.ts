@@ -1,3 +1,4 @@
+import type { LogLevel, LogRecord } from '@conduit/protocol/log-record';
 import { emptyPolicyUi } from '@conduit/workspace/conduit-mcp/ui-types';
 import {
   SERVER_PROTOCOL_GENERATION,
@@ -8,7 +9,7 @@ import {
   type ServerSnapshot,
   versionOrder,
 } from '@conduit/workspace/contracts/server-protocol';
-import { type LogLevel, type LogRecord, levelEnabled } from '@conduit/workspace/logging';
+import { levelEnabled } from '@conduit/workspace/logging';
 import { AUTH_REQUIRED_MESSAGE, secretMatches } from '@conduit/workspace/server-secret';
 import { DEFAULT_SETTINGS } from '@conduit/workspace/settings';
 import { ServerLifecycle, type ShellCore } from './lifecycle/shell';
@@ -21,7 +22,7 @@ import {
   RpcProtocolFault,
 } from './transport/pipe';
 
-/** Keyed by LogLevel so a level added to packages/workspace/logging.ts fails to compile here instead of being refused. */
+/** Keyed by LogLevel so a level added to packages/protocol/log-record.ts fails to compile here instead of being refused. */
 const LOG_LEVELS = {
   off: true,
   error: true,

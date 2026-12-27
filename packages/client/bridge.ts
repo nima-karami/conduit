@@ -1,3 +1,4 @@
+import { describeError, type LogLevel } from '@conduit/protocol/log-record';
 import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { NetworkResult } from '@conduit/protocol/network/result';
 import {
@@ -38,7 +39,6 @@ import type {
 import { qualify, split } from '@conduit/workspace/contracts/machine-id';
 import { awaited, noAnswer } from '@conduit/workspace/contracts/no-answer';
 import { sentBy } from '@conduit/workspace/contracts/sent-by';
-import { describeError, type LogLevel } from '@conduit/workspace/logging';
 import type { LspCallType, LspMessage, LspResult } from '@conduit/workspace/lsp-protocol';
 import type { WriteOptions, WriteResult } from '@conduit/workspace/path-guard';
 import { parsePreviewUrl } from '@conduit/workspace/preview-url';

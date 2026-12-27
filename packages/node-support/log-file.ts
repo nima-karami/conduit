@@ -3,10 +3,12 @@ import * as path from 'node:path';
 import {
   createErrorLimiter,
   formatRecord,
-  LOG_ROLL_BYTES,
-  type LogFileInfo,
   type LogRecord,
   type LogSource,
+} from '@conduit/protocol/log-record';
+import {
+  LOG_ROLL_BYTES,
+  type LogFileInfo,
   logsToDelete,
   shouldRoll,
   tailLines,
