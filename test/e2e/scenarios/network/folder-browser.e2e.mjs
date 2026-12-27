@@ -253,6 +253,41 @@ async function browseRemoteFolders() {
         await chosenIs(made);
         await startSelected(made);
 
+        phase('add a folder to that agent, take it off, undo, and make it the home');
+        const agent = async () => {
+          const { sessions } = await peer.c2.call('events.subscribe');
+          return sessions.find(({ home: at }) =>
+            [made, join(original, JAPANESE)].some((own) => realpathSync(at) === realpathSync(own)),
+          );
+        };
+        const section = (name) => page.locator(`.files__collapse[aria-label$=" ${name}"]`);
+        const menu = async (name, item) => {
+          await section(name).click({ button: 'right' });
+          await page.getByRole('menuitem', { name: item, exact: true }).click();
+        };
+        if (!(await section('新しい app').isVisible()))
+          await page.getByRole('button', { name: /^Files/ }).click();
+        await menu('新しい app', 'Add folder…');
+        await browser.getByRole('listbox').waitFor();
+        await openPath(join(original, JAPANESE));
+        await chosenIs(join(original, JAPANESE));
+        await browser.getByRole('button', { name: 'Choose', exact: true }).click();
+        await page
+          .getByRole('dialog', { name: 'Add folder' })
+          .getByRole('button', { name: 'Add folder', exact: true })
+          .click();
+        await section(JAPANESE).waitFor();
+        assert.equal((await agent()).roots?.length, 1, 'The machine should have the folder');
+        await menu(JAPANESE, 'Remove from session');
+        await section(JAPANESE).waitFor({ state: 'detached' });
+        assert.equal((await agent()).roots?.length ?? 0, 0, 'The machine should have let it go');
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        await section(JAPANESE).waitFor();
+        await menu(JAPANESE, 'Make home');
+        const moved = async () =>
+          realpathSync((await agent()).home) === realpathSync(join(original, JAPANESE));
+        assert(await pollUntil(moved, WAIT), 'The machine should have the new home');
+
         phase('keep the last list while offline and recover when the machine returns');
         await browse();
         const rows = browser.getByRole('option');
