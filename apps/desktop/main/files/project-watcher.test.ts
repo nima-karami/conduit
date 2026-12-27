@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import type * as fs from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { folderKey } from '@conduit/workspace/folder-key';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../../test/helpers/temp-roots';
 import { type FsFire, ProjectWatcher } from './project-watcher';
@@ -485,25 +486,25 @@ it('tells of a folder again once all of it is watched, when that took a while', 
     return Object.assign(new EventEmitter(), { close() {} }) as unknown as fs.FSWatcher;
   };
   const run = (platform: NodeJS.Platform) => {
-    const [fires, lost, suspects] = [vi.fn(), vi.fn(), vi.fn()];
-    const opts = { debounceMs: 1, watch, onLost: lost, onSuspect: suspects, homeDir: '/nobody' };
+    const [fires, ready, suspects] = [vi.fn(), vi.fn(), vi.fn()];
+    const opts = { debounceMs: 1, watch, onReady: ready, onSuspect: suspects, homeDir: '/nobody' };
     const watcher = new ProjectWatcher(fires, { ...opts, platform });
     watcher.setFolders([root]);
-    return { fires, lost, suspects, watcher };
+    return { fires, ready, suspects, watcher };
   };
   const linux = run('linux');
-  expect(linux.lost).not.toHaveBeenCalled();
+  expect(linux.ready).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(linux.fires).toHaveBeenCalledOnce());
   expect(opened).toHaveLength(3);
   // No folder names: which of them changed meanwhile isn't known.
   expect(linux.fires.mock.lastCall?.[0]).toEqual({ root, folders: [root] });
-  expect(linux.lost.mock.calls).toEqual([[[root]]]);
+  expect(linux.ready.mock.calls).toEqual([[folderKey(root), [root]]]);
   expect(linux.suspects).not.toHaveBeenCalled();
   linux.watcher.stop();
 
   const windows = run('win32');
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(windows.fires).not.toHaveBeenCalled();
-  expect(windows.lost).not.toHaveBeenCalled();
+  expect(windows.ready.mock.calls).toEqual([[folderKey(root), []]]);
   windows.watcher.stop();
 });

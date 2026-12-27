@@ -47,6 +47,7 @@ export class ProjectWatcher {
   private readonly watchFn?: WatchFn;
   private readonly onPath?: (absKey: string) => void;
   private readonly onLost?: (folders: readonly string[]) => void;
+  private readonly onReady?: (root: string, unread: readonly string[]) => void;
   private readonly onLive?: (roots: readonly string[]) => void;
   private readonly onWatchLimit?: () => void;
   private readonly platform?: NodeJS.Platform;
@@ -60,6 +61,8 @@ export class ProjectWatcher {
       watch?: WatchFn;
       onPath?: (absKey: string) => void;
       onLost?: (folders: readonly string[]) => void;
+      /** All of this root is watched from here on. `unread`: folders that can have changed before that. */
+      onReady?: (root: string, unread: readonly string[]) => void;
       onLive?: (roots: readonly string[]) => void;
       /** The inotify/fd limit was hit: some folders are no longer watched (the rest still are). */
       onWatchLimit?: () => void;
@@ -74,6 +77,7 @@ export class ProjectWatcher {
     this.watchFn = opts.watch;
     this.onPath = opts.onPath;
     this.onLost = opts.onLost;
+    this.onReady = opts.onReady;
     this.onLive = opts.onLive;
     this.onWatchLimit = opts.onWatchLimit;
     this.platform = opts.platform;
@@ -147,7 +151,12 @@ export class ProjectWatcher {
           onSkip: (rel, err) => this.log?.(`skipped unreadable folder ${dir}/${rel}: ${err}`),
           // A folder that took a while to watch can have changed meanwhile, without an event.
           onReady: () => {
-            if (!opening) this.missed(key);
+            const unread = opening ? [] : this.foldersUnder(key);
+            this.onReady?.(
+              key,
+              unread.map((i) => this.folders[i]),
+            );
+            if (unread.length) this.listAgain(unread);
           },
         },
         (event, filename) => this.onEvent(key, filename ?? '', event),
@@ -172,8 +181,12 @@ export class ProjectWatcher {
   private missed(key: string): void {
     const hit = this.foldersUnder(key);
     this.onLost?.(hit.map((i) => this.folders[i]));
+    this.listAgain(hit);
+  }
+
+  private listAgain(folders: number[]): void {
     this.dirs = null;
-    this.mark(hit);
+    this.mark(folders);
   }
 
   private lost(key: string): void {
