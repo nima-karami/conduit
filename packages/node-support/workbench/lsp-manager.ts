@@ -40,6 +40,7 @@ import {
   isWithin,
   type RootResolution,
   type ServerRoot,
+  serverKeyFor,
   toLexicalPath,
 } from './lsp-root';
 import type { LspLog, LspServerHandle } from './lsp-server';
@@ -414,8 +415,15 @@ export class LspManager {
 
   /** A server runs by its folder's name, so a link that moved takes it to another folder. */
   private stoppedByMove(rec: ServerRecord): boolean {
-    if (!rec.handle || this.isRootTrusted(rec)) return false;
+    if (this.isRootTrusted(rec)) {
+      // The folder is back: no trust question would ever start it again.
+      if (rec.state === 'restricted' && !rec.handle) this.setState(rec, 'stopped');
+      return false;
+    }
+    if (!rec.handle) return false;
     this.applyTrust();
+    // Nobody declined the folder that the link leads to now.
+    this.denied.delete(this.folderId(rec.workspaceRoot));
     return true;
   }
 
@@ -776,10 +784,18 @@ export class LspManager {
   ): ServerRecord {
     const key = this.scoped(client, root.key);
     const existing = this.servers.get(key);
-    if (existing) return existing;
+    if (existing) {
+      // Another name for the folder can be trusted when the one it was opened by no longer is.
+      if (existing.state === 'restricted' && !existing.handle) {
+        existing.lexicalRoot = root.root;
+        existing.workspaceRoot = root.workspaceRoot;
+      }
+      return existing;
+    }
     const rec: ServerRecord = {
       key,
-      publicKey: root.key,
+      // Not `root.key`: that says where a link leads.
+      publicKey: serverKeyFor(primaryLanguageId(spec), root.root),
       client: this.deps.documentIdentity ? client : undefined,
       spec,
       realRoot: root.realRoot,
@@ -1424,6 +1440,7 @@ export class LspManager {
       }
       if (this.deps.canUse && !this.deps.canUse(clientId(client), msg.path, rec.lexicalRoot))
         return { kind: 'unavailable', reason: 'restricted' };
+      if (this.stoppedByMove(rec)) return { kind: 'unavailable', reason: 'restricted' };
       const current = () => {
         const entry = doc.clients.get(client);
         return entry?.version === msg.version && entry.text === doc.text;
