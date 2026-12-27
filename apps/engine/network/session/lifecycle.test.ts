@@ -196,6 +196,9 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
   await vi.waitFor(() => expect(warn).toHaveBeenCalled(), 5000);
   expect(followed).toHaveBeenCalledWith(expect.objectContaining({ t: 'directory' }));
   disk.exec('DROP TRIGGER full');
+  cloud.setSpaces(spaces);
+  const saved = disk.prepare('SELECT space FROM engine_space_people');
+  await vi.waitFor(() => expect(saved.all()).toContainEqual({ space: late }), 5000);
   await settings.handle('machine.change', { set: 'remoteAccess', to: false });
   expect(life.active()).toBe(false);
   await vi.waitFor(async () => expect(await sessions()).toEqual([]), {

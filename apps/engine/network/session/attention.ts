@@ -160,8 +160,8 @@ export function createWorkerPresence(
         update(machines, links);
       } catch {
         // Nothing else catches here, and a full disk gets space again.
-        warn();
         later(machines, links, settleMs);
+        warn();
       }
     }, wait);
     again.unref();

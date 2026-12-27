@@ -622,8 +622,8 @@ export function createDomain(deps: DomainDeps): Domain {
     const pending = new Promise<void>((resolve) => {
       atomicWriteFile(file(name), text, (err) => {
         if (err) {
-          log.error('persist', `${name} write failed: ${String(err)}`);
           failed?.();
+          log.error('persist', `${name} write failed: ${String(err)}`);
         }
         resolve();
       });
