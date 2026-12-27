@@ -1,7 +1,8 @@
 import { devNull } from 'node:os';
 import { withGitEnv } from '@conduit/git/git-exec';
 import type { RemoteAction } from '@conduit/protocol/network/access';
-import { isInsideAnyRealRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideAnyRealRoot } from '@conduit/workspace/path-guard';
+import { placeOf, samePlace } from '@conduit/workspace/place';
 import { createRepoLocator, type Located, locate } from '../../network/remote-operations/git-guard';
 import { type PinnedRepo, readNeutralEnv } from '../../network/remote-operations/git-neutral';
 import { permitted, type WindowScope } from './scope';
@@ -63,6 +64,8 @@ export async function repository(
   gitDirectoryRoots?: readonly string[],
 ): Promise<Located | { kind: 'config'; message: string }> {
   if (!permitted(d, dir, id, action)) return { kind: 'refused' };
+  const folder = placeOf(dir);
+  if (folder === null && !d.owner) return { kind: 'refused' };
   try {
     let configReason = '';
     const result = d.owner
@@ -74,7 +77,7 @@ export async function repository(
               if (reason.startsWith('git_config_'))
                 configReason = reason.slice('git_config_'.length);
             },
-            realPathLeaf(dir),
+            folder ?? dir,
             d.roots(id),
             { configRoots: d.roots(), gitDirectoryRoots },
           ),
@@ -118,8 +121,7 @@ export async function readRepository<T>(
 ) {
   if (d.owner) return read();
   const repo = await repository(d, root);
-  if (repo.kind !== 'repo' || realPathLeaf(root) !== realPathLeaf(repo.top))
-    throw Error('No access');
+  if (repo.kind !== 'repo' || !samePlace(root, repo.top)) throw Error('No access');
   located(pinned(repo.env));
   return withRemoteGit(d, repo.env, () => permitted(d, root), read);
 }

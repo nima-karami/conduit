@@ -16,7 +16,7 @@ import { runGitBin } from '@conduit/git/git-exec';
 import { watchDirWhilePresent } from '@conduit/node-support/watch-dir';
 import { MAX_DOCUMENT_BYTES } from '@conduit/node-support/workbench/conduit-fs';
 import { folderKey } from '@conduit/workspace/folder-key';
-import * as guard from '@conduit/workspace/path-guard';
+import * as places from '@conduit/workspace/place';
 import type { HostToWebview } from '@conduit/workspace/protocol';
 import type { Session } from '@conduit/workspace/types';
 import { expect, it, vi } from 'vitest';
@@ -1469,7 +1469,7 @@ it('yields during 40,000 remote writes and resolves their shared directory a bou
   });
   const run = gitExec.runGit;
   const spy = vi.spyOn(gitExec, 'runGit');
-  const resolve = vi.spyOn(guard, 'realPathLeaf');
+  const resolve = vi.spyOn(places, 'placeOf');
   try {
     await fixture(root);
     const names = Array.from({ length: 40000 }, (_, i) => `item-${i}`);

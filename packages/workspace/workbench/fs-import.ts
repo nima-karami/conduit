@@ -1,6 +1,6 @@
-import { realpath } from 'node:fs/promises';
 import * as path from 'node:path';
-import { isInsideAnyRealRoot, isInsideAnyRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { confined } from '@conduit/workspace/path-guard';
+import { findPlace } from '@conduit/workspace/place';
 import { type ConflictPolicy, isInsideOrEqual, resolveConflict } from './conflict';
 import { takesRoot } from './fs-mutations';
 import { type MoveIo, stagedMove } from './staged-move';
@@ -35,16 +35,14 @@ export async function fsImport(
   if (!allowed().length) return { ok: false, error: 'No open workspace to import into.' };
 
   const absTarget = path.resolve(targetDir);
-  const target = realPathLeaf(absTarget);
-  const refusal = `Refusing to import outside the workspace: ${targetDir}`;
+  const first = confined(targetDir, allowed(), undefined, 'import');
+  if (!first.ok) return first;
+  const target = first.place;
   const checkedRoots = () => {
     const roots = allowed();
-    if (
-      realPathLeaf(absTarget) !== target ||
-      !isInsideAnyRoot(absTarget, roots) ||
-      !isInsideAnyRealRoot(target, roots)
-    )
-      throw new Error(refusal);
+    const now = confined(targetDir, roots, undefined, 'import');
+    if (!now.ok) throw new Error(now.error);
+    if (now.place !== target) throw new Error('The target folder changed.');
     return roots;
   };
 
@@ -59,17 +57,18 @@ export async function fsImport(
       if (!src) continue;
       const absSrc = path.resolve(src);
       // A dropped link would lead nowhere from its new folder, so what it leads to is copied.
-      const from = await realpath(absSrc);
+      const from = await findPlace(absSrc);
+      if (from === null)
+        return { ok: false, error: `Conduit can't tell where this really is: ${src}` };
       if (isInsideOrEqual(target, from))
         return { ok: false, error: 'Cannot put a folder inside itself.' };
       const to = path.join(target, path.basename(absSrc));
-      const conflict = resolveConflict(from, to, policy, checkedRoots().map(realPathLeaf));
+      const conflict = resolveConflict(from, to, policy, checkedRoots());
       if ('result' in conflict) return conflict.result;
       const { dest, replace, next } = conflict;
       const beforePlace = () => {
         const roots = checkedRoots();
-        if (!isInsideAnyRealRoot(dest, roots)) throw new Error(refusal);
-        if (replace && takesRoot(dest, roots.map(realPathLeaf)))
+        if (replace && takesRoot(dest, roots))
           throw new Error('Refusing to replace a workspace root.');
       };
       beforePlace();

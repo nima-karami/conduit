@@ -1,6 +1,6 @@
 // Facts about raw PTY output that don't depend on what the program means by it. Pure; escape
-// sequences are hand-scanned for the same reason as apps/engine/sessions/last-line.ts `stripAnsi`.
-import { stripAnsi } from './last-line';
+// sequences are hand-scanned for the same reason as apps/engine/sessions/ansi.ts `stripAnsi`.
+import { stripAnsi } from './ansi';
 
 const BEL = 0x07;
 const CSI = 0x5b; // '['

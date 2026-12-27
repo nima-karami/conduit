@@ -3,6 +3,7 @@ import {
   cleanStatusText,
   STATUS_MESSAGE_LIMIT,
   STATUS_TITLE_LIMIT,
+  withoutMovingSign,
 } from '@conduit/workspace/agent-status-text';
 import type { ScreenSnapshot } from '@conduit/workspace/conduit-mcp/screen-verdict';
 import type { DisplayFacts, TerminalEndReason } from '@conduit/workspace/contracts/frames';
@@ -40,8 +41,6 @@ import { PaintCollector } from '@conduit/workspace/paint-collector';
 import type { TermGeometry } from '@conduit/workspace/protocol';
 import type { SpawnSpec } from '@conduit/workspace/types';
 import type { TokenStorePort } from '../contracts/server-ports';
-import { lastNonEmptyLines } from '../sessions/last-line';
-import { appendScrollback } from '../sessions/scrollback-persistence';
 import { ServerScreens } from './screens';
 
 /** What the runtime records into: the ring, on the credit path (D18). */
@@ -71,8 +70,6 @@ export interface HcRuntimeDeps {
   screenBacklogMaxBytes?: number;
 }
 
-/** Same bound as today's PtyHost lastLine tail. */
-const TAIL_CHARS = 4096;
 // hc 0.1.23 wire.rs (MAX_PENDING) and viewers.rs (paint_state).
 const OBSERVER_PAINT_MAX_BYTES = 4 * 1024 * 1024;
 const OBSERVER_REPAINT = '\x18\x1b[!p';
@@ -157,8 +154,8 @@ export function exitReasonOf(
 /** Wire words → C1 (three-process-architecture §hc invariants); any other word is no status. */
 function mapRecord(status: HcStatus | null | undefined): ReportedRecord | null {
   if (!status) return null;
-  const msg = cleanStatusText(status.msg, STATUS_MESSAGE_LIMIT);
-  const title = cleanStatusText(status.title, STATUS_TITLE_LIMIT);
+  const msg = cleanStatusText(withoutMovingSign(status.msg), STATUS_MESSAGE_LIMIT);
+  const title = cleanStatusText(withoutMovingSign(status.title), STATUS_TITLE_LIMIT);
   const fields = {
     ...(status.app === undefined ? {} : { app: status.app }),
     ...(msg === undefined ? {} : { msg }),
@@ -241,7 +238,6 @@ export class HcTerminalRuntime implements TerminalRuntime {
   private readonly byAddress = new Map<string, Tracked>();
   private readonly lastSize = new Map<string, TermGeometry>();
   private readonly lastFacts = new Map<string, DisplayFacts>();
-  private readonly tails = new Map<string, string>();
   /** Every spawn this process has in flight, by launch id (C1 reconcile step 2). */
   private readonly inFlight = new Map<string, Launch>();
   private readonly listeners = new Set<(e: RuntimeEvent) => void>();
@@ -312,7 +308,6 @@ export class HcTerminalRuntime implements TerminalRuntime {
   forgetSession(sessionId: string): void {
     this.lastSize.delete(sessionId);
     this.lastFacts.delete(sessionId);
-    this.tails.delete(sessionId);
   }
 
   /** ShellCore.idleState's live count: every live terminal of ours but the supervisor's (F4). */
@@ -626,12 +621,12 @@ export class HcTerminalRuntime implements TerminalRuntime {
     };
   }
 
-  screen(sessionId: string): Promise<ScreenSnapshot | null> {
-    return this.screens.snapshot(sessionId);
+  private titled(sessionId: string, title: string): void {
+    this.emit({ type: 'title', sessionId, title: withoutMovingSign(title) });
   }
 
-  tailLines(sessionId: string, n: number): string[] {
-    return lastNonEmptyLines(this.tails.get(sessionId) ?? '', n);
+  screen(sessionId: string): Promise<ScreenSnapshot | null> {
+    return this.screens.snapshot(sessionId);
   }
 
   async kill(sessionId: string): Promise<void> {
@@ -839,10 +834,6 @@ export class HcTerminalRuntime implements TerminalRuntime {
       }
       this.deps.ring.append(t.sessionId, text, t.ptySize);
       stream.credit(bytes.byteLength);
-      this.tails.set(
-        t.sessionId,
-        appendScrollback(this.tails.get(t.sessionId) ?? '', text, TAIL_CHARS),
-      );
       this.screens.feed(t.sessionId, text);
       this.emit({ type: 'data', sessionId: t.sessionId, generation: t.generation, data: text });
     });
@@ -909,7 +900,6 @@ export class HcTerminalRuntime implements TerminalRuntime {
     t.exit = { exitCode: code, reason, output };
     if (this.sessions.get(t.sessionId) === t) this.sessions.delete(t.sessionId);
     if (this.byAddress.get(t.address) === t) this.byAddress.delete(t.address);
-    this.tails.delete(t.sessionId);
     if (!t.retiring)
       this.emit({ type: 'exit', sessionId: t.sessionId, generation: t.generation, code, reason });
     if (reason !== 'lost') void this.remove(t.address);
@@ -947,7 +937,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
       sessionId: t.sessionId,
       status: mapStatus(t, record),
     });
-    if (record.title) this.emit({ type: 'title', sessionId: t.sessionId, title: record.title });
+    if (record.title) this.titled(t.sessionId, record.title);
     return { ...this.view(t), labels: asLabels(record.labels) };
   }
 
@@ -1092,8 +1082,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
         sessionId: t.sessionId,
         status: mapStatus(t, e.data),
       });
-    else if (e.type === 'title')
-      this.emit({ type: 'title', sessionId: t.sessionId, title: e.data.title });
+    else if (e.type === 'title') this.titled(t.sessionId, e.data.title);
     else if (e.type === 'size') {
       const size = { cols: e.data.cols, rows: e.data.rows };
       t.size = size;

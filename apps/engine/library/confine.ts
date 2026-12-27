@@ -2,7 +2,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { RefusalReason } from '@conduit/workspace/contracts/library';
 import { validRelative } from '@conduit/workspace/library/library-path';
-import { isInsideRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideRoot } from '@conduit/workspace/path-guard';
+import { placeOf } from '@conduit/workspace/place';
 import { neverServedReason } from './never-served';
 
 type Refused = { ok: false; reason: RefusalReason };
@@ -22,7 +23,8 @@ export function resolveInSource(
     !neverServedReason(target, root) ||
     (structuralHeading && target === abs && !neverServedReason(path.join(target, 'skills'), root));
   if (!permitted(abs)) return refuse('never_served');
-  const real = realPathLeaf(abs);
+  const real = placeOf(abs);
+  if (real === null) return refuse('absent');
   if (!isInsideRoot(real, root)) return refuse('symlink_out');
   if (!permitted(real)) return refuse('never_served');
   try {
@@ -42,11 +44,9 @@ export function openConfined(
   try {
     fd = fs.openSync(checked.abs, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     const opened =
-      process.platform === 'linux'
-        ? fs.realpathSync(`/proc/self/fd/${fd}`)
-        : fs.realpathSync.native(checked.abs);
+      process.platform === 'linux' ? fs.realpathSync(`/proc/self/fd/${fd}`) : placeOf(checked.abs);
     const stat = fs.fstatSync(fd);
-    if (!samePath(opened, checked.real)) return refuse('symlink_out');
+    if (opened === null || !samePath(opened, checked.real)) return refuse('symlink_out');
     if (!stat.isFile()) return refuse('absent');
     if (process.platform !== 'linux') {
       const current = fs.statSync(opened);

@@ -43,7 +43,6 @@ const view = (more: Partial<SessionView> = {}): SessionView => ({
   lastActiveAt: 2,
   attentionReason: null,
   completions: 0,
-  lastLine: '',
   runtime: { generation: 1, spawn: 'live', reportedStatus: null, lastSize: null },
   ...more,
 });
@@ -102,7 +101,7 @@ it.each([ben, 'local'] as const)(
 
 it('looks again at a repository when a turn of its agent ends', async () => {
   const { project, change } = await setup();
-  change({ lastLine: 'still working' });
+  change({ name: 'Another name' });
   expect(project.turnEnded).not.toHaveBeenCalled();
   change({ status: 'exited' });
   expect(project.turnEnded).toHaveBeenCalledExactlyOnceWith('s');
@@ -138,7 +137,7 @@ it('follows the folders of a session, and access that changed', async () => {
   const { project, change, accessChanged } = await setup();
   const { sync } = project;
   vi.mocked(sync).mockClear();
-  change({ lastLine: 'working' });
+  change({ name: 'Another name' });
   expect(sync).not.toHaveBeenCalled();
   change({ roots: ['/w/more'] });
   expect(sync).toHaveBeenCalled();

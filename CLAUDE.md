@@ -53,7 +53,7 @@ spec/ADR/test, not here.
 
 **Security (host-enforced; the renderer is never load-bearing)**
 - `conduit-preview:` confinement is in `apps/engine/workbench/preview/confine.ts`: one token per root = one
-  origin; every path checked with `isInsideRoot` AND `realPathLeaf` against **that token's** root;
+  origin; every path checked with `isInsideRoot` AND `findPlace` against **that token's** root;
   URL hand-parsed because `new URL()` collapses `..`. Any widening is a security change (ADR 0005).
 - Web-tab popups are on; only `createGuestOpenGate` (`apps/desktop/main/workbench/webview-guard.ts`) — a fresh real
   gesture per open — keeps them from being a page→OS-browser channel.

@@ -6,6 +6,7 @@ import type {
 } from '../contracts/agent-identity';
 import { sessionNameFromPath } from '../sessions/session-name';
 import type { Session } from '../types';
+import { withoutMovingSign } from './agent-status-text';
 import { commandLeaf } from './launch-args';
 
 export const MAX_SESSION_LABEL_CHARS = 80;
@@ -74,7 +75,8 @@ export function restoreNaming(session: Session): SessionNamingState {
   if (state.naming === 'decoupled')
     return {
       version: 1,
-      name: state.name,
+      // Saved by a version that still took the sign for part of the name.
+      name: (state.followTerminalTitle === true && withoutMovingSign(state.name)) || state.name,
       revision: state.revision,
       naming: 'decoupled',
       followTerminalTitle: isPlainShell(session.agentId) && state.followTerminalTitle === true,

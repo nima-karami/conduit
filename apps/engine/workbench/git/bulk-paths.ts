@@ -3,7 +3,8 @@ import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { hasDotSegment } from '@conduit/workspace/canonical-path';
 import { isEnginePathDenied } from '@conduit/workspace/network/fs-deny';
-import { isInsideRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideRoot } from '@conduit/workspace/path-guard';
+import { type Place, placeOf } from '@conduit/workspace/place';
 
 // A tracked child is missing too when a file has replaced its parent directory.
 function entryAt(file: string) {
@@ -22,8 +23,9 @@ export async function writablePaths(
   files: string[],
   allow: (file: string) => boolean,
 ) {
-  const realRoot = realPathLeaf(root);
-  const parents = new Map([[root, realRoot]]);
+  const realRoot = placeOf(root);
+  if (realRoot === null) return [];
+  const parents = new Map<string, Place>([[root, realRoot]]);
   const accepted: string[] = [];
   let turn = performance.now();
   for (const rel of files) {
@@ -36,16 +38,17 @@ export async function writablePaths(
     if (isEnginePathDenied(file) || !allow(file)) continue;
     const dir = path.dirname(file);
     let parent = parents.get(dir);
-    if (!parent) {
-      parent = realPathLeaf(dir);
+    if (parent === undefined) {
+      parent = placeOf(dir);
       parents.set(dir, parent);
     }
-    if (parent !== realRoot && !isInsideRoot(parent, realRoot)) continue;
+    if (parent === null || !isInsideRoot(parent, realRoot)) continue;
     const entry = entryAt(file);
     if (rel.endsWith('/') || (entry?.isDirectory() && entryAt(path.join(file, '.git')))) continue;
     let real = parent === dir ? file : path.join(parent, path.basename(file));
     if (entry?.isSymbolicLink()) {
-      real = realPathLeaf(file);
+      // Git keeps a link as itself, so one that leads nowhere is judged by where it is.
+      real = placeOf(file) ?? real;
       if (!isInsideRoot(real, realRoot)) continue;
     }
     if (real !== file && (isEnginePathDenied(real) || !allow(real))) continue;

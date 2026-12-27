@@ -180,7 +180,10 @@ describe('a root stored through expandShortNames keeps confinement exactly as st
       file,
       osRealPath,
     );
-    expect(before).toMatchObject({ ok: false, detail: 'Resolves outside the workspace.' });
+    expect(before).toMatchObject({
+      ok: false,
+      detail: 'Outside the workspace, or its real place is not known.',
+    });
   });
 
   it('rejects lexical traversal outside the canonical root', async () => {
@@ -211,7 +214,7 @@ describe('a root stored through expandShortNames keeps confinement exactly as st
     expect(v).toMatchObject({
       ok: false,
       reason: 'blocked',
-      detail: 'Resolves outside the workspace.',
+      detail: 'Outside the workspace, or its real place is not known.',
     });
   });
 

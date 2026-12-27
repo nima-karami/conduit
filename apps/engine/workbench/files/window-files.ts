@@ -37,6 +37,8 @@ export interface WindowFilesDeps {
   emit(message: HostToWebview): void;
   trash(path: string): Promise<void>;
   moves: Pick<UnfinishedMoves, 'begin'>;
+  /** Conduit's own folder, where an item is deleted for good. */
+  deleting: string;
   ignored: IgnoredNames;
   /** How many names a folder may hold for a client that isn't the owner's to move it. */
   lookThrough?: number;
@@ -183,7 +185,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
         return remove(request.path, roots, d.trash);
       case 'removePermanent':
         if (!reach.erases) return Promise.resolve({ ok: false, error: ONLY_OWNER });
-        return removePermanent(request.path, roots);
+        return removePermanent(request.path, roots, d.deleting);
     }
   }
 
@@ -217,7 +219,9 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
   ): Promise<T | { ok: false; error: string }> {
     let release: (() => void) | undefined;
     try {
-      if ((await allowed(paths, reach)).length < paths.length)
+      // What is taken along whole is asked about by `refusal`, as an entry: a link can lead nowhere.
+      const opened = paths.filter((path) => !whole.includes(path));
+      if ((await allowed(opened, reach)).length < opened.length)
         return { ok: false, error: NO_ACCESS };
       const denies = reach.here ? undefined : await gitWriteDenied(warn);
       if (denies && paths.some(denies)) return { ok: false, error: NO_ACCESS };

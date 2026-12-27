@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { cleanStatusText, STATUS_MESSAGE_LIMIT, STATUS_TITLE_LIMIT } from './agent-status-text';
+import {
+  cleanStatusText,
+  STATUS_MESSAGE_LIMIT,
+  STATUS_TITLE_LIMIT,
+  withoutMovingSign,
+} from './agent-status-text';
+
+describe('withoutMovingSign', () => {
+  it.each([
+    ['✳ Claude Code', 'Claude Code'],
+    ['◐ Claude Code', 'Claude Code'],
+    ['◑ Claude Code', 'Claude Code'],
+    ['⠋ project', 'project'],
+    ['⠙ project', 'project'],
+    ['⠙', ''],
+    ['project ⠙', 'project ⠙'],
+    ['★ Main', '★ Main'],
+    ['⠓⠑⠇⠇⠕ ⠺⠕⠗⠇⠙', '⠓⠑⠇⠇⠕ ⠺⠕⠗⠇⠙'],
+    ['Fix the login', 'Fix the login'],
+    [undefined, undefined],
+  ])('%s is %s', (title, shown) => expect(withoutMovingSign(title)).toBe(shown));
+});
 
 describe('cleanStatusText', () => {
   it.each([null, true, 1, {}, '', '  ', '\u200b', 'a\nb', '\u001f', '\u007f', '\u0085', '\u009f'])(

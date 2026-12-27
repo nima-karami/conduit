@@ -44,7 +44,6 @@ const view = (id: string, home: string): SessionView => ({
   lastActiveAt: 2,
   attentionReason: null,
   completions: 0,
-  lastLine: '',
   runtime: { generation: 1, spawn: 'live', reportedStatus: null, lastSize: null },
 });
 

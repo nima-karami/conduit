@@ -12,6 +12,8 @@ import {
   serializeReviewNotesArtifact,
 } from '@conduit/workspace/conduit-store';
 import { readRegular, readRegularSync } from '@conduit/workspace/open-regular';
+import { UNPLACED_FOLDER } from '@conduit/workspace/path-guard';
+import { checkEntries, placeOf } from '@conduit/workspace/place';
 import {
   type PlanCommentsData,
   restorePlanComments,
@@ -131,7 +133,9 @@ function writeAtomic(target: string, text: string, current: () => unknown): Prom
   const key = process.platform === 'win32' ? absolute.toLowerCase() : absolute;
   const replace = async () => {
     current();
-    await replaceAtomic(absolute, text);
+    const place = placeOf(absolute);
+    if (place === null) throw Error(UNPLACED_FOLDER);
+    await replaceAtomic(place, text);
   };
   const previous = writeTails.get(key);
   const write = previous ? previous.then(replace, replace) : replace();
@@ -154,9 +158,20 @@ async function replaceAtomic(target: string, text: string): Promise<void> {
     // save keeps its mode and refuses a read-only file, as a save in the editor does.
     const replace = await checkReplaceable(target);
     if (!replace.ok) throw new Error(replace.error);
-    await fs.promises.writeFile(tmp, text, 'utf8');
+    checkEntries(tmp, target);
+    const staged = await fs.promises.open(tmp, 'wx');
+    try {
+      // Asked of the empty file: the text never goes to a folder that took this one's place.
+      checkEntries(tmp, target);
+      await staged.writeFile(text, 'utf8');
+    } finally {
+      await staged.close();
+    }
     if (replace.original) await applyReplacedMode(tmp, replace.original);
-    await renameWithSharingRetry(tmp, target);
+    await renameWithSharingRetry(tmp, target, async () => {
+      checkEntries(tmp, target);
+      fs.renameSync(tmp, target);
+    });
   } catch (err) {
     // Best-effort cleanup of the temp file; never mask the original error.
     await fs.promises.rm(tmp, { force: true }).catch(() => {});

@@ -9,6 +9,7 @@ import {
 import { atomicWriteFileSync } from '@conduit/workspace/atomic-write';
 import { serializeReviewNotesArtifact } from '@conduit/workspace/conduit-store';
 import { readRegularSync } from '@conduit/workspace/open-regular';
+import { entryPlaceOf, placeOf, stillAt } from '@conduit/workspace/place';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import {
   isMark,
@@ -79,10 +80,12 @@ export function createReview(
   const notesFile = (root: string) => path.join(root, '.conduit', 'review-notes.json');
   const allowsNotes = (root: string, action: ReviewAction) => {
     const file = notesFile(root);
+    // The folder too: the file is made and deleted there.
+    const both = [path.dirname(file), file];
     return (
-      contained(file, [root]) &&
+      both.every((at) => contained(at, [root])) &&
       (d.ownerRepo(root, action) ||
-        (permitted(d, root, undefined, action) && permitted(d, file, undefined, action)))
+        [root, ...both].every((at) => permitted(d, at, undefined, action)))
     );
   };
   function visibleIn(root: string, action: ReviewAction) {
@@ -179,6 +182,7 @@ export function createReview(
       const name = 'review-notes.json';
       const file = path.join(dir, name);
       const safe = () => allowsNotes(m.root, action);
+      const [place, entry] = [placeOf(file), entryPlaceOf(file)];
       if (!safe()) {
         if (writing) refused();
         return;
@@ -239,10 +243,15 @@ export function createReview(
       if (patch.op === 'add' && !next.notes.some((note) => note.id === patch.note.id))
         return reply('failed', 'Could not add another review note.');
       if (notesFingerprint(next) !== notesFingerprint(current)) {
-        if (next.notes.length === 0) fs.rmSync(file, { force: true });
-        else {
-          fs.mkdirSync(dir, { recursive: true });
-          atomicWriteFileSync(file, serializeReviewNotesArtifact(next));
+        if (next.notes.length === 0) {
+          // A link goes itself, not what it leads to.
+          if (!entry || !stillAt(entry, entryPlaceOf)) return refused();
+          fs.rmSync(entry, { force: true });
+        } else {
+          if (!place || !stillAt(place)) return refused();
+          fs.mkdirSync(path.dirname(place), { recursive: true });
+          if (!stillAt(place)) return refused();
+          atomicWriteFileSync(place, serializeReviewNotesArtifact(next));
         }
         d.savedNotes?.({ type: 'review:notes', root, notes: next.notes, writeResults: true });
       }
