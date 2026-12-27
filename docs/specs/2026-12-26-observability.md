@@ -244,7 +244,7 @@ Each slice is useful alone and is released alone.
 | 1 | **Fix what we have** ([plan](../plans/2026-12-26-logging-slice-1.plan.md)) | Scroll debugging removed; both logs bounded by size and age; one redaction for both; files readable by their user only | — |
 | 2 | **One record, better errors** ([plan](../plans/2026-12-26-logging-slice-2.plan.md)) | Shared shape and writer; error helper and groups; uncaught errors in every process; supervisor output kept in a file; new Copy diagnostics | 1 |
 | 3 | **Follow an action** ([plan](../plans/2026-12-26-logging-slice-3.plan.md)) | Trace id between app and server; call, session and connection ids logged on both machines; `traceparent` to Conduit Cloud | 2 |
-| 4 | **Conduit Cloud speaks** | Every Cloud writer uses the shared shape, with route, result and time; declared fields; `health.summary`; journal limit; marker test | 2 |
+| 4 | **Conduit Cloud speaks** ([plan](../plans/2026-12-26-logging-slice-4.plan.md)) | Every Cloud writer uses the shared shape, with route, result and time; declared fields; `health.summary`; journal limit; marker test | 2 |
 | 5 | **Google Cloud Logging** | Agent memory measured; logs and Error Reporting on; alerts for errors, restarts, disk and memory. The lead or owner makes the cloud changes | 4, owner's yes |
 | 6 | **Silent errors** | The 139 silent places reviewed one area at a time, network and cloud first; a check that stops new ones | 2 |
 | 7 | **Later** | One trace id across machines; browser client records kept; an action to send logs, which shows what will go | 3 |
