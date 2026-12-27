@@ -286,7 +286,9 @@ describe('the Agents page', () => {
   it('shows skeleton rows first, then the first machine to add, then that there are no agents', async () => {
     const network = createFakeNetwork({ directory: null, status: 'loading' });
     await show(network);
-    expect(main().querySelector('[aria-label="Loading agents"]')).not.toBeNull();
+    expect(main().querySelector('[aria-busy="true"] [role="status"]')?.textContent).toBe(
+      'Loading agents',
+    );
     const empty = { ...demoDirectory, sessions: [], spaces: [], machines: [] };
     await act(async () => network.set(empty, 'online'));
     await click(named('Add your first machine'));
@@ -1258,7 +1260,9 @@ describe('making and changing a space', () => {
     await click(named('Create'));
     expect(main().querySelector('h1')?.textContent).toBe('docs');
     expect(main().textContent).not.toContain('This space is gone');
-    expect(main().querySelector('[aria-label="Loading agents"]')).not.toBeNull();
+    expect(main().querySelector('[aria-busy="true"] [role="status"]')?.textContent).toBe(
+      'Loading agents',
+    );
     await act(async () =>
       network.set({ ...demoDirectory, spaces: [...demoDirectory.spaces, made] }),
     );

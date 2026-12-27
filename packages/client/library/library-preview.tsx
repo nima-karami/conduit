@@ -18,11 +18,13 @@ import {
 import { getLibraryBridge } from '../bridge';
 import { useRemovable } from '../components/row-removal';
 import { IconChevron } from '../icons';
+import { DropMark } from '../loading/loading';
 import { useMovingRows } from '../motion/moving-rows';
 import { type Group, useUnfolding } from '../motion/unfolding';
 import { agentPath, collectionFileCount, matchingExclude, rowExclude } from './library-browser';
 import { libraryError } from './library-state';
 import { LIBRARY_STR as S } from './library-strings';
+import '../components/loading-places.css';
 
 export type LibraryRowAction = (
   collection: LibraryCollection,
@@ -288,11 +290,15 @@ function TreeLabel({
   );
 }
 
-function PreviewMessage({ children }: { children: ReactNode }) {
+function PreviewMessage({ waiting, children }: { waiting?: boolean; children: ReactNode }) {
   return (
     <tr>
       <td colSpan={4}>
-        <small className="library-tree-message" role="status">
+        <small
+          className={waiting ? 'library-tree-message drop-line' : 'library-tree-message'}
+          role="status"
+        >
+          {waiting && <DropMark size={12} />}
           {children}
         </small>
       </td>
@@ -463,7 +469,8 @@ function PreviewNode({
         <td>
           <div className="library-shared">
             {reason && (
-              <span>
+              <span className={pending ? 'drop-line' : undefined}>
+                {pending && <DropMark size={12} />}
                 <span className="library-tag">{reason[0]}</span>
                 {reason[1] && <small> · {reason[1]}</small>}
               </span>
@@ -484,7 +491,7 @@ function PreviewNode({
         </td>
       </tr>
       {open && !entries.length && (
-        <PreviewMessage>
+        <PreviewMessage waiting={!page}>
           {!page ? S.previewLoading : 'error' in page ? page.error : S.previewEmpty}
         </PreviewMessage>
       )}

@@ -139,7 +139,6 @@ export const MCP_STR = {
   },
   attachmentExpired: 'Attachment expired',
   send: 'Send',
-  sending: 'Sending…',
   cancel: 'Cancel',
   close: 'Close',
   openAttachment: 'Open attachment',

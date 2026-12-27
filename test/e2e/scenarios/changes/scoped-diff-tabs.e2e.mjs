@@ -318,7 +318,7 @@ async function reviewCardAtScope(page) {
   await page.waitForFunction(
     () => {
       const card = document.querySelector('.review .rcard[data-path="both.ts"]');
-      return !!card && !card.querySelector('.rcard__notice--loading');
+      return !!card && !card.querySelector('.rcard__body > .still-water[aria-busy="true"]');
     },
     null,
     { timeout: 15000 },

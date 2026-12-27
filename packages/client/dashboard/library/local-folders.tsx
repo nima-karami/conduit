@@ -26,10 +26,12 @@ import {
 import { LibraryPreview, type LibraryRowAction, LibraryTree } from '../../library/library-preview';
 import { libraryError, useLibraryState } from '../../library/library-state';
 import { LIBRARY_STR as S } from '../../library/library-strings';
+import { DropMark, Waiting } from '../../loading/loading';
 import { useConduitMcp } from '../../messages/use-conduit-mcp';
 import { useMovingRows } from '../../motion/moving-rows';
 import { type Group, useUnfolding } from '../../motion/unfolding';
 import { pushToast } from '../../overlays/toast-store';
+import '../../components/loading-places.css';
 
 const ROW_MENU_MIN_WIDTH = 235;
 const PICK_TIMEOUT_MS = 30 * 60_000;
@@ -601,7 +603,9 @@ export function LocalFolders({
         </div>
       )}
       {!library.available && <p>{S.unavailable}</p>}
-      {library.available && !config && !library.error && <p role="status">{S.loading}</p>}
+      {library.available && !config && !library.error && (
+        <Waiting kind="rows" label={S.loading} room={216} />
+      )}
       {config && (
         <div className="library-browser">
           <aside
@@ -1069,7 +1073,12 @@ export function LocalFolders({
                   )}
                 </span>
               )}
-              {checking && <span role="status">{S.check}</span>}
+              {checking && (
+                <span className="drop-line" role="status">
+                  <DropMark size={12} />
+                  {S.check}
+                </span>
+              )}
             </footer>
           </section>
         </div>

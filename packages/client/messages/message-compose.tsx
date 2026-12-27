@@ -16,6 +16,7 @@ import { canSave } from '../bridge';
 import { Segmented } from '../components/segmented';
 import { SelectField } from '../components/select-field';
 import { requestHost } from '../host-request';
+import { DropMark } from '../loading/loading';
 import { useChips } from '../motion/chips';
 import {
   type ComposeAttempt,
@@ -516,8 +517,10 @@ export function MessageCompose({
           className="btn btn--primary btn--sm"
           disabled={!canSend}
           title={MCP_STR.composeSendShortcut}
+          aria-busy={phase.t === 'sending' || undefined}
         >
-          {phase.t === 'sending' ? MCP_STR.sending : MCP_STR.send}
+          {phase.t === 'sending' && <DropMark size={12} />}
+          {MCP_STR.send}
         </button>
         <button
           type="button"

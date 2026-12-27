@@ -13,7 +13,7 @@ import {
 } from '../../shell/seams';
 import { useWindowSize } from '../../shell/window-size';
 import { PasskeyOffer } from '../../sign-in/passkey-offer';
-import { CloudPage, PageLoading } from '../cloud-page';
+import { CloudPage } from '../cloud-page';
 import { TABLE_STR } from '../table/table-strings';
 import { columnChoices } from '../table/table-view';
 import { useAgentActions } from './agent-actions';
@@ -28,6 +28,7 @@ import { type SpaceLibrary, SpacePage } from './space-page';
 import { COLUMNS, GROUPINGS, type GroupId, tableGroups } from './table-model';
 import { usePageView } from './table-view-store';
 import './agents.css';
+import { Loading } from '../../loading/loading';
 
 const ALL = 'all';
 const NO_ITEMS: readonly SpaceItem[] = [];
@@ -299,9 +300,14 @@ const useView: Section['useView'] = (place) => {
         {id === undefined && <PasskeyOffer />}
         <CloudPage>
           {(directory || status !== 'offline') && (
-            <PageLoading ready={!!directory && !arriving} label={AGENTS_STR.loading}>
+            <Loading
+              ready={!!directory && !arriving}
+              kind="rows"
+              label={AGENTS_STR.loading}
+              room={320}
+            >
               {content()}
-            </PageLoading>
+            </Loading>
           )}
         </CloudPage>
         {actions.overlays}

@@ -28,9 +28,12 @@ import { BAR_INSET, BarOutline, barMenuSurface, hangFromBar } from '../shell/bar
 import { whenIdle } from '../when-idle';
 import type { NeedsYouProps } from './needs-you-list';
 import './needs-you.css';
+import { Waiting } from '../loading/loading';
 
 const loadList = () => import('./needs-you-list').then((m) => m.NeedsYouList);
-const NeedsYouList = onDemandView(loadList);
+const NeedsYouList = onDemandView(loadList, () => (
+  <Waiting kind="rows" label="Loading requests" room={162} />
+));
 
 /** Loads the list before it is asked for. True once it is here or can't be, which the list says itself. */
 function useListLoaded(open: boolean): boolean {

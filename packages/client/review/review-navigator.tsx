@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
 import { IconMore, IconRefresh } from '../icons';
+import { Waiting } from '../loading/loading';
 import {
   type BulkScope,
   buildBulkMenuItems,
@@ -59,7 +60,7 @@ function EmptyNavigator({
   onRetry?: () => void;
 }) {
   const read = emptyTreeRead(repoChanges);
-  if (read.state === 'loading') return <EmptyState title={STR.loading} role="status" />;
+  if (read.state === 'loading') return <Waiting kind="changes" label={STR.loading} room={160} />;
   if (read.state === 'clean') return <EmptyState title={STR.emptyTitle} />;
   return (
     <EmptyState

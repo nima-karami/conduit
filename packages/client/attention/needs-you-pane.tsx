@@ -17,9 +17,9 @@ import {
   useState,
 } from 'react';
 import { Segmented } from '../components/segmented';
+import { Loading } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { type DisplayHandle, useDisplayHandle } from '../messages/display-handle';
-import { Loading } from '../motion/loading';
 import { PermissionsRequestBody } from '../permissions/permissions-request-body';
 import { summaryText } from '../requests/approval-card';
 import type { PendingAskView } from '../requests/mcp-ask-store';
@@ -38,6 +38,7 @@ import {
   type SortKey,
   sortRequests,
 } from '../requests/request-view-model';
+import '../components/loading-places.css';
 
 export interface NeedsYouPaneProps {
   requests: Pick<RequestsUiState, 'open' | 'ended'> | null;
@@ -68,7 +69,6 @@ export interface NeedsYouPaneProps {
 
 const ANNOUNCE_EVERY_MS = 5_000;
 const ZWSP = String.fromCharCode(0x200b);
-const SKELETON_ROWS = 3;
 const TYPE_TEXT: Record<RequestType, string> = {
   approve: REQ_STR.needsPane.legendApprove,
   answer: REQ_STR.needsPane.legendAnswer,
@@ -498,7 +498,7 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
       {legend}
       {view === 'open' && p.additionalOpen?.rows}
       {(body !== null || requests === null) && (
-        <Loading ready={requests !== null} rows={SKELETON_ROWS}>
+        <Loading ready={requests !== null} kind="rows" label="Loading requests" room={162}>
           {body}
         </Loading>
       )}

@@ -14,8 +14,8 @@ import { isBrowserShell, mcpInstallStatus, onMcpInstallChanged } from '../bridge
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
 import { IconChevron, IconClose, IconPlus, IconWarning } from '../icons';
+import { Loading } from '../loading/loading';
 import { log } from '../log';
-import { Loading } from '../motion/loading';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { relativeTime } from '../relative-time';
 import { MCP_STR } from './conduit-mcp-strings';
@@ -34,6 +34,7 @@ import { MessageThread } from './message-thread';
 import { type MessagesFilter, NO_AGENT, scopeMessageThreads } from './messages-scope';
 import type { MailReceipt, QueuePersonMail } from './person-mail-status';
 import type { ConduitMcpApi } from './use-conduit-mcp';
+import '../components/loading-places.css';
 
 export interface MessagesPaneProps {
   api: ConduitMcpApi;
@@ -55,7 +56,6 @@ export interface MessagesPaneProps {
 
 /** §10: one summary per 5 s at most, so a burst of agent traffic is one announcement. */
 const ANNOUNCE_EVERY_MS = 5_000;
-const SKELETON_ROWS = 4;
 const ZWSP = String.fromCharCode(0x200b);
 const STAMP = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -379,7 +379,7 @@ function MessagesView({
   // The same element as around the list, so that the list is uncovered from these shapes.
   if (!state || state.loading) {
     return (
-      <Loading ready={false} rows={SKELETON_ROWS}>
+      <Loading ready={false} kind="rows" label="Loading messages">
         {null}
       </Loading>
     );
@@ -650,10 +650,10 @@ function MessagesView({
   }
 
   return (
-    <>
+    <Loading ready kind="rows" label="Loading messages">
       <div className="mcpmsg__scroll">{body}</div>
       {toolbar}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
-    </>
+    </Loading>
   );
 }

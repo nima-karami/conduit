@@ -8,7 +8,10 @@ pattern elementTag($tag) {
   }
 }
 
-pattern labelElement() { elementTag($tag) where { $tag <: not r"^Icon\w*$" } }
+// DropMark is what stands in an icon's place while the button works.
+pattern iconName() { r"^(?:Icon\w*|DropMark)$" }
+
+pattern labelElement() { elementTag($tag) where { $tag <: not iconName() } }
 
 pattern childWithLabelElement() {
   or {
@@ -22,7 +25,7 @@ pattern strongElement() { elementTag(`strong`) }
 pattern blockOrComponent() {
   elementTag($tag) where {
     $tag <: r"^(?:div|p|ul|ol|li|h[1-6]|section|[A-Z]\w*|\w+(?:\.\w+)+)$",
-    $tag <: not r"^Icon\w*$"
+    $tag <: not iconName()
   }
 }
 

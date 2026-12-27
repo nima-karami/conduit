@@ -108,7 +108,7 @@ runScenario('commit-review-bounds', async ({ page, log }) => {
   const alive = await page.evaluate(() => 1);
   assert(alive === 1, 'expected the renderer to still be alive after opening the huge commit');
 
-  const loadingLeft = await page.$$eval('.emptystate__title', (els) =>
+  const loadingLeft = await page.$$eval('.review__scroll [role="status"]', (els) =>
     els.some((e) => /Loading commit changes/i.test(e.textContent ?? '')),
   );
   assert(!loadingLeft, 'expected the Review pane to leave the "Loading commit changes…" state');

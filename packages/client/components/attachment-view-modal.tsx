@@ -3,6 +3,7 @@ import type { McpAttachmentPayload } from '@conduit/workspace/conduit-mcp/ui-typ
 import { useEffect, useId, useRef, useState } from 'react';
 import { canSave } from '../bridge';
 import { requestHost } from '../host-request';
+import { DropMark, Loading } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { useFocusTrap } from '../overlays/use-focus-trap';
@@ -68,7 +69,7 @@ export function AttachmentViewModal({
 
   let content: React.ReactNode;
   if (load.t === 'loading') {
-    content = <p className="mcpmsg-attview__note">{MCP_STR.attachmentLoading}</p>;
+    content = null;
   } else if (load.t === 'missing') {
     content = <p className="mcpmsg-attview__note">{MCP_STR.attachmentMissing}</p>;
   } else if (isText(load.payload.mime)) {
@@ -101,7 +102,16 @@ export function AttachmentViewModal({
           </span>
           {facts}
         </div>
-        <div className="mcpmsg-attview__body">{content}</div>
+        <div className="mcpmsg-attview__body">
+          <Loading
+            ready={load.t !== 'loading'}
+            kind={isImage(attachment.mime) ? 'picture' : 'text'}
+            label={MCP_STR.attachmentLoading}
+            room={200}
+          >
+            {content}
+          </Loading>
+        </div>
         <div className="modal__foot">
           <div>
             {canSave && load.t === 'ready' && (
@@ -109,6 +119,7 @@ export function AttachmentViewModal({
                 type="button"
                 className="btn btn--sm"
                 disabled={saving}
+                aria-busy={saving || undefined}
                 onClick={async () => {
                   setSaving(true);
                   setSaveError(null);
@@ -131,6 +142,7 @@ export function AttachmentViewModal({
                   setSaving(false);
                 }}
               >
+                {saving && <DropMark size={12} />}
                 Save as…
               </button>
             )}

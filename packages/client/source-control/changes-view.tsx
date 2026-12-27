@@ -13,9 +13,9 @@ import { FileTypeIcon } from '../files/file-icons';
 import { joinPath } from '../files/file-tree';
 import { TreeChevronSpacer } from '../files/tree-chevron';
 import { IconMore, IconRefresh } from '../icons';
+import { DropMark, Loading } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { liftGhost } from '../motion/drag-ghost';
-import { Loading } from '../motion/loading';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { type Group, useUnfolding } from '../motion/unfolding';
 import { relativeTime } from '../relative-time';
@@ -31,6 +31,7 @@ import type { GitActionIntent } from './git-intent';
 import { HeaderDiffstat, headerStat, headerStatText, LinesPending } from './lines-pending';
 import { repoLabel, repoSub } from './repo-display';
 import { RepoHead } from './repo-head';
+import '../components/loading-places.css';
 
 /** A repository folds its list, and those below ride. */
 const REPOS: Group = {
@@ -197,6 +198,7 @@ function HeaderSummary({ model }: { model: ChangesViewProps['model'] }) {
   if (model.kind !== 'ready' || (model.loading && model.count === 0))
     return (
       <span className="changes__header-summary" title={STR.loading}>
+        <DropMark size={12} />
         <span className="changes__header-count">{STR.loading}</span>
       </span>
     );
@@ -542,12 +544,7 @@ export function ChangesView({
               ? []
               : [
                   <div key={`list:${root}`} id={listId} className="repo-head__list">
-                    {loading && (
-                      <span className="sr-only" role="status">
-                        {STR.loading}
-                      </span>
-                    )}
-                    <Loading ready={!loading} rows={2}>
+                    <Loading ready={!loading} kind="changes" label={STR.loading} room={80}>
                       {rows}
                     </Loading>
                   </div>,

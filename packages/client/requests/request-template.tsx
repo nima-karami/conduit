@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { Segmented } from '../components/segmented';
 import { IconClose } from '../icons';
+import { DropMark } from '../loading/loading';
 import { useDisplayHandle } from '../messages/display-handle';
 import { clearDraft, setDraft, useDraft } from './request-drafts';
 import { answeredRequestLabel, REQ_STR } from './request-strings';
@@ -227,7 +228,7 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
   const [sent, setSent] = useState(false);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<'answer' | 'skip' | null>(null);
   const guardUntil = useRef(0);
   const guardTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const nextTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -272,13 +273,13 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
     if (guardedNow() || inFlight.current || sent || ended) return;
     inFlight.current = true;
     setFailure(null);
-    setPending(true);
+    setPending('outcome' in a && a.outcome === 'dismissed' ? 'skip' : 'answer');
     let result: RequestAnswerResult;
     try {
       result = await onSend(a);
     } finally {
       inFlight.current = false;
-      setPending(false);
+      setPending(null);
     }
     if (!result.ok) {
       setFailure(result.message);
@@ -545,12 +546,14 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
                 type="button"
                 className="btn btn--primary reqtpl-send__btn"
                 aria-disabled={guarded}
+                aria-busy={pending === 'answer' || undefined}
                 aria-keyshortcuts="Control+Enter"
-                disabled={answer === null || ended || sent || pending}
+                disabled={answer === null || ended || sent || pending !== null}
                 onClick={() => {
                   if (answer) void send(answer);
                 }}
               >
+                {pending === 'answer' && <DropMark size={12} />}
                 {REQ_STR.send}
               </button>
             </div>
@@ -586,11 +589,13 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
               type="button"
               className="btn btn--sm"
               aria-disabled={guarded}
-              disabled={ended || sent || pending}
+              aria-busy={pending === 'skip' || undefined}
+              disabled={ended || sent || pending !== null}
               onClick={() => {
                 if (!guardedNow()) void send({ outcome: 'dismissed' });
               }}
             >
+              {pending === 'skip' && <DropMark size={12} />}
               {REQ_STR.skip}
             </button>
           )}

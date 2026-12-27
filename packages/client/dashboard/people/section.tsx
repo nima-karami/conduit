@@ -15,7 +15,6 @@ import {
   useNetworkStore,
 } from '../../shell/seams';
 import { useWindowSize } from '../../shell/window-size';
-import { PageLoading } from '../cloud-page';
 import { TABLE_STR } from '../table/table-strings';
 import { columnChoices, type TableView } from '../table/table-view';
 import { ACTIVITY_GROUPS, activityRows } from './activity-model';
@@ -28,16 +27,25 @@ import { ROLE_COLUMNS, ROLE_GROUPS } from './roles-model';
 import { type PeopleNetwork, usePeopleNetwork } from './use-people';
 import { usePeopleNav } from './use-people-nav';
 import './people.css';
+import { Waiting } from '../../loading/loading';
 
-const ActivityPage = onDemandView(() => import('./activity').then((m) => m.ActivityPage));
+const waits = () => <Waiting kind="rows" label={STR.loading} room={320} />;
+const ActivityPage = onDemandView(() => import('./activity').then((m) => m.ActivityPage), waits);
 const PersonPage = onDemandView(
   () => import('./person-page').then((m) => m.PersonPage),
-  () => <DashPanel as="article" surface="col-1" className="person" aria-busy />,
+  () => (
+    <DashPanel as="article" surface="col-1" className="person" aria-busy>
+      <Waiting kind="rows" label={STR.loading} room={320} />
+    </DashPanel>
+  ),
 );
-const RolesPage = onDemandView(() => import('./roles').then((m) => m.RolesPage));
-const PeopleTable = onDemandView(() => import('./people-table').then((m) => m.PeopleTable));
-const RolesTable = onDemandView(() => import('./roles-table').then((m) => m.RolesTable));
-const ActivityTable = onDemandView(() => import('./activity-table').then((m) => m.ActivityTable));
+const RolesPage = onDemandView(() => import('./roles').then((m) => m.RolesPage), waits);
+const PeopleTable = onDemandView(() => import('./people-table').then((m) => m.PeopleTable), waits);
+const RolesTable = onDemandView(() => import('./roles-table').then((m) => m.RolesTable), waits);
+const ActivityTable = onDemandView(
+  () => import('./activity-table').then((m) => m.ActivityTable),
+  waits,
+);
 const InviteDialog = onDemandDialog(
   async () => (await import('../../sharing/invite-dialog')).InviteDialog,
 );
@@ -193,9 +201,9 @@ const useView: Section['useView'] = (place) => {
       header: { title: DASHBOARD_STR.pages.people },
       split: phone,
       content: phone ? (
-        alone(<PageLoading ready={false} label={STR.loading} />)
+        alone(<Waiting kind="rows" label={STR.loading} room={320} />)
       ) : (
-        <PageLoading ready={false} label={STR.loading} />
+        <Waiting kind="rows" label={STR.loading} room={320} />
       ),
     };
   // A phone's page is cards under its head; wider, one panel holds the head and its table.

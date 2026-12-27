@@ -25,5 +25,5 @@ export const NothingToReview = screenStory('history/nothing-to-review', {
 export const Loading = screenStory('history/loading', {
   host: projectHistoryHost('loading'),
   open: [openProjectHistory],
-  settled: '.gh .gh__body--center .emptystate--pane[role="status"]',
+  settled: '.gh .still-water__under',
 });

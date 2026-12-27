@@ -4,6 +4,7 @@ import { useReducer } from 'react';
 import { EmptyState } from '../components/empty-state';
 import { type OpenMode, parseCommitDiffPath } from '../editor/docs';
 import { IconBranch, IconCopy, IconExternal, IconReview } from '../icons';
+import { Loading } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { relativeTime } from '../relative-time';
 import { DiffViewer } from './diff-viewer';
@@ -135,29 +136,29 @@ export function CommitView({
           </span>
           {merge && <span className="gh__merge-note">{STR.mergeNote}</span>}
         </div>
-        {status === 'loading' ? (
-          <div className="gh__files-notice">{STR.loadingFiles}</div>
-        ) : files.length === 0 ? (
-          <div className="gh__files-notice">{STR.noChangedFiles}</div>
-        ) : (
-          <ul className="gh__file-list">
-            {files.map((d) => (
-              <li key={d.path}>
-                <button
-                  type="button"
-                  className="gh__file"
-                  title={STR.viewDiff}
-                  onClick={() => onOpenFile(d.path, 'preview')}
-                  onDoubleClick={() => onOpenFile(d.path, 'permanent')}
-                  {...middleClickProps(() => onOpenFile(d.path, 'background'))}
-                >
-                  <IconExternal size={12} className="gh__file-icon" />
-                  <span className="gh__file-path">{d.path}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <Loading ready={status !== 'loading'} kind="changes" label={STR.loadingFiles} room={120}>
+          {files.length === 0 ? (
+            <div className="gh__files-notice">{STR.noChangedFiles}</div>
+          ) : (
+            <ul className="gh__file-list">
+              {files.map((d) => (
+                <li key={d.path}>
+                  <button
+                    type="button"
+                    className="gh__file"
+                    title={STR.viewDiff}
+                    onClick={() => onOpenFile(d.path, 'preview')}
+                    onDoubleClick={() => onOpenFile(d.path, 'permanent')}
+                    {...middleClickProps(() => onOpenFile(d.path, 'background'))}
+                  >
+                    <IconExternal size={12} className="gh__file-icon" />
+                    <span className="gh__file-path">{d.path}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Loading>
       </div>
     </div>
   );
@@ -181,15 +182,14 @@ export function CommitDiffView({
   const { status, files } = useCommitFiles(sessionId, sha, root);
   const doc = files.find((d) => d.path === file);
 
-  if (doc) {
+  if (doc || status === 'loading') {
     return (
       <div className="commit-diffhost">
-        <DiffViewer doc={doc} viewStateId={viewStateId} />
+        <Loading ready={!!doc} kind="review" label={STR.loadingDiff}>
+          {doc && <DiffViewer doc={doc} viewStateId={viewStateId} />}
+        </Loading>
       </div>
     );
-  }
-  if (status === 'loading') {
-    return <div className="commitview__notice">{STR.loadingDiff}</div>;
   }
   return (
     <div className="commitview commitview--empty">

@@ -4,6 +4,7 @@ import type { CodexPostureView } from '@conduit/workspace/contracts/native-launc
 import type { Session } from '@conduit/workspace/types';
 import { useEffect, useId, useRef, useState } from 'react';
 import { subscribe } from '../bridge';
+import { DropMark } from '../loading/loading';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { useMovingRows } from '../motion/moving-rows';
 import { PermissionStoreNotice } from './permission-store-notice';
@@ -95,9 +96,11 @@ export function SessionActiveGrants({
                 className="btn btn--sm"
                 aria-label={`Revoke ${grant.tool} grant`}
                 disabled={readOnly || revoking !== null}
+                aria-busy={revoking === grant.id || undefined}
                 onClick={() => void revoke(grant.id)}
               >
-                {revoking === grant.id ? 'Revoking…' : 'Revoke'}
+                {revoking === grant.id && <DropMark size={12} />}
+                Revoke
               </button>
             </li>
           ))}

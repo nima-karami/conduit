@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import { type Channel, ChannelClosed, createChannels } from '@conduit/protocol/network/channel';
 import type { Directory, MachineEntry } from '@conduit/protocol/network/directory';
 import type { MachineFacts } from '@conduit/protocol/network/machine-facts';

@@ -58,20 +58,21 @@ const view = onDemandViews(async () => {
     ...review,
   };
 });
+const waits = () => <State />;
 const AddFolder = view((code) => code.AddFolder);
 const Editor = view((code) => code.Editor);
 const Browse = view(
   (code) => code.Browse,
   () => alone(<State />),
 );
-const Changes = view((code) => code.Changes);
-const Friction = view((code) => code.Friction);
-const Compare = view((code) => code.Compare);
+const Changes = view((code) => code.Changes, waits);
+const Friction = view((code) => code.Friction, waits);
+const Compare = view((code) => code.Compare, waits);
 const Erase = view((code) => code.Erase);
-const History = view((code) => code.History);
-const Machines = view((code) => code.Machines);
+const History = view((code) => code.History, waits);
+const Machines = view((code) => code.Machines, waits);
 const PickFolder = view((code) => code.PickFolder);
-const Review = view((code) => code.Review);
+const Review = view((code) => code.Review, waits);
 
 const LocalFolders = lazy(async () => ({
   default: (await import('./local-folders')).LocalFolders,

@@ -68,12 +68,7 @@ await runScenario('animations-off', async ({ page }) => {
   await nothing('changing pages');
   // Spinners are up only while something loads, so one of each is put up to be asked about.
   await page.evaluate(() => {
-    for (const name of [
-      'spinner',
-      'session-bar__spin',
-      'confirm loading-dialog loading-dialog--waiting',
-      'bones__row',
-    ]) {
+    for (const name of ['session-bar__spin', 'bones__row']) {
       const element = document.createElement('div');
       element.className = name;
       document.body.append(element);

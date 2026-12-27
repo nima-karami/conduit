@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../../components/loading-dom.testing';
 import type { Directory } from '@conduit/protocol/network/directory';
 import type {
   LinksReplaced,
@@ -627,11 +628,11 @@ describe('the list', () => {
     await show();
     expect(updating('Mac')).toBe(true);
     await click(row('Mac'));
-    expect(text(main().querySelector('dl'))).toContain('Updating');
+    expect(text(main().querySelector('dl button[aria-busy="true"]'))).toBe('Update');
     expect(calls.asked.some(([, what]) => what === 'update')).toBe(false);
     calls.set(MACHINES.mac, { updating: undefined, update: null });
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(text(main())).not.toContain('Updating');
+    expect(main().querySelector('dl button[aria-busy="true"]')).toBeNull();
   });
 
   it('trying again after a failure shows the new try, not the old failure', async () => {
@@ -1103,9 +1104,9 @@ describe('a machine’s page', () => {
       return demoCloud(route, request);
     };
     await show(at(MACHINES.workstation), createFakeNetwork({ cloud }));
-    expect(main().querySelector('[aria-label="Loading who has access"]')).not.toBeNull();
+    expect(text(main())).toContain('Loading who has access');
     await open();
-    expect(main().querySelector('[aria-label="Loading who has access"]')).toBeNull();
+    expect(text(main())).not.toContain('Loading who has access');
     expect(text(main())).toContain('Payment tests');
   });
 
@@ -1115,7 +1116,7 @@ describe('a machine’s page', () => {
     calls.slow.add(MACHINES.mac);
     await click(named('More'));
     await click(named('Update'));
-    expect(text(main().querySelector('dl'))).toContain('Updating');
+    expect(text(main().querySelector('dl button[aria-busy="true"]'))).toBe('Update');
   });
 
   it('nothing running is just not there, and each section is named by its heading', async () => {

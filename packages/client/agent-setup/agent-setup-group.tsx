@@ -27,12 +27,14 @@ import { hangOn, isSecondPress } from '../components/menu-button';
 import { ModalLayer } from '../components/modal-layer';
 import { clipboardPathText } from '../files/clipboard-paths';
 import { IconChevron } from '../icons';
+import { DropMark } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useUnfolding } from '../motion/unfolding';
 import { useFocusTrap } from '../overlays/use-focus-trap';
 import type { SettingsTarget } from '../settings/settings-target';
 import { AGENT_SETUP_STR as S } from './agent-setup-strings';
 import type { useAgentSetup } from './use-agent-setup';
+import '../components/loading-places.css';
 
 const items = [...ACTIVE_SETUP_ITEMS].reverse();
 const states: SetupState[] = [
@@ -218,7 +220,14 @@ function Review({
           </span>
         </div>
         <div className="agent-setup-review__body">
-          <div ref={progress} tabIndex={-1} role="status" aria-live="polite">
+          <div
+            ref={progress}
+            className={phase === 'planning' || phase === 'running' ? 'drop-line' : undefined}
+            tabIndex={-1}
+            role="status"
+            aria-live="polite"
+          >
+            {(phase === 'planning' || phase === 'running') && <DropMark size={12} />}
             {phase === 'planning' && S.planning}
             {phase === 'failed' && S.failed}
             {phase === 'incompatible' && S.incompatible}
@@ -640,7 +649,12 @@ export function AgentSetupGroup({
         <p id={`${summaryId}-gate`} className="sr-only">
           {MCP_STR.install.singleGate}
         </p>
-        <p id={summaryId} className="settools__hint" aria-live="polite">
+        <p
+          id={summaryId}
+          className={checking ? 'settools__hint drop-line' : 'settools__hint'}
+          aria-live="polite"
+        >
+          {checking && <DropMark size={12} />}
           {summary}
           {attention && ` ${CLI_DISPLAY_NAME[attention.cli]} · ${S.state[attention.state]}.`}
         </p>

@@ -36,6 +36,7 @@ import {
   IconRefresh,
   IconSearch,
 } from '../icons';
+import { DropMark, Loading } from '../loading/loading';
 import { useEscapeKey } from '../overlays/use-escape-key';
 import { relativeTime } from '../relative-time';
 import { useSettings } from '../settings/settings';
@@ -59,6 +60,7 @@ import { subscribeHistoryReveal, takeHistoryReveal } from './history-reveal';
 import { RefFilterDropdown } from './ref-filter-dropdown';
 import { repoLabel, repoSub } from './repo-display';
 import { type RepoMenuRow, RepoPickerMenu } from './repo-picker-menu';
+import '../components/loading-places.css';
 
 /**
  * git-history view — the commit-graph "ledger". A singleton center-pane doc (one per
@@ -84,7 +86,6 @@ import { type RepoMenuRow, RepoPickerMenu } from './repo-picker-menu';
 const STR = {
   title: 'History',
   loading: 'Loading history…',
-  loadingMore: 'Loading more…',
   loadMore: 'Load more',
   empty: 'No history yet',
   error: "Couldn't load history",
@@ -606,27 +607,6 @@ export function GitHistoryView({
     },
   };
 
-  if (state.phase === 'loading') {
-    return (
-      <div className="gh" ref={rootFocusRef} tabIndex={-1} onBlur={endHandoff}>
-        <GhHeader
-          sessionId={sessionId}
-          repo={headRepo}
-          onRefresh={() => requestHistory()}
-          count={0}
-        />
-        <div className="gh__body gh__body--center">
-          <EmptyState
-            variant="pane"
-            icon={<IconBranch size={26} />}
-            title={STR.loading}
-            role="status"
-          />
-        </div>
-      </div>
-    );
-  }
-
   if (state.phase === 'empty') {
     return (
       <div className="gh" ref={rootFocusRef} tabIndex={-1} onBlur={endHandoff}>
@@ -669,6 +649,7 @@ export function GitHistoryView({
     );
   }
 
+  const loading = state.phase === 'loading';
   const gutter = gutterWidth(layout.laneCount);
   const totalHeight = visibleCommits.length * ROW_HEIGHT;
   const offsetY = range.start * ROW_HEIGHT;
@@ -689,8 +670,10 @@ export function GitHistoryView({
         className="btn gh__more-btn"
         onClick={loadMore}
         disabled={state.phase === 'loading-more'}
+        aria-busy={state.phase === 'loading-more' || undefined}
       >
-        {state.phase === 'loading-more' ? STR.loadingMore : STR.loadMore}
+        {state.phase === 'loading-more' && <DropMark size={12} />}
+        {STR.loadMore}
       </button>
     </div>
   ) : null;
@@ -700,178 +683,180 @@ export function GitHistoryView({
       <GhHeader
         sessionId={sessionId}
         repo={headRepo}
-        onRefresh={() => requestHistory(undefined, true)}
-        count={searching ? searchable.length : state.commits.length}
-        shown={filtered ? visibleCommits.length : undefined}
+        onRefresh={() => (loading ? requestHistory() : requestHistory(undefined, true))}
+        count={loading ? 0 : searching ? searchable.length : state.commits.length}
+        shown={!loading && filtered ? visibleCommits.length : undefined}
       />
-      <GhFilterBar
-        query={state.query}
-        refFilter={state.refFilter}
-        refOptions={refOptions}
-        searchRef={searchRef}
-        onQuery={(q) => dispatch({ type: 'setQuery', query: q })}
-        onRefFilter={(r) => dispatch({ type: 'setRefFilter', refName: r })}
-      />
-      <div className="gh__split" ref={splitRef}>
-        {visibleCommits.length === 0 ? (
-          <div className="gh__body gh__body--center">
-            <EmptyState variant="pane" icon={<IconSearch size={24} />} title={STR.noMatch} />
-            {loadMoreBtn}
-          </div>
-        ) : (
-          <div
-            className="gh__list"
-            ref={listRef}
-            role="listbox"
-            aria-label={STR.title}
-            tabIndex={-1}
-            onScroll={onScroll}
-          >
-            {/* A full-height spacer gives the scroller its true scroll range; the windowed
+      <Loading ready={!loading} kind="history" label={STR.loading}>
+        <GhFilterBar
+          query={state.query}
+          refFilter={state.refFilter}
+          refOptions={refOptions}
+          searchRef={searchRef}
+          onQuery={(q) => dispatch({ type: 'setQuery', query: q })}
+          onRefFilter={(r) => dispatch({ type: 'setRefFilter', refName: r })}
+        />
+        <div className="gh__split" ref={splitRef}>
+          {visibleCommits.length === 0 ? (
+            <div className="gh__body gh__body--center">
+              <EmptyState variant="pane" icon={<IconSearch size={24} />} title={STR.noMatch} />
+              {loadMoreBtn}
+            </div>
+          ) : (
+            <div
+              className="gh__list"
+              ref={listRef}
+              role="listbox"
+              aria-label={STR.title}
+              tabIndex={-1}
+              onScroll={onScroll}
+            >
+              {/* A full-height spacer gives the scroller its true scroll range; the windowed
                 rows + gutter are absolutely placed at the window's pixel offset. */}
-            <div className="gh__scroll" style={{ height: totalHeight }}>
-              <div
-                className="gh__window"
-                style={{
-                  transform: `translateY(${offsetY}px)`,
-                  ['--gh-gutter' as string]: `${gutter}px`,
-                }}
-              >
-                <div className="gh__graph" style={{ width: gutter }}>
-                  {/* Decorative vector gutter for the windowed rows. Y coords are LOCAL to
+              <div className="gh__scroll" style={{ height: totalHeight }}>
+                <div
+                  className="gh__window"
+                  style={{
+                    transform: `translateY(${offsetY}px)`,
+                    ['--gh-gutter' as string]: `${gutter}px`,
+                  }}
+                >
+                  <div className="gh__graph" style={{ width: gutter }}>
+                    {/* Decorative vector gutter for the windowed rows. Y coords are LOCAL to
                       the window (row index − range.start), so the SVG stays aligned with the
                       translated rows; edges to off-window parents are simply clipped. */}
-                  <svg
-                    className="gh__svg"
-                    width={gutter}
-                    height={windowCommits.length * ROW_HEIGHT}
-                    aria-hidden
-                  >
-                    {paths.map((p) => {
-                      const from = indexBySha.get(p.fromSha) ?? -1;
-                      const to = indexBySha.get(p.toSha) ?? -1;
-                      // Only draw an edge that touches the window (either endpoint inside).
-                      if (
-                        (from < range.start || from >= range.end) &&
-                        (to < range.start || to >= range.end)
-                      ) {
-                        return null;
-                      }
+                    <svg
+                      className="gh__svg"
+                      width={gutter}
+                      height={windowCommits.length * ROW_HEIGHT}
+                      aria-hidden
+                    >
+                      {paths.map((p) => {
+                        const from = indexBySha.get(p.fromSha) ?? -1;
+                        const to = indexBySha.get(p.toSha) ?? -1;
+                        // Only draw an edge that touches the window (either endpoint inside).
+                        if (
+                          (from < range.start || from >= range.end) &&
+                          (to < range.start || to >= range.end)
+                        ) {
+                          return null;
+                        }
+                        return (
+                          <path
+                            key={`${p.fromSha}-${p.toSha}`}
+                            className="gh__edge"
+                            d={shiftPath(p.d, offsetY)}
+                            style={{ stroke: `var(${laneColorVar(p.colorLane)})` }}
+                          />
+                        );
+                      })}
+                      {windowCommits.map((commit, wi) => {
+                        const i = range.start + wi;
+                        const row = layout.rows[i];
+                        if (!row) return null;
+                        const merge = isMerge(commit.parents);
+                        const head = commit.refs.some((r) => r.kind === 'head');
+                        const cx = laneX(row.lane);
+                        const cy = rowY(wi);
+                        const color = `var(${laneColorVar(row.lane)})`;
+                        return (
+                          <g key={row.sha}>
+                            {head && (
+                              <circle
+                                className="gh__node-head"
+                                cx={cx}
+                                cy={cy}
+                                r={NODE_RADIUS + 3}
+                                style={{ stroke: 'var(--blue)' }}
+                              />
+                            )}
+                            {merge ? (
+                              <rect
+                                className="gh__node gh__node--merge"
+                                x={cx - NODE_RADIUS}
+                                y={cy - NODE_RADIUS}
+                                width={NODE_RADIUS * 2}
+                                height={NODE_RADIUS * 2}
+                                transform={`rotate(45 ${cx} ${cy})`}
+                                style={{ stroke: color }}
+                              />
+                            ) : (
+                              <circle
+                                className="gh__node"
+                                cx={cx}
+                                cy={cy}
+                                r={NODE_RADIUS}
+                                style={{ fill: color }}
+                              />
+                            )}
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+
+                  <div className="gh__rows">
+                    {windowCommits.map((commit, wi) => {
+                      const i = range.start + wi;
                       return (
-                        <path
-                          key={`${p.fromSha}-${p.toSha}`}
-                          className="gh__edge"
-                          d={shiftPath(p.d, offsetY)}
-                          style={{ stroke: `var(${laneColorVar(p.colorLane)})` }}
+                        <CommitRow
+                          key={commit.sha}
+                          commit={commit}
+                          index={i}
+                          selected={commit.sha === state.selectedSha}
+                          onSelect={() => selectCommit(commit)}
+                          onKeyDown={(e) => onRowKey(e, i)}
                         />
                       );
                     })}
-                    {windowCommits.map((commit, wi) => {
-                      const i = range.start + wi;
-                      const row = layout.rows[i];
-                      if (!row) return null;
-                      const merge = isMerge(commit.parents);
-                      const head = commit.refs.some((r) => r.kind === 'head');
-                      const cx = laneX(row.lane);
-                      const cy = rowY(wi);
-                      const color = `var(${laneColorVar(row.lane)})`;
-                      return (
-                        <g key={row.sha}>
-                          {head && (
-                            <circle
-                              className="gh__node-head"
-                              cx={cx}
-                              cy={cy}
-                              r={NODE_RADIUS + 3}
-                              style={{ stroke: 'var(--blue)' }}
-                            />
-                          )}
-                          {merge ? (
-                            <rect
-                              className="gh__node gh__node--merge"
-                              x={cx - NODE_RADIUS}
-                              y={cy - NODE_RADIUS}
-                              width={NODE_RADIUS * 2}
-                              height={NODE_RADIUS * 2}
-                              transform={`rotate(45 ${cx} ${cy})`}
-                              style={{ stroke: color }}
-                            />
-                          ) : (
-                            <circle
-                              className="gh__node"
-                              cx={cx}
-                              cy={cy}
-                              r={NODE_RADIUS}
-                              style={{ fill: color }}
-                            />
-                          )}
-                        </g>
-                      );
-                    })}
-                  </svg>
-                </div>
-
-                <div className="gh__rows">
-                  {windowCommits.map((commit, wi) => {
-                    const i = range.start + wi;
-                    return (
-                      <CommitRow
-                        key={commit.sha}
-                        commit={commit}
-                        index={i}
-                        selected={commit.sha === state.selectedSha}
-                        onSelect={() => selectCommit(commit)}
-                        onKeyDown={(e) => onRowKey(e, i)}
-                      />
-                    );
-                  })}
+                  </div>
                 </div>
               </div>
+              {loadMoreBtn}
             </div>
-            {loadMoreBtn}
-          </div>
-        )}
-        {selectedCommit && (
-          <>
-            <div
-              className="gh__resizer"
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label={STR.resizeDetail}
-              aria-valuenow={Math.round(clampDetailH(detailH))}
-              aria-valuemin={DETAIL_MIN_H}
-              title={STR.resizeDetail}
-              tabIndex={0}
-              onPointerDown={onResizeStart}
-              onKeyDown={onResizeKey}
-            />
-            {/* Clamp at render so a height restored from settings (or a shrunk window) always
-                fits the current split — the upper bound is only known at runtime (splitH). */}
-            <div className="gh__detail" style={{ height: clampDetailH(detailH) }}>
-              <button
-                type="button"
-                className="gh__detail-close"
-                title={STR.closeDetail}
-                aria-label={STR.closeDetail}
-                onClick={() => dispatch({ type: 'select', sha: null })}
-              >
-                <IconClose size={14} />
-              </button>
-              <CommitView
-                sessionId={sessionId}
-                root={repoRoot}
-                commit={selectedCommit}
-                onOpenFile={(file, mode) =>
-                  onOpenCommitFile?.(selectedCommit.sha, file, mode, repoRoot)
-                }
-                onReviewCommit={
-                  onReviewCommit && ((sha, subject) => onReviewCommit(sha, subject, repoRoot))
-                }
+          )}
+          {selectedCommit && (
+            <>
+              <div
+                className="gh__resizer"
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label={STR.resizeDetail}
+                aria-valuenow={Math.round(clampDetailH(detailH))}
+                aria-valuemin={DETAIL_MIN_H}
+                title={STR.resizeDetail}
+                tabIndex={0}
+                onPointerDown={onResizeStart}
+                onKeyDown={onResizeKey}
               />
-            </div>
-          </>
-        )}
-      </div>
+              {/* Clamp at render so a height restored from settings (or a shrunk window) always
+                fits the current split — the upper bound is only known at runtime (splitH). */}
+              <div className="gh__detail" style={{ height: clampDetailH(detailH) }}>
+                <button
+                  type="button"
+                  className="gh__detail-close"
+                  title={STR.closeDetail}
+                  aria-label={STR.closeDetail}
+                  onClick={() => dispatch({ type: 'select', sha: null })}
+                >
+                  <IconClose size={14} />
+                </button>
+                <CommitView
+                  sessionId={sessionId}
+                  root={repoRoot}
+                  commit={selectedCommit}
+                  onOpenFile={(file, mode) =>
+                    onOpenCommitFile?.(selectedCommit.sha, file, mode, repoRoot)
+                  }
+                  onReviewCommit={
+                    onReviewCommit && ((sha, subject) => onReviewCommit(sha, subject, repoRoot))
+                  }
+                />
+              </div>
+            </>
+          )}
+        </div>
+      </Loading>
     </div>
   );
 }

@@ -143,6 +143,7 @@ it('shows loading, empty and error states from the activity query', async () => 
     root.render(<SessionPermissionActivity sessionId="s2" getActivity={async () => null} />),
   );
   expect(host.textContent).toContain('Activity could not be loaded');
+  expect(host.querySelector('[aria-busy="true"], .still-water__under')).toBeNull();
   await act(async () => root.unmount());
   host.remove();
 });

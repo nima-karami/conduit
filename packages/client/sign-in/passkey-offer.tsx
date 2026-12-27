@@ -8,6 +8,7 @@ import { canUsePasskeys, enroll, signInAgain } from '../shell/passkey';
 import { useDirectory, useNetworkStore } from '../shell/seams';
 import { SIGN_IN_STR as STR } from './sign-in-strings';
 import './passkey-offer.css';
+import { DropMark } from '../loading/loading';
 
 const DISMISSED = 'conduit.passkey-offer.dismissed';
 
@@ -62,9 +63,10 @@ function Offer({ me }: { me: string }) {
         type="button"
         className="btn btn--sm passkey-offer__add"
         disabled={busy}
+        aria-busy={busy || undefined}
         onClick={() => void add()}
       >
-        <IconKey size={14} aria-hidden />
+        {busy ? <DropMark size={14} /> : <IconKey size={14} aria-hidden />}
         {STR.addPasskey}
       </button>
       <button

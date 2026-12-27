@@ -17,7 +17,7 @@ import {
 } from '../../shell/seams';
 import { useWindowSize } from '../../shell/window-size';
 import { useAgentActions } from '../agents/agent-actions';
-import { CloudPage, PageLoading } from '../cloud-page';
+import { CloudPage } from '../cloud-page';
 import { TABLE_STR } from '../table/table-strings';
 import { columnChoices } from '../table/table-view';
 import { AddMachine } from './add-machine';
@@ -42,10 +42,11 @@ import '../agents/agents.css';
 import '../../pages/account.css';
 import '../../sharing/sharing.css';
 import './machines.css';
+import { Waiting } from '../../loading/loading';
 
 const MachinePage = onDemandView(
   () => import('./machine-page').then((m) => m.MachinePage),
-  () => alone(null),
+  () => alone(<Waiting kind="rows" label={MACHINES_STR.loading} room={320} />),
 );
 const ReplacedLinks = onDemandView(() => import('./replaced-links').then((m) => m.ReplacedLinks));
 
@@ -171,7 +172,7 @@ const useView: Section['useView'] = (place) => {
       return status === 'offline'
         ? null
         : (id === undefined ? (node: ReactNode) => node : alone)(
-            <PageLoading ready={false} label={MACHINES_STR.loading} />,
+            <Waiting kind="rows" label={MACHINES_STR.loading} room={320} />,
           );
     if (id === undefined) return list();
     if (!machine) return alone(<EmptyState variant="pane" title={MACHINES_STR.gone} />);

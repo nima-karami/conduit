@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../../components/loading-dom.testing';
 import { webcrypto } from 'node:crypto';
 import type { Directory } from '@conduit/protocol/network/directory';
 import type { LibraryChange } from '@conduit/protocol/network/library';

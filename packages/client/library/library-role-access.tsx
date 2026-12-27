@@ -1,9 +1,11 @@
 import type { Profile } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useId } from 'react';
+import { DropMark } from '../loading/loading';
 import { pushToast } from '../overlays/toast-store';
 import { collectionFileCount, roleCanRead, setRoleCollection } from './library-browser';
 import { useLibraryState } from './library-state';
 import { LIBRARY_STR as S } from './library-strings';
+import '../components/loading-places.css';
 
 export function LibraryRoleAccess({
   role,
@@ -20,8 +22,8 @@ export function LibraryRoleAccess({
   const { config, state, save } = library;
   const hint = library.available ? S.roleCollectionsHint : S.unavailable;
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  const status =
-    library.notice || (library.available && !config && !library.error ? S.loading : '');
+  const loading = !library.notice && library.available && !config && !library.error;
+  const status = library.notice || (loading ? S.loading : '');
 
   async function change(id: string, name: string, enabled: boolean) {
     const apply = (value: boolean) =>
@@ -51,7 +53,8 @@ export function LibraryRoleAccess({
       <span id={helper} className="sr-only">
         {hint}
       </span>
-      <div className="set__desc" role="status">
+      <div className={loading ? 'set__desc drop-line' : 'set__desc'} role="status">
+        {loading && <DropMark size={12} />}
         {status}
       </div>
       {library.error && (

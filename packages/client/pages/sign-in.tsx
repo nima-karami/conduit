@@ -1,6 +1,7 @@
 import { Key as IconKey } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
 import { leavingToSignIn } from '../editor/kept-text';
+import { DropMark } from '../loading/loading';
 import { assert, canUsePasskeys } from '../shell/passkey';
 import { useNetworkStore } from '../shell/seams';
 import { IconProvider } from './entry-icons';
@@ -100,9 +101,10 @@ export function SignInPage() {
             type="button"
             className="btn btn--page"
             disabled={busy}
+            aria-busy={busy || undefined}
             onClick={() => void signInWithPasskey()}
           >
-            <IconKey size={16} aria-hidden />
+            {busy ? <DropMark /> : <IconKey size={16} aria-hidden />}
             {STR.passkey}
           </button>
         )}

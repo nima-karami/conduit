@@ -4,6 +4,8 @@ import { Segmented } from '../components/segmented';
 import type { BriefAction, BriefDialogState, BriefMode } from './role-brief-state';
 import { BRIEF_STR } from './role-brief-strings';
 import './new-session.css';
+import { DropMark } from '../loading/loading';
+import '../components/loading-places.css';
 
 export interface NewSessionRoleBriefProps {
   state: BriefDialogState;
@@ -150,7 +152,13 @@ export function NewSessionRoleBrief({
         </div>
       )}
 
-      <span id={statusId} className="ns-brief__status">
+      <span
+        id={statusId}
+        className={
+          status === BRIEF_STR.checking ? 'ns-brief__status drop-line' : 'ns-brief__status'
+        }
+      >
+        {status === BRIEF_STR.checking && <DropMark size={12} />}
         {status}
       </span>
       {error && (

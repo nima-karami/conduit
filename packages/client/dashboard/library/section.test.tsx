@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../../components/loading-dom.testing';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, expect, it, onTestFinished, vi } from 'vitest';
@@ -447,7 +448,7 @@ it('does not offer the folders of a signed-out machine while the directory is on
   await s.render();
   await s.settle();
   expect(s.host.querySelector('.settings')).toBeNull();
-  expect(s.host.querySelector('[aria-label="Loading…"]')).not.toBeNull();
+  expect(s.host.querySelector('[aria-busy="true"] [role="status"]')?.textContent).toBe('Loading…');
 });
 it('has no copy in a browser', async () => {
   const s = await offlineLibrary('browser');

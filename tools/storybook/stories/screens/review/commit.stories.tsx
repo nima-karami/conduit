@@ -30,5 +30,5 @@ export const Loading = screenStory('commit/loading', {
       await within(page).findByText('Loading changed files…');
     },
   ],
-  settled: '.gh .commitview .gh__files-notice',
+  settled: '.gh .commitview .gh__files .still-water__under',
 });

@@ -419,17 +419,17 @@ describe('MessagesPane states (spec §8)', () => {
 
   it('loading shapes while state is null', async () => {
     await render(props(fakeApi(null)));
-    expect(q('[aria-busy="true"] .bones__row')).toBeTruthy();
+    expect(q('[aria-busy="true"] .still-water__under')).toBeTruthy();
   });
 
   it('a browser with no agent picked waits for nothing, so it shows no loading rows', async () => {
     shell.browser = true;
     await render(props(fakeApi(null), { networkTargets: [], selectedAgentHandle: null }));
-    expect(document.querySelector('.bones')).toBeNull();
+    expect(document.querySelector('.still-water__under')).toBeNull();
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     // A picked agent's machine has yet to report: that is loading.
     await render(props(fakeApi(null), { networkTargets: [], selectedAgentHandle: 'fake-1' }));
-    expect(q('[aria-busy="true"] .bones__row')).toBeTruthy();
+    expect(q('[aria-busy="true"] .still-water__under')).toBeTruthy();
   });
 
   it('store error with its cause; Retry calls api.retry', async () => {
@@ -762,7 +762,7 @@ describe('MessagesPane for a picked session with no handle', () => {
 
   it.each([
     [{ enabled: false }, '.emptystate button'],
-    [{ loading: true }, '.bones'],
+    [{ loading: true }, '.still-water__under'],
     [{ storeError: 'EACCES: permission denied' }, '[role="alert"]'],
   ])('shows the pane state for %o', async (state, selector) => {
     await render(terminal(fakeApi(uiState(state))));

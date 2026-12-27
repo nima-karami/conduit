@@ -1,3 +1,4 @@
+import '../components/loading-dom.testing';
 import type { AttentionEntry } from '@conduit/workspace/attention';
 import type { PendingLibraryChange } from '@conduit/workspace/network/pending-library-changes';
 // @vitest-environment jsdom

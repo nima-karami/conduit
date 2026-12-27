@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import '../components/loading-dom.testing';
 import type { Directory } from '@conduit/protocol/network/directory';
 import { act, type ComponentProps, useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -31,6 +32,7 @@ vi.stubGlobal(
   'ResizeObserver',
   class {
     observe() {}
+    unobserve() {}
     disconnect() {}
   },
 );

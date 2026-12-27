@@ -90,6 +90,7 @@ import { SettingsHeadSlot } from './head-slot';
 import '../shell/dashboard-frame.css';
 import { quietPointerFocus } from '../shell/dashboard-pointer-focus';
 import './settings-nav.css';
+import { DropMark, Waiting } from '../loading/loading';
 import { isMac } from '../shortcuts';
 import { ConflictLine } from '../source-control/conflict-line';
 import { APPEARANCE_SECTIONS, type AppearanceControlId } from './appearance-sections';
@@ -108,6 +109,7 @@ import {
 } from './settings-target';
 import { ShortcutsTab } from './shortcuts-tab';
 import { ThemeOptionPickers } from './theme-options';
+import '../components/loading-places.css';
 
 export type SettingsTab =
   | 'account'
@@ -124,6 +126,7 @@ type Tab = SettingsTab;
 
 const LocalFolders = onDemandView(
   async () => (await import('../dashboard/library/local-folders')).LocalFolders,
+  () => <Waiting kind="rows" label="Loading Library…" room={216} />,
 );
 
 const MACHINE_TABS: { id: Tab; label: string }[] = [
@@ -1131,7 +1134,8 @@ function SettingFeedback({ field, current }: { field: RemoteKey; current: string
   if (!target.machine || status === 'idle') return null;
   if (status === 'saving')
     return (
-      <span role="status" className="settools__hint">
+      <span role="status" className="settools__hint drop-line">
+        <DropMark size={12} />
         Saving…
       </span>
     );
@@ -2044,8 +2048,15 @@ function UpdatesControl({
           </span>
         )}
         {s === 'error' && status?.command && <code>{status.command}</code>}
-        <button type="button" className="btn btn--sm" onClick={onCheck} disabled={checking}>
-          {checking ? 'Checking…' : s === 'error' ? 'Retry' : 'Check now'}
+        <button
+          type="button"
+          className="btn btn--sm"
+          onClick={onCheck}
+          disabled={checking}
+          aria-busy={checking || undefined}
+        >
+          {checking && <DropMark size={12} />}
+          {s === 'error' ? 'Retry' : 'Check now'}
         </button>
       </>
     );

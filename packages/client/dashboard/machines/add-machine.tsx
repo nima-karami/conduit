@@ -1,7 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { ModalLayer } from '../../components/modal-layer';
 import { Segmented } from '../../components/segmented';
-import { Spinner } from '../../components/spinner';
 import { IconCheck, IconCopy } from '../../icons';
 import { pushToast } from '../../overlays/toast-store';
 import { useFocusTrap } from '../../overlays/use-focus-trap';
@@ -9,6 +8,7 @@ import { useDirectory } from '../../shell/seams';
 import { isOpen } from './machine-list';
 import { MACHINES_STR } from './machines-strings';
 import '../../new-session/new-session.css';
+import { DropMark } from '../../loading/loading';
 
 type System = 'linux' | 'darwin' | 'win32';
 const { add: ADD, systems: SYSTEMS } = MACHINES_STR;
@@ -81,7 +81,7 @@ export function AddMachine({
         </div>
         <div className="modal__foot">
           <span className="add-machine__state" role="status">
-            {joined ? <IconCheck size={15} /> : <Spinner />}
+            {joined ? <IconCheck size={15} /> : <DropMark size={15} />}
             <span>{joined?.name ?? ADD.waiting}</span>
           </span>
           <button type="button" className="btn" onClick={close}>
