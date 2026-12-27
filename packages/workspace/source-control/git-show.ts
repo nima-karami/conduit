@@ -9,7 +9,7 @@ import type { DiffBase, DiffScope } from '../protocol';
 import { resolveLfsImage } from './git-lfs';
 import { createAsyncMemo } from './git-memo';
 import type { HeadBlobShow } from './head-blob';
-import { repoRelPath } from './repo-rel';
+import { repoFilePath } from './repo-file';
 
 /** Text blobs keep readDiff's original ceiling; only the image side, which reads raw bytes,
  *  needs the larger one. One show path, two caps — never one loosened cap for both. */
@@ -71,7 +71,7 @@ async function indexUnmerged(root: string, rel: string): Promise<boolean> {
 }
 
 async function blobBytes(root: string, absPath: string, ref: DiffBase): Promise<number> {
-  const rel = repoRelPath(root, absPath);
+  const rel = repoFilePath(root, absPath);
   if (!rel) return 0;
   const res = await runGit(['cat-file', '-s', ref === 'index' ? `:${rel}` : `HEAD:${rel}`], {
     cwd: root,
@@ -86,7 +86,7 @@ async function readBlob(
   ref: DiffBase,
   maxBuffer: number,
 ): Promise<Buffer | null | Unmerged> {
-  const rel = repoRelPath(root, absPath);
+  const rel = repoFilePath(root, absPath);
   if (!rel) return null;
   const res = await gitShowBlob(root, rel, ref, maxBuffer);
   if (res.ok) return res.bytes;

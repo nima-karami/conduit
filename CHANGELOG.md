@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- In a project opened through a linked folder, a changed file no longer shows as entirely new, and blame shows its lines.
+
 ## [0.84.0] — 2026-12-26
 
 ### Added

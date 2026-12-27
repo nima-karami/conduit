@@ -1087,6 +1087,25 @@ it('answers a local diff outside Git and for deleted nested paths', async () => 
   }
 });
 
+it.skipIf(process.platform === 'win32')(
+  'blames a file opened through a link to its repository',
+  async () => {
+    const { project, root, other, messages, s } = setup(true);
+    try {
+      await fixture(root);
+      s.home = join(other, 'link');
+      symlinkSync(root, s.home);
+      await project.post({ type: 'git:blame', sessionId: 's', path: join(s.home, 'visible') });
+      expect(messages.at(-1)).toMatchObject({
+        type: 'git:blameResult',
+        lines: [expect.anything()],
+      });
+    } finally {
+      project.close();
+    }
+  },
+);
+
 it.each([true, false])(
   'answers a diff over the asked size without its text (local: %s)',
   async (local) => {
