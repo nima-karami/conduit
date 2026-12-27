@@ -6,8 +6,38 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Dialogs, notices, lists, groups, search fields, chips and switches move like the menus do: what opens grows out of what you pressed, and what you remove drains away while the rest closes up.
+- **Motion** in Settings, Appearance: turn animations off, or keep only the calm ones.
+- `list_machines` tells an agent what each machine has, how busy it is and which is the freest, so an agent with subagents can spread their work.
+
+### Changed
+
+- New agent can choose the machine for you: **Freest machine** picks the least busy one that has the program, and every machine in the list shows how busy it is.
+- When you change view, panels become the next ones: two close along their seam, one parts into two, and what keeps its place stays still.
+- Agents are one table. Click a column to sort by it, group by space, parent, machine, person, state or program, and choose which columns show. Phones keep their list.
+- Machines are one table too. It shows how busy each machine is, how much memory it uses, its programs, running agents, owner and when it joined. Click a column to sort, group or filter the rows, and rename a machine or give it an icon in its row. The agents on a machine are listed on its own page.
+- People, Roles and Activity are tables too, with sorting, grouping, filters and a choice of columns. Change a role in a person's row, and open a person beside the table. Phones keep their lists.
+- What opens from the top bar has the bar's own colour and edge. Picking an agent no longer sends its icon flying to its tab.
+- Tabs inside a page and choices between two or three views look and work the same everywhere.
+- Lists and menus pour out of the field or button you press, stay one shape with it while they are open, and go back into it. The current choice has a check on the right.
+- Search, sort, filter and more sit together at the top of every Dashboard page.
+- The review of an agent's setup leaves the button you press as a drop, opens, and goes back into it. The agents below ride along when you open one.
+- A Library collection you delete drains into its Undo notice, and goes back to its place when you undo it.
+
+### Removed
+
+- Away. What needs you waits under the bell.
+
 ### Fixed
 
+- Search opens in the field you clicked: it widens in place with its icon and text, and narrows back when you close it.
+- The folder names above an open file list their folder again when the file is on another machine.
+- Adding a folder to an agent on another machine, removing one and making one its home work. They always failed before.
+- Searching file contents with a pattern works on machines that run Conduit Lite.
+- A tab you point at lights up as a shape of its own, with no stray line or corner beside the panel.
+- An agent hears that a machine went offline or came back only once that has lasted a minute, not each time a sleeping laptop wakes for a second.
 - In a project opened through a linked folder, a changed file no longer shows as entirely new, and blame shows its lines.
 
 ## [0.84.0] — 2026-12-26

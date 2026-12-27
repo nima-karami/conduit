@@ -1,8 +1,9 @@
 import type { RepoDTO } from '@conduit/workspace/protocol';
 import type { AgentDefinition } from '@conduit/workspace/types';
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { post } from '../bridge';
 import { IconClock, IconTerminal } from '../icons';
+import { useSurface } from '../motion/surfaces';
 import { SIDEBAR_STR } from '../sessions/sidebar-strings';
 import { useSettings } from '../settings/settings';
 import { effectiveCombo, formatComboCompact, SHORTCUT_ACTIONS } from '../shortcuts';
@@ -58,6 +59,8 @@ export function CenterEmptyState({
   onNewSession?: () => void;
 }) {
   const { settings } = useSettings();
+  const card = useRef<HTMLDivElement>(null);
+  useSurface(card, { id: 'main', layer: 'page' });
   const shell = plainShellTarget(repos, agents, settings.defaultAgentId);
   const last = lastSessionTarget(repos, agents, Date.now());
 
@@ -68,7 +71,7 @@ export function CenterEmptyState({
   };
 
   return (
-    <div className="center-empty center-empty--card">
+    <div ref={card} className="center-empty center-empty--card">
       {onNewSession && (
         <button
           type="button"

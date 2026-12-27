@@ -1,6 +1,7 @@
 import type { Directory } from '@conduit/protocol/network/directory';
 import { SECTIONS } from '../dashboard/sections';
 import { IconSearch } from '../icons';
+import '../motion/gliding-field.css';
 import { CHROME_STR } from './chrome-strings';
 import type { ViewPlace } from './seams';
 import './location.css';
@@ -58,13 +59,13 @@ export function Location({
   return (
     <button
       type="button"
-      className="location omnibar"
+      className="location omnibar gliding-field"
       onClick={onSearch}
       title={hint ? `${CHROME_STR.search} (${hint})` : CHROME_STR.search}
       aria-label={path ? `${path}, ${CHROME_STR.search}` : CHROME_STR.search}
       aria-keyshortcuts={keyshortcuts}
     >
-      <span className="location__path">
+      <span className="location__path" data-glide="words">
         {where?.parent && (
           <>
             <bdi className="location__parent">{where.parent}</bdi>
@@ -77,7 +78,7 @@ export function Location({
           <span className="omnibar__placeholder">{CHROME_STR.searchPlaceholder}</span>
         )}
       </span>
-      <IconSearch size={14} className="omnibar__icon" />
+      <IconSearch size={14} className="omnibar__icon gliding-field__end" />
     </button>
   );
 }

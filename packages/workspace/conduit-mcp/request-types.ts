@@ -156,17 +156,9 @@ export interface OwnerPermissionPage {
   nextCursor: OwnerPermissionCursor | null;
 }
 
-export interface HumanPresence {
-  state: 'here' | 'away';
-  since: string;
-  until: string | null;
-  lastAway: { from: string; to: string } | null;
-}
-
 export interface RequestsUiState {
   open: RequestView[];
   ended: RequestView[];
-  presence: HumanPresence;
 }
 
 /**

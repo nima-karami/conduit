@@ -96,7 +96,6 @@ function sampleMcpState() {
           answer: { outcome: 'approved', answeredBy: { kind: 'you', windowId: 21 }, at: 'then' },
         },
       ],
-      presence: { state: 'away', since: 'private', until: null, lastAway: null },
     },
     policy: { ...emptyPolicyUi(), editToken: 'private' },
   };

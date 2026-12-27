@@ -125,7 +125,6 @@ export interface ConduitMcpApi {
   retry(): void;
   answerRequest(requestId: string, answer: AnswerInput): Promise<RequestAnswerResult>;
   answerPermission(requestId: string, answer: PermissionAnswer): Promise<PermissionAnswerResult>;
-  setAway(away: boolean, until: string | null): void;
 }
 
 // A module singleton, like timer-store.ts: the host answers `ready` once, possibly before any
@@ -432,9 +431,6 @@ const api: Omit<LocalMcpApi, 'state'> = {
       );
       post({ type: 'mcp:permissionAnswer', requestId, answer });
     });
-  },
-  setAway(away, until) {
-    post({ type: 'mcp:setAway', away, until });
   },
 };
 

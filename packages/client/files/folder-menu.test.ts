@@ -33,6 +33,11 @@ describe('buildFolderMenuItems', () => {
     expect(addFolder).toHaveBeenCalledOnce();
   });
 
+  it('offers no Make home to who may not change the folders others reach', () => {
+    const items = buildFolderMenuItems(sec(), { ...handlers(), makeHome: undefined }, 'win32');
+    expect(items.map((i) => i.label)).not.toContain('Make home');
+  });
+
   it('names the file manager per platform', () => {
     const label = (platform: 'darwin' | 'linux') =>
       buildFolderMenuItems(sec({ kind: 'home' }), handlers(), platform)[0].label;

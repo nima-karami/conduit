@@ -31,6 +31,7 @@ const meta = {
       drop: fn(),
       drag: fn(),
       renaming: null,
+      menuOn: null,
       renamed: fn(),
       dragged: null,
       move: fn(),

@@ -38,30 +38,30 @@ const runtimeState = (c2, snapshot) =>
   c2.events.filter((e) => e.type === 'runtime.changed').at(-1)?.data.state ??
   snapshot.runtime.state;
 
-function writeAgents(userData, recordsDir, extraAgents) {
+function writeAgents(userData, recordsDir, extraAgents, onlyExtra) {
+  const fixtures = [
+    {
+      id: ECHO_AGENT,
+      label: 'Echo',
+      command: process.execPath,
+      args: ['-e', ECHO_PROGRAM],
+      icon: 'terminal',
+      color: 'green',
+      cwdStrategy: 'workspaceFolder',
+    },
+    {
+      id: FAKE_AGENT_ID,
+      label: 'Fake MCP',
+      command: process.execPath,
+      args: [FAKE_AGENT, '--records', recordsDir],
+      icon: 'terminal',
+      color: 'green',
+      cwdStrategy: 'workspaceFolder',
+    },
+  ];
   writeFileSync(
     join(userData, 'agents.json'),
-    JSON.stringify([
-      {
-        id: ECHO_AGENT,
-        label: 'Echo',
-        command: process.execPath,
-        args: ['-e', ECHO_PROGRAM],
-        icon: 'terminal',
-        color: 'green',
-        cwdStrategy: 'workspaceFolder',
-      },
-      {
-        id: FAKE_AGENT_ID,
-        label: 'Fake MCP',
-        command: process.execPath,
-        args: [FAKE_AGENT, '--records', recordsDir],
-        icon: 'terminal',
-        color: 'green',
-        cwdStrategy: 'workspaceFolder',
-      },
-      ...extraAgents,
-    ]),
+    JSON.stringify([...(onlyExtra ? [] : fixtures), ...extraAgents]),
   );
 }
 
@@ -137,7 +137,7 @@ async function attachApp(endpoint, userData, previousSecret) {
  * Starts one standalone server: temp userData/work/records, the echo and fake MCP agents, a
  * private hc session, the supervisor through `hc run`, and a C2 connection.
  * @param {string} label
- * @param {{ engineDirectory?: string, electronProfile?: boolean, serverEnv?: Record<string, string>, configure?: (paths: { work: string, userData: string, recordsDir: string }) => { agents: object[], env: Record<string, string> } }} [options]
+ * @param {{ engineDirectory?: string, electronProfile?: boolean, serverEnv?: Record<string, string>, configure?: (paths: { work: string, userData: string, recordsDir: string }) => { agents: object[], env: Record<string, string>, onlyAgents?: boolean } }} [options]
  */
 export async function startServer(
   label,
@@ -163,7 +163,7 @@ export async function startServer(
   let setup;
   try {
     setup = configure?.({ work, userData, recordsDir });
-    writeAgents(userData, recordsDir, setup?.agents ?? []);
+    writeAgents(userData, recordsDir, setup?.agents ?? [], setup?.onlyAgents);
   } catch (error) {
     await rm(directory, { recursive: true, force: true });
     throw error;

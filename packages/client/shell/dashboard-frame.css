@@ -55,11 +55,7 @@
   padding: 0;
   list-style: none;
 }
-.dash__nav .dash__children {
-  padding-block-start: 4px;
-}
-/* A place inside a section is set a little closer than a section: 38px from one to the next. */
-.dash__nav .dash__children .dash__item {
+.dash__item {
   min-height: calc(var(--density-band-h) - 4px);
 }
 .dash__item {
@@ -110,24 +106,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Library's places are its pages, and one is named like a section, so they stand under its name. */
-.dash__nav .dash__children[data-section="library"] .dash__item {
-  padding-inline-start: 39px;
-}
 .dash__count {
   color: var(--text-dim);
   font-size: calc(12px * var(--font-scale));
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.dash__waiting {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--r-round);
-  background: var(--amber);
-}
-
 .dash__main {
   flex: 1;
   display: flex;
@@ -179,8 +163,23 @@
     opacity: 1;
   }
 }
-.dash__title {
+.dash__lead {
   flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-width: 0;
+}
+.dash__tools {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  /* The first line of the head, whether or not the tabs have taken a second. */
+  min-height: 46px;
+}
+.dash__title {
   min-width: 0;
   margin: 0;
   overflow-x: clip;
@@ -189,6 +188,10 @@
   font-size: calc(23px * var(--font-scale));
   font-weight: var(--title-weight);
   letter-spacing: var(--title-track);
+}
+/* Alone on its line it takes what is left, and is cut short rather than pushing the icons. */
+.dash__title:last-child {
+  flex: 1;
 }
 .dash__people {
   display: flex;
@@ -212,6 +215,9 @@
   box-shadow: var(--focus-ring-field);
   outline: var(--focus-outline);
 }
+.dash__search > svg {
+  flex: none;
+}
 .dash__search input {
   flex: 1;
   min-width: 0;
@@ -227,6 +233,82 @@
   outline: none;
   box-shadow: none;
 }
+/* The field opens out of its icon and goes back into it: its width, and the icon and words in it,
+   all in one movement. */
+.dash__search[data-grows] {
+  overflow: hidden;
+  animation: dash-search-opens calc(0.36s * var(--motion)) var(--ease-spring) backwards;
+}
+@keyframes dash-search-opens {
+  from {
+    flex-grow: 0;
+    flex-basis: 28px;
+    padding-inline: 6px;
+    border-color: transparent;
+  }
+}
+.iconbtn[data-shrinks] {
+  animation: dash-search-shrinks calc(0.3s * var(--motion)) var(--ease-spring) backwards;
+}
+.iconbtn[data-shrinks] > svg {
+  animation: dash-search-icon calc(0.3s * var(--motion)) var(--ease-spring) backwards;
+}
+@keyframes dash-search-shrinks {
+  from {
+    width: 240px;
+    box-shadow: inset 0 0 0 1px var(--border-2);
+  }
+}
+/* Where the icon stands at the field's start, from the middle of a button as wide as the field. */
+@keyframes dash-search-icon {
+  from {
+    translate: -106px;
+  }
+}
+/* Asked for in "…": it leaves from there, over the icons in between, and takes no room at first. */
+.dash__search[data-grows="back"] {
+  position: relative;
+  z-index: 1;
+  animation-name: dash-search-leaves;
+}
+@keyframes dash-search-leaves {
+  from {
+    flex-basis: 28px;
+    margin-inline-start: -32px;
+    padding-inline: 6px;
+    translate: var(--seek-from, 0px);
+    background-color: var(--panel);
+  }
+  70% {
+    background-color: var(--panel);
+  }
+}
+/* Sized by `width`: the tools take their width from what their items hold, not from a basis. */
+.dash__search--back {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 240px;
+  overflow: hidden;
+  pointer-events: none;
+  animation: dash-search-returns calc(0.3s * var(--motion)) ease-in-out forwards;
+}
+.dash__search--back[hidden] {
+  display: none;
+}
+@keyframes dash-search-returns {
+  from {
+    background-color: var(--panel);
+  }
+  to {
+    width: 28px;
+    margin-inline-start: -32px;
+    padding-inline: 6px;
+    translate: var(--seek-from, 0px);
+    opacity: 0;
+    background-color: var(--panel);
+  }
+}
 .dash__head .viewmenu__trigger[data-on]::after {
   content: "";
   position: absolute;
@@ -236,17 +318,6 @@
   height: 6px;
   border-radius: var(--r-round);
   background: var(--accent);
-}
-.dash__add.iconbtn {
-  width: 34px;
-  height: 34px;
-  margin-inline-start: 8px;
-  border-radius: var(--r-ctl);
-  background: var(--accent-fill);
-  color: var(--on-accent);
-}
-.dash__add.iconbtn:hover {
-  background: var(--accent-2);
 }
 .dash__content {
   position: relative;
@@ -272,6 +343,22 @@
   /* A theme's panel may be see-through, and this one lies over the page's own text. */
   background: linear-gradient(var(--panel), var(--panel)), var(--ground);
   box-shadow: var(--elev-3);
+}
+
+/* A table's icons are all one size, and one in use wears the accent. */
+.dash__head--table .dash__tools {
+  gap: 4px;
+}
+.dash__head--table .viewmenu__trigger {
+  width: 28px;
+  height: 28px;
+}
+.dash__head--table .dash__tools .iconbtn:is([aria-expanded="true"], [data-on]) {
+  background: var(--state-sel-bg);
+  color: var(--state-on-fg);
+}
+.dash__head--table .viewmenu__trigger[data-on]::after {
+  content: none;
 }
 
 /* ---------- phone (NT6_01, NT6_02): one surface, edge to edge ---------- */
@@ -306,35 +393,21 @@
 .dash[data-size="phone"] .dash__view {
   gap: 0;
 }
+.dash[data-size="phone"] .dash__title {
+  flex: 1;
+}
+.dash[data-size="phone"] .dash__headtabs {
+  flex: none;
+  align-self: flex-start;
+  max-width: calc(100% - 32px);
+  margin: 0 16px 10px;
+}
 .dash[data-size="phone"] :is(.dash__head, .dash__more) :is(.iconbtn, .viewmenu__trigger) {
   width: 44px;
   height: 44px;
   margin: 0;
   background: transparent;
   color: var(--text);
-}
-.dash__places {
-  flex: 0 0 auto;
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 0 16px 10px;
-}
-.dash__place {
-  flex: 0 0 auto;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 15px;
-  border: 1px solid transparent;
-  border-radius: var(--r-ctl);
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: calc(14px * var(--font-scale));
-}
-.dash__place[aria-current] {
-  background: var(--state-sel-bg);
-  color: var(--state-sel-fg);
 }
 .dash__more {
   flex: 0 0 auto;

@@ -17,6 +17,7 @@ import {
   type TestPerson,
 } from '../../test-support/network/test-cloud';
 import { connectNetworkPeer } from './connect-peer';
+import type { NetworkEvent } from './directory';
 
 let cloud: TestCloud;
 let ana: TestPerson;
@@ -274,6 +275,18 @@ describe('access', () => {
     cloud.notify(laptop.id, { t: 'requests', count: 3 });
     await until(() => events.length === 1);
     expect(events).toEqual([{ t: 'requests', count: 3 }]);
+  });
+
+  // Stands for a released machine hearing an event added after it shipped, such as `load-wanted`.
+  it('drops a notice of a type it doesn’t know and stays connected', async () => {
+    const { client } = await pair();
+    const events: unknown[] = [];
+    client.onEvent((event) => events.push(event));
+    cloud.notify(laptop.id, { t: 'added-later' } as unknown as NetworkEvent);
+    cloud.notify(laptop.id, { t: 'requests', count: 3 });
+    await until(() => events.length === 1);
+    expect(events).toEqual([{ t: 'requests', count: 3 }]);
+    expect(client.state()).toBe('online');
   });
 });
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { finishScenario, phase, pollUntil } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { machineRow, showMachines } from '../../helpers/dashboard.mjs';
 import { withSharedMachine } from '../../helpers/people.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
 
@@ -10,7 +10,7 @@ try {
     'invite-and-share',
     async ({ page, person, bName, guest: sam, cloud, owner }) => {
       phase('verify the grant on the guest’s page');
-      await person.press('Enter');
+      await person.click();
       const guest = page.getByRole('article', { name: 'Sam' });
       const role = guest.getByRole('button', { name: 'Sam’s role' });
       const grant = guest.getByRole('button', { name: `Sam’s access to ${bName}` });
@@ -62,12 +62,12 @@ try {
       assert((await response.json()).ok);
       const dashboard = page.getByRole('navigation', { name: 'Dashboard' });
       await dashboard.getByRole('button', { name: /^People\b/ }).click();
-      await page.getByRole('button', { name: /^Riley\b/ }).waitFor();
+      await page.getByRole('rowheader', { name: 'Riley', exact: true }).waitFor();
 
       const samMachines = await showMachines(sam.page);
-      await samMachines.content.getByRole('article', { name: bName, exact: true }).waitFor();
+      await machineRow(samMachines.content, bName).waitFor();
       const visibleNames = (await sam.directory()).machines.map(({ name }) => name);
-      assert.equal(await samMachines.content.getByRole('article').count(), visibleNames.length);
+      assert.equal(await samMachines.content.locator('.machine-row').count(), visibleNames.length);
       assert(
         (await sam.directory()).machines.every(
           (machine) => machine.owner === sam.person.id || machine.name === bName,
@@ -78,14 +78,17 @@ try {
         ({ id }) => id === owner.network,
       )?.name;
       assert(networkName);
-      await sam.page.getByRole('button', { name: 'View', exact: true }).click();
+      await sam.page.getByRole('button', { name: 'More', exact: true }).click();
       await sam.page.getByRole('menuitemradio', { name: networkName, exact: true }).click();
-      await sam.page.getByRole('button', { name: /^Owner\b/ }).waitFor();
-      assert.equal(await sam.page.getByRole('button', { name: /^Riley\b/ }).count(), 0);
+      await sam.page.getByRole('rowheader', { name: 'Owner', exact: true }).waitFor();
+      assert.equal(
+        await sam.page.getByRole('rowheader', { name: 'Riley', exact: true }).count(),
+        0,
+      );
       assert(!(await sam.directory()).people.some(({ id }) => id === riley.id));
 
       phase('a Member brings a machine and its owner receives a request from the locked card');
-      await person.press('Enter');
+      await person.click();
       await role.click();
       await page.getByRole('menuitem', { name: 'Member', exact: true }).click();
       assert(
@@ -103,12 +106,12 @@ try {
       const samMachine = (await sam.directory()).machines.find(({ id }) => id === sam.local);
       assert(samMachine?.name);
       const { content } = await showMachines(page);
-      const locked = content
-        .getByRole('article', { name: samMachine.name, exact: true })
-        .filter({ has: page.locator('svg.lucide-lock') });
+      const locked = machineRow(content, samMachine.name).filter({
+        has: page.locator('svg.lucide-lock'),
+      });
       await locked.locator('svg.lucide-lock').waitFor();
       await locked.getByRole('img', { name: 'Sam', exact: true }).waitFor();
-      assert.equal(await locked.locator('.machine-card__agent').count(), 0);
+      assert.equal(await locked.locator('.machine-row__more').count(), 0);
       await locked.getByRole('button', { name: 'Ask for access', exact: true }).click();
       assert(
         await pollUntil(

@@ -28,6 +28,14 @@ const emit = (message: HostToWebview) =>
 
 it('keeps every row above Compare refs… the same while commits and presets load', () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    },
+  );
   Element.prototype.scrollIntoView = () => {};
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   act(() =>

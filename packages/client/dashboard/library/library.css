@@ -9,6 +9,9 @@
   min-height: 0;
   position: relative;
 }
+.lib > .dash__panel--fill {
+  height: 100%;
+}
 .lib-muted,
 .lib-date,
 .lib-state {
@@ -189,6 +192,8 @@
 }
 .lib-field,
 .lib-field-inline {
+  /* The role chips are placed by their offsets in it (../../motion/chips.ts). */
+  position: relative;
   flex-wrap: wrap;
   gap: 7px;
 }

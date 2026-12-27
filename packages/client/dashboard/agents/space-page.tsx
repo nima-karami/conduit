@@ -1,11 +1,11 @@
 import { Book, File } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { PersonMark } from '../../components/person-mark';
-import { DashPanel, rectOf } from '../../shell/dashboard-panel';
+import { DashPanel } from '../../shell/dashboard-panel';
 import { useDirectory, useNavigation } from '../../shell/seams';
 import { useWindowSize } from '../../shell/window-size';
-import type { AgentActions } from './agent-actions';
-import { AgentBlocks, NewAgentIn } from './agent-groups';
-import type { AgentGroup, Space } from './agent-tree';
+import { NewAgentIn } from './agent-groups';
+import type { Space } from './agent-tree';
 import { AGENTS_STR } from './agents-strings';
 import type { SpaceItem } from './space-library';
 
@@ -16,8 +16,6 @@ export interface SpaceLibrary {
   retry(): void;
 }
 
-const fromPlace = rectOf('.dash__nav [aria-current]');
-
 function LibraryItems({ items, library }: { items: readonly SpaceItem[]; library: SpaceLibrary }) {
   const { go } = useNavigation();
   if (!library.failed && items.length === 0) return null;
@@ -25,7 +23,6 @@ function LibraryItems({ items, library }: { items: readonly SpaceItem[]; library
     <DashPanel
       as="section"
       surface="col-1"
-      from={fromPlace}
       className="agents-page__side-panel"
       aria-label={AGENTS_STR.library}
     >
@@ -65,16 +62,15 @@ function LibraryItems({ items, library }: { items: readonly SpaceItem[]; library
 /** A space's agents beside its Library and its people. */
 export function SpacePage({
   space,
-  group,
+  agents,
   items,
   library,
-  actions,
 }: {
   space: Space;
-  group: AgentGroup | undefined;
+  /** Its list, or null when it has none. */
+  agents: ReactNode;
   items: readonly SpaceItem[];
   library: SpaceLibrary;
-  actions: AgentActions;
 }) {
   const phone = useWindowSize() === 'phone';
   const { go } = useNavigation();
@@ -87,7 +83,6 @@ export function SpacePage({
       <DashPanel
         as="section"
         surface="col-0"
-        from={fromPlace}
         className="agents-page__column"
         aria-label={AGENTS_STR.title}
       >
@@ -95,11 +90,7 @@ export function SpacePage({
           <h2>{AGENTS_STR.title}</h2>
           {!phone && <NewAgentIn space={space} />}
         </div>
-        {group && group.count > 0 ? (
-          <AgentBlocks group={group} actions={actions} />
-        ) : (
-          <p className="agents-page__none">{AGENTS_STR.noAgentsIn(space.name)}</p>
-        )}
+        {agents ?? <p className="agents-page__none">{AGENTS_STR.noAgentsIn(space.name)}</p>}
       </DashPanel>
       <div className="agents-page__aside">
         <LibraryItems items={items} library={library} />
@@ -108,7 +99,6 @@ export function SpacePage({
           <DashPanel
             as="section"
             surface="col-2"
-            from={fromPlace}
             className="agents-page__side-panel"
             aria-label={AGENTS_STR.people}
           >

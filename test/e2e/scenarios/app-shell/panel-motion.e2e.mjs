@@ -14,34 +14,10 @@ import {
   runScenario,
   showRightView,
 } from '../../harness.mjs';
+import { pretendGpu } from '../../helpers/motion-page.mjs';
 import { sampleProject } from '../../helpers/sample-project.mjs';
 
 const project = sampleProject();
-
-const pretendGpu = () => {
-  window.__terms = {};
-  window.__contexts = [];
-  // A slow machine may be through with a move before a test can look, so every canvas is noted.
-  window.__drawn = new Set();
-  new MutationObserver((changes) => {
-    for (const { addedNodes } of changes)
-      for (const node of addedNodes)
-        if (node instanceof HTMLCanvasElement && node.dataset.motion)
-          window.__drawn.add(node.dataset.motion);
-  }).observe(document, { childList: true, subtree: true });
-  const { getContext } = HTMLCanvasElement.prototype;
-  HTMLCanvasElement.prototype.getContext = function (type, options) {
-    const own = type === 'webgl2' ? { ...options, failIfMajorPerformanceCaveat: false } : options;
-    const context = getContext.call(this, type, own);
-    if (type === 'webgl2' && context) window.__contexts.push(context);
-    return context;
-  };
-  const { getParameter } = WebGL2RenderingContext.prototype;
-  const UNMASKED_RENDERER = 0x9246;
-  WebGL2RenderingContext.prototype.getParameter = function (name) {
-    return name === UNMASKED_RENDERER ? 'A graphics card' : getParameter.call(this, name);
-  };
-};
 
 const files = (page) => page.locator('button[data-right-view="files"]');
 /** Presses it and says whether a panel is moving two frames later. */
@@ -76,10 +52,13 @@ const stands = async (locator, what) => {
   assert(!covered, `${what}: nothing covers it after the move`);
 };
 
-/** The box two pictures differ in, for the message of a failure. */
+/** Out of 255: a rounded corner is drawn again after a move and rounds a step or two apart. */
+const UNSEEN = 2;
+
+/** The box two pictures differ in visibly, or null. */
 const differs = (page, a, b) =>
   page.evaluate(
-    async (pictures) => {
+    async ({ pictures, unseen }) => {
       const [one, two] = await Promise.all(
         pictures.map(async (data) => {
           const image = new Image();
@@ -94,15 +73,17 @@ const differs = (page, a, b) =>
       const xs = [];
       const ys = [];
       for (let i = 0; i < one.data.length; i += 4) {
-        if ([0, 1, 2].every((c) => one.data[i + c] === two.data[i + c])) continue;
+        if ([0, 1, 2].every((c) => Math.abs(one.data[i + c] - two.data[i + c]) <= unseen)) continue;
         xs.push((i / 4) % one.width);
         ys.push(Math.floor(i / 4 / one.width));
       }
+      if (one.width !== two.width || one.height !== two.height) return 'their size';
+      if (!xs.length) return null;
       const span = (values) =>
         `${values.reduce((x, y) => Math.min(x, y), Infinity)}-${values.reduce((x, y) => Math.max(x, y), 0)}`;
       return `${xs.length} pixels, x ${span(xs)}, y ${span(ys)}`;
     },
-    [a, b],
+    { pictures: [a, b], unseen: UNSEEN },
   );
 
 await runScenario('panel-motion', async ({ app, page }) => {
@@ -147,8 +128,9 @@ await runScenario('panel-motion', async ({ app, page }) => {
     'the focus stays when the move ends',
   );
   await search.fill('');
-  const resizes = await page.evaluate(() => window.__resizes);
-  assert(resizes === 1, `the terminal is resized once for the whole move, not ${resizes} times`);
+  // The terminal is fitted a moment after the panels rest. A second fit would show in the count
+  // taken after Settings.
+  await pollUntil(() => page.evaluate(() => window.__resizes > 0), 5000);
 
   const view = (name) => page.getByRole('button', { name, exact: true });
   const terminal = page.locator('.termpane').filter({ visible: true }).first();
@@ -162,13 +144,33 @@ await runScenario('panel-motion', async ({ app, page }) => {
     page.locator('.settings-page__back').click(),
   );
   await stands(terminal, 'the terminal');
+  const resizes = await page.evaluate(() => window.__resizes);
   assert(
-    (await page.evaluate(() => window.__resizes)) === resizes,
-    'changing the page and back resizes no terminal',
+    resizes === 1,
+    `the terminal is resized once for the panel's move and never for a change of page, not ${resizes} times`,
   );
 
+  // Each change comes while the one before is still moving.
+  await moves(page, 'page', 'to Settings, back and there again', async () => {
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press('Control+,');
+      await page.locator('.settings-page__back').click();
+    }
+  });
+  await stands(terminal, 'the terminal after changes that were interrupted');
+  assert(
+    (await page.evaluate(() => window.__resizes)) === resizes,
+    'interrupted changes resize no terminal',
+  );
+
+  const barField = await page.locator('.location').boundingBox();
   await moves(page, 'bar', 'search', () => page.locator('.location').click());
-  await stands(page.locator('.palette'), 'search');
+  await stands(page.locator('.palette__drop'), 'search');
+  const openField = await page.locator('.palette__field').boundingBox();
+  assert(
+    Math.abs(openField.y - barField.y) < 1 && Math.abs(openField.height - barField.height) < 1,
+    `the open search field is the bar's own, at its height: ${JSON.stringify([barField, openField])}`,
+  );
   await moves(page, 'bar', 'closing search', () => page.keyboard.press('Escape'));
   await moves(page, 'bar', 'Needs you', () => page.locator('.needs-bell').click());
   await moves(page, 'bar', 'closing Needs you', () => page.keyboard.press('Escape'));
@@ -191,9 +193,9 @@ await runScenario('panel-motion', async ({ app, page }) => {
   await motionAtRest(page, 'Needs you by mouse and keyboard');
 
   const row = page.locator('.session').first();
-  await moves(page, 'menu', 'a right-click menu', () => row.click({ button: 'right' }));
+  await moves(page, 'pour', 'a right-click menu', () => row.click({ button: 'right' }));
   await stands(page.getByRole('menu').first(), 'the menu');
-  await moves(page, 'menu', 'closing the menu', () => page.keyboard.press('Escape'));
+  await moves(page, 'pour', 'closing the menu', () => page.keyboard.press('Escape'));
 
   const dialog = page.getByRole('dialog').first();
   await moves(page, 'dialog', 'a dialog', () => view('New agent').click());
@@ -255,25 +257,22 @@ await runScenario('panel-motion', async ({ app, page }) => {
   const moving = await picture();
   await page.keyboard.press('Escape');
   await motionAtRest(page, 'the closed account menu');
-  assert(moving !== (await picture()), 'the picture shows the menu');
+  assert((await differs(page, moving, await picture())) !== null, 'the picture shows the menu');
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.reduceMotion = 'true';
-  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await account.click();
   await items.first().waitFor();
   assert((await inMotion(page)) === 0, 'with motion reduced the menu is simply there');
   const still = await picture();
+  const difference = await differs(page, moving, still);
   assert(
-    moving === still,
-    `at rest the picture is the same with motion on and off, not different in ${await differs(page, moving, still)}`,
+    difference === null,
+    `at rest the picture is the same with motion on and off, not different in ${difference}`,
   );
   await page.keyboard.press('Escape');
   assert(!(await pressAndLook(files(page))), 'with motion reduced a panel does not move');
 
-  await page.evaluate(() => {
-    delete document.documentElement.dataset.reduceMotion;
-  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert(
     await pollUntil(() => pressAndLook(files(page)), 10000),
     'motion comes back with the setting',

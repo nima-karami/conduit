@@ -184,7 +184,7 @@ try {
         JSON.stringify(sent),
       );
 
-      await page.getByRole('button', { name: 'Editor', exact: true }).click();
+      await page.getByRole('radio', { name: 'Editor', exact: true }).click();
       await page.locator('.dash').waitFor({ state: 'hidden' });
 
       phase('the first agent owns the terminal, Files, Changes and scoped Messages');

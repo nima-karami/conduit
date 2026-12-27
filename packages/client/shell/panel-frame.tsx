@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 import { isPanelDragTarget } from '../drag-drop/drag-guard';
 import { useSurface } from '../motion/surfaces';
+import { sidePanel } from './editor-outline';
 
 const MIN = 180;
 const MAX = 640;
@@ -56,7 +57,7 @@ export function PanelFrame({
   tabPanel?: { id: string; labelledBy: string };
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useSurface(ref, { id: region === 'sessions' ? 'left' : 'right', layer: 'page', home: 'main' });
+  useSurface(ref, sidePanel(region));
   const resizing = useRef(false);
   // Callers pass a fresh closure each render; as an effect dep it would re-run the effect, and
   // so end the drag, on every render that lands mid-drag.

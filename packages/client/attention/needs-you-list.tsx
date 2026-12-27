@@ -36,10 +36,7 @@ import {
   type IncomingAccessRequests,
 } from '../sharing/access-request-inbox';
 import { NetworkStoreContext } from '../shell/seams';
-import { AwayBanner } from './away-banner';
-import { digestCounts } from './away-view-model';
 import type { NeedsYouState } from './needs-you';
-import { NeedsYouDigest } from './needs-you-digest';
 import { NeedsYouMenu } from './needs-you-menu';
 import { NeedsYouPane } from './needs-you-pane';
 import { useNeedsYouView } from './needs-you-view-store';
@@ -101,7 +98,7 @@ export function NeedsYouList({
     if (document.activeElement !== frame.current) return;
     frame.current?.querySelector<HTMLElement>('.needs-list')?.focus({ preventScroll: true });
   }, [frame]);
-  const { requests, presence } = needs;
+  const { requests } = needs;
   const sessionInfo = useMemo(
     () =>
       new Map<string, SessionInfo>(
@@ -114,11 +111,6 @@ export function NeedsYouList({
   );
 
   const [historySignal, setHistorySignal] = useState(0);
-  const [dismissedTo, setDismissedTo] = useState(readDismissedDigest);
-  const digest =
-    requests && presence?.state === 'here' ? digestCounts({ ...requests, presence }) : null;
-  const showDigest = digest !== null && digest.to !== dismissedTo;
-
   const menu = (
     <NeedsYouMenu
       sort={view.sort}
@@ -138,17 +130,6 @@ export function NeedsYouList({
 
   return (
     <div className="needs-panel">
-      {presence && <AwayBanner presence={presence} onBack={() => mcp.setAway(false, null)} />}
-      {showDigest && (
-        <NeedsYouDigest
-          counts={digest}
-          onDismiss={() => {
-            writeDismissedDigest(digest.to);
-            setDismissedTo(digest.to);
-          }}
-          onShowHistory={() => setHistorySignal((n) => n + 1)}
-        />
-      )}
       {needs.error && (
         <div className="needs-panel__error" role="alert">
           Could not load permission requests.{' '}
@@ -278,21 +259,4 @@ export function NeedsYouList({
       />
     </div>
   );
-}
-
-// Per viewer: which return digest this person already dismissed, so it isn't shown twice.
-const DIGEST_KEY = 'conduit.needsYou.digestDismissed';
-function readDismissedDigest(): string | null {
-  try {
-    return localStorage.getItem(DIGEST_KEY);
-  } catch {
-    return null;
-  }
-}
-function writeDismissedDigest(to: string): void {
-  try {
-    localStorage.setItem(DIGEST_KEY, to);
-  } catch {
-    // Storage can be unavailable; the digest then hides only for this visit.
-  }
 }

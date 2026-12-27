@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
 import type { Directory, MachineEntry, SessionEntry } from '@conduit/protocol/network/directory';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import { agentToolArgs, type CallOutcome } from '@conduit/protocol/network/tasks';
@@ -16,6 +17,7 @@ import type { StructuredOutput } from '../../conduit-mcp/tools';
 import { inboundMessageId, inboundThreadId } from '../transport/inbound-ids';
 import type { createAgentNetwork } from './agent-network';
 import { namedId, refuse } from './calls';
+import { type LocalMachine, measuredMachines } from './measured-machines';
 
 type Calls = ReturnType<typeof createAgentNetwork>['calls'];
 /** The signed-in network as this engine sees it. */
@@ -27,6 +29,8 @@ export interface AgentView {
   calls: Calls;
 }
 interface Deps {
+  cloud(): Pick<CloudCaller, 'call'> | null;
+  local: LocalMachine;
   view(): AgentView | null;
   onChange(listener: () => void): () => void;
   sessionOf(handle: string): string | null;
@@ -117,6 +121,20 @@ export function signedInNetwork(d: Deps): NetworkPort {
       )
       .map((session) => entry(session, all.get(session.machine)));
   }
+  const row = (m: Open): MachineView => ({
+    machine: m.name,
+    machine_id: m.id,
+    target: m.id,
+    state: m.online ? 'up' : 'down',
+    mode: 'full',
+    os: m.system,
+    arch: null,
+    conduit_version: m.version,
+    agents: m.agents.filter((a) => a.state === 'ready').map((a) => a.cli),
+    sessions: entries().filter((e) => e.machineId === m.id).length,
+    last_seen: new Date(m.lastSeen).toISOString(),
+    survives_logout: null,
+  });
   const knownSession = (machine: string, session: string) =>
     entries().find((row) => row.machineId === machine && row.sessionId === session);
   return {
@@ -193,23 +211,8 @@ export function signedInNetwork(d: Deps): NetworkPort {
         .map(({ id, name }) => ({ machineId: id, name }));
     },
     remoteEntries: entries,
-    listMachines: () =>
-      machines().map(
-        (m): MachineView => ({
-          machine: m.name,
-          machine_id: m.id,
-          target: m.id,
-          state: m.online ? 'up' : 'down',
-          mode: 'full',
-          os: m.system,
-          arch: null,
-          conduit_version: m.version,
-          agents: m.agents.filter((a) => a.state === 'ready').map((a) => a.cli),
-          sessions: entries().filter((e) => e.machineId === m.id).length,
-          last_seen: new Date(m.lastSeen).toISOString(),
-          survives_logout: null,
-        }),
-      ),
+    listMachines: () => machines().map(row),
+    measuredMachines: (ask) => measuredMachines({ ...d, machines, row }, ask),
     resolve(target) {
       const asked = parseAddress(target);
       const named = asked?.machine;

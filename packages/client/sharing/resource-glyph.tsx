@@ -5,26 +5,24 @@ import {
   Bot as IconAgents,
   Eye as IconEye,
   Keyboard as IconKeyboard,
-  Monitor as IconMonitor,
   Play as IconPlay,
-  Server as IconServer,
 } from 'lucide-react';
 import { LiveMark, ProgramMark } from '../agent-marks/live-mark';
 import { directoryMarkState } from '../agent-marks/mark-state';
 import { SpaceMark } from '../dashboard/agents/space-mark';
+import { MachineMark } from '../machines/machine-mark';
 import type { Named } from './access';
 import type { HeldAccess } from './held-access';
 import { SHARING_STR } from './sharing-strings';
 
-export function IconMachine({ form }: { form?: 'full' | 'lite' }) {
-  const Icon = form === 'lite' ? IconServer : IconMonitor;
-  return <Icon size={16} aria-hidden />;
+export function IconMachine({ machine, form }: { machine?: string; form?: 'full' | 'lite' }) {
+  return <MachineMark machine={machine} form={form} />;
 }
 
 /** `live` where the row shows the agent itself; a picker only names its program. */
 export function ResourceGlyph({ of, live = false }: { of: Named; live?: boolean }) {
   if (of.on.kind === 'space') return <SpaceMark name={of.name} />;
-  if (of.on.kind === 'machine') return <IconMachine form={of.form} />;
+  if (of.on.kind === 'machine') return <IconMachine machine={of.on.id} form={of.form} />;
   const icon: ResolvedSessionIcon = {
     type: 'kind',
     kind: agentIconKindFromText(of.harness ?? '') ?? 'terminal',

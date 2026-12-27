@@ -11,7 +11,7 @@ export const title = 'Remote image receiver';
 export async function drop(page, shell) {
   phase(`${shell} drops files into the second Engine terminal`);
   await observeTerminals(page);
-  const rows = page.getByRole('region', { name: 'Agents', exact: true }).getByRole('treeitem');
+  const rows = page.getByRole('region', { name: 'Agents', exact: true }).locator('.agent-row');
   try {
     await rows.filter({ hasText: title }).click();
   } catch (error) {

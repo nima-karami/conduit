@@ -122,7 +122,7 @@ it('renders the MCP title without explaining it, and a selected underline tab', 
   expect(host.querySelector('.mcp-section__head')?.textContent).toBe('MCP');
   const selected = tabs().filter((t) => t.getAttribute('aria-selected') === 'true');
   expect(selected.map((t) => t.textContent)).toEqual(['Roles']);
-  expect(selected[0].className).toContain('mcp-section__tab--active');
+  expect(selected[0].className).toContain('segmented__option--on');
 });
 
 it('ArrowRight, End and Home move the selected tab', async () => {

@@ -2,10 +2,11 @@ import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { IconCheck, IconChevron } from '../icons';
 import { middleClickProps } from '../middle-click';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { type SurfaceSpec, useSurface } from '../motion/surfaces';
 import { useHoverGate } from '../overlays/hover-gate';
 import { BAR_INSET, BarOutline } from '../shell/bar-menu';
-import type { Point, PopoverSide, Rect } from '../workbench/menu-position';
+import type { Point, PopoverAlign, PopoverSide, Rect } from '../workbench/menu-position';
 import { Popover } from './popover';
 import { openedFrom, pressControl } from './surface-origin';
 
@@ -21,7 +22,7 @@ interface MenuRow {
   label: string;
   /** Dim secondary text after the label (a repo name): kept in its own case under an
    *  uppercasing theme, and the part that ellipsizes when the menu is narrower than the row. */
-  detail?: string;
+  detail?: ReactNode;
   /** Select options can use label text from data instead of fixed action names. */
   wrapLabel?: boolean;
   /** Row identity when labels can repeat (two folders of the same name). Defaults to the label. */
@@ -38,8 +39,14 @@ interface MenuRow {
    *  control). */
   title?: string;
   checked?: boolean;
+  /** The present value of the field that opened the menu: it has a check, and stays a plain item. */
+  current?: boolean;
   /** With `checked` set, one of a mutually exclusive set (menuitemradio, not checkbox). */
   radio?: boolean;
+  /** Names the entries from this one on. */
+  heading?: string;
+  /** Choosing it leaves the menu open, for ticking several. */
+  keepOpen?: boolean;
 }
 
 export interface MenuItem extends MenuRow {
@@ -73,12 +80,17 @@ export interface MenuState {
   /** When set, the menu anchors to this trigger rect (via `Popover`) instead of `{x, y}`. */
   anchor?: Rect;
   side?: PopoverSide;
+  align?: PopoverAlign;
+  /** The button it hangs from, where whoever shows the menu holds no ref to it. */
+  trigger?: RefObject<Element | null>;
   /** Fires once when this menu stops being the open one — picked, dismissed or replaced. */
   onClosed?: () => void;
 }
 
 /** A menu of actions is as tall as the window lets it be; the pickers' cap is for long data lists. */
 const ACTION_MENU_HEIGHT = { '--ctxmenu-max-h': '100vh' } as CSSProperties;
+
+const LIT = '.ctxmenu__item--active';
 
 const keyOf = (item: MenuEntry) => item.key ?? item.label;
 /** Where the entry is among the new ones: itself, or the nearest that can be chosen. */
@@ -132,7 +144,11 @@ export function ContextMenu({
   const baseId = useId();
   const rootFrame = useRef<HTMLDivElement>(null);
   const childFrame = useRef<HTMLDivElement>(null);
+  const rootRows = useRef<HTMLDivElement>(null);
+  const childRows = useRef<HTMLDivElement>(null);
   useSurface(rootFrame, hung);
+  useSlidingFill(rootRows, LIT, HIGHLIGHT);
+  useSlidingFill(childRows, LIT, HIGHLIGHT);
   const priorFocus = useRef<HTMLElement | null>(null);
   const path = useRef<{ origin: Point; previous: Point } | null>(null);
   const towardChild = useRef(false);
@@ -153,6 +169,8 @@ export function ContextMenu({
   const latest = useRef(menu);
   const shown = useRef({ opening, items: menu.items });
   const [held, setHeld] = useState<Point | null>(null);
+  /** As tall as one that stands on its control may be from now on. */
+  const [most, setMost] = useState<number | null>(null);
   const rootId = (i: number) => `${baseId}-item-${i}`;
   const childId = `${baseId}-submenu`;
 
@@ -182,6 +200,7 @@ export function ContextMenu({
     const { items, keyboard, x, y } = latest.current;
     setActive(keyboard ? items.findIndex((item) => !item.disabled) : -1);
     setHeld(null);
+    setMost(null);
     closeChild();
     path.current = null;
     if (!keyboard && items.some((item) => item.submenu)) moved({ clientX: x, clientY: y });
@@ -202,8 +221,11 @@ export function ContextMenu({
       else if (parent !== child.parent) setChild({ ...child, parent });
     }
     // Growing at the edge of the window would push every row up under the pointer.
-    const frame = rootFrame.current?.getBoundingClientRect();
-    if (frame) setHeld((at) => at ?? { x: frame.left, y: frame.top });
+    const frame = rootFrame.current;
+    if (!frame || frame.dataset.joined === 'below') return;
+    const { left, top, height } = frame.getBoundingClientRect();
+    if (frame.dataset.joined) setMost((most) => most ?? height);
+    else setHeld((at) => at ?? { x: left, y: top });
   }, [opening, menu.items, child, cancelHover, closeChild]);
 
   useLayoutEffect(() => {
@@ -244,6 +266,8 @@ export function ContextMenu({
     (item: MenuEntry, index: number, row: HTMLElement | null, keyboard: boolean) => {
       if (item.submenu) {
         openChild(index, keyboard);
+      } else if (item.keepOpen) {
+        item.onClick();
       } else {
         restoreFocus();
         const rect = row?.getBoundingClientRect();
@@ -359,7 +383,11 @@ export function ContextMenu({
   ]);
 
   const rows = (items: readonly MenuEntry[], inChild: boolean) => (
-    <div className="ctxmenu__scroll" onScroll={inChild ? undefined : closeChild}>
+    <div
+      ref={inChild ? childRows : rootRows}
+      className="ctxmenu__scroll"
+      onScroll={inChild ? undefined : closeChild}
+    >
       {items.map((it, i) => (
         <div
           key={it.key ?? it.label}
@@ -386,6 +414,7 @@ export function ContextMenu({
           }}
         >
           {it.separatorBefore && <div className="ctxmenu__sep" />}
+          {it.heading !== undefined && <div className="ctxmenu__group">{it.heading}</div>}
           <button
             id={inChild ? `${childId}-item-${i}` : rootId(i)}
             type="button"
@@ -397,6 +426,7 @@ export function ContextMenu({
                   : 'menuitemcheckbox'
             }
             aria-checked={it.checked}
+            aria-current={it.current || undefined}
             aria-haspopup={it.submenu ? 'menu' : undefined}
             aria-expanded={it.submenu ? child?.parent === i : undefined}
             aria-controls={it.submenu && child?.parent === i ? childId : undefined}
@@ -427,19 +457,20 @@ export function ContextMenu({
             ) : (
               it.hint && <span className="ctxmenu__hint">{it.hint}</span>
             )}
-            {it.checked && <IconCheck size={14} className="ctxmenu__check" />}
+            {(it.checked || it.current) && <IconCheck size={14} className="ctxmenu__check" />}
           </button>
         </div>
       ))}
     </div>
   );
 
-  const style: CSSProperties & { '--ctxmenu-top'?: string } = {
+  const style: CSSProperties & { '--ctxmenu-top'?: string; '--ctxmenu-max-h'?: string } = {
     ...ACTION_MENU_HEIGHT,
     ...(menu.anchor ? { maxWidth } : { minWidth, maxWidth }),
   };
   // The stylesheet takes it off the height, so a menu that grew scrolls.
   if (held) style['--ctxmenu-top'] = `${held.y}px`;
+  if (most !== null) style['--ctxmenu-max-h'] = `${most}px`;
 
   return (
     <>
@@ -450,8 +481,9 @@ export function ContextMenu({
         at={held ?? (menu.anchor ? undefined : { x: menu.x, y: menu.y })}
         width={menu.anchor ? (minWidth ?? MENU_MIN_W) : undefined}
         side={menu.side}
+        align={menu.align}
         onClose={dismiss}
-        triggerRef={triggerRef}
+        triggerRef={triggerRef ?? menu.trigger}
         from={origin.from}
         surface={hung ? null : undefined}
         className={hung ? 'ctxmenu ctxmenu--hung bar-hung bar-hung--down' : 'ctxmenu'}

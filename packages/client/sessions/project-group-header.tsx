@@ -3,7 +3,7 @@ import type { AgentGroupKey } from '@conduit/workspace/sidebar-state';
 import { CircleAlert } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import { Popover } from '../components/popover';
-import { IconChevron, IconChevronDown, IconLink } from '../icons';
+import { IconChevron, IconLink } from '../icons';
 import type { Rect } from '../workbench/menu-position';
 import { RenameInput } from './session-card';
 import { SIDEBAR_STR } from './sidebar-strings';
@@ -182,7 +182,7 @@ export function AgentGroupHeader({
       onFocus={onFocus}
     >
       <span className="proj__chevron" aria-hidden>
-        {folded ? <IconChevron size={9} /> : <IconChevronDown size={9} />}
+        <IconChevron size={9} className={folded ? undefined : 'proj__chevron--open'} />
       </span>
       <span className="proj__name">{SIDEBAR_STR.group(group, { spaceName, machine })}</span>
       <span className="proj__count">{roots}</span>

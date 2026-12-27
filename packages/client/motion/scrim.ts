@@ -14,6 +14,8 @@ interface Fade {
  */
 export class Scrims {
   private fades: Fade[] = [];
+  /** How far the page is dimmed, from 0 to 1. */
+  dimmed = 0;
 
   get moving() {
     return this.fades.length > 0;
@@ -50,6 +52,7 @@ export class Scrims {
     this.fades = [];
   }
   private paint({ element, shown, veil }: Fade) {
+    this.dimmed = Math.min(1, Math.max(0, shown));
     if (veil) element.style.opacity = shown.toFixed(3);
     else {
       element.style.setProperty(
@@ -63,6 +66,7 @@ export class Scrims {
     }
   }
   private end({ element, veil }: Fade) {
+    this.dimmed = veil ? 0 : 1;
     if (veil) element.remove();
     else
       for (const name of ['background-color', 'backdrop-filter'])

@@ -1,16 +1,20 @@
 import { type ReactNode, useContext, useId, useRef, useState } from 'react';
-import { IconCheck, IconChevronDown } from '../icons';
+import { IconChevronDown } from '../icons';
 import { selectMenuMinWidth, triggerMenu } from '../workbench/menu-position';
 import { menuToggleIntent } from '../workbench/menu-toggle';
 import { ContextMenu, type MenuState } from './context-menu';
 import { ControlHint } from './toggle';
+import { useValueFade } from './value-fade';
 
 export interface SelectOption {
   value: string;
   label: string;
-  detail?: string;
+  detail?: ReactNode;
+  /** A detail that the field shows as well while this is the value. */
+  note?: string | undefined;
   group?: string;
-  /** Drawn beside the pick while it is the value. */
+  separatorBefore?: boolean;
+  /** Leads its row, and the field while it is the value. */
   mark?: ReactNode;
   /** Listed but not to be picked; `detail` says why. */
   disabled?: boolean;
@@ -36,6 +40,7 @@ export function SelectField({
   disabled,
   action,
   id,
+  onOpenChange,
 }: {
   value: string;
   options: SelectOption[];
@@ -45,6 +50,8 @@ export function SelectField({
   action?: { label: string; disabled?: boolean; run(): void };
   /** For a `<label htmlFor>` beside it. */
   id?: string;
+  /** For a caller whose options must not move while the menu is open. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [menu, setMenu] = useState<Omit<MenuState, 'items'> | null>(null);
   const valueId = useId();
@@ -54,13 +61,19 @@ export function SelectField({
   const openAtMouseDown = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
+  const pick = useValueFade<HTMLSpanElement>(value);
+
   const current = options.find((o) => o.value === value);
   const label = current?.label ?? value;
 
+  const show = (next: Omit<MenuState, 'items'> | null) => {
+    setMenu(next);
+    onOpenChange?.(next !== null);
+  };
   const open = () => {
     const el = triggerRef.current;
     if (!el) return;
-    setMenu({ ...triggerMenu(el.getBoundingClientRect()), opening: {} });
+    show({ ...triggerMenu(el.getBoundingClientRect()), opening: {} });
   };
   // Read while it is open: a machine that comes back must not stay disabled in it.
   const items = (): MenuState['items'] => [
@@ -79,10 +92,12 @@ export function SelectField({
       {
         key: o.value,
         label: o.label,
-        detail: o.detail,
+        detail: o.detail ?? o.note,
+        separatorBefore: o.separatorBefore,
         disabled: o.disabled,
         wrapLabel: true,
-        icon: o.value === value ? <IconCheck size={13} /> : undefined,
+        icon: o.mark,
+        current: o.value === value,
         onClick: () => onChange(o.value),
       },
     ]),
@@ -114,14 +129,15 @@ export function SelectField({
           openAtMouseDown.current = menu !== null;
         }}
         onClick={() => {
-          if (menuToggleIntent(openAtMouseDown.current) === 'close') setMenu(null);
+          if (menuToggleIntent(openAtMouseDown.current) === 'close') show(null);
           else open();
         }}
       >
-        <span className="selectfield__pick">
+        <span ref={pick} className="selectfield__pick">
           {current?.mark}
           <span id={valueId} className="selectfield__value">
             {label}
+            {current?.note && <span className="selectfield__note"> {current.note}</span>}
           </span>
         </span>
         <IconChevronDown size={13} className="selectfield__caret" />
@@ -129,7 +145,7 @@ export function SelectField({
       {menu && (
         <ContextMenu
           menu={{ ...menu, items: items() }}
-          onClose={() => setMenu(null)}
+          onClose={() => show(null)}
           triggerRef={triggerRef}
           minWidth={selectMenuMinWidth(
             triggerRef.current?.getBoundingClientRect().width ?? 0,

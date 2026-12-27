@@ -1,8 +1,9 @@
 import type { Collection } from '@conduit/protocol/network/library';
 import { Pencil, Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ComboField } from '../../components/combo-field';
 import { SelectField } from '../../components/select-field';
+import { useChips } from '../../motion/chips';
 import { DashPanel } from '../../shell/dashboard-panel';
 import { Dialog, Icon, Person, useLibrary } from './common';
 import { covers, label } from './data';
@@ -17,11 +18,14 @@ export function Roles({ roles, set }: { roles: string[]; set(roles: string[]): v
     ...machines.flatMap((one) => one.status?.roles ?? []),
     ...collections.flatMap((c) => c.agentRoles),
   ]);
+  const field = useRef<HTMLDivElement>(null);
+  useChips(field, ':scope > :not([data-chip])');
   return (
-    <div className="lib-field">
+    <div ref={field} className="lib-field">
       {roles.map((role) => (
         <button
           key={role}
+          data-chip={role}
           className="lib-tag"
           title={`Remove ${shown(role)}`}
           aria-label={`Remove ${shown(role)}`}

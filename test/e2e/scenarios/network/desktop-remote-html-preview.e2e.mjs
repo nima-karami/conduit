@@ -100,7 +100,7 @@ async function previewOnSecondEngine({ app, page, peer, remote, directory }) {
   await showAgents(page);
   await page
     .getByRole('region', { name: 'Agents', exact: true })
-    .getByRole('treeitem')
+    .locator('.agent-row')
     .filter({ hasText: title })
     .click();
   await showRightView(page, 'files');
@@ -322,7 +322,7 @@ async function previewOnSecondEngine({ app, page, peer, remote, directory }) {
   await showAgents(page);
   const agent = page
     .getByRole('region', { name: 'Agents', exact: true })
-    .getByRole('treeitem')
+    .locator('.agent-row')
     .filter({ hasText: title });
   const files = page.locator('button[data-right-view="files"]');
   const returnedAt = Date.now();

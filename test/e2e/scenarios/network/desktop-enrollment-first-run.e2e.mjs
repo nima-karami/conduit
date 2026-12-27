@@ -13,7 +13,7 @@ import {
   showRightView,
 } from '../../harness.mjs';
 import { isolatedHome } from '../../helpers/conduit-mcp-helpers.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { openAgentOnMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { signInLaunch, startDesktopSignIn } from '../../helpers/desktop-enrollment.mjs';
 import { webAccount, webCloud } from '../../helpers/web-account.mjs';
 
@@ -64,7 +64,12 @@ function prepareRepository(repo) {
 async function ownNetwork(page, name) {
   const dashboard = page.getByRole('navigation', { name: 'Dashboard', exact: true });
   await dashboard.getByRole('button', { name: /^People\b/ }).click();
-  await page.getByRole('button', { name: `${name} Owner`, exact: true }).waitFor();
+  await page
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+    .locator('[data-column="role"]')
+    .getByText('Owner', { exact: true })
+    .waitFor();
   const info = await page.evaluate(async () => {
     const account = await fetch('/v2/account').then((response) => response.json());
     const directory = await fetch('/v2/directory').then((response) => response.json());
@@ -81,10 +86,7 @@ async function ownNetwork(page, name) {
 
 async function typeAndInspect(page, folder, machine) {
   const { content } = await showMachines(page);
-  const project = content
-    .getByRole('article', { name: machine, exact: true })
-    .getByRole('button', { name: PROJECT, exact: true });
-  await project.click();
+  await openAgentOnMachine(content, machine, PROJECT);
   const term = page.locator('.termpane:visible .xterm');
   await term.waitFor();
   const id = await page.locator('.termhost[data-sessionid]:visible').getAttribute('data-sessionid');
@@ -194,7 +196,7 @@ async function enroll({ launched, repo, cloud, browser }) {
         await ownNetwork(other, 'Owner');
         evidence.githubPersonalNetwork = true;
         const { content } = await showMachines(other);
-        const card = content.getByRole('article');
+        const card = content.locator('.machine-row');
         assert.equal(await card.count(), 0, 'The machine appeared before Desktop enrollment');
 
         phase('approve and enter the displayed fallback code');
@@ -219,7 +221,7 @@ async function enroll({ launched, repo, cloud, browser }) {
         const elapsed = Math.max(0, visibleAt - complete);
         assert(elapsed <= ENROLLMENT_MS, `Machine appeared after ${elapsed.toFixed(0)} ms`);
         evidence.machineVisibleAfterDesktopMs = Math.round(elapsed);
-        const name = await card.getByRole('heading').innerText();
+        const name = await card.getAttribute('data-name');
         assert(name, 'The enrolled machine card did not have a name');
 
         phase('open the browser Dashboard, type into the agent, and view the diff');

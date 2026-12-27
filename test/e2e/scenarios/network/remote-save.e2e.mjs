@@ -35,7 +35,7 @@ async function saveOnAnotherMachine({ cloud, peer, directory }) {
       phase('Type into a file of the other machine');
       await page
         .getByRole('region', { name: 'Agents', exact: true })
-        .getByRole('treeitem')
+        .locator('.agent-row')
         .filter({ hasText: 'Release notes' })
         .click();
       await showRightView(page, 'files');

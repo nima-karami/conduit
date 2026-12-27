@@ -40,6 +40,11 @@ import {
   type PublicJwk,
 } from '@conduit/protocol/network/identity';
 import { libraryRoutes } from '@conduit/protocol/network/library';
+import type {
+  MachineCapacity,
+  MachineIcon,
+  MachineLoad,
+} from '@conduit/protocol/network/machine-facts';
 import {
   MAIL_BATCH_BYTES,
   MAIL_BATCH_CONCURRENT,
@@ -86,6 +91,10 @@ const BODY_CHARS = 16 * 1024 * 1024;
 const FRAME_BYTES = 960 * 1024;
 const CHALLENGE_LIFETIME_MS = 60_000;
 const OFFLINE_AFTER_MS = 45_000;
+const LOAD_WANTED_MS = 15_000;
+const LOAD_ASK_AGAIN_MS = 10_000;
+const LOAD_SERVED_MS = 20_000;
+const LOAD_KEPT_MS = 60_000;
 const DEVICES_MAX = 50;
 const REPORT_SESSIONS = 1000;
 const REPORT_CONNECTIONS = 20_000;
@@ -126,6 +135,9 @@ type Device = Omit<TestDevice, 'keys'> & {
   beat: Beat | null;
   beatAt: number | null;
   wasOnline: boolean;
+  added: number | null;
+  icon: MachineIcon | null;
+  capacity: MachineCapacity | null;
 };
 type HeartbeatBody = z.output<(typeof cloudRoutes)['POST heartbeat']['body']>;
 type Beat = Pick<HeartbeatBody, 'machine' | 'sessions' | 'connections'>;
@@ -273,6 +285,8 @@ export async function createTestCloud(
     if (listed) for (const id of listed) if (devices.get(id)?.person === person) listed.delete(id);
   }
   const devices = new Map<string, Device>();
+  const loads = new Map<string, { load: MachineLoad; at: number }>();
+  const loadAsks = new Map<string, { asked: number; told: number | null }>();
   const spaces = new Map<string, TestSpace>();
   const deletedSpaces = new Map<string, string>();
   const createdSpaces = new Map<string, { digest: string; created: number }>();
@@ -354,6 +368,15 @@ export async function createTestCloud(
     }
     return best(found);
   }
+  /** Of a machine as a whole. A grant on a session or a space in it gives none. */
+  const machineAccess = (person: string, engine: Device) =>
+    engine.person === person
+      ? ('owner' as const)
+      : best(
+          grants
+            .filter((g) => g.to === person && g.on.kind === 'machine' && g.on.id === engine.id)
+            .map((g) => g.level),
+        );
   const membersOf = (space: TestSpace) =>
     new Set([
       space.owner,
@@ -621,6 +644,8 @@ export async function createTestCloud(
   function settle() {
     const now = clock();
     for (const [id, page] of reports) if (page.at <= now - 60_000) reports.delete(id);
+    for (const [id, sample] of loads) if (sample.at <= now - LOAD_KEPT_MS) loads.delete(id);
+    for (const [id, mark] of loadAsks) if (mark.asked <= now - LOAD_KEPT_MS) loadAsks.delete(id);
     for (const [id, entry] of createdSpaces)
       if (entry.created <= now - 90 * 86400000) createdSpaces.delete(id);
     for (const [id, socket] of sockets) {
@@ -820,14 +845,7 @@ export async function createTestCloud(
     for (const engine of devices.values()) {
       if (engine.kind !== 'engine' || engine.revoked) continue;
       const { id, person: owner, name } = engine;
-      const access =
-        owner === me
-          ? 'owner'
-          : best(
-              grants
-                .filter((g) => g.to === me && g.on.kind === 'machine' && g.on.id === id)
-                .map((g) => g.level),
-            );
+      const access = machineAccess(me, engine);
       if (access)
         machines.push({
           id,
@@ -929,6 +947,9 @@ export async function createTestCloud(
       beat: null,
       beatAt: null,
       wasOnline: false,
+      added: kind === 'engine' ? clock() : null,
+      icon: null,
+      capacity: null,
     };
     devices.set(device.id, device);
     for (const other of devicesOf(person))
@@ -994,6 +1015,31 @@ export async function createTestCloud(
     const entry = desktops.get(id);
     if (!entry) return refuse('not_found');
     return entry.tries >= 5 || entry.expiresAt <= clock() ? refuse('expired') : entry;
+  }
+
+  /** See apps/cloud/directory/machine-facts.ts. */
+  const remoteAccess = (engine: Device) => engine.beat?.machine.remoteAccess ?? true;
+  function factsFor(engine: Device) {
+    const now = clock();
+    const sample = loads.get(engine.id);
+    const mark = loadAsks.get(engine.id);
+    const wanted = mark !== undefined && now - mark.asked < LOAD_WANTED_MS;
+    const stale = !sample || now - sample.at > LOAD_ASK_AGAIN_MS;
+    let told = mark?.told ?? null;
+    if ((!wanted || stale) && (told === null || now - told >= LOAD_ASK_AGAIN_MS)) {
+      told = now;
+      notify(engine.id, { t: 'load-wanted' });
+    }
+    loadAsks.set(engine.id, { asked: now, told });
+    const served =
+      sample && now - sample.at <= LOAD_SERVED_MS && isOnline(engine) && remoteAccess(engine);
+    return {
+      id: engine.id,
+      added: engine.added,
+      icon: engine.icon,
+      capacity: engine.capacity,
+      load: served ? sample.load : null,
+    };
   }
 
   const handlers: Handlers = {
@@ -1266,6 +1312,45 @@ export async function createTestCloud(
       return {};
     },
     'GET directory': ({ caller }) => directoryFor(personOf(caller)),
+    'GET machines': ({ caller }) => {
+      const person = personOf(caller);
+      const may = (d: Device) => {
+        if (caller?.kind !== 'engine') return machineAccess(person, d) !== null;
+        if (d.id === caller.device) return false;
+        return (
+          d.person === person ||
+          grants.some(
+            (g) => g.to === person && g.agentsToo && g.on.kind === 'machine' && g.on.id === d.id,
+          )
+        );
+      };
+      return {
+        machines: [...devices.values()]
+          .filter((d) => d.kind === 'engine' && !d.revoked && may(d))
+          .map(factsFor),
+      };
+    },
+    'PUT machines/:id/icon': ({ caller, params, body }) => {
+      const machine = devices.get(params.id);
+      if (machine?.kind !== 'engine' || machine.revoked || machine.person !== personOf(caller))
+        return refuse('no_access');
+      machine.icon = body.icon;
+      return {};
+    },
+    'PUT engine-capacity': ({ caller, body }) => {
+      engineOf(caller).capacity = body;
+      return {};
+    },
+    'POST engine-load': ({ caller, body }) => {
+      const engine = engineOf(caller);
+      if (!remoteAccess(engine)) {
+        loads.delete(engine.id);
+        return { wanted: false };
+      }
+      loads.set(engine.id, { load: body, at: clock() });
+      const mark = loadAsks.get(engine.id);
+      return { wanted: mark !== undefined && clock() - mark.asked < LOAD_WANTED_MS };
+    },
     'GET preferences': ({ caller }) => preferencesOf(personOf(caller)),
     'PATCH preferences': ({ caller, body }) => {
       const person = personOf(caller);
@@ -1516,6 +1601,7 @@ export async function createTestCloud(
           })),
           connections: links,
         };
+        if (!body.machine.remoteAccess) loads.delete(engine.id);
         engine.name = body.machine.name;
         engine.version = body.machine.version;
         engine.form = body.machine.form;

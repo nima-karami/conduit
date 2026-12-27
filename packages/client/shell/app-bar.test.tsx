@@ -177,55 +177,19 @@ describe('update icon', () => {
 });
 
 describe('picture menu', () => {
-  const now = new Date(2026, 11, 22, 10, 30).getTime();
-  const here = { state: 'here', until: null } as const;
   const menu = (over: Partial<ComponentProps<typeof AccountMenu>> = {}) => (
-    <AccountMenu
-      person={{ id: 'alex', name: 'Alex' }}
-      presence={here}
-      setAway={() => {}}
-      now={() => now}
-      openSettings={() => {}}
-      {...over}
-    />
+    <AccountMenu person={{ id: 'alex', name: 'Alex' }} openSettings={() => {}} {...over} />
   );
 
-  it('signed in: Away, Settings, Sign out', async () => {
+  it('signed in: Settings, Sign out', async () => {
     await render(menu({ signOut: () => {} }));
     await click(button('Alex'));
-    expect(rows()).toEqual(['Away', 'Settings', 'Sign out']);
+    expect(rows()).toEqual(['Settings', 'Sign out']);
   });
 
-  it('signed out: a blank person with Away, Settings, Sign in', async () => {
+  it('signed out: a blank person with Settings, Sign in', async () => {
     await render(menu({ person: null, signIn: () => {} }));
     await click(button('You'));
-    expect(rows()).toEqual(['Away', 'Settings', 'Sign in']);
-  });
-
-  it('Away asks for how long', async () => {
-    const setAway = vi.fn();
-    await render(menu({ setAway }));
-    await click(button('Alex'));
-    await click(button('Away'));
-    await click(button('For 1 hour'));
-    expect(setAway).toHaveBeenCalledWith(true, new Date(now + 3_600_000).toISOString());
-  });
-
-  it('while away the name says until when, a moon shows, and the menu brings you back', async () => {
-    const setAway = vi.fn();
-    const until = new Date(2026, 11, 22, 11, 30).toISOString();
-    await render(menu({ setAway, presence: { state: 'away', until } }));
-    const picture = button('Alex, Away until 11:30');
-    expect(picture.querySelector('svg')).not.toBeNull();
-    await click(picture);
-    expect(rows()).toEqual(["I'm back", 'Settings']);
-    await click(button("I'm back"));
-    expect(setAway).toHaveBeenCalledWith(false, null);
-  });
-
-  it('leaves Away out until the service has said where you are', async () => {
-    await render(menu({ presence: null }));
-    await click(button('Alex'));
-    expect(rows()).toEqual(['Settings']);
+    expect(rows()).toEqual(['Settings', 'Sign in']);
   });
 });

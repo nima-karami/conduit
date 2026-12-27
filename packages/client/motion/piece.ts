@@ -26,11 +26,20 @@ export class Spring {
 /** Left, top, right, bottom, in CSS pixels of the window. */
 export type Box = readonly [left: number, top: number, right: number, bottom: number];
 
+/** The shape of a panel in motion, for what stands on it. */
+export interface Outline {
+  readonly box: Box;
+  /** Where the panel ends up. */
+  readonly target: Box;
+  /** What of the panel is there to stand on. */
+  readonly window: Box;
+}
+
 /**
  * A panel in motion: four edges, each on a spring of its own. The edge that leads is quick and the
  * one that trails is slow, so the panel stretches and gathers.
  */
-export class Piece {
+export class Piece implements Outline {
   private readonly edges: readonly [Spring, Spring, Spring, Spring];
   private readonly corner: Spring;
 
@@ -55,6 +64,13 @@ export class Piece {
     for (const edge of this.edges) edge.step(seconds);
     this.corner.step(seconds);
   }
+  /** Counts its place from another point; nothing moves. */
+  shift(x: number) {
+    for (const edge of [this.edges[0], this.edges[2]]) {
+      edge.value += x;
+      edge.target += x;
+    }
+  }
   settle() {
     for (const edge of this.edges) edge.set(edge.target);
     this.corner.set(this.corner.target);
@@ -62,6 +78,9 @@ export class Piece {
   get box(): Box {
     const [left, top, right, bottom] = this.edges;
     return [left.value, top.value, right.value, bottom.value];
+  }
+  get window(): Box {
+    return this.box;
   }
   get target(): Box {
     const [left, top, right, bottom] = this.edges;

@@ -205,17 +205,17 @@ runScenario('middle-click-explorer', async ({ app, page, log }) => {
       { timeout: 3000, polling: 50 },
     );
   await page.evaluate(() => {
-    document.documentElement.dataset.reduceMotion = 'true';
+    document.documentElement.dataset.motion = 'reduced';
   });
   await row('f00.txt').first().click({ button: 'middle' });
   let st = await (await flashStyle()).jsonValue();
   assert(
     st.animation === 'none',
-    `AC-15: data-reduce-motion must stop the animation (${st.animation})`,
+    `AC-15: data-motion=reduced must stop the animation (${st.animation})`,
   );
   assert(st.outline !== 'none', 'AC-15: reduced motion keeps a static outline');
   await page.evaluate(() => {
-    document.documentElement.dataset.reduceMotion = 'false';
+    document.documentElement.dataset.motion = 'full';
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await row('f01.txt').first().click({ button: 'middle' });

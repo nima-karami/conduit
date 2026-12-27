@@ -42,8 +42,6 @@ function chrome(first: AttentionEntry | null): WorkbenchChromeContextValue {
     openPanel: noop,
     status,
     commandHint: '',
-    presence: null,
-    setAway: () => {},
     focusAttention: noop,
     update: {
       status: null,
@@ -88,30 +86,5 @@ describe('StatusBar — requests', () => {
     const host = render({ ...base, status: { ...base.status, waitingUntil: until } });
     const attn = host.querySelector('[data-status-item="attention"]');
     expect(attn?.textContent).toMatch(/0:5[78] waiting/);
-  });
-
-  it('opens the Away menu, and choosing Until I am back sets away with no end', () => {
-    const calls: Array<[boolean, string | null]> = [];
-    const host = render({
-      ...chrome(null),
-      presence: { state: 'here', since: new Date().toISOString(), until: null, lastAway: null },
-      setAway: (away, until) => calls.push([away, until]),
-    });
-    const away = host.querySelector<HTMLButtonElement>('[data-status-item="away"]');
-    expect(away?.textContent).toBe(CHROME_STR.away);
-    act(() => away?.click());
-    const items = [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    const back = items.find((i) => i.textContent?.includes("Until I'm back"));
-    act(() => back?.click());
-    expect(calls).toEqual([[true, null]]);
-  });
-
-  it('shows the Away end time while away', () => {
-    const until = new Date(2026, 10, 15, 9, 0).toISOString();
-    const host = render({
-      ...chrome(null),
-      presence: { state: 'away', since: new Date().toISOString(), until, lastAway: null },
-    });
-    expect(host.querySelector('[data-status-item="away"]')?.textContent).toBe('Away until 09:00');
   });
 });

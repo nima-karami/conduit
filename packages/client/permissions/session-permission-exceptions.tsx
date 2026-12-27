@@ -15,6 +15,7 @@ import {
 } from '@conduit/workspace/conduit-mcp/tool-policy';
 import type { Session } from '@conduit/workspace/types';
 import { useId, useState } from 'react';
+import { Segmented } from '../components/segmented';
 import { SelectField } from '../components/select-field';
 import { ROLES_STR } from './permissions-strings';
 
@@ -241,19 +242,17 @@ export function SessionPermissionAddChange({
           }}
         />
       </label>
-      <div className="permissions-add-change__decision" role="radiogroup" aria-label="This agent">
-        {(['allow', 'ask', 'deny'] as const).map((option) => (
-          <label key={option}>
-            <input
-              type="radio"
-              name={id}
-              value={option}
-              checked={decision === option}
-              onChange={() => setDecision(option)}
-            />
-            {option === 'allow' ? 'Allow' : option === 'ask' ? 'Ask' : 'Deny'}
-          </label>
-        ))}
+      <div className="permissions-add-change__decision">
+        <Segmented
+          label="This agent"
+          value={decision}
+          options={[
+            { id: 'allow', label: 'Allow' },
+            { id: 'ask', label: 'Ask' },
+            { id: 'deny', label: 'Deny' },
+          ]}
+          onChange={setDecision}
+        />
         {role && (
           <span>
             {role.name} says {DECISION_LABEL[role.rules[tool].decision]}

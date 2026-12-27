@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import { Popover } from '../components/popover';
 import { pressedAfresh } from '../components/pressed-afresh';
 import { IconCheck, IconMore, SessionGlyph } from '../icons';
+import { useSlidingLight } from '../motion/sliding-fill';
 import { moveMenuFocus } from '../overlays/menu-focus';
 import { SIDEBAR_STR } from '../sessions/sidebar-strings';
 import type { ViewMenuModel, ViewMenuOption, ViewMenuSection } from '../sessions/sidebar-view-menu';
@@ -29,6 +30,7 @@ export function ViewMenu({
   const [anchor, setAnchor] = useState<Rect | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  useSlidingLight(menuRef, '.ctxmenu__item', anchor !== null);
   const wasOpenRef = useRef(false);
   const everOpenRef = useRef(false);
   // Read while the menu is still mounted: after it unmounts focus is already on <body>.

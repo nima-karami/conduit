@@ -62,8 +62,6 @@ export const chrome: WorkbenchChromeContextValue = {
     activeId: demoSessions[0].id,
     entries: [],
   }),
-  presence: null,
-  setAway: fn(),
   commandHint: 'Ctrl + Shift + P',
   focusAttention: fn(),
   update: { status: null, dismissed: false, dismiss: fn(), reveal: fn(), openNotes: fn() },

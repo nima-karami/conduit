@@ -58,6 +58,7 @@ export function LoadingDialog({
   useLayoutEffect(() => release, [release]);
   return (
     <ModalLayer
+      pops
       onEscape={onClose}
       backdropClass={failed ? undefined : 'loading-dialog__backdrop'}
       // The spinner is no panel.

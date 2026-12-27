@@ -90,3 +90,16 @@ export async function buildBrowserClient({ version, out, ...more }) {
   const scripts = code.outputFiles.filter(({ path }) => !path.endsWith('.css'));
   return { files: [...scripts, ...own, ...libraries], metafile: code.metafile };
 }
+
+/** The libraries' stylesheet and its fonts alone, for `npm run dev:web`: Vite serves the rest. */
+export function buildLibraryStyles({ version, out }) {
+  return build({
+    ...common(version),
+    outdir: out,
+    minify: false,
+    write: true,
+    entryNames: 'libraries',
+    plugins: [onlyStyles(fromLibrary)],
+    logLevel: 'error',
+  });
+}

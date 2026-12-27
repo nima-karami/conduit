@@ -74,14 +74,15 @@ async function drive(page, app, agent, folder) {
 
   await home();
   await check('Go back and Go forward', async () => {
-    const view = page.getByRole('group', { name: 'View', exact: true });
+    const view = page.getByRole('radiogroup', { name: 'View', exact: true });
+    const radio = (name) => view.getByRole('radio', { name, exact: true });
     const inDashboard = (want, what) =>
       eventually(
-        async () => (await button(view, 'Dashboard').getAttribute('aria-pressed')) === String(want),
+        async () => (await radio('Dashboard').getAttribute('aria-checked')) === String(want),
         what,
         8000,
       );
-    await button(view, 'Dashboard').click();
+    await radio('Dashboard').click();
     await inDashboard(true, 'Dashboard');
     await key('Alt+ArrowLeft');
     await inDashboard(false, 'Alt+Left');
@@ -137,6 +138,8 @@ async function drive(page, app, agent, folder) {
           .flatMap((el) => [...el.attributes].map((a) => `${a.name}=${a.value}`))
           .join(';'),
       );
+    // A system that asks for less would hide the setting's effect.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     for (const title of ['Reduce motion: on', 'Reduce motion: off']) {
       const was = await look();
       await runCommand(page, title);

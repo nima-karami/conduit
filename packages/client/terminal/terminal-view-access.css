@@ -15,7 +15,7 @@
   border: 1px solid currentColor;
   pointer-events: none;
   border-radius: inherit;
-  animation: terminal-view-access-pulse 600ms ease-out both;
+  animation: terminal-view-access-pulse calc(600ms * var(--motion)) ease-out both;
 }
 
 @keyframes terminal-view-access-pulse {
@@ -27,8 +27,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .terminal-view-access__pulse {
-    animation: none;
-  }
+:root:is([data-motion="reduced"], [data-motion="off"]) .terminal-view-access__pulse {
+  animation: none;
 }

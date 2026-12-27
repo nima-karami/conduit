@@ -1,35 +1,11 @@
 import type { SessionEntry } from '@conduit/protocol/network/directory';
 import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState } from 'react';
 import { ProgramMark } from '../../agent-marks/live-mark';
 import { useDirectory, useNetworkStore } from '../../shell/seams';
 import { NameDialog } from '../name-dialog';
 import { type Space, sessionKey } from './agent-tree';
 import { AGENTS_STR } from './agents-strings';
-
-/** The navigation asks for the dialog and the section draws it, so what is asked lives between them. */
-function createAsked() {
-  let asked = false;
-  const listeners = new Set<() => void>();
-  const set = (next: boolean) => {
-    asked = next;
-    for (const listener of listeners) listener();
-  };
-  return {
-    open: () => set(true),
-    close: () => set(false),
-    read: () => asked,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
-export const newSpaceAsked = createAsked();
-export const useNewSpaceAsked = () =>
-  useSyncExternalStore(newSpaceAsked.subscribe, newSpaceAsked.read);
 
 export function SpaceNameDialog({ space, onClose }: { space: Space; onClose: () => void }) {
   const { cloud } = useNetworkStore();

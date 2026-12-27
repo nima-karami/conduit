@@ -98,6 +98,13 @@ function SwitchableList({
   // cursor.
   const hover = useHoverGate(JSON.stringify([refs.loaded, refs.current, filter, filtered]));
 
+  useEffect(() => {
+    if (activeIndex > 0)
+      document
+        .getElementById(`${baseId}-row-${selectable[activeIndex]}`)
+        ?.scrollIntoView({ block: 'nearest' });
+  }, [baseId, selectable, activeIndex]);
+
   const pick = (ref: string) => {
     setPending(ref);
     onSelect(ref);
@@ -148,7 +155,7 @@ function SwitchableList({
       )}
 
       {refs.loaded && !refs.error && filtered.length > 0 && (
-        <div role="menu" aria-label="Branches" className="menu-rows">
+        <div role="menu" aria-label="Branches" className="ctxmenu__scroll">
           {filtered.map((b) => {
             const row = branchRow(b, refs.current, switching);
             const idx = selectable.indexOf(b);
@@ -183,7 +190,7 @@ function SwitchableList({
                 {switching && pending === b && (
                   <span className="git-branch-menu__hint">{STR.switching}</span>
                 )}
-                {row.current && <IconCheck size={13} className="git-branch-menu__check" />}
+                {row.current && <IconCheck size={13} className="ctxmenu__check" />}
               </button>
             );
           })}

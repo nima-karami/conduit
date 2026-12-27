@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { finishScenario, phase, pollUntil } from '../../harness.mjs';
+import { openAgentOnMachine } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { giveControl, withSharedMachine } from '../../helpers/people.mjs';
 import { pauseOverlaySpinners } from '../../hidden-window-frames.mjs';
@@ -7,7 +8,7 @@ import { pauseOverlaySpinners } from '../../hidden-window-frames.mjs';
 let code = 0;
 try {
   await withSharedMachine('guest-session-menu', async (fixture) => {
-    const { peer, remote, guest, card, bName } = fixture;
+    const { peer, remote, guest, bName } = fixture;
     const { page } = guest;
     const { sessionId } = await peer.c2.call('sessions.create', {
       agentId: ECHO_AGENT,
@@ -15,7 +16,7 @@ try {
       name: 'Shared terminal',
     });
     await peer.c2.call('sessions.start', { sessionId });
-    await card.getByRole('button', { name: /^Shared terminal/ }).click();
+    await openAgentOnMachine(page, bName, 'Shared terminal');
     await page.locator('.xterm:visible').waitFor();
     // The palette blurs what is behind it, and the working spinner moves there.
     await pauseOverlaySpinners(page);

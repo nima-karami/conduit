@@ -192,7 +192,7 @@ function Picker({
   );
 
   return (
-    <ModalLayer onDismiss={onClose}>
+    <ModalLayer pops onDismiss={onClose}>
       <div
         className="modal iconpicker"
         onClick={(e) => e.stopPropagation()}

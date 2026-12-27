@@ -2,6 +2,7 @@
 // Control may answer.
 import assert from 'node:assert/strict';
 import { finishScenario, openNeedsYou, phase } from '../../harness.mjs';
+import { openAgentOnMachine } from '../../helpers/dashboard.mjs';
 import { startAgent } from '../../helpers/net-helpers.mjs';
 import { giveControl } from '../../helpers/people.mjs';
 import { questionElsewhere } from '../../helpers/question-elsewhere.mjs';
@@ -16,7 +17,7 @@ try {
     // Sent after the question: once the guest has it, anything they were to get about the
     // question has arrived too.
     const marker = await startAgent(fixture.peer, [], 'Marker');
-    await fixture.card.getByRole('button', { name: 'Marker', exact: true }).click();
+    await openAgentOnMachine(guest.page, fixture.bName, 'Marker');
     await guest.page.locator('.xterm:visible').waitFor();
     await fixture.peer.c2.call('sessions.mutate', {
       sessionId: marker.sessionId,

@@ -94,7 +94,6 @@ const SENT_BY: { readonly [T in WebviewToHost['type']]: 'app' | 'person' | 'here
   'mcp:grantLifecycle': 'person',
   'mcp:revokeGrant': 'here',
   'mcp:allowOnce': 'person',
-  'mcp:setAway': 'person',
   'mcp:askAnswer': 'person',
   'mcp:uiResult': 'app',
   'window:focus': 'app',

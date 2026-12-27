@@ -34,7 +34,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { ModalLayer } from '../components/modal-layer';
-import { SegmentedRadios } from '../components/segmented-radios';
+import { Segmented } from '../components/segmented';
 import { SelectField, type SelectOption } from '../components/select-field';
 import { IconClose, IconTrash } from '../icons';
 import { hasRegisteredTerminal, subscribeTerminalBus } from '../terminal/terminal-bus';
@@ -289,7 +289,7 @@ export function TimedMessageDialog({
   };
 
   return (
-    <ModalLayer onDismiss={requestClose}>
+    <ModalLayer pops onDismiss={requestClose}>
       <div
         ref={rootRef}
         className="tmdlg"
@@ -372,7 +372,7 @@ export function TimedMessageDialog({
             ))}
           </div>
 
-          <SegmentedRadios
+          <Segmented
             label="When"
             className="tmdlg__trigger"
             value={kind}

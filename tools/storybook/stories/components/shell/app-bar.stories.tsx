@@ -8,14 +8,7 @@ import { demoPeople } from '../../../fixtures/network';
 import type { StoryHostSpec } from '../../../host/story-host';
 
 const account = (person: (typeof demoPeople)[number] | null) => (
-  <AccountMenu
-    person={person}
-    presence={{ state: 'here', until: null }}
-    setAway={fn()}
-    openSettings={fn()}
-    signIn={fn()}
-    signOut={fn()}
-  />
+  <AccountMenu person={person} openSettings={fn()} signIn={fn()} signOut={fn()} />
 );
 const meta = {
   title: 'Components/Shell/AppBar',

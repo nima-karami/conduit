@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { logicalLines, phase, pollUntil } from '../../harness.mjs';
+import { machineOption } from '../../helpers/machine-option.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
 
@@ -7,13 +8,13 @@ export async function chooseRemoteAgent(page, bName) {
   await observeTerminals(page);
   phase('choose a folder on the other computer');
   await page
-    .getByRole('group', { name: 'View', exact: true })
-    .getByRole('button', { name: 'Editor', exact: true })
+    .getByRole('radiogroup', { name: 'View', exact: true })
+    .getByRole('radio', { name: 'Editor', exact: true })
     .click();
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New agent' });
   await dialog.getByRole('button', { name: 'Machine', exact: true }).click();
-  await page.getByRole('menuitem', { name: bName }).press('Enter');
+  await machineOption(page, bName).press('Enter');
   await dialog.getByRole('button', { name: 'Agent', exact: true }).click();
   await page.getByRole('menuitem', { name: /^(Echo|e2e-echo)$/ }).click();
   await dialog.getByRole('button', { name: 'Browse', exact: true }).click();

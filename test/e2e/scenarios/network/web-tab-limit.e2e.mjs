@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
+import { openAgentOnMachine } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { twoEngineDirectory } from '../../helpers/two-engines.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
@@ -39,10 +40,7 @@ async function tabLimit({ cloud, peer, remote, bName }) {
       await dashboard(extra)
         .getByRole('button', { name: /^Machines\b/ })
         .click();
-      await extra
-        .getByRole('article', { name: bName, exact: true })
-        .getByRole('button', { name, exact: true })
-        .click();
+      await openAgentOnMachine(extra, bName, name);
       await extra.locator('.xterm:visible').click();
       const marker = 'ReconnectedAfterClosingATab';
       await extra.keyboard.insertText(marker);

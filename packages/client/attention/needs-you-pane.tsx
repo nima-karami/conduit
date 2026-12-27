@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Segmented } from '../components/segmented';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { type DisplayHandle, useDisplayHandle } from '../messages/display-handle';
 import { Loading } from '../motion/loading';
@@ -272,36 +273,18 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
 
   const viewRow = (
     <div className="needs-viewrow">
-      <div className="seg needs-seg" role="group" aria-label={REQ_STR.panelTitle}>
-        <button
-          type="button"
-          className={
-            view === 'open' ? 'seg__btn seg__btn--active needs-seg__btn' : 'seg__btn needs-seg__btn'
-          }
-          aria-pressed={view === 'open'}
-          onClick={() => {
-            setView('open');
-            setActiveId(null);
-          }}
-        >
-          {REQ_STR.open(openTotal)}
-        </button>
-        <button
-          type="button"
-          className={
-            view === 'history'
-              ? 'seg__btn seg__btn--active needs-seg__btn'
-              : 'seg__btn needs-seg__btn'
-          }
-          aria-pressed={view === 'history'}
-          onClick={() => {
-            setView('history');
-            setActiveId(null);
-          }}
-        >
-          {REQ_STR.history}
-        </button>
-      </div>
+      <Segmented
+        label={REQ_STR.panelTitle}
+        value={view}
+        options={[
+          { id: 'open', label: REQ_STR.openView, count: openTotal },
+          { id: 'history', label: REQ_STR.history },
+        ]}
+        onChange={(next) => {
+          setView(next);
+          setActiveId(null);
+        }}
+      />
       <span className="needs-sort">{REQ_STR.sort[sort]}</span>
       <span className="needs-viewrow__menu">{p.menu}</span>
     </div>

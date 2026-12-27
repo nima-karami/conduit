@@ -72,11 +72,13 @@ beforeAll(() => {
 
 const AGENTS: DashboardPlace = { view: 'dashboard', section: 'agents' };
 const SHOP: DashboardPlace = { view: 'dashboard', section: 'agents', space: SPACES.shop };
+const INFRA: DashboardPlace = { view: 'dashboard', section: 'agents', space: SPACES.infra };
 const go = vi.fn();
 let root: Root;
 let host: HTMLElement;
 type Network = ReturnType<typeof createFakeNetwork>;
 
+let goTo: Navigation['go'];
 function Frame({ network, first }: { network: Network; first: DashboardPlace }) {
   const [place, setPlace] = useState(first);
   const navigation: Navigation = {
@@ -88,6 +90,7 @@ function Frame({ network, first }: { network: Network; first: DashboardPlace }) 
     back() {},
     forward() {},
   };
+  goTo = navigation.go;
   return (
     <NetworkStoreContext value={network.store}>
       <NavigationContext value={navigation}>
@@ -108,6 +111,7 @@ const show = (network = createFakeNetwork(), first = AGENTS) =>
 
 beforeEach(() => {
   width = 1440;
+  localStorage.clear();
   h.posted.length = 0;
   go.mockClear();
   __resetToastsForTest();
@@ -132,7 +136,7 @@ const main = () => document.querySelector('main') as HTMLElement;
 const titles = (within: ParentNode = main()) =>
   [...within.querySelectorAll('.agent-row__title')].map((el) => el.textContent);
 const row = (title: string) => {
-  const found = [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
+  const found = [...document.querySelectorAll<HTMLElement>('.agent-row')].find(
     (el) => el.querySelector('.agent-row__title')?.textContent === title,
   );
   if (!found) throw new Error(`no row ${title}`);
@@ -171,26 +175,69 @@ const openMenu = (title: string) =>
   act(async () => {
     row(title).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   });
+const grid = () => main().querySelector('.dtable') as HTMLElement;
+const choice = (label: string) => {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitemcheckbox"]'),
+  ].find((el) => el.textContent?.startsWith(label));
+  if (!found) throw new Error(`no choice ${label}`);
+  return found;
+};
+const groupBy = async (label: string) => {
+  await click(named('Group', main()));
+  await click(choice(label));
+};
+const fromMore = async (label: string) => {
+  await click(named('More', main().querySelector('header') as HTMLElement));
+  await click(menuItem(label));
+};
+const sortBy = (label: string) =>
+  click(
+    [...main().querySelectorAll<HTMLElement>('.dtable__head button')].find(
+      (el) => el.textContent === label,
+    ) as HTMLElement,
+  );
+const headings = () =>
+  [...main().querySelectorAll('.dtable__group')].map((el) => el.getAttribute('aria-label'));
+const columns = () =>
+  [...main().querySelectorAll('[role="columnheader"]')].map((el) => el.textContent);
+/** The titles under each heading. */
+const grouped = () => {
+  const found: [string | null, ...(string | null)[]][] = [];
+  for (const el of main().querySelectorAll('.dtable__body > [data-key]'))
+    if (el.matches('.dtable__group')) found.push([el.getAttribute('aria-label')]);
+    else found.at(-1)?.push(el.querySelector('.agent-row__title')?.textContent ?? null);
+  return found;
+};
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
 
 describe('the Agents page', () => {
-  it('lists every agent under its space, helpers under their lead', async () => {
+  it('is one table, whoever needs you first and then the newest', async () => {
     await show();
-    expect([...main().querySelectorAll('.agents-page__group')].map((el) => titles(el))).toEqual([
-      ['Checkout refactor', 'Payment tests', 'Cart page', 'Search index'],
-      ['Deploy pipeline', 'Log cleanup', 'Docs site'],
+    expect(columns()).toEqual(['Agent', 'Space', 'Parent', 'Machine', 'Person', 'Active']);
+    expect(titles()).toEqual([
+      'Payment tests',
+      'Checkout refactor',
+      'Cart page',
+      'Search index',
+      'Deploy pipeline',
+      'Log cleanup',
+      'Docs site',
     ]);
-    expect(row('Payment tests').getAttribute('aria-level')).toBe('2');
-    expect(row('Cart page').getAttribute('aria-posinset')).toBe('2');
+    expect(headings()).toEqual([]);
+    expect(grid().getAttribute('role')).toBe('grid');
     expect(row('Payment tests').querySelector('[aria-label="Needs you"]')).not.toBeNull();
+    expect(row('Payment tests').querySelector('[data-column="lead"]')?.textContent).toBe(
+      'Checkout refactor',
+    );
   });
 
-  it('marks other people’s agents, and not my own', async () => {
+  it('says who each agent belongs to', async () => {
     await show();
-    expect(row('Search index').querySelector('.person-mark')?.getAttribute('aria-label')).toBe(
-      'Sam',
-    );
-    expect(row('Checkout refactor').querySelector('.person-mark')).toBeNull();
+    const person = (title: string) =>
+      row(title).querySelector('[data-column="person"] span:last-child')?.textContent;
+    expect(person('Search index')).toBe('Sam');
+    expect(person('Checkout refactor')).toBe('You');
   });
 
   it('opens an agent by its machine, and one on this computer by its own id', async () => {
@@ -248,6 +295,15 @@ describe('the Agents page', () => {
     expect(main().textContent).toContain('No agents');
   });
 
+  it('with no machine yet, spaces grouped by still list under the first machine to add', async () => {
+    const network = createFakeNetwork();
+    await show(network);
+    await groupBy('Space');
+    await act(async () => network.set({ ...demoDirectory, sessions: [], machines: [] }));
+    expect(main().querySelector('.agents-page__first')?.textContent).toBe('Add your first machine');
+    expect(headings()).toEqual(['infra', 'shop']);
+  });
+
   it('a phone says there are no agents yet and offers the one next step', async () => {
     width = 390;
     const empty = { ...demoDirectory, sessions: [], spaces: [] };
@@ -269,6 +325,216 @@ describe('the Agents page', () => {
     }));
     await show(createFakeNetwork({ directory: { ...demoDirectory, sessions } }));
     expect(titles().length).toBeLessThan(80);
+  });
+});
+
+describe('sorting by a column', () => {
+  const sorted = () =>
+    [...main().querySelectorAll('[role="columnheader"]')]
+      .filter((el) => el.getAttribute('aria-sort') !== 'none')
+      .map((el) => [
+        el.textContent,
+        el.getAttribute('aria-sort'),
+        el.querySelector('.lucide-arrow-up') ? 'up' : 'down',
+      ]);
+
+  it('newest points down and A first points up; again turns it round', async () => {
+    await show();
+    expect(sorted()).toEqual([['Active', 'descending', 'down']]);
+    await sortBy('Agent');
+    expect(sorted()).toEqual([['Agent', 'ascending', 'up']]);
+    expect(titles()).toEqual([
+      'Cart page',
+      'Checkout refactor',
+      'Deploy pipeline',
+      'Docs site',
+      'Log cleanup',
+      'Payment tests',
+      'Search index',
+    ]);
+    await sortBy('Agent');
+    expect(sorted()).toEqual([['Agent', 'descending', 'down']]);
+    expect(titles()[0]).toBe('Search index');
+    await sortBy('Active');
+    await sortBy('Active');
+    expect(sorted()).toEqual([['Active', 'ascending', 'up']]);
+    // Whoever needs you stays first.
+    expect(titles().slice(0, 2)).toEqual(['Payment tests', 'Docs site']);
+  });
+
+  it('is kept on this device for each page, and not in the preferences', async () => {
+    const network = createFakeNetwork();
+    await show(network);
+    await sortBy('Agent');
+    await act(async () => goTo(SHOP));
+    expect(sorted()).toEqual([['Active', 'descending', 'down']]);
+    await sortBy('Machine');
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await show(network);
+    expect(sorted()).toEqual([['Agent', 'ascending', 'up']]);
+    expect(network.store.preferences()?.spaces).toEqual({});
+  });
+
+  it.each([
+    'not json',
+    '{"agents":{"sort":{"column":"age","reversed":false},"group":"none","hidden":[]}}',
+  ])('falls back to the default from %s', async (kept) => {
+    localStorage.setItem('conduit.agents.view', kept);
+    await show();
+    expect(sorted()).toEqual([['Active', 'descending', 'down']]);
+  });
+});
+
+describe('grouping', () => {
+  it('by space, by name, each with its count and the column left out', async () => {
+    await show();
+    await groupBy('Space');
+    expect(headings()).toEqual(['infra', 'shop']);
+    expect(columns()).not.toContain('Space');
+    expect([...main().querySelectorAll('.dtable__count')].map((el) => el.textContent)).toEqual([
+      '3',
+      '4',
+    ]);
+    expect(named('Group', main()).className).toContain('iconbtn--on');
+    await click(named('shop', main()));
+    expect(go).toHaveBeenLastCalledWith(SHOP);
+  });
+
+  it('keeps empty spaces unless filtering, and agents in none come last', async () => {
+    const sessions = demoDirectory.sessions.map((entry) =>
+      entry.space === SPACES.infra ? { ...entry, space: null } : entry,
+    );
+    await show(createFakeNetwork({ directory: { ...demoDirectory, sessions } }));
+    await groupBy('Space');
+    expect(headings()).toEqual(['infra', 'shop', 'No space']);
+    await click(named('Filter', main()));
+    await click(choice('Codex'));
+    expect(headings()).toEqual(['shop', 'No space']);
+  });
+
+  it('by lead is a tree under the topmost lead, the rest last', async () => {
+    const sessions = [
+      ...demoDirectory.sessions,
+      {
+        ...demoDirectory.sessions[0],
+        session: 'deeper',
+        title: 'Deeper',
+        openedBy: { machine: MACHINES.workstation, session: 'payment' },
+      },
+    ];
+    await show(createFakeNetwork({ directory: { ...demoDirectory, sessions } }));
+    await groupBy('Parent');
+    expect(grid().getAttribute('role')).toBe('treegrid');
+    expect(grouped()).toEqual([
+      ['Checkout refactor', 'Checkout refactor', 'Payment tests', 'Deeper', 'Cart page'],
+      ['Deploy pipeline', 'Deploy pipeline', 'Log cleanup'],
+      ['No parent', 'Search index', 'Docs site'],
+    ]);
+    const indent = (title: string) =>
+      row(title).querySelector<HTMLElement>('.agent-table__name')?.style.paddingInlineStart;
+    expect([indent('Checkout refactor'), indent('Payment tests'), indent('Deeper')]).toEqual([
+      '10px',
+      '10px',
+      '40px',
+    ]);
+    expect(row('Deeper').getAttribute('aria-level')).toBe('3');
+    await click(named('Filter', main()));
+    await click(choice('Codex'));
+    expect(grouped()).toEqual([
+      ['Checkout refactor', 'Payment tests', 'Cart page'],
+      ['Deploy pipeline', 'Log cleanup'],
+    ]);
+  });
+
+  it.each([
+    ['Machine', ['Laptop', 'Mac', 'Sam’s laptop', 'Workstation']],
+    ['Person', ['Sam', 'You']],
+    ['State', ['Needs you', 'Working', 'Idle']],
+    ['Program', ['Claude Code', 'Codex']],
+    ['None', []],
+  ])('by %s', async (label, expected) => {
+    await show();
+    await groupBy(label);
+    expect(headings()).toEqual(expected);
+    expect(titles()).toHaveLength(7);
+  });
+
+  it('folds a group and keeps it folded while another page is seen', async () => {
+    await show();
+    await groupBy('Space');
+    await click(named('Agents in shop', main()));
+    expect(titles()).toEqual(['Deploy pipeline', 'Log cleanup', 'Docs site']);
+    expect(named('Agents in shop', main()).getAttribute('aria-expanded')).toBe('false');
+    await act(async () => goTo(SHOP));
+    await act(async () => goTo(AGENTS));
+    expect(titles()).toHaveLength(3);
+  });
+});
+
+describe('columns', () => {
+  it('are ticked in the menu, which stays open', async () => {
+    await show();
+    await fromMore('Program');
+    await click(menuItem('Person'));
+    expect(choice('Program').getAttribute('aria-checked')).toBe('true');
+    expect(choice('Person').getAttribute('aria-checked')).toBe('false');
+    expect(columns()).toEqual(['Agent', 'Space', 'Parent', 'Machine', 'Program', 'Active']);
+    expect(row('Cart page').querySelector('[data-column="program"]')?.textContent).toBe('Codex');
+  });
+
+  it('a space’s cell opens the space and not the agent', async () => {
+    await show();
+    await click(named('infra', row('Docs site')));
+    expect(go.mock.calls).toEqual([[INFRA]]);
+    expect(columns()).not.toContain('Space');
+  });
+});
+
+describe('a narrow table', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [1100, ['Agent', 'Space', 'Parent', 'Machine', 'Person', 'Program', 'Active']],
+    [1000, ['Agent', 'Space', 'Parent', 'Machine', 'Person', 'Active']],
+    [900, ['Agent', 'Space', 'Parent', 'Machine', 'Active']],
+    [800, ['Agent', 'Space', 'Parent', 'Machine']],
+    [600, ['Agent', 'Space', 'Machine']],
+    [460, ['Agent', 'Machine']],
+    [400, ['Agent']],
+  ])('%i px wide shows %j', async (wide, expected) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains('dtable') ? wide : 0;
+    });
+    await show();
+    await fromMore('Program');
+    expect(columns()).toEqual(expected);
+  });
+});
+
+describe('the phone’s list', () => {
+  beforeEach(() => {
+    width = 390;
+  });
+
+  it('keeps its two-line rows under their spaces, sorted and grouped from the header', async () => {
+    const network = createFakeNetwork();
+    await show(network);
+    expect(main().querySelector('.dtable')).toBeNull();
+    expect([...main().querySelectorAll('.agents-page__group')].map((el) => titles(el))).toEqual([
+      ['Checkout refactor', 'Payment tests', 'Cart page', 'Search index'],
+      ['Deploy pipeline', 'Log cleanup', 'Docs site'],
+    ]);
+    await click(named('Filter', main()));
+    await click(choice('Machine'));
+    expect(main().querySelectorAll('.agents-page__block').length).toBeGreaterThan(1);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await show(network);
+    expect(main().querySelectorAll('.agents-page__block').length).toBeGreaterThan(1);
+    expect(network.store.preferences()?.spaces).toEqual({});
   });
 });
 
@@ -297,29 +563,37 @@ describe('the offer of a passkey', () => {
 });
 
 describe('keyboard', () => {
+  const current = () => document.getElementById(grid().getAttribute('aria-activedescendant') ?? '');
+  const name = () => current()?.querySelector('.agent-row__title')?.textContent;
+
   it('arrows move, Left goes to the lead, Enter opens and the menu key opens the menu', async () => {
     await show();
-    const tree = main().querySelector('[role="tree"]') as HTMLElement;
-    const current = () =>
-      document.getElementById(tree.getAttribute('aria-activedescendant') ?? '')?.textContent;
-    await act(async () => tree.focus());
-    expect(current()).toContain('Checkout refactor');
-    await key(tree, 'ArrowDown');
-    await key(tree, 'ArrowDown');
-    expect(current()).toContain('Cart page');
-    await key(tree, 'ArrowLeft');
-    expect(current()).toContain('Checkout refactor');
-    await key(tree, 'ArrowRight');
-    expect(current()).toContain('Payment tests');
-    await key(tree, 'End');
-    expect(current()).toContain('Search index');
-    await key(tree, 'Enter');
+    await groupBy('Parent');
+    await act(async () => grid().focus());
+    expect(name()).toBe('Checkout refactor');
+    await key(grid(), 'ArrowDown');
+    await key(grid(), 'ArrowDown');
+    expect(name()).toBe('Cart page');
+    await key(grid(), 'ArrowLeft');
+    expect(name()).toBe('Checkout refactor');
+    await key(grid(), 'ArrowRight');
+    expect(name()).toBe('Payment tests');
+    await key(grid(), 'End');
+    expect(name()).toBe('Docs site');
+    await key(grid(), 'Enter');
     expect(go).toHaveBeenLastCalledWith({
       view: 'editor',
-      session: qualify(MACHINES.sams, 'search'),
+      session: qualify(MACHINES.mac, 'docs'),
     });
-    await key(tree, 'F10', { shiftKey: true });
+    await key(grid(), 'F10', { shiftKey: true });
     expect(menuItem('Open')).toBeDefined();
+  });
+
+  it('leaves a column name its own keys', async () => {
+    await show();
+    await act(async () => grid().focus());
+    await key(main().querySelector('.dtable__head button') as Element, 'Enter');
+    expect(go).not.toHaveBeenCalled();
   });
 
   it('names the row it moved to at once, however far away that row is', async () => {
@@ -330,22 +604,20 @@ describe('keyboard', () => {
       title: `Agent ${i}`,
     }));
     await show(createFakeNetwork({ directory: { ...demoDirectory, sessions } }));
-    const tree = main().querySelector('[role="tree"]') as HTMLElement;
-    const current = () => document.getElementById(tree.getAttribute('aria-activedescendant') ?? '');
-    await act(async () => tree.focus());
-    await key(tree, 'End');
-    expect(current()?.getAttribute('aria-posinset')).toBe('500');
+    await act(async () => grid().focus());
+    await key(grid(), 'End');
+    expect(current()?.getAttribute('aria-rowindex')).toBe('501');
     expect(current()?.dataset.cursor).toBe('true');
-    await key(tree, 'Home');
-    expect(current()?.getAttribute('aria-posinset')).toBe('1');
-    expect(tree.querySelectorAll('[role="treeitem"]').length).toBeLessThan(80);
+    await key(grid(), 'Home');
+    expect(current()?.getAttribute('aria-rowindex')).toBe('2');
+    expect(titles().length).toBeLessThan(80);
   });
 });
 
 describe('search, filter and view', () => {
   it('search narrows, and Clear filters brings everything back', async () => {
     await show();
-    await click(named('Search', main()));
+    await fromMore('Search');
     await type(named('Search Agents'), 'payment');
     expect(titles()).toEqual(['Payment tests']);
     await type(named('Search Agents'), 'zzz');
@@ -356,9 +628,9 @@ describe('search, filter and view', () => {
 
   it('each place keeps its own filter', async () => {
     await show();
-    await click(named('Search', main()));
+    await fromMore('Search');
     await type(named('Search Agents'), 'payment');
-    await click(document.querySelector<HTMLElement>('.dash__item--child') as HTMLElement);
+    await act(async () => goTo(SHOP));
     expect(titles()).toHaveLength(4);
     await click(document.querySelector<HTMLElement>('.dash__item') as HTMLElement);
     expect(titles()).toEqual(['Payment tests']);
@@ -372,74 +644,6 @@ describe('search, filter and view', () => {
       expect(text).toContain(word);
     expect(text).not.toContain('Idle');
     expect(text).not.toContain('Network');
-  });
-
-  it('a view is kept per space, and apart from the Agents page', async () => {
-    const network = createFakeNetwork();
-    await show(network, SHOP);
-    await click(named('View', main()));
-    const name = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) =>
-      el.textContent?.startsWith('Name'),
-    );
-    await click(name as HTMLElement);
-    expect(titles()).toEqual(['Checkout refactor', 'Cart page', 'Payment tests', 'Search index']);
-    expect(network.store.preferences()?.spaces).toEqual({
-      [SPACES.shop]: { sort: 'name', group: 'lead' },
-    });
-  });
-});
-
-const choice = (label: string) => {
-  const found = [
-    ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitemcheckbox"]'),
-  ].find((el) => el.textContent?.startsWith(label));
-  if (!found) throw new Error(`no choice ${label}`);
-  return found;
-};
-
-describe('view and filter', () => {
-  it('Group chosen before Sort was saved keeps both', async () => {
-    const network = createFakeNetwork();
-    const sent: Parameters<typeof network.store.setPreferences>[0][] = [];
-    const store = {
-      ...network.store,
-      setPreferences: (change: (typeof sent)[number]) => void sent.push(change),
-    };
-    await show({ ...network, store }, SHOP);
-    const pick = async (label: string) => {
-      await click(named('View', main()));
-      await click(choice(label));
-      await key(choice(label), 'Escape');
-    };
-    await pick('Name');
-    await pick('Machine');
-    expect(sent.at(-1)?.spaces?.[SPACES.shop]).toEqual({ sort: 'name', group: 'machine' });
-    expect(main().querySelectorAll('.agents-page__block').length).toBeGreaterThan(1);
-    await click(document.querySelectorAll<HTMLElement>('.dash__item--child')[1]);
-    await pick('Needs you first');
-    expect(sent.at(-1)?.spaces).toEqual({
-      [SPACES.shop]: { sort: 'name', group: 'machine' },
-      [SPACES.infra]: { sort: 'needs-you', group: 'lead' },
-    });
-  });
-
-  it('two machines of one name stay two groups', async () => {
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const network = createFakeNetwork({
-      directory: {
-        ...demoDirectory,
-        machines: demoDirectory.machines.map((machine) => ({ ...machine, name: 'Box' })),
-      },
-    });
-    network.store.setPreferences({
-      spaces: { [SPACES.shop]: { sort: 'recent', group: 'machine' } },
-    });
-    await show(network, SHOP);
-    expect([...main().querySelectorAll('.agents-page__block')].map((el) => el.textContent)).toEqual(
-      ['Box', 'Box', 'Box', 'Box'],
-    );
-    expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
-    errors.mockRestore();
   });
 
   it('filters by agent program, whichever way an engine names it', async () => {
@@ -470,7 +674,7 @@ describe('a space', () => {
     fails = false;
     await click(named('Try again'));
     expect(main().textContent).toContain('code-review');
-    await click(document.querySelectorAll<HTMLElement>('.dash__item--child')[1]);
+    await act(async () => goTo(INFRA));
     expect(main().querySelector('[aria-label="Library"]')).toBeNull();
   });
 
@@ -486,6 +690,37 @@ describe('a space', () => {
     await show(undefined, SHOP);
     expect(main().querySelector('section[aria-label="People"]')).toBeNull();
     expect(row('Payment tests').textContent).toContain('Workstation');
+  });
+});
+
+describe('a row’s “…”', () => {
+  const more = (title: string) => named(AGENTS_STR.menu.more(title), row(title));
+  const menus = () => document.querySelectorAll('[role="menu"]');
+
+  it.each([
+    ['the table', AGENTS],
+    ['a space’s list', SHOP],
+  ])('in %s opens its menu, says so, and closes it on a second press', async (_, place) => {
+    await show(createFakeNetwork(), place);
+    const [title] = titles() as string[];
+    await click(more(title));
+    expect(menuItem('Open')).toBeDefined();
+    expect(more(title).getAttribute('aria-expanded')).toBe('true');
+    await click(more(title));
+    expect(menus()).toHaveLength(0);
+    expect(more(title).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('moves to the row pressed next, and a right-click marks no button', async () => {
+    await show();
+    const [first, second] = titles() as string[];
+    await click(more(first));
+    await click(more(second));
+    expect(menus()).toHaveLength(1);
+    expect(more(first).getAttribute('aria-expanded')).toBe('false');
+    expect(more(second).getAttribute('aria-expanded')).toBe('true');
+    await openMenu(second);
+    expect(more(second).getAttribute('aria-expanded')).toBe('false');
   });
 });
 
@@ -577,7 +812,7 @@ describe('what a person can do to an agent', () => {
     expect(menuItem('Move to').disabled).toBe(false);
   });
 
-  const drop = async (title: string, onto: number | string) => {
+  const drop = async (title: string, onto: string) => {
     const data = { effectAllowed: '', dropEffect: '', setData() {}, setDragImage() {} };
     const fire = (el: Element, name: string) =>
       act(async () => {
@@ -585,9 +820,12 @@ describe('what a person can do to an agent', () => {
         Object.assign(event, { dataTransfer: data });
         el.dispatchEvent(event);
       });
+    if (headings().length === 0) await groupBy('Space');
     await fire(row(title), 'dragstart');
     const target =
-      typeof onto === 'string' ? row(onto) : document.querySelectorAll('.agents-page__group')[onto];
+      [...document.querySelectorAll('.dtable__group')].find(
+        (el) => el.getAttribute('aria-label') === onto,
+      ) ?? row(onto);
     await fire(target, 'dragover');
     await fire(target, 'drop');
   };
@@ -629,7 +867,7 @@ describe('what a person can do to an agent', () => {
       return { ok: true, value: {} };
     };
     await show(createFakeNetwork({ cloud }));
-    await drop('Docs site', 0);
+    await drop('Docs site', 'shop');
     expect(calls).toEqual([]);
     expect(dialog()?.textContent).toContain('Everyone in shop can view this');
     expect(dialog()?.querySelector('[role="tooltip"]')?.textContent).toContain('Sam');
@@ -652,7 +890,7 @@ describe('what a person can do to an agent', () => {
 
   it('a move nobody new can see just happens, and a failure is said', async () => {
     await show(createFakeNetwork({ cloud: () => ({ ok: false, error: 'timeout' }) }));
-    await drop('Cart page', 1);
+    await drop('Cart page', 'infra');
     expect(dialog()).toBeNull();
     expect(getToastsSnapshot().map((toast) => toast.message)).toEqual([
       'Couldn’t move Cart page to infra',
@@ -679,7 +917,7 @@ describe('what a person can do to an agent', () => {
     const moveAgent = vi.fn(() => true);
     network.dialogs.moveAgent = moveAgent;
     await show(network);
-    await drop('Docs site', 0);
+    await drop('Docs site', 'shop');
     expect(moveAgent).toHaveBeenCalledWith(
       expect.objectContaining({ machine: MACHINES.mac, session: 'docs' }),
       expect.objectContaining({ id: SPACES.shop, name: 'shop' }),
@@ -795,8 +1033,8 @@ describe('what a person can do to an agent', () => {
 
     it('omits, no text has a hole where a name should be', async () => {
       await show(createFakeNetwork({ directory: given('omits') }));
-      expect(row('Search index').querySelector('.agent-row__machine')?.textContent).toBe('');
-      expect(row('Search index').querySelector('.agent-row__machine svg')).toBeNull();
+      expect(row('Search index').querySelector('[data-column="machine"]')?.textContent).toBe('');
+      expect(row('Search index').querySelector('[data-column="machine"] svg')).toBeNull();
       await openMenu('Search index');
       expect(menuItem('Share').title || document.body.innerHTML).toContain(
         'Only its owner can do this',
@@ -866,17 +1104,16 @@ describe('what a person can do to an agent', () => {
 
   it('after Stop is confirmed the list has the keyboard again', async () => {
     await show();
-    const tree = document.querySelector<HTMLElement>('[role="tree"]') as HTMLElement;
-    await act(async () => tree.focus());
-    await key(tree, 'ContextMenu');
+    await act(async () => grid().focus());
+    await key(grid(), 'ContextMenu');
     await click(menuItem('Stop'));
     await click(named('Stop', dialog() as HTMLElement));
-    expect(document.activeElement).toBe(tree);
+    expect(document.activeElement).toBe(grid());
   });
 
   it('dropping an agent on its own space does nothing', async () => {
     await show(createFakeNetwork({ cloud: () => ({ ok: false, error: 'timeout' }) }));
-    await drop('Cart page', 0);
+    await drop('Cart page', 'shop');
     expect(getToastsSnapshot()).toEqual([]);
   });
 });
@@ -897,7 +1134,7 @@ describe('making and changing a space', () => {
       return { ok: true, value: route === 'POST spaces' ? made : {} };
     };
     await show(createFakeNetwork({ cloud }));
-    await click(named('New space'));
+    await fromMore('New space');
     expect(dialog()?.textContent).not.toContain('Search index');
     expect((named('Create') as HTMLButtonElement).disabled).toBe(true);
     await type(dialog()?.querySelector('input') as HTMLElement, ' docs ');
@@ -920,7 +1157,7 @@ describe('making and changing a space', () => {
       return fails ? { ok: false, error: 'timeout' } : { ok: true, value: {} };
     };
     await show(createFakeNetwork({ cloud }));
-    await click(named('New space'));
+    await fromMore('New space');
     await type(dialog()?.querySelector('input') as HTMLElement, 'docs');
     await choose('Docs site');
     await click(named('Create'));
@@ -933,6 +1170,28 @@ describe('making and changing a space', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('is offered on the Agents page and not in the navigation or on a space’s page', async () => {
+    await show();
+    const more = () => click(named('More', main().querySelector('header') as HTMLElement));
+    await more();
+    expect(menuItem('New space')).toBeDefined();
+    expect(document.querySelectorAll('.dash__nav button')).toHaveLength(1);
+    await act(async () => goTo(SHOP));
+    await more();
+    expect(() => menuItem('New space')).toThrow();
+    await click(named('Back', main()));
+    await more();
+    expect(menuItem('New space')).toBeDefined();
+  });
+
+  it('is in the page’s menu on a phone', async () => {
+    width = 390;
+    await show();
+    await click(named('More'));
+    await click(menuItem('New space'));
+    expect(dialog()?.textContent).toContain('New space');
+  });
+
   it('a double press makes one space', async () => {
     const calls: string[] = [];
     const cloud: CloudReply = async (route) => {
@@ -940,7 +1199,7 @@ describe('making and changing a space', () => {
       return { ok: true, value: made };
     };
     await show(createFakeNetwork({ cloud }));
-    await click(named('New space'));
+    await fromMore('New space');
     await type(dialog()?.querySelector('input') as HTMLElement, 'docs');
     const create = named('Create');
     await act(async () => {
@@ -962,8 +1221,6 @@ describe('making and changing a space', () => {
     };
     return { cloud, release: () => act(async () => release()) };
   };
-  const child = (n: number) =>
-    document.querySelectorAll<HTMLElement>('.dash__item--child')[n] as HTMLElement;
 
   it('a slow delete leaves someone who went elsewhere where they are', async () => {
     const { cloud, release } = held('DELETE spaces/:id', {});
@@ -971,7 +1228,7 @@ describe('making and changing a space', () => {
     await click(named('More'));
     await click(menuItem('Delete'));
     await click(named('Delete', dialog() as HTMLElement));
-    await click(child(1));
+    await click(document.querySelector<HTMLElement>('.dash__item') as HTMLElement);
     go.mockClear();
     await release();
     expect(go).not.toHaveBeenCalled();
@@ -980,11 +1237,11 @@ describe('making and changing a space', () => {
   it('a cancelled new space neither opens nor closes the next one', async () => {
     const { cloud, release } = held('POST spaces', made);
     await show(createFakeNetwork({ cloud }));
-    await click(named('New space'));
+    await fromMore('New space');
     await type(dialog()?.querySelector('input') as HTMLElement, 'docs');
     await click(named('Create'));
     await click(named('Cancel'));
-    await click(named('New space'));
+    await fromMore('New space');
     go.mockClear();
     await release();
     expect(go).not.toHaveBeenCalled();
@@ -996,7 +1253,7 @@ describe('making and changing a space', () => {
       route === 'POST spaces' ? { ok: true, value: made } : demoCloud(route, request);
     const network = createFakeNetwork({ cloud });
     await show(network);
-    await click(named('New space'));
+    await fromMore('New space');
     await type(dialog()?.querySelector('input') as HTMLElement, 'docs');
     await click(named('Create'));
     expect(main().querySelector('h1')?.textContent).toBe('docs');
@@ -1012,7 +1269,7 @@ describe('making and changing a space', () => {
 
   it('New space left open at sign-out isn’t open after the next sign-in', async () => {
     await show();
-    await click(named('New space'));
+    await fromMore('New space');
     expect(dialog()).not.toBeNull();
     await act(async () => root.unmount());
     root = createRoot(host);
@@ -1028,6 +1285,7 @@ describe('making and changing a space', () => {
     };
     const network = createFakeNetwork({ cloud });
     await show(network);
+    await groupBy('Space');
     await click(named('More for infra'));
     await click(menuItem('Rename'));
     await type(dialog()?.querySelector('input') as HTMLElement, 'ops');
@@ -1050,9 +1308,10 @@ describe('what the app opens for this page', () => {
   it('a new agent, in the space it was asked for in', async () => {
     const network = createFakeNetwork();
     await show(network);
+    await groupBy('Space');
     await click(named('New agent', main().querySelector('header') as HTMLElement));
     await click(named('New agent in infra'));
-    await click(document.querySelector<HTMLElement>('.dash__item--child') as HTMLElement);
+    await act(async () => goTo(SHOP));
     await click(named('New agent', main().querySelector('header') as HTMLElement));
     await click(named('New agent in shop'));
     expect(network.asked).toEqual([
@@ -1066,10 +1325,11 @@ describe('what the app opens for this page', () => {
   it('Share, for a space or an agent of mine', async () => {
     const network = createFakeNetwork();
     await show(network);
+    await groupBy('Space');
     await click(named('Share infra'));
     await openMenu('Payment tests');
     await click(menuItem('Share'));
-    await click(document.querySelector<HTMLElement>('.dash__item--child') as HTMLElement);
+    await act(async () => goTo(SHOP));
     await click(named('Share', main().querySelector('header') as HTMLElement));
     expect(network.asked).toEqual([
       ['share', { kind: 'space', id: SPACES.infra }],
@@ -1127,44 +1387,6 @@ describe('what the app opens for this page', () => {
     await click(named('More for Payment tests'));
     expect(menuItem('Rename')).toBeDefined();
     expect(go).not.toHaveBeenCalled();
-  });
-});
-
-describe('the menu of a space in the navigation', () => {
-  const inNavigation = (name: string) => {
-    const found = [...document.querySelectorAll<HTMLElement>('.dash__item--child')].find((el) =>
-      el.textContent?.includes(name),
-    );
-    if (!found) throw new Error(`no ${name} in the navigation`);
-    return found;
-  };
-  const askMenu = (name: string) =>
-    act(
-      async () =>
-        void inNavigation(name).dispatchEvent(
-          new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
-        ),
-    );
-  const items = () =>
-    [...document.querySelectorAll('.ctxmenu__item')].map((el) => el.textContent?.trim());
-
-  it('has the actions of the space’s own page', async () => {
-    const network = createFakeNetwork();
-    await show(network);
-    await askMenu('shop');
-    expect(items()).toEqual(['Share', 'Rename', 'Delete']);
-    await click(menuItem('Share'));
-    expect(network.asked).toEqual([['share', { kind: 'space', id: SPACES.shop }]]);
-    await askMenu('shop');
-    await click(menuItem('Rename'));
-    expect(dialog()).not.toBeNull();
-  });
-
-  it('is empty for someone else’s space', async () => {
-    const spaces = demoDirectory.spaces.map((space) => ({ ...space, owner: PEOPLE.sam }));
-    await show(createFakeNetwork({ directory: { ...demoDirectory, spaces } }));
-    await askMenu('shop');
-    expect(items()).toEqual([]);
   });
 });
 

@@ -6,15 +6,20 @@ import {
   type SourceStatus,
 } from '@conduit/workspace/contracts/library';
 import {
+  createContext,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useRef,
   useState,
 } from 'react';
 import { getLibraryBridge } from '../bridge';
+import { useRemovable } from '../components/row-removal';
 import { IconChevron } from '../icons';
+import { useMovingRows } from '../motion/moving-rows';
+import { type Group, useUnfolding } from '../motion/unfolding';
 import { agentPath, collectionFileCount, matchingExclude, rowExclude } from './library-browser';
 import { libraryError } from './library-state';
 import { LIBRARY_STR as S } from './library-strings';
@@ -37,15 +42,27 @@ type BrowseProps = {
   committedSources?: ReadonlyMap<string, LibrarySource>;
 };
 
+const FOLDERS: Group = { blocks: 'tr', lines: 'tr', chevron: '.library-tree-label svg' };
+/** A row, and not the picture of one that has gone. */
+const ROWS = '[data-tree-row]:not([aria-hidden])';
+const treeRowOf = (element: HTMLElement) => element.dataset.treeRow ?? null;
+/** A folder holds what is open itself; the tree hears of it, to move in the same commit. */
+const Turned = createContext(() => {});
+
 export function LibraryTree({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLTableElement>(null);
+  const [turns, setTurns] = useState(0);
+  const [turned] = useState(() => () => setTurns((count) => count + 1));
+  useUnfolding(ref, String(turns), FOLDERS);
+  // Only what a person removes: the folders' rows are the unfolding's.
+  useRemovable(useMovingRows(ref, null, treeRowOf, false, `tr${ROWS}`, (change) => change.person));
   const focusedRow = useRef<HTMLTableRowElement | null>(null);
   useEffect(() => {
     const table = ref.current;
     if (!table) return;
     let previousRows: HTMLTableRowElement[] = [];
     const reconcileRows = () => {
-      const rows = [...table.querySelectorAll<HTMLTableRowElement>('[data-tree-row]')];
+      const rows = [...table.querySelectorAll<HTMLTableRowElement>(ROWS)];
       const focused = focusedRow.current;
       if (focused && !table.contains(focused)) {
         const index = previousRows.indexOf(focused);
@@ -88,7 +105,7 @@ export function LibraryTree({ children }: { children: ReactNode }) {
     if (!(event.target instanceof HTMLElement)) return;
     const row = event.target.closest<HTMLTableRowElement>('[data-tree-row]');
     if (!row) return;
-    const rows = [...event.currentTarget.querySelectorAll<HTMLTableRowElement>('[data-tree-row]')];
+    const rows = [...event.currentTarget.querySelectorAll<HTMLTableRowElement>(ROWS)];
     const index = rows.indexOf(row);
     const depth = Number(row.getAttribute('aria-level'));
     const expanded = row.getAttribute('aria-expanded');
@@ -153,7 +170,7 @@ export function LibraryTree({ children }: { children: ReactNode }) {
         focusedRow.current = row;
       }}
     >
-      {children}
+      <Turned value={turned}>{children}</Turned>
     </table>
   );
 }
@@ -195,6 +212,7 @@ function CollectionGroup({
   children,
 }: BrowseProps & { role: string; readable: boolean; children: ReactNode }) {
   const [expanded, expand] = useState(true);
+  const turned = useContext(Turned);
   return (
     <>
       <tr
@@ -210,7 +228,14 @@ function CollectionGroup({
             depth={0}
             collapsed={!readable}
             expanded={readable ? expanded : undefined}
-            toggle={readable ? () => expand(!expanded) : undefined}
+            toggle={
+              readable
+                ? () => {
+                    expand(!expanded);
+                    turned();
+                  }
+                : undefined
+            }
           >
             {collection.name}{' '}
             <small>
@@ -318,6 +343,7 @@ function PreviewNode({
   pendingEntry?: boolean;
 }) {
   const [expanded, expand] = useState(initiallyOpen ?? false);
+  const turned = useContext(Turned);
   const [loaded, setLoaded] = useState<{
     revision: number;
     sourceVersion: string;
@@ -417,7 +443,14 @@ function PreviewNode({
           <TreeLabel
             depth={depth}
             expanded={expandable ? expanded : undefined}
-            toggle={expandable ? () => expand(!expanded) : undefined}
+            toggle={
+              expandable
+                ? () => {
+                    expand(!expanded);
+                    turned();
+                  }
+                : undefined
+            }
           >
             <bdi>{name}</bdi>
             {!entry && <small title={source.path}>{source.path}</small>}

@@ -4,6 +4,8 @@
  * that only blinks or hops now and then costs nothing in between.
  */
 
+import { motionLevel, onMotionLevelChange } from '../motion/allowed';
+
 const TICK_MS = 1000 / 24;
 
 interface LoopMark {
@@ -29,10 +31,8 @@ let ticked = Number.NEGATIVE_INFINITY;
 let stopListening: (() => void) | null = null;
 let onScreen: IntersectionObserver | null = null;
 
-const reducedQuery = () => window.matchMedia?.('(prefers-reduced-motion: reduce)');
-
 export function motionReduced(): boolean {
-  return document.documentElement.dataset.reduceMotion === 'true' || !!reducedQuery()?.matches;
+  return motionLevel() !== 'full';
 }
 
 function stop(): void {
@@ -86,11 +86,8 @@ function motionChanged(): void {
 }
 
 function listen(): () => void {
-  const query = reducedQuery();
-  query?.addEventListener('change', motionChanged);
+  const unsubscribe = onMotionLevelChange(motionChanged);
   document.addEventListener('visibilitychange', schedule);
-  const setting = new MutationObserver(motionChanged);
-  setting.observe(document.documentElement, { attributeFilter: ['data-reduce-motion'] });
   if (typeof IntersectionObserver !== 'undefined') {
     onScreen = new IntersectionObserver((seen) => {
       for (const { target, isIntersecting } of seen) {
@@ -101,9 +98,8 @@ function listen(): () => void {
     });
   }
   return () => {
-    query?.removeEventListener('change', motionChanged);
+    unsubscribe();
     document.removeEventListener('visibilitychange', schedule);
-    setting.disconnect();
     onScreen?.disconnect();
     onScreen = null;
   };

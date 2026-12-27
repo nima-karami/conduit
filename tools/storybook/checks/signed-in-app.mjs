@@ -18,6 +18,7 @@ export async function open(page, origin, story, width = 1440) {
 }
 
 export const button = (page, name) => page.getByRole('button', { name, exact: true });
+const viewRadio = (page, name) => page.getByRole('radio', { name, exact: true });
 /** Its name carries its count too. */
 const section = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}`) });
 
@@ -93,7 +94,7 @@ async function narrowNavigation(page, origin) {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await nav.waitFor({ state: 'detached' });
-  assert.equal(await heading(page), 'shop');
+  assert.equal(await heading(page), 'Machines');
   await sections.click();
   await nav.waitFor();
   await page.mouse.click(900, 600);
@@ -125,11 +126,11 @@ async function switchViews(page, origin) {
         }).length,
     );
   assert.equal(await reachable(), 3, 'Editor has its panel toggles');
-  await button(page, 'Dashboard').click();
+  await viewRadio(page, 'Dashboard').click();
   assert.equal(await reachable(), 0, 'they have nothing to toggle over Dashboard');
   assert.equal(await toggles.count(), 3, 'the rail stays with the Editor under Dashboard');
   await assertOnTop(page.locator('.dash'), 'Dashboard');
-  assert.ok(await focused(button(page, 'Dashboard')), 'focus must stay on the switch');
+  assert.ok(await focused(viewRadio(page, 'Dashboard')), 'focus must stay on the switch');
   assert.deepEqual(await sizes(), before, 'Editor must keep its size under Dashboard');
   await section(page, 'Machines').click();
   await page.keyboard.press('Alt+ArrowLeft');
@@ -150,13 +151,8 @@ async function pictureMenu(page, origin) {
   await menus.waitFor();
   await assertOnTop(menus, 'picture menu');
   await assertUnder(menus, picture, 'picture menu');
-  await page.getByRole('menuitem', { name: 'Away' }).hover();
-  const hour = page.getByRole('menuitem', { name: 'For 1 hour' });
-  await hour.waitFor();
-  await assertOnTop(menus.last(), 'Away menu');
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await menus.first().waitFor({ state: 'detached' });
+  await menus.waitFor({ state: 'detached' });
   assert.ok(await focused(picture), 'Escape must return to the picture');
   await page.keyboard.press('Enter');
   await menus.waitFor();
@@ -250,7 +246,7 @@ async function backStaysUnderDialogs(page, origin) {
 
 async function shareOpensFromAnAgent(page, origin) {
   await open(page, origin, `${dashboard}agents`);
-  const row = page.locator('.dash [role="treeitem"]:visible').first();
+  const row = page.locator('.dash .agent-row:visible').first();
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Share' }).click();
   const dialog = page.getByRole('dialog', { name: /^Share/ });
@@ -268,7 +264,10 @@ async function shareOpensFromAnAgent(page, origin) {
 
 async function anAgentStillLoadingSaysSo(page, origin) {
   await open(page, origin, `${dashboard}agents`);
-  const row = page.locator('.dash [role="treeitem"]:visible').first();
+  // One of this computer's: those are the ones that never arrive in this story.
+  const row = page
+    .locator('.dash .agent-row:visible')
+    .filter({ has: page.locator('.agent-row__title').getByText('Log cleanup', { exact: true }) });
   await row.click();
   const notice = page.getByText(/is still loading$/);
   await notice.waitFor();
@@ -277,52 +276,35 @@ async function anAgentStillLoadingSaysSo(page, origin) {
 
 async function aClickLeavesNoRing(page, origin) {
   await open(page, origin, `${dashboard}agents`);
-  const space = page.locator('.dash__nav').getByRole('button', { name: /^shop/ });
+  const place = section(page.locator('.dash__nav'), 'Machines');
   const ring = () =>
     page.evaluate(() => {
       const el = document.activeElement;
       const { boxShadow, outlineStyle } = getComputedStyle(el);
       return boxShadow !== 'none' || outlineStyle !== 'none';
     });
-  await space.click();
+  await place.click();
   await page.keyboard.press('Shift');
-  assert.ok(await focused(space), 'the space keeps the keyboard');
-  assert.equal(await ring(), false, 'a clicked space has no ring, Shift or not');
+  assert.ok(await focused(place), 'the place keeps the keyboard');
+  assert.equal(await ring(), false, 'a clicked place has no ring, Shift or not');
   await page.keyboard.press('ArrowDown');
   assert.equal(await ring(), true, 'the arrow keys show where the keyboard went');
 }
 
 async function aSpaceHasItsMenu(page, origin) {
-  await open(page, origin, `${frame}one-space`);
-  const space = page.locator('.dash__nav').getByRole('button', { name: /^shop/ });
-  const box = await space.boundingBox();
+  await open(page, origin, `${dashboard}agents`);
+  await button(page, 'Group').click();
+  await page.getByRole('menuitemradio', { name: 'Space' }).click();
+  await page.getByRole('row', { name: 'shop', exact: true }).hover();
+  const more = button(page, 'More for shop');
   const menu = page.getByRole('menu');
-  await page.mouse.click(box.x + 30, box.y + 10, { button: 'right' });
+  await more.click();
   await menu.waitFor();
   await assertOnTop(menu, 'the menu of a space');
-  const at = await menu.boundingBox();
-  assert.ok(Math.abs(at.x - box.x - 30) < 4 && Math.abs(at.y - box.y - 10) < 4, 'at the pointer');
+  await assertUnder(menu, more, 'the menu of a space');
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
-  await space.focus();
-  await page.keyboard.press('Shift+F10');
-  await menu.waitFor();
-  await assertUnder(menu, space, 'the menu key');
-  await page.keyboard.press('Enter');
-  await menu.waitFor({ state: 'detached' });
-  assert.ok(await focused(space), 'the keyboard is back on the space');
-
-  // A finger that stays down, on a phone.
-  await open(page, origin, `${frame}one-space`, 390);
-  const place = page.locator('.dash__places').getByRole('button', { name: 'shop' });
-  const spot = await place.boundingBox();
-  const touch = await page.context().newCDPSession(page);
-  const finger = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2 };
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
-  await menu.waitFor();
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.waitForTimeout(300);
-  await assertOnTop(menu, 'the menu after a long press');
+  assert.ok(await focused(more), 'Escape must return to its button');
 }
 
 async function linksReplacedOpensByItself(page, origin) {
@@ -347,7 +329,7 @@ export const signedInChecks = [
   ['the location opens search', locationSearches],
   ['Sign out asks first, and Cancel returns to the picture', signOutAsksFirst],
   ['a place picked with the mouse grows no ring', aClickLeavesNoRing],
-  ['a space has its menu under the mouse, the keyboard and a finger', aSpaceHasItsMenu],
+  ['a space’s heading opens its menu, and Escape returns', aSpaceHasItsMenu],
   ['the replaced links open by themselves, with Invite over them', linksReplacedOpensByItself],
   ['Back waits for an open dialog', backStaysUnderDialogs],
   ['Share opens over Dashboard from an agent', shareOpensFromAnAgent],

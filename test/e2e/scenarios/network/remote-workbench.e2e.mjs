@@ -38,7 +38,7 @@ async function workbench({ cloud, peer, directory }) {
       await login();
       await page
         .getByRole('region', { name: 'Agents', exact: true })
-        .getByRole('treeitem')
+        .locator('.agent-row')
         .filter({ hasText: 'Peer workbench' })
         .click();
 

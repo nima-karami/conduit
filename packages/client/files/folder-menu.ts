@@ -12,7 +12,7 @@ const STR = {
 };
 
 export interface FolderMenuHandlers {
-  makeHome(): void;
+  makeHome?: () => void;
   reveal?: () => void;
   copyPath(): void;
   remove(): void;
@@ -33,11 +33,15 @@ export function buildFolderMenuItems(
   ];
   if (section.kind === 'home') return common;
   return [
-    {
-      label: STR.makeHome,
-      onClick: h.makeHome,
-      ...(section.missing ? { disabled: true, title: STR.notFound } : {}),
-    },
+    ...(h.makeHome
+      ? [
+          {
+            label: STR.makeHome,
+            onClick: h.makeHome,
+            ...(section.missing ? { disabled: true, title: STR.notFound } : {}),
+          },
+        ]
+      : []),
     ...common,
     { label: STR.remove, onClick: h.remove, danger: true, separatorBefore: true },
   ];

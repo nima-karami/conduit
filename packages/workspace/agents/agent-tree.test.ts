@@ -8,8 +8,8 @@ import {
   buildSpaceRows,
   revealActive,
   sessionTreeParent,
-  wouldCreateTreeCycle,
 } from './agent-tree';
+import { wouldCreateTreeCycle } from './tree-cycle';
 
 const S = (id: string, over: Partial<Session> = {}): Session => ({
   id,

@@ -85,6 +85,7 @@
     "./file-search": "./files/file-search.ts",
     "./file-service": "./files/file-service.ts",
     "./folder-key": "./files/folder-key.ts",
+    "./tree-cycle": "./agents/tree-cycle.ts",
     "./tree-text": "./files/tree-text.ts",
     "./folder-probe": "./files/folder-probe.ts",
     "./folder-validation": "./files/folder-validation.ts",
