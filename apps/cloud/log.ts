@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { writeSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
 import { currentTrace } from '@conduit/node-support/trace';
 import {
   createErrorLimiter,
@@ -164,6 +165,7 @@ const MAX_GROUPS = 200;
  */
 const REQUEST_LINES_PER_MINUTE = 60;
 const LAST_LINE_MS = 200;
+const LAST_RECORD_MS = 1000;
 
 /** Waits for a slow reader, but not for long: the process is ending. */
 function writeLast(line: string): void {
@@ -329,8 +331,16 @@ export const cloudLog = createCloudLog({
 
 export function recordCrashes(): void {
   // Not the monitor event: after it Node prints the error's text, which ends up in the same journal.
+  // A rejected promise that nobody handles comes here as well.
   process.on('uncaughtException', (error) => {
-    cloudLog.event('process.uncaught_error', {}, error);
-    process.exit(1);
+    try {
+      // On its own thread: if writing the record hangs, no timer of this one would run.
+      new Worker(`setTimeout(() => process.kill(process.pid, 'SIGKILL'), ${LAST_RECORD_MS})`, {
+        eval: true,
+      });
+      cloudLog.event('process.uncaught_error', {}, error);
+    } finally {
+      process.exit(1);
+    }
   });
 }

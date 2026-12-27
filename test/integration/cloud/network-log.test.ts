@@ -506,10 +506,21 @@ describe('the built server', () => {
       { encoding: 'utf8' },
     );
     if (built.status) throw Error(built.stderr);
-    // Throws inside the running server, when told to.
+    // Ends the running server in the way it is told to.
     await writeFile(
       join(out, 'crash.mjs'),
-      "process.stdin.once('data',()=>{throw new RangeError('private-text')});",
+      `import fs from 'node:fs';
+       import { syncBuiltinESMExports } from 'node:module';
+       process.stdin.once('data', (way) => {
+         const error = new RangeError('private-text');
+         const write = { 'no log': () => { throw error; }, hang: () => { for (;;); } }[way];
+         if (write) {
+           fs.writeSync = write;
+           syncBuiltinESMExports();
+         }
+         if (String(way) === 'reject') void Promise.reject(error);
+         else throw error;
+       });`,
     );
   }, 60_000);
   afterAll(() => rm(out, { recursive: true, force: true }));
@@ -539,30 +550,46 @@ describe('the built server', () => {
     expect(server.lines.join()).not.toContain('private-text');
   });
 
-  it('writes its port and version, and records an uncaught error that ends it', async () => {
-    const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-    const server = await serve(
-      {
-        origin: 'http://127.0.0.1:1',
-        data: join(out, 'data'),
-        port: 0,
-        providers: {},
-      },
-      ['--import', pathToFileURL(join(out, 'crash.mjs')).href],
-    );
+  const crashing = async () => {
+    // Short: the path of its control socket may hold about 100 characters.
+    const data = await mkdtemp(join(out, 'd'));
+    const server = await serve({ origin: 'http://127.0.0.1:1', data, port: 0, providers: {} }, [
+      '--import',
+      pathToFileURL(join(out, 'crash.mjs')).href,
+    ]);
     await vi.waitFor(() => expect(server.lines.length).toBeGreaterThan(0), 15_000);
-    expect(server.records()[0]).toMatchObject({
-      event: 'cloud.ready',
-      version,
-      attributes: { port: expect.any(Number) },
-    });
-    server.child.stdin?.write('now\n');
-    expect(await server.exit).toEqual([1, null]);
-    expect(server.records().at(-1)).toMatchObject({
-      event: 'process.uncaught_error',
-      severity: 'FATAL',
-      error: { type: 'RangeError' },
-    });
+    expect(server.records()[0].event).toBe('cloud.ready');
+    return server;
+  };
+
+  it.each(['throw', 'reject'])(
+    'writes its port and version, and records what ends it: %s',
+    async (way) => {
+      const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+      const server = await crashing();
+      expect(server.records()[0]).toMatchObject({
+        event: 'cloud.ready',
+        version,
+        attributes: { port: expect.any(Number) },
+      });
+      server.child.stdin?.write(way);
+      expect(await server.exit).toEqual([1, null]);
+      expect(server.records().at(-1)).toMatchObject({
+        event: 'process.uncaught_error',
+        severity: 'FATAL',
+        error: { type: 'RangeError' },
+      });
+      expect(server.lines.join() + server.stderr()).not.toContain('private-text');
+    },
+  );
+
+  it.each([
+    ['no log', [1, null]],
+    ['hang', [null, 'SIGKILL']],
+  ])('still ends when the last record can’t be written: %s', async (way, ending) => {
+    const server = await crashing();
+    server.child.stdin?.write(way);
+    expect(await server.exit).toEqual(ending);
     expect(server.lines.join() + server.stderr()).not.toContain('private-text');
   });
 });

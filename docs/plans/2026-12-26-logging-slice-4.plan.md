@@ -82,7 +82,7 @@ refusals are `INFO`, so its writer asks for the limit by name.
 
 **T2. Every writer uses it.** `reportFault` takes the place it was called from; the Library, invites, the start line and the failed start line in
 `build-network.mjs`; uncaught errors through an `uncaughtException` handler that records and exits with 1. The monitor
-event would let Node print the error's text to standard error, which goes to the same journal. `conduit-cloud backup` and `restore` keep their plain text: a person
+event would let Node print the error's text to standard error, which goes to the same journal. The process always exits: a thread of its own ends it after a second if the record can't be written. `conduit-cloud backup` and `restore` keep their plain text: a person
 reads it.
 - Checks: each place gives its own event; a guard test refuses `console.` in `apps/cloud` outside `log.ts` and `operations/command.ts`; an uncaught
   error in a child process leaves a `FATAL` record and the same exit code as before.
