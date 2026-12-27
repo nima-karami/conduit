@@ -223,6 +223,8 @@ Enforced in several ways, so that one mistake is not enough to leak:
 | Clocks differ between machines | Each file keeps its own time. Trace ids join records, not times |
 | Old and new record shapes in one folder | Copy diagnostics reads both for one release |
 | Another machine runs an older version | Its log has no call id, so that step can't be followed. Nothing fails |
+| A letter to another machine (mailbox) | **Known gap:** the sending machine writes no record of the call. A missing record doesn't mean it wasn't sent |
+| Desktop or a browser works in another machine's workbench | **Known gap:** only the other machine writes the call. The calling side writes none, so its id can't be looked up there |
 | Google can't be reached | The journal keeps 200 MB. Conduit Cloud never waits for a log to be sent |
 | Logging switched off | The app and server write nothing, uncaught errors included. The supervisor still notes each server exit, by time and exit code or signal only, within the same size limits. Conduit Cloud has no such switch |
 

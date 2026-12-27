@@ -34,7 +34,8 @@ import { createDesktopNetwork } from './index';
 import { createWindowNetwork } from './window-network';
 
 type Options = {
-  cloudHooks?: CloudCallerHooks;
+  /** Required, since `main.ts` has no unit test: leaving it out must not compile. */
+  cloudHooks: CloudCallerHooks;
   onAccessRequests?(count: number): void;
   onLibraryApprovals?(count: number): void;
   agents?: Parameters<typeof createDesktopNetwork>[0]['agents'];
