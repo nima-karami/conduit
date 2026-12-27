@@ -326,7 +326,13 @@ function MessagesView({
     else if (target === 'new-message') newMessageRef.current?.focus();
   }, [view]);
 
-  if (filterHandle === undefined) return null;
+  // The same element as around the list, so that the list is uncovered from these shapes.
+  const waiting = (
+    <Loading ready={false} kind="rows" label="Loading messages">
+      {null}
+    </Loading>
+  );
+  if (filterHandle === undefined) return waiting;
   const activeHandle = filterHandle === NO_AGENT ? null : filterHandle;
 
   const localTargets =
@@ -373,14 +379,7 @@ function MessagesView({
     return <div className="mcpmsg__bar">{newMessage}</div>;
   if (idle) return null;
 
-  // The same element as around the list, so that the list is uncovered from these shapes.
-  if (!state || state.loading) {
-    return (
-      <Loading ready={false} kind="rows" label="Loading messages">
-        {null}
-      </Loading>
-    );
-  }
+  if (!state || state.loading) return waiting;
   if (!state.enabled) {
     return (
       <EmptyState

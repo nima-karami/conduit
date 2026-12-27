@@ -660,6 +660,7 @@ describe('MessagesPane picked-agent scope', () => {
 
     await rerender(props(api, { filterHandle: undefined }));
     expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(q('.still-water[aria-busy="true"]')).toBeTruthy();
     expect(text()).not.toContain('All ·');
 
     await rerender(scope(api, remoteHandle));
