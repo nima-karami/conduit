@@ -10,7 +10,8 @@ date: 2026-12-26
 it is built as one pull request.
 
 This is the design inventory: what each piece is today, what changes, its states, and the engine work it needs. The drawings go
-on the canvas "Conduit UI and Themes", page "UI polish", in the order of sections 3 to 8. No product code before approval.
+on the canvas "Conduit UI and Themes", page "UI polish", in the order of sections 3 to 8. Phone sizes and the signed-out
+Library folders page are described here but not drawn. No product code before approval.
 
 Facts about today come from reading the code of this branch on 2026-12-26; nothing was run. **ASSUMED** marks what needs a
 check in the running app. Paths start at `packages/client/` unless they start with `apps/`, `packages/` or `docs/`.
@@ -117,7 +118,7 @@ change touches. The machine picker is the heading of the third group.
 | Machine ▾ | Machine | name, default terminal, restore, scrollback, working directory |
 | Machine ▾ | Agents | launchers, set-up of each agent program, `agents.json` |
 | Machine ▾ | Usage limits | what to do after a limit, `limit-rules.json` |
-| Machine ▾ | Messages and permissions | messaging on or off, roles, agents, grants, activity |
+| Machine ▾ | Permissions | messaging on or off, roles, agents, grants, activity |
 | Machine ▾ | Library folders | only while signed out |
 
 A search field on top finds a setting by its name, its description or its old name, and goes to it. It is also reachable from the
@@ -137,7 +138,7 @@ main search with `>`. On the phone the groups are a list, then one page at a tim
 | Changes view | Remove from Settings | The Changes filter sets the same thing |
 | Suggest set-up when an agent can't connect | Merge | Agents, one place; today two |
 | Agent set-up, set-up for a project | Move | Agents. It sets up programs; it isn't about messages |
-| Messaging on or off; Roles; Agents; Grants; Activity | Keep | Messages and permissions. The inner tab "Settings" goes; its toggle heads the page |
+| Messaging on or off; Roles; Agents; Grants; Activity | Keep | Permissions. The inner tab "Settings" goes; its toggle heads the page |
 | Launchers; `agents.json`; `limit-rules.json` | Keep | Files fold under "Edit as file", closed at first |
 | Colour; Interface font; Monospace font; Interface size; Density; File icons; Animations; Reduce motion | Keep | Look. "Reset to theme" becomes "Reset", as there is one theme |
 | Editor size; Terminal size | Add | Look. Today keys only, and the terminal on a Mac only (`terminal/terminal-pane.tsx:1789`) |
@@ -249,8 +250,9 @@ control and the engine refuses it.
 
 ### 8.1 The bar
 
-It stays where it is and still says where I am. Ctrl+P or a click opens it. With nothing typed it shows the kinds as a row
-of chips, each with its sign, then Recent. Pressing a chip and typing its sign do the same, so the signs teach themselves.
+It stays where it is and still says where I am. Ctrl+P or a click opens it. With nothing typed it lists the kinds,
+  each with its sign at the right like a shortcut in a menu, then Recent. Choosing a row and typing its sign do the same, so
+  the signs teach themselves without a helper text.
 
 | Sign | Finds | Example |
 |---|---|---|
@@ -319,7 +321,7 @@ If it isn't, the lines are kept up to date while output comes in, at the cost of
 
 | State | What shows |
 |---|---|
-| Nothing typed | chips with signs, Recent |
+| Nothing typed | the kinds with their signs, Recent |
 | Only a sign | `@` and `>` show the latest used, `/` the recent files; `#` and `$` nothing until two characters |
 | Waiting | old results stay for 150 ms, then the liquid lines, per group |
 | Partly there | results as they come; the selected row stays selected and doesn't move |
@@ -333,7 +335,7 @@ If it isn't, the lines are kept up to date while output comes in, at the cost of
 
 | Part | Pointer | Keyboard | Touch | Role |
 |---|---|---|---|---|
-| Search bar | click; chips | Ctrl+P, arrows, Tab for groups, Enter opens, Ctrl+Enter opens behind, Esc clears then closes | full-screen sheet, chips scroll | `combobox` with `listbox`, `aria-activedescendant`; today rows have no roles |
+| Search bar | click; rows | Ctrl+P, arrows, Tab for groups, Enter opens, Ctrl+Enter opens behind, Esc clears then closes | full-screen sheet | `combobox` with `listbox`, `aria-activedescendant`; today rows have no roles |
 | Bell and Messages rows | click opens, hover shows the check | j, k, o as today; e marks read; Shift+E marks all | "…" in the row | `list` with buttons; "8 marked read" is announced |
 | Header controls | click, hover for rows | arrows inside the group, Enter, Esc closes and gives focus back | 44 px targets | `toolbar`, `menu`; a filter in use says how many |
 | Settings | click | Ctrl+comma, `/` goes to its search, arrows in the list | list, then page | `navigation`, headings per group |
