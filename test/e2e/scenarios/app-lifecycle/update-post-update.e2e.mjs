@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, evaluateMain, profileDir, releaseText, runScenario } from '../../harness.mjs';
+import { assert, evaluateMain, profileDir, runScenario } from '../../harness.mjs';
+import { releaseText } from '../../release-text.mjs';
 
 const { changelog, version: currentVersion } = releaseText();
 const section = changelog

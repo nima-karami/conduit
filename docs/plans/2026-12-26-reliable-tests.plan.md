@@ -160,9 +160,9 @@ Rules the code must hold:
   `test/e2e/ci/` **is** in the key: a branch that changes how results are written can't write them
   under `main`'s key. **Any path not on the list counts**, so a new folder makes keys stricter, never looser.
 - **Scenario key.** The build key plus the scenario file. A scenario that opens this repository, or checks the release
-  notes or the version shown to a person, also gets the Git tree. It says so by calling `checkoutFolder()` or `releaseText()` from the
-  harness, itself or through a helper; the key looks for those two names in everything the scenario imports except
-  `harness.mjs`, which defines them. `launchApp` takes `openFolder: checkoutFolder()`; `openFolder: true` no longer exists.
+  notes or the version shown to a person, also gets the Git tree. It says so by calling `checkoutFolder()` (harness) or `releaseText()` (`test/e2e/release-text.mjs`),
+  itself or through a helper; the key looks for those two names in everything the scenario imports except
+  `harness.mjs` and `release-text.mjs`, which define them. `launchApp` takes `openFolder: checkoutFolder()`; `openFolder: true` no longer exists.
   `test/e2e/e2e-harness-guards.test.ts` refuses `process.cwd()` and `REPO` as a session folder, and `CHANGELOG.md`
   read any other way. Two uses are fine without the tree: `REPO` to find a fixture or `out/`, and the version in `package.json` to match a
   test client to the build (`net-helpers.mjs`, which 84 scenarios import).

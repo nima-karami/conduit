@@ -6,13 +6,8 @@
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  assert,
-  openAccountSettings,
-  profileDir,
-  releaseText,
-  runScenario,
-} from '../../harness.mjs';
+import { assert, openAccountSettings, profileDir, runScenario } from '../../harness.mjs';
+import { releaseText } from '../../release-text.mjs';
 
 const { changelog, version: currentVersion } = releaseText();
 

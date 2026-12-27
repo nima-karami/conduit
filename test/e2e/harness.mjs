@@ -73,14 +73,6 @@ export function checkoutFolder() {
   return REPO;
 }
 
-/** The release notes and version a person is shown. Ties the scenario to the tree too. */
-export function releaseText() {
-  return {
-    changelog: readFileSync(join(REPO, 'CHANGELOG.md'), 'utf8'),
-    version: JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version,
-  };
-}
-
 export {
   defaultShellAgent,
   e2ePlatformSupported,
