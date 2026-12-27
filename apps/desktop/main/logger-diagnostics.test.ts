@@ -250,10 +250,61 @@ describe('diagnostics, what went wrong', () => {
       expect(section(body, name)).toContain(`${name}-old`);
       expect(section(body, name)).toContain(`${name}-new [redacted]`);
     }
-    expect(section(body, 'tray.log')).toMatch(/tray-rolled \[redacted\][\s\S]*tray-new/);
+    expect(section(body, 'tray.log').match(/ warn helper \(text left out\)/g)).toHaveLength(2);
     expect(body).not.toContain('stale');
     expect(body).not.toContain('cut off');
     expect(body).not.toContain(secret);
+  });
+
+  it('hides by field and by text what 0.85.1 wrote, and the home folder', () => {
+    const userData = profile();
+    const logger = new Logger('info');
+    const work = path.join(os.homedir(), 'work');
+    const old = [
+      { msg: 'ran API_TOKEN="abc123secret" npm test', data: {} },
+      { msg: 'signed in', data: { password: 'hunter2', kept: 'ok' } },
+      { msg: `opened ${work}`, data: { cwd: work } },
+      { level: 'error', msg: 'failed with API_TOKEN="abc123secret"', data: { cwd: work } },
+    ]
+      .map((r) => `${JSON.stringify({ ts: ago(1), level: 'info', scope: 'pty', ...r })}\n`)
+      .join('');
+    expect(old).toContain('API_TOKEN=\\"abc123secret\\"');
+    expect(old).toContain('"data":{"password":"hunter2"');
+    // The last is a record that a crash cut inside a secret.
+    const text = `${old}{"ts":${ago(1)},"data":{"password":"hunt\n`;
+    fs.writeFileSync(path.join(userData, 'server.log'), text);
+    fs.writeFileSync(path.join(logger.logsDir(), 'conduit.log'), text);
+    const { body } = bundle(logger);
+    for (const shown of [
+      section(body, ERRORS),
+      section(body, 'server.log'),
+      section(body, 'conduit.log'),
+      logger.readTail(10),
+    ]) {
+      expect(shown).toContain('API_TOKEN=[redacted]');
+      expect(shown).not.toMatch(/abc123secret|hunt/);
+      expect(shown).not.toContain(path.basename(os.homedir()));
+      expect(shown).toContain('~');
+    }
+    const lines = section(body, 'server.log').split('\n');
+    expect(lines).toHaveLength(4);
+    expect(lines.map((one) => JSON.parse(one).data)[1]).toEqual({
+      password: '[redacted]',
+      kept: 'ok',
+    });
+  });
+
+  it('leaves the words of tray.log out', () => {
+    const userData = profile();
+    const at = iso(ago(1));
+    fs.writeFileSync(
+      path.join(userData, 'tray.log'),
+      `${at} error supervisor tray helper spawn failed: Error: spawn /secret/place ENOENT\n${at} odd line\n`,
+    );
+    const { body } = bundle(new Logger('info'));
+    expect(section(body, 'tray.log')).toBe(
+      `${at} error supervisor (text left out)\n${at} unknown unknown (text left out)`,
+    );
   });
 
   it('names a missing log as missing', () => {
@@ -287,7 +338,6 @@ describe('diagnostics, what went wrong', () => {
       ['conduit.log', 'app', 2],
       ['server.log', 'server', 2],
       ['supervisor.log', 'supervisor', 0.5],
-      ['tray.log', 'tray', 0.5],
     ] as const) {
       const text = section(body, log);
       expect(text).toContain(`${name}-last`);

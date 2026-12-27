@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
+import { maskLogText } from '@conduit/node-support/home-folder';
 import { readLogTail } from '@conduit/node-support/log-file';
-import { redactText } from '@conduit/protocol/log-record';
+import { redact } from '@conduit/protocol/log-record';
 
 const SINCE_MS = 24 * 60 * 60 * 1000;
 // Decimal, so that the four logs and the groups above them stay within 5 MB together.
@@ -14,6 +15,8 @@ export type DiagnosticsLog = {
   /** Names of its other files, matched whole. */
   legacy?: RegExp;
   maxBytes: number;
+  /** For a log of free text, which can hold an error's text and paths: only when, how bad and who. */
+  noWords?: boolean;
   /** Said instead of the log's lines, which then aren't read. */
   note?: string;
 };
@@ -32,34 +35,63 @@ type Fields = {
 type Line = { at: number; text: string; fields?: Fields };
 type Group = { title: string; count: number; first: number; last: number; sample: string };
 
-/** Null for a line with no time, such as one a crash cut short. */
+/** Null for a record that a crash cut short, which every reader of these files skips. */
+function parseRecord(text: string): Record<string, unknown> | null {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // It can end inside a secret, where no pattern would find it.
+    return null;
+  }
+}
+
+/** By field and by text, as a writer does it: the marks of JSON around a secret can hide it. */
+const maskRecord = (record: Record<string, unknown>) => redact(record, maskLogText) ?? {};
+
+/** A line of any version as it may be shown, or null for a record cut short. */
+export function maskLine(text: string): string | null {
+  if (!text.startsWith('{')) return maskLogText(text);
+  const record = parseRecord(text);
+  return record && JSON.stringify(maskRecord(record));
+}
+
+/** Null for a line with no time. */
 function readLine(text: string): Line | null {
   if (!text.startsWith('{')) {
     // tray.log: the time, then words.
     const at = Date.parse(text.slice(0, text.indexOf(' ')));
     return Number.isNaN(at) ? null : { at, text };
   }
-  let fields: Fields;
-  try {
-    fields = JSON.parse(text);
-  } catch {
-    // Not JSON: a cut line, which every reader of these files skips.
-    return null;
-  }
+  const fields: Fields | null = parseRecord(text);
+  if (!fields) return null;
   // `ts` is what versions up to 0.84 wrote.
   const at = typeof fields.time === 'string' ? Date.parse(fields.time) : Number(fields.ts);
   return Number.isNaN(at) ? null : { at, text, fields };
 }
 
-/** The newest lines of the last 24 hours that fit, redacted: old lines never were. */
+function show(line: Line, noWords = false): Line {
+  if (line.fields) {
+    const fields = maskRecord(line.fields);
+    return { at: line.at, text: JSON.stringify(fields), fields };
+  }
+  if (!noWords) return { at: line.at, text: maskLogText(line.text) };
+  const [, level = 'unknown', who = 'unknown'] =
+    / (info|warn|error) (helper|supervisor) /.exec(line.text) ?? [];
+  return {
+    at: line.at,
+    text: `${new Date(line.at).toISOString()} ${level} ${who} (text left out)`,
+  };
+}
+
+/** The newest lines of the last 24 hours that fit, masked: earlier versions hid less. */
 function recentLines(log: DiagnosticsLog, since: number): Line[] {
   const lines = readLogTail(log, Number.POSITIVE_INFINITY, log.maxBytes).split('\n');
   const kept: Line[] = [];
   let left = log.maxBytes;
   for (let i = lines.length - 1; i >= 0; i--) {
-    const line = readLine(lines[i]);
-    if (!line || line.at < since) continue;
-    line.text = redactText(line.text);
+    const read = readLine(lines[i]);
+    if (!read || read.at < since) continue;
+    const line = show(read, log.noWords);
     left -= Buffer.byteLength(line.text) + 1;
     if (left < 0) break;
     kept.push(line);
@@ -106,7 +138,7 @@ function errorGroups(lines: Line[]): string {
   const ordered = [...groups.values()].sort((a, b) => b.count - a.count || b.last - a.last);
   const shown = ordered.slice(0, MAX_GROUPS).map(({ title, count, first, last, sample }) => {
     const when = `first ${new Date(first).toISOString()}, last ${new Date(last).toISOString()}`;
-    return `${count}x ${redactText(title)} (${when})\n  ${sample.slice(0, MAX_SAMPLE_CHARS)}`;
+    return `${count}x ${title} (${when})\n  ${sample.slice(0, MAX_SAMPLE_CHARS)}`;
   });
   const more = ordered.length - shown.length;
   return [...shown, ...(more ? [`and ${more} more groups`] : [])].join('\n');

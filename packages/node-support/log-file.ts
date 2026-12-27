@@ -13,6 +13,7 @@ import {
   shouldRoll,
   tailLines,
 } from '@conduit/workspace/logging';
+import { maskLogText } from './home-folder';
 import { currentTrace } from './trace';
 
 interface LogPath {
@@ -177,9 +178,12 @@ export function createLogFile(o: LogPath & { source: LogSource; now?: () => numb
     // On a line of its own: a full disk can have cut the last one short.
     const cut = lost > 0 && (statOf(o.path)?.size ?? 0) > 0;
     const notice = lost
-      ? `${cut ? '\n' : ''}${formatRecord({ ts: at, level: 'warn', scope: 'log', msg: 'lines lost', data: { count: lost } }, o.source)}\n`
+      ? `${cut ? '\n' : ''}${formatRecord({ ts: at, level: 'warn', scope: 'log', msg: 'lines lost', data: { count: lost } }, o.source, maskLogText)}\n`
       : '';
     try {
+      // The folder can have been deleted. Not at the first failure: whoever deletes a profile that
+      // still has a program in it would find the folder back at once.
+      if (lost) fs.mkdirSync(dir, { recursive: true });
       fs.appendFileSync(o.path, `${notice}${line}\n`, { mode: MODE });
       lost = 0;
     } catch (error) {
@@ -193,7 +197,7 @@ export function createLogFile(o: LogPath & { source: LogSource; now?: () => numb
 
   function writeAll(records: () => LogRecord[]): void {
     try {
-      for (const r of records()) append(formatRecord(r, o.source));
+      for (const r of records()) append(formatRecord(r, o.source, maskLogText));
     } catch (error) {
       report(error);
     }

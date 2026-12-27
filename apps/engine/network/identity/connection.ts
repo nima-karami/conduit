@@ -79,7 +79,10 @@ export function createEngineConnection(
   async function renew() {
     const attempt = new AbortController();
     pending = attempt;
-    const timer = setTimeout(() => attempt.abort(), RECOVERY_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => attempt.abort(new DOMException('No answer in time', 'TimeoutError')),
+      RECOVERY_TIMEOUT_MS,
+    );
     try {
       const response = await requestAdmission(
         publicCloud,

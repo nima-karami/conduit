@@ -54,8 +54,12 @@ export interface CloudCaller {
 /** How a Node program follows its calls. This package runs in the browser too, so it can't itself. */
 export interface CloudCallerHooks {
   headers?: () => Record<string, string>;
-  /** `route` is the pattern, never the address. */
-  around?: <T extends NetworkResult<unknown>>(route: string, call: () => Promise<T>) => Promise<T>;
+  /** `route` is the pattern, never the address. `signal` is the caller's own, if it gave one. */
+  around?: <T extends NetworkResult<unknown>>(
+    route: string,
+    call: () => Promise<T>,
+    signal?: AbortSignal,
+  ) => Promise<T>;
 }
 type Outgoing = {
   params?: Record<string, string>;
@@ -166,23 +170,31 @@ export function createCloudCaller(
     }
   }
 
-  const followed = (route: string, call: () => Promise<NetworkResult<unknown>>) =>
-    options.around ? options.around(route, call) : call();
+  const followed = (
+    route: string,
+    call: () => Promise<NetworkResult<unknown>>,
+    signal?: AbortSignal,
+  ) => (options.around ? options.around(route, call, signal) : call());
 
   return {
     call: (route, ...[request]) =>
-      followed(route, () =>
-        send(route, '', cloudRoutes[route], cloudRoutes[route].by === 'anyone', request),
+      followed(
+        route,
+        () => send(route, '', cloudRoutes[route], cloudRoutes[route].by === 'anyone', request),
+        request?.signal,
       ) as never,
     library: (network, route, ...[request]) =>
-      followed(route, () =>
-        send(
-          route,
-          `library/${encodeURIComponent(network)}/`,
-          libraryRoutes[route],
-          false,
-          request,
-        ),
+      followed(
+        route,
+        () =>
+          send(
+            route,
+            `library/${encodeURIComponent(network)}/`,
+            libraryRoutes[route],
+            false,
+            request,
+          ),
+        request?.signal,
       ) as never,
   };
 }

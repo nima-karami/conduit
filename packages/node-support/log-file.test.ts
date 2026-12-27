@@ -304,6 +304,35 @@ describe('writing', () => {
   });
 });
 
+it('makes its folder again within a minute of losing it, but not at once', () => {
+  const x = setup();
+  const log = x.open();
+  log.write(record('before'));
+  fs.rmSync(x.dir, { recursive: true });
+  log.write(record('one'));
+  expect(fs.existsSync(x.dir)).toBe(false);
+  x.clock.now = START + 60_000;
+  log.write(record('two'));
+  const lines = fs.readFileSync(x.file, 'utf8').trim().split('\n');
+  expect(lines.map((text) => JSON.parse(text).message)).toEqual(['lines lost', 'two']);
+});
+
+it('writes the home folder as ~ in a message, a field, a name and a list', () => {
+  const x = setup();
+  const at = path.join(os.homedir(), 'work', 'a.ts');
+  const shown = `~${path.sep}work${path.sep}a.ts`;
+  x.open().write({
+    ...record(`opened\n${at}`),
+    data: { cwd: os.homedir(), files: [at], byPath: { [at]: 1 } },
+  });
+  const text = fs.readFileSync(x.file, 'utf8');
+  expect(JSON.parse(text)).toMatchObject({
+    message: `opened\n${shown}`,
+    attributes: { cwd: '~', files: [shown], byPath: { [shown]: 1 } },
+  });
+  expect(text).not.toContain(path.basename(os.homedir()));
+});
+
 describe('a line cut short by a full disk', () => {
   it('does not swallow the record after it', () => {
     const x = setup();

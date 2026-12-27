@@ -270,7 +270,7 @@ async function createConnection(
   function end() {
     if (signal.aborted) return;
     liveKey = undefined;
-    over.abort();
+    over.abort(stop.reason);
     stop.removeEventListener('abort', end);
     for (const link of links.values()) drop(link);
     links.clear();
@@ -974,7 +974,10 @@ export const connectNetworkPeer: ConnectNetworkPeer = (options): NetworkPeer => 
   );
   async function dial(signal: AbortSignal) {
     const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), RECOVERY_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => deadline.abort(new DOMException('No answer in time', 'TimeoutError')),
+      RECOVERY_TIMEOUT_MS,
+    );
     try {
       return await createConnection(
         options,

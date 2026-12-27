@@ -3,19 +3,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createLogFile, type LogFile, readLogTail } from '@conduit/node-support/log-file';
-import {
-  type LogLevel,
-  type LogRecord,
-  redactRecord,
-  redactText,
-} from '@conduit/protocol/log-record';
+import { type LogLevel, type LogRecord, redactRecord } from '@conduit/protocol/log-record';
 import {
   buildDiagnosticsHeader,
   type DiagnosticsInfo,
   levelEnabled,
 } from '@conduit/workspace/logging';
 import { app } from 'electron';
-import { diagnosticsBody, MB } from './diagnostics';
+import { diagnosticsBody, MB, maskLine } from './diagnostics';
 
 /** Bound the recent-tail surfaced in Settings→About: at most this many lines or bytes. */
 const TAIL_MAX_LINES = 200;
@@ -82,12 +77,12 @@ export class Logger {
 
   /** The last `n` lines of the app's log, bounded, for the Settings→About tail. */
   readTail(n: number): string {
-    // Redacted again here: lines written by earlier versions never were. A line at a time, so that
-    // a cut-off shape can't take the lines after it.
+    // Again here: earlier versions hid less. A line at a time, so that a cut-off shape can't take
+    // the lines after it.
     const log = { path: this.appPath, legacy: DAILY_LOGS };
     return readLogTail(log, Math.min(n, TAIL_MAX_LINES), TAIL_MAX_BYTES)
       .split('\n')
-      .map(redactText)
+      .flatMap((line) => maskLine(line) ?? [])
       .join('\n');
   }
 
@@ -115,7 +110,7 @@ export class Logger {
           },
           { ...inProfile('server.log'), maxBytes: 2 * MB },
           { ...inProfile('supervisor.log'), maxBytes: MB / 2 },
-          { ...inProfile('tray.log'), legacy: OLD_TRAY_LOG, maxBytes: MB / 2 },
+          { ...inProfile('tray.log'), legacy: OLD_TRAY_LOG, maxBytes: MB / 2, noWords: true },
         ],
         now,
       );

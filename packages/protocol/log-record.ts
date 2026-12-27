@@ -165,13 +165,16 @@ function groupOf(event: string, error: LoggedError): string {
   return hash(JSON.stringify([event, error.type, error.code, places]));
 }
 
-/** One JSONL record per line — no trailing newline (the sink owns line termination). */
-export function formatRecord(r: LogRecord, source: LogSource): string {
+/**
+ * One JSONL record per line — no trailing newline (the sink owns line termination). `mask` is for a
+ * writer that has more to hide than secrets, and has to hide those too.
+ */
+export function formatRecord(r: LogRecord, source: LogSource, mask: Mask = redactText): string {
   const found = splitError(r.data);
   // Redacted here so that no writer can forget to.
-  const { scope, msg, data } = redactRecord({ ...r, data: found.data });
+  const { scope, msg, data } = redactRecord({ ...r, data: found.data }, mask);
   const event = eventOf(scope, msg);
-  const error = found.error && (redactValue(found.error, new Set()) as LoggedError);
+  const error = found.error && (redactValue(found.error, new Set(), mask) as LoggedError);
   return JSON.stringify({
     time: new Date(r.ts).toISOString(),
     severity: r.level.toUpperCase(),
@@ -282,6 +285,8 @@ export function createErrorLimiter() {
 
 const REDACTED = '[redacted]';
 
+type Mask = (text: string) => string;
+
 const SECRET_PARTS = ['token', 'secret', 'password', 'authorization', 'cookie', 'apikey'];
 const WORD_BREAK = /[_-]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
 
@@ -348,25 +353,31 @@ function hasToJson(value: object): value is { toJSON(): unknown } {
 }
 
 /** `open` holds the objects being walked, so a value that contains itself ends there. */
-function redactValue(value: unknown, open: Set<object>): unknown {
-  if (typeof value === 'string') return redactText(value);
+function redactValue(value: unknown, open: Set<object>, mask: Mask): unknown {
+  if (typeof value === 'string') return mask(value);
   if (!value || typeof value !== 'object') return value;
-  if (isError(value)) return redactValue(describeError(value), open);
+  if (isError(value)) return redactValue(describeError(value), open, mask);
   if (open.has(value)) return '[circular]';
   open.add(value);
   const out = hasToJson(value)
-    ? redactValue(value.toJSON(), open)
+    ? redactValue(value.toJSON(), open, mask)
     : Array.isArray(value)
-      ? value.map((item) => redactValue(item, open))
-      : redactObject(value as Record<string, unknown>, open);
+      ? value.map((item) => redactValue(item, open, mask))
+      : redactObject(value as Record<string, unknown>, open, mask);
   open.delete(value);
   return out;
 }
 
-function redactObject(obj: Record<string, unknown>, open: Set<object>): Record<string, unknown> {
+function redactObject(
+  obj: Record<string, unknown>,
+  open: Set<object>,
+  mask: Mask,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
-    out[key] = isSecretName(key) ? REDACTED : redactValue(value, open);
+    // A path or an address can be a name too.
+    const name = /[\\/]/.test(key) ? mask(key) : key;
+    out[name] = isSecretName(key) ? REDACTED : redactValue(value, open, mask);
   }
   return out;
 }
@@ -377,13 +388,14 @@ function redactObject(obj: Record<string, unknown>, open: Set<object>): Record<s
  */
 export function redact(
   data: Record<string, unknown> | undefined,
+  mask: Mask = redactText,
 ): Record<string, unknown> | undefined {
   if (data === undefined) return undefined;
-  return redactObject(data, new Set([data]));
+  return redactObject(data, new Set([data]), mask);
 }
 
-export function redactRecord(r: LogRecord): LogRecord {
-  const out: LogRecord = { ...r, scope: redactText(r.scope), msg: redactText(r.msg) };
-  if (r.data) out.data = redact(r.data);
+export function redactRecord(r: LogRecord, mask: Mask = redactText): LogRecord {
+  const out: LogRecord = { ...r, scope: mask(r.scope), msg: mask(r.msg) };
+  if (r.data) out.data = redact(r.data, mask);
   return out;
 }

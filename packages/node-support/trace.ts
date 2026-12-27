@@ -45,6 +45,10 @@ export function traceparent(): string | undefined {
   return id && `00-${id}-${randomBytes(8).toString('hex')}-01`;
 }
 
+/** The caller stopped wanting the answer. One that waited too long aborts with a `TimeoutError`. */
+const gaveUp = (signal?: AbortSignal) =>
+  !!signal?.aborted && (signal.reason as Error | undefined)?.name !== 'TimeoutError';
+
 /** Sends Conduit Cloud the trace id, and records the calls that fail. */
 export function cloudTrace(
   record: (
@@ -59,13 +63,19 @@ export function cloudTrace(
       const value = traceparent();
       return value ? { traceparent: value } : {};
     },
-    around: <T extends { ok: boolean }>(route: string, call: () => Promise<T>) =>
+    around: <T extends { ok: boolean }>(
+      route: string,
+      call: () => Promise<T>,
+      signal?: AbortSignal,
+    ) =>
       ensureTrace(async () => {
         const since = Date.now();
         const answer = await call();
         if (answer.ok) failing.delete(route);
         else {
           const result = 'error' in answer ? String(answer.error) : 'failed';
+          // An answer that did arrive still counts.
+          if (result === 'cloud_unreachable' && gaveUp(signal)) return answer;
           const level = failing.get(route) === result ? 'debug' : 'warn';
           failing.set(route, result);
           record(level, { route, result, durationMs: Date.now() - since });

@@ -5,6 +5,7 @@
   "exports": {
     "./database": "./database.ts",
     "./disk-space": "./disk-space.ts",
+    "./home-folder": "./home-folder.ts",
     "./linux-recursive-watch": "./linux-recursive-watch.ts",
     "./log-file": "./log-file.ts",
     "./record-crashes": "./record-crashes.ts",

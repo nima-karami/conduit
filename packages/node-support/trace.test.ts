@@ -1,6 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { describe, expect, it } from 'vitest';
-import { currentTrace, ensureTrace, traceparent, withTrace } from './trace';
+import { describe, expect, it, vi } from 'vitest';
+import { cloudTrace, currentTrace, ensureTrace, traceparent, withTrace } from './trace';
 
 const ID = 'a'.repeat(32);
 
@@ -51,5 +51,36 @@ describe('trace', () => {
   it('writes the header of the current trace', () => {
     expect(traceparent()).toBeUndefined();
     expect(withTrace(ID, traceparent)).toMatch(new RegExp(`^00-${ID}-[0-9a-f]{16}-01$`));
+  });
+});
+
+describe('a call to Conduit Cloud that fails', () => {
+  const failed = (error: string) => async () => ({ ok: false, error });
+  const aborted = (reason?: unknown) => AbortSignal.abort(reason);
+  const timeout = new DOMException('late', 'TimeoutError');
+
+  it('is no failure when Conduit gave it up, and hides no real one after it', async () => {
+    const record = vi.fn();
+    const { around } = cloudTrace(record);
+    await around('GET a', failed('cloud_unreachable'), aborted());
+    expect(record).not.toHaveBeenCalled();
+    await around('GET a', failed('cloud_unreachable'), new AbortController().signal);
+    expect(record).toHaveBeenCalledExactlyOnceWith(
+      'warn',
+      expect.objectContaining({ route: 'GET a', result: 'cloud_unreachable' }),
+    );
+  });
+
+  it.each([
+    ['an answer that came', 'forbidden', aborted()],
+    ['a wait that took too long', 'cloud_unreachable', aborted(timeout)],
+    ['the same among several signals', 'cloud_unreachable', AbortSignal.any([aborted(timeout)])],
+  ])('is recorded for %s', async (_, error, signal) => {
+    const record = vi.fn();
+    await cloudTrace(record).around('GET a', failed(error), signal);
+    expect(record).toHaveBeenCalledExactlyOnceWith(
+      'warn',
+      expect.objectContaining({ result: error }),
+    );
   });
 });

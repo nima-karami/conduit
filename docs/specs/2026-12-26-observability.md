@@ -200,7 +200,7 @@ Applies on every level, `trace` included, and to errors.
 | Web addresses beyond the host and our own route name | Never | Never |
 | Names, email and IP addresses | Never | Never |
 | Titles of sessions and spaces, machine names | Ids instead | Never |
-| Paths and commands | Yes. Home folder as `~`; program name without arguments | Never (network-core §3 already says so) |
+| Paths and commands | Yes. This computer's own home folder as `~`; program name without arguments | Never (network-core §3 already says so) |
 | Ids of people, devices, sessions | Yes | Yes, as random ids |
 
 Enforced in several ways, so that one mistake is not enough to leak:
@@ -235,7 +235,7 @@ Enforced in several ways, so that one mistake is not enough to leak:
 | Logging on computers | On, `info` | Yes, as today | A first bug report needs a trail |
 | Size and age limits | §3 | No | Nobody should need to tune them |
 | Logs leave a computer | Only when its person sends them | No setting; an action | The owner's decision |
-| Copy diagnostics | Errors by group first, then the last 24 hours of the app, server, supervisor and tray logs, up to 5 MB | No | 200 lines is too few to explain a problem |
+| Copy diagnostics | Errors by group first, then the last 24 hours of the app, server and supervisor logs, and the time, level and source of each tray line, up to 5 MB. `tray.log` is free text, which can hold an error's text and full paths, so its words stay out | No | 200 lines is too few to explain a problem |
 
 ## 8. Slices
 
