@@ -267,6 +267,14 @@ it.each([
 describe('release.yml', () => {
   const jobs = jobsOf('release.yml');
 
+  it('leaves out the tag of a Preview, which has a workflow of its own', () => {
+    const { on } = parse(
+      readFileSync(join(__dirname, '../../.github/workflows/release.yml'), 'utf8'),
+    );
+    // The last pattern that fits decides, so the exception comes after the rule.
+    expect(on.push.tags).toEqual(['v*', '!v*-preview.*']);
+  });
+
   it('allows a release only after its own suite passed, or with an earlier proof', () => {
     const verdict = (e2e: string, reused: string, check = 'success') =>
       jobRuns(

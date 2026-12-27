@@ -50,13 +50,12 @@ Where security sits, using the four groups of NIST's Secure Software Development
 - **An app on Preview is only ever offered Previews.** It misses nothing, because `main` has every change that is in Stable. This matters: a Stable
   is made from a Preview some days old, yet `0.85.0` counts as newer than `0.85.0-preview.12`. If it were offered, older code would
   replace newer code and run on its files.
-- electron-updater does this with `allowPrerelease` and the channel `preview`: it takes the newest release whose tag has that word. The word `beta` would not
-  do, since the updater then takes Stables too (`GitHubProvider.js`, 6.8.9). Setting the channel turns on `allowDowngrade`, so the app turns that off again.
 - With Stable, the app sets `allowPrerelease` to false itself, because the updater turns it on by itself in an app that is a Preview.
 - **Each system has its own newest Preview**, because a Preview can lack one system's files (§4). The app reads the release list itself, takes the newest Preview that has the
-  update file of its system, and points the updater at that release.
-- electron-builder writes `latest.yml`, `latest-linux.yml` and `latest-mac.yml` for a Preview too. The updater asks for `preview*.yml` first and
-  falls back to those.
+  update file of its system, and points the updater at that release: `setFeedURL` with the provider `generic`, the release's download address and
+  `useMultipleRangeRequest: false`. Checked with electron-updater 6.8.9 against 0.84.0 and 0.85.0 for all three systems, without a real install.
+- electron-builder writes `latest.yml`, `latest-linux.yml` and `latest-mac.yml` for a Preview too. The app sets no channel: with one, the updater asks
+  for `preview*.yml`, and the provider `generic` doesn't fall back to the others. Without one, `allowDowngrade` stays off as well.
 
 | Setting | Installed | Newest Stable / Preview | Offered |
 |---|---|---|---|
@@ -83,7 +82,7 @@ Where security sits, using the four groups of NIST's Secure Software Development
    others add their files. A system's update file goes up last, so no app sees half a system.
    A system that fails gets one retry. After that it waits for the next Preview, and the summary of the run names it first. No free Mac counts as a failure too: GitHub cancels a job that no
    machine has taken, as it did on 26 December with the Mac part of Conduit Lite 0.84.0. The Mac has a run of its own, so waiting for one never holds up the next Preview.
-6. Its notes are the `[Unreleased]` section of `CHANGELOG.md`. `release-notes.mjs` needs that case; today it wants a section for the exact version.
+6. Its notes are the `[Unreleased]` section of `CHANGELOG.md`. When nothing is noted there, they say so.
 
 `release.yml` leaves out tags with `-preview.`. A tag made by a workflow doesn't start it anyway, but one pushed by hand would.
 
