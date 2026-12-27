@@ -482,6 +482,7 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   };
   configPort(): {
     departures: RequestService['departures'];
+    unconfirmedSends: RequestService['unconfirmedSends'];
     answerRequest: RequestService['answerFromDevice'];
     permissions: PermissionPort;
     sessionRules(): Pick<
@@ -5741,6 +5742,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
 
     configPort: () => ({
       departures: requestService.departures,
+      unconfirmedSends: requestService.unconfirmedSends,
       answerRequest: requestService.answerFromDevice,
       permissions: permissions.port,
       policy: policyPort,

@@ -23,3 +23,40 @@ export const LongMessage: Story = {
     await expect(input).toHaveValue(LONG_TEXT);
   },
 };
+export const MaybeNotDelivered: Story = {
+  parameters: {
+    host: {
+      messages: [
+        {
+          type: 'timer:state',
+          offer: null,
+          schedules: [
+            {
+              id: 'interrupted',
+              sessionId: demoSessions[0].id,
+              message: 'Run the tests again and fix what fails',
+              kind: 'once',
+              nextAt: Date.parse('2026-01-15T10:10:00Z'),
+              maxRepeats: 1,
+              firedCount: 0,
+              state: 'done',
+              origin: 'manual',
+              createdAt: Date.parse('2026-01-15T09:55:00Z'),
+              lastFire: {
+                at: Date.parse('2026-01-15T10:10:00Z'),
+                late: false,
+                delivered: false,
+                reason: 'unconfirmed',
+              },
+            },
+          ],
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const preview = within(canvasElement.ownerDocument.body);
+    await expect(await preview.findByText('Maybe not delivered')).toBeVisible();
+    await expect(preview.getByRole('button', { name: 'Send again' })).toBeInTheDocument();
+  },
+};

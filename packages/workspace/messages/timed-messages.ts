@@ -11,7 +11,13 @@ export type TimedMessageKind = 'once' | 'interval';
 export type TimedMessageState = 'armed' | 'waiting' | 'done';
 export type TimedMessageOrigin = 'manual' | 'limit';
 /** Why a due fire produced no delivery. */
-export type FireFailure = 'expired' | 'noSession' | 'accessEnded' | 'accessUnavailable';
+export type FireFailure =
+  | 'expired'
+  | 'noSession'
+  | 'accessEnded'
+  | 'accessUnavailable'
+  /** Conduit stopped while typing it, so nobody can say whether it arrived. */
+  | 'unconfirmed';
 
 /** The wall-clock intent behind an `At` schedule. Sole consumer: Renew (§2 "Triggers"). */
 export interface ClockSpec {

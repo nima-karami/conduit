@@ -114,6 +114,7 @@ import { LauncherHost } from '../agents/launcher-host';
 import { briefKeepIds, createRoleBriefHost, parseBriefRequest } from '../agents/role-brief-host';
 import { registeredIdFor } from '../conduit-mcp/agent-resolve';
 import type { McpOpenRequest } from '../conduit-mcp/control-tools';
+import type { UnconfirmedSend } from '../conduit-mcp/requests/unconfirmed-send';
 import type { HookPost } from '../contracts/hook-protocol';
 import type {
   AttentionStatusRead,
@@ -320,6 +321,11 @@ export interface Domain {
     settings: Pick<ServerSettingsStore, 'remoteView' | 'setChecked'>;
     launchers: LaunchersPort;
   };
+  /** Timed messages that were being typed when Conduit stopped. */
+  unconfirmedSends(): UnconfirmedSend[];
+  settleUnconfirmed(id: string, again: boolean): Promise<boolean>;
+  /** Starts no other timed message, and waits for the one being typed, at most until `deadline`. */
+  settleTimers(deadline: Promise<unknown>): Promise<void>;
   pendingTimers(): boolean;
   /** A Claude Code hook post the MCP endpoint authenticated (spec §3 "Claude Code adapter"). */
   hookPost(sessionId: string, post: HookPost): void;
@@ -932,6 +938,10 @@ export function createDomain(deps: DomainDeps): Domain {
         return { ok: false, reason };
       }
       return outcome === 'submitted' ? { ok: true, joined } : { ok: false, reason: outcome };
+    },
+    saveNow: () => {
+      flush('timers');
+      timersChanged();
     },
     onChange: () => {
       schedulePersist('timers');
@@ -2764,6 +2774,16 @@ export function createDomain(deps: DomainDeps): Domain {
       }
     },
     settleMoves: parentMoves.settle,
+    unconfirmedSends: () =>
+      timers.unconfirmed().map(({ id, sessionId, action }) => ({
+        id,
+        sessionId,
+        name: mgr.get(sessionId)?.name ?? 'an agent',
+        message: action.message,
+      })),
+    settleUnconfirmed: async (id: string, again: boolean) =>
+      again ? timers.sendNow(id) : timers.dismissUnconfirmed(id),
+    settleTimers: (deadline: Promise<unknown>) => timers.settleForStop(deadline),
     pendingTimers: () =>
       timers
         .list()

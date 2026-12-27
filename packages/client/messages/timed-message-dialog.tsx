@@ -55,6 +55,8 @@ const COUNT_FROM = Math.floor(MAX_MESSAGE_CHARS * 0.9);
 
 const QUICK_MESSAGES = ['Continue', 'Do this again', 'Think about it again'] as const;
 
+const MAYBE_NOT_DELIVERED = 'Maybe not delivered';
+
 type TriggerKind = 'in' | 'at' | 'every';
 type Unit = 'minutes' | 'hours';
 
@@ -497,7 +499,9 @@ export function TimedMessageDialog({
                 <span className="tmdlg__rowwhen">
                   {s.state === 'waiting'
                     ? 'Waiting — will send when this session starts'
-                    : describeNext(s, Date.now(), formatTime)}
+                    : s.state === 'done' && s.lastFire?.reason === 'unconfirmed'
+                      ? MAYBE_NOT_DELIVERED
+                      : describeNext(s, Date.now(), formatTime)}
                 </span>
                 <span className="tmdlg__rowbadge">
                   {s.setterName ?? (s.origin === 'limit' ? 'Auto' : 'Manual')}
@@ -505,7 +509,7 @@ export function TimedMessageDialog({
                 {s.kind === 'interval' && s.state !== 'done' && (
                   <span className="tmdlg__rowleft">{`${s.maxRepeats - s.firedCount} left`}</span>
                 )}
-                {s.lastFire && (
+                {s.lastFire && !(s.state === 'done' && s.lastFire.reason === 'unconfirmed') && (
                   <span className="tmdlg__rowlast">
                     {s.lastFire.reason === 'expired'
                       ? `· missed (too old)`
@@ -513,7 +517,9 @@ export function TimedMessageDialog({
                         ? "· missed (couldn't check access)"
                         : s.lastFire.reason === 'accessEnded'
                           ? '· missed (access ended)'
-                          : `· last ${formatTime(s.lastFire.at)}${s.lastFire.late ? ' · late' : ''}`}
+                          : s.lastFire.reason === 'unconfirmed'
+                            ? `· ${MAYBE_NOT_DELIVERED.toLowerCase()}`
+                            : `· last ${formatTime(s.lastFire.at)}${s.lastFire.late ? ' · late' : ''}`}
                   </span>
                 )}
                 <span className="tmdlg__rowactions">
@@ -522,7 +528,7 @@ export function TimedMessageDialog({
                       Edit
                     </button>
                   )}
-                  {s.state === 'armed' && (
+                  {(s.state === 'armed' || s.lastFire?.reason === 'unconfirmed') && (
                     <button
                       type="button"
                       className="btn btn--sm"
@@ -530,7 +536,7 @@ export function TimedMessageDialog({
                       aria-disabled={!hasTerminal}
                       onClick={() => sendTimedMessageNow(s.id)}
                     >
-                      Send now
+                      {s.lastFire?.reason === 'unconfirmed' ? 'Send again' : 'Send now'}
                     </button>
                   )}
                   <button

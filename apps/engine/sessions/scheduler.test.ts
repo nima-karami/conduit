@@ -16,7 +16,7 @@ import {
   type TimedMessageInput,
 } from '../../../packages/workspace/messages/timed-messages';
 import { type FiredEvent, Scheduler, type SchedulerDeps, toTimedMessage } from './scheduler';
-import { parseSchedulerFile } from './scheduler-store';
+import { parseSchedulerFile, serializeSchedulerFile } from './scheduler-store';
 
 const LIMIT_MESSAGE = 'Continue';
 const HOUR = 3_600_000;
@@ -79,6 +79,7 @@ function harness(over: Partial<SchedulerDeps> = {}) {
       delivered.push({ sessionId: job.sessionId, message: job.action.message });
       return deliverResult;
     },
+    saveNow: () => {},
     onChange: () => {
       changes += 1;
     },
@@ -939,6 +940,7 @@ function interleavingHarness() {
 
   const scheduler = new Scheduler({
     now: () => clock,
+    saveNow: () => {},
     setTimer: (ms, fn) => {
       pending = { at: clock + ms, fn };
       return pending;
@@ -1109,6 +1111,134 @@ describe('a change while a send is under way', () => {
     expect(h.scheduler.renewSchedule(set.job.id)).toMatchObject({ ok: true });
     await h.tick(60_000);
     expect(releases).toHaveLength(2);
+  });
+});
+
+describe('a stop while a message is being typed', () => {
+  const never = new Promise<never>(() => {});
+
+  /** Types, and leaves the scheduler as a crash would find it on disk. */
+  async function crashed(trigger: TimedMessageInput['trigger']) {
+    let disk = '';
+    const h: Harness = harness({
+      deliver: () => never,
+      saveNow: () => {
+        disk = serializeSchedulerFile(
+          { version: 2, jobs: h.scheduler.list(), episodes: [] },
+          h.now(),
+        );
+      },
+    });
+    arm(h, { trigger });
+    await h.tick(60_000);
+    return parseSchedulerFile(disk, { maxAttempts: 3 }).jobs;
+  }
+
+  it('is on disk before the first key, and is never typed again by itself', async () => {
+    const h = harness();
+    h.scheduler.load(await crashed({ kind: 'in', delayMs: 60_000 }));
+    await h.tick(HOUR);
+    expect(h.delivered).toEqual([]);
+    expect(h.scheduler.unconfirmed()).toHaveLength(1);
+    expect(h.scheduler.list().map(toTimedMessage)).toMatchObject([
+      { state: 'done', firedCount: 0, lastFire: { delivered: false, reason: 'unconfirmed' } },
+    ]);
+    const again = serializeSchedulerFile(
+      { version: 2, jobs: h.scheduler.list(), episodes: [] },
+      h.now(),
+    );
+    expect(parseSchedulerFile(again, { maxAttempts: 3 }).jobs).toEqual(h.scheduler.list());
+  });
+
+  it('is sent once when the person asks for it', async () => {
+    const h = harness();
+    h.scheduler.load(await crashed({ kind: 'in', delayMs: 60_000 }));
+    const [{ id }] = h.scheduler.unconfirmed();
+    const both = [h.scheduler.sendNow(id), h.scheduler.sendNow(id)];
+    expect(await Promise.all(both)).toEqual([true, false]);
+    expect(h.delivered).toHaveLength(1);
+    expect(h.scheduler.unconfirmed()).toEqual([]);
+    expect(h.scheduler.list()[0].state).toBe('done');
+  });
+
+  it('stays unconfirmed when sending it again fails', async () => {
+    const h = harness();
+    h.scheduler.load(await crashed({ kind: 'in', delayMs: 60_000 }));
+    h.alive.clear();
+    expect(await h.scheduler.sendNow(h.scheduler.unconfirmed()[0].id)).toBe(false);
+    expect(h.scheduler.unconfirmed()).toHaveLength(1);
+  });
+
+  it('can be let go', async () => {
+    const h = harness();
+    h.scheduler.load(await crashed({ kind: 'in', delayMs: 60_000 }));
+    expect(h.scheduler.dismissUnconfirmed(h.scheduler.unconfirmed()[0].id)).toBe(true);
+    expect(h.scheduler.unconfirmed()).toEqual([]);
+    expect(h.scheduler.list().map(toTimedMessage)).toEqual([null]);
+  });
+
+  it('keeps the later repeats of an interval', async () => {
+    const h = harness();
+    const repeat = timeJob({
+      trigger: { kind: 'every', everyMs: HOUR, maxRepeats: 3 },
+      nextAt: NOW,
+      state: 'sending',
+    });
+    h.scheduler.load([repeat]);
+    await h.tick(0);
+    expect(h.delivered).toEqual([]);
+    expect(h.scheduler.list()[0]).toMatchObject({ state: 'armed', firedCount: 1 });
+    await h.tick(HOUR);
+    expect(h.delivered).toHaveLength(1);
+    expect(h.scheduler.unconfirmed()).toHaveLength(1);
+  });
+
+  it('watches for a resume it may have sent instead of sending it twice', async () => {
+    const h = harness();
+    resume(h);
+    const [job] = h.scheduler.list();
+    const next = harness();
+    next.scheduler.load([{ ...job, state: 'sending', nextAt: NOW }]);
+    await next.tick(0);
+    expect(next.delivered).toEqual([]);
+    expect(next.scheduler.list()[0].state).toBe('verifying');
+    await next.tick(VERIFY_MS);
+    expect(next.failed).toMatchObject([{ reason: 'no response' }]);
+  });
+
+  it('waits for the send under way on a normal stop, and starts no other', async () => {
+    let finish: (result: DeliveryResult) => void = () => {};
+    const sent: string[] = [];
+    const h = harness({
+      deliver: (job) => {
+        sent.push(job.action.message);
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+    });
+    arm(h, { message: 'first' });
+    arm(h, { message: 'second' });
+    await h.tick(60_000);
+    let settled = false;
+    const stopped = h.scheduler.settleForStop(never).then(() => {
+      settled = true;
+    });
+    await flush();
+    expect(settled).toBe(false);
+    expect(await h.scheduler.sendOnce('s2', 'third')).toBe(false);
+    finish(OK);
+    await stopped;
+    expect(sent).toEqual(['first']);
+    expect(h.scheduler.list().map((j) => j.state)).toEqual(['done', 'armed']);
+  });
+
+  it('gives up at the deadline and leaves the send unconfirmed', async () => {
+    const h = harness({ deliver: () => never });
+    arm(h);
+    await h.tick(60_000);
+    await h.scheduler.settleForStop(Promise.resolve());
+    expect(h.scheduler.list()[0].state).toBe('sending');
   });
 });
 

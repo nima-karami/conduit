@@ -50,6 +50,8 @@ export interface SchedulerDeps {
   preFire(job: Job): PreFireVerdict;
   /** A schedule may survive both a restart and the access that let someone arm it. */
   canSend?(setter: NonNullable<Job['setter']>, sessionId: string): TimerAccess;
+  /** Puts the jobs on disk before typing starts, so a crash can't make the next start type it again. */
+  saveNow(): void;
   /** Writes the message; the domain does normalisation, bracketing and joining. */
   deliver(job: Job): Promise<DeliveryResult>;
   onChange(): void;
@@ -83,7 +85,7 @@ export interface ArmResumeInput {
 }
 
 type LimitTrigger = Extract<JobTrigger, { kind: 'limit-reset' }>;
-type Unsent = 'not-live' | 'cancelled';
+type Unsent = 'not-live' | 'cancelled' | 'stopping';
 
 /** setTimeout's ceiling; a longer wait is clamped and evaluate() re-arms from nextAt. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -91,6 +93,7 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 const TIME_JOB_ATTEMPTS = 1;
 const JOINED_REASON = 'lines joined (no bracketed paste)';
 const NO_SESSION_REASON = 'no session';
+const INTERRUPTED_REASON = 'Conduit stopped while sending';
 const SENDING_ERROR = 'That message is being sent right now — try again in a moment.';
 /** The fixed fire vocabulary; the dialog reads it back through lastFire. */
 const FIRE_OUTCOMES = [
@@ -173,6 +176,10 @@ export class Scheduler {
   // Two jobs coming due together would otherwise interleave into one garbled command.
   private readonly sessionQueue = new Map<string, Promise<unknown>>();
 
+  /** Every send until its outcome is written down. */
+  private readonly sends = new Set<Promise<unknown>>();
+  private stopping = false;
+
   constructor(private readonly deps: SchedulerDeps) {}
 
   private now(): number {
@@ -199,8 +206,61 @@ export class Scheduler {
   }
 
   load(jobs: readonly Job[]): void {
-    this.jobs = jobs.filter((j) => this.deps.sessionExists(j.sessionId));
+    const now = this.now();
+    const kept = jobs.filter((j) => this.deps.sessionExists(j.sessionId));
+    this.jobs = kept.map((j) => (j.state === 'sending' ? this.interrupted(j, now) : j));
+    if (kept.some((j) => j.state === 'sending')) this.deps.onChange();
     this.evaluate();
+  }
+
+  /** It may have been typed, so it is never typed again by itself. */
+  private interrupted(job: Job, now: number): Job {
+    if (limitTriggerOf(job)) {
+      const nextAt = now + this.deps.verifyMs();
+      return this.record(
+        { ...job, attempts: job.attempts + 1, nextAt },
+        now,
+        'verifying',
+        INTERRUPTED_REASON,
+      );
+    }
+    const next = this.advanceTime(job, now, 1);
+    const last = next.state === 'done';
+    return {
+      ...next,
+      unconfirmedAt: now,
+      ...(last && { state: 'failed', firedCount: job.firedCount ?? 0 }),
+    };
+  }
+
+  unconfirmed(): Job[] {
+    return this.jobs.filter((j) => j.unconfirmedAt !== undefined);
+  }
+
+  /** The person lets a message go that may not have arrived. */
+  dismissUnconfirmed(id: string): boolean {
+    const job = this.find(id);
+    if (job?.unconfirmedAt === undefined || this.inFlight.has(id)) return false;
+    const { unconfirmedAt: _at, ...rest } = job;
+    this.put(
+      isTerminal(job.state) ? this.record(rest, this.now(), 'cancelled', 'dismissed') : rest,
+    );
+    this.changed();
+    return true;
+  }
+
+  /** Starts nothing new, then waits for what is being typed, at most until `deadline`. */
+  async settleForStop(deadline: Promise<unknown>): Promise<void> {
+    this.stopping = true;
+    this.stop();
+    await Promise.race([Promise.allSettled(this.sends), deadline]);
+  }
+
+  private track<T>(send: Promise<T>): Promise<T> {
+    this.sends.add(send);
+    const done = () => this.sends.delete(send);
+    send.then(done, done);
+    return send;
   }
 
   set(input: TimedMessageInput, setter?: NonNullable<Job['setter']>): SetResult {
@@ -344,20 +404,24 @@ export class Scheduler {
 
   cancel(jobId: string, reason: string): boolean {
     const job = this.find(jobId);
-    if (!job || isTerminal(job.state)) return false;
-    this.put(this.record(job, this.now(), 'cancelled', reason));
+    if (!job || (isTerminal(job.state) && job.unconfirmedAt === undefined)) return false;
+    const { unconfirmedAt: _at, ...rest } = job;
+    this.put(this.record(rest, this.now(), 'cancelled', reason));
     this.changed();
     return true;
   }
 
   cancelSession(sessionId: string, reason: string): void {
     const at = this.now();
-    const live = this.jobs.filter((j) => j.sessionId === sessionId && !isTerminal(j.state));
+    const live = this.jobs.filter(
+      (j) => j.sessionId === sessionId && (!isTerminal(j.state) || j.unconfirmedAt !== undefined),
+    );
     if (live.length === 0) {
       this.arm();
       return;
     }
-    for (const j of live) this.put(this.record(j, at, 'cancelled', reason));
+    for (const { unconfirmedAt: _at, ...j } of live)
+      this.put(this.record(j, at, 'cancelled', reason));
     this.changed();
   }
 
@@ -412,11 +476,8 @@ export class Scheduler {
     const now = this.now();
     const nextAt = nextFireAt(job.trigger, now);
     if (nextAt === null) return { ok: false, error: 'That time could not be resolved again.' };
-    const renewed = this.record(
-      { ...withoutWaiting(job), setter, nextAt, firedCount: 0 },
-      now,
-      'armed',
-    );
+    const { unconfirmedAt: _at, ...rest } = withoutWaiting(job);
+    const renewed = this.record({ ...rest, setter, nextAt, firedCount: 0 }, now, 'armed');
     this.put(renewed);
     this.changed();
     return { ok: true, job: renewed };
@@ -425,6 +486,7 @@ export class Scheduler {
   /** Manual Send now leaves repeats and timing intact (see spec 2026-08-28-timed-messages §2). */
   async sendNow(id: string, setter?: NonNullable<Job['setter']>): Promise<boolean> {
     const job = this.find(id);
+    if (job?.unconfirmedAt !== undefined) return this.sendAgain(job, setter);
     if (!job || isTerminal(job.state)) return false;
     if (limitTriggerOf(job)) {
       if (job.state !== 'armed' || this.inFlight.has(id) || !this.deps.isAlive(job.sessionId))
@@ -434,6 +496,32 @@ export class Scheduler {
       return true;
     }
     return this.sendOnce(job.sessionId, job.action.message, setter);
+  }
+
+  /** It stays unconfirmed until this one is through, so a second stop leaves it as it was. */
+  private async sendAgain(job: Job, setter?: NonNullable<Job['setter']>): Promise<boolean> {
+    if (this.inFlight.has(job.id)) return false;
+    this.inFlight.add(job.id);
+    try {
+      if (!(await this.sendOnce(job.sessionId, job.action.message, setter))) return false;
+    } finally {
+      this.inFlight.delete(job.id);
+      this.arm();
+    }
+    const current = this.find(job.id);
+    if (current?.unconfirmedAt === undefined) return true;
+    const { unconfirmedAt: _at, ...rest } = current;
+    const last = isTerminal(rest.state);
+    this.put(
+      this.record(
+        last ? { ...rest, firedCount: repeatsOf(rest) } : rest,
+        this.now(),
+        last ? 'done' : rest.state,
+        'delivered',
+      ),
+    );
+    this.changed();
+    return true;
   }
 
   async sendOnce(
@@ -461,7 +549,7 @@ export class Scheduler {
       history: [],
       firedCount: 0,
     };
-    const result = await this.enqueue(job);
+    const result = await this.track(this.enqueue(job));
     return typeof result === 'object' && result.ok;
   }
 
@@ -490,6 +578,7 @@ export class Scheduler {
     // It can be cancelled while an earlier send to the same session holds the queue.
     const stored = this.find(job.id);
     if (stored && isTerminal(stored.state)) return 'cancelled';
+    if (this.stopping) return 'stopping';
     if (!this.deps.isAlive(job.sessionId)) return 'not-live';
     // Control may have ended while the terminal was busy with an earlier send.
     const access = accessForTimer(job, this.deps.canSend);
@@ -497,6 +586,10 @@ export class Scheduler {
       return { ok: false, reason: access === 'stale' ? 'access unavailable' : 'access ended' };
     const check = normalizeMessage(job.action.message);
     if (!check.ok) return { ok: false, reason: check.error };
+    if (stored) {
+      this.put({ ...stored, state: 'sending' });
+      this.deps.saveNow();
+    }
     return this.deps.deliver({ ...job, action: { kind: 'send', message: check.message } });
   }
 
@@ -525,6 +618,7 @@ export class Scheduler {
 
   /** Compare every job against the wall clock and act. Also the wake-from-suspend hook. */
   evaluate(): void {
+    if (this.stopping) return;
     const now = this.now();
     let mutated = false;
 
@@ -630,16 +724,16 @@ export class Scheduler {
 
   private fireTime(job: Job, slots: number, late: boolean): void {
     this.inFlight.add(job.id);
-    void this.dispatch(job).then((result) => {
+    const sent = this.dispatch(job).then((result) => {
       this.inFlight.delete(job.id);
-      if (result === 'cancelled') return;
+      if (result === 'cancelled' || result === 'stopping') return;
       const at = this.now();
       const delivered = result !== 'not-live' && result.ok;
       const unavailable =
         result !== 'not-live' && !result.ok && result.reason === 'access unavailable';
       if (unavailable) {
         const current = this.find(job.id);
-        if (current === job && current.state !== 'waiting')
+        if (current && !isTerminal(current.state) && current.state !== 'waiting')
           this.put(this.waitForAccess(current, at));
         this.changed();
         return;
@@ -665,7 +759,7 @@ export class Scheduler {
         const failure = result !== 'not-live' && !result.ok ? result.reason : undefined;
         const noted =
           joined || (failure !== undefined && !lost && !missed)
-            ? this.record(current, at, current.state, failure ?? JOINED_REASON)
+            ? this.record(current, at, job.state, failure ?? JOINED_REASON)
             : current;
         this.put(this.advanceTime(noted, at, lost ? repeatsOf(noted) : slots, outcome));
       }
@@ -688,6 +782,7 @@ export class Scheduler {
       this.deps.onChange();
       this.arm();
     });
+    void this.track(sent);
   }
 
   private checkResume(job: Job, now: number, sender?: NonNullable<Job['setter']>): void {
@@ -708,14 +803,17 @@ export class Scheduler {
     this.put(sending);
     this.inFlight.add(job.id);
     // Send now is a separate action. Its caller must still have Control when the queue writes.
-    void this.dispatch(sender ? { ...sending, setter: sender } : sending).then((result) => {
+    const sent = this.dispatch(sender ? { ...sending, setter: sender } : sending).then((result) => {
       this.inFlight.delete(job.id);
       const at = this.now();
       const latest = this.find(job.id);
-      if (result !== 'cancelled' && latest?.state === 'sending')
+      if (result === 'stopping') {
+        if (latest) this.put(this.record(latest, at, 'armed', 'Conduit is stopping'));
+      } else if (result !== 'cancelled' && latest?.state === 'sending')
         this.settleDelivery(latest, result, at, late);
       this.onChangeAndArm();
     });
+    void this.track(sent);
   }
 
   private settleDelivery(
@@ -810,6 +908,7 @@ export class Scheduler {
    */
   private arm(): void {
     this.stop();
+    if (this.stopping) return;
     const now = this.now();
     let earliest = Number.POSITIVE_INFINITY;
     for (const job of this.jobs) {
@@ -843,14 +942,16 @@ export class Scheduler {
 
 // see spec 2026-11-13-scheduler-auto-resume §3 "Producers / consumers"
 export function toTimedMessage(job: Job): TimedMessage | null {
-  if (job.state === 'proposed' || job.state === 'skipped' || job.state === 'failed') return null;
+  const unconfirmed = job.unconfirmedAt !== undefined;
+  if (job.state === 'proposed' || job.state === 'skipped') return null;
+  if (job.state === 'failed' && !unconfirmed) return null;
   if (job.state === 'cancelled') return null;
   const limit = job.trigger.kind === 'limit-reset';
   const delivered = limit && RESUME_DONE_STATES.includes(job.state);
   const lastDelivery = [...job.history].reverse().find((e) => e.state === 'verifying');
   const state: TimedMessage['state'] = delivered
     ? 'done'
-    : job.state === 'done'
+    : job.state === 'done' || job.state === 'failed'
       ? 'done'
       : job.state === 'waiting'
         ? 'waiting'
@@ -887,6 +988,17 @@ export function toTimedMessage(job: Job): TimedMessage | null {
     origin: limit ? 'limit' : 'manual',
     createdAt: job.createdAt,
     ...(job.waitingSince === undefined ? {} : { waitingSince: job.waitingSince }),
-    ...(fire === undefined ? {} : { lastFire: lastFireOf(fire) }),
+    ...(job.unconfirmedAt !== undefined
+      ? {
+          lastFire: {
+            at: job.unconfirmedAt,
+            late: false,
+            delivered: false,
+            reason: 'unconfirmed' as const,
+          },
+        }
+      : fire === undefined
+        ? {}
+        : { lastFire: lastFireOf(fire) }),
   };
 }

@@ -32,6 +32,9 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- A timed message is no longer typed twice when Conduit restarts while sending it. A normal restart finishes the message first. After a crash it says **Maybe not delivered** in Needs you and in Timed messages, and is sent again only when you choose **Send again**.
+- A timed message you cancel is not sent, also when it was waiting behind another one.
+- The Library opens again after Conduit was stopped while setting it up for the first time.
 - Search opens in the field you clicked: it widens in place with its icon and text, and narrows back when you close it.
 - The folder names above an open file list their folder again when the file is on another machine.
 - Adding a folder to an agent on another machine, removing one and making one its home work. They always failed before.
