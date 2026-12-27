@@ -8,6 +8,9 @@ Stable, see [Going back](going-back.md).
 On GitHub: **Actions → Preview → Run workflow**, branch `main`. It checks the commit against the last Stable, then builds,
 installs and opens the app on Windows and Linux. It publishes only when **Publish the Preview that this makes** is ticked.
 
+For the Mac, afterwards: **Actions → Preview for Mac → Run workflow**, branch `main`, with the version that was published. It needs both
+settings below.
+
 ## Two settings on GitHub
 
 Only the owner can make them, once. The first can be made as soon as `main` has the check **all-checks** and it has run
@@ -50,15 +53,22 @@ without the click. **Make setting 1 first:** it is what makes `main` safe enough
 
 **Without it:** the Mac part of each Preview waits for a click, or the Mac gets no Preview. Windows and Linux don't wait.
 
-1. **Settings → Environments → New environment**.
-2. Name: `mac-preview-signing`, then **Configure environment**.
-3. Don't tick **Required reviewers**.
-4. Clear **Allow administrators to bypass configured protection rules**, then **Save protection rules**.
-5. **Deployment branches → Selected branches and tags → Add deployment branch or tag rule**. Ref type **Branch**, name `main`, then **Add rule**.
-   Without this, any branch could use the certificate.
-6. The certificate and its password go in as the environment's secrets `MAC_CSC_LINK` and `MAC_CSC_KEY_PASSWORD`. **Wait with this step** until the
-   Mac's workflow exists. It comes with a command that asks for the password and stores both, as in [Signing on macOS](macos-signing.md).
-   GitHub can't give the stored ones back, so the backup of the certificate is needed. Never paste either into a chat or give them to an agent.
+One command does it, on a Mac, in a checkout of `main`. Run it yourself: an agent should never hold the password or the `.p12`.
+You need the backup of the certificate, because GitHub can't give the stored one back.
+
+1. See what would happen. This changes nothing:
+
+   ```sh
+   node tools/release/mac-signing-cert.mjs store-secrets --previews --backup <your backup>.p12 --dry-run
+   ```
+
+2. Run it again without `--dry-run`. It asks for the certificate's password, says what it will change, and waits for you to
+   type `store`. It makes the environment `mac-preview-signing` for `main` only, reads that back, and stores both secrets.
+   It refuses while `main` doesn't require a pull request and `all-checks`.
+3. On GitHub: **Settings → Environments → mac-preview-signing**. Clear **Allow administrators to bypass configured protection
+   rules**, then **Save protection rules**.
+
+**To undo it:** delete the environment `mac-preview-signing` there. Releases don't use it.
 
 Leave `mac-signing` as it is: releases keep waiting for the owner's click.
 

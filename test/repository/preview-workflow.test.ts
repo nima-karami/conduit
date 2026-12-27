@@ -2,12 +2,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { PREVIEWS } from '../../tools/release/mac-environment.mjs';
 import { jobRuns } from '../helpers/gh-expression';
 
 const text = (name: string) =>
   readFileSync(join(__dirname, '../../.github/workflows', name), 'utf8');
 const preview = parse(text('preview.yml'));
 const system = parse(text('preview-system.yml'));
+const mac = parse(text('preview-mac.yml'));
 
 describe('preview.yml', () => {
   it('starts only by hand', () => {
@@ -73,5 +75,47 @@ describe('preview-system.yml', () => {
     expect(system.jobs.publish.permissions).toEqual({ contents: 'write' });
     expect(JSON.stringify(system.jobs.publish)).not.toMatch(/npm|npx/);
     expect(text('preview.yml') + text('preview-system.yml')).not.toMatch(/secrets[.[]/);
+  });
+});
+
+describe('preview-mac.yml', () => {
+  type Step = { run?: string; name?: string; if?: string };
+  const { check, build, publish } = mac.jobs;
+  const at = (part: string) => build.steps.findIndex((s: Step) => s.run?.includes(part));
+
+  it('names the environment only after a job without one found it protected', () => {
+    expect(check).not.toHaveProperty('environment');
+    expect(check.steps.at(-1).run).toBe('node tools/release/mac-environment.mjs previews');
+    expect(build.environment).toBe(PREVIEWS.name);
+    expect(build.needs).toBe('check');
+    const needs = (ready: string) => ({
+      needs: { check: { result: 'success', outputs: { ready } } },
+    });
+    expect(jobRuns(build, needs('true'))).toBe(true);
+    expect(jobRuns(build, needs('false'))).toBe(false);
+    expect(jobRuns(build, needs(''))).toBe(false);
+  });
+
+  it('signs only a commit of main, the one that was checked', () => {
+    const gate = check.steps.find((s: Step) => s.name?.startsWith('Only a Preview')).run;
+    expect(gate).toMatch(/"\$GITHUB_REF" = refs\/heads\/main/);
+    expect(gate).toMatch(/merge-base --is-ancestor "\$commit" HEAD/);
+    expect(build.steps[0].with.ref).toBe('${{ needs.check.outputs.commit }}');
+  });
+
+  it('shows the certificate to one step, and drops the keychain before it opens the app', () => {
+    const readers = build.steps.filter((s: Step) => JSON.stringify(s).includes('secrets.'));
+    expect(readers.map((s: Step) => s.name)).toEqual(['Create the signing keychain']);
+    expect(build.steps[at('mac-keychain.mjs delete')].if).toBe('always()');
+    expect(at('mac-keychain.mjs delete')).toBeLessThan(at('playwright@'));
+    expect(at('mac-signature.mjs')).toBeLessThan(at('packaged-opens.mjs'));
+    for (const job of [check, publish]) expect(JSON.stringify(job)).not.toContain('secrets.');
+  });
+
+  it('may write only where nothing is built, after the app has opened', () => {
+    expect(mac.permissions).toEqual({ contents: 'read', actions: 'read' });
+    expect(build).not.toHaveProperty('permissions');
+    expect(publish.permissions).toEqual({ contents: 'write' });
+    expect(publish.needs).toContain('build');
   });
 });
