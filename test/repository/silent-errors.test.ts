@@ -59,15 +59,7 @@ function silent(source: string): number[] {
 }
 
 /** Changed on other branches, so their places are looked at once those have merged. */
-const WAITING = [
-  'apps/engine/domain/index.ts',
-  'apps/engine/library/connected-folders.ts',
-  'apps/engine/workbench/files/uploads.ts',
-  'apps/engine/workbench/preview/confine.ts',
-  'packages/client/host/transport.ts',
-  'packages/client/pdf/pdf-viewer.tsx',
-  'packages/workspace/workbench/place-new.ts',
-];
+const WAITING = ['apps/engine/domain/index.ts', 'apps/engine/library/connected-folders.ts'];
 
 const sources = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

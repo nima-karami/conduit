@@ -47,6 +47,7 @@ type Job = {
 
 export function installFileDownloads(
   appWindow: (event: IpcMainInvokeEvent) => BrowserWindow | undefined,
+  failed: (error: unknown) => void,
 ) {
   const jobs = new Map<number, Job>();
   const choosing = new Set<number>();
@@ -121,8 +122,9 @@ export function installFileDownloads(
         wc.on('did-start-navigation', navigate);
         jobs.set(windowId, job);
         return { ok: true, id };
-      } catch {
-        // The person hears of the failure. At worst the temporary folder stays.
+      } catch (error) {
+        failed(error);
+        // At worst the temporary folder stays.
         if (staging) await rm(staging, { recursive: true, force: true }).catch(() => {});
         return { ok: false, error: 'Could not prepare the download.' };
       } finally {
@@ -159,9 +161,11 @@ export function installFileDownloads(
           await clean(windowId, job);
         }
         return { ok: true };
-      } catch {
+      } catch (error) {
+        // Once cancelled, a failure is what was asked for.
+        if (!job.cancelled) failed(error);
         job.cancelled = true;
-        // The person hears of the failure. At worst the temporary folder stays.
+        // At worst the temporary folder stays.
         await clean(windowId, job).catch(() => {});
         return { ok: false, error: 'Could not save the download.' };
       }

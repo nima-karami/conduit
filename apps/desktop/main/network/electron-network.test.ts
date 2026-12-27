@@ -38,6 +38,7 @@ it('only accepts the main frame of a registered app window, including a lowercas
   const workbench = { call: vi.fn().mockResolvedValue({ ok: true, value: null }) };
   installDesktopNetwork({
     cloudHooks: {},
+    downloadFailed: vi.fn(),
     windows,
     call,
     workbench,

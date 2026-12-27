@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -60,6 +60,21 @@ describe('recordCrashes', () => {
     expect(x.records.map((r) => r.severity)).toEqual(['FATAL']);
     // Still printed, as Electron does without a listener.
     expect(x.stderr).toContain('secret-text');
+  });
+
+  it.each([
+    ['ends without it', 'none', ''],
+    ['goes on with it', 'exceptions', 'went on'],
+  ])('a process whose error output is gone %s', async (_, recording, said) => {
+    const log = path.join(testTempDir('crash-log-'), 'server.log');
+    const child = spawn(process.execPath, [script, log, 'unheard', recording]);
+    child.stderr.destroy();
+    let out = '';
+    child.stdout.on('data', (chunk) => {
+      out += chunk;
+    });
+    await new Promise((resolve) => child.once('close', resolve));
+    expect(out).toBe(said);
   });
 
   it('never throws when the write does, and stops when told to', () => {

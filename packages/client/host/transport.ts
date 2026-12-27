@@ -661,6 +661,7 @@ export function createTransport({
     for (const message of documents.get(machine)?.values() ?? []) session.post(message);
     for (const [, { again }] of waitingAt(machine)) if (again) session.post(again);
     const paths = visibility.get(machine);
+    // It fails when the connection drops again, and the next one sends it again.
     if (paths) void session.invoke('lsp:visible', paths).catch(() => {});
   }
   type DirectoryView = {

@@ -264,6 +264,7 @@ export function createUploads(
             await drop(part.id);
           return result;
         } catch (error) {
+          // It stays in `live`, so closing tries again. The answer is the first error.
           await drop(part.id).catch(() => {});
           return refused(error instanceof Error ? error.message : String(error));
         }

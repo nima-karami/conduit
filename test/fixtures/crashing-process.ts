@@ -14,5 +14,6 @@ const fail = () => {
   throw new RangeError('secret-text');
 };
 if (how === 'throw') setTimeout(fail, 0);
+else if (how === 'unheard') for (const ms of [10, 20, 30]) setTimeout(() => console.error(ms), ms);
 else void Promise.resolve().then(fail);
-setTimeout(() => process.stdout.write('went on'), 50);
+setTimeout(() => process.stdout.write('went on'), 200);

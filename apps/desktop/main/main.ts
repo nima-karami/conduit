@@ -1692,6 +1692,7 @@ app.whenReady().then(() => {
     focus: focusedWindow,
     previews: remotePreviews,
     localhost: remoteLocalhost,
+    downloadFailed: (error) => log.warn('fs', 'A download failed', { error }),
   });
   let resolveFirstSnapshot = () => {};
   /** OS opens wait for it: they need the server's agents. */

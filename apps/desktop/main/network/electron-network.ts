@@ -48,6 +48,7 @@ type Options = {
   focus: () => BrowserWindow | undefined;
   previews: ReturnType<typeof createDesktopRemotePreviews>;
   localhost: ReturnType<typeof createDesktopLocalhost>;
+  downloadFailed: (error: unknown) => void;
 };
 export function installDesktopNetwork({
   cloudHooks,
@@ -63,6 +64,7 @@ export function installDesktopNetwork({
   focus,
   previews,
   localhost,
+  downloadFailed,
 }: Options) {
   const origin = cloudOrigin(process.env);
   const clients = new Map<WebContents, ReturnType<typeof createWindowNetwork>>();
@@ -173,7 +175,7 @@ export function installDesktopNetwork({
     if (wc.isDestroyed() || e.senderFrame !== wc.mainFrame) return;
     return windowShowing(wc);
   }
-  installFileDownloads(appWindow);
+  installFileDownloads(appWindow, downloadFailed);
   ipcMain.handle(
     'desktop-library',
     async (e, method: keyof LibraryMachineCalls | keyof LibraryCopyCalls, input: unknown) => {
