@@ -103,7 +103,7 @@ export function MissingHomeState({ session, onFixed }: { session: Session; onFix
             type="button"
             className="btn session-stale__usehome"
             disabled={pending}
-            title={candidate}
+            title={nativePath(candidate)}
             aria-label={asHomeLabel(candidateName)}
             onClick={() => void makeHome(candidate, candidateName)}
           >

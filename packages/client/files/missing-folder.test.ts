@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { qualify } from '../../workspace/contracts/machine-id';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { MissingFolder } from './missing-folder';
 
@@ -36,6 +37,11 @@ async function render(path: string) {
 }
 
 describe('MissingFolder path (mf-live-edits QA F6 spillover)', () => {
+  it('a folder on another machine is shown as that machine names it', async () => {
+    await render(qualify('00000000-0000-4000-8000-000000000010', 'C:/Users/u/H2'));
+    expect(host.querySelector('.files-missing__path')?.textContent).toBe('C:\\Users\\u\\H2');
+    expect(host.textContent).not.toContain('machine:');
+  });
   it('a /-separated windows folder is shown with native separators', async () => {
     await render('C:/Users/u/H2');
     const code = host.querySelector('.files-missing__path');

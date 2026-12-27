@@ -89,6 +89,7 @@ describe('MissingHomeState (12d)', () => {
     await act(async () => root?.unmount());
     machines.splice(0, 1, { id: machine, mine: true });
     const onFixed = await render(there);
+    expect(host.innerHTML).not.toContain('machine:');
     await click(byText('Locate…'));
     expect(sent).toEqual([]);
     await click(byText(`${id} ${home}`));
