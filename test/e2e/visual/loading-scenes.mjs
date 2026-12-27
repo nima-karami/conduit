@@ -11,13 +11,13 @@ import {
   openAccountSettings,
   openHistory,
   openSession,
-  patchMain,
   profileDir,
   REPO,
   showRightView,
 } from '../harness.mjs';
 import { isolatedHome } from '../helpers/conduit-mcp-helpers.mjs';
 import { holdReplies } from '../helpers/hold-replies.mjs';
+import { patchMain } from '../main-process-patch.mjs';
 import { ensureFixtureRepo } from './fixture-repo.mjs';
 import { assertNothingPersonal } from './mac-app-scenes.mjs';
 
@@ -151,7 +151,7 @@ async function captureStart({ page }, scenes, capture) {
     await held;
     await route.continue();
   });
-  await page.addInitScript(stopEntrance);
+  if (scenes.includes('start-panels')) await page.addInitScript(stopEntrance);
   // Without its mark, a page that is navigated to is a real start again.
   await page.evaluate(() => sessionStorage.removeItem('conduit.started'));
   await page.goto(page.url(), { waitUntil: 'commit' });
@@ -177,7 +177,7 @@ async function captureStart({ page }, scenes, capture) {
   await page.evaluate(() => window.__free?.());
   await page.waitForFunction(() => !document.getElementById('start'), null, { timeout: 15_000 });
   if (scenes.includes('start-done')) {
-    await page.locator('.termpane').first().waitFor({ state: 'visible' });
+    await page.locator('.termpane').filter({ visible: true }).first().waitFor();
     await assertNothingPersonal(page, 'start-done');
     await capture('start-done', page);
   }
