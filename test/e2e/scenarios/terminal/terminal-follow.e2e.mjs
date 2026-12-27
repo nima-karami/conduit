@@ -149,6 +149,7 @@ try {
 
   log('all assertions passed ✓');
   await closeApp(app, page);
+  await finishScenario(0);
 } catch (err) {
   console.error('[terminal-follow] FAIL', err);
   if (launched) await closeApp(launched.app, launched.page).catch(() => {});

@@ -40,9 +40,7 @@ try {
   const sid = await openSession(page, { path: project });
   log(`session ${sid}`);
 
-  // Focus the ACTIVE terminal's key sink deterministically. The app starts with a second session
-  // whose pane stays mounted but hidden, and focusing that textarea silently does nothing — which
-  // once let Alt+Left pass here only because it navigated to the other session's terminal.
+  // Only the visible pane: focusing a hidden one's textarea silently does nothing.
   const activeTerminal = page.locator('.termhost:visible .xterm-helper-textarea').first();
   await activeTerminal.waitFor({ state: 'attached', timeout: 20000 });
   await page.locator('.termhost:visible .termpane').first().click();
@@ -186,6 +184,7 @@ try {
 
   log('all assertions passed ✓');
   await closeApp(app, page);
+  await finishScenario(0);
 } catch (err) {
   console.error('[shortcut-precedence] FAIL', err);
   if (launched) await closeApp(launched.app, launched.page).catch(() => {});
