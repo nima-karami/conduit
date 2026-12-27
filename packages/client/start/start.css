@@ -1,0 +1,79 @@
+/* The start screen of the page's HTML (./start-screen.ts). It takes no press: what is under it does. */
+#start {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+/* The ground is a layer of its own, so that it can leave before the logo does. */
+#start::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+}
+#start img {
+  position: absolute;
+  left: calc(50% - 66px);
+  top: calc(50% - 90px);
+}
+#start canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+#start p {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% + 92px);
+  margin: 0;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--text-dim);
+  font: 500 15px / 20px var(--font-ui);
+  font-kerning: none;
+}
+#start p span[aria-hidden] > span {
+  display: inline-block;
+  white-space: pre;
+  animation: start-ripple 0.55s ease-in-out;
+}
+@keyframes start-ripple {
+  40% {
+    opacity: 0.55;
+    filter: blur(1.6px);
+    transform: translateY(-3px);
+  }
+}
+/* Once the worker draws the logo where the picture is. */
+#start img[data-drawn] {
+  animation: start-handover 1ms var(--start-after) forwards;
+}
+@keyframes start-handover {
+  to {
+    opacity: 0;
+  }
+}
+#start[data-entrance]::before {
+  opacity: 0;
+  transition: opacity 0.2s 0.05s;
+}
+#start[data-entrance] p {
+  opacity: 0;
+  filter: blur(4px);
+  transform: translateY(-7px);
+  transition:
+    opacity 0.17s,
+    filter 0.17s,
+    transform 0.17s;
+}
+#start[data-fading] {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+@media (prefers-reduced-motion: reduce) {
+  #start p span[aria-hidden] > span {
+    animation: none;
+  }
+}

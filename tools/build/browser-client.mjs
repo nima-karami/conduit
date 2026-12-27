@@ -54,6 +54,23 @@ const common = (version) => ({
 });
 
 /**
+ * The start screen's two scripts, in memory: each is one file of its own, run before the app's.
+ */
+export function buildStartScripts({ version, out, ...more }) {
+  return build({
+    ...common(version),
+    ...more,
+    entryPoints: {
+      start: 'packages/client/start/start-screen.ts',
+      'start-worker': 'packages/client/start/start-worker.ts',
+    },
+    outdir: out,
+    format: 'iife',
+    plugins: [bundleBoundaries('web')],
+  });
+}
+
+/**
  * The client a browser downloads, in memory. A split build ties no stylesheet to the code it
  * downloads later, so styles are built whole and in two: Conduit's own come with the page, and the
  * libraries' come with the first view that needs them (packages/client/host/browser-app.ts).
@@ -75,7 +92,7 @@ export async function buildBrowserClient({ version, out, ...more }) {
           : file,
       );
   };
-  const [code, own, libraries] = await Promise.all([
+  const [code, own, libraries, start] = await Promise.all([
     build({
       ...common(version),
       ...more,
@@ -86,9 +103,17 @@ export async function buildBrowserClient({ version, out, ...more }) {
     }),
     styles('client.css', (path) => !fromLibrary(path)),
     styles('libraries.css', fromLibrary),
+    buildStartScripts({ version, out, ...more }),
   ]);
   const scripts = code.outputFiles.filter(({ path }) => !path.endsWith('.css'));
-  return { files: [...scripts, ...own, ...libraries], metafile: code.metafile };
+  const { inputs, outputs } = code.metafile;
+  return {
+    files: [...scripts, ...start.outputFiles, ...own, ...libraries],
+    metafile: {
+      inputs: { ...inputs, ...start.metafile.inputs },
+      outputs: { ...outputs, ...start.metafile.outputs },
+    },
+  };
 }
 
 /** The libraries' stylesheet and its fonts alone, for `npm run dev:web`: Vite serves the rest. */

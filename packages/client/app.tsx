@@ -510,6 +510,7 @@ import { diffTabKey } from './source-control/diff-tab-scope';
 import { requestHistoryReveal } from './source-control/history-reveal';
 import { historyRepoFor, orderRepos, repoLabel, repoSetKey } from './source-control/repo-display';
 import { useGitActions } from './source-control/use-git-actions';
+import { Start } from './start/start';
 import {
   hasRegisteredTerminal,
   openDetectedLinkIn,
@@ -844,6 +845,7 @@ export function App({ network = SIGNED_OUT }: { network?: NetworkStore }) {
     <NetworkStoreContext value={network}>
       {page ? <page.Page /> : locked ? <SignInPage /> : <Workbench />}
       {locked && <ToastStack />}
+      {(page || locked) && <Start ready />}
       {drops && <drops.BrowserDropDialog />}
     </NetworkStoreContext>
   );
@@ -7433,6 +7435,7 @@ function Workbench() {
               )}
               <ThemeGround />
               <MotionStage />
+              <Start ready={sessionsLoaded} />
               {/* Each keyed child's key starts with its kind: shell-keys.test.ts. */}
               <div
                 className="shell"

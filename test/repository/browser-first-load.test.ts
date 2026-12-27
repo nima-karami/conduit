@@ -25,7 +25,10 @@ beforeAll(async () => {
 function firstLoad(): string[] {
   const entry = Object.keys(web.outputs).find((path) => basename(path) === 'client.js');
   if (!entry) throw new Error('the client has no entry');
-  const found = new Set([entry]);
+  // The start screen's script runs before the page draws anything that moves.
+  const start = Object.keys(web.outputs).find((path) => basename(path) === 'start.js');
+  if (!start) throw new Error('the client has no start script');
+  const found = new Set([entry, start]);
   for (const path of found)
     for (const { path: next, kind } of web.outputs[path].imports)
       if (kind === 'import-statement') found.add(next);

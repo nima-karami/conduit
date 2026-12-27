@@ -89,6 +89,9 @@ export function watchSurfaces(next: SurfaceWatcher): () => void {
   };
 }
 
+/** The surfaces in the page now. */
+export const standing = (): readonly Surface[] => [...surfaces];
+
 function add(element: HTMLElement, spec: SurfaceSpec): Surface {
   const surface = { element, spec };
   surfaces.add(surface);

@@ -1,5 +1,6 @@
 import { type JSX, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { onDemand, useOnDemand } from '../on-demand';
+import { isStarting, onStarted } from '../start/start';
 import { motionAllowed, onMotionAllowedChange } from './allowed';
 import './motion.css';
 
@@ -9,7 +10,9 @@ const code = onDemand(() => import('./engine'));
 /** The canvases that draw the panels while they move. At rest it is empty. */
 export function MotionStage(): JSX.Element | null {
   const allowed = useSyncExternalStore(onMotionAllowedChange, motionAllowed);
-  const idle = useIdle();
+  // The entrance has the panels to itself.
+  const starting = useSyncExternalStore(onStarted, isStarting);
+  const idle = useIdle() && !starting;
   const engine = useOnDemand(code, allowed && idle);
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {

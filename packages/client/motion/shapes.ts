@@ -18,6 +18,8 @@ export interface Shape {
   /** How strongly it throws a floating thing's shadow, from 0 to 1; null is a panel's shadow. */
   lift: number | null;
   tone: Tone;
+  /** How much of the wine fill and lit rim of the app's start it has, from 0 (as when absent) to 1. */
+  wet?: number;
 }
 /** The panels' colours, those of what floats, or any two that CSS can write. */
 export type Tone = 'panel' | 'raised' | Paint;
@@ -54,7 +56,7 @@ const DEEP = 40;
 const FRAGMENT = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D D;uniform vec4 F[${MAX_SHAPES}];uniform vec4 J[${MAX_SHAPES}];uniform vec4 I[${MAX_SHAPES}];uniform vec4 C[${MAX_SHAPES}];uniform vec2 T[${MAX_SHAPES}];uniform int K[${MAX_SHAPES}];
-uniform int N;uniform float S;uniform float H;
+uniform int N;uniform float S;uniform float H;uniform float W;
 uniform vec3 P[${MAX_SHAPES}];uniform vec3 E[${MAX_SHAPES}];uniform vec3 G[2];out vec4 o;
 // Whose colours a place has.
 int own=0;
@@ -91,14 +93,23 @@ if(gap<-100.||other.x>60.)return s.x;
 return max(s.x,((c.x-other.x)*.5+gap*.5)/max(length(c.yz-other.yz)*.5,.12));}
 // Far inside one, and clear of all it has to keep from: there no edge can change the colour, and
 // that is most of the window.
-bool deep(vec2 p){for(int i=N-1;i>=0;i--){vec2 q=min(p-I[i].xy,I[i].zw-p);if(min(q.x,q.y)<${DEEP}.)continue;
+bool deep(vec2 p){for(int i=N-1;i>=0;i--){if(C[i].w>0.)continue;vec2 q=min(p-I[i].xy,I[i].zw-p);if(min(q.x,q.y)<${DEEP}.)continue;
 bool clear=true;for(int j=0;j<N;j++){if(j==i||(K[i]&(1<<j))!=0)continue;vec2 a=max(J[j].xy-p,p-J[j].zw);if(max(a.x,a.y)<12.){clear=false;break;}}
 if(clear){own=i;return true;}}return false;}
 float shadow(vec3 g,float d){return g.z/(1.+exp(1.7*d/g.y));}
 void main(){
 vec2 p=vec2(gl_FragCoord.x,H-gl_FragCoord.y)/S;
 float d=deep(p)?-1e3:field(p,false),w=max(.55,.55/S);
-vec3 fill=mix(P[own],E[own],smoothstep(-1.-w,-1.+w,d));
+float wet=C[own].w,edge=smoothstep(-1.-w,-1.+w,d);
+vec3 fill=mix(P[own],E[own],edge);
+if(wet>0.){
+// Its own slope tells which way the outline faces.
+vec2 n=vec2(dFdx(d),-dFdy(d))*S;float l=max(length(n),.35),deepIn=max(-d/l,0.),slope=smoothstep(.35,.95,length(n)),lit=dot(n/l,normalize(vec2(-.35,-.94)));
+vec3 wine=mix(vec3(.058,.045,.084),vec3(.088,.042,.070),smoothstep(-.1,1.05,gl_FragCoord.x/W+.25-p.y*S/(H*2.7)));
+vec3 under=mix(P[own],wine,wet);
+under+=vec3(.2,.115,.175)*wet*(exp(-deepIn/7.)*(.28+.72*max(lit,0.))+.22*exp(-deepIn/34.)*max(lit,0.))*1.05*slope;
+under*=1.-.38*wet*exp(-deepIn/16.)*max(-lit,0.);
+fill=mix(under,mix(E[own],vec3(.54,.32,.43),wet),edge);}
 float A=smoothstep(w,-w,d),shade=0.;
 if(A<1.){shade=shadow(G[0],field(p-vec2(0.,G[0].x),true));
 for(int i=0;i<N;i++)if(C[i].z>0.)shade=1.-(1.-shade)*(1.-C[i].z*shadow(G[1],body(p-vec2(0.,G[1].x),i,160.).d.x));}
@@ -143,6 +154,7 @@ export function createRenderer(onLost: () => void): Renderer {
     N: at('N'),
     S: at('S'),
     H: at('H'),
+    W: at('W'),
     P: at('P'),
     E: at('E'),
     G: at('G'),
@@ -195,6 +207,7 @@ export function createRenderer(onLost: () => void): Renderer {
       gl.uniform3fv(uniform.G, new Float32Array(shadows));
       gl.uniform1f(uniform.S, scale);
       gl.uniform1f(uniform.H, size.height);
+      gl.uniform1f(uniform.W, size.width);
     },
     draw(out, shapes) {
       const { width, height } = size;
@@ -217,7 +230,7 @@ export function createRenderer(onLost: () => void): Renderer {
         .slice(0, MAX_SHAPES);
       kinship.fill(0);
       for (const [row, i] of drawn.entries()) {
-        const { box, strings, radius, reach, kin, gap, soft, lift, tone } = shapes[i];
+        const { box, strings, radius, reach, kin, gap, soft, lift, tone, wet = 0 } = shapes[i];
         const [fill, line] = mix(tone);
         fills.set(fill, row * 3);
         edges.set(line, row * 3);
@@ -235,7 +248,7 @@ export function createRenderer(onLost: () => void): Renderer {
           bounds[row * 4 + edge] = bound;
           wholes[row * 4 + edge] = whole;
         }
-        traits.set([radius, Math.max(NO_REACH, reach), lift ?? -1, 0], row * 4);
+        traits.set([radius, Math.max(NO_REACH, reach), lift ?? -1, wet], row * 4);
         spaces.set([gap ?? NO_GAP, soft], row * 2);
         for (const other of kin) {
           const place = drawn.indexOf(other);
