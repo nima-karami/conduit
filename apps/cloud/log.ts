@@ -130,7 +130,7 @@ export const events = {
       freeDiskMb: 'number',
       droppedFields: 'number',
       droppedLines: 'number',
-      limitedLines: 'number',
+      limitedRequests: 'number',
     },
   },
   ...(Object.fromEntries(
@@ -149,7 +149,7 @@ export interface CloudLog {
   counted(): {
     droppedFields: number;
     droppedLines: number;
-    limitedLines: number;
+    limitedRequests: number;
     errorGroups: { group: string; count: number }[];
   };
   /** Writes the counts of repeats still open. */
@@ -163,13 +163,17 @@ const MAX_GROUPS = 200;
  * For each kind of request record. The limiter allows ten for one route and result, but a caller can
  * make hundreds of such pairs, and together those would push everything else out of the journal.
  */
-const REQUEST_LINES_PER_MINUTE = 60;
+const REQUEST_LINES_PER_MINUTE = 40;
+/** Apart from those, so that the counts left by a flood can't use up the minute after it. */
+const REPEAT_LINES_PER_MINUTE = 20;
 const LAST_LINE_MS = 200;
 const LAST_RECORD_MS = 1000;
 
 /** Waits for a slow reader, but not for long: the process is ending. */
 function writeLast(line: string): void {
-  let rest = Buffer.from(`${line}\n`);
+  // This overtakes the lines still queued, and the last of those may be half written.
+  const start = process.stdout.writableLength ? '\n' : '';
+  let rest = Buffer.from(`${start}${line}\n`);
   const until = Date.now() + LAST_LINE_MS;
   while (rest.length)
     try {
@@ -195,7 +199,7 @@ export function createCloudLog(o: {
   const limiter = createErrorLimiter();
   let droppedFields = 0;
   let droppedLines = 0;
-  let limitedLines = 0;
+  let limitedRequests = 0;
   const budgets = new Map<string, { from: number; lines: number }>();
   const groups = new Map<string, number>();
   let watching = false;
@@ -245,22 +249,24 @@ export function createCloudLog(o: {
     return { ...known(own), ...(cause && { cause: known(cause) }), frames };
   }
 
-  function withinBudget({ scope, msg }: LogRecord): boolean {
+  function withinBudget({ scope, msg, data }: LogRecord): boolean {
     if (scope !== 'request') return true;
     const at = now();
-    let budget = budgets.get(msg);
+    const kind = data?.repeats ? `${msg} repeats` : msg;
+    let budget = budgets.get(kind);
     // A clock that was set back starts a new minute, too.
     if (!budget || at < budget.from || at - budget.from >= 60_000) {
       budget = { from: at, lines: 0 };
-      budgets.set(msg, budget);
+      budgets.set(kind, budget);
     }
-    return ++budget.lines <= REQUEST_LINES_PER_MINUTE;
+    const most = data?.repeats ? REPEAT_LINES_PER_MINUTE : REQUEST_LINES_PER_MINUTE;
+    return ++budget.lines <= most;
   }
 
   function send(records: LogRecord[]): void {
     for (const r of records) {
       if (!withinBudget(r)) {
-        limitedLines++;
+        limitedRequests += Number(r.data?.repeats ?? 1);
         continue;
       }
       let line = formatRecord(r, source);
@@ -310,10 +316,10 @@ export function createCloudLog(o: {
         .sort((a, b) => b[1] - a[1])
         .slice(0, 10)
         .map(([group, count]) => ({ group, count }));
-      const out = { droppedFields, droppedLines, limitedLines, errorGroups };
+      const out = { droppedFields, droppedLines, limitedRequests, errorGroups };
       droppedFields = 0;
       droppedLines = 0;
-      limitedLines = 0;
+      limitedRequests = 0;
       groups.clear();
       return out;
     },
@@ -329,15 +335,23 @@ export const cloudLog = createCloudLog({
   version: typeof CLOUD_VERSION === 'string' ? CLOUD_VERSION : 'dev',
 });
 
+/** On its own thread: if writing the last record hangs, no timer of this one would run. */
+function limitLastRecord(): void {
+  try {
+    new Worker(`setTimeout(() => process.kill(process.pid, 'SIGKILL'), ${LAST_RECORD_MS})`, {
+      eval: true,
+    });
+  } catch {
+    // The record matters more than its limit.
+  }
+}
+
 export function recordCrashes(): void {
   // Not the monitor event: after it Node prints the error's text, which ends up in the same journal.
   // A rejected promise that nobody handles comes here as well.
   process.on('uncaughtException', (error) => {
     try {
-      // On its own thread: if writing the record hangs, no timer of this one would run.
-      new Worker(`setTimeout(() => process.kill(process.pid, 'SIGKILL'), ${LAST_RECORD_MS})`, {
-        eval: true,
-      });
+      limitLastRecord();
       cloudLog.event('process.uncaught_error', {}, error);
     } finally {
       process.exit(1);

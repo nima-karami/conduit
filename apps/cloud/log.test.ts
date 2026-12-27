@@ -55,7 +55,7 @@ describe('the Cloud log', () => {
     expect(count).toBe(500);
   });
 
-  it('holds a flood over many routes and results to 60 lines a minute, and counts the rest', () => {
+  it('holds a flood over many routes and results to 60 lines a minute, and counts every request', () => {
     const routes = Array.from({ length: 30 }, (_, i) => `GET flood/${i}`);
     for (const route of routes) declaredRoutes.add(route);
     onTestFinished(() => {
@@ -64,28 +64,33 @@ describe('the Cloud log', () => {
     let now = 0;
     const { log, records } = collect(() => now);
     const flood = () => {
-      for (let round = 0; round < 5; round++)
-        for (const route of routes)
-          for (const result of networkErrorCode.options)
-            log.event('request.refused', { ...refusal, route, result });
+      // Few enough kinds at a time that each has repeats to count.
+      for (const route of routes)
+        for (const result of networkErrorCode.options.slice(0, 5))
+          for (let i = 0; i < 20; i++) log.event('request.refused', { ...refusal, route, result });
     };
     flood();
-    expect(records()).toHaveLength(60);
-    expect(log.counted().limitedLines).toBeGreaterThan(0);
+    const flooded = records();
+    expect(flooded.length).toBeLessThanOrEqual(60);
     // It takes nothing from the other kinds.
     log.event('request.failed', { ...refusal, status: 503 });
     log.event('handler.fault', {}, new Error());
     expect(
       records()
-        .slice(60)
+        .slice(flooded.length)
         .map((r) => r.event),
-    ).toContain('request.failed');
-    expect(records().at(-1).event).toBe('handler.fault');
+    ).toEqual(['request.failed', 'handler.fault']);
+    // The next minute opens with the flood's counts, which leave room for its own records.
     now = 60_000;
     const before = records().length;
-    flood();
+    log.event('request.refused', { ...refusal, status: 418 });
     const later = records().slice(before);
-    expect(later.filter((r) => r.event === 'request.refused')).toHaveLength(60);
+    expect(later.filter((r) => r.attributes.repeats).length).toBeLessThanOrEqual(20);
+    expect(later.at(-1).attributes.status).toBe(418);
+    const written = records()
+      .filter((r) => r.event === 'request.refused')
+      .reduce((sum, r) => sum + (r.attributes.repeats ?? 1), 0);
+    expect(written + log.counted().limitedRequests).toBe(30 * 5 * 20 + 1);
   });
 
   it('writes no text of an error, of its cause, or of a folder', () => {

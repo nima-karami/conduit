@@ -18,7 +18,7 @@ Requests leave no record. The start line is `{"status":"ready","port":…}`, whi
 |---|---|---|
 | Where do lines go? | Standard output, one JSON line each. The system journal stores them | As today. The service writes no log file, so it can't fill its own state folder |
 | Which requests get a record? | Refused ones at `INFO`, faults at `ERROR`, and those over 2 seconds at `WARN`. The rest are only counted in `health.summary` | Heartbeats and mail polling would drown the log |
-| A flood of refused requests | At most 10 records a minute for one route and result, then one with the count. At most 60 lines a minute for each request event in all; the rest are counted | Anyone can cause refusals, over hundreds of routes and results, so they must not fill the journal |
+| A flood of refused requests | At most 10 records a minute for one route and result, then one with the count. At most 40 records and 20 such counts a minute for each request event in all; the rest are counted | Anyone can cause refusals, over hundreds of routes and results, so they must not fill the journal |
 | What names the route? | Our own pattern, such as `POST mail/batch`. An unknown address is `unmatched` | A real address can hold a code or an id |
 | Is the caller's trace id trusted? | Read from `traceparent` when it has the standard form, otherwise absent. Never refused | It only joins records. A false one misleads nobody but its sender |
 | Which ids are logged? | None but the trace id, in this slice | The trace id is enough to join both logs. Ids of people and devices would make the log personal data |
@@ -58,7 +58,7 @@ export interface CloudLog {
 | `relayConnections`, `relayRefused` | Live now; connections refused since the last summary |
 | `errorGroups` | The 10 most frequent: group and count |
 | `databaseMb`, `freeDiskMb` | The free space of the state folder's disk |
-| `droppedFields`, `droppedLines`, `limitedLines` | Lines are dropped when standard output is more than 1 MB behind, and limited past 60 a minute |
+| `droppedFields`, `droppedLines`, `limitedRequests` | Lines are dropped when standard output is more than 1 MB behind, and requests are left out past their limit |
 
 A value that can't be read is left out. It never stops the summary.
 

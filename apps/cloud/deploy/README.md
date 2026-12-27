@@ -103,7 +103,8 @@ journalctl -u conduit-network -o cat | jq -cR 'fromjson? | select(.trace_id=="<3
 
 Ten records a minute are written for one route and result, and for one fault.
 The rest become one record with a `repeats` count. Each `request` event also
-stops at 60 lines a minute in all; `limitedLines` counts what was left out. A record holds no name,
+stops at 40 records and 20 counts a minute in all; `limitedRequests` counts the
+requests left out. A record holds no name,
 address, id of a person or device, path, query, header, body or error text. Its
 `trace_id` is the one the caller sent. An unknown address is `unmatched`.
 
