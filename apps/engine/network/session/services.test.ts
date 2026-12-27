@@ -2119,3 +2119,19 @@ it('keeps a timer from the owner’s second device when this engine signs out', 
     );
   }, soon);
 }, 45000);
+
+it('the owner answers what a session shows about its setup and its launch from another device', async () => {
+  const e = await startEngine({ listen: true });
+  const { machine } = await e.join();
+  const { session } = await agentOf(e);
+  const own = await workbench(e.cloud.connect(await e.cloud.device(e.owner.id, 'client')), machine);
+  await own.post({ type: 'session:dismissAgentScope', sessionId: session });
+  await own.post({ type: 'session:discardLaunch', sessionId: session });
+  // Answered after both, so whatever they were told is here too.
+  await own.post({ type: 'rename', id: session, name: 'answered', requestId: 1 });
+  await vi.waitFor(
+    () => expect(own.messages).toContainEqual(expect.objectContaining({ requestId: 1, ok: true })),
+    soon,
+  );
+  expect(own.messages.filter(({ type }) => type === 'error')).toEqual([]);
+});

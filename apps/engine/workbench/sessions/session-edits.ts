@@ -51,6 +51,10 @@ const locate = z.strictObject({
 type OpResult = Extract<HostToWebview, { type: 'session:opResult' }>;
 type SessionCommand =
   | 'sessions.addDirs'
+  | 'sessions.dismissScope'
+  | 'sessions.retryLaunch'
+  | 'sessions.discardLaunch'
+  | 'sessions.resolveConversationResume'
   | 'sessions.restart'
   | 'sessions.reparent'
   | 'sessions.cancelMove'
@@ -92,6 +96,21 @@ const addDirs = z.strictObject({
   type: z.literal('session:addDirsToAgent'),
   sessionId: session,
   requestId: request,
+});
+
+const launch = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('session:retryLaunch'), sessionId: session }),
+  z.strictObject({ type: z.literal('session:discardLaunch'), sessionId: session }),
+  z.strictObject({
+    type: z.literal('session:resolveConversationResume'),
+    sessionId: session,
+    refusalId: z.string(),
+    action: z.enum(['retry', 'start-new']),
+  }),
+]);
+const dismiss = z.strictObject({
+  type: z.literal('session:dismissAgentScope'),
+  sessionId: session,
 });
 
 export interface SessionEditsDeps {
@@ -269,6 +288,18 @@ export function createSessionEdits(
     });
   }
 
+  async function settleLaunch(message: unknown) {
+    const { type, ...asked } = parsed(launch, message);
+    const ids = [asked.sessionId];
+    requireStart(ids);
+    if (type === 'session:discardLaunch') return void (await run('sessions.discardLaunch', asked));
+    const result =
+      'refusalId' in asked
+        ? await run('sessions.resolveConversationResume', asked, ids)
+        : await run('sessions.retryLaunch', asked, ids);
+    if (!result.ok) throw new RpcFault('refused', 'The agent could not start');
+  }
+
   async function moveUnder(message: unknown) {
     const { sessionIds, parentId, when, requestId } = parsed(reparent, message);
     const asked = { sessionIds, parentId, ...(when && { when }) };
@@ -288,6 +319,16 @@ export function createSessionEdits(
           answer(result, requestId),
         );
       }
+      if (type === 'session:dismissAgentScope') {
+        const { sessionId } = parsed(dismiss, message);
+        return run('sessions.dismissScope', { sessionId }).then(() => {});
+      }
+      if (
+        type === 'session:retryLaunch' ||
+        type === 'session:discardLaunch' ||
+        type === 'session:resolveConversationResume'
+      )
+        return settleLaunch(message);
       if (type === 'session:addDirsToAgent') return addDirsToAgent(message);
       if (type === 'session:restart') return restartSession(message);
       if (type === 'session:setProject') return setProject(message);

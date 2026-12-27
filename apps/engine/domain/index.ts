@@ -2280,8 +2280,8 @@ export function createDomain(deps: DomainDeps): Domain {
       p.mode === 'view'
         ? view(str(p, 'sessionId'))
         : start(str(p, 'sessionId'), false, false, guard),
-    'sessions.retryLaunch': (p) => start(str(p, 'sessionId'), true),
-    'sessions.resolveConversationResume': (p) => {
+    'sessions.retryLaunch': (p, guard) => start(str(p, 'sessionId'), true, false, guard),
+    'sessions.resolveConversationResume': (p, guard) => {
       const id = str(p, 'sessionId');
       const refusal = startRefusals.get(id);
       if (p.action !== 'retry' && p.action !== 'start-new')
@@ -2292,7 +2292,7 @@ export function createDomain(deps: DomainDeps): Domain {
         starts.has(id)
       )
         throw new RpcFault('refused', 'The conversation recovery request is no longer current');
-      return start(id, true, p.action === 'start-new');
+      return start(id, true, p.action === 'start-new', guard);
     },
     'sessions.discardLaunch': async (p) => {
       const id = str(p, 'sessionId');
