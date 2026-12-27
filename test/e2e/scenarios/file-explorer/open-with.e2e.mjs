@@ -22,18 +22,20 @@ import {
   makeLog,
   openSession,
   pollUntil,
-  REPO,
   spyMain,
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('open-with', 'Windows OpenAs chooser (rundll32)');
 
 const log = makeLog('open-with');
 
-const DIR_PATH = REPO.replace(/\\/g, '/');
-const FILE_PATH = join(REPO, 'package.json').replace(/\\/g, '/');
+const DIR_PATH = project.replace(/\\/g, '/');
+const FILE_PATH = join(project, 'package.json').replace(/\\/g, '/');
 
 let launched;
 try {

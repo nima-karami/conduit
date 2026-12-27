@@ -3,12 +3,15 @@
  * palette entry for it, and Back never leaves Editor. The way in is at the foot of the left pane.
  */
 import { assert, openSession, runScenario } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 // Without a Cloud there is no way in to offer. Nothing listens at this one, and nothing needs it to.
 await runScenario(
   'view-switch',
   async ({ page }) => {
-    await openSession(page, { path: process.cwd() });
+    await openSession(page, { path: project });
     await page.locator('.workbench').waitFor();
     const back = page.getByRole('button', { name: /^Back/ });
     await back.waitFor();

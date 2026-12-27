@@ -1,4 +1,6 @@
+import { basename } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { waitingIn } from '../workbench/place-new';
 import {
   buildMatcher,
   type ContentSearchDeps,
@@ -226,6 +228,23 @@ function memDeps(tree: MemTree, now: () => number = () => 0): ContentSearchDeps 
     now,
   };
 }
+
+it('leaves out what is on its way to a new name, with all it holds', async () => {
+  const [file, folder] = [basename(waitingIn('/p')), basename(waitingIn('/p'))];
+  const tree: MemTree = {
+    '/p': {
+      'a.ts': { content: 'find me' },
+      [file]: { content: 'find me' },
+      [folder]: 'dir',
+    },
+    [`/p/${folder}`]: { 'b.ts': { content: 'find me' } },
+  };
+  const found = searchContent('/p', { text: 'find me' }, memDeps(tree));
+  expect(found.files.map((f) => f.rel)).toEqual(['a.ts']);
+  expect(await searchContentAsync('/p', { text: 'find me' }, memDepsAsync(tree).deps)).toEqual(
+    found,
+  );
+});
 
 describe('searchContent', () => {
   const tree: MemTree = {

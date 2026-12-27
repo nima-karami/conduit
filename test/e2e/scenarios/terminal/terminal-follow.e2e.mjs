@@ -23,8 +23,10 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 if (!e2ePlatformSupported()) {
   console.log('[terminal-follow] SKIP — suite does not run on this platform (macOS)');
@@ -44,7 +46,7 @@ try {
     window.__terms = {};
   });
 
-  const sid = await openSession(page, { path: REPO });
+  const sid = await openSession(page, { path: project });
   log(`session ${sid}`);
 
   const baseY = () => page.evaluate((id) => window.__terms[id]?.buffer.active.baseY ?? 0, sid);
@@ -147,6 +149,7 @@ try {
 
   log('all assertions passed ✓');
   await closeApp(app, page);
+  await finishScenario(0);
 } catch (err) {
   console.error('[terminal-follow] FAIL', err);
   if (launched) await closeApp(launched.app, launched.page).catch(() => {});

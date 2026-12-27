@@ -365,19 +365,32 @@ it.each(['changes', 'branch'])(
   20_000,
 );
 
-it('tells only the one who joins what is known already', async () => {
-  const { open } = setup({ one: repo }, { ben: ['one'], eva: ['one'] });
-  const ben = open(person('ben'));
-  await ben.post({ type: 'visible', ids: ['one'] });
-  await vi.waitFor(() => expect(ben.names()).toContain('a.ts'), soon);
-  await quiet();
-  ben.got.length = 0;
-  const eva = open(person('eva'));
-  await eva.post({ type: 'visible', ids: ['one'] });
-  await vi.waitFor(() => expect(eva.names()).toContain('a.ts'), soon);
-  await quiet();
-  expect(ben.got.filter((m) => m.type === 'repoDelta')).toEqual([]);
-}, 20_000);
+/** Each folder on its own and one after another, as on Linux, where a watch is ready late. */
+async function watchedLikeLinux() {
+  const actual = await vi.importActual<typeof watch>('@conduit/node-support/watch-dir');
+  vi.mocked(watch.watchDir).mockImplementation((dir, opts, ...rest) =>
+    actual.watchDir(dir, { ...opts, platform: 'linux' }, ...rest),
+  );
+}
+
+it.each(['this system', 'Linux'])(
+  'tells only the one who joins what is known already (%s)',
+  async (system) => {
+    if (system === 'Linux') await watchedLikeLinux();
+    const { open } = setup({ one: repo }, { ben: ['one'], eva: ['one'] });
+    const ben = open(person('ben'));
+    await ben.post({ type: 'visible', ids: ['one'] });
+    await vi.waitFor(() => expect(ben.names()).toContain('a.ts'), soon);
+    await quiet();
+    ben.got.length = 0;
+    const eva = open(person('eva'));
+    await eva.post({ type: 'visible', ids: ['one'] });
+    await vi.waitFor(() => expect(eva.names()).toContain('a.ts'), soon);
+    await quiet();
+    expect(ben.got.filter((m) => m.type === 'repoDelta')).toEqual([]);
+  },
+  20_000,
+);
 
 it('shows the changes on this computer and on another device side by side', async () => {
   const { open } = setup({ one: repo }, { ben: ['one'] });

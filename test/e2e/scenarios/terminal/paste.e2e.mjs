@@ -28,13 +28,15 @@ import {
   makeLog,
   openSession,
   pollUntil,
-  REPO,
   tapBridge,
   waitForShellPrompt,
   windowsOnlyScenario,
 } from '../../harness.mjs';
 import { autoResumeProfile, workFolder } from '../../helpers/auto-resume-helpers.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import { bracketedPastes } from '../../paste-input.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('paste', 'ConPTY bracketed paste');
 
@@ -248,10 +250,8 @@ try {
   await tapBridge(page);
 
   // Wait for initial terminal output before launching the reader.
-  const sid = await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  const sid = await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
   await waitForShellPrompt(page, sid);
-  // The app may auto-open a second session for the launch folder; make the scenario's own
-  // session the active one so the paste cannot land in a sibling terminal.
   await page.locator(`.session[data-sessionid="${sid}"]`).click();
   await page
     .locator(`.session--active[data-sessionid="${sid}"]`)

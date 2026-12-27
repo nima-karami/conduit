@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { markCoverageIncomplete, startCoverage, stopCoverage } from './coverage-capture.mjs';
 import {
   attemptDir,
+  saveEngineLogs,
   saveHostLog,
   screenshotWindows,
   startCapture,
@@ -61,7 +62,18 @@ import { killTree } from './proc-table.mjs';
 import { EXIT_WATCHDOG, profilePrefix, RUN_MARKER, watchdogDelayMs } from './smoke-select.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+/** Finds fixtures and `out/`. As a session folder use `sampleProject()`, or `checkoutFolder()`. */
 export const REPO = join(here, '..', '..');
+
+/**
+ * This repository as a folder to open. It ties the scenario's result to every file in the tree, so
+ * use it only when nothing smaller shows the behaviour (docs/plans/2026-12-26-reliable-tests.plan.md,
+ * "Scenario key").
+ */
+export function checkoutFolder() {
+  return REPO;
+}
+
 export {
   defaultShellAgent,
   e2ePlatformSupported,
@@ -237,6 +249,7 @@ const appProfiles = new Map();
 const launchingProfiles = new Set();
 const rejectedLaunches = new Set();
 const closingProfiles = new Map();
+let passed = false;
 const whyUnverified = new Map();
 const unverifiedTeardown = (dir) =>
   new Error(
@@ -290,10 +303,21 @@ export function disownServer(userData) {
   ownedProfiles.delete(userData);
 }
 
+function keepEngineLogs(...profiles) {
+  if (passed) return;
+  try {
+    saveEngineLogs(profiles);
+  } catch (e) {
+    console.error('[harness] engine logs not saved:', e?.message || e);
+  }
+}
+
 async function teardownProfile(dir) {
   if (!ownedProfiles.has(dir)) return true;
   if (closingProfiles.has(dir)) return closingProfiles.get(dir);
   whyUnverified.delete(dir);
+  // Who asked for this deletes the profile next, and may only then learn that the scenario failed.
+  keepEngineLogs(dir);
   const cleanup = (async () => {
     if (launchingProfiles.has(dir)) {
       whyUnverified.set(dir, 'its app was still launching');
@@ -577,11 +601,12 @@ function lowerAppTree(app) {
 }
 
 /**
- * Save every still-open app's trace, then its screenshots (slow on runners), within the budget.
+ * Save the engine logs, then every still-open app's trace and its screenshots (slow on runners), within the budget.
  * For a failure path that closes its apps before it reaches `finishScenario`. No-op locally.
  */
 export async function captureFailure() {
   if (!attemptDir()) return;
+  keepEngineLogs(...ownedProfiles);
   const apps = [...liveApps];
   const work = (async () => {
     for (const app of apps) await stopTrace(app);
@@ -609,6 +634,7 @@ export function finishScenario(code) {
         // Local runs share tmpdir()/conduit-e2e-logs, so this may hold other runs' lines too.
         if (firstLaunchAt !== undefined) saveHostLog(firstLaunchAt);
       } else if (dir) {
+        passed = true;
         rmSync(dir, { recursive: true, force: true });
       }
       if (code === 0) for (const d of linuxFixtureDirs) rmSync(d, { recursive: true, force: true });
@@ -681,7 +707,7 @@ function packagedEnv(env) {
 const COLD_OPEN_WAIT_MS = 30000;
 
 /**
- * Settle the fixture's argv open before the scenario starts, so its session can't steal the
+ * Settle the launch folder's open before the scenario starts, so its session can't steal the
  * selection halfway through the scenario. Launches without an open target resolve immediately.
  */
 async function settleColdOpen(app, page) {
@@ -728,16 +754,14 @@ async function settleColdOpen(app, page) {
     if (Date.now() >= deadline) break;
     await new Promise((res) => setTimeout(res, 100));
   }
-  console.log(
-    `[${scenarioName()}] the launch's folder-arg open was still pending after ${COLD_OPEN_WAIT_MS}ms`,
-  );
+  throw new Error(`The launch's folder was still not open after ${COLD_OPEN_WAIT_MS}ms`);
 }
 
 /**
  * Launch the real Conduit app in a throwaway user-data dir.
  *
- * `openFolder: false` launches the app path as `.`, which is no open target (extractOpenTarget),
- * so the launch adds no session of its own: for a scenario whose subject is the startup selection.
+ * The app path is `.`, which is no open target (extractOpenTarget), so the launch adds no session of
+ * its own. `openFolder`: a folder to launch with, for a scenario about the launch folder.
  *
  * `preload`: a CommonJS file Electron runs before main.js, for a seam that must exist before the app
  * starts. It must take itself out of `process.argv`, or the app opens it as a file.
@@ -746,14 +770,14 @@ async function settleColdOpen(app, page) {
  *
  * `touch`: no mouse, so the app draws its touch layout.
  *
- * @param {{ extraArgs?: string[], openFolder?: boolean, preload?: string, settleOpen?: boolean, drawHidden?: boolean, touch?: boolean }} [opts]
+ * @param {{ extraArgs?: string[], openFolder?: string | false, preload?: string, settleOpen?: boolean, drawHidden?: boolean, touch?: boolean }} [opts]
  * @returns {{ app, page, userDataDir: string, cleanup: () => Promise<void> }}
  */
 export async function launchApp({
   extraArgs = [],
   userDataDir,
   env,
-  openFolder = true,
+  openFolder = false,
   preload,
   settleOpen,
   drawHidden,
@@ -770,8 +794,8 @@ export async function launchApp({
       args: [
         `--user-data-dir=${udd}`,
         ...(preload ? ['-r', preload] : []),
-        appDirectory ?? (openFolder ? REPO : '.'),
-        ...(appDirectory && openFolder ? [REPO] : []),
+        appDirectory ?? '.',
+        ...(openFolder ? [openFolder] : []),
         ...extraArgs,
       ],
       cwd: appDirectory ?? REPO,
@@ -893,15 +917,17 @@ export async function leaveTerminalFocus(page, { selected, closed } = {}) {
  * `running`, because `SessionStatus` has no "not yet spawned". `attention-signal` failed exactly
  * this way, intermittently, for weeks.
  *
- * Best-effort on purpose: a session whose agent prints nothing would otherwise hang here, so the
- * barrier expires rather than throwing. It closes the race for every real shell without turning
- * a quiet agent into a failure.
+ * A lost start fails here, not in whatever the scenario does next. `silent: true` skips the wait for
+ * an agent that prints nothing.
  *
  * @param {object} page
- * @param {{ path: string, agentId?: string, roots?: string[], projectId?: string | null }} opts
+ * @param {{ path: string, agentId?: string, roots?: string[], projectId?: string | null, silent?: boolean }} opts
  * @returns {Promise<string>} The new session id.
  */
-export async function openSession(page, { path, agentId = defaultShellAgent(), roots, projectId }) {
+export async function openSession(
+  page,
+  { path, agentId = defaultShellAgent(), roots, projectId, silent = false },
+) {
   await tapBridge(page);
   const before = await page.evaluate(() => (window.__sessions || []).map((s) => s.id));
   await page.evaluate(
@@ -922,12 +948,12 @@ export async function openSession(page, { path, agentId = defaultShellAgent(), r
     },
   );
   await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
-  // A session the app opens on its own (e.g. its startup folder) can appear after `before` was taken,
-  // so prefer the new session whose folder name matches; the basename survives realpath aliasing.
+  // A session the scenario did not ask for can appear after `before` was taken, so take the one whose
+  // folder name matches; the basename survives realpath aliasing.
   const want = path.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop().toLowerCase();
   const sid = await page
     .waitForFunction(
-      ({ ids, name, since }) => {
+      ({ ids, name }) => {
         const fresh = (window.__sessions || []).filter((s) => !ids.includes(s.id));
         const base = (h) =>
           String(h ?? '')
@@ -936,17 +962,30 @@ export async function openSession(page, { path, agentId = defaultShellAgent(), r
             .split('/')
             .pop()
             .toLowerCase();
-        const match = fresh.find((s) => base(s.home) === name);
-        if (match) return match.id;
-        return Date.now() - since > 10000 ? (fresh[0]?.id ?? null) : null;
+        return fresh.find((s) => base(s.home) === name)?.id ?? null;
       },
-      { ids: before, name: want, since: Date.now() },
+      { ids: before, name: want },
       { timeout: 20000 },
     )
+    .catch(async (cause) => {
+      const homes = await page.evaluate(() => (window.__sessions || []).map((s) => s.home));
+      throw new Error(`No session opened in "${want}"; sessions: ${JSON.stringify(homes)}`, {
+        cause,
+      });
+    })
     .then((h) => h.jsonValue());
+  if (silent) return sid;
   await page
     .waitForFunction((id) => (window.__capBy?.[id] ?? '').length > 0, sid, { timeout: 20000 })
-    .catch(() => {});
+    .catch(async (cause) => {
+      const session = await page.evaluate(
+        (id) => (window.__sessions || []).find((s) => s.id === id),
+        sid,
+      );
+      throw new Error(`${agentId} printed nothing after its start: ${JSON.stringify(session)}`, {
+        cause,
+      });
+    });
   return sid;
 }
 
@@ -2214,8 +2253,8 @@ class AssertionError extends Error {
  * @param {{ env?: Record<string, string>, userDataDir?: string }} [opts]  env overrides for the
  *   launched app only — never mutate this process's env: the harness itself resolves Playwright
  *   through it. `userDataDir`: a profile the scenario prepared (from `profileDir()`), e.g. with an
- *   agents.json written before launch. `openFolder: false` leaves argv without the repo fixture.
- *   `preload`, `settleOpen`, `drawHidden`: see launchApp.
+ *   agents.json written before launch.
+ *   `openFolder`, `preload`, `settleOpen`, `drawHidden`: see launchApp.
  */
 export async function runScenario(
   name,

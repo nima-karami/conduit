@@ -14,7 +14,10 @@ import { fileRowByName, rendererSourceRow } from '../../helpers/file-tree.mjs';
  * Chromium scrollbar layout is exercised — a mock renderer can't reproduce the gutter.
  */
 
-import { assert, openSession, REPO, runScenario, showRightView } from '../../harness.mjs';
+import { assert, openSession, runScenario, showRightView } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 // Measure a SPECIFIC tab by its data-tabid so the same tab is compared across the
 // overflowing and non-overflowing states (closing other tabs must not change ITS box).
@@ -40,7 +43,7 @@ const stripOverflowing = (page) =>
   });
 
 runScenario('tabbar-overflow', async ({ page, log }) => {
-  await openSession(page, { path: REPO });
+  await openSession(page, { path: project });
   await showRightView(page, 'files');
   await page.locator('.filerow').first().waitFor({ state: 'attached', timeout: 20000 });
 

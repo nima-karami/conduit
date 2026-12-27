@@ -56,7 +56,6 @@ await runScenario(
     const dirs = { p: temp('p'), x: temp('x'), c: temp('c'), g: temp('g') };
 
     phase('setup');
-    // The launch's folder-arg session would be one more root in every assertion below.
     await killAll(page);
     const p = (await openFake(page, dirs.p)).sessionId;
     // X is the active root, so the tree has a later item to move focus to and P's subtree is

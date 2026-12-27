@@ -8,10 +8,12 @@ import {
   evaluateMain,
   openSession,
   pollUntil,
-  REPO,
   runScenario,
   tapBridge,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const HIDDEN = 10;
 const TOTAL_BYTES = 2 * 1024 * 1024;
@@ -27,12 +29,11 @@ await runScenario('hidden-terminal-output', async ({ app, page, log }) => {
   await page.evaluate(() => {
     window.__terms = {};
   });
-  for (let i = 0; i <= HIDDEN; i++) await openSession(page, { path: REPO });
+  for (let i = 0; i <= HIDDEN; i++) await openSession(page, { path: project });
   // After a reload every pane but the shown one is opened hidden, on the DOM renderer.
   await page.reload();
   await page.waitForFunction(() => !!window.agentDeck);
   await tapBridge(page);
-  // The folder the app opens with may add a session of its own.
   await page.waitForFunction((n) => Object.keys(window.__terms).length >= n, HIDDEN + 1);
   // xterm learns that a pane is hidden from an observer, a frame or two after it opens.
   await page.waitForFunction((n) => {

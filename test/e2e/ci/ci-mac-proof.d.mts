@@ -11,6 +11,15 @@ export interface MacUpdateRun {
   run_attempt: number;
   created_at: string;
 }
+export interface MacJob {
+  name: string;
+  conclusion: string | null;
+  labels?: string[];
+  runner_name?: string | null;
+  runner_id?: number | null;
+  steps?: { conclusion?: string | null }[];
+}
+export function failedTest(job: MacJob): boolean;
 export function provesMacUpdate(
   run: MacUpdateRun,
   scope: { repo: string; tree: string; now: number },

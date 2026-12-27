@@ -19,10 +19,13 @@
 
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, openSession, REPO, runScenario, showRightView } from '../../harness.mjs';
+import { assert, openSession, runScenario, showRightView } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const DOC_NAME = '__md-toc-scrollspy-repro.md';
-const DOC_PATH = join(REPO, DOC_NAME);
+const DOC_PATH = join(project, DOC_NAME);
 
 const FILLER = Array.from(
   { length: 30 },
@@ -50,7 +53,7 @@ const isActive = (item) =>
 runScenario('md-toc-scrollspy', async ({ page, log }) => {
   writeFileSync(DOC_PATH, buildDoc());
   try {
-    await openSession(page, { path: REPO });
+    await openSession(page, { path: project });
     await showRightView(page, 'files');
 
     const row = page.locator('.filerow', {

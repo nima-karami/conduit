@@ -57,6 +57,8 @@ on:
       - 'test/e2e/helpers/mac-process-helpers.mjs'
       - 'test/e2e/main-process-patch.mjs'
       - 'test/e2e/helpers/middle-click-fixture.mjs'
+      - 'test/e2e/helpers/changes-fixture.mjs'
+      - 'test/e2e/helpers/sample-project.mjs'
       - 'test/e2e/scenarios/document-navigation/middle-click-terminal.e2e.mjs'
       - 'test/e2e/helpers/nav-history-fixture.mjs'
       - 'test/e2e/helpers/net-helpers.mjs'

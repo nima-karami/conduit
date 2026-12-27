@@ -10,27 +10,23 @@ import { fileRowByName, scrollToRow } from '../../helpers/file-tree.mjs';
  *    the Files tab activates, the ancestor folders auto-expand, and the file row is
  *    highlighted.
  *
- * Driven against the REAL app (the Conduit repo itself is the opened project), so the
+ * Driven against the REAL app (a sample project is opened), so the
  * readDir/dirEntries host round-trips and the reveal expansion loop are exercised for real.
  */
 
 import { basename, join } from 'node:path';
-import {
-  assert,
-  openFileSearch,
-  openSession,
-  REPO,
-  runScenario,
-  showRightView,
-} from '../../harness.mjs';
+import { assert, openFileSearch, openSession, runScenario, showRightView } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 
-const NAME_A = basename(REPO); // repo-root session label (e.g. "conduit")
+const project = sampleProject();
+
+const NAME_A = basename(project); // the root session's label
 
 runScenario('explorer', async ({ page, log }) => {
   // Two sessions rooted at DIFFERENT folders, so switching changes the explorer root.
-  const sidA = await openSession(page, { path: REPO });
+  const sidA = await openSession(page, { path: project });
   log('session A (repo root) =', sidA);
-  const sidB = await openSession(page, { path: join(REPO, 'apps', 'engine') });
+  const sidB = await openSession(page, { path: join(project, 'apps', 'engine') });
   log('session B (engine) =', sidB);
 
   // Switch the right pane to the Files tab.

@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   away: false,
   /** Signed in, and the directory is still on its way. */
   loading: false,
+  signedOut: false,
   followers: new Set<() => void>(),
 }));
 vi.mock('../../shell/seams', async () => ({
@@ -46,6 +47,7 @@ const store = {
   thisMachine: 'desktop',
   cloud: state.cloud,
   status: () => {
+    if (state.signedOut) return 'signed-out';
     if (state.loading) return 'loading';
     return state.listed && !state.away ? 'online' : 'offline';
   },
@@ -465,6 +467,104 @@ it('opens the copy also when the window came up without the Cloud', async () => 
   expect(s.host.textContent).toContain('Last updated');
   // The copy names no people, so only its agent roles are there to list.
   expect(s.host.querySelector('.lib-access')?.textContent).toBe('Accesswriter');
+});
+/** Two files, the second one chosen, in a window that came up without the Cloud. */
+async function chosenOffline() {
+  const s = await offlineLibrary();
+  const second = { ...entry, path: 'Notes/b.md', oid: 'b' };
+  const live = state.cloud.library.getMockImplementation();
+  state.cloud.library.mockImplementation(async (network, route) =>
+    route === 'GET versions/:n/tree' && s.at.cloud
+      ? { ok: true, value: [entry, second] }
+      : live?.(network, route),
+  );
+  const answered = await s.copy.copy();
+  const both = answered && { ...answered, entries: [entry, second] };
+  s.copy.copy.mockImplementation(async () => (s.at.copy ? both : null));
+  s.at.cloud = false;
+  state.listed = false;
+  await s.render();
+  const current = () => s.host.querySelector('.lib-leaf[aria-current]')?.textContent;
+  expect(current()).toBe('a.md');
+  await s.click('b.md');
+  expect(current()).toBe('b.md');
+  const follow = async () => {
+    await act(async () => {
+      for (const changed of state.followers) changed();
+    });
+    await s.settle();
+  };
+  return { ...s, both, current, follow };
+}
+it('keeps the chosen file while the network is away for a moment, and when it is live again', async () => {
+  onTestFinished(() => {
+    state.loading = false;
+  });
+  const s = await chosenOffline();
+  state.loading = true;
+  await s.follow();
+  expect(s.current()).toBeUndefined();
+  state.loading = false;
+  await s.follow();
+  expect(s.current()).toBe('b.md');
+  s.at.cloud = true;
+  state.listed = true;
+  await s.follow();
+  expect(s.host.textContent).not.toContain('Last updated');
+  expect(s.current()).toBe('b.md');
+});
+it('asks anew whose copy it is after a sign-out', async () => {
+  onTestFinished(() => {
+    state.signedOut = false;
+  });
+  const s = await chosenOffline();
+  state.signedOut = true;
+  await s.follow();
+  expect(s.host.textContent).not.toContain('b.md');
+  s.copy.copy.mockClear();
+  state.signedOut = false;
+  s.copy.copy.mockImplementation(() => new Promise(() => {}));
+  await s.follow();
+  expect(s.copy.copy.mock.calls).toEqual([[{ network: undefined }]]);
+  expect(s.host.textContent).not.toContain('b.md');
+});
+it('keeps a draft, and nothing else, when the saved copy goes too', async () => {
+  const s = await offlineLibrary();
+  await s.render();
+  await s.click('Edit');
+  const field = () => document.querySelector<HTMLTextAreaElement>('[aria-label="Content"]');
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+    set?.call(field(), 'Typed by the person');
+    field()?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  s.at.cloud = false;
+  await s.readAgain();
+  s.at.copy = false;
+  await s.readAgain();
+  expect(field()?.value).toBe('Typed by the person');
+  expect(s.host.textContent).not.toContain('a.md');
+  s.at.cloud = true;
+  await s.readAgain();
+  expect(field()?.value).toBe('Typed by the person');
+  expect(s.button('Propose')).toBeDefined();
+});
+it('keeps the chosen file while the saved copy does not answer', async () => {
+  const s = await chosenOffline();
+  s.at.copy = false;
+  await s.readAgain();
+  expect(s.current()).toBeUndefined();
+  s.at.copy = true;
+  await s.readAgain();
+  expect(s.current()).toBe('b.md');
+});
+it('shows another file only once the chosen one is gone', async () => {
+  const s = await chosenOffline();
+  await s.readAgain();
+  expect(s.current()).toBe('b.md');
+  s.copy.copy.mockResolvedValue(s.both && { ...s.both, entries: [entry] });
+  await s.readAgain();
+  expect(s.current()).toBe('a.md');
 });
 it('waits for the saved copy before it shows this computer’s folders alone', async () => {
   const s = await offlineLibrary();

@@ -567,7 +567,6 @@ async function runPass({ theme, width, height, panels }, sceneNames, fixture, si
         launchApp({
           env: { CONDUIT_E2E: '1', ...isolatedHome(userDataDir).env },
           userDataDir,
-          openFolder: false,
         }),
       release: async ({ cleanup }) => {
         await cleanup();

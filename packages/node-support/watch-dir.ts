@@ -69,6 +69,8 @@ export interface WatchDirOpts {
    * folder is never silent.
    */
   onSkip?: (rel: string, error: Error) => void;
+  /** From here on every change is reported. Who read the directory before has to read it again. */
+  onReady?: () => void;
   /** Tests only; the real platform is used otherwise. */
   platform?: NodeJS.Platform;
 }
@@ -118,6 +120,7 @@ export function watchDir(
   const ended = observed(dir);
   if (ended) watcher.once('close', ended);
   watcher.on('error', (e) => gone(e));
+  opts.onReady?.();
   return { close };
 }
 
@@ -143,6 +146,7 @@ function watchTree(
       watch: opts.watch,
       onLimit: opts.onLimit,
       onSkip: opts.onSkip,
+      onReady: opts.onReady,
     },
     (event, rel) => {
       if (!closed) onEvent(event, rel);
@@ -168,7 +172,7 @@ function watchTree(
  */
 export function watchDirWhilePresent(
   dir: string,
-  opts: Pick<WatchDirOpts, 'recursive' | 'ignore' | 'onLimit' | 'onSkip'> & {
+  opts: Pick<WatchDirOpts, 'recursive' | 'ignore' | 'onLimit' | 'onSkip' | 'onReady'> & {
     log?: (message: string, error?: unknown) => void;
   },
   onEvent: (event: string, filename: string | null) => void,
@@ -208,6 +212,7 @@ export function watchDirWhilePresent(
           ignore: opts.ignore,
           onLimit: opts.onLimit,
           onSkip: opts.onSkip,
+          onReady: opts.onReady,
         },
         onEvent,
         (err) => {

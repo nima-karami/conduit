@@ -794,7 +794,7 @@ await runScenario(
     // Closing the window alone keeps the policy owner alive; stop its server before testing reload.
     await closeApp(app, page);
     await stopServer(app);
-    const second = await launchApp({ userDataDir, env, openFolder: false });
+    const second = await launchApp({ userDataDir, env });
     try {
       await tapMcp(second.page);
       const restarted = await policyWhen(

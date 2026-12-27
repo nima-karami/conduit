@@ -15,7 +15,15 @@
  *    captured at the host so nothing installs or quits; ready notes open the bundled-notes dialog.
  */
 
-import { assert, evaluateMain, motionAtRest, runCommand, runScenario } from '../../harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  motionAtRest,
+  openSession,
+  runCommand,
+  runScenario,
+} from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import { patchMain } from '../../main-process-patch.mjs';
 import { auditVCenter } from '../../visual/v-center.mjs';
 
@@ -209,6 +217,8 @@ async function assertOpaqueSurface(locator, label) {
 }
 
 runScenario('update-toast', async ({ app, page, log }) => {
+  // The status bar and the git history need an open project.
+  await openSession(page, { path: sampleProject() });
   await tapHostMessages(app, { record: ['updateRelaunch'], swallow: ['updateRelaunch'] });
   await page.locator(STACK).first().waitFor({ state: 'attached', timeout: 20000 });
   await armUpdateCounter(page);

@@ -15,6 +15,8 @@
  * throws), surfaced inline in the UI.
  */
 
+import { isOnItsWay } from './on-its-way';
+
 /** Directory names never descended into during a content/file walk. */
 export const IGNORED: ReadonlySet<string> = new Set([
   'node_modules',
@@ -362,6 +364,7 @@ function* walkTree(
       continue;
     }
     for (const e of entries) {
+      if (isOnItsWay(e.name)) continue;
       const abs = joinPosix(dir, e.name);
       if (e.isDirectory()) {
         if (!IGNORED.has(e.name) && !e.name.startsWith('.git')) queue.push(abs);
@@ -579,6 +582,7 @@ export async function searchContentAsync(
       continue;
     }
     for (const e of entries) {
+      if (isOnItsWay(e.name)) continue;
       const abs = joinPosix(dir, e.name);
       if (e.isDirectory()) {
         if (!IGNORED.has(e.name) && !e.name.startsWith('.git')) queue.push(abs);

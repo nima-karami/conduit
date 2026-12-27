@@ -133,7 +133,6 @@ async function addDesktop(page) {
   const browser = signInLaunch(userData);
   desktop = await launchApp({
     userDataDir: userData,
-    openFolder: false,
     extraArgs: browser.extraArgs,
     env: {
       ...isolatedHome(userData).env,

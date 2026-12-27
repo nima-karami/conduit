@@ -8,7 +8,6 @@ import {
   openNeedsYou,
   openSession,
   phase,
-  REPO,
   removeDir,
   runScenario,
   statusBar,
@@ -46,6 +45,9 @@ import {
   toolsSeen,
   until,
 } from '../../helpers/conduit-mcp-helpers.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const SUBJECT = 'status bar check';
 
@@ -179,9 +181,9 @@ await runScenario(
     log('branch / worktree / default hint ✓');
 
     phase('more sessions');
-    const D = await openSession(page, { path: REPO });
-    const R = await openSession(page, { path: REPO });
-    const B = await openSession(page, { path: REPO });
+    const D = await openSession(page, { path: project });
+    const R = await openSession(page, { path: project });
+    const B = await openSession(page, { path: project });
     await startStatusReporter(page, R);
     const A = await openFake(page, work);
     log('sessions', JSON.stringify({ M, W, D, R, B, A: A.sessionId }));

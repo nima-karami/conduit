@@ -119,7 +119,7 @@ await runScenario(
       );
 
       phase('relaunch');
-      second = await launchApp({ userDataDir, env: profile.env, openFolder: false });
+      second = await launchApp({ userDataDir, env: profile.env });
       server = await connectServer(userDataDir);
       const [submit] = await waitForSubmits(fake, 1, 90_000, 'the late resume');
       assert(submit.line === 'Continue', `the CLI received ${JSON.stringify(submit.line)}`);

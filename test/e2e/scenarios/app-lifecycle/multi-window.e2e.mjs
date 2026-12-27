@@ -25,9 +25,11 @@ import {
   finishScenario,
   launchApp,
   makeLog,
-  REPO,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const log = makeLog('multi-window');
 
@@ -97,17 +99,8 @@ try {
   const { app, page: page1 } = launched;
   await tap(page1);
 
-  // A fresh launch auto-opens a session from the REPO launch arg. Kill any pre-existing
-  // sessions so the isolation assertions reason over exactly the sessions we create.
-  await page1.evaluate(() => {
-    for (const s of window.__sessions || []) window.agentDeck.post({ type: 'kill', id: s.id });
-  });
-  await page1
-    .waitForFunction(() => (window.__sessions || []).length === 0, null, { timeout: 10000 })
-    .catch(() => {});
-
   // ── Window 1: start session A ───────────────────────────────────────────────
-  const sidA = await openSessionIn(page1, { path: REPO });
+  const sidA = await openSessionIn(page1, { path: project });
   log('window-1 session A =', sidA);
   assert(sidA, 'Expected a session id for A in window 1');
 
@@ -146,7 +139,7 @@ try {
   log('window-2 starts empty ✓');
 
   // ── Window 2: start session B ───────────────────────────────────────────────
-  const sidB = await openSessionIn(page2, { path: REPO });
+  const sidB = await openSessionIn(page2, { path: project });
   log('window-2 session B =', sidB);
   assert(sidB && sidB !== sidA, 'Expected a distinct session id for B in window 2');
 

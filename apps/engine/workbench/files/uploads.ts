@@ -13,6 +13,7 @@ import { checkEntries, stillAt } from '@conduit/workspace/place';
 import { uniqueDestPath } from '@conduit/workspace/workbench/conflict';
 import { takesRoot } from '@conduit/workspace/workbench/fs-mutations';
 import {
+  endWait,
   inTurn,
   isTaken,
   moveNew,
@@ -84,7 +85,7 @@ export function createUploads(
     const upload = live.get(id);
     if (!upload) return;
     // Keep the reservation until the disk space can be used again.
-    await rm(upload.temp, { recursive: true, force: true });
+    await rm(upload.temp, { recursive: true, force: true }).finally(() => endWait(upload.temp));
     await upload.record?.clear();
     live.delete(id);
   }

@@ -1,5 +1,10 @@
+import { realpathSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 import { localTestWorkers } from './tools/verification/test-workers';
+
+// A Mac's temp folder is reached through a link (/var), and the app treats a link as one. A test that is about a link
+// makes its own.
+if (process.env.TMPDIR) process.env.TMPDIR = realpathSync(process.env.TMPDIR);
 
 export default defineConfig({
   test: {

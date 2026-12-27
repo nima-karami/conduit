@@ -4,8 +4,9 @@ name: mac-e2e
 # updates are mac-update.yml. Real key presses are not covered: docs/specs/2026-12-18-mac-app.md, acceptance criteria.
 # It uses no secrets, so a pull request from a fork runs the same job.
 on:
+  # The three nightly Mac workflows start hours apart, all before test-plan.yml looks for their results.
   schedule:
-    - cron: '32 8 * * *'
+    - cron: '32 2 * * *'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -60,7 +61,6 @@ on:
       - 'test/e2e/keep-env.mjs'
       - 'test/e2e/load-playwright.mjs'
       - 'test/e2e/local-guard.mjs'
-      - 'test/e2e/mac-*'
       - 'test/e2e/scenarios/**/mac-*.e2e.mjs'
       - 'test/e2e/scenario-catalog.mjs'
       - 'test/e2e/helpers/auto-save-helpers.mjs'
@@ -93,6 +93,10 @@ env:
 jobs:
   mac-e2e:
     runs-on: macos-latest
+    # One Mac at a time for a branch or pull request, shared by all its Mac jobs: GitHub often has too few.
+    concurrency:
+      group: mac-machine-${{ github.ref }}
+      queue: max
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5

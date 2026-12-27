@@ -5,10 +5,11 @@ import * as path from 'node:path';
 import { renameWithSharingRetry } from '../atomic-write';
 import { isGoldenPath, langFromPath, langFromPathAndText } from '../lang';
 import type { DiffBase, DiffScope, DirEntryDTO, FileContentDTO, FileDiffDTO } from '../protocol';
-import { inTurn, moveNew, TakenError, waitingIn } from '../workbench/place-new';
+import { endWait, inTurn, moveNew, TakenError, waitingIn } from '../workbench/place-new';
 import { isBinary } from './content-search';
 import { FILE_GONE } from './file-gone';
 import { imageMime, mediaKindForPath, pdfKindForPath } from './media-kind';
+import { isOnItsWay } from './on-its-way';
 import { type Opener, openRegular, openResolved, readRegular } from './open-regular';
 import { isInsideRoot, validateWrite, type WriteOptions, type WriteResult } from './path-guard';
 import { placeOf, stillAt } from './place';
@@ -52,7 +53,7 @@ export async function listDir(absPath: string): Promise<ListedDir | null> {
   try {
     const ents = await fs.promises.readdir(absPath, { withFileTypes: true });
     const mapped: DirEntryDTO[] = ents
-      .filter((e) => !IGNORED.has(e.name))
+      .filter((e) => !IGNORED.has(e.name) && !isOnItsWay(e.name))
       .map((e) => ({ name: e.name, kind: (e.isDirectory() ? 'dir' : 'file') as 'dir' | 'file' }));
     return { entries: sortEntries(mapped), isRepo: ents.some((e) => e.name === '.git') };
   } catch {
@@ -445,6 +446,7 @@ export async function writeFile(
     } finally {
       // A refusal after staging must not leave the caller's bytes behind.
       if (ownsTemp) await fs.promises.rm(tmp, { force: true }).catch(() => {});
+      endWait(tmp);
     }
   };
   if (!remote) return place();

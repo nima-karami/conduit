@@ -167,6 +167,8 @@ function tagRelease(version) {
   ) {
     throw new Error(`Fast-forward main to ${branch} before tagging`);
   }
+  git('fetch', 'origin', 'main');
+  if (git('merge-base', sha, 'origin/main') !== sha) throw new Error('Push main before tagging');
   const repo = execFileSync(
     'gh',
     ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],

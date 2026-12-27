@@ -32,6 +32,9 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('session-restore-toggle', 'cmd.exe shell sessions');
 
@@ -44,7 +47,7 @@ const electronPath = require('electron');
 async function launch() {
   const app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   const page = await app.firstWindow();
@@ -76,7 +79,7 @@ try {
 
   await page1.evaluate(
     (repo) => window.agentDeck.post({ type: 'openRepo', path: repo, agentId: 'shell:cmd' }),
-    REPO.replace(/\\/g, '/'),
+    project.replace(/\\/g, '/'),
   );
   await page1.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
 

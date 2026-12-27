@@ -4,13 +4,12 @@
  * both the About updates row and the What's-new dialog land on the sub-page.
  */
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assert, openAccountSettings, profileDir, runScenario } from '../../harness.mjs';
+import { releaseText } from '../../release-text.mjs';
 
-const currentVersion = JSON.parse(
-  readFileSync(new URL('../../../../package.json', import.meta.url), 'utf8'),
-).version;
+const { changelog, version: currentVersion } = releaseText();
 
 /** Newest-first CHANGELOG sections; skips Unreleased. Used to pick the longest notes body without clicking every rail row. */
 function longestReleasedVersion(markdown) {
@@ -29,9 +28,7 @@ function longestReleasedVersion(markdown) {
   return best.version;
 }
 
-const longestNotesVersion = longestReleasedVersion(
-  readFileSync(new URL('../../../../CHANGELOG.md', import.meta.url), 'utf8'),
-);
+const longestNotesVersion = longestReleasedVersion(changelog);
 
 // A settings file with no lastSeenVersion is a legacy profile: the post-update toast offers the
 // installed version's notes, which is the What's-new entry point checked last.

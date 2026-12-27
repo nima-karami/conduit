@@ -28,7 +28,7 @@ const TESTS = {
  * limit GitHub reports as a cancel). Such a job can list no steps, so the runner is what shows it
  * began. A job no runner took ran nothing and says nothing, however long it waited for one.
  */
-function failedTest(job) {
+export function failedTest(job) {
   if (job.conclusion === 'failure' || job.conclusion === 'timed_out') return true;
   if (job.conclusion !== 'cancelled') return false;
   return (
@@ -38,14 +38,16 @@ function failedTest(job) {
   );
 }
 
-/** The runner's macOS and Xcode move with no change in the tree, so a pass expires. */
+/**
+ * The runner's macOS and Xcode move with no change in the tree, so a pass expires. A later attempt counts,
+ * since a job no machine took is restarted: macGate has read every attempt for a failure before it asks.
+ */
 export function provesMacUpdate(run, { repo, tree, now }) {
   return (
     run.path === '.github/workflows/mac-update.yml' &&
     run.head_repository?.full_name === repo &&
     run.head_commit?.tree_id === tree &&
     run.conclusion === 'success' &&
-    run.run_attempt === 1 &&
     (run.event === 'workflow_dispatch' ||
       (run.event === 'schedule' && run.head_branch === 'main')) &&
     now - Date.parse(run.created_at) < 14 * DAY

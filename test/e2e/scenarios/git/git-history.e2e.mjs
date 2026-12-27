@@ -1,7 +1,7 @@
 /**
  * git-history Slice A — real-runtime IPC/graph smoke (drive the REAL app).
  *
- * Opens a session on THIS repo (a git repo with real linear history + branches), opens the
+ * Opens a session on a repo with a few hundred commits and two branches, opens the
  * git-history graph from the repo head's branch chip menu, and asserts the full seam end-to-end:
  *   (a) a `git:historyResult` arrives with ≥1 commit and a layout with laneCount ≥ 1;
  *   (b) the graph view renders commit rows in the DOM;
@@ -33,6 +33,9 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject({ history: 240 });
 
 await windowsOnlyScenario('git-history', 'cmd.exe shell sessions');
 
@@ -60,8 +63,8 @@ try {
     });
   });
 
-  // Open a session on THIS repo so the host interrogates real git + has real history.
-  const sid = await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  // A real repo, so the host interrogates real git.
+  const sid = await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
   log(`session ${sid} open on the repo`);
 
   // (d) The host returns an empty result for a non-repo cwd without throwing. Probe it
@@ -121,7 +124,7 @@ try {
   assert(nodeCount >= 1, 'expected ≥1 graph node drawn in the SVG gutter');
   log('PASS (b): graph view rendered rows + SVG nodes ✓');
 
-  const repoName = REPO.replace(/\\/g, '/').split('/').filter(Boolean).pop();
+  const repoName = project.replace(/\\/g, '/').split('/').filter(Boolean).pop();
   const chip = await page.evaluate(() => {
     const el = document.querySelector('.gh__head .gh__repo');
     return el
@@ -234,8 +237,7 @@ try {
   await page.locator('.gh').first().waitFor({ state: 'attached', timeout: 10000 });
 
   // ===== Slice B =====================================================================
-  // This repo has 450+ commits, so the full set is loaded (limit 500) — good for
-  // virtualization + search. Re-request with a high limit so we hold the whole history.
+  // The project's whole history is loaded (limit 500), enough for virtualization + search. Re-request with a high limit so we hold the whole history.
   await page.evaluate((s) => {
     window.__gh.history = [];
     window.agentDeck.post({ type: 'git:history', sessionId: s, limit: 500, requestId: 9000 });
@@ -254,45 +256,42 @@ try {
   // (c) VIRTUALIZATION: the DOM renders only a windowed subset of rows, not all commits.
   const domRows = await page.evaluate(() => document.querySelectorAll('.gh__row').length);
   log(`virtualization: ${domRows} rows in DOM vs ${totalCommits} commits loaded`);
-  if (totalCommits > 60) {
-    assert(domRows < totalCommits, 'expected virtualization: fewer DOM rows than commits');
-    // The window must FILL the viewport, not just render the overscan. With an 800px-tall
-    // window and ~30px rows that's ~20+; the prior viewportH=0 regression rendered only ~8.
-    assert(
-      domRows >= 15,
-      `expected the windowed rows to fill the viewport (got ${domRows}; viewportH=0 regression renders only overscan)`,
-    );
-    log(`PASS (B-c): windowed subset fills the viewport (${domRows} rows) ✓`);
+  assert(totalCommits > 200, 'expected enough commits to prove windowing');
+  assert(domRows < totalCommits, 'expected virtualization: fewer DOM rows than commits');
+  // The window must FILL the viewport, not just render the overscan. With an 800px-tall
+  // window and ~30px rows that's ~20+; the prior viewportH=0 regression rendered only ~8.
+  assert(
+    domRows >= 15,
+    `expected the windowed rows to fill the viewport (got ${domRows}; viewportH=0 regression renders only overscan)`,
+  );
+  log(`PASS (B-c): windowed subset fills the viewport (${domRows} rows) ✓`);
 
-    // Scrolling reveals later commits: capture the first SHA, scroll down, assert it changed
-    // (the window advanced) and a deeper commit is now present.
-    const firstShaBefore = await page.evaluate(
-      () => document.querySelector('.gh__row .gh__sha')?.textContent ?? '',
-    );
-    await page.evaluate(() => {
-      const el = document.querySelector('.gh__list');
-      if (el) el.scrollTop = 4000;
-      el?.dispatchEvent(new Event('scroll'));
-    });
-    await page.waitForFunction(
-      (before) => (document.querySelector('.gh__row .gh__sha')?.textContent ?? '') !== before,
-      firstShaBefore,
-      { timeout: 8000 },
-    );
-    const firstShaAfter = await page.evaluate(
-      () => document.querySelector('.gh__row .gh__sha')?.textContent ?? '',
-    );
-    assert(firstShaAfter !== firstShaBefore, 'expected scroll to advance the windowed rows');
-    log(`PASS (B-c): scrolling advanced the window (${firstShaBefore} → ${firstShaAfter}) ✓`);
-    // Scroll back to top so the search/screenshot reads from the head.
-    await page.evaluate(() => {
-      const el = document.querySelector('.gh__list');
-      if (el) el.scrollTop = 0;
-      el?.dispatchEvent(new Event('scroll'));
-    });
-  } else {
-    log(`SKIP (B-c): only ${totalCommits} commits — not enough to prove windowing`);
-  }
+  // Scrolling reveals later commits: capture the first SHA, scroll down, assert it changed
+  // (the window advanced) and a deeper commit is now present.
+  const firstShaBefore = await page.evaluate(
+    () => document.querySelector('.gh__row .gh__sha')?.textContent ?? '',
+  );
+  await page.evaluate(() => {
+    const el = document.querySelector('.gh__list');
+    if (el) el.scrollTop = 4000;
+    el?.dispatchEvent(new Event('scroll'));
+  });
+  await page.waitForFunction(
+    (before) => (document.querySelector('.gh__row .gh__sha')?.textContent ?? '') !== before,
+    firstShaBefore,
+    { timeout: 8000 },
+  );
+  const firstShaAfter = await page.evaluate(
+    () => document.querySelector('.gh__row .gh__sha')?.textContent ?? '',
+  );
+  assert(firstShaAfter !== firstShaBefore, 'expected scroll to advance the windowed rows');
+  log(`PASS (B-c): scrolling advanced the window (${firstShaBefore} → ${firstShaAfter}) ✓`);
+  // Scroll back to top so the search/screenshot reads from the head.
+  await page.evaluate(() => {
+    const el = document.querySelector('.gh__list');
+    if (el) el.scrollTop = 0;
+    el?.dispatchEvent(new Event('scroll'));
+  });
 
   // (a) SEARCH: typing a subject substring narrows the rendered rows to matches, and lanes
   // recompute over the subset (no crash). The header sub shows "<shown> of <total>" while

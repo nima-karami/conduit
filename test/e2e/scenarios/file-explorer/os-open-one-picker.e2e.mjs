@@ -5,6 +5,7 @@
  * service starts late: its first failed calls raise errors as the launch picker appears.
  */
 import { assert, evaluateMain, runScenario } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 
 runScenario(
   'os-open-one-picker',
@@ -31,7 +32,7 @@ runScenario(
         return null;
       });
 
-    // The launch picker, for the folder the harness starts the app with: the window's first.
+    // The launch picker, for the folder this scenario starts the app with: the window's first.
     await picker.waitFor({ state: 'visible' });
     const pickerNumber = await keyNumber(picker);
     const errorNumbers = [];
@@ -58,5 +59,5 @@ runScenario(
     assert((await pickers()) === 0, 'closing the picker leaves none');
     log('one request, one picker');
   },
-  { settleOpen: false },
+  { settleOpen: false, openFolder: sampleProject() },
 );

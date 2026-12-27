@@ -16,13 +16,15 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
 import { readyUpdate, UPDATER_ENV } from '../../helpers/ready-update.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import { pauseOverlaySpinners } from '../../hidden-window-frames.mjs';
 import { patchMain } from '../../main-process-patch.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('quit-guard', 'cmd.exe shell sessions');
 
@@ -64,7 +66,7 @@ try {
   });
 
   // ── Open a running session ──────────────────────────────────────────────────
-  const sid = await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  const sid = await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
   log('running session opened, id =', sid);
 
   // Verify session is running in the renderer state.
@@ -253,7 +255,10 @@ try {
     });
   });
 
-  const sid2 = await openSession(page2, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  const sid2 = await openSession(page2, {
+    path: project.replace(/\\/g, '/'),
+    agentId: 'shell:cmd',
+  });
   log('second session opened, id =', sid2);
 
   // Send updateRelaunch — since app.isPackaged=false, quitAndInstall is a no-op, but the close
@@ -300,8 +305,6 @@ try {
   log('app stayed open after update cancel ✓');
 
   // ── Part 5: no prompt when no running sessions ──────────────────────────────
-  // The app auto-opens a session from the REPO launch arg on top of the ones this
-  // test opened, so kill every running session — not just sid2 — to reach zero.
   await page2.evaluate(() => {
     for (const s of window.__sessions || []) {
       if (s.status === 'running') window.agentDeck.post({ type: 'kill', id: s.id });

@@ -44,11 +44,13 @@ export interface RepoTrackerDeps {
   wantsLines(sessionId: string): boolean;
   /** Watch a common git dir recursively; it self-re-arms (watchDirWhilePresent). onPath gets
    *  folderKey'd, already-filtered abs paths; onLost fires on any no-filename event (overflow, or
-   *  recovery after a missing phase). */
+   *  recovery after a missing phase). `found`: a read just found this folder, so what changed in
+   *  it since that read has to be asked for once the watch is ready. */
   watchGitDir(
     commonDir: string,
     onPath: (absKey: string) => void,
     onLost: () => void,
+    found: boolean,
   ): { close(): void };
   /** First-fill rank; 0 on failure. */
   indexMtime(root: string): Promise<number>;
@@ -206,7 +208,7 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
   };
 
   // A covered common dir's events already arrive through the working-tree watch.
-  const reconcileWatches = () => {
+  const reconcileWatches = (found = false) => {
     const wanted = new Set<string>();
     if (!stopped)
       for (const repo of repos.values())
@@ -221,7 +223,7 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
       if (ownWatches.has(dir)) continue;
       ownWatches.set(
         dir,
-        deps.watchGitDir(dir, onWatchedPath, () => onLostCommonDir(dir)),
+        deps.watchGitDir(dir, onWatchedPath, () => onLostCommonDir(dir), found),
       );
     }
   };
@@ -261,7 +263,7 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
           repo.branch = it.info.kind === 'branch' ? it.info.branch : undefined;
           info = repo.info?.dirty === undefined ? it.info : withDirty(it.info, repo.info.dirty);
           rebuildPathMap();
-          reconcileWatches();
+          reconcileWatches(true);
         }
       }
       if (!kinds.tree && !shownAtStart) {

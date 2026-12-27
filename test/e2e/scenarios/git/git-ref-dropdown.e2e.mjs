@@ -6,11 +6,14 @@
  *
  * exit 0 pass/SKIP · 1 assertion failed · 2 infra error
  */
-import { assert, openHistory, openSession, REPO, runScenario } from '../../harness.mjs';
+import { assert, openHistory, openSession, runScenario } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 runScenario('git-ref-dropdown', async ({ page, log }) => {
-  // The Conduit repo itself: a real git repo with branches/tags so refOptions is non-empty.
-  await openSession(page, { path: REPO });
+  // A real git repo with branches/tags so refOptions is non-empty.
+  await openSession(page, { path: project });
 
   await openHistory(page);
   await page.locator('.gh__filterbar').first().waitFor({ timeout: 15000 });

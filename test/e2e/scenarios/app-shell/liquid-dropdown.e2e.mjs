@@ -14,6 +14,7 @@ import {
   settingsGone,
 } from '../../harness.mjs';
 import { pretendGpu, stoppableClock } from '../../helpers/motion-page.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 
 const MENU = '.popover:not([data-farewell] *)';
 const tick = (page, ms) => page.evaluate((time) => window.__tick(time), ms);
@@ -94,7 +95,7 @@ await runScenario('liquid-dropdown', async ({ app, page }) => {
   await page.addInitScript(pretendGpu);
   await page.addInitScript(stoppableClock);
   await page.reload();
-  await openSession(page, { path: process.cwd() });
+  await openSession(page, { path: sampleProject() });
   await openAccountSettings(page);
   const field = page.locator('.settings__pane .selectfield').first();
   const host = await field.boundingBox();

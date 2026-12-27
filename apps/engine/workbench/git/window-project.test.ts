@@ -13,6 +13,7 @@ import {
 import { join } from 'node:path';
 import * as gitExec from '@conduit/git/git-exec';
 import { runGitBin } from '@conduit/git/git-exec';
+import { watchDirWhilePresent } from '@conduit/node-support/watch-dir';
 import { MAX_DOCUMENT_BYTES } from '@conduit/node-support/workbench/conduit-fs';
 import { folderKey } from '@conduit/workspace/folder-key';
 import * as places from '@conduit/workspace/place';
@@ -27,6 +28,7 @@ import { guardFixture } from './guard-fixture.fake';
 import { createWindowProject } from './window-project';
 
 vi.mock('node:child_process', { spy: true });
+vi.mock('@conduit/node-support/watch-dir', { spy: true });
 
 function setup(
   owner = false,
@@ -380,6 +382,142 @@ it.each(['subfolder', 'alias', 'worktree'])(
     }
   },
 );
+
+it('notices a commit made after the first read and before the Git folder is watched', async () => {
+  const { root, other, s, project, mergeRepoGit } = setup(true);
+  const { git } = await fixture(root);
+  s.home = join(other, 'other');
+  await git('worktree', 'add', '-b', 'side', s.home);
+  vi.mocked(watchDirWhilePresent).mockImplementation((_dir, opts) => {
+    void git('-C', s.home, 'switch', '-qc', 'late').then(() => opts.onReady?.());
+    return { close() {} };
+  });
+  try {
+    project.show(['s']);
+    await project.post({ type: 'requestProject', path: s.home, sessionId: 's' });
+    await vi.waitFor(() => expect(JSON.stringify(mergeRepoGit.mock.lastCall)).toContain('"late"'), {
+      timeout: 4000,
+    });
+  } finally {
+    vi.mocked(watchDirWhilePresent).mockRestore();
+    project.close();
+  }
+});
+
+function watching(
+  all: ReturnType<typeof createChanges>,
+  s: Session,
+  roots: string[],
+  emit: (m: HostToWebview) => void,
+  allow = (_action: string, _file?: string) => true,
+) {
+  return all.open(
+    {
+      owner: true,
+      sessions: () => [s],
+      roots: () => roots,
+      allow,
+      emit,
+      mergeRepoGit: vi.fn(),
+    },
+    vi.fn(),
+  );
+}
+
+it('does not read a repository again when only the watch on its Git folder changes hands', async () => {
+  const { root, other, s } = setup(true);
+  const { git } = await fixture(root);
+  const tree = join(other, 'tree');
+  await git('worktree', 'add', '--detach', tree);
+  s.home = other;
+  s.repos = [{ root: tree, name: 'tree', folder: other, tag: 'nested' }];
+  const emit = vi.fn();
+  const changes = watching(createChanges(), s, [root, other], emit);
+  const reads = () => emit.mock.calls.filter(([m]) => m.type === 'repoDelta' && !m.full).length;
+  const quiet = () => new Promise((done) => setTimeout(done, 1500));
+  try {
+    changes.setLive([root, other]);
+    changes.show([s.id]);
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(0), { timeout: 4000 });
+    await quiet();
+    const before = reads();
+    vi.mocked(watchDirWhilePresent).mockClear();
+    changes.setLive([other]);
+    expect(watchDirWhilePresent).toHaveBeenCalledOnce();
+    await quiet();
+    expect(reads()).toBe(before);
+
+    // Still watched: what happens from here on is seen.
+    await git('-C', tree, 'commit', '--allow-empty', '-qm', 'next');
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 4000 });
+  } finally {
+    changes.close();
+  }
+});
+
+it('reads a repository again when its Git folder may be seen again', async () => {
+  const { root, other, s } = setup(true);
+  const { git } = await fixture(root);
+  const tree = join(other, 'tree');
+  await git('worktree', 'add', '--detach', tree);
+  s.home = other;
+  s.repos = [{ root: tree, name: 'tree', folder: other, tag: 'nested' }];
+  const emit = vi.fn();
+  let open = true;
+  const allow = (_: string, file?: string) => open || !file || folderKey(file) === folderKey(tree);
+  const changes = watching(createChanges(), s, [root, other], emit, allow);
+  const reads = () => emit.mock.calls.filter(([m]) => m.type === 'repoDelta' && !m.full).length;
+  const quiet = () => new Promise((done) => setTimeout(done, 1500));
+  try {
+    // The watch on the Git folder takes over from one that covered it, so nothing was missed yet.
+    changes.setLive([root, other]);
+    changes.show([s.id]);
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(0), { timeout: 4000 });
+    changes.setLive([other]);
+    await quiet();
+    open = false;
+    changes.sync();
+    const before = reads();
+    await git('-C', tree, 'commit', '--allow-empty', '-qm', 'unseen');
+    await quiet();
+    expect(reads()).toBe(before);
+    open = true;
+    changes.sync();
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 4000 });
+  } finally {
+    changes.close();
+  }
+}, 15_000);
+
+it('reads a folder again for the first watch that is ready, and not for those that come later', async () => {
+  const { root, s } = setup(true);
+  await fixture(root);
+  s.repos = [{ root, name: '.', folder: root, tag: 'home' }];
+  const emit = vi.fn();
+  const all = createChanges();
+  const [first, second] = [watching(all, s, [root], emit), watching(all, s, [root], vi.fn())];
+  const key = folderKey(root);
+  const reads = () => emit.mock.calls.filter(([m]) => m.type === 'repoDelta' && !m.full).length;
+  const newReads = async (run: () => void) => {
+    const before = reads();
+    run();
+    await new Promise((done) => setTimeout(done, 1500));
+    return reads() - before;
+  };
+  try {
+    for (const client of [first, second]) client.setLive([key]);
+    expect(await newReads(() => first.show([s.id]))).toBeGreaterThan(0);
+    // Neither has seen everything yet, so the other one is no excuse.
+    expect(await newReads(() => second.ready(key, [root]))).toBe(1);
+    expect(await newReads(() => first.ready(key, [root]))).toBe(0);
+    // A watch that has ended saw nothing since.
+    second.setLive([]);
+    expect(await newReads(() => first.ready(key, [root]))).toBe(1);
+  } finally {
+    first.close();
+    second.close();
+  }
+}, 15_000);
 
 it('resolves hoisted local type definitions outside the open subfolder', async () => {
   const { project, s, root, messages } = setup(true);

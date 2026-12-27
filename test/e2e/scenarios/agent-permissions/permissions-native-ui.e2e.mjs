@@ -132,7 +132,7 @@ async function run() {
     );
     await server.c2.call('ui.presence', { windows: [] });
 
-    launched = await launchApp({ userDataDir: server.userData, openFolder: false });
+    launched = await launchApp({ userDataDir: server.userData });
     const { page } = launched;
     await tapMcp(page);
     const row = page.locator(`.session[data-sessionid="${sessionId}"]`);

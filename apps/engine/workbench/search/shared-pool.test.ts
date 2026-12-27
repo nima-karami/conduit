@@ -51,6 +51,7 @@ function open(roots: string[], person?: string) {
     onReposChanged: vi.fn(),
     onWatchedPath: vi.fn(),
     lostFolders: vi.fn(),
+    rootReady: vi.fn(),
     setLiveRoots: vi.fn(),
     suspect: vi.fn(),
     warn: vi.fn(),
