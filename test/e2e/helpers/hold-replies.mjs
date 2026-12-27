@@ -1,11 +1,11 @@
-import { evaluateMain } from '../main-process-patch.mjs';
+import { evaluateMain, patchMain } from '../main-process-patch.mjs';
 
 /**
  * Keeps the host's messages of these types from the windows, so that what waits for them can be
  * looked at for longer than a load takes. Returns what lets them go.
  */
 export async function holdReplies(app, ...types) {
-  await evaluateMain(
+  await patchMain(
     app,
     ({ BrowserWindow }, held) => {
       const waiting = [];
@@ -26,7 +26,6 @@ export async function holdReplies(app, ...types) {
       };
     },
     types,
-    true,
   );
   return () => evaluateMain(app, () => global.__letRepliesGo());
 }

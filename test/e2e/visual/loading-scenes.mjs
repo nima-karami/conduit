@@ -6,12 +6,12 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import {
   closeApp,
-  evaluateMain,
   fixtureMkdtemp,
   launchApp,
   openAccountSettings,
   openHistory,
   openSession,
+  patchMain,
   profileDir,
   REPO,
   showRightView,
@@ -60,7 +60,7 @@ const LOADS = {
     // One that was open before shows the list that was kept.
     async (page, { app, unseen }) => {
       // Reading ahead would fill the tree without the reply that is held.
-      await evaluateMain(app, ({ ipcMain }) => {
+      await patchMain(app, ({ ipcMain }) => {
         ipcMain.removeHandler('read-tree');
         ipcMain.handle('read-tree', () => ({ ok: false }));
       });

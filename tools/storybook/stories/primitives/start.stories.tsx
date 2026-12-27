@@ -1,12 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useLayoutEffect, useState } from 'react';
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { type ReactNode, useLayoutEffect, useState } from 'react';
+import { expect, waitFor } from 'storybook/test';
 import { Start } from '../../../../packages/client/start/start';
 
-/** The start screen is in the page's own HTML, so React must not own it here either. */
-function Page({ ready }: { ready: boolean }) {
+/** The start screen is in the page's own HTML, before the app: React must not own it here either. */
+function Page({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState(false);
-  const [done, setDone] = useState(ready);
   useLayoutEffect(() => {
     const screen = document.createElement('div');
     screen.id = 'start';
@@ -21,31 +20,29 @@ function Page({ ready }: { ready: boolean }) {
   }, []);
   return (
     <>
-      <button type="button" className="btn" onClick={() => setDone(true)}>
-        Sessions are here
-      </button>
-      {shown && done && <Start ready />}
+      <p>The app</p>
+      {shown && children}
     </>
   );
 }
 
+const gone = () =>
+  waitFor(() => expect(document.getElementById('start')).toBeNull(), { timeout: 3000 });
+
 const meta = {
   title: 'Primitives/Start',
-  component: Page,
-  args: { ready: false },
-} satisfies Meta<typeof Page>;
+  component: Start,
+  decorators: [
+    (Story) => (
+      <Page>
+        <Story />
+      </Page>
+    ),
+  ],
+} satisfies Meta<typeof Start>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Waiting: Story = {
-  play: async () => {
-    await expect(document.getElementById('start')).toBeVisible();
-  },
-};
-/** Not a page's first start, so it fades. It never takes a press from what is under it. */
-export const Leaves: Story = {
-  play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Sessions are here' }));
-    await waitFor(() => expect(document.getElementById('start')).toBeNull(), { timeout: 3000 });
-  },
-};
+export const Ready: Story = { args: { ready: true }, play: gone };
+/** It gives the app a moment, and then goes without waiting for its sessions. */
+export const NotReadyInTime: Story = { args: { ready: false }, play: gone };

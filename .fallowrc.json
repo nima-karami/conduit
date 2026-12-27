@@ -15,6 +15,8 @@
     "apps/engine/supervise.ts",
     "packages/client/index.tsx",
     "packages/client/ts.worker.ts",
+    "packages/client/start/start-screen.ts",
+    "packages/client/start/start-worker.ts",
     "packages/client/themes/scene-worker.ts",
     "packages/workspace/workbench/content-search-worker.ts",
     "tools/build/*.mjs",

@@ -39,7 +39,7 @@ export interface Surfacing {
 }
 
 /** The drawing's clock, in which every constant here is, runs this much faster than real time. */
-export const PACE = 1.45;
+const PACE = 1.45;
 /** Stiffness 610 and damping ratio 0.9 in real time. */
 const FOLLOW: Pull = [290, 2 * 0.9 * Math.sqrt(290)];
 const CORNER: Pull = [FOLLOW[0] * 4, FOLLOW[1] * 2];
