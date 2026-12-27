@@ -220,8 +220,8 @@ const hostRules = {
   'timer:sendNow': { owner: 'engine', action: 'type', on: 'fields', fields: { id: 'lookup' } },
   'timer:setSessionAutoResume': {
     owner: 'engine',
-    action: 'type',
-    on: 'fields',
+    action: 'machine.settings',
+    on: 'machine',
     fields: { sessionId: 'session' },
   },
   'timer:sendOnce': {
@@ -232,8 +232,8 @@ const hostRules = {
   },
   'timer:offer': {
     owner: 'engine',
-    action: 'type',
-    on: 'fields',
+    action: 'machine.settings',
+    on: 'machine',
     fields: { sessionId: 'session' },
   },
   'mcp:personMessage': {

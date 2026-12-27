@@ -1184,6 +1184,18 @@ it("the owner changes an agent's folders from another device, and a guest with C
   });
   expect(await ask(own, locate(attached, moved))).toMatchObject({ ok: true });
   expect(folders()).toEqual({ home, roots: [moved] });
+  // Control lets a guest type, but not arm a resume that would outlast their access.
+  const autoResume = () => sessionsOf(e).find(({ id }) => id === session)?.autoResume;
+  const resume = { type: 'timer:setSessionAutoResume', sessionId: session, mode: 'on' };
+  theirs.messages.length = 0;
+  await theirs.post(resume);
+  await vi.waitFor(
+    () => expect(theirs.messages).toContainEqual(expect.objectContaining({ type: 'error' })),
+    soon,
+  );
+  expect(autoResume()).toBeUndefined();
+  await own.post(resume);
+  await vi.waitFor(() => expect(autoResume()).toBe('on'), soon);
   // The engine itself answers: this test agent takes no folders while it runs.
   const scope = await ask(own, { type: 'session:addDirsToAgent' });
   expect(scope).toMatchObject({ type: 'agentScope:result', sessionId: session });

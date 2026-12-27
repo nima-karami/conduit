@@ -50,6 +50,8 @@ const locate = z.strictObject({
 
 type OpResult = Extract<HostToWebview, { type: 'session:opResult' }>;
 type SessionCommand =
+  | 'scheduler.setSessionAutoResume'
+  | 'timers.offer'
   | 'sessions.addDirs'
   | 'sessions.dismissScope'
   | 'sessions.retryLaunch'

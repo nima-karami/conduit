@@ -42,6 +42,7 @@ All notable user-facing changes to Conduit. Format follows
 - **Locate** works for a missing folder of an agent on another machine. Choose the folder there, as with Add folder. Only the machine's owner can.
 - For an agent on another machine, **Retry launch**, **Discard**, **Start new conversation** and closing the folder notice work. They always failed before.
 - A missing folder on another machine shows its path without the machine's internal id.
+- Turning auto-resume on or off, and answering a usage limit, work for an agent on another machine you own. They always failed before. Other people no longer see them.
 - An agent on another machine can be told about folders you added while it runs. That always failed before.
 - `list_machines` no longer has `survives_logout`. It was always empty.
 - `list_sessions` no longer gives an empty home folder for a session on another machine. It leaves the folders out, because it doesn't know them.
