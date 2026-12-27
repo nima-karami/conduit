@@ -73,6 +73,9 @@ export function sampleProject({ history = 0 } = {}) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   }
+  git(root, 'init', '-q');
+  // Git for Windows would warn about the line ending of every file, in every scenario's log.
+  git(root, 'config', 'core.autocrlf', 'false');
   commitBase(root);
   git(root, 'branch', '-M', 'main');
   git(root, 'tag', 'v1.12.0');
