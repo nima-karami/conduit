@@ -1,12 +1,11 @@
 import path from 'node:path';
-import { realLeaf } from '@conduit/workspace/path-guard';
 import { buildPreviewUrl, isPreviewUrl, PREVIEW_SCHEME } from '@conduit/workspace/preview-url';
 import type { HostToWebview } from '@conduit/workspace/protocol';
 import { z } from 'zod';
 import { RpcFault } from '../../transport/pipe';
 import { type ClientPart, parsed, typeOf } from '../part';
 import type { Reach } from '../reach';
-import { type PreviewTokens, previewStat, previewTargetForPath } from './confine';
+import { type PreviewTokens, previewRealPath, previewStat, previewTargetForPath } from './confine';
 
 type Answer = Extract<HostToWebview, { type: 'html:canPreviewResult' }>['result'];
 const question = z.strictObject({
@@ -23,10 +22,16 @@ export function createPreviewPart(d: {
 }): ClientPart {
   async function addressOf(file: string, reach: Reach): Promise<Answer> {
     if (!(await reach.opens(file))) return { ok: false, reason: 'blocked' };
-    const target = await previewTargetForPath(file, d.roots(), previewStat, realLeaf);
+    const target = await previewTargetForPath(
+      d.tokens,
+      file,
+      d.roots(),
+      previewStat,
+      previewRealPath,
+    );
     if (!target.ok) return { ok: false, reason: target.reason, detail: target.detail };
-    const below = path.relative(target.root, target.path).split(path.sep);
-    const url = buildPreviewUrl(d.tokens.tokenFor(target.root), below);
+    const below = path.relative(target.real, target.path).split(path.sep);
+    const url = buildPreviewUrl(target.token, below);
     // A name the parser refuses (`:` is legal off Windows) would only be blocked by the guard.
     return isPreviewUrl(url) ? { ok: true, url } : { ok: false, reason: 'unsupported' };
   }
@@ -42,8 +47,10 @@ export function createPreviewPart(d: {
       if (name !== 'previewOrigin') return null;
       const [root] = parsed(z.tuple([z.string().min(1)]), args);
       if (!d.roots().includes(root)) throw new RpcFault('not_found', 'That folder is not open');
-      const token = d.tokens.tokenFor(root);
-      return Promise.resolve({ origin: `${PREVIEW_SCHEME}://${token}`, token });
+      return d.tokens.grant(root).then((granted) => {
+        if (!granted) throw new RpcFault('not_found', 'That folder is not there');
+        return { origin: `${PREVIEW_SCHEME}://${granted.token}`, token: granted.token };
+      });
     },
     close() {},
   };

@@ -15,7 +15,7 @@
  * Windows-only, matching the suite.
  */
 
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -208,6 +208,22 @@ runScenario('html-viewer', async ({ app, page, log }) => {
     'an empty document never creates a guest',
   );
   log('empty document state renders, and no guest is created for it ✓');
+
+  // ── The same project opened through a linked folder ──────────────────────
+  const linked = join(mkdtempSync(join(tmpdir(), 'conduit-hv-link-')), 'linked-project');
+  symlinkSync(root, linked, 'junction');
+  await openSession(page, { path: linked });
+  await showRightView(page, 'files');
+  await row('report.html').click();
+  const linkedReady = await pollUntil(async () => {
+    const guest = await inGuest(
+      app,
+      `({ ran: document.body.dataset.ran, color: getComputedStyle(document.querySelector('#h')).color })`,
+    );
+    return guest.ran === 'yes' && guest.color === 'rgb(9, 8, 7)';
+  }, 20000);
+  assert(linkedReady, 'a page in a project opened through a linked folder never rendered');
+  log('a project opened through a linked folder renders its page, CSS and JS ✓');
 
   log('PASS — renders with its own assets, blocks the network and says so, toggles to source');
 });

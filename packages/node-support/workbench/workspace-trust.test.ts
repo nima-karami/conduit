@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   addTrusted,
+  addTrustedLink,
   isTrusted,
+  isTrustedAt,
   parentFolder,
   parseTrustStore,
   removeTrusted,
   serializeTrustStore,
   type TrustStore,
+  trustedFolders,
 } from './workspace-trust';
 
 const empty: TrustStore = { trusted: [] };
@@ -112,5 +115,70 @@ describe('workspace trust store', () => {
     });
     const s = addTrusted(empty, 'C:\\a b\\c', 'win32');
     expect(parseTrustStore(serializeTrustStore(s), 'win32')).toEqual(s);
+  });
+});
+
+describe('a trusted link', () => {
+  const link = { path: '/p/link', real: '/real/project' };
+  const linked = addTrustedLink(empty, link, 'linux');
+
+  it('is one entry in the list and covers both folders', () => {
+    expect(trustedFolders(linked)).toEqual(['/p/link']);
+    expect(isTrusted(linked, '/p/link/a', 'linux')).toBe(true);
+    expect(isTrusted(linked, '/real/project/a', 'linux')).toBe(true);
+  });
+
+  it('takes its real folder along when it goes', () => {
+    const s = removeTrusted(linked, '/p/link', 'linux');
+    expect(isTrusted(s, '/p/link', 'linux')).toBe(false);
+    expect(isTrusted(s, '/real/project', 'linux')).toBe(false);
+  });
+
+  it.each(['before', 'after'])('leaves a real folder that was trusted %s it, by itself', (when) => {
+    const both =
+      when === 'before'
+        ? addTrustedLink(addTrusted(empty, link.real, 'linux'), link, 'linux')
+        : addTrusted(linked, link.real, 'linux');
+    expect(trustedFolders(both).toSorted()).toEqual(['/p/link', '/real/project']);
+    const s = removeTrusted(both, '/p/link', 'linux');
+    expect(trustedFolders(s)).toEqual(['/real/project']);
+    expect(isTrusted(s, '/p/link', 'linux')).toBe(false);
+  });
+
+  it('goes too when trust is removed from the real folder, or that would still be trusted', () => {
+    const both = addTrusted(linked, link.real, 'linux');
+    expect(trustedFolders(removeTrusted(both, link.real, 'linux'))).toEqual([]);
+  });
+
+  it('replaces what the same link led to before, also an entry without a real folder', () => {
+    const old = addTrusted(empty, '/p/link', 'linux');
+    const s = addTrustedLink(
+      addTrustedLink(old, link, 'linux'),
+      { ...link, real: '/real/b' },
+      'linux',
+    );
+    expect(trustedFolders(s)).toEqual(['/p/link']);
+    expect(isTrusted(s, '/real/project', 'linux')).toBe(false);
+    expect(isTrusted(s, '/real/b', 'linux')).toBe(true);
+  });
+
+  it('trusts its name only for as long as that leads to the folder it was trusted for', () => {
+    expect(isTrustedAt(linked, '/p/link/a', '/real/project/a', 'linux')).toBe(true);
+    expect(isTrustedAt(linked, '/real/project', '/real/project', 'linux')).toBe(true);
+    expect(isTrustedAt(linked, '/p/link', '/p/link', 'linux')).toBe(false);
+    expect(isTrustedAt(linked, '/p/link', '/real/other', 'linux')).toBe(false);
+    const plain = addTrusted(linked, '/p/link', 'linux');
+    expect(plain).toEqual({ trusted: ['/p/link'] });
+    expect(isTrustedAt(plain, '/p/link', '/p/link', 'linux')).toBe(true);
+  });
+
+  it('survives the file, which holds nothing half', () => {
+    expect(parseTrustStore(serializeTrustStore(linked), 'linux')).toEqual(linked);
+    const raw = JSON.stringify({
+      trusted: [],
+      links: [{ path: '/p' }, { path: '/p', real: 'x' }, 1],
+    });
+    expect(parseTrustStore(raw, 'linux')).toEqual(empty);
+    expect(parseTrustStore('{"trusted":[],"links":3}', 'linux')).toEqual(empty);
   });
 });

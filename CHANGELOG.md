@@ -6,6 +6,23 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An idle machine asks Conduit Cloud for the Library about once a minute instead of every 5 seconds. Changes still arrive at once.
+- A timed message is no longer typed twice when Conduit restarts while sending it. A normal restart finishes the message first. After a crash it says **Maybe not delivered** in Needs you and in Timed messages, and is sent again only when you choose **Send again**.
+- A timed message you cancel is not sent, also when it was waiting behind another one.
+- The Library opens again after Conduit was stopped while setting it up for the first time.
+- An agent that has a task of its own can again direct the subagents it opens on the same machine. It could not read their screens, and they took its instructions for those of a stranger. Subagents opened before this update are repaired too.
+- **Locate** works for a missing folder of an agent on another machine. Choose the folder there, as with Add folder. Only the machine's owner can.
+- For an agent on another machine, **Retry launch**, **Discard**, **Start new conversation** and closing the folder notice work. They always failed before.
+- A missing folder on another machine shows its path without the machine's internal id.
+- Turning auto-resume on or off, and answering a usage limit, work for an agent on another machine you own. They always failed before. Other people no longer see them.
+- An agent on another machine can be told about folders you added while it runs. That always failed before.
+- `list_machines` no longer has `survives_logout`. It was always empty.
+- `list_sessions` no longer gives an empty home folder for a session on another machine. It leaves the folders out, because it doesn't know them.
+
+## [0.85.0] — 2026-12-27
+
 ### Added
 
 - Dialogs, notices, lists, groups, search fields, chips and switches move like the menus do: what opens grows out of what you pressed, and what you remove drains away while the rest closes up.
@@ -32,24 +49,15 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
-- An idle machine asks Conduit Cloud for the Library about once a minute instead of every 5 seconds. Changes still arrive at once.
-- A timed message is no longer typed twice when Conduit restarts while sending it. A normal restart finishes the message first. After a crash it says **Maybe not delivered** in Needs you and in Timed messages, and is sent again only when you choose **Send again**.
-- A timed message you cancel is not sent, also when it was waiting behind another one.
-- The Library opens again after Conduit was stopped while setting it up for the first time.
 - Search opens in the field you clicked: it widens in place with its icon and text, and narrows back when you close it.
 - The folder names above an open file list their folder again when the file is on another machine.
 - Adding a folder to an agent on another machine, removing one and making one its home work. They always failed before.
 - Searching file contents with a pattern works on machines that run Conduit Lite.
 - A tab you point at lights up as a shape of its own, with no stray line or corner beside the panel.
 - An agent hears that a machine went offline or came back only once that has lasted a minute, not each time a sleeping laptop wakes for a second.
-- An agent that has a task of its own can again direct the subagents it opens on the same machine. It could not read their screens, and they took its instructions for those of a stranger. Subagents opened before this update are repaired too.
-- **Locate** works for a missing folder of an agent on another machine. Choose the folder there, as with Add folder. Only the machine's owner can.
-- For an agent on another machine, **Retry launch**, **Discard**, **Start new conversation** and closing the folder notice work. They always failed before.
-- A missing folder on another machine shows its path without the machine's internal id.
-- Turning auto-resume on or off, and answering a usage limit, work for an agent on another machine you own. They always failed before. Other people no longer see them.
-- An agent on another machine can be told about folders you added while it runs. That always failed before.
-- `list_machines` no longer has `survives_logout`. It was always empty.
-- `list_sessions` no longer gives an empty home folder for a session on another machine. It leaves the folders out, because it doesn't know them.
+- In a project opened through a linked folder, a changed file no longer shows as entirely new, blame shows its lines, and HTML files open in the preview.
+- Trusting a project opened through a linked folder works: Go, Python, Rust, C# and C++ features start there. The question shows the real folder too.
+- HTML previews are confined more strictly.
 
 ## [0.84.0] — 2026-12-26
 

@@ -40,6 +40,7 @@ import {
   isWithin,
   type RootResolution,
   type ServerRoot,
+  serverKeyFor,
   toLexicalPath,
 } from './lsp-root';
 import type { LspLog, LspServerHandle } from './lsp-server';
@@ -48,10 +49,14 @@ import { pathToFileUri } from './lsp-uri';
 import type { LspWatcherHandle, WatchedChange } from './lsp-watcher';
 import {
   addTrusted,
+  addTrustedLink,
   isTrusted,
+  isTrustedAt,
   parentFolder,
   removeTrusted,
+  sameFolder,
   type TrustStore,
+  trustedFolders,
 } from './workspace-trust';
 
 export interface LspManagerDeps {
@@ -139,6 +144,7 @@ interface ServerRecord {
   lexicalRoot: string;
   /** The folder a Workspace Trust decision is asked about (the writeRoot holding the root). */
   workspaceRoot: string;
+  realWorkspace: string;
   adHoc: boolean;
   state: LspServerState;
   progress: string | undefined;
@@ -397,16 +403,43 @@ export class LspManager {
   // ---------- Workspace Trust (docs/specs/archive/2026-09-23-workspace-trust.md) ----------
 
   private isRootTrusted(rec: ServerRecord): boolean {
+    return this.isFolderTrusted(rec.lexicalRoot);
+  }
+
+  /** By its name and by where that leads now: a link must not carry trust to another folder. */
+  private isFolderTrusted(folder: string): boolean {
     const store = this.deps.trustStore.get();
-    if (!isTrusted(store, rec.lexicalRoot, this.deps.platform)) return false;
-    if (!this.deps.realRoot) return true;
-    const real = this.deps.realRoot(rec.lexicalRoot);
-    return !!real && isTrusted(store, real, this.deps.platform);
+    if (!this.deps.realRoot) return isTrusted(store, folder, this.deps.platform);
+    const real = this.deps.realRoot(folder);
+    return !!real && isTrustedAt(store, folder, real, this.deps.platform);
+  }
+
+  /** A server runs by its folder's name, so a link that moved takes it to another folder. */
+  private stoppedByMove(rec: ServerRecord): boolean {
+    if (this.isRootTrusted(rec)) {
+      // The folder is back: no trust question would ever start it again.
+      if (rec.state === 'restricted' && !rec.handle) this.setState(rec, 'stopped');
+      return false;
+    }
+    if (!rec.handle) return false;
+    // Already on its way out: its trust was removed, and that was an answer.
+    if (rec.stopping) return true;
+    this.applyTrust();
+    // Nobody declined the folder that the link leads to now.
+    this.denied.delete(this.folderId(rec.workspaceRoot));
+    return true;
+  }
+
+  /** Where a folder leads when that isn't itself; null when it leads nowhere. */
+  private linkedTo(folder: string): string | undefined | null {
+    if (!this.deps.realRoot) return undefined;
+    const real = this.deps.realRoot(folder);
+    return real && sameFolder(real, folder, this.deps.platform) ? undefined : real;
   }
 
   private trustState(): LspTrustState {
     return {
-      trusted: [...this.deps.trustStore.get().trusted],
+      trusted: trustedFolders(this.deps.trustStore.get()),
       prompt: this.prompts.values().next().value ?? null,
     };
   }
@@ -426,11 +459,16 @@ export class LspManager {
     const pending = this.prompts.get(id);
     if (pending) return pending.id;
     if (!force && this.denied.has(id)) return null;
+    const real = this.linkedTo(folder);
+    if (real === null) return null;
     this.denied.delete(id);
     const prompt: LspTrustPrompt = {
       id: randomUUID(),
       folder,
-      parent: parentFolder(folder, this.deps.platform, this.deps.homeDir),
+      ...(real === undefined ? {} : { real }),
+      // A link's parent says nothing about the folder it leads to.
+      parent:
+        real === undefined ? parentFolder(folder, this.deps.platform, this.deps.homeDir) : null,
       languageId: primaryLanguageId(spec),
       displayName: spec.displayName,
       // Trust is per folder, so granting it lets every registry server start there.
@@ -453,9 +491,9 @@ export class LspManager {
       .filter((w) => isWithin(path, w, platform))
       .sort((a, b) => b.length - a.length)[0];
     if (!spec || folder === undefined) return { ok: false, promptId: null };
-    if (isTrusted(this.deps.trustStore.get(), folder, platform))
-      return { ok: true, promptId: null };
-    return { ok: true, promptId: this.raisePrompt(folder, spec, true) };
+    if (this.isFolderTrusted(folder)) return { ok: true, promptId: null };
+    const promptId = this.raisePrompt(folder, spec, true);
+    return { ok: promptId !== null, promptId };
   }
 
   private answerTrust(promptId: string, choice: LspTrustChoice): boolean {
@@ -468,8 +506,19 @@ export class LspManager {
     if (choice === 'deny') {
       this.denied.add(id);
     } else {
-      const folder = choice === 'trustParent' && prompt.parent ? prompt.parent : prompt.folder;
-      this.deps.trustStore.set(addTrusted(this.deps.trustStore.get(), folder, this.deps.platform));
+      if (this.linkedTo(prompt.folder) !== prompt.real) {
+        // Not the folder the question showed any more, so it is a new question.
+        const spec = serverSpecFor(prompt.languageId, this.deps.registry);
+        if (!spec || this.raisePrompt(prompt.folder, spec, true) === null) this.publishTrust();
+        return false;
+      }
+      const { platform, trustStore } = this.deps;
+      const path = choice === 'trustParent' && prompt.parent ? prompt.parent : prompt.folder;
+      trustStore.set(
+        prompt.real === undefined
+          ? addTrusted(trustStore.get(), path, platform)
+          : addTrustedLink(trustStore.get(), { path, real: prompt.real }, platform),
+      );
     }
     this.publishTrust();
     this.applyTrust();
@@ -586,6 +635,7 @@ export class LspManager {
       if (created) this.docs.delete(doc.key);
       return { serverKey: null, state: 'restricted' };
     }
+    const moved = server !== undefined && this.stoppedByMove(server);
     const clientText = msg.text;
     if (!this.claim(doc)) {
       const disk =
@@ -615,6 +665,7 @@ export class LspManager {
     }
     if (!rec) return { serverKey: null, state: 'no-root' };
     this.hold(rec);
+    if (moved) return { serverKey: rec.publicKey, state: 'restricted' };
     this.requestLaunch(rec, 'visible');
     this.refreshResidency();
     return { serverKey: rec.publicKey, state: rec.state };
@@ -729,6 +780,15 @@ export class LspManager {
 
   // ---------- servers ----------
 
+  /** A link that moved leaves a server of the same name behind for a while. */
+  private publicKeyFor(name: string, client?: ClientKey): string {
+    const own = [...this.servers.values()].filter((rec) => rec.client === client);
+    const taken = new Set(own.map((rec) => rec.publicKey));
+    let key = name;
+    for (let n = 2; taken.has(key); n++) key = `${name}#${n}`;
+    return key;
+  }
+
   private ensureRecord(
     root: ServerRoot,
     spec: LanguageServerSpec,
@@ -736,15 +796,26 @@ export class LspManager {
   ): ServerRecord {
     const key = this.scoped(client, root.key);
     const existing = this.servers.get(key);
-    if (existing) return existing;
+    if (existing) {
+      // Another name for the folder can be trusted when the one it was opened by no longer is.
+      if (existing.state === 'restricted' && !existing.handle) {
+        existing.lexicalRoot = root.root;
+        existing.workspaceRoot = root.workspaceRoot;
+        existing.realWorkspace = root.realWorkspace;
+      }
+      return existing;
+    }
+    const owner = this.deps.documentIdentity ? client : undefined;
     const rec: ServerRecord = {
       key,
-      publicKey: root.key,
-      client: this.deps.documentIdentity ? client : undefined,
+      // Not `root.key`: that says where a link leads.
+      publicKey: this.publicKeyFor(serverKeyFor(primaryLanguageId(spec), root.root), owner),
+      client: owner,
       spec,
       realRoot: root.realRoot,
       lexicalRoot: root.root,
       workspaceRoot: root.workspaceRoot,
+      realWorkspace: root.realWorkspace,
       adHoc: root.adHoc,
       state: 'stopped',
       progress: undefined,
@@ -1384,6 +1455,7 @@ export class LspManager {
       }
       if (this.deps.canUse && !this.deps.canUse(clientId(client), msg.path, rec.lexicalRoot))
         return { kind: 'unavailable', reason: 'restricted' };
+      if (this.stoppedByMove(rec)) return { kind: 'unavailable', reason: 'restricted' };
       const current = () => {
         const entry = doc.clients.get(client);
         return entry?.version === msg.version && entry.text === doc.text;
@@ -1416,6 +1488,7 @@ export class LspManager {
     }
     if (this.deps.canUse && !this.deps.canUse(clientId(client), msg.path, rec.lexicalRoot))
       return { kind: 'unavailable', reason: 'restricted' };
+    if (this.stoppedByMove(rec)) return { kind: 'unavailable', reason: 'restricted' };
     if (doc.identity && this.writers.get(doc.identity) !== doc) {
       const disk =
         (await this.deps.readTarget(doc.path, clientId(client)))?.replace(/^\uFEFF/, '') ?? null;
@@ -1530,6 +1603,14 @@ export class LspManager {
     return this.locationsReply(client, rec, result as Parameters<typeof toLocations>[0], signal);
   }
 
+  /** Another module of the same project is outside this server's root. */
+  private asOpened(rec: ServerRecord, path: string): string {
+    const { platform } = this.deps;
+    return isWithin(path, rec.realRoot, platform)
+      ? toLexicalPath(path, rec.realRoot, rec.lexicalRoot, platform)
+      : toLexicalPath(path, rec.realWorkspace, rec.workspaceRoot, platform);
+  }
+
   private async locationsReply(
     client: ClientKey,
     rec: ServerRecord,
@@ -1537,7 +1618,7 @@ export class LspManager {
     signal: AbortSignal,
   ): Promise<LspReply> {
     const locations = toLocations(result).map((l) => ({
-      path: toLexicalPath(l.path, rec.realRoot, rec.lexicalRoot, this.deps.platform),
+      path: this.asOpened(rec, l.path),
       range: l.range,
     }));
     if (locations.length === 0) return { kind: 'empty', adHocRoot: rec.adHoc };

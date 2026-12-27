@@ -73,6 +73,12 @@ function seedRepo() {
   return { dir, sha, numstat };
 }
 
+/** The list keeps only the cards near its viewport, so a card is reached as a person does: from Changes. */
+async function goToCard(page, path) {
+  await page.locator('.rightpane .review__navbtn', { hasText: path }).click();
+  await page.locator(`.review .rcard[data-path="${path}"]`).waitFor({ timeout: 10000 });
+}
+
 /** Card badge text, normalized to `+A -R` (the card omits a zero side). */
 const badgeOf = (page, path) =>
   page.$eval(`.review .rcard[data-path="${path}"] .rcard__stat`, (el) =>
@@ -116,6 +122,7 @@ runScenario('commit-review-bounds', async ({ page, log }) => {
   // Badges come from the host numstat, so they must equal git's own numbers exactly.
   for (const path of ['gen.txt', 'blob.txt', 'other.ts']) {
     const want = numstat[path];
+    await goToCard(page, path);
     const got = await badgeOf(page, path);
     log(`badge ${path}: got ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
     assert(
@@ -125,6 +132,7 @@ runScenario('commit-review-bounds', async ({ page, log }) => {
   }
 
   // gen.txt: prefix/suffix trim means an EXACT small diff — no approx notice, few rendered rows.
+  await goToCard(page, 'gen.txt');
   const gen = await page.$eval('.review .rcard[data-path="gen.txt"]', (el) => ({
     text: el.textContent ?? '',
     rows: el.querySelectorAll('.rline').length,
@@ -140,6 +148,7 @@ runScenario('commit-review-bounds', async ({ page, log }) => {
   );
 
   // blob.txt: 8000x8000 core is past MAX_LCS_CELLS → the approx whole-replacement notice.
+  await goToCard(page, 'blob.txt');
   const blobText = await page.$eval(
     '.review .rcard[data-path="blob.txt"]',
     (el) => el.textContent ?? '',

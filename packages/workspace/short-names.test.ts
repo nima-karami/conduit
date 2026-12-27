@@ -170,11 +170,13 @@ describe('a root stored through expandShortNames keeps confinement exactly as st
     const { deps } = volume(P, entries, real);
     const root = await expandShortNames('/home/RUNNER~1/proj', deps);
     expect(root).toBe('/home/runneradmin/proj');
-    expect((await previewVerdictForPath(`${root}/a.html`, root, file, osRealPath)).ok).toBe(true);
+    expect(
+      (await previewVerdictForPath(`${root}/a.html`, { root, real: root }, file, osRealPath)).ok,
+    ).toBe(true);
     // Before the fix: the root kept the alias and the realpath stage refused its own file.
     const before = await previewVerdictForPath(
       '/home/RUNNER~1/proj/a.html',
-      '/home/RUNNER~1/proj',
+      { root: '/home/RUNNER~1/proj', real: '/home/RUNNER~1/proj' },
       file,
       osRealPath,
     );
@@ -184,7 +186,12 @@ describe('a root stored through expandShortNames keeps confinement exactly as st
   it('rejects lexical traversal outside the canonical root', async () => {
     const { deps } = volume(P, entries, real);
     const root = await expandShortNames('/home/RUNNER~1/proj', deps);
-    const v = await previewVerdictForPath(`${root}/../../../etc/passwd`, root, file, osRealPath);
+    const v = await previewVerdictForPath(
+      `${root}/../../../etc/passwd`,
+      { root, real: root },
+      file,
+      osRealPath,
+    );
     expect(v).toMatchObject({
       ok: false,
       reason: 'blocked',
@@ -195,7 +202,12 @@ describe('a root stored through expandShortNames keeps confinement exactly as st
   it('still refuses a symlink inside the canonical root that points out (realpath stage)', async () => {
     const { deps } = volume(P, entries, real);
     const root = await expandShortNames('/home/RUNNER~1/proj', deps);
-    const v = await previewVerdictForPath(`${root}/out-link.html`, root, file, osRealPath);
+    const v = await previewVerdictForPath(
+      `${root}/out-link.html`,
+      { root, real: root },
+      file,
+      osRealPath,
+    );
     expect(v).toMatchObject({
       ok: false,
       reason: 'blocked',
@@ -208,7 +220,7 @@ describe('a root stored through expandShortNames keeps confinement exactly as st
     const root = await expandShortNames('/home/RUNNER~1/proj', deps);
     const v = await previewVerdictForPath(
       '/home/runneradmin/proj-evil/a.html',
-      root,
+      { root, real: root },
       file,
       osRealPath,
     );

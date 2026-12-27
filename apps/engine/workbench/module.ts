@@ -10,7 +10,6 @@ import {
   type PendingAsk,
   type ServerEvents,
 } from '@conduit/workspace/contracts/server-protocol';
-import { realLeaf } from '@conduit/workspace/path-guard';
 import type { HostToWebview } from '@conduit/workspace/protocol';
 import {
   createTerminalAttachmentStore,
@@ -39,7 +38,12 @@ import type { LibraryFor } from './library-part';
 import { createOutbox } from './outbox';
 import { parsed } from './part';
 import type { PersonMessageHandler } from './person-message-part';
-import { createPreviewTokens, previewStat, previewVerdictForRequest } from './preview/confine';
+import {
+  createPreviewTokens,
+  previewRealPath,
+  previewStat,
+  previewVerdictForRequest,
+} from './preview/confine';
 import { createResources } from './resources';
 import type { SessionEditsDeps } from './sessions/session-edits';
 import type { Shown } from './sessions/shown-state';
@@ -278,7 +282,7 @@ export function createWorkbenchModule(d: WorkbenchDeps): WorkbenchModule {
           address,
           roots,
           previewStat,
-          realLeaf,
+          previewRealPath,
         );
         if (verdict.ok) return verdict;
         return { ok: false, reason: verdict.reason, status: verdict.status };
