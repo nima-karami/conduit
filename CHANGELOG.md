@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Settings → About lets you choose the versions this computer is offered. **Stable** is as before. **Preview** brings every change soon after it is made, and something may break. A Preview shows its label at the version, and What's new shows its notes.
+
 ### Fixed
 
 - Library keeps the file you chose, and an edit you are typing, while Conduit reconnects. Before, each attempt to reach Conduit Cloud could put you back at the first file.
