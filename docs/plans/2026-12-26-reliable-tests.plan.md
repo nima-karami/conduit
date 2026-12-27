@@ -21,7 +21,7 @@ that shouldn't exist to begin with?"
 Not goals: paid or self-hosted runners, end-to-end tests on Macs, a faster unit suite.
 
 Not solved here: GitHub sometimes has no Mac free, and that job then shows red (13 of the failures
-below). It never blocks a release today. Semgrep's rules can also change overnight;
+below). It doesn't block the Windows and Linux release today. For Previews it could, so the release spec (§4) publishes those two without waiting for a Mac. Semgrep's rules can also change overnight;
 no such failure turned up in the measured week, so it stays as it is.
 
 ## What was measured
@@ -83,6 +83,22 @@ Rejected: counting any retry as a pass (a bug that fails half the time would pas
 quarantining after one flake (raises green runs from 39% to about 47%, because flakes are spread
 out); only cutting scenarios (200 scenarios would still be red one time in three); a limit on flaky scenarios per run (running
 again would get past it, and each one is judged on its own anyway).
+
+## Together with Preview and Stable releases
+
+The spec "Preview and Stable releases" (pull request 6) decides what results are used for. This plan decides how they are earned and kept.
+
+- **A Preview doesn't wait for this suite.** It needs the checks of `verify.yml` and a packaged app that opens. So a flake never holds one up, even before milestone 2.
+- **The nightly run on `main` earns the results for a Stable.** A Stable starts at a Preview's commit, and its version and notes don't change the build key, so
+  that night's passes count for 14 days. Only scenarios that depend on the tree, at most 42, and those without a result run again.
+- **A nightly failure blocks a Stable of that code, not the next Preview.** The fix changes the key, so the next night judges it afresh.
+- **Previews don't change keys.** Their version is written during the build and never committed. The Preview workflow is not a source of results.
+- **Two new checks belong to the release spec, not to this suite:** the installed app opens and starts a terminal (its §4), and a Preview works with
+  a machine on the last Stable (its §7). They test packages, so they have no scenario key and run for each Preview.
+
+**Order:** milestone 1, then Previews (slices 1 and 2 of the spec), then milestone 2, then Stable from a Preview (slice 3). Milestone 1 comes first because `main` will
+then require green checks, and a check that is red for another reason would stop every merge. Milestone 2 and slice 3 both change `release.mjs`, so they are not built at the same time.
+Milestones 3 and 4 fit anywhere in between.
 
 ## Data flow after milestone 2
 
@@ -342,7 +358,7 @@ Each starts with a test that shows the bug. No test is loosened for these.
 
 | Bug | State | Where to start |
 |---|---|---|
-| An open dropdown never updates; a returning machine stays greyed out | Confirmed in code | `packages/client/components/select-field.tsx`, then the sidebar row menu |
+| An open menu of a sidebar row never updates: an agent that has just stopped gets no Relaunch in it | Confirmed in code. The same bug in dropdowns was fixed in 0.84.0 (`052ffd22`) | `packages/client/sessions/sidebar.tsx`, then the menus `app.tsx` builds |
 | Input to a terminal that has not started yet is dropped while it says `running` | Described in the harness; `machine-page`, `typing-dropped-link` | Hold it until the terminal starts, or say "starting" |
 | A folder made while its machine is offline never appears | Four runs | `folder-browser` |
 | A new space can show twice | Not reproduced; `8cc6474e` may have fixed it | `packages/client/host/cloud-spaces.ts` |
@@ -379,14 +395,14 @@ After two weeks of milestone 2, count how often `--affected` chose less than eve
 Each task runs its named tests. Each slice runs its check. Each pull request runs `npm run verify`; slices 1.B, 2.C and 2.D also run the
 full suite remotely.
 
-Milestone 2 is done when a release is published using results earned on `main`, without a second full run.
+Milestone 2 is done when a release is published using results earned on `main`, without a second full run. If Stables from a Preview don't exist yet, a release prepared from the commit of a nightly run shows it.
 
 ## Review
 
 A separate reviewer without the backstory read the first version against the code and returned REVISE, with two blockers: a cancelled run became a
 permanent failure, and the rule for the scenario key tied 260 of 428 scenarios to the whole tree. Both were checked and
 hold. A second look found one more: a scenario that opens the launch folder was left out of the tree rule. All findings of both rounds are worked in. The reviewer has not
-read the text after the second round.
+read the text after the second round, nor the section on Preview and Stable releases.
 
 ## Going back
 
