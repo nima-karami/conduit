@@ -9527,7 +9527,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 21px;
+  /* The toggle is a target, so 24px at least (WCAG 2.5.8). */
+  min-height: 24px;
   padding: 0 8px 0 18px;
   /* Opaque, because the diff rows scroll under a stuck header. */
   background: var(--panel);
@@ -9541,6 +9542,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .rcard__toggle {
   position: relative;
   display: flex;
+  align-self: stretch;
   align-items: center;
   gap: 14px;
   flex: 1;
@@ -10149,7 +10151,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   align-items: center;
   justify-content: center;
   width: 24px;
-  height: 21px;
+  height: 24px;
   border: none;
   border-radius: var(--r-badge);
   background: transparent;
@@ -10158,6 +10160,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .rfold__count {
   flex: 1;
+  align-self: stretch;
   text-align: left;
   background: transparent;
   border: none;
@@ -11803,7 +11806,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--red);
 }
 .plancomment__text {
-  white-space: pre-wrap;
+  /* A space that hangs past the line's end would carry the strike-through out of the panel. */
+  white-space: break-spaces;
   overflow-wrap: anywhere;
 }
 .plancomment__row--resolved .plancomment__text {

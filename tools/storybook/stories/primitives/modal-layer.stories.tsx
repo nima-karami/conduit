@@ -28,11 +28,13 @@ const meta = {
   args: {
     onDismiss: fn(),
     children: (
-      <EmptyState
-        title="Workspace unavailable"
-        hint="Reconnect to open the documentation workspace."
-        variant="panel"
-      />
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Workspace unavailable">
+        <EmptyState
+          title="Workspace unavailable"
+          hint="Reconnect to open the documentation workspace."
+          variant="panel"
+        />
+      </div>
     ),
   },
 } satisfies Meta<typeof ModalLayer>;

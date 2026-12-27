@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { Segmented } from '../../../../packages/client/components/segmented';
 import { IconBranch, IconDoc, IconTerminal } from '../../../../packages/client/icons';
 import { LONG_TEXT } from '../../fixtures/base';
@@ -21,19 +21,24 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** The story's args, and so the choice, change a render after the input. */
+const chosen = (radio: HTMLElement) => waitFor(() => expect(radio).toBeChecked());
+const shown = (tab: HTMLElement) =>
+  waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'));
+
 export const Labels: Story = {
   play: async ({ canvas }) => {
     const first = canvas.getByRole('radio', { name: 'Comfortable' });
     const second = canvas.getByRole('radio', { name: 'Compact' });
     await userEvent.click(second);
-    await expect(second).toBeChecked();
+    await chosen(second);
     await userEvent.keyboard('{ArrowRight}');
-    await expect(first).toBeChecked();
+    await chosen(first);
     await expect(first).toHaveFocus();
     await userEvent.keyboard('{End}');
-    await expect(second).toBeChecked();
+    await chosen(second);
     await userEvent.keyboard('{Home}');
-    await expect(first).toBeChecked();
+    await chosen(first);
     await expect(second).toHaveAttribute('tabindex', '-1');
   },
 };
@@ -97,15 +102,9 @@ export const Tabs: Story = {
   play: async ({ canvas }) => {
     canvas.getByRole('tab', { name: 'Files' }).focus();
     await userEvent.keyboard('{ArrowRight}');
-    await expect(canvas.getByRole('tab', { name: 'Changes (3)' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    await shown(canvas.getByRole('tab', { name: 'Changes (3)' }));
     await userEvent.click(canvas.getByRole('tab', { name: 'History' }));
-    await expect(canvas.getByRole('tab', { name: 'History' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    await shown(canvas.getByRole('tab', { name: 'History' }));
   },
 };
 export const LongLabel: Story = {

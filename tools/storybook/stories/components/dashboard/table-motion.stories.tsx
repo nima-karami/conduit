@@ -42,25 +42,29 @@ function Table() {
             data-key={`group:${key}`}
             data-group={key}
           >
-            <button
-              type="button"
-              className="dtable__fold"
-              aria-expanded={!folded.includes(key)}
-              onClick={() =>
-                setFolded((was) =>
-                  was.includes(key) ? was.filter((one) => one !== key) : [...was, key],
-                )
-              }
-            >
-              <IconChevron size={14} />
-              {key}
-            </button>
+            <div role="rowheader" className="dtable__group-cell">
+              <h2>
+                <button
+                  type="button"
+                  className="dtable__fold"
+                  aria-expanded={!folded.includes(key)}
+                  onClick={() =>
+                    setFolded((was) =>
+                      was.includes(key) ? was.filter((one) => one !== key) : [...was, key],
+                    )
+                  }
+                >
+                  <IconChevron size={14} />
+                  {key}
+                </button>
+              </h2>
+            </div>
           </div>,
           ...(folded.includes(key)
             ? []
             : rows.map((name) => (
                 <div key={name} role="row" tabIndex={-1} data-key={name} data-group={key}>
-                  {name}
+                  <span role="gridcell">{name}</span>
                 </div>
               ))),
         ])}
