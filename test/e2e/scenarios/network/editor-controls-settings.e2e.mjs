@@ -217,10 +217,7 @@ async function messages(page, subject) {
   phase('Needs you and the Messages pane');
   await openNeedsYou(page);
   const bell = page.locator('.needs-dialog');
-  await bell
-    .getByRole('button', { name: /^History\b/ })
-    .first()
-    .click();
+  await bell.getByRole('radio', { name: 'History', exact: true }).click();
   await pressEscape(page);
   await bell.waitFor({ state: 'hidden' });
 

@@ -1,4 +1,8 @@
 /* The one segmented control. Rest rules score nothing (:where), so a state always lands. */
+/* Scores nothing, so where it stands can hide it. */
+:where(.segmented) {
+  display: inline-flex;
+}
 .segmented {
   --seg-h: calc(var(--density-topctl-h) - 3px);
   --seg-pad: 2px;
@@ -6,7 +10,6 @@
   /* The row scrolls, so an outer ring would be cut off. */
   --focus-ring: var(--focus-ring-inset);
   position: relative;
-  display: inline-flex;
   box-sizing: border-box;
   /* Never stretched by a column it sits in. */
   width: fit-content;

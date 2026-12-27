@@ -22,7 +22,7 @@ const chrome = (page) => ({
 async function oneSwitch(page) {
   for (const name of ['Dashboard', 'Editor'])
     assert.equal(
-      await page.getByRole('button', { name, exact: true }).filter({ visible: true }).count(),
+      await page.getByRole('radio', { name, exact: true }).filter({ visible: true }).count(),
       1,
       `one ${name} switch`,
     );

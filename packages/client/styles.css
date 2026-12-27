@@ -9594,7 +9594,24 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   white-space: nowrap;
 }
 /* Header action group: Open file (icon only) and Mark reviewed. Open side-by-side sits between
-   them as a plain .iconbtn, which only needs hiding with the others. */
+   them as a plain .iconbtn, which only needs hiding with the others. Until they show they take no
+   room from the file's name, and then they stand over the end of the row. */
+.rcard__actions {
+  position: absolute;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.rcard__head:is(:hover, :focus-within) .rcard__actions {
+  background: var(--panel);
+  pointer-events: auto;
+}
+.rcard--done .rcard__actions {
+  position: static;
+  pointer-events: auto;
+}
 .rcard__sbs {
   opacity: 0;
 }
@@ -9625,6 +9642,10 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   opacity: 1;
 }
 @media (hover: none) {
+  .rcard__actions {
+    position: static;
+    pointer-events: auto;
+  }
   .rcard__open,
   .rcard__reviewed,
   .rcard__sbs {

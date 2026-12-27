@@ -49,10 +49,13 @@ const stands = async (locator, what) => {
   assert(!covered, `${what}: nothing covers it after the move`);
 };
 
-/** The box two pictures differ in, for the message of a failure. */
+/** Out of 255: a rounded corner is drawn again after a move and rounds a step or two apart. */
+const UNSEEN = 2;
+
+/** The box two pictures differ in visibly, or null. */
 const differs = (page, a, b) =>
   page.evaluate(
-    async (pictures) => {
+    async ({ pictures, unseen }) => {
       const [one, two] = await Promise.all(
         pictures.map(async (data) => {
           const image = new Image();
@@ -67,15 +70,17 @@ const differs = (page, a, b) =>
       const xs = [];
       const ys = [];
       for (let i = 0; i < one.data.length; i += 4) {
-        if ([0, 1, 2].every((c) => one.data[i + c] === two.data[i + c])) continue;
+        if ([0, 1, 2].every((c) => Math.abs(one.data[i + c] - two.data[i + c]) <= unseen)) continue;
         xs.push((i / 4) % one.width);
         ys.push(Math.floor(i / 4 / one.width));
       }
+      if (one.width !== two.width || one.height !== two.height) return 'their size';
+      if (!xs.length) return null;
       const span = (values) =>
         `${values.reduce((x, y) => Math.min(x, y), Infinity)}-${values.reduce((x, y) => Math.max(x, y), 0)}`;
       return `${xs.length} pixels, x ${span(xs)}, y ${span(ys)}`;
     },
-    [a, b],
+    { pictures: [a, b], unseen: UNSEEN },
   );
 
 await runScenario('panel-motion', async ({ app, page }) => {
@@ -120,6 +125,9 @@ await runScenario('panel-motion', async ({ app, page }) => {
     'the focus stays when the move ends',
   );
   await search.fill('');
+  // The terminal is fitted a moment after the panels rest; a second time would follow at once.
+  await pollUntil(() => page.evaluate(() => window.__resizes > 0), 5000);
+  await page.waitForTimeout(500);
   const resizes = await page.evaluate(() => window.__resizes);
   assert(resizes === 1, `the terminal is resized once for the whole move, not ${resizes} times`);
 
@@ -141,9 +149,11 @@ await runScenario('panel-motion', async ({ app, page }) => {
   );
 
   // Each change comes while the one before is still moving.
-  await moves(page, 'page', 'to the Dashboard, back and there again', async () => {
-    for (const name of ['Dashboard', 'Editor', 'Dashboard', 'Editor'])
-      await page.getByRole('radio', { name, exact: true }).click();
+  await moves(page, 'page', 'to Settings, back and there again', async () => {
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press('Control+,');
+      await page.locator('.settings-page__back').click();
+    }
   });
   await stands(terminal, 'the terminal after changes that were interrupted');
   assert(
@@ -245,16 +255,17 @@ await runScenario('panel-motion', async ({ app, page }) => {
   const moving = await picture();
   await page.keyboard.press('Escape');
   await motionAtRest(page, 'the closed account menu');
-  assert(moving !== (await picture()), 'the picture shows the menu');
+  assert((await differs(page, moving, await picture())) !== null, 'the picture shows the menu');
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await account.click();
   await items.first().waitFor();
   assert((await inMotion(page)) === 0, 'with motion reduced the menu is simply there');
   const still = await picture();
+  const difference = await differs(page, moving, still);
   assert(
-    moving === still,
-    `at rest the picture is the same with motion on and off, not different in ${await differs(page, moving, still)}`,
+    difference === null,
+    `at rest the picture is the same with motion on and off, not different in ${difference}`,
   );
   await page.keyboard.press('Escape');
   assert(!(await pressAndLook(files(page))), 'with motion reduced a panel does not move');

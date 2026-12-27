@@ -64,7 +64,12 @@ function prepareRepository(repo) {
 async function ownNetwork(page, name) {
   const dashboard = page.getByRole('navigation', { name: 'Dashboard', exact: true });
   await dashboard.getByRole('button', { name: /^People\b/ }).click();
-  await page.getByRole('button', { name: `${name} Owner`, exact: true }).waitFor();
+  await page
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+    .locator('[data-column="role"]')
+    .getByText('Owner', { exact: true })
+    .waitFor();
   const info = await page.evaluate(async () => {
     const account = await fetch('/v2/account').then((response) => response.json());
     const directory = await fetch('/v2/directory').then((response) => response.json());

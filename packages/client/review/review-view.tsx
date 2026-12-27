@@ -3080,50 +3080,52 @@ const ReviewFileCard = memo(function ReviewFileCard({
             )}
           </span>
         </button>
-        {allowDiskOpen && (
-          <button
-            type="button"
-            className="rcard__open"
-            title="Open this file in the editor"
-            aria-label={`Open ${change.path} in the editor`}
-            onClick={() => onJumpToHunk(abs, review?.hunks[0]?.startNewLine ?? 1)}
-            {...middleClickProps(() =>
-              onJumpToHunk(abs, review?.hunks[0]?.startNewLine ?? 1, 'background'),
-            )}
-          >
-            <IconExternal size={13} />
-          </button>
-        )}
-        {allowDiskOpen && onOpenDiff && !diff?.binary && !diff?.image && (
-          <button
-            type="button"
-            className="iconbtn iconbtn--sm rcard__sbs"
-            aria-label="Open side-by-side diff"
-            title="Open side-by-side diff"
-            onClick={() => onOpenDiff(abs)}
-            {...middleClickProps(() => onOpenDiff(abs, 'background'))}
-          >
-            <IconSplit size={13} />
-          </button>
-        )}
-        {showMarks && (
-          <button
-            type="button"
-            className="rcard__reviewed"
-            aria-pressed={reviewed}
-            disabled={!canMark}
-            title={
-              canMark
-                ? reviewed
-                  ? 'Clear the reviewed mark'
-                  : 'Mark this file reviewed (m)'
-                : 'Loading diff…'
-            }
-            onClick={() => onToggleReviewed(change)}
-          >
-            {reviewed ? 'Reviewed' : 'Mark reviewed'}
-          </button>
-        )}
+        <div className="rcard__actions">
+          {allowDiskOpen && (
+            <button
+              type="button"
+              className="rcard__open"
+              title="Open this file in the editor"
+              aria-label={`Open ${change.path} in the editor`}
+              onClick={() => onJumpToHunk(abs, review?.hunks[0]?.startNewLine ?? 1)}
+              {...middleClickProps(() =>
+                onJumpToHunk(abs, review?.hunks[0]?.startNewLine ?? 1, 'background'),
+              )}
+            >
+              <IconExternal size={13} />
+            </button>
+          )}
+          {allowDiskOpen && onOpenDiff && !diff?.binary && !diff?.image && (
+            <button
+              type="button"
+              className="iconbtn iconbtn--sm rcard__sbs"
+              aria-label="Open side-by-side diff"
+              title="Open side-by-side diff"
+              onClick={() => onOpenDiff(abs)}
+              {...middleClickProps(() => onOpenDiff(abs, 'background'))}
+            >
+              <IconSplit size={13} />
+            </button>
+          )}
+          {showMarks && (
+            <button
+              type="button"
+              className="rcard__reviewed"
+              aria-pressed={reviewed}
+              disabled={!canMark}
+              title={
+                canMark
+                  ? reviewed
+                    ? 'Clear the reviewed mark'
+                    : 'Mark this file reviewed (m)'
+                  : 'Loading diff…'
+              }
+              onClick={() => onToggleReviewed(change)}
+            >
+              {reviewed ? 'Reviewed' : 'Mark reviewed'}
+            </button>
+          )}
+        </div>
       </header>
 
       {!collapsed && (

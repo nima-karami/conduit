@@ -35,7 +35,7 @@ export const click = async (page, locator, name) => {
  * Runs `steps` once Sam has the agent open and the owner, at the machine itself, has control.
  */
 export function takeControl(label, steps) {
-  const control = async ({ page: owner, guest, cloud, owner: { network }, local, directory }) => {
+  const control = async ({ page: owner, guest, cloud, owner: { network }, local }) => {
     await observeTerminals(owner);
     const session = await openSession(owner, { path: fixtureMkdtemp('take-control-') });
     const share = (level) =>
@@ -57,7 +57,6 @@ export function takeControl(label, steps) {
         },
       );
     await share('control');
-    const machine = (await directory()).machines.find((m) => m.id === local).name;
 
     /** Real keys, in whichever window is in front. */
     const typeIn = async (page, text) => {
@@ -95,7 +94,7 @@ export function takeControl(label, steps) {
           .getByRole('button', { name: /^Machines\b/ })
           .click();
         const title = (await guest.directory()).sessions.find((s) => s.session === session).title;
-        await openAgentOnMachine(sam, machine, title);
+        await openAgentOnMachine(sam, { id: local }, title);
         await onTop(sam, take(sam), 'Take control for Sam');
         await onTop(sam, picture(sam, 'Owner'), 'The picture of the owner');
         await steps({ owner, sam, share, arrives, typeIn, printed, goesNowhere });

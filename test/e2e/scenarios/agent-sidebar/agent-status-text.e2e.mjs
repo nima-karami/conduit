@@ -123,13 +123,12 @@ await runScenario('agent-status-text', async ({ page, log }) => {
     'attend request did not resolve',
   );
   await page.getByRole('radio', { name: /^Open \(/ }).focus();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowRight');
   const history = page.getByRole('radio', { name: 'History', exact: true });
   assert(
     await history.evaluate((button) => document.activeElement === button),
-    'Tab did not reach History',
+    'the arrow did not reach History',
   );
-  await page.keyboard.press('Enter');
   await quote.filter({ hasText: after }).waitFor({ timeout: 20_000 });
   log('quote below heading, same request after update, text preserved in History');
 });

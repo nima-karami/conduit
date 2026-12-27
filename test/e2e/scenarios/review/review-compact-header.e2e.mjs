@@ -78,6 +78,12 @@ runScenario('review-compact-header', async ({ page, log }) => {
     'a single-repo Review has no repo chip',
   );
 
+  // What only shows under the pointer takes no room from the name.
+  const names = await page
+    .locator('.review .rcard__file')
+    .evaluateAll((all) => all.map((el) => [el.textContent, el.scrollWidth <= el.clientWidth]));
+  assert(names.length > 0 && names.every(([, whole]) => whole), `cut names: ${names}`);
+
   const head = await overflowMeasure(page, '.review__head');
   assert(!!head, '.review__head must be present');
   log(`head scrollWidth=${head.scrollWidth} clientWidth=${head.clientWidth}`);
