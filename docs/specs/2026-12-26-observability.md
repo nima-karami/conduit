@@ -78,12 +78,12 @@ Measured on 2026-12-26 at `6dd2a1333`. "Real logs" are one computer's files, 202
 |---|---|---|---|
 | `time` | Timestamp | `2026-12-26T21:30:58.341Z` | UTC |
 | `severity` | SeverityText | `ERROR` | TRACE, DEBUG, INFO, WARN, ERROR, FATAL |
-| `event` | EventName | `pty.spawn` | From a fixed list. The thing to count and group by |
+| `event` | EventName | `pty.spawn` | Made from scope and message, which is fixed text. The thing to count and group by |
 | `message` | Body | `Terminal started` | Fixed text. Values go in `attributes` |
 | `scope` | InstrumentationScope | `pty` | As today |
 | `trace_id` | TraceId | 32 hex digits | Present when the record belongs to an action |
 | `service`, `version`, `instance` | Resource | `conduit-server`, `0.84.0`, a random id per start | `instance` separates two runs |
-| `attributes` | Attributes | `{ "session_id": "…", "call_id": "…", "duration_ms": 41 }` | See §5 for what may be in it |
+| `attributes` | Attributes | `{ "sessionId": "…", "callId": "…", "durationMs": 41 }` | See §5 for what may be in it |
 | `error` | `exception.*` attributes | `{ "type", "code", "frames", "group" }` | See Errors. Never the error's text |
 
 **Correlation**
@@ -223,7 +223,7 @@ Enforced in several ways, so that one mistake is not enough to leak:
 | Old and new record shapes in one folder | Copy diagnostics reads both for one release |
 | Another machine runs an older version | Its log has no call id, so that step can't be followed. Nothing fails |
 | Google can't be reached | The journal keeps 200 MB. Conduit Cloud never waits for a log to be sent |
-| Logging switched off | Nothing is written, uncaught errors included. Conduit Cloud has no such switch |
+| Logging switched off | The app and server write nothing, uncaught errors included. The supervisor still notes server exits, as the tray log does. Conduit Cloud has no such switch |
 
 ## 7. Defaults and settings
 
@@ -241,7 +241,7 @@ Each slice is useful alone and is released alone.
 | # | Slice | Contains | Depends on |
 |---|---|---|---|
 | 1 | **Fix what we have** ([plan](../plans/2026-12-26-logging-slice-1.plan.md)) | Scroll debugging removed; both logs bounded by size and age; one redaction for both; files readable by their user only | — |
-| 2 | **One record, better errors** | Shared shape and writer; error helper and groups; uncaught errors in every process; supervisor output kept in a file; new Copy diagnostics | 1 |
+| 2 | **One record, better errors** ([plan](../plans/2026-12-26-logging-slice-2.plan.md)) | Shared shape and writer; error helper and groups; uncaught errors in every process; supervisor output kept in a file; new Copy diagnostics | 1 |
 | 3 | **Follow an action** | Trace id between app and server; call, session and connection ids logged on both machines; `traceparent` to Conduit Cloud | 2 |
 | 4 | **Conduit Cloud speaks** | Every Cloud writer uses the shared shape, with route, result and time; declared fields; `health.summary`; journal limit; marker test | 2 |
 | 5 | **Google Cloud Logging** | Agent memory measured; logs and Error Reporting on; alerts for errors, restarts, disk and memory. The lead or owner makes the cloud changes | 4, owner's yes |
@@ -292,7 +292,7 @@ Scenario: Nothing private reaches a log
 
 - ASSUMED: Conduit Cloud's log volume is far below 50 GiB a month. Slice 4 measures it.
 - ASSUMED: the server has room for a log agent. Its real memory use was not read; that needs server access.
-- ASSUMED: stacks from the packaged app can be mapped to source. Not checked; slice 2 must.
+- Frames from the packaged app keep readable function names, since the build doesn't minify. Exact source lines need that build's sourcemap.
 - ASSUMED: the browser client drops its log lines, read from the code and not run.
 - The log counts come from one Linux computer. macOS and Windows were not measured.
 - Trials ran locally with made-up records. No accounts or cloud resources were made.
