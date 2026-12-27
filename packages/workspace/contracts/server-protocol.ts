@@ -99,6 +99,8 @@ export const SERVER_RESTART_EXIT_WAIT_MS = 30_000;
 export const STOP_ALL_CONNECT_TIMEOUT_MS = 5_000;
 /** The stopping transition's kill and persist steps after the settle (D32). */
 export const STOP_KILL_PERSIST_BUDGET_MS = 5_000;
+/** A timed message being typed gets this long to finish. It runs beside the launch settle, and is shorter. */
+export const TIMER_SETTLE_ON_STOP_MS = 6_000;
 /** The whole stopping transition: settle, then kill and persist. */
 export const STOP_TRANSITION_BUDGET_MS = LAUNCH_SETTLE_ON_STOP_MS + STOP_KILL_PERSIST_BUDGET_MS;
 /**
@@ -264,6 +266,8 @@ export type SessionMutation =
   | { op: 'addRoot'; path: string }
   | { op: 'removeRoot'; path: string }
   | { op: 'replaceRoot'; from: string; to: string }
+  /** Replaces a folder that is gone, the home or an attached one. */
+  | { op: 'locate'; from: string; to: string }
   | {
       op: 'setProject';
       projectId: string | null;

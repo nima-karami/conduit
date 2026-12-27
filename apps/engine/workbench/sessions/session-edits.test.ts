@@ -74,6 +74,38 @@ describe('session edits from another device', () => {
     ).rejects.toThrow();
     expect(run).not.toHaveBeenCalled();
   });
+  it.each([
+    ['session:retryLaunch', 'sessions.retryLaunch', {}],
+    ['session:discardLaunch', 'sessions.discardLaunch', {}],
+    [
+      'session:resolveConversationResume',
+      'sessions.resolveConversationResume',
+      { refusalId: 'r', action: 'start-new' },
+    ],
+  ] as const)(
+    '%s reaches the engine for a person who may start agents',
+    async (type, method, more) => {
+      const { part, run } = setup();
+      await part.post({ type, sessionId: 'a', ...more }, reach);
+      expect(run).toHaveBeenCalledWith(
+        method,
+        { sessionId: 'a', ...more },
+        ...(type === 'session:discardLaunch' ? [] : [expect.any(Function)]),
+      );
+      const agent = setup('agent');
+      await expect(async () =>
+        agent.part.post({ type, sessionId: 'a', ...more }, reach),
+      ).rejects.toThrow();
+      expect(agent.run).not.toHaveBeenCalled();
+    },
+  );
+  it('says when a launch asked for again could not start', async () => {
+    const { part, run } = setup();
+    run.mockResolvedValueOnce({ ok: false, sessionId: 'a' });
+    await expect(part.post({ type: 'session:retryLaunch', sessionId: 'a' }, reach)).rejects.toThrow(
+      'could not start',
+    );
+  });
   it('reparents both named sessions and replies', async () => {
     const { part, run, emit } = setup();
     await part.post(

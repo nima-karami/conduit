@@ -145,7 +145,7 @@ const MESSAGING_SCHEMAS: readonly ToolSchema[] = [
   {
     name: 'list_sessions',
     description:
-      'List the Conduit sessions you can message (handle, label, agent, project = its space, roots, ' +
+      'List the Conduit sessions you can message (handle, label, agent, project = its space, roots if on this machine, ' +
       'presence) ' +
       'plus the human, handle "you". Your own session is marked self.',
     inputSchema: { ...OBJECT, properties: {} },

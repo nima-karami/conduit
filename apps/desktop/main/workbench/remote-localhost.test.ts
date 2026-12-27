@@ -512,7 +512,10 @@ describe('loopback addresses', () => {
     const code = new Promise((resolve) => ws.once('close', resolve));
     ws.close(4000);
     expect(await code).toBe(4000);
-    expect(s.remote.asked.at(-1)?.message).toMatchObject({ t: 'ws-close', code: 4000 });
+    // This end can be closed before the proxy's, which tells the agent's machine only then.
+    await vi.waitFor(() =>
+      expect(s.remote.asked.at(-1)?.message).toMatchObject({ t: 'ws-close', code: 4000 }),
+    );
     expect(s.seen).toEqual([]);
   });
 

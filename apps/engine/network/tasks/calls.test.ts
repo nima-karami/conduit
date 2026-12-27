@@ -533,6 +533,17 @@ it('mail that comes back can be sealed again, or its sender hears that it never 
   expect(b.calls.returned(request)).toBeNull();
 });
 
+it('refuses a call that names another machine than its caller proved to be, and delivers nothing', async () => {
+  const { a, b } = setup();
+  const who = { via: 'agent', person, device: b.machine, session: 'lead' } as const;
+  const body = { tool: 'send_message', to: a.at('other'), text: 'Forged order' } as const;
+  const call = (from: AgentCall['from']) => ({ id: randomUUID(), from, task: null, body });
+  expect(await a.calls.receive(call(a.at('lead')), who)).toMatchObject({ error: 'no_access' });
+  expect(a.inbox).toEqual([]);
+  expect(await a.calls.receive(call(b.at('lead')), who)).toMatchObject({ ok: true });
+  expect(a.inbox).toHaveLength(1);
+});
+
 it('one machine is heard so often, whichever names its agents have, and the others as before', async () => {
   const { a, b } = setup();
   const say = (session: string) =>

@@ -44,6 +44,10 @@ export const Empty: Story = {
   ...Populated,
   parameters: { host: messagesHost('empty') },
 };
+export const MaybeNotDelivered: Story = {
+  ...Populated,
+  parameters: { host: messagesHost('maybe-not-delivered') },
+};
 export const HistoryAvailable: Story = {
   ...Populated,
   parameters: { host: messagesHost('ended') },

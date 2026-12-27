@@ -19,11 +19,13 @@ function setup(
   let event: (e: NetworkEvent) => void = () => {};
   const received = vi.fn();
   const closed = vi.fn();
+  const accepted = new Set<Channel>();
   const server = createChannels({
     first: false,
     post: (f) => client.receive(f),
     accept(ch: Channel) {
       ch.onClose(closed);
+      accepted.add(ch);
       ch.onMessage((body) => received(JSON.parse(body), ch));
     },
   });
@@ -77,6 +79,9 @@ function setup(
     closeSession,
     offState,
     offEvent,
+    closeChannels() {
+      for (const ch of accepted) ch.close('machine_offline');
+    },
     state(value: typeof online) {
       online = value;
       change();
@@ -882,6 +887,66 @@ it('reconciles missed presence, access loss and restoration from snapshots', () 
   refresh();
   s.transport.post(start);
   expect(s.open).toHaveBeenCalledTimes(2);
+  s.transport.close();
+});
+it.each(['the channel', 'the whole line'])(
+  'asks for the list again after %s dropped while none of its agents is on screen',
+  async (what) => {
+    vi.useFakeTimers();
+    const s = setup();
+    const list = (name: string) =>
+      s.received.mock.lastCall?.[1].send(
+        JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one', name }] } }),
+      );
+    s.transport.refresh(shared());
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(0);
+    await list('Old name');
+    s.transport.post({ type: 'visible', ids: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    s.received.mockClear();
+    if (what === 'the channel') s.closeChannels();
+    else {
+      s.state(false);
+      s.state(true);
+      s.transport.refresh(shared());
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.received.mock.calls.map(([message]) => message)).toEqual([
+      { post: { type: 'visible', ids: [] } },
+    ]);
+    await list('New name');
+    expect(s.emit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessions: [{ id: sessionId, name: 'New name' }] }),
+      machine,
+    );
+    s.transport.close();
+  },
+);
+it('still asks for the list after a drop when another agent there is no longer waited for', async () => {
+  vi.useFakeTimers();
+  const s = setup();
+  const two = { machine, session: 'two', access: 'control' as const };
+  const directory = { machines: shared().machines, sessions: [...shared().sessions, two] };
+  s.transport.refresh(directory);
+  s.transport.post({ type: 'visible', ids: [sessionId] });
+  await vi.advanceTimersByTimeAsync(0);
+  await s.received.mock.lastCall?.[1].send(
+    JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one' }] } }),
+  );
+  s.transport.post({ type: 'visible', ids: [] });
+  s.state(false);
+  const controller = new AbortController();
+  void s.transport.attachSession(qualify(machine, 'two'), 'restore', controller.signal);
+  controller.abort();
+  await vi.advanceTimersByTimeAsync(0);
+  s.received.mockClear();
+  s.state(true);
+  s.transport.refresh({ ...directory });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(s.received.mock.calls.map(([message]) => message)).toEqual([
+    { post: { type: 'visible', ids: [] } },
+  ]);
   s.transport.close();
 });
 it('silently restores automatic facts after reconnect', async () => {

@@ -65,6 +65,23 @@ function spyFs(
 }
 
 describe('snapshotAttachment', () => {
+  it('attaches nothing once its name leads to another file, also inside', async () => {
+    const [folder, kept] = [path.join(home, 'swapped'), path.join(home, 'swapped-before')];
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, 'spec.md'), 'first');
+    const { f } = spyFs();
+    const attaching = snapshotAttachment(sender(), 'swapped/spec.md', {
+      ...f,
+      async open(file) {
+        const opened = await f.open(file);
+        fs.renameSync(folder, kept);
+        fs.symlinkSync(path.join(home, 'docs'), folder, 'junction');
+        return opened;
+      },
+    });
+    expect(code(await attaching)).toBe('path_unreadable');
+  });
+
   it('relative path resolves against home', async () => {
     const r = await snapshotAttachment(sender(), 'docs/spec.md');
     expect(r.ok && r.value).toMatchObject({ name: 'spec.md', sha256: sha('# spec\n') });

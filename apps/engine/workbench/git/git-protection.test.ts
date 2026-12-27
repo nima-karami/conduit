@@ -137,6 +137,7 @@ it.each(['owner', 'filtered'] as const)(
       emit: (m) => sent.push(m),
       trash: vi.fn(),
       moves: createUnfinishedMoves(join(top, 'unfinished-moves')),
+      deleting: join(top, 'deleting'),
       ignored: { names: async () => new Set(), below: async () => new Set() },
       watch: () => ({ set: vi.fn(), close: vi.fn() }),
     });
@@ -211,6 +212,7 @@ async function remoteHome(files: 'owner' | 'filtered' = 'filtered') {
     roots,
     emit,
     moves: createUnfinishedMoves(join(top, 'unfinished-moves')),
+    deleting: join(top, 'deleting'),
     trash: vi.fn(),
     ignored: { names: async () => new Set(), below: async () => new Set() },
     watch: () => ({ set: vi.fn(), close: vi.fn() }),

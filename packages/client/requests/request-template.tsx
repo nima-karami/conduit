@@ -4,6 +4,7 @@ import type {
   RequestAnswerResult,
   RequestView,
 } from '@conduit/workspace/conduit-mcp/request-types';
+import { UNCONFIRMED_SEND_KEY } from '@conduit/workspace/conduit-mcp/request-types';
 import {
   type JSX,
   type KeyboardEvent,
@@ -206,6 +207,9 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
   const conduit = isConduit(r);
   // Conduit's own question about no one agent: nobody reads words, and Skip would decide it.
   const unasked = r.requester === 'conduit' && r.session === null;
+  // Conduit asks these, not the agent, and nobody reads words typed here.
+  const ownQuestion =
+    unasked || (r.requester === 'conduit' && r.contentKey.startsWith(UNCONFIRMED_SEND_KEY));
   const quoted = !conduit;
   const ended = r.state !== 'open';
   const editKey = `${r.id}#draft`;
@@ -337,7 +341,7 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
 
   const contextFrame = (
     <>
-      {!unasked && <p className="reqtpl-title">{r.title}</p>}
+      {!ownQuestion && <p className="reqtpl-title">{r.title}</p>}
       {r.body !== '' && <div className="reqtpl-body">{r.body}</div>}
     </>
   );
@@ -395,7 +399,7 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
         <div className="reqtpl-head__main">
           <div className="reqtpl-head__line">
             <h2 id={titleId} tabIndex={-1} className="reqtpl-head__title">
-              {unasked ? r.title : sentenceOf(r, handle)}
+              {ownQuestion ? r.title : sentenceOf(r, handle)}
             </h2>
             {conduit && (
               <span className="reqtpl-chip">
@@ -502,7 +506,7 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
               </div>
             )}
 
-            {(r.kind === 'confirm' || r.kind === 'choose') && !unasked && (
+            {(r.kind === 'confirm' || r.kind === 'choose') && !ownQuestion && (
               <div className="reqtpl-field">
                 <label className="reqtpl-field__label" htmlFor={ownId}>
                   {ownLabel}

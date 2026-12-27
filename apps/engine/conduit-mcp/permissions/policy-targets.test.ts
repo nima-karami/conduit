@@ -18,6 +18,7 @@ const deps: TargetDeps = {
   sessionByHandle: (h) => SESSIONS[h] ?? Object.values(SESSIONS).find((x) => x.id === h) ?? null,
   childrenOf: () => CHILDREN,
   realPath: (p) => (p === '/link' ? '/real' : p.startsWith('/w/') || p === '/gone' ? p : null),
+  placeOf: (p) => (p === '/link/new' ? '/real/new' : p.startsWith('/lost') ? null : p),
 };
 const caller: TargetCaller = { sessionId: 's-caller', home: '/w/a' };
 
@@ -160,6 +161,21 @@ describe('captureTargets', () => {
     expect(snapshot.changedPath()).toBeNull();
     present = false;
     expect(snapshot.changedPath()).toBe('/real');
+  });
+});
+
+describe('a path the system has no real path for', () => {
+  const capture = (path: string) => captureTargets('open_session', { path }, caller, deps);
+
+  it('judges a missing folder where it would be, not by the link on its way', () => {
+    const snapshot = capture('/link/new');
+    expect(snapshot.targets).toMatchObject([{ path: '/real/new', folder: '/real/new' }]);
+    expect(snapshot.unplacedPath()).toBeNull();
+  });
+
+  it('names one that is there and has no place', () => {
+    expect(capture('/lost/x').unplacedPath()).toBe('/lost/x');
+    expect(capture('/link').unplacedPath()).toBeNull();
   });
 });
 

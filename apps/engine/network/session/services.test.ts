@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -1015,6 +1016,192 @@ it.each(['full', 'lite'] as const)(
   60_000,
 );
 
+it('an agent that opens one on its own machine with a task directs it, and both can write to each other', async () => {
+  const engine = await startEngine({ listen: true });
+  const { machine: here } = await engine.join();
+  const lead = await agentOf(engine);
+  const answer = z.object({ structuredContent: z.looseObject({}) });
+  const use = async (agent: typeof lead, name: string, args: object) =>
+    answer.parse(await agent.call(name, args)).structuredContent;
+  const opened = z.object({ session_id: z.string(), task: z.string() }).parse(
+    await use(lead, 'open_session', {
+      path: engine.work,
+      agent: 'claude',
+      message: 'Check the numbers',
+      requestId: randomUUID(),
+      parentTask: 'none',
+    }),
+  );
+  const worker = await connectAgent(engine, opened.session_id);
+  const { sessions } = z
+    .object({
+      sessions: z.array(
+        z.object({ handle: z.string(), session_id: z.string(), opened_by: z.string().nullable() }),
+      ),
+    })
+    .parse(await use(worker, 'list_sessions', {}));
+  const row = (id: string) => sessions.find((s) => s.session_id === id);
+  expect(row(worker.session)?.opened_by).toBe(row(lead.session)?.handle);
+  // Its reach is judged first, and no window is open here for the check that follows.
+  expect(await use(lead, 'read_screen', { session: row(worker.session)?.handle })).toMatchObject({
+    error: { code: 'window_not_ready' },
+  });
+  await use(lead, 'send_message', {
+    to: [row(worker.session)?.handle],
+    body: 'And the dates',
+    requestId: randomUUID(),
+    parentTask: 'none',
+  });
+  const { messages } = z
+    .object({ messages: z.array(z.object({ from: z.string(), body: z.string() })) })
+    .parse(await use(worker, 'read_inbox', {}));
+  const fromParent = {
+    from: row(lead.session)?.handle,
+    body: expect.stringContaining('your parent (the agent that directs this session)'),
+  };
+  expect(messages).toMatchObject([fromParent, fromParent]);
+  expect(
+    await use(worker, 'send_message', { to: [`${lead.session}@${here}`], body: 'Which year?' }),
+  ).toMatchObject({ recipients: [{ status: 'queued' }] });
+}, 60_000);
+
+it('another machine cannot speak as an agent here: its message is refused and never stored', async () => {
+  const engine = await startEngine({ listen: true });
+  const { machine: here } = await engine.join();
+  const lead = await agentOf(engine);
+  const victim = await agentOf(engine);
+  const device = await engine.cloud.device(engine.owner.id, 'engine', 'Other');
+  const peer = engine.cloud.connect(device);
+  await vi.waitFor(() => expect(peer.state()).toBe('online'), soon);
+  const say = async (from: { machine: string; session: string }, text: string) => {
+    const channel = await vi.waitFor(() => peer.open(here, 'rpc', 'agent'), soon);
+    const heard = vi.fn();
+    channel.onMessage((body) => heard(JSON.parse(body)));
+    channel.onClose((reason) => heard({ closed: reason }));
+    const body = { tool: 'send_message', to: { machine: here, session: victim.session }, text };
+    // Refusing closes the channel, which can end the send too.
+    const sent = channel.send(JSON.stringify({ id: randomUUID(), from, task: null, body }));
+    await Promise.allSettled([sent]);
+    await vi.waitFor(() => expect(heard).toHaveBeenCalled(), soon);
+    return heard.mock.calls[0][0];
+  };
+  const forged = await say({ machine: here, session: lead.session }, 'Forged order');
+  expect(forged).toEqual({ closed: 'no_access' });
+  // The same call under its own name arrives, so it was the name that was refused.
+  const honest = { machine: device.id, session: lead.session };
+  expect(await say(honest, 'Honest words')).toMatchObject({ ok: true });
+  const inbox = z
+    .object({
+      structuredContent: z.object({
+        messages: z.array(z.object({ from: z.string(), body: z.string() })),
+      }),
+    })
+    .parse(await victim.call('read_inbox', { unread_only: false })).structuredContent.messages;
+  expect(inbox).toEqual([
+    { from: `${lead.session}@${device.id}`, body: expect.stringContaining('Honest words') },
+  ]);
+  await engine.services().core.persist();
+  const folder = join(engine.userData, 'conduit-mcp');
+  const stored = readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))
+    .join('');
+  expect(stored).toContain('Honest words');
+  expect(stored).not.toContain('Forged order');
+}, 60_000);
+
+it("the owner changes an agent's folders from another device, and a guest with Control adds none", async () => {
+  const e = await startEngine({ listen: true });
+  const { machine } = await e.join();
+  const { session } = await agentOf(e);
+  const extra = join(e.userData, '..', `extra-${randomUUID()}`);
+  mkdirSync(extra);
+  onTestFinished(() => rmSync(extra, { recursive: true, force: true }));
+  const guest = e.cloud.person('Guest');
+  e.cloud.addMember(e.owner.network, guest.id);
+  const on = { kind: 'session', machine, session } as const;
+  e.cloud.setGrants([
+    {
+      by: e.owner.id,
+      to: guest.id,
+      network: e.owner.network,
+      on,
+      level: 'control',
+      agentsToo: false,
+    },
+  ]);
+  const clientOf = async (person: string) =>
+    workbench(e.cloud.connect(await e.cloud.device(person, 'client')), machine);
+  let last = 7000;
+  const ask = async (client: Awaited<ReturnType<typeof clientOf>>, message: object) => {
+    const requestId = ++last;
+    await client.post({ ...message, sessionId: session, requestId });
+    return vi.waitFor(() => {
+      const answer = client.messages.find((m) => m.requestId === requestId);
+      if (!answer) throw Error('No answer yet');
+      return answer;
+    }, soon);
+  };
+  const folders = () => {
+    const row = sessionsOf(e).find(({ id }) => id === session);
+    return row && { home: row.home, roots: row.roots };
+  };
+  const before = folders();
+  const theirs = await clientOf(guest.id);
+  for (const type of ['session:addRoot', 'session:setHome'])
+    expect(await ask(theirs, { type, path: extra })).toMatchObject({ ok: false });
+  expect(folders()).toEqual(before);
+
+  const own = await clientOf(e.owner.id);
+  const add = { type: 'session:addRoot', path: extra };
+  expect(await ask(own, add)).toMatchObject({ type: 'session:opResult', ok: true });
+  expect(folders()?.roots).toEqual([extra]);
+  expect(await ask(own, add)).toMatchObject({ ok: false, reason: 'duplicate' });
+  expect(await ask(own, { type: 'session:setHome', path: extra })).toMatchObject({ ok: true });
+  expect(folders()).toEqual({ home: extra, roots: [before?.home] });
+  const remove = { type: 'session:removeRoot', path: before?.home };
+  expect(await ask(own, remove)).toMatchObject({ ok: true });
+  expect(folders()).toEqual({ home: extra, roots: [] });
+  // Locate for a folder that is gone: first the home, then an attached one.
+  const [home, moved, attached] = ['home', 'moved', 'attached'].map((name) => join(extra, name));
+  for (const folder of [home, moved, attached]) mkdirSync(folder);
+  const locate = (path: string, to?: string) => ({ type: 'session:locateFolder', path, to });
+  expect(await ask(theirs, locate(extra, home))).toMatchObject({ ok: false });
+  expect(await ask(own, locate(extra))).toMatchObject({ ok: false, reason: 'server-unavailable' });
+  expect(folders()).toEqual({ home: extra, roots: [] });
+  for (let i = 0; i < 2; i++)
+    expect(await ask(own, locate(extra, home))).toMatchObject({
+      type: 'session:locateResult',
+      ok: true,
+      path: home,
+    });
+  expect(folders()).toEqual({ home, roots: [] });
+  await ask(own, { type: 'session:addRoot', path: attached });
+  rmSync(attached, { recursive: true });
+  expect(await ask(own, locate(attached, join(extra, 'none')))).toMatchObject({
+    ok: false,
+    reason: 'not-found',
+  });
+  expect(await ask(own, locate(attached, moved))).toMatchObject({ ok: true });
+  expect(folders()).toEqual({ home, roots: [moved] });
+  // Control lets a guest type, but not arm a resume that would outlast their access.
+  const autoResume = () => sessionsOf(e).find(({ id }) => id === session)?.autoResume;
+  const resume = { type: 'timer:setSessionAutoResume', sessionId: session, mode: 'on' };
+  theirs.messages.length = 0;
+  await theirs.post(resume);
+  await vi.waitFor(
+    () => expect(theirs.messages).toContainEqual(expect.objectContaining({ type: 'error' })),
+    soon,
+  );
+  expect(autoResume()).toBeUndefined();
+  await own.post(resume);
+  await vi.waitFor(() => expect(autoResume()).toBe('on'), soon);
+  // The engine itself answers: this test agent takes no folders while it runs.
+  const scope = await ask(own, { type: 'session:addDirsToAgent' });
+  expect(scope).toMatchObject({ type: 'agentScope:result', sessionId: session });
+  expect(scope.reason).not.toBe('noSession');
+}, 60_000);
+
 it('migrates saved links at startup and removes the matching machine when it connects', async () => {
   const first = await startEngine();
   const dir = join(first.userData, 'network');
@@ -1944,3 +2131,19 @@ it('keeps a timer from the owner’s second device when this engine signs out', 
     );
   }, soon);
 }, 45000);
+
+it('the owner answers what a session shows about its setup and its launch from another device', async () => {
+  const e = await startEngine({ listen: true });
+  const { machine } = await e.join();
+  const { session } = await agentOf(e);
+  const own = await workbench(e.cloud.connect(await e.cloud.device(e.owner.id, 'client')), machine);
+  await own.post({ type: 'session:dismissAgentScope', sessionId: session });
+  await own.post({ type: 'session:discardLaunch', sessionId: session });
+  // Answered after both, so whatever they were told is here too.
+  await own.post({ type: 'rename', id: session, name: 'answered', requestId: 1 });
+  await vi.waitFor(
+    () => expect(own.messages).toContainEqual(expect.objectContaining({ requestId: 1, ok: true })),
+    soon,
+  );
+  expect(own.messages.filter(({ type }) => type === 'error')).toEqual([]);
+});

@@ -131,13 +131,29 @@ async function run() {
     await start(true);
     client = new NodeHcClient({ session: names.hcSession, env, log: (m, e) => log(m, String(e)) });
     const connect = async () => {
+      let opened;
       assert(
         await until(
           async () => {
             try {
               c2 = await C2.open(names.serverEndpoint);
-              return true;
             } catch {
+              return false;
+            }
+            try {
+              const hello = await c2.call('hello', {
+                appVersion: version,
+                generation: 1,
+                auth: c2Auth(userData),
+              });
+              const snapshot = await c2.call('events.subscribe');
+              opened = { ...hello, runtime: snapshot.runtime };
+              return true;
+            } catch (error) {
+              // A new server takes connections just before its secret is on disk, so the secret read
+              // here can be the old one. The app dials again and reads it again, and so does this.
+              if (!error.message.startsWith('auth required')) throw error;
+              c2.close();
               return false;
             }
           },
@@ -146,13 +162,7 @@ async function run() {
         ),
         'server did not accept C2',
       );
-      const hello = await c2.call('hello', {
-        appVersion: version,
-        generation: 1,
-        auth: c2Auth(userData),
-      });
-      const snapshot = await c2.call('events.subscribe');
-      return { ...hello, runtime: snapshot.runtime };
+      return opened;
     };
     const old = await connect();
     assert(old.serverVersion === oldVersion, `old server: ${JSON.stringify(old)}`);

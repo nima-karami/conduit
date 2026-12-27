@@ -2,7 +2,8 @@ import path from 'node:path';
 import { runGit, withGitEnv } from '@conduit/git/git-exec';
 import { GIT_REF_READ_ATTEMPTS, GIT_TIMEOUT } from '@conduit/protocol/git';
 import { createGitProtection, gitInclude, gitPathSteps } from '@conduit/workspace/network/fs-deny';
-import { isInsideRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideRoot } from '@conduit/workspace/path-guard';
+import { placeOf } from '@conduit/workspace/place';
 
 // B runs its git reads on a repo the session can write (CON-45 G1 re-review, findings 1 and 2).
 // Every spawn is pinned to the dirs checked by the repository guard, so a `.git` file, a `commondir` or a
@@ -141,7 +142,8 @@ async function fromOrigins(
   const fields = stdout.split('\0');
   const invalid = { ok: false as const, reason: 'config_unreadable' };
   if (fields.pop() !== '' || fields.length % 2 !== 0) return invalid;
-  const shared = [repo.top, ...roots.map(realPathLeaf)];
+  // Settings in a folder without a place count as shared too, by its name.
+  const shared = [repo.top, ...roots.map((root) => placeOf(root) ?? root)];
   const policy = createGitProtection();
   const files = new Set<string>();
   const keys: string[] = [];

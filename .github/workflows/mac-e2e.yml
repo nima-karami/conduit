@@ -63,6 +63,7 @@ on:
       - 'test/e2e/mac-*'
       - 'test/e2e/scenarios/**/mac-*.e2e.mjs'
       - 'test/e2e/scenario-catalog.mjs'
+      - 'test/e2e/helpers/auto-save-helpers.mjs'
       - 'test/e2e/helpers/lsp-fixture.mjs'
       - 'test/e2e/helpers/mac-*-helpers.mjs'
       - 'test/e2e/main-process-patch.mjs'

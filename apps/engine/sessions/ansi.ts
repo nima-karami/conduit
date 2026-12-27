@@ -1,15 +1,3 @@
-/**
- * `lastLine` — the one live line every session card shows under its name (conductor
- * decision D6). Derived from the tail of a session's PTY output, so one mechanism serves
- * every card state's subtitle: what the agent is editing, the prompt it is waiting on, or
- * where the shell was left.
- *
- * Pure and dependency-free so it can be exercised on canned terminal bytes.
- */
-
-/** Hard cap on a card subtitle. Long enough for a prompt, short enough never to wrap twice. */
-export const LAST_LINE_MAX = 120;
-
 const ESC = 0x1b;
 const BEL = 0x07;
 const CSI = 0x5b; // '['
@@ -167,45 +155,4 @@ export function countBareBells(chunk: string, from: BellScanState = 'text'): Bel
     }
   }
   return { bells, state };
-}
-
-/** Replace the control characters that survive ANSI stripping; tabs become spaces. */
-function printable(line: string): string {
-  let out = '';
-  for (const ch of line) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code === 0x09) out += ' ';
-    else if (code >= 0x20 && code !== 0x7f) out += ch;
-  }
-  return out;
-}
-
-/**
- * The last `n` non-empty lines of a PTY tail, oldest first, ANSI-stripped and collapsed —
- * UNCAPPED, unlike {@link lastNonEmptyLine}: the card subtitle wants 120 characters, the limit
- * detector wants the whole line it is matching against.
- *
- * A bare CR starts a new line here as well as CRLF: a TUI redraws its status line by returning
- * to column 0, so the text before the CR is a previous frame, not the current one.
- */
-export function lastNonEmptyLines(tail: string, n: number): string[] {
-  if (n <= 0) return [];
-  const lines = stripAnsi(tail).split(/\r?\n|\r/);
-  const out: string[] = [];
-  for (let i = lines.length - 1; i >= 0 && out.length < n; i -= 1) {
-    const line = printable(lines[i]).trim();
-    if (line) out.push(line);
-  }
-  return out.reverse();
-}
-
-/**
- * The last non-empty line of a PTY tail, capped at {@link LAST_LINE_MAX}. Returns '' when the
- * tail carries no text (a session that has printed nothing but control sequences shows no
- * subtitle rather than a blank one).
- */
-export function lastNonEmptyLine(tail: string): string {
-  const [line] = lastNonEmptyLines(tail, 1);
-  if (!line) return '';
-  return line.length > LAST_LINE_MAX ? `${line.slice(0, LAST_LINE_MAX - 1)}…` : line;
 }

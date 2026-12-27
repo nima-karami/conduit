@@ -133,7 +133,6 @@ export function signedInNetwork(d: Deps): NetworkPort {
     agents: m.agents.filter((a) => a.state === 'ready').map((a) => a.cli),
     sessions: entries().filter((e) => e.machineId === m.id).length,
     last_seen: new Date(m.lastSeen).toISOString(),
-    survives_logout: null,
   });
   const knownSession = (machine: string, session: string) =>
     entries().find((row) => row.machineId === machine && row.sessionId === session);
@@ -226,7 +225,13 @@ export function signedInNetwork(d: Deps): NetworkPort {
           .filter((e) => e.machineId === named || e.machine === named)
           .map((e) => e.machineId),
       ]);
-      if (!found.size) return null;
+      if (!found.size) {
+        const view = d.view();
+        const own = view?.directory()?.machines.find((m) => m.id === view.machine);
+        return view && (named === view.machine || (own && open(own) && named === own.name))
+          ? { kind: 'local', handle: asked.handle }
+          : null;
+      }
       if (found.size > 1)
         return { kind: 'unknown', hint: 'more than one machine has that name; use its id' };
       const known = exact.find((e) => found.has(e.machineId));

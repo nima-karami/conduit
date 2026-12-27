@@ -1,7 +1,7 @@
 // Claude's own answer to an `/add-dir`, read off its PTY output — the only evidence that makes a
 // folder seen (mf-live-edits spec §2.3). Pure and renderer-safe.
 import { folderKey } from '@conduit/workspace/folder-key';
-import { stripAnsi } from './last-line';
+import { stripAnsi } from './ansi';
 import { splitIncompleteEscape } from './terminal-output';
 
 export type AddDirOutcome = 'added' | 'declined';

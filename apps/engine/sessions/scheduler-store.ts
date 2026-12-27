@@ -171,6 +171,7 @@ function parseJob(v: unknown, fallbackMaxAttempts: number): Job | null {
   const action = parseAction(v.action);
   const firedCount = optionalInt(v.firedCount, 0, MAX_REPEATS);
   const waitingSince = optionalInt(v.waitingSince, 0);
+  const unconfirmedAt = optionalInt(v.unconfirmedAt, 0);
   const maxAttempts = clamp(
     isSafeInt(v.maxAttempts, 0) ? v.maxAttempts : fallbackMaxAttempts,
     1,
@@ -187,7 +188,8 @@ function parseJob(v: unknown, fallbackMaxAttempts: number): Job | null {
     !isSafeInt(v.attempts, Number.MIN_SAFE_INTEGER) ||
     !isSafeInt(v.createdAt, 0, MAX_EPOCH_MS) ||
     firedCount === null ||
-    waitingSince === null
+    waitingSince === null ||
+    unconfirmedAt === null
   ) {
     return null;
   }
@@ -206,6 +208,7 @@ function parseJob(v: unknown, fallbackMaxAttempts: number): Job | null {
     history: parseHistory(v.history),
     ...(firedCount === undefined ? {} : { firedCount }),
     ...(waitingSince === undefined ? {} : { waitingSince }),
+    ...(unconfirmedAt === undefined ? {} : { unconfirmedAt }),
   };
 }
 
@@ -270,7 +273,7 @@ function keptJobs(jobs: readonly Job[], now: number): Job[] {
   const keptPerSession = new Map<string, number>();
   const newestFirst = [...jobs].sort((a, b) => b.createdAt - a.createdAt);
   for (const j of newestFirst) {
-    if (!TERMINAL_JOB_STATES.includes(j.state)) {
+    if (!TERMINAL_JOB_STATES.includes(j.state) || j.unconfirmedAt !== undefined) {
       keep.add(j.id);
       continue;
     }

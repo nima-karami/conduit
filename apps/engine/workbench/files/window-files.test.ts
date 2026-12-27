@@ -52,6 +52,7 @@ function open(over: Partial<WindowFilesDeps> = {}) {
     emit: (m) => sent.push(m),
     trash,
     moves: createUnfinishedMoves(path.join(base, 'unfinished-moves')),
+    deleting: path.join(base, 'deleting'),
     ignored: ignoring(),
     watch: (cb) => {
       changed = cb;
