@@ -55,7 +55,7 @@ export function NewSessionBriefButton({
           triggerRef={triggerRef}
           onClose={close}
         >
-          {children}
+          <div className="ns-brief-panel__body">{children}</div>
         </Popover>
       )}
     </>

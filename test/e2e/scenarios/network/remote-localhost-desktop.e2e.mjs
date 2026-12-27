@@ -17,7 +17,7 @@ import { openedTab, servers, shot, TOOLS_AGENT, title } from '../../helpers/remo
 const agentItem = (page) =>
   page
     .getByRole('region', { name: 'Agents', exact: true })
-    .getByRole('treeitem')
+    .locator('.agent-row')
     .filter({ hasText: TOOLS_AGENT });
 /** What the guest showing `url` answers for `expression`; null while there is no such guest. */
 function inGuest(app, url, expression) {
@@ -80,7 +80,7 @@ async function inDesktop({ peer, remote, owner, page: ownerPage, guest }) {
     await showAgents(page);
     await page
       .getByRole('region', { name: 'Agents', exact: true })
-      .getByRole('treeitem')
+      .locator('.agent-row')
       .filter({ hasText: title })
       .click({ timeout: 30000 });
     await page.locator('.xterm:visible').waitFor();

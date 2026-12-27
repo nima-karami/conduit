@@ -40,6 +40,7 @@ async function setup({ cloud, peer, directory, bName, home }) {
       await page.getByRole('option', { name: 'This browser' }).click();
       assert.equal(await picker.textContent(), 'This browser');
       assert.equal(await page.getByText('Restore sessions on launch', { exact: true }).count(), 0);
+      await page.getByRole('button', { name: 'Appearance', exact: true }).click();
       const reduce = page
         .locator('.set')
         .filter({ has: page.getByText('Reduce motion', { exact: true }) })
@@ -51,6 +52,8 @@ async function setup({ cloud, peer, directory, bName, home }) {
       phase('On a phone Settings fill the screen, one level at a time');
       await page.setViewportSize({ width: 390, height: 844 });
       const settings = page.getByRole('region', { name: 'Settings', exact: true });
+      // The section that was open stays open.
+      await settings.getByRole('button', { name: 'All settings', exact: true }).click();
       await settings.getByRole('button', { name: 'Appearance', exact: true }).waitFor();
       assert.deepEqual(await settings.boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
       await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
@@ -58,10 +61,13 @@ async function setup({ cloud, peer, directory, bName, home }) {
       await settings.getByRole('button', { name: 'All settings', exact: true }).waitFor();
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.reload();
-      await page.getByRole('group', { name: 'View', exact: true }).waitFor();
-      assert.equal(await page.locator('html').getAttribute('data-reduce-motion'), next);
+      await page.getByRole('radiogroup', { name: 'View', exact: true }).waitFor();
+      assert.equal(
+        await page.locator('html').getAttribute('data-motion'),
+        next === 'true' ? 'reduced' : 'full',
+      );
       const openSetup = async (tab) => {
-        await tab.getByRole('group', { name: 'View', exact: true }).waitFor();
+        await tab.getByRole('radiogroup', { name: 'View', exact: true }).waitFor();
         await tab.keyboard.press('ControlOrMeta+,');
         await tab.getByRole('combobox', { name: 'Settings machine' }).click();
         await tab.getByRole('option', { name: bName }).click();
@@ -74,7 +80,7 @@ async function setup({ cloud, peer, directory, bName, home }) {
       const agent = (tab) =>
         tab
           .getByRole('region', { name: 'Agents', exact: true })
-          .getByRole('treeitem')
+          .locator('.agent-row')
           .filter({ hasText: name });
       const check = async (tab) => {
         const picker = tab.getByRole('combobox', { name: 'Settings machine' });

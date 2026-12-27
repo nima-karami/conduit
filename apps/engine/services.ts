@@ -64,6 +64,7 @@ import { startsWithComputer } from './cli/service';
 import { createUpdate, failedUpdate, liteUpdate } from './cli/update';
 import type { SessionReader } from './compose/module';
 import type { McpRendererMessage } from './conduit-mcp/host';
+import { agentCliOfLine } from './conduit-mcp/typed-command';
 import type {
   ServerAttentionSnapshot,
   ServerEventSink,
@@ -93,6 +94,7 @@ import { createDesktopUpdate } from './network/session/desktop-update';
 import { createEngineLibrary, remainingLibraryData } from './network/session/engine-library';
 import { createLaunchService, senderOf } from './network/session/launch';
 import { clearNetworkLetters, createSessionLifecycle } from './network/session/lifecycle';
+import { createMachineMeter } from './network/session/machine-meter';
 import { createMachineSettings } from './network/session/machine-settings';
 import { withStarts } from './network/session/remote-starts';
 import { waitingQuestions } from './network/session/waiting-questions';
@@ -914,6 +916,17 @@ export function createServices(o: ServicesOptions) {
     now: Date.now,
   });
 
+  const isAgent = ({ agentId, command }: Pick<SessionView, 'agentId' | 'command'>) =>
+    agentId === COMMAND_AGENT_ID
+      ? !!command && agentCliOfLine(`"${command.command}"`) !== null
+      : domain.domain.agentCatalog().find(({ def }) => def.id === agentId)?.source !== 'shell';
+  const meter = createMachineMeter(() =>
+    domain.sessions
+      .list()
+      .filter((session) => runtime.get(session.id) && isAgent(session))
+      .map(({ id }) => id),
+  );
+
   function configHost(): ServerMcp {
     if (!mcp) throw new RpcFault('unavailable', 'Configuration service is starting');
     return mcp;
@@ -1047,6 +1060,15 @@ export function createServices(o: ServicesOptions) {
     },
     machineId,
     network: signedInNetwork({
+      cloud: () => sessionsRelay?.cloud() ?? null,
+      local: {
+        id: () => sessionsRelay?.machine() ?? machineId,
+        agents: () => programs.read().flatMap(({ cli, state }) => (state === 'ready' ? [cli] : [])),
+        sessions: () =>
+          domain.sessions.list().filter((s) => runtime.get(s.id) || s.status === 'running').length,
+        capacity: meter.capacity,
+        load: meter.load,
+      },
       view: () => sessionsRelay?.agents() ?? null,
       onChange: (listener) => sessionsRelay?.network.onEvent(listener) ?? (() => {}),
       sessionOf: (handle) => m().agentPort.sessionOf(handle),
@@ -1120,6 +1142,12 @@ export function createServices(o: ServicesOptions) {
   });
 
   let adoptedOnce = false;
+  const offStarts = runtime.on((event) => {
+    // Those found running when the engine starts are in the numbers already.
+    if (event.type !== 'spawned' || !adoptedOnce) return;
+    const session = domain.sessions.get(event.sessionId);
+    if (session && isAgent(session)) meter.agentStarted(session.id);
+  });
   let mcpStarted = false;
   let installStarted = false;
   const core: ShellCore = {
@@ -1251,6 +1279,7 @@ export function createServices(o: ServicesOptions) {
       dir: networkDir,
       identity,
       settings: machineSettings,
+      meter,
       form,
       version: o.appVersion,
       sizeOwner,
@@ -1839,6 +1868,8 @@ export function createServices(o: ServicesOptions) {
     close(): Promise<void> {
       closing ??= (async () => {
         releases?.close();
+        offStarts();
+        meter.close();
         clearTimeout(resendTimer);
         desktopStartup?.close();
         launches?.close();

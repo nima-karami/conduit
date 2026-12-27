@@ -116,7 +116,6 @@ function fakeApi(open: RequestView[], ended: RequestView[] = []): ConduitMcpApi 
     requests: {
       open,
       ended,
-      presence: { state: 'here', since: '2026-10-25T10:00:00.000Z', until: null, lastAway: null },
     },
   };
   return {
@@ -151,7 +150,6 @@ function fakeApi(open: RequestView[], ended: RequestView[] = []): ConduitMcpApi 
       message: '',
       request: null,
     })),
-    setAway: vi.fn(),
   };
 }
 

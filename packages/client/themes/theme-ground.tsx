@@ -11,7 +11,6 @@ export function ThemeGround(): JSX.Element {
     <SceneGround
       themeId={theme.id}
       options={themeOptionValues(theme, settings?.themeOptions ?? {})}
-      reduceMotion={settings?.reduceMotion ?? false}
     />
   );
 }

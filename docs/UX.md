@@ -96,7 +96,7 @@ stand in for words wherever the icon is clear, with a tooltip and an accessible 
 |---|---|---|---|
 | **App bar** | The whole app and you | Logo; Dashboard/Editor switch at the top left (not shown while signed out); Back; Forward; where you are ("shop / Checkout refactor"; click to search everything, tooltip with the commands shortcut); app update with progress, only while there is one; Needs you; your picture; window buttons in Desktop only. Never Files, Changes, Messages, or anything else that changes with the picked agent: where you are is the one exception | Always visible |
 | **Needs you** | Everything that waits for you | A bell with a count, and a list under it with who asks, why and the waiting time; Open and History | Click the bell; Mod+Shift+Y opens the soonest request |
-| **Picture menu** | You | Away, Settings, Sign out; signed out: Away, Settings, Sign in. A moon on the picture while away `[owner, 2026-12-22]` | Click your picture |
+| **Picture menu** | You | Settings, Sign out; signed out: Settings, Sign in `[owner, 2026-12-26]` | Click your picture |
 | **Settings** | Configure Conduit | Full-screen page with its own side navigation: Account, Network, then General, Agents and launchers, Usage limits, MCP, Appearance, Shortcuts, About, with a machine picker when you have more than one. MCP has Settings, Roles, Agents, Grants and Activity. Links is gone; Library links to Dashboard, where its readers are set too `[evidence: packages/client/settings/settings-page.tsx:273-281; CHANGELOG 0.75.0]` | Picture menu; Back returns to where you were |
 | **Server banner** | Say the background service is in trouble, and how to fix it | Retry, Stop all agents and continue, Restart agents to update `[evidence: packages/client/shell/server-banner.tsx:16-66]` | Appears by itself |
 | **Floating stack** | Things that arrive unasked and need a decision or an acknowledgement | Approval card, toasts, update card `[evidence: packages/client/components/toasts.tsx:54-120]` | Appears by itself |
@@ -118,8 +118,8 @@ only the left pane and the empty centre show.
 
 | Place | Its job | What lives here |
 |---|---|---|
-| **Navigation** | Choose a section; there is no second way | Agents (each space, New space), Machines, People (Roles, Activity), Library (Changes with a count, History, Machines, Friction) |
-| **Header** | Act on the section | Name, search, filter, sort, add. For a space also its people, Share and a menu |
+| **Navigation** | Choose a section; there is no second way | Agents, Machines, People, Library (with the count of waiting changes) |
+| **Header** | Act on the section | Name, its tabs (People, Roles, Activity; Files, Changes, History, Machines, Friction), search, filter, sort, add. For a space also its people, Share and a menu |
 | **Agents** | See who is working | A list grouped by space. A space shows its agents beside its Library and people |
 | **Machines** | See where agents run | A card each, with the agents running there |
 | **People** | See who shares what | Pick someone; both directions of sharing show beside the list |
@@ -134,7 +134,7 @@ with Back.
 |---|---|---|
 | Needs you list; "N need you" and its waiting time | Right pane; status bar | The bell and its list |
 | Files, Changes, Messages toggles | Top bar | Right pane rail |
-| Away | Status bar | Picture menu |
+| Away | Status bar | Removed |
 | Agent count; update progress; commands hint | Status bar | Left pane heading; app bar; search tooltip |
 | Machine, branch, worktree | Status bar | Bottom bar |
 | Settings | Left pane | Picture menu, with Account as its first section |
@@ -179,7 +179,6 @@ with Back.
   3. Open each Done agent's Changes, then Review.
 - **Done when:** nothing needs you and every Done agent has been seen.
 - **Failures:** an agent hit a usage limit → auto-resume retried, or it shows in Needs you with the reason `[evidence: CHANGELOG 0.64.0]`.
-- If you set Away in the picture menu, Needs you shows a digest on return `[evidence: packages/client/attention/needs-you-list.tsx]`.
 
 ### Review what an agent changed
 - **Trigger:** an agent says it's done.

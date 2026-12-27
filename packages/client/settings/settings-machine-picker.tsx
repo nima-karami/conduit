@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { isBrowserShell } from '../bridge';
 import { Popover } from '../components/popover';
 import { IconCheck, IconChevronDown } from '../icons';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import type { Rect } from '../workbench/menu-position';
 import type { MachineRef } from './settings-target';
 
@@ -18,6 +19,8 @@ export function SettingsMachinePicker({
   const trigger = useRef<HTMLButtonElement>(null);
   const [anchor, openAt] = useState<Rect | null>(null);
   const [highlight, setHighlight] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  useSlidingFill(list, '.ctxmenu__item--active', HIGHLIGHT);
   const typed = useRef({ text: '', at: 0 });
   const options = [
     { id: null, name: isBrowserShell() ? 'This browser' : 'This computer', state: '' },
@@ -145,7 +148,7 @@ export function SettingsMachinePicker({
           role="listbox"
           aria-label="Settings machine"
         >
-          <div className="ctxmenu__scroll">
+          <div ref={list} className="ctxmenu__scroll">
             {options.map((option, index) => (
               <button
                 key={option.id ?? ''}
@@ -160,11 +163,9 @@ export function SettingsMachinePicker({
                 onPointerMove={() => setHighlight(index)}
                 onClick={() => pick(index)}
               >
-                <span className="ctxmenu__icon">
-                  {index === selected && <IconCheck size={13} />}
-                </span>
                 <span className="ctxmenu__label">{option.name}</span>
                 {option.state && <span className="ctxmenu__detail">{option.state}</span>}
+                {index === selected && <IconCheck size={14} className="ctxmenu__check" />}
               </button>
             ))}
           </div>

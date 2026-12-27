@@ -17,6 +17,8 @@ import type { createDesktopNetwork } from './index';
 const windowRoutes = new Set<CloudRoute>([
   'DELETE devices/:id',
   'GET directory',
+  'GET machines',
+  'PUT machines/:id/icon',
   'GET mail/returned',
   'POST mail/ack',
   'GET preferences',

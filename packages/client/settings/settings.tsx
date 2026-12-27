@@ -16,6 +16,7 @@ import { mirrorServerKeys, serverPatchOf } from '../../workspace/workbench/setti
 import { coupleThemeDefaults } from '../appearance/themes';
 import { initialSettings, isBrowserShell, post } from '../bridge';
 import { browserDefaults } from '../host/browser-settings';
+import { setMotionSettings } from '../motion/allowed';
 import { splitSettingsPatch, uiSettingsEqual } from './settings-hydration';
 import { decideHydrate, jsonEqual, makeGate, onLocalEdit, onPostFired } from './settings-sync';
 
@@ -51,7 +52,6 @@ export function domValues(s: AppSettings): Record<string, string> {
     // Interface text only — multiplier composed with the density-derived base font size
     // (see styles.css body font-size); Monaco keeps its own fontSize.
     '--font-scale': String(FONT_SIZE_SCALE[s.fontSize]),
-    reduceMotion: String(s.reduceMotion),
     '--left-w': `${s.leftWidth}px`,
     '--right-w': `${s.rightWidth}px`,
     // One shared surface drives BOTH code block and terminal (wishlist I1 + R4.3b) so
@@ -96,7 +96,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   // Boot on the persisted settings, not the defaults: the host's `state` message is a round-trip
   // away, and mounting on DEFAULT_SETTINGS meant a launch with a non-default look painted the
   // default first and snapped over once `state` landed.
-  const [settings, setSettings] = useState<AppSettings>(initialSettings);
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    // Here as well as below: a child's effects run before ours, and must not see the defaults.
+    setMotionSettings(initialSettings);
+    return initialSettings;
+  });
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Gate guarding hydration against stale host echoes that race a pending local edit.
   // See packages/client/settings/settings-sync.ts for the decision logic + the bug it prevents (K1).
@@ -120,6 +124,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const next = domValues(settings);
     applyToDom(next, applied.current);
     applied.current = next;
+    setMotionSettings(settings);
   }, [settings]);
 
   // Flush the pending debounced persist synchronously. Returns true if it posted.

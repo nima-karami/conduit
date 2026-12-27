@@ -45,6 +45,8 @@ const meta = {
       announce: fn(),
       scrollTo: fn(),
       openFolderMenu: fn(),
+      menuButton: null,
+      closeMenu: fn(),
     },
   },
 } satisfies Meta<typeof FolderSection>;

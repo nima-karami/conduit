@@ -2,6 +2,7 @@ import type { Account } from '@conduit/protocol/network/cloud-api';
 import { Key as IconKey } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconCheck, IconClose, IconPlus, IconTrash } from '../icons';
+import { useMovingRows } from '../motion/moving-rows';
 import { InSettingsHead } from '../settings/head-slot';
 import {
   assert,
@@ -23,6 +24,8 @@ import './account.css';
 const HERE = { view: 'settings', section: 'account' } as const;
 const PROVIDERS: readonly Provider[] = ['github', 'google'];
 
+const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
+
 export function AccountPage({ signOut }: { signOut(): void }) {
   const { cloud } = useNetworkStore();
   const [account, setAccount] = useState<Account | null>(null);
@@ -31,6 +34,8 @@ export function AccountPage({ signOut }: { signOut(): void }) {
   const [busy, setBusy] = useState(false);
   const [question, setQuestion] = useState<AccountQuestion | null>(null);
   const latest = useRef(0);
+  const page = useRef<HTMLElement>(null);
+  const removing = useMovingRows(page, null, rowKeyOf, false, 'li[data-row]');
 
   const load = useCallback(async () => {
     const mine = ++latest.current;
@@ -72,7 +77,10 @@ export function AccountPage({ signOut }: { signOut(): void }) {
       body: STR.signOutDeviceEffect,
       confirm: {
         label: STR.signOut,
-        run: () => thenReload(cloud.call('DELETE devices/:id', { params: { id: device.id } })),
+        run: () => {
+          removing(device.id);
+          return thenReload(cloud.call('DELETE devices/:id', { params: { id: device.id } }));
+        },
       },
     });
   const askRemove = (passkey: Account['passkeys'][number], when = '') =>
@@ -83,6 +91,7 @@ export function AccountPage({ signOut }: { signOut(): void }) {
         label: STR.remove,
         danger: true,
         run: async () => {
+          removing(passkey.id);
           const done = await thenReload(remove(passkey.id));
           if (!done.ok && done.error === 'sign_in_again') askAgain();
           return done;
@@ -124,7 +133,12 @@ export function AccountPage({ signOut }: { signOut(): void }) {
   const passkeyNames = account?.passkeys.map(({ name }) => name) ?? [];
   const twins = new Set(passkeyNames.filter((name, at) => passkeyNames.indexOf(name) !== at));
   return (
-    <section className="account-page" aria-label={STR.title} aria-busy={!account && !failed}>
+    <section
+      ref={page}
+      className="account-page"
+      aria-label={STR.title}
+      aria-busy={!account && !failed}
+    >
       <InSettingsHead>
         <button type="button" className="btn account__sign-out account__quiet" onClick={signOut}>
           {STR.signOut}
@@ -147,7 +161,7 @@ export function AccountPage({ signOut }: { signOut(): void }) {
                 // An engine is a machine: it has its own page, and leaves the network from there.
                 .filter(({ kind }) => kind === 'client')
                 .map((device) => (
-                  <li key={device.id}>
+                  <li key={device.id} data-row={device.id}>
                     <IconDevice browser={device.system === null} name={device.name} />
                     <span className="account__who">
                       <bdi>{device.name}</bdi>
@@ -201,7 +215,7 @@ export function AccountPage({ signOut }: { signOut(): void }) {
                 </li>
               ))}
               {account.passkeys.map((passkey) => (
-                <li key={passkey.id}>
+                <li key={passkey.id} data-row={passkey.id}>
                   <IconKey size={16} aria-hidden />
                   <span className="account__who">
                     <bdi>{passkey.name}</bdi>

@@ -9,7 +9,6 @@ import type {
   AnsweredBy,
   AnswerInput,
   BlockedKind,
-  HumanPresence,
   RemoteRequester,
   RequestAnswer,
   RequestKind,
@@ -26,7 +25,6 @@ import { judgePersistedVersion } from '@conduit/workspace/contracts/session-iden
 export interface RequestsFile {
   version: 1;
   requests: RequestRecord[];
-  presence: HumanPresence;
 }
 
 type Obj = Record<string, unknown>;
@@ -152,27 +150,14 @@ const isRecord = (v: unknown): v is RequestRecord =>
     ? v.kind !== 'permission'
     : v.kind === 'permission' && isPermission(v.permission));
 
-const isLastAway = (v: unknown): v is NonNullable<HumanPresence['lastAway']> =>
-  isObj(v) && isStr(v.from) && isStr(v.to);
-
-const isPresence = (v: unknown): v is HumanPresence =>
-  isObj(v) &&
-  oneOf<HumanPresence['state']>('here', 'away')(v.state) &&
-  isStr(v.since) &&
-  nullStr(v.until) &&
-  orNull(isLastAway)(v.lastAway);
-
-export function emptyPresence(now: number): HumanPresence {
-  return { state: 'here', since: new Date(now).toISOString(), until: null, lastAway: null };
-}
-
-export function parseRequestsFile(
-  text: string | null,
-  now: number,
-): { kind: 'ok' | 'empty' | 'corrupt' | 'newer'; file: RequestsFile; dropped: number } {
+export function parseRequestsFile(text: string | null): {
+  kind: 'ok' | 'empty' | 'corrupt' | 'newer';
+  file: RequestsFile;
+  dropped: number;
+} {
   const empty = (kind: 'empty' | 'corrupt' | 'newer') => ({
     kind,
-    file: { version: 1 as const, requests: [], presence: emptyPresence(now) },
+    file: { version: 1 as const, requests: [] },
     dropped: 0,
   });
   if (text === null) return empty('empty');
@@ -192,11 +177,7 @@ export function parseRequestsFile(
     .map((r) => ({ ...r, permission: r.permission === undefined ? null : r.permission }));
   return {
     kind: 'ok',
-    file: {
-      version: 1,
-      requests,
-      presence: isPresence(raw.presence) ? raw.presence : emptyPresence(now),
-    },
+    file: { version: 1, requests },
     dropped: raw.requests.length - requests.length,
   };
 }

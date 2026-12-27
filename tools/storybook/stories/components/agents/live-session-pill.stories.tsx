@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent } from 'storybook/test';
+import { expect, screen, userEvent } from 'storybook/test';
 import { LiveSessionPill } from '../../../../../packages/client/sessions/session-pill';
 import type { RequestView } from '../../../../../packages/workspace/conduit-mcp/request-types';
 import { demoActiveSessionId } from '../../../fixtures/base';
@@ -43,7 +43,7 @@ export const Multiple: Story = {
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: /2 requests$/ }));
     await expect(
-      await canvas.findByRole('menu', { name: 'Requests from this session' }),
+      await screen.findByRole('menu', { name: 'Requests from this session' }),
     ).toBeVisible();
   },
 };

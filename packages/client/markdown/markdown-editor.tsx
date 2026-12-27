@@ -18,6 +18,7 @@ import { type Ref, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { proseHistory } from '../editor/prose-history';
 import 'katex/dist/katex.min.css';
 import '../appearance/hljs-theme.css';
+import { scrollBehavior } from '../motion/allowed';
 import type { MarkdownBase } from './md-editor-emit';
 import { markdownEmission, markdownHeadingIds, markdownKeymaps } from './md-editor-plugins';
 import { markdownPreset } from './md-editor-schema';
@@ -247,7 +248,7 @@ function MarkdownSurface({
         const target = Array.from(view.dom.querySelectorAll<HTMLElement>('[id]')).find(
           (element) => element.id === id,
         );
-        target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        target?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'start' });
       }
     }
     function suppressMiddleDefault(event: MouseEvent) {

@@ -8,7 +8,14 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, runScenario, tapBridge, typeLine } from '../../harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  motionAtRest,
+  runScenario,
+  tapBridge,
+  typeLine,
+} from '../../harness.mjs';
 import {
   FAKE_AGENT_ID,
   fakeAgentProfile,
@@ -29,13 +36,36 @@ await runScenario(
     await tapResults(page);
     const work = mkdtempSync(join(tmpdir(), 'role-brief-'));
 
+    await evaluateMain(app, ({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].setContentSize(1280, 620),
+    );
+    await page.waitForFunction(() => innerHeight === 620);
     await openDialog(page);
     await page.locator('.ns-agent').click();
     await page.locator(`.ns-more__item[data-launcher="${FAKE_AGENT_ID}"]`).click();
     await browseAdd(app, page, [work]);
     await page.locator('.ns-brief-button').click();
     await page.locator('.ns-brief [role="radio"]', { hasText: /^Text$/ }).click();
-    await page.locator('[aria-label="Role brief text"]').fill(BRIEF);
+    const text = page.locator('[aria-label="Role brief text"]');
+    await text.fill(BRIEF);
+    // Made as tall as it goes, the panel scrolls in the room beside its button.
+    await text.evaluate((element) => {
+      element.style.height = '500px';
+    });
+    const panel = page.locator('.popover.ns-brief-panel');
+    const isClear = await until(async () => {
+      const [frame, button] = [
+        await panel.boundingBox(),
+        await page.locator('.ns-brief-button').boundingBox(),
+      ];
+      const isInside = frame.y >= 0 && frame.y + frame.height <= 620;
+      const gap = Math.max(frame.y - button.y - button.height, button.y - frame.y - frame.height);
+      return isInside && Math.abs(gap) < 1;
+    }, 5000);
+    assert(isClear, 'the brief panel stands beside its button, all of it in the window');
+    await motionAtRest(page, 'the brief panel');
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached' });
     await page.locator('.ns__foot .btn--primary').click();
     await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 10_000 });
     const sid = await page.evaluate(

@@ -68,7 +68,7 @@ const tightControls = (page, min) =>
     ]
       .filter((el) => el.getClientRects().length > 0)
       // Segmented controls are one control drawn as flush buttons.
-      .filter((el) => !el.closest('.seg'))
+      .filter((el) => !el.closest('.segmented'))
       .map((el) => ({ el, r: el.getBoundingClientRect() }));
     for (let i = 0; i < controls.length; i++)
       for (let j = i + 1; j < controls.length; j++) {

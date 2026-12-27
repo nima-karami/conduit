@@ -30,6 +30,8 @@ import { RemoteAddFolder } from '../folder-browser/remote-add-folder';
 import { requestHost } from '../host-request';
 import type { HtmlView } from '../html/html-view-store';
 import { liftGhost } from '../motion/drag-ghost';
+import { useMovingRows } from '../motion/moving-rows';
+import { type Group, useUnfolding } from '../motion/unfolding';
 import { createOsClipboardCopier } from '../os-clipboard-copy';
 import { pushToast } from '../overlays/toast-store';
 import type { TreeStore } from '../prewarm/tree-store';
@@ -68,6 +70,15 @@ import { MissingFolder } from './missing-folder';
 // Fallback row height (px) used before a real `.filerow` is measured; corrected on first mount.
 const DEFAULT_ROW_HEIGHT = 25;
 const DRAG_OUT = DRAG_OUT_MODE[platformFromNavigator(navigator.platform)];
+
+/** Folder sections fold as one: what is in the pressed one is uncovered, those below ride. */
+const FOLDERS: Group = {
+  blocks: '.files-section, .files-missing',
+  lines: '.files-section__tree .filerow',
+  chevron: '.files__collapse svg',
+  owns: (section, _row, stoodIn) => stoodIn.includes(section),
+};
+const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
 const STR = {
   copiedPath: 'Copied path',
@@ -117,6 +128,8 @@ export interface FilesViewProps {
   onContextPath?: (absPath: string) => void;
   onOpenMatch: (abs: string, line: number, column: number, mode?: OpenMode) => void;
   setMenu: (m: MenuState | null) => void;
+  /** The button whose menu is open. */
+  menuButton?: Element | null;
   revealPath: (path: string) => void;
   /** Open a file with its OS-default app (shell.openPath). */
   openExternalApp: (path: string) => void;
@@ -157,6 +170,7 @@ export function FilesView({
   onContextPath,
   onOpenMatch,
   setMenu,
+  menuButton = null,
   revealPath,
   openExternalApp,
   openWithChooser,
@@ -596,13 +610,15 @@ export function FilesView({
     clearClipboard: () => setClipboard(null),
     announce,
     scrollTo,
+    menuButton,
+    closeMenu: () => setMenu(null),
     openFolderMenu(section, at) {
       setMenu({
         ...at,
         items: buildFolderMenuItems(
           section,
           {
-            makeHome: () => void actions.makeHome(section),
+            makeHome: mayAdd ? () => void actions.makeHome(section) : undefined,
             reveal: canUseLocalFileManager(section.path)
               ? () => revealPath(section.path)
               : undefined,
@@ -619,6 +635,10 @@ export function FilesView({
     },
   };
 
+  const elsewhere = split(sessionId).machine;
+  const machines = useMachineChoices();
+  // Only a machine's owner may widen what others reach there (Network core §8).
+  const mayAdd = elsewhere === null || machines.some(({ id, mine }) => id === elsewhere && mine);
   const actions = useMemo(
     () =>
       createFolderActions({
@@ -627,8 +647,9 @@ export function FilesView({
         post,
         toast: pushToast,
         dirtyPaths: getDirtySnapshot,
+        mayAdd,
       }),
-    [sessionId],
+    [sessionId, mayAdd],
   );
 
   // ---- OS drop → attach or copy (spec §2.7) ----
@@ -715,10 +736,6 @@ export function FilesView({
 
   // Focus follows a folder the user just added or located, once its section arrives with the
   // next `state` (spec §10); a remove moves it to a neighbouring section's chevron.
-  const elsewhere = split(sessionId).machine;
-  const machines = useMachineChoices();
-  // Only a machine's owner may widen what others reach there (Network core §8).
-  const mayAdd = elsewhere === null || machines.some(({ id, mine }) => id === elsewhere && mine);
   const [addingThere, setAddingThere] = useState(false);
   const addFolder = () => (elsewhere ? setAddingThere(true) : void actions.add().then(onOutcome));
   const [pendingFocusKey, setPendingFocusKey] = useState<string | null>(null);
@@ -734,8 +751,16 @@ export function FilesView({
     if (o.kind === 'added' || o.kind === 'located') setPendingFocusKey(o.key);
     if (o.kind === 'added') announce(STR.attached(o.name));
   };
+  const removingSection = useMovingRows(
+    scrollerRef,
+    sections.map((section) => section.key),
+    rowKeyOf,
+    false,
+    ':scope > [data-row]:not([data-leaving])',
+  );
+  useUnfolding(scrollerRef, [...folderUi.collapsed].join('\n'), FOLDERS);
   const removeFolder = async (section: FolderSectionModel) => {
-    const o = await actions.remove(section);
+    const o = await actions.remove(section, removingSection(section.key));
     if (o.kind !== 'removed') return;
     const i = sections.findIndex((s) => s.key === section.key);
     const next =

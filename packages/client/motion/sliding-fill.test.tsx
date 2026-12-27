@@ -3,7 +3,7 @@ import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { type FakeWindow, fakeWindow } from './motion.fake';
-import { useSlidingFill } from './sliding-fill';
+import { useSlidingFill, useSlidingLight } from './sliding-fill';
 
 let win: FakeWindow;
 let root: Root;
@@ -60,10 +60,61 @@ it('slides one fill, in place of the item’s own, and leaves nothing behind', a
   expect(host.querySelectorAll('[style*="background"], [style*="isolation"]')).toHaveLength(0);
 });
 
+it('keeps the fill clear of a jump when the list is drawn again mid-slide', async () => {
+  await select(0);
+  await select(2);
+  win.run(50);
+  await select(2);
+  expect(fills()).toBe(1);
+  win.run(2000);
+  expect(fills()).toBe(0);
+});
+
 it('does not slide where nothing may move', async () => {
   win.reduceMotion(true);
   await select(0);
   await select(2);
   expect(fills()).toBe(0);
   expect(win.waiting).toBe(0);
+});
+
+function Menu() {
+  const frame = useRef<HTMLDivElement>(null);
+  useSlidingLight(frame, 'button');
+  return (
+    <div ref={frame}>
+      {[0, 1, 2].map((i) => (
+        <button
+          key={i}
+          type="button"
+          disabled={i === 1}
+          ref={(element) => {
+            if (element) win.put(element, [0, i * 32, 200, i * 32 + 32]);
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+it('lights one row at a time under the pointer, its leading edge ahead', async () => {
+  await act(async () => root.render(<Menu />));
+  const rows = [...host.querySelectorAll('button')];
+  const point = (row: Element) => row.dispatchEvent(new Event('pointermove', { bubbles: true }));
+  const lit = () => rows.map((row) => row.hasAttribute('data-lit'));
+  point(rows[0]);
+  expect(lit()).toEqual([true, false, false]);
+  expect(fills()).toBe(0);
+  point(rows[2]);
+  expect(lit()).toEqual([false, false, true]);
+  win.run(50);
+  const fill = host.querySelector<HTMLElement>('[data-sliding-fill]');
+  const [top] = (fill?.style.clipPath.match(/[\d.]+/g) ?? []).map(Number);
+  const bottom = -Number(fill?.style.clipPath.match(/px (-[\d.]+)px/g)?.[0]?.slice(3, -2) ?? 0);
+  // Longer than a row: the far edge has gone ahead of the near one.
+  expect(bottom - top).toBeGreaterThan(36);
+  point(rows[1]);
+  expect(lit()).toEqual([false, false, false]);
+  win.run(2000);
+  expect(fills()).toBe(0);
 });

@@ -2,9 +2,11 @@ import type { FileContentDTO } from '@conduit/workspace/protocol';
 import { ChevronDown, ChevronUp, PanelLeft, X } from 'lucide-react';
 import type { PDFPageProxy } from 'pdfjs-dist';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Segmented } from '../components/segmented';
 import { useFocusTargetRef } from '../editor/focus-targets';
 import { LoadingNotice } from '../editor/loading-notice';
 import { IconChevron, IconRotate, IconSearch, IconZoomIn, IconZoomOut } from '../icons';
+import { scrollBehavior } from '../motion/allowed';
 import { type OutlineNode, PdfDocument, PdfLoadException } from './pdf-document';
 import { PdfFindController, type PdfMatch } from './pdf-find';
 import { clampScale, type FitMode, fitScaleForPages, type PageSize } from './pdf-fit';
@@ -16,9 +18,6 @@ const DIMS_FLUSH_BATCH = 32;
 // Render a page's canvas only when it is within this many viewport heights of the
 // visible area; further pages stay as height-correct placeholders (stable scrollbar).
 const WINDOW_MARGIN = '1200px 0px';
-
-const prefersReducedMotion = () =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function PdfViewer({ doc, focusKey }: { doc: FileContentDTO; focusKey?: string }) {
   const [pdf, setPdf] = useState<PdfDocument | null>(null);
@@ -158,7 +157,7 @@ function PdfReady({
     const el = pageRefs.current[index1 - 1];
     if (!el) return;
     el.scrollIntoView({
-      behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto',
+      behavior: smooth ? scrollBehavior() : 'auto',
       block: 'start',
     });
   }, []);
@@ -384,28 +383,16 @@ function PdfReady({
           >
             <IconZoomIn size={15} />
           </button>
-          <span className="seg seg--sm">
-            <button
-              type="button"
-              className={`seg__btn pdfview__fit${fit === 'width' ? ' seg__btn--active' : ''}`}
-              aria-label="Fit width"
-              title="Fit width"
-              aria-pressed={fit === 'width'}
-              onClick={() => setFit('width')}
-            >
-              Width
-            </button>
-            <button
-              type="button"
-              className={`seg__btn pdfview__fit${fit === 'page' ? ' seg__btn--active' : ''}`}
-              aria-label="Fit page"
-              title="Fit page"
-              aria-pressed={fit === 'page'}
-              onClick={() => setFit('page')}
-            >
-              Page
-            </button>
-          </span>
+          <Segmented
+            label="Fit"
+            size="small"
+            value={fit === 'width' || fit === 'page' ? fit : null}
+            options={[
+              { id: 'width', label: 'Width', name: 'Fit width', tooltip: 'Fit width' },
+              { id: 'page', label: 'Page', name: 'Fit page', tooltip: 'Fit page' },
+            ]}
+            onChange={setFit}
+          />
           <button
             type="button"
             className="iconbtn pdfview__btn"
@@ -601,26 +588,19 @@ function Sidebar({
   const [tab, setTab] = useState<'outline' | 'thumbs'>('outline');
   return (
     <div className="pdfview__sidebar">
-      <div className="seg seg--sm pdfview__tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'outline'}
-          className={`seg__btn pdfview__tab${tab === 'outline' ? ' seg__btn--active' : ''}`}
-          onClick={() => setTab('outline')}
-        >
-          Outline
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'thumbs'}
-          className={`seg__btn pdfview__tab${tab === 'thumbs' ? ' seg__btn--active' : ''}`}
-          onClick={() => setTab('thumbs')}
-        >
-          Thumbnails
-        </button>
-      </div>
+      <Segmented
+        variant="tabs"
+        size="small"
+        fullWidth
+        className="pdfview__tabs"
+        label="Sidebar"
+        value={tab}
+        options={[
+          { id: 'outline', label: 'Outline' },
+          { id: 'thumbs', label: 'Thumbnails' },
+        ]}
+        onChange={setTab}
+      />
       {tab === 'outline' ? (
         outline.length === 0 ? (
           <div className="pdfview__empty">No outline</div>

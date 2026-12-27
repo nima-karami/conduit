@@ -50,7 +50,7 @@ function Panes() {
   );
 }
 
-/** The side panel grows out of the main one. Without a GPU, or with less motion, it is just there. */
+/** The side panel parts from the main one, and closes into it again. Without a GPU, or with less motion, it is just there. */
 const meta = {
   title: 'Surfaces/Motion stage',
   component: MotionStage,

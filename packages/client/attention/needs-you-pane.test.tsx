@@ -74,7 +74,6 @@ function ui(open: RequestView[], ended: RequestView[] = []): RequestsUiState {
   return {
     open,
     ended,
-    presence: { state: 'here', since: ago(60), until: null, lastAway: null },
   };
 }
 
@@ -250,7 +249,7 @@ describe('NeedsYouPane', () => {
       }),
     );
     key(el, 'h');
-    expect(buttonNamed(el, 'History').getAttribute('aria-pressed')).toBe('true');
+    expect(buttonNamed(el, 'History').getAttribute('aria-checked')).toBe('true');
     const text = el.textContent ?? '';
     expect(text).toContain('Answered');
     expect(text).toContain("Went with the agent's default");

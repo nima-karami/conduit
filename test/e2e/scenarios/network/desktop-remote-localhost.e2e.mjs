@@ -139,7 +139,7 @@ async function drive({ peer, remote, owner, page: ownerPage, guest }) {
     await showAgents(page);
     const row = page
       .getByRole('region', { name: 'Agents', exact: true })
-      .getByRole('treeitem')
+      .locator('.agent-row')
       .filter({ hasText: title });
     await row.click({ timeout: 30000 });
     await page.locator('.xterm:visible').waitFor();
@@ -297,7 +297,7 @@ async function drive({ peer, remote, owner, page: ownerPage, guest }) {
     await showAgents(again.page);
     await again.page
       .getByRole('region', { name: 'Agents', exact: true })
-      .getByRole('treeitem')
+      .locator('.agent-row')
       .filter({ hasText: title })
       .click({ timeout: 30000 });
     assert(

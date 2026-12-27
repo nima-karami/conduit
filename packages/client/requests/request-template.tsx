@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Segmented } from '../components/segmented';
 import { IconClose } from '../icons';
 import { useDisplayHandle } from '../messages/display-handle';
 import { clearDraft, setDraft, useDraft } from './request-drafts';
@@ -343,23 +344,17 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
 
   const reviewPanel = r.kind === 'review' && (
     <div className="reqtpl-review">
-      <div className="seg reqtpl-views" role="group" aria-label={REQ_STR.reqTpl.draftViews}>
-        {(['edited', 'original', 'changes'] as const).map((v) => (
-          <button
-            key={v}
-            type="button"
-            className={view === v ? 'seg__btn seg__btn--active' : 'seg__btn'}
-            aria-pressed={view === v}
-            onClick={() => setView(v)}
-          >
-            {v === 'edited'
-              ? REQ_STR.reqTpl.editedTab
-              : v === 'original'
-                ? REQ_STR.reqTpl.originalTab
-                : REQ_STR.reqTpl.changesTab}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        variant="tabs"
+        label={REQ_STR.reqTpl.draftViews}
+        value={view}
+        options={[
+          { id: 'edited', label: REQ_STR.reqTpl.editedTab },
+          { id: 'original', label: REQ_STR.reqTpl.originalTab },
+          { id: 'changes', label: REQ_STR.reqTpl.changesTab },
+        ]}
+        onChange={setView}
+      />
       {view === 'edited' && (
         <>
           <label className="reqtpl-field__label" htmlFor={editId}>

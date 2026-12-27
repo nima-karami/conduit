@@ -368,7 +368,7 @@
     max-height: none;
     border: 0;
     border-radius: 0;
-    background: var(--bg);
+    background: var(--popover-background, var(--bg));
   }
   .fb {
     --fb-row: calc(56px * var(--font-scale));

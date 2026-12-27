@@ -9,6 +9,8 @@ import { type DragEvent, type MouseEvent, useEffect, useRef, useState } from 're
 import { pathForDroppedFile } from '../../bridge';
 import { ConfirmDialog, type ConfirmState } from '../../components/confirm-dialog';
 import { ContextMenu, type MenuState } from '../../components/context-menu';
+import { hangOn, isSecondPress } from '../../components/menu-button';
+import { removingRow } from '../../components/row-removal';
 import { clipboardPathText } from '../../files/clipboard-paths';
 import { requestHost } from '../../host-request';
 import { IconWarning } from '../../icons';
@@ -25,11 +27,15 @@ import { LibraryPreview, type LibraryRowAction, LibraryTree } from '../../librar
 import { libraryError, useLibraryState } from '../../library/library-state';
 import { LIBRARY_STR as S } from '../../library/library-strings';
 import { useConduitMcp } from '../../messages/use-conduit-mcp';
+import { useMovingRows } from '../../motion/moving-rows';
+import { type Group, useUnfolding } from '../../motion/unfolding';
 import { pushToast } from '../../overlays/toast-store';
-import { triggerMenu } from '../../workbench/menu-position';
 
 const ROW_MENU_MIN_WIDTH = 235;
 const PICK_TIMEOUT_MS = 30 * 60_000;
+const rowIdOf = (element: HTMLElement) => element.dataset.row ?? null;
+/** Who reads a collection, chosen below its heading. */
+const READERS: Group = { blocks: '.library-detail > *', lines: '.library-detail-title > label' };
 const idPart = () => crypto.randomUUID().slice(0, 8);
 const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? S.fallbackFolder;
 
@@ -87,6 +93,9 @@ export function LocalFolders({
   const [focusSource, setFocusSource] = useState<string>();
   const listRef = useRef<HTMLUListElement>(null);
   const newRef = useRef<HTMLButtonElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
+  useUnfolding(detailRef, editing, READERS);
 
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const draft =
@@ -175,10 +184,17 @@ export function LocalFolders({
     setNameEdit({ id: entry.id, name: entry.name });
   }
 
-  function openCollectionMenu(entry: LibraryCollection, x: number, y: number, keyboard = false) {
+  function openCollectionMenu(
+    entry: LibraryCollection,
+    at: Pick<MenuState, 'x' | 'y' | 'anchor' | 'trigger'>,
+    keyboard = false,
+  ) {
+    if (isSecondPress(menu, at)) {
+      setMenu(undefined);
+      return;
+    }
     setMenu({
-      x,
-      y,
+      ...at,
       keyboard,
       items: [
         { label: S.rename, hint: 'F2', onClick: () => rename(entry) },
@@ -195,6 +211,7 @@ export function LocalFolders({
       danger: true,
       focusCancel: true,
       onConfirm: async () => {
+        const removal = removing(entry.id);
         const index = collections.findIndex(({ id }) => id === entry.id);
         const next = collections[index + 1] ?? collections[index - 1];
         let restoreRoles: string[] = [];
@@ -217,6 +234,7 @@ export function LocalFolders({
           pushToast({
             variant: 'info',
             message: S.deleted,
+            removal,
             action: {
               label: S.undo,
               run: () =>
@@ -440,7 +458,11 @@ export function LocalFolders({
   }
 
   const rowMenu: LibraryRowAction = (entry, source, item, event, rowId) => {
-    const trigger = triggerMenu(event.currentTarget.getBoundingClientRect());
+    const place = hangOn(event.currentTarget);
+    if (isSecondPress(menu, place)) {
+      setMenu(undefined);
+      return;
+    }
     const folder = item?.kind === 'folder' || item?.kind === 'skill';
     const rel = item && (item.rel || basename(source.path));
     const ext = folder
@@ -485,7 +507,7 @@ export function LocalFolders({
         ]
       : [];
     setMenu({
-      ...trigger,
+      ...place,
       rowId,
       keyboard: event.detail === 0,
       items: [...sourceActions, ...entryActions],
@@ -493,10 +515,13 @@ export function LocalFolders({
   };
 
   function openViewMenu(event: MouseEvent<HTMLButtonElement>) {
-    const { left, bottom } = event.currentTarget.getBoundingClientRect();
+    const place = hangOn(event.currentTarget, 'below', 'start');
+    if (isSecondPress(menu, place)) {
+      setMenu(undefined);
+      return;
+    }
     setMenu({
-      x: left,
-      y: bottom,
+      ...place,
       keyboard: event.detail === 0,
       items: roles.map(({ id, name }) => ({
         label: name,
@@ -512,17 +537,28 @@ export function LocalFolders({
   }
 
   async function removeSource(entry: LibraryCollection, source: LibrarySource) {
+    // Its row in the tree (../../library/library-preview.tsx).
+    const removal = removingRow(`${entry.id}/${source.id}/`);
     if (!(await editSources(entry.id, (sources) => sources.filter(({ id }) => id !== source.id))))
       return;
     pushToast({
       variant: 'info',
       message: S.removed(source.name),
+      removal,
       action: {
         label: S.undo,
         run: () => void library.restoreSource(entry.id, source),
       },
     });
   }
+
+  const removing = useMovingRows(
+    gridRef,
+    collections.map(({ id }) => id),
+    rowIdOf,
+    false,
+    '[data-row]',
+  );
 
   const editCollection = config?.collections.find(({ id }) => id === sourceEdit?.collectionId);
   const editSource = editCollection?.sources.find(({ id }) => id === sourceEdit?.id);
@@ -576,7 +612,7 @@ export function LocalFolders({
             onDrop={(event) => void drop(event)}
           >
             <h3>{S.collections}</h3>
-            <div className="library-collection-grid">
+            <div className="library-collection-grid" ref={gridRef}>
               <ul
                 ref={listRef}
                 className="library-collections"
@@ -590,6 +626,7 @@ export function LocalFolders({
                   return (
                     <li
                       key={entry.id}
+                      data-row={entry.id}
                       className="library-collection-row"
                       role="option"
                       aria-selected={entry.id === collection?.id}
@@ -597,7 +634,8 @@ export function LocalFolders({
                       onClick={() => selectCollection(entry.id)}
                       onContextMenu={(event) => {
                         event.preventDefault();
-                        if (!busy) openCollectionMenu(entry, event.clientX, event.clientY);
+                        if (!busy)
+                          openCollectionMenu(entry, { x: event.clientX, y: event.clientY });
                       }}
                       onKeyDown={(event) => {
                         const next = {
@@ -626,7 +664,7 @@ export function LocalFolders({
                         ) {
                           event.preventDefault();
                           const rect = event.currentTarget.getBoundingClientRect();
-                          openCollectionMenu(entry, rect.left, rect.bottom, true);
+                          openCollectionMenu(entry, { x: rect.left, y: rect.bottom }, true);
                         }
                       }}
                     >
@@ -653,6 +691,7 @@ export function LocalFolders({
               {collections.map((entry, index) => (
                 <div
                   key={entry.id}
+                  data-row={entry.id}
                   className="library-collection-actions"
                   data-selected={entry.id === collection?.id}
                   style={{ gridRow: index + 1 }}
@@ -665,10 +704,9 @@ export function LocalFolders({
                     tabIndex={-1}
                     aria-haspopup="menu"
                     disabled={busy}
-                    onClick={(event) => {
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      openCollectionMenu(entry, rect.left, rect.bottom, event.detail === 0);
-                    }}
+                    onClick={(event) =>
+                      openCollectionMenu(entry, hangOn(event.currentTarget), event.detail === 0)
+                    }
                   >
                     ⋯
                   </button>
@@ -693,6 +731,7 @@ export function LocalFolders({
             </footer>
           </aside>
           <section
+            ref={detailRef}
             className="library-detail"
             aria-label={role ? S.viewingAs(role.name) : (collection?.name ?? S.browserLabel)}
           >
@@ -842,15 +881,13 @@ export function LocalFolders({
                         aria-label={S.actionsLabel}
                         aria-haspopup="menu"
                         disabled={busy || !collection.id}
-                        onClick={(event) => {
-                          const rect = event.currentTarget.getBoundingClientRect();
+                        onClick={(event) =>
                           openCollectionMenu(
                             collection,
-                            rect.left,
-                            rect.bottom,
+                            hangOn(event.currentTarget),
                             event.detail === 0,
-                          );
-                        }}
+                          )
+                        }
                       >
                         ⋯
                       </button>
@@ -1012,10 +1049,10 @@ export function LocalFolders({
                           if (collection.sources.length === 1)
                             editExcludes(collection, collection.sources[0]);
                           else {
-                            const rect = event.currentTarget.getBoundingClientRect();
+                            const place = hangOn(event.currentTarget, 'below', 'start');
+                            if (isSecondPress(menu, place)) return setMenu(undefined);
                             setMenu({
-                              x: rect.left,
-                              y: rect.bottom,
+                              ...place,
                               keyboard: event.detail === 0,
                               heading: { title: S.chooseSource },
                               items: collection.sources.map((source) => ({

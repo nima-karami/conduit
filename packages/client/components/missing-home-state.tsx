@@ -40,6 +40,7 @@ export function MissingHomeState({ session, onFixed }: { session: Session; onFix
         post,
         toast: pushToast,
         dirtyPaths: getDirtySnapshot,
+        mayAdd: false,
       }),
     [id],
   );

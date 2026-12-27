@@ -250,7 +250,5 @@ export function assertDraws({ tookMs, before, after }, what) {
  */
 export async function pauseOverlaySpinners(page) {
   // The app's own still poses, so nothing that reads as working stops reading as working.
-  await page.evaluate(() => {
-    document.documentElement.dataset.reduceMotion = 'true';
-  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
 }

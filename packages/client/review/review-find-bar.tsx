@@ -1,5 +1,6 @@
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 import { IconClose, IconSearch } from '../icons';
+import { motionAllowed } from '../motion/allowed';
 import { matchCountLabel } from './review-search';
 
 /**
@@ -60,11 +61,33 @@ export function ReviewFindBar({
     el.select();
   }, [focusNonce]);
 
+  // A picture of the bar goes back, so that closing it waits for nothing.
+  const barRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    return () => {
+      const parent = bar?.parentElement;
+      const next = bar?.nextSibling ?? null;
+      queueMicrotask(() => {
+        // Still there where React only ran the effect again.
+        if (!bar || bar.isConnected || !parent?.isConnected) return;
+        if (typeof matchMedia !== 'function' || !motionAllowed()) return;
+        const copy = bar.cloneNode(true) as HTMLElement;
+        copy.removeAttribute('role');
+        copy.setAttribute('aria-hidden', 'true');
+        copy.inert = true;
+        copy.classList.add('term-find--leaving');
+        copy.addEventListener('animationend', () => copy.remove());
+        parent.insertBefore(copy, next?.isConnected ? next : null);
+      });
+    };
+  }, []);
+
   const hasQuery = query.length > 0;
   const none = hasQuery && count === 0;
 
   return (
-    <div className="term-find term-find--review" role="search">
+    <div ref={barRef} className="term-find term-find--review" role="search">
       <span className="term-find__icon">
         <IconSearch size={13} />
       </span>

@@ -68,7 +68,11 @@ await runScenario(
       const background = (element) => getComputedStyle(element).backgroundColor;
       const rest = await button.evaluate(background);
       await button.hover();
-      assert((await button.evaluate(background)) !== rest, 'hover did not change button fill');
+      // It fades in.
+      assert(
+        await pollUntil(async () => (await button.evaluate(background)) !== rest, 3000),
+        'hover did not change button fill',
+      );
     }
 
     await session.click();
@@ -127,14 +131,15 @@ await runScenario(
     await drawer.waitFor({ state: 'hidden' });
     await page.keyboard.press('Tab');
     assert(
-      await session.evaluate((el) => el === document.activeElement),
-      'Tab did not reach the session menu',
-    );
-    await page.keyboard.press('Tab');
-    assert(
       await schedule.evaluate((el) => el === document.activeElement),
       'Tab did not reach schedule',
     );
+    await page.keyboard.press('Tab');
+    assert(
+      await session.evaluate((el) => el === document.activeElement),
+      'Tab did not reach the session menu',
+    );
+    await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Enter');
     await menu.waitFor();
     await page.keyboard.press('ArrowDown');

@@ -22,6 +22,7 @@ import {
 } from 'react';
 import { post, subscribe } from '../bridge';
 import { ContextMenu, type MenuState } from '../components/context-menu';
+import { hangOn, isSecondPress } from '../components/menu-button';
 import type { OpenMode } from '../editor/docs';
 import { useEditorGroup } from '../editor/editor-group-context';
 import { openDefinitionFile, subscribeCursor } from '../editor/reveals';
@@ -66,7 +67,7 @@ interface BreadcrumbBarProps {
 /** Pending dropdown context — tracks a requested dropdown that hasn't received dir data yet. */
 interface PendingDropdown {
   dirPath: string;
-  rect: DOMRect;
+  button: Element;
   keyboard: boolean;
   /** The menu whose item asked for this listing. Picking an item closes that menu right after
    *  the item runs, and that close must not cancel the request the item just made. */
@@ -202,7 +203,7 @@ export function BreadcrumbBar({
   }, [filePath, isServer]);
 
   const openEntriesDropdown = useCallback(
-    (entries: DirEntryDTO[], dirPath: string, rect: DOMRect, keyboard: boolean) => {
+    (entries: DirEntryDTO[], dirPath: string, button: Element, keyboard: boolean) => {
       const items = entries.map((entry) => {
         const entryPath = `${dirPath.replace(/\/$/, '')}/${entry.name}`;
         return {
@@ -220,12 +221,7 @@ export function BreadcrumbBar({
           },
         };
       });
-      setMenu({
-        x: rect.left,
-        y: rect.bottom + 2,
-        items,
-        keyboard,
-      });
+      setMenu({ ...hangOn(button, 'below', 'start'), items, keyboard });
     },
     [onOpenFile],
   );
@@ -242,19 +238,19 @@ export function BreadcrumbBar({
       // Open a pending dropdown now that its listing arrived.
       const pending = pendingRef.current;
       if (pending && pending.dirPath === msg.path && msg.entries.length > 0) {
-        openEntriesDropdownRef.current(msg.entries, msg.path, pending.rect, pending.keyboard);
+        openEntriesDropdownRef.current(msg.entries, msg.path, pending.button, pending.keyboard);
       }
     });
   }, []);
 
   const openSiblings = useCallback(
-    (dirPath: string, rect: DOMRect, keyboard: boolean, opener?: MenuState) => {
+    (dirPath: string, button: Element, keyboard: boolean, opener?: MenuState) => {
       const cached = dirCache.get(dirPath);
       if (cached && cached.length > 0) {
-        openEntriesDropdown(cached, dirPath, rect, keyboard);
+        openEntriesDropdown(cached, dirPath, button, keyboard);
       } else {
         // Store pending so the dir-listing subscription opens it on arrival.
-        pendingRef.current = { dirPath, rect, keyboard, opener };
+        pendingRef.current = { dirPath, button, keyboard, opener };
         post({ type: 'readDir', path: dirPath });
       }
     },
@@ -264,9 +260,10 @@ export function BreadcrumbBar({
   const handlePathSegmentClick = useCallback(
     (dirPath: string, e: React.MouseEvent) => {
       e.stopPropagation();
-      openSiblings(dirPath, e.currentTarget.getBoundingClientRect(), e.detail === 0);
+      if (menu?.trigger?.current === e.currentTarget) setMenu(null);
+      else openSiblings(dirPath, e.currentTarget, e.detail === 0);
     },
-    [openSiblings],
+    [menu, openSiblings],
   );
 
   const closeMenu = useCallback((closing: MenuState) => {
@@ -279,7 +276,8 @@ export function BreadcrumbBar({
     (item: SymbolChainItem, e: React.MouseEvent) => {
       e.stopPropagation();
       if (item.siblings.length === 0) return;
-      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      const place = hangOn(e.currentTarget, 'below', 'start');
+      if (isSecondPress(menu, place)) return setMenu(null);
       const items = item.siblings.map((sib) => ({
         label: `${kindGlyph(sib.kind)} ${sib.text}`,
         onClick: () => {
@@ -291,13 +289,9 @@ export function BreadcrumbBar({
           }
         },
       }));
-      setMenu({
-        x: rect.left,
-        y: rect.bottom + 2,
-        items,
-      });
+      setMenu({ ...place, items });
     },
-    [filePath, group],
+    [menu, filePath, group],
   );
 
   const showSymbols = isTs || isServer;
@@ -313,14 +307,16 @@ export function BreadcrumbBar({
 
   const openFolded = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
+    const button = e.currentTarget;
+    const place = hangOn(button, 'below', 'start');
+    if (isSecondPress(menu, place)) return setMenu(null);
     const keyboard = e.detail === 0;
-    const foldedMenu: MenuState = { x: rect.left, y: rect.bottom + 2, keyboard, items: [] };
+    const foldedMenu: MenuState = { ...place, keyboard, items: [] };
     foldedMenu.items = folded.map((seg) => ({
       label: seg.name,
       key: seg.dirPath,
       title: `Show siblings in ${seg.dirPath}`,
-      onClick: () => openSiblings(seg.dirPath, rect, keyboard, foldedMenu),
+      onClick: () => openSiblings(seg.dirPath, button, keyboard, foldedMenu),
     }));
     setMenu(foldedMenu);
   };

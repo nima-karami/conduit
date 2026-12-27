@@ -1,7 +1,7 @@
 import { type MouseEvent as ReactMouseEvent, useCallback, useRef, useState } from 'react';
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { IconChevronDown, IconFolder } from '../icons';
-import { anchorPopover } from '../workbench/menu-position';
+import { triggerMenu } from '../workbench/menu-position';
 import { menuToggleIntent } from '../workbench/menu-toggle';
 import type { RepoChipRow } from './review-repos';
 
@@ -29,14 +29,8 @@ export function ReviewRepoChip({ rows, label, title, compact, onPick }: ReviewRe
       }
       // Start-aligned, unlike `···`'s anchorMenuToRect: the chip leads the header, so an
       // end-aligned menu would hang off the pane's left edge.
-      const at = anchorPopover(
-        e.currentTarget.getBoundingClientRect(),
-        { width: 0, height: 0 },
-        { align: 'start', side: 'below', gap: 4 },
-      );
       setMenu({
-        x: at.x,
-        y: at.y,
+        ...triggerMenu(e.currentTarget.getBoundingClientRect(), 'below', 'start'),
         keyboard: e.detail === 0,
         items: rows.map((row, i) => ({
           label: row.label,

@@ -3,6 +3,7 @@
 import type { Result } from '@conduit/workspace/conduit-mcp/types';
 import type { ListMachinesOutput } from '@conduit/workspace/contracts/machines';
 import {
+  type ControlCallContext,
   type ControlHandlers,
   type Fail,
   fail,
@@ -15,10 +16,16 @@ import type { Caller } from './tools';
 
 export interface MachineToolDeps {
   network(): NetworkPort | undefined;
+  /** What open_session itself would be told, for a call that names no folder here. */
+  mayOpen(caller: Caller): boolean;
 }
 
 export interface MachineHandlers {
-  prepareListMachines(caller: Caller, raw: unknown): Promise<Result<Prepared<ListMachinesOutput>>>;
+  prepareListMachines(
+    caller: Caller,
+    raw: unknown,
+    ctx: Pick<ControlCallContext, 'signal'>,
+  ): Promise<Result<Prepared<ListMachinesOutput>>>;
 }
 
 const noNetwork = (): Fail =>
@@ -31,7 +38,7 @@ export function createMachineTools(
   prepared: ControlHandlers['prepared'],
 ): MachineHandlers {
   return {
-    prepareListMachines: (caller, raw) =>
+    prepareListMachines: (caller, raw, { signal }) =>
       prepared('list_machines', caller, async () => {
         const o = parseKeys(raw, []);
         if (isFail(o)) return o;
@@ -41,7 +48,8 @@ export function createMachineTools(
           summary: { tool: 'list_machines' },
           exec: async (token) => {
             token.keep();
-            return { ok: true, value: { machines: network.listMachines() } };
+            const mayOpen = deps.mayOpen(caller);
+            return { ok: true, value: await network.measuredMachines({ mayOpen, signal }) };
           },
         };
       }),

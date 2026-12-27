@@ -89,7 +89,7 @@ await runScenario(
       'expired call closed target',
     );
     await openNeedsYou(page);
-    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await page.getByRole('radio', { name: 'History', exact: true }).click();
     const expiredRow = page.locator('.needs-list [role="option"]', { hasText: 'Expired' }).first();
     await expiredRow.waitFor({ timeout: 15000 });
     await expiredRow.click();
@@ -113,7 +113,7 @@ await runScenario(
       'late grant ran the expired call',
     );
     await openNeedsYou(page);
-    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await page.getByRole('radio', { name: 'History', exact: true }).click();
     assert(
       await until(async () => (await expiredRow.count()) === 1, 10000),
       'expired request disappeared from History after the grant',

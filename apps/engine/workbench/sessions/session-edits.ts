@@ -33,6 +33,13 @@ const move = z.strictObject({
   requestId: z.number().optional(),
 });
 
+const folder = z.strictObject({
+  type: z.enum(['session:addRoot', 'session:removeRoot', 'session:setHome']),
+  sessionId: z.string(),
+  path: z.string(),
+  requestId: z.number().optional(),
+});
+
 type OpResult = Extract<HostToWebview, { type: 'session:opResult' }>;
 type SessionCommand =
   | 'sessions.restart'
@@ -147,6 +154,18 @@ export function createSessionEdits(
       requestId,
     );
   }
+  async function setFolders(message: unknown) {
+    const { type, sessionId, path, requestId } = parsed(folder, message);
+    if (type === 'session:removeRoot')
+      return edit(sessionId, { op: 'removeRoot', path }, requestId);
+    // Either one opens a folder to everyone who reaches the agent.
+    if (!isOwner()) throw new RpcFault('refused', 'access-ended');
+    return edit(
+      sessionId,
+      { op: type === 'session:addRoot' ? 'addRoot' : 'setHome', path },
+      requestId,
+    );
+  }
   function run<M extends SessionCommand>(
     method: M,
     params: ServerMethods[M]['params'],
@@ -235,6 +254,8 @@ export function createSessionEdits(
       }
       if (type === 'session:restart') return restartSession(message);
       if (type === 'session:setProject') return setProject(message);
+      if (type === 'session:addRoot' || type === 'session:removeRoot' || type === 'session:setHome')
+        return setFolders(message);
       if (type === 'setSessionIcon') return setSessionIcon(message);
       return type === 'rename' ? setName(message) : null;
     },

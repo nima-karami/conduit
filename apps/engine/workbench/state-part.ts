@@ -113,9 +113,6 @@ function stateFor(d: StateDeps, s: McpUiState): McpUiState {
     requests: {
       open: open.map((row) => requestFor(row, owner)),
       ended: owner ? s.requests.ended.map((row) => requestFor(row, true)) : [],
-      presence: owner
-        ? s.requests.presence
-        : { state: 'here', since: '1970-01-01T00:00:00.000Z', until: null, lastAway: null },
     },
     native: owner ? s.native : {},
     policy: owner ? s.policy : emptyPolicyUi(),

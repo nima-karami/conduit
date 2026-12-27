@@ -3,6 +3,7 @@ import { type ReactNode, useRef } from 'react';
 import { IconBranch, IconWorktree } from '../icons';
 import { useSurface } from '../motion/surfaces';
 import { CHROME_STR } from './chrome-strings';
+import { BOTTOM } from './editor-outline';
 import type { StatusBarModel } from './status-bar-model';
 
 export function BottomBar({
@@ -17,7 +18,7 @@ export function BottomBar({
   branchMenu?: ReactNode;
 }) {
   const bar = useRef<HTMLElement>(null);
-  useSurface(bar, { id: 'bottom', layer: 'page', home: 'main' });
+  useSurface(bar, BOTTOM);
   if (!machine && !branch && !worktree && !branchMenu) return null;
   return (
     <footer ref={bar} className="statusbar" data-status-bar aria-label={CHROME_STR.statusBar}>

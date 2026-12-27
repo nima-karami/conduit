@@ -68,20 +68,31 @@ const drawable = <T,>(fetch: () => Promise<T>) =>
   onDemand(async () => (await Promise.all([fetch(), look()]))[0]);
 
 /** A component that is downloaded when it is first drawn, and drawn at once when it is here. */
-export function onDemandView<P extends object>(fetch: () => Promise<ComponentType<P>>) {
-  return onDemandViews(fetch)((view) => view);
+export function onDemandView<P extends object>(
+  fetch: () => Promise<ComponentType<P>>,
+  meanwhile?: (props: P) => ReactNode,
+) {
+  return onDemandViews(fetch)((view) => view, meanwhile);
 }
 
 /**
  * Components that share one download, for those that lie next to or inside each other: once one is
- * drawn the others are too, so none of them moves when a later one comes.
+ * drawn the others are too, so none of them moves when a later one comes. `meanwhile` holds the
+ * place of one that is a panel of the page, or its neighbours would close up and open again.
  */
 export function onDemandViews<T>(fetch: () => Promise<T>) {
   const part = drawable(fetch);
-  return <P extends object>(pick: (loaded: T) => ComponentType<P>) => viewOf(part, pick);
+  return <P extends object>(
+    pick: (loaded: T) => ComponentType<P>,
+    meanwhile: (props: P) => ReactNode = () => null,
+  ) => viewOf(part, pick, meanwhile);
 }
 
-function viewOf<T, P extends object>(part: OnDemand<T>, pick: (loaded: T) => ComponentType<P>) {
+function viewOf<T, P extends object>(
+  part: OnDemand<T>,
+  pick: (loaded: T) => ComponentType<P>,
+  meanwhile: (props: P) => ReactNode,
+) {
   let asked: Promise<T> | null = null;
   function View(props: P) {
     asked ??= part.load().catch((cause) => {
@@ -99,7 +110,7 @@ function viewOf<T, P extends object>(part: OnDemand<T>, pick: (loaded: T) => Com
           again();
         }}
       >
-        <Suspense fallback={null}>
+        <Suspense fallback={meanwhile(props)}>
           <View {...props} />
         </Suspense>
       </LoadBoundary>

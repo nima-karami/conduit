@@ -21,7 +21,14 @@ const entries = new Set(
     .split(/\r?\n/)
     .map((entry) => entry.replace(/^\.\//, '')),
 );
-for (const worker of ['main', 'supervise', 'folder-process', 'search-worker', 'instance-names']) {
+for (const worker of [
+  'main',
+  'supervise',
+  'folder-process',
+  'search-worker',
+  'content-search-worker',
+  'instance-names',
+]) {
   const file = `runtime/server/${worker}.js`;
   assert(entries.has(file), `Lite archive is missing ${file}`);
 }

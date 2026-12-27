@@ -7,12 +7,11 @@ export const REQUEST_NOTICE_WINDOW_MS = 10_000;
 export interface RequestNoticesDeps<Kind = RequestKind> {
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(t: unknown): void;
-  away(): boolean;
   emit(edge: { sessionId: string; kind: 'request'; requestKind: Kind; count: number }): void;
 }
 
 export interface RequestNotices<Kind = RequestKind> {
-  added(r: Pick<RequestRecord, 'session' | 'priority'> & { kind: Kind }): void;
+  added(r: Pick<RequestRecord, 'session'> & { kind: Kind }): void;
   dispose(): void;
 }
 
@@ -53,7 +52,6 @@ export function createRequestNotices<Kind = RequestKind>(
     added(r) {
       if (disposed) return;
       if (r.session === null) return;
-      if (deps.away() && r.priority !== 'urgent') return;
       if (burst === null) {
         openBurst();
         deps.emit({ sessionId: r.session, kind: 'request', requestKind: r.kind, count: 1 });

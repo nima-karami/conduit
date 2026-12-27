@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent } from 'storybook/test';
+import { expect } from 'storybook/test';
 import { StatusBar } from '../../../../../packages/client/shell/status-bar';
 import { WorkbenchChromeProvider } from '../../../../../packages/client/shell/workbench-chrome-state';
 import { LONG_TEXT } from '../../../fixtures/base';
@@ -30,19 +30,6 @@ export const Active: Story = {};
 export const NoSessions: Story = {
   parameters: {
     chrome: { ...chrome, status: { ...chrome.status, liveCount: 0, showCommandHint: false } },
-  },
-};
-export const Away: Story = {
-  parameters: {
-    chrome: {
-      ...chrome,
-      presence: {
-        state: 'away',
-        since: '2026-01-15T09:55:00Z',
-        until: '2026-01-15T11:30:00Z',
-        lastAway: null,
-      },
-    },
   },
 };
 export const Updating: Story = {
@@ -83,25 +70,6 @@ export const LongBranchName: Story = {
   },
 };
 
-const here = {
-  state: 'here' as const,
-  since: '2026-01-15T09:55:00Z',
-  until: null,
-  lastAway: null,
-};
-export const Present: Story = {
-  parameters: { chrome: { ...chrome, presence: here } },
-  play: async ({ canvas }) => {
-    const button = canvas.getByRole('button', { name: 'Away' });
-    await expect(button).toHaveAttribute('aria-expanded', 'false');
-    await expect(button).not.toHaveClass('statusbar__away--on');
-  },
-};
-export const AwayIndefinitely: Story = {
-  parameters: { chrome: { ...chrome, presence: { ...here, state: 'away' } } },
-  play: async ({ canvas }) =>
-    expect(canvas.getByRole('button', { name: 'Away' })).toHaveClass('statusbar__away--on'),
-};
 export const UpdateReady: Story = {
   parameters: {
     chrome: {
@@ -119,13 +87,4 @@ export const UpdateReady: Story = {
   },
   play: async ({ canvas }) =>
     expect(canvas.getByRole('button', { name: 'Update ready' })).toBeVisible(),
-};
-export const AwayMenuOpen: Story = {
-  parameters: Present.parameters,
-  play: async ({ canvasElement }) => {
-    const button = canvasElement.querySelector<HTMLButtonElement>('[data-status-item="away"]');
-    if (!button) throw new Error('Away button is missing');
-    await userEvent.click(button);
-    await expect(button).toHaveAttribute('aria-expanded', 'true');
-  },
 };

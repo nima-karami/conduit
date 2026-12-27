@@ -30,45 +30,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sharing__levels {
-  display: flex;
-  gap: 8px;
-}
-.sharing__level {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 0 12px;
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: var(--r-ctl);
-  color: var(--text);
-  font: inherit;
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 600;
-}
-.sharing__level:hover:enabled {
-  background: var(--state-hover-bg);
-}
-.sharing__level[aria-checked="true"] {
-  background: var(--state-sel-bg);
-  border-color: transparent;
-}
-.sharing__level:disabled {
-  opacity: var(--state-disabled-o);
-}
-.sharing__dot {
-  box-sizing: border-box;
-  width: 15px;
-  height: 15px;
-  border: 1px solid var(--text-dim);
-  border-radius: 50%;
-}
-.sharing__level[aria-checked="true"] .sharing__dot {
-  border: 4px solid var(--accent);
-}
 .sharing__why,
 .sharing__later {
   margin: 0;
@@ -131,6 +92,8 @@
   position: relative;
 }
 .people-field__box {
+  /* The chips are placed by their offsets in it (../motion/chips.ts). */
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -171,17 +134,11 @@
   font-size: calc(13px * var(--font-scale));
 }
 .people-field__list {
-  position: absolute;
-  inset-inline: 0;
-  top: calc(100% + 4px);
-  z-index: 1;
-  max-height: 220px;
-  overflow-y: auto;
+  --popover-radius: var(--r-float);
+  display: flex;
+  flex-direction: column;
+  max-height: min(220px, var(--popover-room, 100vh));
   padding: 4px;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-float);
-  box-shadow: var(--elev-3);
 }
 .people-field__option {
   display: flex;
@@ -193,7 +150,7 @@
   font-size: calc(13px * var(--font-scale));
 }
 .people-field__option[aria-selected="true"] {
-  background: var(--state-hover-bg);
+  background: var(--state-sel-bg);
 }
 .people-field__email {
   margin-inline-start: auto;

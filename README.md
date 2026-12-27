@@ -146,7 +146,7 @@ assignments can opt in to supported native launch permissions.
 | Ask you for input and track the request | `request_input`, `wait_request`, `withdraw_request`, `list_requests` |
 | Work with sessions and terminals | `open_session`, `open_terminal`, `focus_session`, `close_session`, `read_screen`, `send_input`, `attach_folder` |
 | Open and close views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` |
-| See your other machines | `list_machines` |
+| See your machines, how busy they are and which is freest | `list_machines` |
 | Read the Library their role allows | `browse_library`, `search_library`, `read_library` |
 
 ## Development
@@ -162,6 +162,7 @@ npm ci --prefix tools/storybook    # install the separate Storybook toolchain us
 node apps/desktop/packaging/fetch-runtime.mjs  # fetch the pinned terminal runtime
 npm start                    # build (esbuild → out/) and launch
 npm run watch                # rebuild on change
+npm run dev:web              # web app with demo data on localhost:6110, reloads on client changes
 npm run verify               # the gate: format, lint, dead code, typecheck, tests, security scans
 npm run e2e:remote           # Playwright-Electron scenarios on GitHub-hosted Windows runners
 ```

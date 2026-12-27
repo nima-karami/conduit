@@ -21,7 +21,12 @@ export function MissingFolder({
 }) {
   const shown = nativePath(section.path);
   return (
-    <div className="files-missing" role="group" aria-label={`${section.label}, not found`}>
+    <div
+      data-row={section.key}
+      className="files-missing"
+      role="group"
+      aria-label={`${section.label}, not found`}
+    >
       <div className="files-missing__head">
         <bdi className="files-missing__name" dir="auto" title={shown}>
           {section.label}

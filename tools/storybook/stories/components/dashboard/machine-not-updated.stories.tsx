@@ -19,7 +19,7 @@ const meta = {
 export default meta;
 type Story = StoryObj;
 
-export const OnItsCard: Story = {
+export const OnItsRow: Story = {
   beforeEach: failed,
   render: () => <DashboardStage network={createFakeNetwork()} at={machines} />,
 };
@@ -38,7 +38,7 @@ const needsRepair = useMachineCalls(() =>
     },
   }),
 );
-export const RepairOnItsCard: Story = { ...OnItsCard, beforeEach: needsRepair };
+export const RepairOnItsRow: Story = { ...OnItsRow, beforeEach: needsRepair };
 export const RepairOnItsPage: Story = { ...OnItsPage, beforeEach: needsRepair };
 
 const running = useMachineCalls(() =>
@@ -49,5 +49,5 @@ const running = useMachineCalls(() =>
     },
   }),
 );
-export const RunningOnItsCard: Story = { ...OnItsCard, beforeEach: running };
+export const RunningOnItsRow: Story = { ...OnItsRow, beforeEach: running };
 export const RunningOnItsPage: Story = { ...OnItsPage, beforeEach: running };

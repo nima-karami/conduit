@@ -11,7 +11,7 @@ import {
 import { UpdateCard } from '../release-notes/update-card';
 import { CHROME_STR } from '../shell/chrome-strings';
 import { useWorkbenchChromeState } from '../shell/workbench-chrome-state';
-import { useToastSurface } from './surface-origin';
+import { inPaint, useToastSurface } from './surface-origin';
 
 function InstalledUpdateToast({
   version,
@@ -59,11 +59,12 @@ function InstalledUpdateToast({
 }
 
 function Message({ toast: t }: { toast: Toast }) {
-  const ref = useToastSurface<HTMLDivElement>(t.id);
+  const ref = useToastSurface<HTMLDivElement>(t.id, { removal: t.removal });
   return (
     <div
       ref={ref}
       className={`toast toast--${t.variant}`}
+      style={t.removal && inPaint(t.removal.paint)}
       role={t.variant === 'error' ? 'alert' : 'status'}
     >
       <span className="toast__msg">

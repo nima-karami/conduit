@@ -1,4 +1,5 @@
 import { log } from '../log';
+import { motionLevel, onMotionLevelChange } from '../motion/allowed';
 import { workerUrl } from '../worker-url';
 import {
   type FromScene,
@@ -10,7 +11,6 @@ import {
 
 export interface SceneProps {
   options: Record<string, string>;
-  reduceMotion: boolean;
 }
 
 export interface SceneHandle {
@@ -37,11 +37,10 @@ export function mountScene(
   let retry: 'unused' | 'waiting' | 'used' = 'unused';
   let poll: ReturnType<typeof setInterval> | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
-  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
   const desired = (): SceneState => ({
     options: props.options,
-    still: props.reduceMotion || !!motion?.matches,
+    still: motionLevel() !== 'full',
   });
   const seen = () => document.visibilityState === 'visible';
   const size = () => ({
@@ -146,7 +145,7 @@ export function mountScene(
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('focus', onFocusChange);
   window.addEventListener('blur', onFocusChange);
-  motion?.addEventListener('change', sync);
+  const unsubscribe = onMotionLevelChange(sync);
   start();
 
   return {
@@ -159,7 +158,7 @@ export function mountScene(
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onFocusChange);
       window.removeEventListener('blur', onFocusChange);
-      motion?.removeEventListener('change', sync);
+      unsubscribe();
       clearInterval(poll);
       clearTimeout(settle);
       retry = 'used';

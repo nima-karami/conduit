@@ -1,0 +1,53 @@
+/* A list and the control it opens out of, drawn as one shape. */
+.seam,
+.seam__shade,
+.seam__edge,
+.seam__edge > * {
+  position: absolute;
+  pointer-events: none;
+}
+.seam {
+  /* From the frame's outer edge, over its border and under what it holds. */
+  inset: -1px;
+  z-index: -1;
+}
+.seam__edge {
+  inset: 0;
+}
+.seam__edge--above {
+  transform: scaleY(-1);
+}
+.seam__shade {
+  box-shadow: var(--elev-3);
+}
+.seam__neck {
+  bottom: 100%;
+  box-sizing: border-box;
+  border: solid var(--popover-border);
+  border-width: 1px 1px 0;
+}
+/* The frame's own edge stops where the control is. */
+.seam__mouth {
+  top: 0;
+  height: 1px;
+  background: var(--popover-background);
+}
+.seam__curve {
+  overflow: visible;
+  top: 0;
+  width: 1px;
+  height: 1px;
+}
+.seam__curve--end {
+  transform: scaleX(-1);
+}
+.seam__fill {
+  fill: var(--popover-background);
+}
+.seam__line {
+  fill: none;
+  stroke: var(--popover-border);
+}
+[data-moving] > .seam {
+  visibility: hidden;
+}

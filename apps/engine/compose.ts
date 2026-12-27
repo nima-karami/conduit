@@ -11,7 +11,6 @@ import {
 import { formatRecord, type LogLevel, levelEnabled } from '@conduit/workspace/logging';
 import { AUTH_REQUIRED_MESSAGE, secretMatches } from '@conduit/workspace/server-secret';
 import { DEFAULT_SETTINGS } from '@conduit/workspace/settings';
-import { emptyPresence } from './conduit-mcp/requests/request-file';
 import { ServerLifecycle, type ShellCore } from './lifecycle/shell';
 import {
   type Peer,
@@ -56,7 +55,7 @@ export function emptySnapshot(): Omit<ServerSnapshot, 'seq' | 'runtime'> {
       awaitingApproval: [],
       waitingAsks: 0,
       policy: emptyPolicyUi(),
-      requests: { open: [], ended: [], presence: emptyPresence(0) },
+      requests: { open: [], ended: [] },
     },
     pendingAsks: [],
   };

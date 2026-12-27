@@ -37,7 +37,7 @@ export function PickFolder({
     return restoreFocus;
   }, [restoreFocus]);
   return (
-    <ModalLayer onDismiss={close}>
+    <ModalLayer pops onDismiss={close}>
       <div
         ref={ref}
         className="modal fb-dialog"

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { catalogueLibrary, libraryBridge } from '../../../fixtures/screens-settings';
+import { atWindowSize } from '../../../fixtures/viewport';
 import { cloudAway, LibraryDemo } from './library-demo';
 
 const meta = {
@@ -103,6 +104,8 @@ export const NT5_10 = board('NT5_10');
 export const NT5_11 = board('NT5_11');
 export const NT5_12 = board('NT5_12');
 export const NT6_04 = board('NT6_04');
+export const TabsNarrow: Story = { args: { board: 'NT5_06' }, beforeEach: atWindowSize('narrow') };
+export const TabsPhone: Story = { args: { board: 'NT5_04' }, beforeEach: atWindowSize('phone') };
 export const LocalFolders: Story = {
   args: { board: 'NT5_01' },
   parameters: { host: { bridge: libraryBridge(catalogueLibrary) } },

@@ -28,6 +28,7 @@ const page = peopleHarness();
 beforeAll(loadEverything);
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
   signInAgain.mockResolvedValue({ ok: true, value: undefined });
   window.matchMedia = (query: string) =>
     ({
@@ -71,31 +72,83 @@ const show = (to?: Page, options: Parameters<typeof page.show>[1] = {}) =>
   page.show(<Stage at={{ view: 'dashboard', section: 'people', page: to }} />, options);
 const rows = (selector: string) =>
   [...document.querySelectorAll(selector)].map((row) => row.textContent);
+/** The table's rows: the name, then each cell by its column. */
+const table = () =>
+  [...document.querySelectorAll('.ptable__row')].map((row) => ({
+    name: row.querySelector('.ptable__title')?.textContent,
+    ...Object.fromEntries(
+      [...row.querySelectorAll<HTMLElement>('[data-column]')].map((cell) => [
+        cell.dataset.column,
+        cell.textContent,
+      ]),
+    ),
+  }));
+const names = () => table().map((row) => row.name);
+const headings = () =>
+  [...document.querySelectorAll('.dtable__group')].map((row) => row.getAttribute('aria-label'));
+const key = (target: Element | null, name: string, over: KeyboardEventInit = {}) =>
+  act(async () => {
+    target?.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, ...over }));
+  });
+const grid = () => document.querySelector<HTMLElement>('.dtable');
+const phone = () => {
+  window.matchMedia = (query: string) =>
+    ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }) as unknown as MediaQueryList;
+};
+async function search(text: string) {
+  if (!page.get('Search People')) {
+    await page.press('More');
+    await page.press('Search');
+  }
+  await page.type('Search People', text);
+}
 const sam = { person: PEOPLE.sam };
 const [guest] = demoRoles.filter(({ id }) => id === ROLES.guest);
 const asMember = { ...peopleDirectory, me: PEOPLE.sam };
 
-it('lists everyone with their role, then the invites', async () => {
+it('lists everyone and then the invites, each with what the directory knows', async () => {
   await show();
-  expect(rows('.people__row')).toEqual(['AAlexOwner', 'PPriyaReviewer', 'SSamMember']);
-  expect(rows('.people__invite')).toEqual(['lee@example.comGuest · 6 days left']);
+  expect(table()).toEqual([
+    expect.objectContaining({
+      name: 'Alex',
+      email: 'alex@example.com',
+      role: 'Owner',
+      machines: '3',
+      agents: '6',
+      seen: 'Now',
+    }),
+    expect.objectContaining({ name: 'Priya', role: 'Reviewer', machines: '', agents: '' }),
+    expect.objectContaining({ name: 'Sam', role: 'Member' }),
+    {
+      name: 'lee@example.com',
+      email: '',
+      role: 'Guest',
+      machines: '',
+      agents: '',
+      seen: '6 days left',
+    },
+  ]);
 });
 
 it('cancels an invite', async () => {
   const { asked } = await show();
-  await page.press('Cancel the invite for lee@example.com');
+  await page.pick('More for lee@example.com', 'Cancel invite');
   expect(asked.map(({ route }) => route)).toEqual(['DELETE networks/:id/invites/:invite']);
 });
 
 it('searches, and says when nothing matches', async () => {
   await show();
-  await page.press('Search');
-  await page.type('Search People', 'pri');
-  expect(rows('.people__row')).toEqual(['PPriyaReviewer']);
-  await page.type('Search People', 'zzz');
+  await search('pri');
+  expect(names()).toEqual(['Priya']);
+  await search('zzz');
   expect(page.text()).toContain('Nothing matches');
   await page.press('Clear');
-  expect(rows('.people__row')).toHaveLength(3);
+  expect(names()).toHaveLength(4);
 });
 
 it('shows both directions beside the list', async () => {
@@ -273,7 +326,7 @@ it('says when an invite couldn’t be cancelled', async () => {
   const cloud = createPeopleCloud();
   cloud.refusals.set('DELETE networks/:id/invites/:invite', { ok: false, error: 'timeout' });
   await show(undefined, { cloud });
-  await page.press('Cancel the invite for lee@example.com');
+  await page.pick('More for lee@example.com', 'Cancel invite');
   expect(page.text()).toContain('Can’t reach Conduit Cloud.');
 });
 
@@ -346,14 +399,16 @@ it('removing someone names what leaves with them', async () => {
 it('a Member sees people and roles, and can’t manage either', async () => {
   const cloud = createPeopleCloud({ 'GET networks/:id/invites': [] });
   await show({ person: PEOPLE.jo }, { directory: asMember, cloud });
-  for (const name of ['Invite', 'Priya’s role', 'More', 'Activity'])
+  for (const name of ['Invite', 'Priya’s role', 'Activity'])
     expect(page.get(name), name).toBeUndefined();
+  expect(document.querySelector('.person [aria-label="More"]')).toBeNull();
   expect(page.get('Roles')).toBeDefined();
 });
 
 it('roles: the ready-made ones are locked, and can be duplicated', async () => {
   const { asked } = await show('roles');
-  expect(rows('.roles tbody tr').map((row) => row?.slice(0, 5))).toHaveLength(5);
+  expect(names()).toHaveLength(5);
+  expect(document.querySelectorAll('.ptable__row [aria-label="Ready-made"]')).toHaveLength(4);
   expect(page.get('Edit Owner')).toBeUndefined();
   await page.pick('More for Member', 'Duplicate');
   expect((page.need('Name') as unknown as HTMLInputElement).value).toBe('Member copy');
@@ -406,14 +461,14 @@ it('a used role needs a replacement before it goes', async () => {
   ]);
 });
 
-it('activity says who did what, and filters by person', async () => {
+it('activity says who did what, the newest first', async () => {
   await show('activity');
-  expect(rows('.activity li')).toEqual([
-    expect.stringContaining('Alex shared shop with Sam'),
-    expect.stringContaining('Sam added Sam’s server'),
-    expect.stringContaining('Priya joined as Reviewer'),
-    expect.stringContaining('Alex changed the role Reviewer'),
-    expect.stringContaining('Alex approved a Library change'),
+  expect(table().map((row) => `${row.name} ${'what' in row && row.what}`)).toEqual([
+    'Alex shared shop with Sam',
+    'Sam added Sam’s server',
+    'Priya joined as Reviewer',
+    'Alex changed the role Reviewer',
+    'Alex approved a Library change',
   ]);
 });
 
@@ -502,13 +557,12 @@ it('shares something with the person who is open', async () => {
   expect(asked[0].body).toMatchObject({ to: PEOPLE.sam, on: { kind: 'space', id: SPACES.infra } });
 });
 
-it('arrows move through the list', async () => {
+it('arrows move through the list on a phone', async () => {
+  phone();
   await show();
   const first = document.querySelector<HTMLElement>('.people__row');
   first?.focus();
-  await act(async () => {
-    first?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-  });
+  await key(first, 'ArrowDown');
   expect(document.activeElement?.textContent).toContain('Priya');
 });
 
@@ -540,8 +594,9 @@ it('an Admin can’t manage the owner or another Admin', async () => {
   );
   const directory = { ...asMember, people };
   for (const person of [PEOPLE.alex, PEOPLE.jo]) {
+    await page.show(null);
     await show({ person }, { directory });
-    expect(page.get('More')).toBeUndefined();
+    expect(document.querySelector('.person [aria-label="More"]')).toBeNull();
   }
 });
 
@@ -577,14 +632,14 @@ it('someone suspended can leave instead of waiting', async () => {
   expect(asked[0]).toMatchObject({ route: 'POST networks/:id/leave', params: { id: 'other' } });
 });
 
-const COPY = 'Copy a new link for lee@example.com. The old one stops working.';
+const copy = () => page.pick('More for lee@example.com', 'Copy a new link');
 it('copies a new link for a waiting invite', async () => {
   const writeText = vi.fn(async () => {});
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   const url = 'https://conduit.example/invite/new';
   const cloud = createPeopleCloud({ 'POST networks/:id/invites/:invite/link': { url } });
   const { asked } = await show(undefined, { cloud });
-  await page.press(COPY);
+  await copy();
   expect(asked.map(({ route }) => route)).toEqual(['POST networks/:id/invites/:invite/link']);
   expect(writeText).toHaveBeenCalledWith(url);
   expect(page.get('Copied')).toBeDefined();
@@ -596,21 +651,21 @@ it('says when the new link couldn’t be made or copied', async () => {
     'POST networks/:id/invites/:invite/link': { url: 'https://x' },
   });
   await show(undefined, { cloud });
-  await page.press(COPY);
+  await copy();
   expect(page.alert()).toBe('The link couldn’t be copied. Try again.');
   cloud.refusals.set('POST networks/:id/invites/:invite/link', { ok: false, error: 'no_access' });
-  await page.press(COPY);
+  await copy();
   expect(page.alert()).toBe('You can’t share everything this invite gives.');
 });
 
-it('the keyboard stays in the list when an invite or access is gone', async () => {
+it('the keyboard stays on the page when an invite or access is gone', async () => {
   const cloud = createPeopleCloud();
   await show(sam, { cloud });
-  const cancel = 'Cancel the invite for lee@example.com';
-  page.need(cancel).focus();
+  const more = 'More for lee@example.com';
+  page.need(more).focus();
   cloud.answers['GET networks/:id/invites'] = [];
-  await page.press(cancel);
-  expect(page.get(cancel)).toBeUndefined();
+  await page.pick(more, 'Cancel invite');
+  expect(page.get(more)).toBeUndefined();
   expect(document.activeElement).not.toBe(document.body);
   const giveUp = 'Give up access to Search index';
   page.need(giveUp).focus();
@@ -620,8 +675,9 @@ it('the keyboard stays in the list when an invite or access is gone', async () =
   expect(document.activeElement).not.toBe(document.body);
 });
 
-it('Tab reaches the list when the person who is open is filtered out', async () => {
-  await show(sam);
+it('on a phone Tab reaches the list when a search leaves one row', async () => {
+  phone();
+  await show();
   await page.press('Search');
   await page.type('Search People', 'pri');
   const stops = [...document.querySelectorAll<HTMLElement>('.people__row')].map((r) => r.tabIndex);
@@ -754,4 +810,197 @@ it('a copied invite link is forgotten when the person signs out', async () => {
   await show(undefined, { cloud, directory: null, status: 'signed-out' });
   await show(undefined, { cloud });
   expect(page.get('Link')).toBeUndefined();
+});
+
+const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+const chosen = () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+
+it('has a tab for each of its pages, under one title', async () => {
+  await show();
+  expect(tabs()).toEqual(['People', 'Roles', 'Activity']);
+  expect(chosen()).toBe('People');
+  await page.press('Roles');
+  expect(chosen()).toBe('Roles');
+  expect(document.querySelector('h1')?.textContent).toBe('People');
+});
+
+it('has no Activity tab for someone who may not see it', async () => {
+  await show(undefined, { directory: asMember });
+  expect(tabs()).toEqual(['People', 'Roles']);
+});
+
+it('keeps its tabs beside one person, except on a phone', async () => {
+  await show(sam);
+  expect(chosen()).toBe('People');
+  phone();
+  await show(sam);
+  expect(tabs()).toEqual([]);
+});
+
+const sortBy = (column: string) =>
+  act(async () => document.querySelector<HTMLElement>(`[title="Sort by ${column}"]`)?.click());
+const group = (by: string) => page.pick('Group', by);
+
+it('sorts by any column, with who waits first and unused invites last', async () => {
+  const [invite] = demoPeopleAnswers['GET networks/:id/invites'] as object[];
+  const waiting = {
+    ...invite,
+    id: 'kim',
+    state: 'confirm',
+    waiting: { id: 'kim', name: 'Zed', email: 'zed@example.com' },
+  };
+  await show(undefined, {
+    cloud: createPeopleCloud({ 'GET networks/:id/invites': [invite, waiting] }),
+  });
+  await sortBy('Name');
+  expect(names()).toEqual(['Zed', 'Alex', 'Priya', 'Sam', 'lee@example.com']);
+  await sortBy('Name');
+  expect(names()).toEqual(['Zed', 'Sam', 'Priya', 'Alex', 'lee@example.com']);
+  await sortBy('Agents');
+  expect(names().slice(1, 3)).toEqual(['Alex', 'Sam']);
+  expect(page.get('Let Zed in')).toBeDefined();
+  expect(page.get('Refuse Zed')).toBeDefined();
+});
+
+it('groups by role or state, folds a group and keeps the view', async () => {
+  await show();
+  await group('Role');
+  expect(headings()).toEqual(['Owner', 'Member', 'Guest', 'Reviewer']);
+  expect(document.querySelector('[data-column="role"]')).toBeNull();
+  await group('State');
+  expect(headings()).toEqual(['Joined', 'Invited']);
+  await act(async () => document.querySelector<HTMLElement>('.dtable__fold')?.click());
+  expect(names()).toEqual(['lee@example.com']);
+  expect(JSON.parse(localStorage.getItem('conduit.people.view') ?? '{}').all.group).toBe('state');
+});
+
+it('hides a column', async () => {
+  await show();
+  await page.press('More');
+  await page.press('Email');
+  expect(document.querySelector('[data-column="email"]')).toBeNull();
+  expect(document.querySelector('[data-column="role"]')).not.toBeNull();
+});
+
+it('filters by role and state', async () => {
+  await show();
+  await page.press('Filter');
+  await page.press('Invited');
+  expect(names()).toEqual(['lee@example.com']);
+});
+
+it('gives a role from the row without opening the person', async () => {
+  const { asked } = await show();
+  await page.pick('Priya’s role', 'Member');
+  expect(asked.map(({ body }) => body)).toEqual([{ role: ROLES.member, revision: 1 }]);
+  expect(document.querySelector('.person')).toBeNull();
+});
+
+it('asks before a role picked in the row takes something away', async () => {
+  const { asked } = await show();
+  await page.pick('Sam’s role', 'Guest');
+  expect(page.text()).toContain('Change Sam’s role to Guest?');
+  expect(asked).toEqual([]);
+  expect(document.querySelector('.person')).toBeNull();
+});
+
+it('a Member gets no role field and no invites', async () => {
+  const { asked } = await show(undefined, { directory: asMember });
+  expect(document.querySelector('.ptable .selectfield')).toBeNull();
+  expect(names()).toEqual(['Alex', 'Priya', 'Sam']);
+  expect(page.get('More for Sam')).toBeUndefined();
+  expect(asked).toEqual([]);
+});
+
+it('a row’s menu shares something with them, or removes them', async () => {
+  const { asked } = await show();
+  await page.pick('More for Sam', 'Share something');
+  await page.press('infra');
+  await page.press('Share');
+  expect(asked[0].body).toMatchObject({ to: PEOPLE.sam, on: { kind: 'space', id: SPACES.infra } });
+  await page.pick('More for Sam', 'Remove…');
+  await page.press('Remove');
+  expect(asked.at(-1)?.route).toBe('DELETE networks/:id/people/:person');
+});
+
+it('the keyboard opens a person, their menu, and closes them again', async () => {
+  await show();
+  await act(async () => grid()?.focus());
+  await key(grid(), 'ArrowDown');
+  await key(grid(), 'F10', { shiftKey: true });
+  expect(page.get('Share something')).toBeDefined();
+  await key(window.document.body, 'Escape');
+  await key(grid(), 'Enter');
+  expect(document.querySelector('.person')?.getAttribute('aria-label')).toBe('Priya');
+  await key(grid(), 'Escape');
+  expect(document.querySelector('.person')).toBeNull();
+});
+
+it('a press on the open row, or its close button, closes the person', async () => {
+  await show(sam);
+  await page.press('Close');
+  expect(document.querySelector('.person')).toBeNull();
+  const row = () =>
+    [...document.querySelectorAll<HTMLElement>('.ptable__row')].find((el) =>
+      el.textContent?.includes('Sam'),
+    );
+  await act(async () => row()?.click());
+  expect(row()?.dataset.selected).toBe('true');
+  await act(async () => row()?.click());
+  expect(document.querySelector('.person')).toBeNull();
+});
+
+it('roles sort by who has them, group by kind and filter', async () => {
+  await show('roles');
+  expect(names()).toEqual(['Owner', 'Member', 'Reviewer', 'Admin', 'Guest']);
+  await sortBy('Role');
+  expect(names()).toEqual(['Admin', 'Guest', 'Member', 'Owner', 'Reviewer']);
+  await group('Kind');
+  expect(headings()).toEqual(['Ready-made', 'Your own']);
+  await page.press('Filter');
+  await page.press('Your own');
+  expect(names()).toEqual(['Reviewer']);
+});
+
+it('a Member reads the roles and has no menu on them', async () => {
+  await show('roles', { directory: asMember });
+  expect(names()).toHaveLength(5);
+  expect(document.querySelector('.ptable__more')).toBeNull();
+  expect(page.get('New role')).toBeUndefined();
+});
+
+it('activity groups by day, person or kind', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(new Date().setHours(12, 0, 0, 0)));
+  const entries = [0, 1, 3].map((days, i) => ({
+    id: `00000000-0000-4000-8000-0000000000a${i}`,
+    at: Date.now() - days * 86_400_000,
+    who: i === 1 ? PEOPLE.sam : PEOPLE.alex,
+    what: i === 2 ? 'library-approved' : 'left',
+  }));
+  await show('activity', {
+    cloud: createPeopleCloud({ 'GET networks/:id/activity': entries }),
+  });
+  await group('Day');
+  expect(headings()).toEqual(['Today', 'Yesterday', 'Earlier']);
+  await group('Person');
+  expect(headings()).toEqual(['Alex', 'Sam']);
+  await group('Kind');
+  expect(headings()).toEqual(['Library', 'People']);
+  vi.useRealTimers();
+});
+
+it('a phone keeps the lists', async () => {
+  phone();
+  await show();
+  expect(grid()).toBeNull();
+  expect(rows('.people__row')).toEqual(['AAlexOwner', 'PPriyaReviewer', 'SSamMember']);
+  expect(rows('.people__invite')).toEqual(['lee@example.comGuest · 6 days left']);
+  await page.press('Cancel the invite for lee@example.com');
+  await page.show(null);
+  await show('roles');
+  expect(document.querySelectorAll('.roles tbody tr')).toHaveLength(5);
+  await page.show(null);
+  await show('activity');
+  expect(document.querySelectorAll('.activity li')).toHaveLength(5);
 });

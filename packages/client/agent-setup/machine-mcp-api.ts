@@ -353,7 +353,6 @@ export function machineMcpApi(d: MachineMcpDeps): ConduitMcpApi {
           requests: {
             open: [],
             ended: [],
-            presence: { state: 'here', since: '', until: null, lastAway: null },
           },
           policy,
         }
@@ -456,7 +455,5 @@ export function machineMcpApi(d: MachineMcpDeps): ConduitMcpApi {
     pause: noEffect,
     retry: noEffect,
     answerRequest: async () => ({ ...remoteOnly, request: null }),
-
-    setAway: noEffect,
   };
 }

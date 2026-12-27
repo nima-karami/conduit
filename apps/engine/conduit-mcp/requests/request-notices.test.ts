@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  RequestKind,
-  RequestPriority,
-} from '../../../../packages/workspace/conduit-mcp/request-types';
+import type { RequestKind } from '../../../../packages/workspace/conduit-mcp/request-types';
 import {
   createRequestNotices,
   REQUEST_NOTICE_WINDOW_MS,
@@ -16,10 +13,9 @@ interface Edge {
   count: number;
 }
 
-function harness(opts: { away?: boolean } = {}) {
+function harness() {
   let now = 0;
   let seq = 0;
-  let awayNow = opts.away ?? false;
   const timers = new Map<number, { fn: () => void; at: number }>();
   const edges: Edge[] = [];
   const deps: RequestNoticesDeps = {
@@ -31,7 +27,6 @@ function harness(opts: { away?: boolean } = {}) {
     clearTimer(t) {
       if (typeof t === 'number') timers.delete(t);
     },
-    away: () => awayNow,
     emit: (e) => {
       edges.push(e);
     },
@@ -51,20 +46,9 @@ function harness(opts: { away?: boolean } = {}) {
     }
     now = end;
   };
-  const request = (
-    sessionId: string | null,
-    kind: RequestKind = 'confirm',
-    priority: RequestPriority = 'normal',
-  ) => notices.added({ session: sessionId, kind, priority });
-  return {
-    notices,
-    edges,
-    advance,
-    request,
-    setAway: (v: boolean) => {
-      awayNow = v;
-    },
-  };
+  const request = (sessionId: string | null, kind: RequestKind = 'confirm') =>
+    notices.added({ session: sessionId, kind });
+  return { notices, edges, advance, request };
 }
 
 describe('request notices', () => {
@@ -89,20 +73,6 @@ describe('request notices', () => {
     ]);
   });
 
-  it('away holds a normal request', () => {
-    const h = harness({ away: true });
-    h.request('s1', 'confirm', 'normal');
-    expect(h.edges).toEqual([]);
-  });
-
-  it('an urgent request notifies while away', () => {
-    const h = harness({ away: true });
-    h.request('s1', 'review', 'urgent');
-    expect(h.edges).toEqual([
-      { sessionId: 's1', kind: 'request', requestKind: 'review', count: 1 },
-    ]);
-  });
-
   it('a request with no session is skipped', () => {
     const h = harness();
     h.request(null);
@@ -123,10 +93,10 @@ describe('request notices', () => {
     ]);
   });
 
-  it('an urgent request inside a window only adds to the count', () => {
+  it('a later request inside a window only adds to the count', () => {
     const h = harness();
     h.request('s1');
-    h.request('s2', 'confirm', 'urgent');
+    h.request('s2');
     expect(h.edges).toHaveLength(1);
     h.advance(REQUEST_NOTICE_WINDOW_MS);
     expect(h.edges[1]).toMatchObject({ sessionId: 's2', count: 1 });

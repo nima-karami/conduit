@@ -25,7 +25,7 @@ export function WebPromptModal({
   };
 
   return (
-    <ModalLayer onDismiss={onClose}>
+    <ModalLayer pops onDismiss={onClose}>
       <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="modal__head">
           <span className="modal__title">Open web page</span>

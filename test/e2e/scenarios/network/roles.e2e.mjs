@@ -11,9 +11,10 @@ try {
     'roles',
     async ({ page, directory, openGuest, owner, peer, remote }) => {
       const button = (name, scope = page) => scope.getByRole('button', { name, exact: true });
+      const rolesTab = page.getByRole('tab', { name: 'Roles', exact: true });
       const nav = page.getByRole('navigation', { name: 'Dashboard' });
       await nav.getByRole('button', { name: /^People\b/ }).click();
-      await button('Roles', nav).press('Enter');
+      await rolesTab.press('Enter');
       phase('create a role with one permission');
       await button('New role').click();
       const form = page.getByRole('dialog', { name: 'New role' });
@@ -38,7 +39,7 @@ try {
       const label = 'Audit review';
       const sessionId = await publishedAgent({ peer, directory }, { name: label });
       const agents = await showAgents(page);
-      await agents.content.getByRole('treeitem').filter({ hasText: label }).waitFor();
+      await agents.content.locator('.agent-row').filter({ hasText: label }).waitFor();
       const guest = await openGuest();
       await nav.getByRole('button', { name: /^People\b/ }).click();
       await button('Invite').click();
@@ -61,10 +62,7 @@ try {
       );
       await button('Done', invite).click();
 
-      await page
-        .getByRole('button', { name: /^Sam\b/ })
-        .first()
-        .click();
+      await page.getByRole('rowheader', { name: 'Sam', exact: true }).click();
       const person = page.getByRole('article', { name: 'Sam', exact: true });
       const role = button('Sam’s role', person);
       assert.equal((await role.textContent()).trim(), 'Auditor');
@@ -95,7 +93,7 @@ try {
       const change = page.getByRole('alertdialog');
       await button('Change role', change).click();
       await change.waitFor({ state: 'hidden' });
-      await button('Roles', nav).press('Enter');
+      await rolesTab.press('Enter');
       await button('More for Auditor').click();
       await page.getByRole('menuitem', { name: 'Delete…' }).click();
       await button('Delete', page.getByRole('alertdialog', { name: 'Delete Auditor?' })).click();

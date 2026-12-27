@@ -23,8 +23,6 @@ interface DashPanelProps extends HTMLAttributes<HTMLElement> {
   surface: string | null;
   /** What it shows, where another content can stand in the same element. */
   shows?: string;
-  /** The row that opened it. */
-  from?: () => DOMRect | null;
   ref?: Ref<HTMLElement>;
 }
 
@@ -32,7 +30,6 @@ export function DashPanel({
   as: Tag = 'div',
   surface,
   shows,
-  from,
   className,
   ref,
   ...rest
@@ -57,13 +54,8 @@ export function DashPanel({
           layer: 'page',
           home: main ? undefined : 'main',
           shows: shows ?? (main ? page : undefined),
-          from,
         },
   );
   const classes = surface === null ? className : `${className ?? ''} dash__panel`.trim();
   return <Tag ref={attach} className={classes} {...rest} />;
 }
-
-/** Where an element stands, for a panel that grows from it. */
-export const rectOf = (selector: string) => () =>
-  document.querySelector(selector)?.getBoundingClientRect() ?? null;

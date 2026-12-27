@@ -146,7 +146,7 @@ export function Dialog({
     };
   }, []);
   return (
-    <ModalLayer onDismiss={close}>
+    <ModalLayer pops onDismiss={close}>
       <div
         role="dialog"
         ref={ref}

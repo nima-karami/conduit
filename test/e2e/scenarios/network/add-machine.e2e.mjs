@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { finishScenario, phase, pollUntil } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { machineRow, showMachines } from '../../helpers/dashboard.mjs';
 import { peopleCloud } from '../../helpers/people-cloud.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
@@ -39,9 +39,7 @@ try {
         'The removed machine never left',
       );
       const { content } = await showMachines(page);
-      await content
-        .getByRole('article', { name: bName, exact: true })
-        .waitFor({ state: 'detached' });
+      await machineRow(content, bName).waitFor({ state: 'detached' });
 
       phase('the command names this Cloud, for each system');
       await content.getByRole('button', { name: 'Add a machine', exact: true }).click();

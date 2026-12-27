@@ -14,7 +14,7 @@ const header: SectionHeader = {
   share: fn(),
   actions: [{ label: 'Invite', run: fn() }],
   menu: [{ label: 'Rename', onClick: fn() }],
-  add: { label: 'New agent', quiet: true, run: fn() },
+  add: { label: 'New agent', run: fn() },
 };
 const store = demoNetworkStore();
 const meta = {

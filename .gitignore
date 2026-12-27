@@ -35,3 +35,5 @@ apps/desktop/packaging/vendor/
 # Direct Cargo invocations can still use the crate-local target.
 apps/desktop/tray/target/
 apps/desktop/packaging/release-notes.md
+# npm run dev:web output
+.dev-web/
