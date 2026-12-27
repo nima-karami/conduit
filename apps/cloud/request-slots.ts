@@ -48,6 +48,8 @@ export function requestSlots(app: FastifyInstance, overrides: Partial<RequestLim
         else done(new Failure('limit'));
       },
     });
+    // Fastify stops listening once it has answered, while the rest of a body can still arrive.
+    counted.on('error', () => payload.unpipe(counted));
     payload.on('error', (error) => counted.destroy(error));
     return payload.pipe(counted);
   });
