@@ -151,7 +151,7 @@ export function LogoWaiting({
   label,
   size = 72,
 }: {
-  /** Left out where the page or the dialog around it has the name already. */
+  /** Left out in a dialog that has the name already and takes the focus. */
   label?: string;
   size?: number;
 }): JSX.Element {

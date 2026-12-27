@@ -21,7 +21,7 @@ import { holdReplies } from '../helpers/hold-replies.mjs';
 import { ensureFixtureRepo } from './fixture-repo.mjs';
 import { assertNothingPersonal } from './mac-app-scenes.mjs';
 
-const PRESENT = '.still-water__under canvas, .still-water__logo canvas';
+const LOOK = '.still-water__under canvas, .still-water__logo canvas';
 
 const pane = (page, text) =>
   page.locator('#right-pane').getByText(text, { exact: true }).filter({ visible: true }).first();
@@ -30,23 +30,25 @@ const openFile = (name) => async (page) => {
   await pane(page, name).dblclick();
 };
 
-/** Scene: the replies held back, and what is opened while they are. */
+/** Scene: the replies held back, where it waits, and what is opened while they are. */
 const LOADS = {
-  'loading-code': [['fileContent'], openFile('package.json')],
-  'loading-text': [['fileContent'], openFile('README.md')],
-  'loading-picture': [['fileContent'], openFile('photo.png')],
-  'loading-page': [['fileContent'], openFile('paper.pdf')],
+  'loading-code': [['fileContent'], '.docpanel', openFile('package.json')],
+  'loading-text': [['fileContent'], '.docpanel', openFile('README.md')],
+  'loading-picture': [['fileContent'], '.docpanel', openFile('photo.png')],
+  'loading-page': [['fileContent'], '.docpanel', openFile('paper.pdf')],
   'loading-review': [
     ['fileDiff'],
+    '.difftab',
     async (page) => {
       await page.reload();
       await showRightView(page, 'changes');
       await pane(page, 'app.tsx').dblclick();
     },
   ],
-  'loading-history': [['git:historyResult'], (page) => openHistory(page)],
+  'loading-history': [['git:historyResult'], '.gh', (page) => openHistory(page)],
   'loading-changes': [
     ['git:commitDiffResult'],
+    '.gh__files',
     async (page) => {
       await openHistory(page);
       await page.locator('.gh__row').nth(2).dblclick();
@@ -54,6 +56,7 @@ const LOADS = {
   ],
   'loading-folders': [
     ['dirEntries'],
+    '.files-section__tree',
     // One that was open before shows the list that was kept.
     async (page, { app, unseen }) => {
       // Reading ahead would fill the tree without the reply that is held.
@@ -67,6 +70,7 @@ const LOADS = {
   ],
   'loading-settings': [
     ['mcp:state'],
+    '.settings-page',
     async (page) => {
       await page.reload();
       await openAccountSettings(page);
@@ -79,12 +83,13 @@ const LOADS = {
   ],
   'loading-dialog': [
     ['server:state'],
+    '.term-connecting',
     async (page) => {
       await page.reload();
       await page.locator('.tab[data-tabid="__terminal__"]').click();
     },
   ],
-  'loading-rows': [['state'], (page) => page.reload()],
+  'loading-rows': [['state'], '.sidebar', (page) => page.reload()],
 };
 
 /**
@@ -110,23 +115,26 @@ function stopEntrance() {
 }
 
 async function captureLoads({ app, page }, unseen, scenes, capture) {
-  for (const [name, [types, open]] of Object.entries(LOADS)) {
+  for (const [name, [types, place, open]] of Object.entries(LOADS)) {
     if (!scenes.includes(name)) continue;
     const letGo = await holdReplies(app, ...types);
     await open(page, { app, unseen });
-    // Drawn, and through with coming in.
+    // Drawn, through with coming in, and not under the start screen of a page that was reloaded.
     await page.waitForFunction(
-      (selector) =>
-        [...document.querySelectorAll(selector)].some(
-          (canvas) => canvas.checkVisibility() && getComputedStyle(canvas).opacity === '1',
+      ({ place, look }) =>
+        !document.getElementById('start') &&
+        [...document.querySelectorAll(place)].some((where) =>
+          [...where.querySelectorAll(look)].some(
+            (canvas) => canvas.checkVisibility() && getComputedStyle(canvas).opacity === '1',
+          ),
         ),
-      PRESENT,
+      { place, look: LOOK },
       { timeout: 15_000 },
     );
     await assertNothingPersonal(page, name);
     await capture(name, page);
     await letGo();
-    await page.waitForFunction((selector) => !document.querySelector(selector), PRESENT, {
+    await page.waitForFunction((selector) => !document.querySelector(selector), LOOK, {
       timeout: 15_000,
     });
   }

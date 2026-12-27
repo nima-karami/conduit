@@ -222,10 +222,7 @@ export function MessagesPane(props: MessagesPaneProps) {
   const announcement = useNewMessageAnnouncer(state);
   const idle = nothingToLoad(props);
   return (
-    <div
-      className="mcpmsg"
-      aria-busy={(!idle && (resolvingAgent || !state || state.loading)) || undefined}
-    >
+    <div className="mcpmsg">
       <MessagesView {...props} idle={idle} />
       {!resolvingAgent && !props.initialThreadId && Boolean(props.mailReceipts?.length) && (
         <ul className="mcpmsg-mail" aria-label="Message delivery">

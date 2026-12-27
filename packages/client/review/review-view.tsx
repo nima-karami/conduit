@@ -1750,8 +1750,6 @@ export function ReviewView({
     if (!scrollerRef.current?.contains(e.relatedTarget as Node | null)) setFocusedPath(null);
   }, []);
 
-  const anyInFlight = mountedFiles.some((f) => !effectiveDiffs.get(reviewFileKey(f)));
-
   // ── Search in diff (spec §2 Lane C) ────────────────────────────────────────────────────────
   // The corpus is the LOADED FileReview data, never the DOM: a collapsed card, a row past the
   // 40-row cap and a card the windower hasn't mounted all hold matches the user must reach.
@@ -2489,7 +2487,6 @@ export function ReviewView({
         }}
         onFocus={onFocusCapture}
         onBlur={onBlurCapture}
-        aria-busy={anyInFlight}
       >
         <Loading ready={waitingFor === null} kind="review" label={waitingFor ?? ''}>
           {files.length === 0 ? (

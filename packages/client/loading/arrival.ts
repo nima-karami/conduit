@@ -62,6 +62,8 @@ interface Arriving {
   water: Water;
   done: () => void;
   age: number;
+  /** Where the content stood in the window. */
+  top: number;
   /** Null where the content only fades. */
   bent: { map: BendMap; filter: ReturnType<typeof bendFilter> } | null;
 }
@@ -170,7 +172,8 @@ class Place implements Mover {
       const map = water.map(water.time + 0.5);
       bent = { map, filter: bendFilter(water.width, water.height, map) };
     }
-    const arriving: Arriving = { content, water, done, age: 0, bent };
+    const { top } = content.getBoundingClientRect();
+    const arriving: Arriving = { content, water, done, age: 0, top, bent };
     this.arriving = arriving;
     content.style.opacity = '0';
     for (const type of WANTS) content.addEventListener(type, this.finish, LISTEN);
@@ -239,11 +242,13 @@ class Place implements Mover {
     this.canvas.remove();
   }
 
-  /** Only the box that waited is drawn: what a scroller around it brings into view would be cut off. */
+  /** Only the box that waited is drawn: what a scroller around it brings into view would be cut off.
+      A scroller that only keeps its place, because something above has grown, brings nothing. */
   private scrolled = ({ target }: Event): void => {
-    const content = this.arriving?.content;
-    if (content && target instanceof Node && target !== content && target.contains(content))
-      this.finish();
+    if (!this.arriving) return;
+    const { content, top } = this.arriving;
+    if (!(target instanceof Node) || target === content || !target.contains(content)) return;
+    if (Math.abs(content.getBoundingClientRect().top - top) > 1) this.finish();
   };
 
   /** Ends an arrival at once. */

@@ -92,9 +92,9 @@ export function EntryWaiting({
 }) {
   if (!error)
     return (
-      <main className="entry" aria-busy="true" aria-label={ENTRY_STR.loading}>
+      <main className="entry">
         <ThemeGround />
-        <LogoWaiting />
+        <LogoWaiting label={ENTRY_STR.loading} />
       </main>
     );
   return (

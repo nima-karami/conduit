@@ -134,12 +134,7 @@ export function AccountPage({ signOut }: { signOut(): void }) {
   const passkeyNames = account?.passkeys.map(({ name }) => name) ?? [];
   const twins = new Set(passkeyNames.filter((name, at) => passkeyNames.indexOf(name) !== at));
   return (
-    <section
-      ref={page}
-      className="account-page"
-      aria-label={STR.title}
-      aria-busy={!account && !failed}
-    >
+    <section ref={page} className="account-page" aria-label={STR.title}>
       <InSettingsHead>
         <button type="button" className="btn account__sign-out account__quiet" onClick={signOut}>
           {STR.signOut}

@@ -368,7 +368,7 @@ it('does not bend content that will hold a frame', async () => {
   expectAtRest();
 });
 
-it('ends the arrival when something around it scrolls, and only then', async () => {
+it('ends the arrival when something around it scrolls the content away, and only then', async () => {
   await seen();
   await show(true);
   const scroll = (target: Element) =>
@@ -380,6 +380,10 @@ it('ends the arrival when something around it scrolls, and only then', async () 
   elsewhere.remove();
   await scroll(find('button') as HTMLElement);
   expect(filters()).toBe(2);
+  // Something above has grown, and the scroller kept its place.
+  await scroll(host);
+  expect(filters()).toBe(2);
+  vi.spyOn(content(), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -40, 480, 320));
   await scroll(host);
   expectAtRest();
 });

@@ -34,7 +34,7 @@ const ActivityPage = onDemandView(() => import('./activity').then((m) => m.Activ
 const PersonPage = onDemandView(
   () => import('./person-page').then((m) => m.PersonPage),
   () => (
-    <DashPanel as="article" surface="col-1" className="person" aria-busy>
+    <DashPanel as="article" surface="col-1" className="person">
       <Waiting kind="rows" label={STR.loading} room={320} />
     </DashPanel>
   ),
