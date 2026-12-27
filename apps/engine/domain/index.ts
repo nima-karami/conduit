@@ -359,6 +359,8 @@ type Handlers = {
 };
 
 const PERSIST_COALESCE_MS = 150;
+/** A full disk gets space again, and nothing else may change until then. */
+const PERSIST_RETRY_MS = 30_000;
 
 /** list_agents' source for each launcher kind (flexible-agent-contracts §4.2). */
 const SOURCE_OF_LAUNCHER: Record<LauncherKind, AgentSource> = {
@@ -616,10 +618,13 @@ export function createDomain(deps: DomainDeps): Domain {
       return false;
     }
   }
-  function writeAsync(name: string, text: string) {
+  function writeAsync(name: string, text: string, failed?: () => void) {
     const pending = new Promise<void>((resolve) => {
       atomicWriteFile(file(name), text, (err) => {
-        if (err) log.error('persist', `${name} write failed: ${String(err)}`);
+        if (err) {
+          log.error('persist', `${name} write failed: ${String(err)}`);
+          failed?.();
+        }
         resolve();
       });
     });
@@ -683,18 +688,32 @@ export function createDomain(deps: DomainDeps): Domain {
     timers: 'scheduler.json',
     projects: 'projects.json',
   };
-  const schedulePersist = (what: keyof typeof writers) => {
-    if (persistTimers.has(what)) return;
+  let disposed = false;
+  const retrying = new Set<keyof typeof writers>();
+  const schedulePersist = (what: keyof typeof writers, retry = false) => {
+    if (disposed) return;
+    if (persistTimers.has(what)) {
+      // A change doesn't wait for the retry.
+      if (retry || !retrying.has(what)) return;
+      clearTimeout(persistTimers.get(what));
+    }
+    if (retry) retrying.add(what);
+    else retrying.delete(what);
     persistTimers.set(
       what,
-      setTimeout(() => {
-        persistTimers.delete(what);
-        const text = writers[what]();
-        if (text === null) return;
-        // An older write cannot replace a synchronously committed space deletion.
-        if (what === 'projects') writeSync(fileOf[what], text);
-        else writeAsync(fileOf[what], text);
-      }, PERSIST_COALESCE_MS),
+      setTimeout(
+        () => {
+          persistTimers.delete(what);
+          retrying.delete(what);
+          const text = writers[what]();
+          if (text === null) return;
+          const again = () => schedulePersist(what, true);
+          // An older write cannot replace a synchronously committed space deletion.
+          if (what !== 'projects') writeAsync(fileOf[what], text, again);
+          else if (!writeSync(fileOf[what], text)) again();
+        },
+        retry ? PERSIST_RETRY_MS : PERSIST_COALESCE_MS,
+      ),
     );
   };
 
@@ -2806,6 +2825,7 @@ export function createDomain(deps: DomainDeps): Domain {
       if (launchers !== null) writeSync('launchers.json', launchers);
     },
     dispose: async () => {
+      disposed = true;
       unsubscribe();
       identity.dispose();
       timers.stop();

@@ -367,6 +367,31 @@ describe('server domain: persisted formats', () => {
     expect(stored).not.toHaveProperty('completions');
   });
 
+  it('saves a session later when the disk refused it, without another change', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const h = harness();
+      // The file can't be replaced, as with a full disk.
+      const file = join(h.userData, 'sessions.json');
+      rmSync(file, { force: true });
+      mkdirSync(join(file, 'in the way'), { recursive: true });
+      await h.call('sessions.create', {
+        agentId: 'claude',
+        home: h.userData,
+        name: 'made meanwhile',
+      });
+      vi.advanceTimersByTime(1000);
+      await vi.waitFor(() =>
+        expect(h.logs.some((l) => l.includes('sessions.json write failed'))).toBe(true),
+      );
+      rmSync(file, { recursive: true });
+      vi.advanceTimersByTime(30_000);
+      await vi.waitFor(() => expect(read(h.userData, 'sessions.json')).toContain('made meanwhile'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('restoreSessions:true reopens every session as stale', async () => {
     const a = harness();
     const id = await a.create();
