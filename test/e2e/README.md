@@ -49,7 +49,9 @@ The GUI scenarios run separately from `npm run verify`.
   Windows and Linux files don't wait.
 - **The Linux checks** (`verify.yml`) are skipped when the same tree already passed them on `main`, in a
   dispatched run or in the nightly, on the same Node and Ubuntu version within 14 days. Pull requests
-  always run them. The dependency audit, Semgrep and secret scan run every time. On a tag, the earlier
+  always run them. Semgrep and the secret scan run every time. A pull request or a push to `main` scans its own
+  commits and audits dependencies only when it changes them; the nightly, a release and a run started by
+  hand check the full history and all advisories. On a tag, the earlier
   run must also have rendered every story affected since the previous release, or all of them.
 - **Stories** are rendered on up to four runners: those a change affects on pull requests, pushes and
   tags, and all of them in `verify.yml`'s nightly run. The Storybook build lists what each story imports,
