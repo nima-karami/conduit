@@ -12,7 +12,8 @@ text. The same error 500 times is at most 11 lines. A crash leaves a record. Cop
 - **Part A, the writer (T1 to T4).** A few files. Call sites keep working: an `Error` anywhere in a record's data is reduced to type, code and
   frames by the writer itself.
 - **Part B, the call sites (T5).** 171 of the 313 log calls, in 33 files, put an error's text or a changing text in the record. A
-  wide change: **the lead gets the file list first.** Part A is useful without it.
+  wide change: the lead has seen the file list and agreed (2026-12-26). `conduit-mcp/host.ts` and `domain/index.ts` wait for another branch to merge.
+  Client edits touch the log line only. Part A is useful without Part B.
 
 ## Decisions
 
@@ -28,7 +29,7 @@ text. The same error 500 times is at most 11 lines. A crash leaves a record. Cop
 | Uncaught errors, server and supervisor | `uncaughtExceptionMonitor`. It sees unhandled rejections too (run on Node 22) | It only observes, so the process ends as before |
 | Uncaught errors, app | The same, plus an `unhandledRejection` listener | **Run in Electron: a rejection there doesn't reach the monitor, and the app goes on.** With the listener it still goes on |
 | Supervisor's log | `supervisor.log`, same file rules. Its terminal output stays | One writer for each file. `tray.log` stays as it is |
-| Logging switched off | App and server write nothing, uncaught errors included. **The supervisor still writes** server exits and its own failures, as `tray.log` always has | The supervisor doesn't get the setting. The spec is corrected to say so |
+| Logging switched off | App and server write nothing, uncaught errors included. **The supervisor still notes** each server exit: the time and the exit code or signal, nothing else, on or off. Its own failures stay in its terminal | The supervisor doesn't get the setting. The lead accepts exactly this much; the spec says so |
 
 ## Contracts
 
@@ -72,7 +73,7 @@ first-record time reads both `{"time":"…"` and the old `{"ts":…`. Update eac
 - Checks: 500 of one error in a minute give at most 11 records whose counts add up to 500; two groups don't share a limit; ids that differ don't
   split a group; a new minute starts afresh; `close` writes the count; records without an error are never limited; the table of groups is bounded.
 
-**T3. Crashes and the supervisor.** One `recordCrashes` for each process, and `supervisor.log`: each server exit with its code, each give-up, each failure of its own.
+**T3. Crashes and the supervisor.** One `recordCrashes` for each process, and `supervisor.log`: one record for each server exit, with its code or signal and nothing else.
 - Checks: a real child process that throws, and one that rejects, each leaves one `FATAL` record and ends with the same exit code as without
   us; logging off leaves none; the supervisor's file has the exit code after a crash. In the app: an e2e step that rejects in the main process finds the record and a living app.
 
@@ -81,10 +82,10 @@ At most 5 MB: 2 MB each for app and server, 0.5 MB each for the other two, newes
 - Checks: groups and counts across rolled files; only 24 hours; the limit; missing files named as missing; a secret in an old line hidden; old lines read; the time
   for 5 MB measured, under 1 second.
 
-**T5. Call sites (after the lead has the list).** Every error goes in as `{ error }`. Every message becomes fixed text, its values moved to `data`. Loggers that take
+**T5. Call sites, last, on a fresh merge of main.** 31 files in one commit; the two held-back files in a second, when the lead says so. Every error goes in as `{ error }`. Every message becomes fixed text, its values moved to `data`. Loggers that take
 one string (`hc`, `runtime`, `window`, `persist`) get a fixed message and put the text in a named attribute only when its source is ours and holds no error text.
 - Check: a repository test parses every log call and fails on a message that isn't a plain string, and on error text in a call. A wrapper that forwards a
-  message is listed by name in the test, and its callers are checked instead.
+  message is listed by name in the test, and its callers are checked instead. Until the second commit the test names the two held-back files as exceptions.
 
 **Notes with T4:** `CHANGELOG.md`; the spec's lines on `event`, attribute names and logging switched off.
 

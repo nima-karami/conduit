@@ -223,7 +223,7 @@ Enforced in several ways, so that one mistake is not enough to leak:
 | Old and new record shapes in one folder | Copy diagnostics reads both for one release |
 | Another machine runs an older version | Its log has no call id, so that step can't be followed. Nothing fails |
 | Google can't be reached | The journal keeps 200 MB. Conduit Cloud never waits for a log to be sent |
-| Logging switched off | The app and server write nothing, uncaught errors included. The supervisor still notes server exits, as the tray log does. Conduit Cloud has no such switch |
+| Logging switched off | The app and server write nothing, uncaught errors included. The supervisor still notes each server exit, by time and exit code or signal only, within the same size limits. Conduit Cloud has no such switch |
 
 ## 7. Defaults and settings
 
