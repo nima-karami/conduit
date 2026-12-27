@@ -1381,7 +1381,8 @@ export function createServices(o: ServicesOptions) {
       ownersOnly: domain.ownersOnly,
       dropped: (type) =>
         log.info('network', 'A message from another device was not allowed', { type }),
-      warn: () => log.error('network', 'Could not activate the session relay'),
+      warn: (error) =>
+        log.error('network', 'Could not activate the session relay', error ? { error } : {}),
       reportRefused: (reason) => {
         if (reason === 'read_failed')
           log.error('network', 'Could not prepare this machine’s report', { reason });

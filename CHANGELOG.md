@@ -33,6 +33,7 @@ All notable user-facing changes to Conduit. Format follows
 - An agent on another machine can be told about folders you added while it runs. That always failed before.
 - `list_machines` no longer has `survives_logout`. It was always empty.
 - `list_sessions` no longer gives an empty home folder for a session on another machine. It leaves the folders out, because it doesn't know them.
+- On a slow Windows computer, for example right after it starts, Conduit's network comes on as soon as Windows has checked who can read Conduit's files. Before, one check that took longer than 10 seconds left it off until the background service restarted.
 - On Windows, Conduit starts PowerShell less often to check who can read its own files. The checks are the same.
 
 ## [0.85.1] — 2026-12-27

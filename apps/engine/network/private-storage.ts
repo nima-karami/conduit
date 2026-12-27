@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import {
   chmodSync,
   closeSync,
@@ -10,9 +10,32 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as wait } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { reconnectDelay } from '@conduit/protocol/reconnect';
 import { powershellEnv } from '../windows-powershell';
 
-export class UnsafePrivateStorage extends Error {}
+/** The log leaves out an error's text, so the code is what tells one of these from another there. */
+class StorageError extends Error {
+  constructor(
+    readonly code: 'STORAGE_UNSAFE' | 'STORAGE_CHECK_FAILED' | 'STORAGE_CHECK_TIMED_OUT',
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+export class UnsafePrivateStorage extends StorageError {
+  constructor(message: string) {
+    super('STORAGE_UNSAFE', message);
+  }
+}
+/** Out of time says nothing about who may open it: closed for now, and worth another check. */
+export function storageCheckTimedOut(error: unknown) {
+  const timedOut = (e: unknown) =>
+    e instanceof StorageError && e.code === 'STORAGE_CHECK_TIMED_OUT';
+  return timedOut(error) || (error instanceof Error && timedOut(error.cause));
+}
 
 function owned(path: string, directory: boolean, purpose: string) {
   const stat = lstatSync(path);
@@ -102,35 +125,76 @@ foreach ($name in ($env:CONDUIT_PRIVATE_FILES | ConvertFrom-Json)) {
 }
 `;
 
+// The engine answers nobody during a check, and the app waits 20 s for its first answer (APP_HELLO_TIMEOUT_MS).
+const CHECK_LIMIT_MS = 10_000;
+const SLOW_START_LIMIT_MS = 60_000;
+
+function windowsPowershell() {
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot)
+    throw new StorageError(
+      'STORAGE_CHECK_FAILED',
+      'Windows SystemRoot is required to check Engine access',
+    );
+  return join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+
+/**
+ * After a check that ran out of time: waits until PowerShell is quick enough for another one, without
+ * holding up the engine. Decides nothing about access. An abort ends the wait.
+ */
+export async function windowsCheckReady(signal: AbortSignal) {
+  for (let attempt = 0; !signal.aborted; attempt++) {
+    await wait(reconnectDelay(attempt), undefined, { signal, ref: false }).catch(() => {});
+    if (signal.aborted) return;
+    const from = performance.now();
+    try {
+      // Get-Acl, because loading its module is part of what is slow the first time.
+      await promisify(execFile)(
+        windowsPowershell(),
+        ['-NoProfile', '-NonInteractive', '-Command', 'Get-Acl -LiteralPath $env:SystemRoot'],
+        { env: powershellEnv(), signal, timeout: SLOW_START_LIMIT_MS, windowsHide: true },
+      );
+    } catch (error) {
+      if (error instanceof Error && 'killed' in error && error.killed) continue;
+      // Any other failure is quick, and the check itself has to report it.
+      return;
+    }
+    if (performance.now() - from < CHECK_LIMIT_MS) return;
+  }
+}
+
 export function checkWindowsStorage(
   data: string,
   files: string[],
   purpose: string,
   repair: 'none' | 'folder' | 'all' = 'none',
 ) {
-  const systemRoot = process.env.SystemRoot;
-  if (!systemRoot) throw new Error('Windows SystemRoot is required to check Engine access');
+  const powershell = windowsPowershell();
   try {
-    execFileSync(
-      join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      ['-NoProfile', '-NonInteractive', '-Command', windowsPrivateStorage],
-      {
-        env: {
-          ...powershellEnv(),
-          CONDUIT_PRIVATE_DIRECTORY: resolve(data),
-          CONDUIT_PRIVATE_FILES: JSON.stringify(files),
-          CONDUIT_REPAIR_PRIVATE_STORAGE: repair,
-        },
-        stdio: ['ignore', 'ignore', 'pipe'],
-        timeout: 10_000,
-        windowsHide: true,
+    execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', windowsPrivateStorage], {
+      env: {
+        ...powershellEnv(),
+        CONDUIT_PRIVATE_DIRECTORY: resolve(data),
+        CONDUIT_PRIVATE_FILES: JSON.stringify(files),
+        CONDUIT_REPAIR_PRIVATE_STORAGE: repair,
       },
-    );
+      stdio: ['ignore', 'ignore', 'pipe'],
+      timeout: CHECK_LIMIT_MS,
+      windowsHide: true,
+    });
   } catch (error) {
     if (error instanceof Error && 'status' in error && error.status === 3)
       throw new UnsafePrivateStorage(`Engine ${purpose} requires owner-only Windows ACLs`);
+    if (error instanceof Error && 'code' in error && error.code === 'ETIMEDOUT')
+      throw new StorageError(
+        'STORAGE_CHECK_TIMED_OUT',
+        `Windows took too long to check who may open Engine ${purpose}`,
+        { cause: error },
+      );
     const said = error instanceof Error && 'stderr' in error ? String(error.stderr).trim() : '';
-    throw new Error(
+    throw new StorageError(
+      'STORAGE_CHECK_FAILED',
       `Windows could not check who may open Engine ${purpose}${said && `: ${said.slice(0, 300)}`}`,
       { cause: error },
     );
