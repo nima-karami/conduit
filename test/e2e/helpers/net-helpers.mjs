@@ -65,8 +65,8 @@ function writeAgents(userData, recordsDir, extraAgents, onlyExtra) {
   );
 }
 
-/** The app's connect: hello, logging, subscribe, a ready window (no panes). */
-async function attachApp(endpoint, userData, previousSecret) {
+/** The app's connect: hello, logging, subscribe, a ready window and its panes. */
+export async function attachApp(endpoint, userData, { previousSecret, sessionIds = [] } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     let c2;
     assert(
@@ -112,8 +112,8 @@ async function attachApp(endpoint, userData, previousSecret) {
             windowId: 1,
             focused: true,
             ready: true,
-            visibleSessionIds: [],
-            ownedSessionIds: [],
+            visibleSessionIds: sessionIds,
+            ownedSessionIds: sessionIds,
           },
         ],
       });
@@ -274,7 +274,9 @@ export async function startServer(
         );
         await afterStop?.();
         await startSupervisor();
-        const next = await attachApp(names.serverEndpoint, userData, secret);
+        const next = await attachApp(names.serverEndpoint, userData, {
+          previousSecret: secret,
+        });
         secret = next.secret;
         c2 = next.c2;
         server.c2 = c2;

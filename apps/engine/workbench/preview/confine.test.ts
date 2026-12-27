@@ -11,13 +11,14 @@ import {
 // node:path, so a Windows drive path resolves to nonsense on the ubuntu CI runner that owns
 // the gate (packages/workspace/files/path-guard.ts:35, plan Revision 2 S9).
 const ROOT = '/work/proj';
+const OPENED = { root: ROOT, real: ROOT };
 
 const file = (size: number) => async (): Promise<PreviewStat> => ({ kind: 'file', size });
 const identity = async (p: string) => p;
 
 describe('previewVerdictForPath — the confinement decision', () => {
   it('serves a file inside a root', async () => {
-    const v = await previewVerdictForPath(`${ROOT}/a.html`, ROOT, file(120), identity);
+    const v = await previewVerdictForPath(`${ROOT}/a.html`, OPENED, file(120), identity);
     expect(v.ok).toBe(true);
     if (!v.ok) throw new Error('expected ok');
     expect(v.contentType).toBe('text/html');
@@ -25,7 +26,7 @@ describe('previewVerdictForPath — the confinement decision', () => {
   });
 
   it('refuses a path outside every root', async () => {
-    const v = await previewVerdictForPath('/etc/passwd', ROOT, file(12), identity);
+    const v = await previewVerdictForPath('/etc/passwd', OPENED, file(12), identity);
     expect(v.ok).toBe(false);
     if (v.ok) throw new Error('expected a refusal');
     expect(v.reason).toBe('blocked');
@@ -34,7 +35,7 @@ describe('previewVerdictForPath — the confinement decision', () => {
     // Real path lands back INSIDE a root, so only the lexical check can refuse this one.
     const decoy = await previewVerdictForPath(
       '/etc/passwd',
-      ROOT,
+      OPENED,
       file(12),
       async () => `${ROOT}/decoy.html`,
     );
@@ -49,7 +50,7 @@ describe('previewVerdictForPath — the confinement decision', () => {
     // catches the symlink escape. This is why both run.
     const v = await previewVerdictForPath(
       `${ROOT}/link.html`,
-      ROOT,
+      OPENED,
       file(40),
       async () => '/elsewhere/secret.html',
     );
@@ -62,7 +63,7 @@ describe('previewVerdictForPath — the confinement decision', () => {
   it('refuses a directory and a missing file', async () => {
     const dir = await previewVerdictForPath(
       `${ROOT}/sub`,
-      ROOT,
+      OPENED,
       async () => ({ kind: 'other' }),
       identity,
     );
@@ -73,7 +74,7 @@ describe('previewVerdictForPath — the confinement decision', () => {
 
     const gone = await previewVerdictForPath(
       `${ROOT}/gone.html`,
-      ROOT,
+      OPENED,
       async () => ({ kind: 'missing' }),
       identity,
     );
@@ -88,7 +89,7 @@ describe('previewVerdictForPath — the confinement decision', () => {
     // could see but not open reported "no longer exists" — a lie about why it failed.
     const denied = await previewVerdictForPath(
       `${ROOT}/locked.html`,
-      ROOT,
+      OPENED,
       async () => ({ kind: 'unreadable', detail: 'EACCES' }),
       identity,
     );
@@ -102,7 +103,7 @@ describe('previewVerdictForPath — the confinement decision', () => {
   it('refuses a file over the cap', async () => {
     const over = await previewVerdictForPath(
       `${ROOT}/big.html`,
-      ROOT,
+      OPENED,
       file(MAX_PREVIEW_BYTES + 1),
       identity,
     );
@@ -113,7 +114,7 @@ describe('previewVerdictForPath — the confinement decision', () => {
 
     const atCap = await previewVerdictForPath(
       `${ROOT}/big.html`,
-      ROOT,
+      OPENED,
       file(MAX_PREVIEW_BYTES),
       identity,
     );
@@ -122,23 +123,53 @@ describe('previewVerdictForPath — the confinement decision', () => {
 });
 
 describe('the root tokens', () => {
-  const tokens = (fill: number) => createPreviewTokens(Buffer.alloc(32, fill));
   const [a, b] = ['/work/alpha', '/work/beta'];
+  const make = (fill: number, links: Record<string, string> = {}) =>
+    createPreviewTokens(Buffer.alloc(32, fill), async (root) => links[root] ?? root);
+  const tokenOf = async (tokens: ReturnType<typeof make>, root: string) => {
+    const granted = await tokens.grant(root);
+    if (!granted) throw new Error('no token');
+    return granted.token;
+  };
 
-  it('gives each root a stable token of its own and resolves it back', () => {
-    const { tokenFor, rootOf } = tokens(1);
-    expect(tokenFor(a)).toBe(tokenFor(a));
-    expect(tokenFor(b)).not.toBe(tokenFor(a));
-    expect(rootOf(tokenFor(a), [])).toBe(a);
-    expect(rootOf(tokenFor(b), [])).toBe(b);
-    expect(isValidRootToken(tokenFor(a))).toBe(true);
-    expect(rootOf('nosuchtokenatall', [a, b])).toBeUndefined();
+  it('gives each root a stable token of its own and resolves it back', async () => {
+    const tokens = make(1);
+    const [ta, tb] = [await tokenOf(tokens, a), await tokenOf(tokens, b)];
+    expect(await tokenOf(tokens, a)).toBe(ta);
+    expect(tb).not.toBe(ta);
+    expect(tokens.rootOf(ta, [])).toBe(a);
+    expect(await tokens.grantOf(tb, [])).toMatchObject({ root: b, real: b });
+    expect(isValidRootToken(ta)).toBe(true);
+    expect(tokens.rootOf('nosuchtokenatall', [a, b])).toBeUndefined();
+    expect(await tokens.grantOf('nosuchtokenatall', [a, b])).toBeUndefined();
   });
 
-  it('still knows the token of an open root after a restart, and of no other', () => {
-    const token = tokens(1).tokenFor(a);
-    expect(tokens(1).rootOf(token, [b, a])).toBe(a);
-    expect(tokens(1).rootOf(token, [b])).toBeUndefined();
-    expect(tokens(2).rootOf(token, [b, a])).toBeUndefined();
+  it('still knows the token of an open root after a restart, and of no other', async () => {
+    const token = await tokenOf(make(1), a);
+    expect(await make(1).grantOf(token, [b, a])).toMatchObject({ root: a, real: a });
+    expect(await make(1).grantOf(token, [b])).toBeUndefined();
+    expect(await make(2).grantOf(token, [b, a])).toBeUndefined();
+  });
+
+  it('knows no token by its first half alone, which only names the root', async () => {
+    const token = await tokenOf(make(1), a);
+    const forged = token.slice(0, 16) + '0'.repeat(16);
+    expect(make(1).rootOf(forged, [a])).toBe(a);
+    expect(await make(1).grantOf(forged, [a])).toBeUndefined();
+  });
+
+  it('does not follow a root link that leads elsewhere by the time of a restart', async () => {
+    const token = await tokenOf(make(1, { [a]: '/real/one' }), a);
+    expect(await make(1, { [a]: '/real/one' }).grantOf(token, [a])).toMatchObject({
+      real: '/real/one',
+    });
+    expect(await make(1, { [a]: '/real/two' }).grantOf(token, [a])).toBeUndefined();
+  });
+
+  it('makes none for a root that leads nowhere', async () => {
+    const tokens = createPreviewTokens(Buffer.alloc(32, 1), async () => {
+      throw new Error('ENOENT');
+    });
+    expect(await tokens.grant(a)).toBeUndefined();
   });
 });

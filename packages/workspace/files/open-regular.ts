@@ -1,8 +1,11 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
-import { type FileHandle, lstat, open, realpath } from 'node:fs/promises';
+import { type FileHandle, lstat, open, readlink, realpath } from 'node:fs/promises';
 
 // Opening a pipe waits for its other end, and four of those stop all file work of the process. Windows has no such flag.
 const NO_WAIT = constants.O_NONBLOCK ?? 0;
+
+// Darwin's O_NOFOLLOW_ANY, which Node doesn't name: no link anywhere in the path.
+const NO_LINKS = process.platform === 'darwin' ? 0x20000000 : 0;
 
 const NOT_A_FILE = 'This is not a regular file.';
 const STEP = 64 * 1024;
@@ -10,8 +13,10 @@ const STEP = 64 * 1024;
 export type Opener = (path: string) => Promise<FileHandle>;
 
 /** The type is asked of the opened file, so nothing can take its place in between. Rejects for anything but a file. */
-export async function openRegular(path: string): Promise<FileHandle> {
-  const file = await open(path, constants.O_RDONLY | NO_WAIT);
+export const openRegular = (path: string): Promise<FileHandle> => openFile(path, 0);
+
+async function openFile(path: string, flags: number): Promise<FileHandle> {
+  const file = await open(path, constants.O_RDONLY | NO_WAIT | flags);
   try {
     if ((await file.stat()).isFile()) return file;
   } catch (error) {
@@ -22,14 +27,28 @@ export async function openRegular(path: string): Promise<FileHandle> {
   throw new Error(NOT_A_FILE);
 }
 
+/** Linux names the place of an opened file. */
+const isAt = async (file: FileHandle, path: string) =>
+  process.platform !== 'linux' || (await readlink(`/proc/self/fd/${file.fd}`)) === path;
+
 /** Opens a path that is already resolved and checked. Null when something else has taken its place since. */
 export async function openResolved(path: string): Promise<FileHandle | null> {
-  const file = await openRegular(path);
+  let file: FileHandle;
   try {
+    file = await openFile(path, NO_LINKS);
+  } catch (error) {
+    if (!NO_LINKS || (error as NodeJS.ErrnoException).code !== 'ELOOP') throw error;
+    // A link that leads nowhere is a file that is gone: this rejects with ENOENT.
+    await realpath(path);
+    return null;
+  }
+  try {
+    const placed = await isAt(file, path);
     const opened = await file.stat({ bigint: true });
     const real = await realpath(path);
     const there = await lstat(path, { bigint: true });
-    if (real === path && opened.dev === there.dev && opened.ino === there.ino) return file;
+    if (placed && real === path && opened.dev === there.dev && opened.ino === there.ino)
+      return file;
   } catch (error) {
     await file.close();
     throw error;

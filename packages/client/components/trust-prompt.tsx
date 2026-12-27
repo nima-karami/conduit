@@ -3,7 +3,7 @@
 // the host's prompt id (docs/specs/archive/2026-09-23-workspace-trust.md §3–§4).
 
 import type { LspTrustChoice } from '@conduit/workspace/lsp-protocol';
-import { Fragment, useEffect, useRef } from 'react';
+import { Fragment, type MouseEvent, useEffect, useRef } from 'react';
 import { lspInvoke } from '../bridge';
 import { groupPanel } from '../editor/group-surfaces';
 import {
@@ -31,8 +31,11 @@ export function TrustPrompt() {
   useSurface(panel, { id: 'trust-prompt', layer: 'page', home: groupPanel(1).id });
 
   if (!prompt) return null;
-  const answer = (choice: LspTrustChoice) =>
+  const answer = (press: MouseEvent, choice: LspTrustChoice) => {
+    // The second click of a double-click can land on the next question.
+    if (press.detail > 1) return;
     void lspInvoke({ type: 'lsp:trustAnswer', promptId: prompt.id, choice });
+  };
   const titleId = `trust-title-${prompt.id}`;
   return (
     <section
@@ -48,6 +51,7 @@ export function TrustPrompt() {
           Do you trust the authors of the files in this folder?
         </h2>
         <p className="trust-prompt__folder">{prompt.folder}</p>
+        {prompt.real && <p className="trust-prompt__folder">{prompt.real}</p>}
         <p className="trust-prompt__why">
           {prompt.displayName} navigation runs tools from this project. Trusting it lets each of
           these run:
@@ -59,12 +63,13 @@ export function TrustPrompt() {
           ))}
         </p>
       </div>
-      <div className="trust-prompt__actions">
+      {/* Keyed, so that a focused button doesn't stay under the finger for the next question. */}
+      <div key={prompt.id} className="trust-prompt__actions">
         <button
           ref={trustRef}
           type="button"
           className="btn btn--primary btn--sm"
-          onClick={() => answer('trust')}
+          onClick={(e) => answer(e, 'trust')}
         >
           Trust
         </button>
@@ -73,7 +78,7 @@ export function TrustPrompt() {
           <button
             type="button"
             className="btn trust-prompt__parent"
-            onClick={() => answer('trustParent')}
+            onClick={(e) => answer(e, 'trustParent')}
           >
             Trust Parent Folder: <span className="trust-prompt__path">{prompt.parent}</span>
           </button>
@@ -82,7 +87,7 @@ export function TrustPrompt() {
           type="button"
           className="btn btn--sm"
           title="Stay in Restricted Mode: no language server runs here"
-          onClick={() => answer('deny')}
+          onClick={(e) => answer(e, 'deny')}
         >
           Don’t Trust
         </button>
