@@ -296,6 +296,8 @@ export function createMirror(
               Buffer.from(JSON.stringify({ ...JSON.parse(head.toString()), updated: at })),
             );
         }
+      } catch {
+        // Only times, known again at the next contact: a full disk must not keep the engine from closing.
       } finally {
         db.close();
       }

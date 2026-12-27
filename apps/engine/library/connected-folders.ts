@@ -129,8 +129,8 @@ type Connection = {
   conflicts?: string[];
   declined?: [string, string][];
   changed?(): void;
-  /** The folder was missing and is there again. */
-  returned?(): void;
+  /** The folder is back, or an edit in it could not be proposed. */
+  refresh?(): void;
   authorized?(): boolean;
   propose(files: FileChange[], part: number, total: number): Promise<void>;
 };
@@ -141,7 +141,7 @@ export function createConnectedFolder({
   initial,
   propose,
   changed,
-  returned,
+  refresh,
   authorized = () => true,
   ...stored
 }: Connection) {
@@ -381,7 +381,7 @@ export function createConnectedFolder({
   function schedule(deleted = false) {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
-      void serial(() => scan(deleted));
+      serial(() => scan(deleted)).catch(() => refresh?.());
     }, 200);
     timer.unref();
   }
@@ -401,7 +401,7 @@ export function createConnectedFolder({
       }
       if (!watch) return;
       void serial(() => scan());
-      if (back) returned?.();
+      if (back) refresh?.();
     }, LOOK_MS);
     look.unref();
   }
@@ -524,7 +524,7 @@ export function createFolderConnections(
   cloud: LibraryCloud,
   mirror: ReturnType<typeof createMirror>,
   person: () => string | undefined,
-  returned?: () => void,
+  refresh?: () => void,
 ) {
   const active = new Map<
     string,
@@ -551,7 +551,7 @@ export function createFolderConnections(
       initial: record.base,
       authorized,
       changed: () => save(network),
-      returned,
+      refresh,
       async propose(files, part, total) {
         check();
         if (part === 1) {

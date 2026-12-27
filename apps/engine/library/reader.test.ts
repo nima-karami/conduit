@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID as uuid } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { LibraryRoute } from '@conduit/protocol/network/cloud-caller';
 import type { NetworkEvent } from '@conduit/protocol/network/directory';
 import { libraryRoutes } from '@conduit/protocol/network/library';
@@ -711,6 +712,29 @@ it('writes nothing when nothing is new, and still knows after a restart when it 
   await restart();
   expect((await restart()).saved(network)?.updated).toBe(181_000);
 });
+it('closes also when the disk is full', async () => {
+  const { state, mod, dir } = await setup();
+  state.time += 60_000;
+  await mod.refresh();
+  using disk = new DatabaseSync(join(dir, 'library.sqlite'));
+  disk.exec("CREATE TRIGGER full BEFORE INSERT ON sealed BEGIN SELECT RAISE(ABORT, 'full'); END");
+  await expect(mod.close()).resolves.toBeUndefined();
+});
+it('proposes an edit in a connected folder soon after the Cloud could not be reached once', async () => {
+  const { state, mod, dir } = await setup();
+  const root = join(dir, 'files');
+  mkdirSync(root);
+  writeFileSync(join(root, 'local'), 'first');
+  await mod.folders.connect(network, root, 'notes/f', [], await mod.folders.preview(root, []));
+  await mod.refresh();
+  const before = state.posts.length;
+  state.offline = true;
+  state.onOffline = () => {
+    state.offline = false;
+  };
+  writeFileSync(join(root, 'local'), 'second');
+  await vi.waitFor(() => expect(state.posts.length).toBeGreaterThan(before), 9000);
+}, 15_000);
 it('keeps when it last heard at least every hour, so that a crash costs little', async () => {
   const { state, mod, dir } = await setup();
   const before = readFileSync(join(dir, 'library.sqlite'));
