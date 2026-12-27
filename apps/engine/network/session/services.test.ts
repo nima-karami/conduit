@@ -5,6 +5,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -14,7 +15,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { cpus } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
@@ -32,7 +33,7 @@ import {
   workbench,
 } from '../../../../test/integration/engine/network-engine';
 import * as keyStores from '../identity/key-store';
-import { checkWindowsStorage } from '../private-storage';
+import { checkWindowsStorage, openPrivateDatabase, UnsafePrivateStorage } from '../private-storage';
 
 // The real wait is a minute, and attention.test.ts holds it to that.
 vi.mock('./attention', async (original) => {
@@ -1430,6 +1431,26 @@ it('a pending removal keeps an offline Engine active even after restart', async 
   });
 });
 
+it.runIf(process.platform === 'win32')(
+  'repairs a loosened database folder and still refuses a loose file in it',
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), 'conduit-loosened-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const open = () => openPrivateDatabase(dir, 'a.sqlite', 'test').close();
+    open();
+    letEveryoneRead(dir);
+    open();
+    expectPrivate(dir);
+    const file = join(dir, 'a.sqlite');
+    letEveryoneRead(file);
+    letEveryoneRead(dir);
+    expect(open).toThrow(UnsafePrivateStorage);
+    expectPrivate(dir);
+    expect(() => expectPrivate(file)).toThrow(UnsafePrivateStorage);
+  },
+  45000,
+);
+
 it('signs out and erases its Library and letters after owner permissions were loosened', async () => {
   const e = await startEngine();
   const { machine } = await e.join();
@@ -1465,7 +1486,8 @@ it('signs out and erases its Library and letters after owner permissions were lo
   expect(existsSync(copy)).toBe(false);
   expect(readFileSync(store).includes('kept in the outbox')).toBe(false);
   expect((await e.join()).machine).not.toBe(machine);
-}, 45000);
+  // Windows starts PowerShell about 45 times in here, and a slow start takes 2 seconds.
+}, 90_000);
 
 it.skipIf(process.platform === 'win32')(
   'sets a linked removal queue aside without opening its target',
