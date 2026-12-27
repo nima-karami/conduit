@@ -3,13 +3,17 @@ import { join } from 'node:path';
 import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { httpDown, previewUp } from '@conduit/protocol/network/channel-messages';
 import { DOWNLOAD_CHUNK_BYTES } from '@conduit/workspace/contracts/download';
-import { realLeaf } from '@conduit/workspace/path-guard';
 import { MAX_PREVIEW_BYTES, PREVIEW_SCHEME, parsePreviewUrl } from '@conduit/workspace/preview-url';
 import type { z } from 'zod';
 import type { ChannelHandler } from '../../network/session/accept';
 import type { Files } from '../host';
 import { openChecked, type Reach } from '../reach';
-import { type PreviewTokens, previewStat, previewVerdictForRequest } from './confine';
+import {
+  type PreviewTokens,
+  previewRealPath,
+  previewStat,
+  previewVerdictForRequest,
+} from './confine';
 
 type PreviewUp = z.infer<typeof previewUp>;
 type Reply =
@@ -86,7 +90,7 @@ export function openPreviewChannel(
       const root = address && d.tokens.rootOf(address.token, d.roots());
       const mine = root && (await d.reach(files).opens(join(root, ...address.segments)));
       return mine
-        ? previewVerdictForRequest(d.tokens, address, d.roots(), previewStat, realLeaf)
+        ? previewVerdictForRequest(d.tokens, address, d.roots(), previewStat, previewRealPath)
         : null;
     };
     const last: { verdict: Awaited<ReturnType<typeof judge>> } = { verdict: null };

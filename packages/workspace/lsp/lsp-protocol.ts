@@ -75,6 +75,8 @@ export interface LspLanguageInfo {
 export interface LspTrustPrompt {
   id: string;
   folder: string;
+  /** Where `folder` leads, when it is a link: trust covers that folder too. */
+  real?: string;
   parent: string | null;
   languageId: string;
   displayName: string;

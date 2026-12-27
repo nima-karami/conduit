@@ -49,7 +49,11 @@ beforeEach(() => {
 });
 
 type Down = ReturnType<typeof httpDown.parse>;
-function setup({ root = site, roots = () => [site, other], files = 'filtered' as const } = {}) {
+async function setup({
+  root = site,
+  roots = () => [site, other],
+  files = 'filtered' as const,
+} = {}) {
   const sent: Down[] = [];
   const send = vi.fn(async (text: string) => {
     sent.push(httpDown.parse(JSON.parse(text)));
@@ -58,7 +62,7 @@ function setup({ root = site, roots = () => [site, other], files = 'filtered' as
     remoteReach({ roots, files: scope, isSecret: secretsOf(path.join(base, 'profile')) });
   const channel = openPreviewChannel(
     { tokens, roots, reach },
-    { name: tokens.tokenFor(root), send },
+    { name: (await tokens.grant(root))?.token ?? '', send },
   );
   const hold = vi.fn((_work: Promise<unknown>) => {});
   let n = 0;
@@ -80,7 +84,7 @@ function setup({ root = site, roots = () => [site, other], files = 'filtered' as
 }
 
 it('serves a file with its type, whatever its name and query are', async () => {
-  const { get } = setup();
+  const { get } = await setup();
   expect(await get('/index.html?v=1')).toMatchObject({
     status: 200,
     headers: { 'content-type': 'text/html', 'accept-ranges': 'bytes' },
@@ -96,37 +100,39 @@ it('serves a file with its type, whatever its name and query are', async () => {
 });
 
 it("a token for one root can't read another", async () => {
-  const mine = setup();
+  const mine = await setup();
   expect(await mine.get('/link/secret.txt')).toMatchObject({ error: 'not_found' });
   expect(await mine.get('/secret.txt')).toMatchObject({ error: 'not_found' });
   // The root itself is open to this person, only not under this token.
-  expect(await setup({ root: other }).get('/secret.txt')).toMatchObject({ text: 'other text' });
+  expect(await (await setup({ root: other })).get('/secret.txt')).toMatchObject({
+    text: 'other text',
+  });
   expect(JSON.stringify(mine.sent)).not.toContain(Buffer.from('other text').toString('base64'));
 });
 
 it('`..` and symlinks out are refused, however they are written', async () => {
-  const { get } = setup();
+  const { get } = await setup();
   const ways = ['/../other/secret.txt', '/%2e%2e/other/secret.txt', '/..%2Fother%2Fsecret.txt'];
   for (const url of [...ways, '/link/secret.txt', '/a//b', 'index.html', '/%zz', '/a%5cb', '/'])
     expect(await get(url), url).toMatchObject({ error: 'not_found', status: undefined });
 });
 
 it("keeps a project's secrets from another person, and not from its owner", async () => {
-  const { get } = setup();
+  const { get } = await setup();
   expect(await get('/.env')).toMatchObject({ error: 'not_found' });
   expect(await get('/.env', undefined, 'owner')).toMatchObject({ status: 200, text: 'KEY=1' });
 });
 
 it('serves nothing once the project is no longer open to this person', async () => {
   let roots = [site];
-  const { get } = setup({ roots: () => roots });
+  const { get } = await setup({ roots: () => roots });
   expect(await get('/index.html')).toMatchObject({ status: 200 });
   roots = [];
   expect(await get('/index.html')).toMatchObject({ error: 'not_found' });
 });
 
 it('serves the part of a file a player asks for', async () => {
-  const { get } = setup();
+  const { get } = await setup();
   const size = '<p>hello</p>'.length;
   const cases: [string, number, string, string | undefined][] = [
     ['bytes=3-7', 206, 'hello', `bytes 3-7/${size}`],
@@ -146,7 +152,7 @@ it('serves the part of a file a player asks for', async () => {
 });
 
 it('sends a large file in parts that each fit the channel, in order', async () => {
-  const { get, sent } = setup();
+  const { get, sent } = await setup();
   const text = Array.from({ length: 90_000 }, (_, i) => String(i).padStart(9, '0')).join('');
   writeFileSync(path.join(site, 'big.txt'), text);
   const reply = await get('/big.txt');
@@ -157,7 +163,7 @@ it('sends a large file in parts that each fit the channel, in order', async () =
 });
 
 it('says why a file over the limit is not shown, unless it is a secret', async () => {
-  const { get } = setup();
+  const { get } = await setup();
   writeFileSync(path.join(site, '.env.big'), Buffer.alloc(8 * 1024 * 1024 + 1));
   expect(await get('/.env.big')).toMatchObject({ error: 'not_found' });
   writeFileSync(path.join(site, 'huge.mp4'), Buffer.alloc(8 * 1024 * 1024 + 1));
@@ -165,14 +171,14 @@ it('says why a file over the limit is not shown, unless it is a secret', async (
 });
 
 it('refuses a ranged preview if the opened document has grown past the file limit', async () => {
-  const { get } = setup();
+  const { get } = await setup();
   const file = path.join(site, 'index.html');
   meanwhile = () => truncateSync(file, MAX_PREVIEW_BYTES + 1);
   expect(await get('/index.html', 'bytes=0-0')).toMatchObject({ status: 413, text: '' });
 });
 
 it('ends a file that is cut short while it is sent', async () => {
-  const { get, send, sent } = setup();
+  const { get, send, sent } = await setup();
   const file = path.join(site, 'big.txt');
   writeFileSync(file, Buffer.alloc(1024 * 1024));
   send.mockImplementation(async (text) => {
@@ -184,7 +190,7 @@ it('ends a file that is cut short while it is sent', async () => {
 });
 
 it('stops reading when the page has gone', async () => {
-  const { channel, get, send, sent } = setup();
+  const { channel, get, send, sent } = await setup();
   writeFileSync(path.join(site, 'big.txt'), Buffer.alloc(4 * 1024 * 1024));
   send.mockImplementation(async (text) => {
     sent.push(httpDown.parse(JSON.parse(text)));
@@ -192,7 +198,7 @@ it('stops reading when the page has gone', async () => {
   });
   await get('/big.txt');
   expect(sent).toHaveLength(2);
-  const closed = setup();
+  const closed = await setup();
   closed.send.mockRejectedValue(new ChannelClosed(null));
   await closed.channel.handle(
     { kind: 'preview', body: { id: '00000000-0000-4000-8000-000000000001', path: '/big.txt' } },
@@ -204,7 +210,7 @@ it('stops reading when the page has gone', async () => {
 });
 
 it('serves nothing that took the place of a file after it was checked', async () => {
-  const { get, sent } = setup();
+  const { get, sent } = await setup();
   meanwhile = () => {
     renameSync(path.join(site, 'index.html'), path.join(site, 'old.html'));
     symlinkSync(path.join(other, 'secret.txt'), path.join(site, 'index.html'));
@@ -220,13 +226,13 @@ it('serves nothing that took the place of a file after it was checked', async ()
 });
 
 it('holds the file it sends, so that access is watched meanwhile', async () => {
-  const { get, hold } = setup();
+  const { get, hold } = await setup();
   await get('/index.html');
   expect(hold).toHaveBeenCalledOnce();
 });
 
 it('checks and opens again when a file was replaced in between, as saving does', async () => {
-  const { get } = setup();
+  const { get } = await setup();
   writeFileSync(path.join(site, 'saved.html'), '<p>saved</p>');
   let times = 0;
   meanwhile = () => {

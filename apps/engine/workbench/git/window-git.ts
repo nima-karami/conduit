@@ -29,6 +29,7 @@ import { isEnginePathDenied } from '@conduit/workspace/network/fs-deny';
 import { isInsideAnyRealRoot, isInsideRoot, realPathLeaf } from '@conduit/workspace/path-guard';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { resolveRangePreset } from '@conduit/workspace/range-preset';
+import { repoFilePath } from '@conduit/workspace/repo-file';
 import { normalizeRoot, type ReviewMark } from '@conduit/workspace/review-marks';
 import type { Session } from '@conduit/workspace/types';
 import { activeCwd } from '@conduit/workspace/workbench/active-cwd';
@@ -493,8 +494,8 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
             });
             break;
           }
-          const rel = path.relative(root, m.path).split(path.sep).join('/');
-          if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+          const rel = repoFilePath(root, m.path);
+          if (rel === null) {
             replyHere({
               type: 'git:blameResult',
               sessionId: m.sessionId,

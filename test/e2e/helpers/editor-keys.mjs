@@ -140,6 +140,8 @@ async function drive(page, app, agent, folder) {
       );
     // A system that asks for less would hide the setting's effect.
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    // The page hears of it a moment later, and "on" would then change it back to what was noted.
+    await page.locator('html[data-motion="full"]').waitFor({ state: 'attached' });
     for (const title of ['Reduce motion: on', 'Reduce motion: off']) {
       const was = await look();
       await runCommand(page, title);

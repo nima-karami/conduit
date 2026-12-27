@@ -50,7 +50,7 @@ const personWord = (value: unknown) => value === 'you' || value === 'conduit';
 // Empty shapes keep relative paths, raw terminal tokens and search scope literals intact.
 export const nested: Readonly<Record<string, Shape>> = {
   'openRepo.brief': file,
-  'lsp:trust.prompt': { id: true, folder: true, parent: true },
+  'lsp:trust.prompt': { id: true, folder: true, real: true, parent: true },
   'review:setMark.mark': {},
   'review:setNotes.patch': {},
   'timer:set.schedule': timer,
