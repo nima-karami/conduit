@@ -9,8 +9,8 @@ import { compactJws, digest, id } from '@conduit/protocol/network/result';
 import { atomicWriteFileSync } from '@conduit/workspace/atomic-write';
 import { z } from 'zod';
 import {
-  checkWindowsStorage,
   ownerOnly,
+  repairFolderAndCheckFiles,
   repairPrivateStorage,
   UnsafePrivateStorage,
 } from '../private-storage';
@@ -88,11 +88,17 @@ export function createEngineKeyStore(dir: string): EngineKeyStore {
   }
   function read() {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    repairPrivateStorage(dir, true, 'identity');
+    try {
+      repairFolderAndCheckFiles(dir, [name], 'identity');
+    } catch (error) {
+      if (!(error instanceof UnsafePrivateStorage)) throw error;
+      // Only an unsafe file counts as damaged keys, so an unsafe folder fails here again.
+      repairPrivateStorage(dir, true, 'identity');
+      throw new DamagedDeviceKeys('Unsafe device key file', { cause: error });
+    }
     let bytes: string;
     try {
       const stat = lstatSync(file, { throwIfNoEntry: false });
-      if (process.platform === 'win32') checkWindowsStorage(dir, [name], 'identity');
       if (!stat) return null;
       ownerOnly(file, false, 'identity');
       if (

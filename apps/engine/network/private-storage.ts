@@ -35,8 +35,8 @@ export function repairPrivateStorage(path: string, directory: boolean, purpose: 
   if (!directory && stat.nlink !== 1)
     throw new UnsafePrivateStorage(`Unsafe Engine ${purpose} storage`);
   if (process.platform === 'win32') {
-    if (directory) checkWindowsStorage(path, [], purpose, true);
-    else checkWindowsStorage(dirname(path), [basename(path)], purpose, true);
+    if (directory) checkWindowsStorage(path, [], purpose, 'folder');
+    else checkWindowsStorage(dirname(path), [basename(path)], purpose, 'all');
     return;
   }
   const mode = directory ? 0o700 : 0o600;
@@ -50,8 +50,8 @@ $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 $sid = $identity.User.Value
 $trusted = @($sid, 'S-1-5-18', 'S-1-5-32-544')
-$repair = $env:CONDUIT_REPAIR_PRIVATE_STORAGE -eq '1'
-function Assert-PrivateStorage($path) {
+$repair = $env:CONDUIT_REPAIR_PRIVATE_STORAGE
+function Assert-PrivateStorage($path, $mayRepair) {
   $item = Get-Item -LiteralPath $path -Force
   if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
     exit 3
@@ -76,7 +76,7 @@ function Assert-PrivateStorage($path) {
     }
   }
   if (!$loose -and $readable) { return }
-  if (!$repair) { exit 3 }
+  if (!$mayRepair) { exit 3 }
   $owner = [Security.Principal.SecurityIdentifier]::new($sid)
   $inherit = [Security.AccessControl.InheritanceFlags]::None
   if ($item.PSIsContainer) {
@@ -95,10 +95,10 @@ function Assert-PrivateStorage($path) {
   }
   Set-Acl -LiteralPath $path -AclObject $private
 }
-Assert-PrivateStorage $folder
+Assert-PrivateStorage $folder ($repair -in 'folder', 'all')
 foreach ($name in ($env:CONDUIT_PRIVATE_FILES | ConvertFrom-Json)) {
   $path = Join-Path $folder $name
-  if (Test-Path -LiteralPath $path) { Assert-PrivateStorage $path }
+  if (Test-Path -LiteralPath $path) { Assert-PrivateStorage $path ($repair -eq 'all') }
 }
 `;
 
@@ -106,7 +106,7 @@ export function checkWindowsStorage(
   data: string,
   files: string[],
   purpose: string,
-  repair = false,
+  repair: 'none' | 'folder' | 'all' = 'none',
 ) {
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot) throw new Error('Windows SystemRoot is required to check Engine access');
@@ -119,7 +119,7 @@ export function checkWindowsStorage(
           ...powershellEnv(),
           CONDUIT_PRIVATE_DIRECTORY: resolve(data),
           CONDUIT_PRIVATE_FILES: JSON.stringify(files),
-          CONDUIT_REPAIR_PRIVATE_STORAGE: repair ? '1' : '0',
+          CONDUIT_REPAIR_PRIVATE_STORAGE: repair,
         },
         stdio: ['ignore', 'ignore', 'pipe'],
         timeout: 10_000,
@@ -137,14 +137,25 @@ export function checkWindowsStorage(
   }
 }
 
+/** Makes the folder private, then refuses a file in it that isn't. Off Windows the caller checks the file. */
+export function repairFolderAndCheckFiles(dir: string, files: string[], purpose: string) {
+  if (process.platform !== 'win32') return repairPrivateStorage(dir, true, purpose);
+  owned(dir, true, purpose);
+  // One run for both, because starting PowerShell takes most of a second on a busy computer.
+  checkWindowsStorage(dir, files, purpose, 'folder');
+}
+
 /** A database only this computer's user can read, in a folder of its own. */
 export function openPrivateDatabase(dir: string, name: string, purpose: string) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   // Windows ignores the mode, so a new folder has whatever rights its parent hands down.
-  if (process.platform === 'win32') repairPrivateStorage(dir, true, purpose);
-  ownerOnly(dir, true, purpose);
   if (process.platform === 'win32')
-    checkWindowsStorage(dir, [name, name + '-wal', name + '-shm', name + '-journal'], purpose);
+    repairFolderAndCheckFiles(
+      dir,
+      [name, name + '-wal', name + '-shm', name + '-journal'],
+      purpose,
+    );
+  ownerOnly(dir, true, purpose);
   const path = join(dir, name);
   if (lstatSync(path, { throwIfNoEntry: false })) ownerOnly(path, false, purpose);
   closeSync(
