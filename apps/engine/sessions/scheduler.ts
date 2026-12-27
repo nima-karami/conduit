@@ -83,7 +83,7 @@ export interface ArmResumeInput {
 }
 
 type LimitTrigger = Extract<JobTrigger, { kind: 'limit-reset' }>;
-type Pending = 'not-live';
+type Unsent = 'not-live' | 'cancelled';
 
 /** setTimeout's ceiling; a longer wait is clamped and evaluate() re-arms from nextAt. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -91,6 +91,7 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 const TIME_JOB_ATTEMPTS = 1;
 const JOINED_REASON = 'lines joined (no bracketed paste)';
 const NO_SESSION_REASON = 'no session';
+const SENDING_ERROR = 'That message is being sent right now — try again in a moment.';
 /** The fixed fire vocabulary; the dialog reads it back through lastFire. */
 const FIRE_OUTCOMES = [
   'delivered',
@@ -217,7 +218,7 @@ export class Scheduler {
     }
     // The in-flight fire would land on the edited schedule and consume it unsent.
     if (editing && this.inFlight.has(editing.id)) {
-      return { ok: false, error: 'That message is being sent right now — try again in a moment.' };
+      return { ok: false, error: SENDING_ERROR };
     }
     const cap = this.capError(input.sessionId, editing?.id);
     if (cap) return { ok: false, error: cap };
@@ -407,6 +408,7 @@ export class Scheduler {
     if (!job || job.trigger.kind === 'limit-reset' || job.state === 'cancelled') {
       return { ok: false, error: 'That timed message is gone.' };
     }
+    if (this.inFlight.has(id)) return { ok: false, error: SENDING_ERROR };
     const now = this.now();
     const nextAt = nextFireAt(job.trigger, now);
     if (nextAt === null) return { ok: false, error: 'That time could not be resolved again.' };
@@ -460,11 +462,11 @@ export class Scheduler {
       firedCount: 0,
     };
     const result = await this.enqueue(job);
-    return result !== 'not-live' && result.ok;
+    return typeof result === 'object' && result.ok;
   }
 
   // liveness is re-read inside the queue: the PTY can exit while an earlier delivery is in flight
-  private enqueue(job: Job): Promise<DeliveryResult | Pending> {
+  private enqueue(job: Job): Promise<DeliveryResult | Unsent> {
     const prior = this.sessionQueue.get(job.sessionId) ?? Promise.resolve();
     const run = prior.then(() => this.deliverNow(job));
     this.sessionQueue.set(
@@ -478,13 +480,16 @@ export class Scheduler {
   }
 
   // a queued job records a rejected delivery as a failed result; sendOnce lets it propagate
-  private dispatch(job: Job): Promise<DeliveryResult | Pending> {
+  private dispatch(job: Job): Promise<DeliveryResult | Unsent> {
     return this.enqueue(job).catch(
       (e: unknown): DeliveryResult => ({ ok: false, reason: errorText(e) }),
     );
   }
 
-  private async deliverNow(job: Job): Promise<DeliveryResult | Pending> {
+  private async deliverNow(job: Job): Promise<DeliveryResult | Unsent> {
+    // It can be cancelled while an earlier send to the same session holds the queue.
+    const stored = this.find(job.id);
+    if (stored && isTerminal(stored.state)) return 'cancelled';
     if (!this.deps.isAlive(job.sessionId)) return 'not-live';
     // Control may have ended while the terminal was busy with an earlier send.
     const access = accessForTimer(job, this.deps.canSend);
@@ -627,6 +632,7 @@ export class Scheduler {
     this.inFlight.add(job.id);
     void this.dispatch(job).then((result) => {
       this.inFlight.delete(job.id);
+      if (result === 'cancelled') return;
       const at = this.now();
       const delivered = result !== 'not-live' && result.ok;
       const unavailable =
@@ -706,14 +712,15 @@ export class Scheduler {
       this.inFlight.delete(job.id);
       const at = this.now();
       const latest = this.find(job.id);
-      if (latest && latest.state === 'sending') this.settleDelivery(latest, result, at, late);
+      if (result !== 'cancelled' && latest?.state === 'sending')
+        this.settleDelivery(latest, result, at, late);
       this.onChangeAndArm();
     });
   }
 
   private settleDelivery(
     job: Job,
-    result: DeliveryResult | Pending,
+    result: DeliveryResult | 'not-live',
     at: number,
     late: boolean,
   ): void {

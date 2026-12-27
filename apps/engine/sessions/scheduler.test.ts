@@ -1070,6 +1070,48 @@ describe('one delivery at a time per session', () => {
  * PTYs are two independent shells), but it means one session's dead process, open settle window
  * or stalled write must never reach into another session's delivery.
  */
+describe('a change while a send is under way', () => {
+  function held() {
+    const releases: ((result: DeliveryResult) => void)[] = [];
+    const sent: string[] = [];
+    const h = harness({
+      deliver: (job) => {
+        sent.push(job.action.message);
+        return new Promise<DeliveryResult>((resolve) => releases.push(resolve));
+      },
+    });
+    return { h, sent, releases };
+  }
+
+  it('does not send a job cancelled while it waits behind another send', async () => {
+    const { h, sent, releases } = held();
+    arm(h, { message: 'first' });
+    const second = arm(h, { message: 'second' });
+    if (!second.ok) throw new Error(second.error);
+    await h.tick(60_000);
+    expect(sent).toEqual(['first']);
+    expect(h.scheduler.cancel(second.job.id, 'by user')).toBe(true);
+    releases[0](OK);
+    await h.tick(0);
+    expect(sent).toEqual(['first']);
+    expect(h.fired.map((e) => e.id)).not.toContain(second.job.id);
+    expect(h.scheduler.list().find((j) => j.id === second.job.id)?.state).toBe('cancelled');
+  });
+
+  it('refuses to renew a job that is being sent', async () => {
+    const { h, releases } = held();
+    const set = arm(h);
+    if (!set.ok) throw new Error(set.error);
+    await h.tick(60_000);
+    expect(h.scheduler.renewSchedule(set.job.id)).toMatchObject({ ok: false });
+    releases[0](OK);
+    await h.tick(0);
+    expect(h.scheduler.renewSchedule(set.job.id)).toMatchObject({ ok: true });
+    await h.tick(60_000);
+    expect(releases).toHaveLength(2);
+  });
+});
+
 describe('parallel sessions', () => {
   const armFor = (h: Harness, sessionId: string, message: string) =>
     h.scheduler.set({ sessionId, message, trigger: { kind: 'in', delayMs: 60_000 } });
