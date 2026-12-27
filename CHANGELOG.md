@@ -32,6 +32,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- Conduit's logs no longer grow without limit, and scrolling a terminal no longer fills the app's log. Each log keeps at most 25 MB and 30 days. Older ones are deleted the first time you start this version.
+- Passwords, tokens and keys are now hidden in the background service's log as well as the app's, including ones inside a message or a folder name.
 - Search opens in the field you clicked: it widens in place with its icon and text, and narrows back when you close it.
 - The folder names above an open file list their folder again when the file is on another machine.
 - Adding a folder to an agent on another machine, removing one and making one its home work. They always failed before.

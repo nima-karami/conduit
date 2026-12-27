@@ -33,10 +33,10 @@ const RECOVERY_MS = 8000;
 const CAPTURES = 6;
 
 const LOGS_DIR = join(tmpdir(), 'conduit-e2e-logs');
-// Every log file, filtered by record time: the active file can rotate or roll over at midnight.
+// Every log file, filtered by record time: the active file can roll.
 const webglRecordsSince = (since) =>
   readdirSync(LOGS_DIR)
-    .filter((f) => f.startsWith('conduit-') && f.endsWith('.log'))
+    .filter((f) => f.startsWith('conduit') && f.endsWith('.log'))
     .flatMap((f) => readFileSync(join(LOGS_DIR, f), 'utf8').split('\n'))
     .flatMap((line) => {
       try {

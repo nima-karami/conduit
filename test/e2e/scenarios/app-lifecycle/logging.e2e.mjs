@@ -6,14 +6,16 @@
  *   Slice A
  *   (a) a well-formed JSONL record is written to the active log file (ts/level/scope/msg), and the
  *       session spawn lands in the server's own `<userData>/server.log`;
- *   (b) a renderer-injected record carrying a sensitive key is persisted MASKED;
+ *   (b) a renderer-injected record carrying a sensitive key is persisted MASKED, and so is the
+ *       server's record of a folder whose name has a token's shape;
  *   (c) the `revealLogs` IPC opens the userData folder — the parent of logs/ and server.log
  *       (shell.openPath spy).
  *   Slice B
  *   (d) a renderer `log.<level>(scope, msg)` call lands as a JSONL record with that level+scope;
  *   (e) `copyDiagnostics` writes a bundle (version header + app log + server.log tail) and
  *       reveals it (shell.showItemInFolder spy);
- *   (f) `readLogTail` returns recent lines.
+ *   (f) `readLogTail` returns recent lines;
+ *   (g) real wheel turns over a terminal add no info record to the app's log.
  *
  * Windows only (matches the rest of the suite).
  */
@@ -58,17 +60,20 @@ async function waitForHost(page, check, what, timeout = 10_000) {
   }
 }
 
-/** Read every JSONL record from the newest conduit-*.log in the logs dir. */
+// The log folder is shared by the scenarios on a machine, so only this run's records count.
+const startedAt = Date.now();
+// Built from parts so the repository's secret scan doesn't read it as real.
+const FAKE_TOKEN = `ghp_${'a1B2c3D4'.repeat(4)}`;
+
+/** This run's records from the active conduit.log and the rolled files, oldest first. */
 function readRecords() {
-  const files = readdirSync(LOGS_DIR)
-    .filter((f) => f.startsWith('conduit-') && f.endsWith('.log'))
-    .sort();
-  const newest = files[files.length - 1];
-  if (!newest) return [];
-  return readFileSync(join(LOGS_DIR, newest), 'utf8')
-    .split('\n')
+  return readdirSync(LOGS_DIR)
+    .filter((f) => f.startsWith('conduit') && f.endsWith('.log'))
+    .sort()
+    .flatMap((f) => readFileSync(join(LOGS_DIR, f), 'utf8').split('\n'))
     .filter(Boolean)
-    .map((l) => JSON.parse(l));
+    .map((l) => JSON.parse(l))
+    .filter((r) => r.ts >= startedAt);
 }
 
 /** The server's own log: spawns are the server's (C2), written once the app pushes its level. */
@@ -88,11 +93,14 @@ try {
 
   await spyMain(app, [{ api: 'openPath' }, { api: 'showItemInFolder' }]);
   await tapBridge(page);
+  await page.evaluate(() => {
+    window.__terms = {};
+  });
 
   // Spawn a session → the server logs an info `pty spawn` record at the level the app pushed.
   // Use a tiny throwaway dir (not the huge REPO) so teardown's project/git watchers stay cheap.
-  const workDir = mkdtempSync(join(tmpdir(), 'conduit-logwork-'));
-  await openSession(page, { path: workDir.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  const workDir = mkdtempSync(join(tmpdir(), `conduit-logwork-${FAKE_TOKEN}-`));
+  const sid = await openSession(page, { path: workDir.replace(/\\/g, '/'), agentId: 'shell:cmd' });
 
   // Inject a renderer→host log record with a sensitive key to prove redaction.
   await page.evaluate(() =>
@@ -133,6 +141,15 @@ try {
   );
   assert(spawn, 'expected an info pty/spawn record in server.log from the session launch');
   log('PASS: well-formed JSONL, pty/spawn record in server.log ✓');
+  assert(
+    spawn.data.cwd.includes('conduit-logwork-[redacted]'),
+    `the token in the folder name must be hidden, got: ${spawn.data.cwd}`,
+  );
+  assert(
+    !readFileSync(join(launched.userDataDir, 'server.log'), 'utf8').includes(FAKE_TOKEN),
+    'the token must appear nowhere in server.log',
+  );
+  log('PASS: a token in a folder name is hidden in server.log ✓');
 
   // (b) redaction: the probe record persisted with the token masked, path intact.
   const probe = records.find((r) => r.scope === 'e2e' && r.msg === 'redaction-probe');
@@ -216,6 +233,50 @@ try {
     'tail missing recent content',
   );
   log('PASS: readLogTail returns recent lines ✓');
+
+  // (g) scrolling writes nothing. The wheel needs scrollback to move through.
+  await page.evaluate(
+    ({ id }) =>
+      window.agentDeck.post({
+        type: 'term:input',
+        sessionId: id,
+        data: 'for /L %i in (1,1,500) do @echo conduit-log-line %i\r',
+      }),
+    { id: sid },
+  );
+  await page.waitForFunction((id) => (window.__terms[id]?.buffer.active.baseY ?? 0) > 400, sid, {
+    timeout: 30000,
+  });
+  const viewportY = () => page.evaluate((id) => window.__terms[id].buffer.active.viewportY, sid);
+  // A probe on each side: records reach the disk in the order the renderer sends them.
+  const probeOnDisk = async (msg) => {
+    await page.evaluate((m) => window.__conduitLog.info('e2e-scroll', m), msg);
+    await waitForHost(page, () => readRecords().some((r) => r.msg === msg), `the ${msg} record`);
+  };
+  await probeOnDisk('before-scroll');
+  const box = await page
+    .locator(`.termhost[data-sessionid="${sid}"] .xterm-viewport`)
+    .boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (const delta of [...Array(10).fill(-120), ...Array(10).fill(120)]) {
+    const was = await viewportY();
+    await page.mouse.wheel(0, delta);
+    await page.waitForFunction(
+      ([id, y]) => window.__terms[id].buffer.active.viewportY !== y,
+      [sid, was],
+      { timeout: 8000 },
+    );
+  }
+  await probeOnDisk('after-scroll');
+  const all = readRecords();
+  const added = all
+    .slice(
+      all.findIndex((r) => r.msg === 'before-scroll') + 1,
+      all.findIndex((r) => r.msg === 'after-scroll'),
+    )
+    .filter((r) => r.level === 'info');
+  assert(added.length === 0, `scrolling added records: ${JSON.stringify(added)}`);
+  log('PASS: real wheel turns add no info record ✓');
 
   await launched.cleanup();
   log('PASS ✓ logging Slice A + B: all assertions passed');
