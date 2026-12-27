@@ -101,7 +101,7 @@ function lastLines(rows: readonly string[]): string | null {
 }
 
 /** How much of the start of `sent` the text ends with, at most. Linear: a progress bar is one character over and over. */
-function overlap(text: string, sent: string): number {
+export function overlap(text: ArrayLike<string>, sent: ArrayLike<string>): number {
   const back = new Int32Array(sent.length + 1);
   for (let i = 1, same = 0; i < sent.length; i++) {
     while (same && sent[i] !== sent[same]) same = back[same];
