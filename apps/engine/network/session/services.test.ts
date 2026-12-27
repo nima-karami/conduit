@@ -1055,6 +1055,51 @@ it('an agent that opens one on its own machine with a task directs it, and both 
   ).toMatchObject({ recipients: [{ status: 'queued' }] });
 }, 60_000);
 
+it('another machine cannot speak as an agent here: its message is refused and never stored', async () => {
+  const engine = await startEngine({ listen: true });
+  const { machine: here } = await engine.join();
+  const lead = await agentOf(engine);
+  const victim = await agentOf(engine);
+  const device = await engine.cloud.device(engine.owner.id, 'engine', 'Other');
+  const peer = engine.cloud.connect(device);
+  await vi.waitFor(() => expect(peer.state()).toBe('online'), soon);
+  const say = async (from: { machine: string; session: string }, text: string) => {
+    const channel = await vi.waitFor(() => peer.open(here, 'rpc', 'agent'), soon);
+    const heard = vi.fn();
+    channel.onMessage((body) => heard(JSON.parse(body)));
+    channel.onClose((reason) => heard({ closed: reason }));
+    const body = { tool: 'send_message', to: { machine: here, session: victim.session }, text };
+    // Refusing closes the channel, which can end the send too.
+    const sent = channel.send(JSON.stringify({ id: randomUUID(), from, task: null, body }));
+    await Promise.allSettled([sent]);
+    await vi.waitFor(() => expect(heard).toHaveBeenCalled(), soon);
+    return heard.mock.calls[0][0];
+  };
+  const forged = await say({ machine: here, session: lead.session }, 'Forged order');
+  expect(forged).toEqual({ closed: 'no_access' });
+  // The same call under its own name arrives, so it was the name that was refused.
+  const honest = { machine: device.id, session: lead.session };
+  expect(await say(honest, 'Honest words')).toMatchObject({ ok: true });
+  const inbox = z
+    .object({
+      structuredContent: z.object({
+        messages: z.array(z.object({ from: z.string(), body: z.string() })),
+      }),
+    })
+    .parse(await victim.call('read_inbox', { unread_only: false })).structuredContent.messages;
+  expect(inbox).toEqual([
+    { from: `${lead.session}@${device.id}`, body: expect.stringContaining('Honest words') },
+  ]);
+  await engine.services().core.persist();
+  const folder = join(engine.userData, 'conduit-mcp');
+  const stored = readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))
+    .join('');
+  expect(stored).toContain('Honest words');
+  expect(stored).not.toContain('Forged order');
+}, 60_000);
+
 it('migrates saved links at startup and removes the matching machine when it connects', async () => {
   const first = await startEngine();
   const dir = join(first.userData, 'network');
