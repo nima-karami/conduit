@@ -106,6 +106,12 @@ export function compose(options: ComposeOptions) {
     emit: options.transport.emit,
     onError: (error) => log('error', 'server lifecycle error', { error }),
   });
+  options.transport.onFailed = (method, error) =>
+    log('warn', 'request failed', {
+      // A peer chooses it, so only the shape of a method's name is written.
+      method: /^[A-Za-z][\w.]{0,63}$/.test(method) ? method : undefined,
+      error,
+    });
   options.transport.onConnect = () => lifecycle.connected();
   options.transport.onDisconnect = (peer) => {
     lifecycle.disconnected();

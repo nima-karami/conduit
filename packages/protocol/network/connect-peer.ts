@@ -199,7 +199,8 @@ async function createConnection(
   const over = new AbortController();
   const { signal } = over;
   let admission: Admission | null = null;
-  const cloud = createCloudCaller({ origin, token: async () => admission?.token ?? null });
+  const token = async () => admission?.token ?? null;
+  const cloud = createCloudCaller({ origin, token, ...options.cloudHooks });
 
   async function verify(
     jws: string,
@@ -481,6 +482,7 @@ async function createConnection(
       channels: createChannels({
         first: me < device,
         budget,
+        epochs: { mine: epoch, theirs: selected },
         acceptFrom: own.kind === 'engine' ? certificate.value.kind : undefined,
         post: (frame) => post(link, frame),
         accept: (channel) => {

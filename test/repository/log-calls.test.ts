@@ -221,6 +221,7 @@ const FORWARDERS: { file: string; name: string; why: string; callers?: [string, 
     why: "the watcher's two fixed messages",
   },
   { file: 'packages/client/log.ts', name: 'emit', why: "the window's logger" },
+  { file: 'packages/client/bridge.ts', name: 'writes', why: "the remote transport's log calls" },
   {
     file: 'packages/client/terminal/terminal-fonts.ts',
     name: 'warn',

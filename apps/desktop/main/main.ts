@@ -3,8 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-
 import { recordCrashes } from '@conduit/node-support/record-crashes';
+import { cloudTrace } from '@conduit/node-support/trace';
 import { hostPlatformOf } from '@conduit/node-support/workbench/lsp-search-context';
 
 import type { FolderCalls } from '@conduit/protocol/network/folders';
@@ -1675,6 +1675,9 @@ app.whenReady().then(() => {
     counts: (agents, questions) => needsCounts.remoteAgents(agents, questions),
   });
   installDesktopNetwork({
+    cloudHooks: cloudTrace((level, data) =>
+      log[level]('network', 'A call to Conduit Cloud failed', data),
+    ),
     agents: otherAgents,
     onAccessRequests: (count) => needsCounts.accessRequests(count),
     onLibraryApprovals: (count) => needsCounts.libraryApprovals(count),

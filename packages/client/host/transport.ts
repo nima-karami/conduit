@@ -24,6 +24,7 @@ import {
   type RemotePeer,
   reason,
   type TerminalEvent,
+  type TerminalLog,
   UNKNOWN,
   type Unsure,
 } from './remote-session';
@@ -136,6 +137,7 @@ type Options = {
   owner?(machine: string): boolean;
   closeSession?(id: string, reason: string): void;
   terminal?(id: string, event: TerminalEvent): void;
+  log?: TerminalLog;
 };
 /** A restore follows the workbench connection until the saved tab or its access goes away. */
 export type AttachFor = 'person' | 'app' | 'restore';
@@ -170,6 +172,7 @@ export function createTransport({
   terminal,
   owner,
   closeSession,
+  log,
 }: Options) {
   const listeners = new Set<Listener>();
   const snapshots = new Map<string, Extract<HostToWebview, { type: 'state' }>>();
@@ -499,6 +502,7 @@ export function createTransport({
       let reported = false;
       let letIn = false;
       const made = createRemoteSession(machine, peer, {
+        log,
         owner: () => owner?.(machine) ?? false,
         emit(event) {
           const shown = owner?.(machine) ? event : unobtrusive(event);

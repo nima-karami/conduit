@@ -11,6 +11,7 @@ import {
   shouldRoll,
   tailLines,
 } from '@conduit/workspace/logging';
+import { currentTrace } from './trace';
 
 interface LogPath {
   path: string;
@@ -198,7 +199,8 @@ export function createLogFile(o: LogPath & { source: LogSource; now?: () => numb
 
   maintain();
   return {
-    write: (r) => writeAll(() => limiter.admit(r)),
+    // Stamped before the limiter: a count of repeats stands for many actions and gets no id.
+    write: (r) => writeAll(() => limiter.admit({ ...r, traceId: currentTrace() })),
     close: () => writeAll(() => limiter.flush(Number.POSITIVE_INFINITY)),
   };
 }

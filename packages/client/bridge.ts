@@ -873,8 +873,15 @@ if (host) {
   });
 }
 
+// Only Desktop has somewhere to write the transport's records; a plain browser drops them.
+function writes(level: LogLevel) {
+  return (scope: string, message: string, data: Record<string, unknown>) =>
+    logToHost(message, { level, scope, data });
+}
+const hostLog = { info: writes('info'), warn: writes('warn'), debug: writes('debug') };
+
 export const desktopAccount = host?.network
-  ? createDesktopHost(host.network, networkEvents, installTransport)
+  ? createDesktopHost(host.network, { ...networkEvents, log: hostLog }, installTransport)
   : undefined;
 export const desktopNetwork = desktopAccount?.network;
 if (host && desktopNetwork) {

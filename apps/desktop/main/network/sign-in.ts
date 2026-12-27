@@ -3,6 +3,7 @@ import { hostname } from 'node:os';
 import { ChannelClosed, CLOCK_SKEW_MS } from '@conduit/protocol/network/channel';
 import {
   type CloudCaller,
+  type CloudCallerHooks,
   createCloudCaller,
   requestAdmission,
 } from '@conduit/protocol/network/cloud-caller';
@@ -28,6 +29,7 @@ export type PendingRemovalNotice = (
 ) => void;
 export class IdentityStorageUnavailable extends Error {}
 type Options = {
+  cloudHooks?: CloudCallerHooks;
   onRemovalPending?: PendingRemovalNotice;
   onRemovalFailed?: () => void | Promise<void>;
   onSignOutRemainder?(remaining: readonly SignOutRemainder[]): void;
@@ -68,6 +70,7 @@ export function createSignIn({
   onRemovalFailed,
   onSignOutRemainder,
   report,
+  cloudHooks,
 }: Options) {
   let state: 'signed-out' | 'starting' | 'waiting' | 'finishing' | 'signed-in' | 'signing-out' =
     'signed-out';
@@ -251,6 +254,7 @@ export function createSignIn({
           // Local persistence may have failed. Use the verified pending pair for cleanup only.
           const device = { ...current.pair, id: clientId };
           const cleanup = createCloudCaller({
+            ...cloudHooks,
             origin,
             token: async () => unwrap(await requestAdmission(cloud, origin, device)).token,
           });

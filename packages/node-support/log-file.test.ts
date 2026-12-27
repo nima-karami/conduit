@@ -5,6 +5,7 @@ import { formatRecord, type LogRecord, type LogSource } from '@conduit/workspace
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../test/helpers/temp-roots';
 import { createLogFile, readLogTail } from './log-file';
+import { withTrace } from './trace';
 
 const locked = vi.hoisted(() => ({ name: '' }));
 // Passes through to the real folder; only a deletion of `locked.name` fails, which no portable
@@ -386,4 +387,28 @@ describe('tail', () => {
     x.tail(10, 1024);
     expect(x.names()).toEqual(before);
   });
+});
+
+it('adds the current trace id to a record, and none to a count of repeats', () => {
+  const { open, file } = setup();
+  const log = open();
+  const trace = 'd'.repeat(32);
+  const fail = (): LogRecord => ({
+    ts: START,
+    level: 'warn',
+    scope: 'a',
+    msg: 'b',
+    data: { error: new Error('x') },
+  });
+  withTrace(trace, () => {
+    for (let i = 0; i < 12; i++) log.write(fail());
+    log.close();
+  });
+  const records = fs
+    .readFileSync(file, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  expect(Object.keys(records[0]).slice(4, 6)).toEqual(['scope', 'trace_id']);
+  expect(records.map((r) => r.trace_id)).toEqual([...Array(10).fill(trace), undefined]);
 });

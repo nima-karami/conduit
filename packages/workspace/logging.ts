@@ -13,6 +13,7 @@ export type LogRecord = {
   scope: string;
   msg: string;
   data?: Record<string, unknown>;
+  traceId?: string;
 };
 
 // Rank by verbosity. A message passes the gate when its rank ≤ the current level's
@@ -206,6 +207,7 @@ export function formatRecord(r: LogRecord, source: LogSource): string {
     event,
     message: msg,
     scope,
+    trace_id: r.traceId,
     service: source.service,
     version: source.version,
     instance: source.instance,

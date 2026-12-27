@@ -329,6 +329,7 @@ it('settles a silent save after 30s and never sends a late call', async () => {
   accept({
     kind: 'rpc',
     name: 'workbench',
+    connectionId: '',
     send,
     onClose: vi.fn(),
     close: vi.fn(),
@@ -1023,6 +1024,7 @@ it('keeps the workbench and terminal alive when one send exceeds the limit', asy
   s.open.mockResolvedValueOnce({
     kind: 'rpc',
     name: 'workbench',
+    connectionId: '',
     send,
     onClose: vi.fn(),
     onMessage: vi.fn(),

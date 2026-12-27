@@ -54,6 +54,8 @@ export class ChannelClosed extends Error {
 export interface Channel {
   readonly kind: ChannelKind;
   readonly name: string;
+  /** The opener's connection epoch, the same on both sides. */
+  readonly connectionId: string;
   /** Settles when the other side has handled the message. Rejects with ChannelClosed. */
   send(body: string): Promise<void>;
   /** One listener. The next message waits until it settles, which is what slows a fast sender down. */
@@ -115,6 +117,7 @@ class Lane implements Channel {
     /** Takes room shared with the other channels, or gives it back. False: the connection is refused. */
     private readonly hold: (cost: number) => boolean,
     private readonly refuse: () => void,
+    readonly connectionId: string,
     private readonly acceptFrom?: 'client' | 'engine',
   ) {}
 
@@ -290,6 +293,8 @@ export function createChannels(options: {
   /** Only the engine applies request limits. Replies can carry larger snapshots. */
   acceptFrom?: 'client' | 'engine';
   budget?: { used: number };
+  /** This side's connection epoch and the other's. */
+  epochs?: { mine: string; theirs: string };
 }): Channels {
   const lanes = new Map<number, Lane>();
   let next = options.first ? 1 : 2;
@@ -306,7 +311,13 @@ export function createChannels(options: {
     if (budget.used > CHANNELS_UNFINISHED_CHARS && !refused) refuseAll();
     return !refused;
   };
-  const add = (id: number, kind: ChannelKind, name: string, from?: 'client' | 'engine') => {
+  const add = (
+    id: number,
+    kind: ChannelKind,
+    name: string,
+    opener: string,
+    from?: 'client' | 'engine',
+  ) => {
     const lane = new Lane(
       id,
       kind,
@@ -315,6 +326,7 @@ export function createChannels(options: {
       () => lanes.delete(id),
       hold,
       refuseAll,
+      opener,
       from,
     );
     lanes.set(id, lane);
@@ -327,7 +339,7 @@ export function createChannels(options: {
       const id = next;
       next += 2;
       options.post({ t: 'open', ch: id, kind, name, protocol: 1 });
-      return add(id, kind, name);
+      return add(id, kind, name, options.epochs?.mine ?? '');
     },
     receive(input) {
       const parsed = channelFrame.safeParse(input);
@@ -344,7 +356,8 @@ export function createChannels(options: {
         if (opened >= CHANNELS_MAX) refuseAll();
         if (refused || lanes.size >= CHANNELS_MAX) return refuse('limit');
         if (!channelName[frame.kind].safeParse(frame.name).success) return refuse('invalid');
-        options.accept(add(frame.ch, frame.kind, frame.name, options.acceptFrom));
+        const opener = options.epochs?.theirs ?? '';
+        options.accept(add(frame.ch, frame.kind, frame.name, opener, options.acceptFrom));
         return;
       }
       const lane = lanes.get(frame.ch);

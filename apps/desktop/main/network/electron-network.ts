@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { CloudCallerHooks } from '@conduit/protocol/network/cloud-caller';
 import { connectNetworkPeer } from '@conduit/protocol/network/connect-peer';
 import type { NetworkResult } from '@conduit/protocol/network/result';
 import { cloudOrigin } from '@conduit/workspace/cloud-origin';
@@ -33,6 +34,7 @@ import { createDesktopNetwork } from './index';
 import { createWindowNetwork } from './window-network';
 
 type Options = {
+  cloudHooks?: CloudCallerHooks;
   onAccessRequests?(count: number): void;
   onLibraryApprovals?(count: number): void;
   agents?: Parameters<typeof createDesktopNetwork>[0]['agents'];
@@ -47,6 +49,7 @@ type Options = {
   localhost: ReturnType<typeof createDesktopLocalhost>;
 };
 export function installDesktopNetwork({
+  cloudHooks,
   onAccessRequests,
   onLibraryApprovals,
   agents,
@@ -71,6 +74,7 @@ export function installDesktopNetwork({
           ...(onLibraryApprovals ? { onLibraryApprovals } : {}),
           ...(agents ? { agents } : {}),
           origin,
+          cloudHooks,
           version: app.getVersion(),
           system,
           removalFile: path.join(userData, 'network-removal'),

@@ -1,5 +1,6 @@
 import { connect as openSocket } from 'node:net';
 import type { Duplex } from 'node:stream';
+import { currentTrace, newTraceId, withTrace } from '@conduit/node-support/trace';
 import {
   APP_HELLO_TIMEOUT_MS,
   SERVER_ERROR_RPC_CODE,
@@ -204,9 +205,25 @@ export class ServerClient {
     p: ServerMethods[M]['params'],
     opts?: ServerCallOptions,
   ): Promise<ServerMethods[M]['result']> {
-    if (this.state !== 'open')
-      return Promise.reject(new ServerCallError('disconnected', `${m}: not connected`));
-    return this.request(m, p, opts?.timeoutMs) as Promise<ServerMethods[M]['result']>;
+    const traceId = currentTrace() ?? newTraceId();
+    const since = Date.now();
+    const reply =
+      this.state === 'open'
+        ? this.request(m, p, opts?.timeoutMs, traceId)
+        : Promise.reject(new ServerCallError('disconnected', `${m}: not connected`));
+    // The caller gets this very promise: one hop more and the events that follow a reply overtake it.
+    reply.catch((error: ServerCallError) =>
+      // The error goes along so that repeats are limited while the server is away.
+      withTrace(traceId, () =>
+        this.o.log('warn', 'server-client: call failed', {
+          method: m,
+          result: error.kind,
+          durationMs: Date.now() - since,
+          error,
+        }),
+      ),
+    );
+    return reply as Promise<ServerMethods[M]['result']>;
   }
 
   /** D29: never buffered, so a keystroke typed while down can't answer a later prompt. */
@@ -267,7 +284,13 @@ export class ServerClient {
     this.guard('snapshot', () => h.snapshot(snapshot));
   }
 
-  private request(method: ServerMethod, params: unknown, timeoutMs?: number): Promise<unknown> {
+  private request(
+    method: ServerMethod,
+    params: unknown,
+    timeoutMs?: number,
+    // Optional both ways: an older server reads only the fields it knows.
+    trace_id?: string,
+  ): Promise<unknown> {
     const socket = this.socket;
     if (!socket) return Promise.reject(new ServerCallError('disconnected', `${method}: no socket`));
     const id = ++this.nextId;
@@ -292,7 +315,7 @@ export class ServerClient {
           reject(error);
         },
       });
-      socket.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+      socket.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params, trace_id })}\n`);
     });
   }
 

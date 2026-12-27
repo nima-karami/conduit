@@ -15,6 +15,7 @@ function setup() {
   const channel: Channel = {
     kind: 'terminal',
     name: 'one',
+    connectionId: 'the-connection',
     send,
     close,
     onMessage(cb) {
@@ -98,6 +99,8 @@ it('keeps terminal channels scoped to their window, with backpressure and close 
   const s = setup();
   const ch = await s.client.open(s.machine, 'terminal', 'one');
   expect(s.open).toHaveBeenCalledWith(s.machine, 'terminal', 'one');
+  // The window writes it beside the session id, so that the two machines' records meet.
+  expect(ch.connectionId).toBe('the-connection');
   await ch.send('attach');
   expect(s.send).toHaveBeenCalledWith('attach');
   let finish = () => {};

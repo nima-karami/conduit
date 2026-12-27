@@ -3,6 +3,7 @@ import { lstatSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   type CloudCaller,
+  type CloudCallerHooks,
   createCloudCaller,
   requestAdmission,
 } from '@conduit/protocol/network/cloud-caller';
@@ -50,7 +51,12 @@ function openQueue(dir: string, onDamage: (unsafe?: true) => void) {
     });
   }
 }
-export function createRemovals(dir: string, origin: string, cloud: CloudCaller) {
+export function createRemovals(
+  dir: string,
+  origin: string,
+  cloud: CloudCaller,
+  hooks?: CloudCallerHooks,
+) {
   let recovered = false;
   let unsafe = false;
   const db = openQueue(dir, (unsafeStorage) => {
@@ -191,7 +197,8 @@ export function createRemovals(dir: string, origin: string, cloud: CloudCaller) 
       try {
         const admission = await requestAdmission(cloud, origin, keys, signal);
         if (!admission.ok) return;
-        const caller = createCloudCaller({ origin, token: async () => admission.value.token });
+        const token = async () => admission.value.token;
+        const caller = createCloudCaller({ origin, token, ...hooks });
         if ((await caller.call('DELETE engine', { signal })).ok) done(keys.id);
       } catch {
         attempts++;

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs, { mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
+import { cloudTrace } from '@conduit/node-support/trace';
 import { watchDir } from '@conduit/node-support/watch-dir';
 import {
   TERMINAL_INPUT_CHARS,
@@ -576,6 +577,9 @@ export function createServices(o: ServicesOptions) {
             form,
             version: o.appVersion,
             leaving: clearMembershipData,
+            cloudHooks: cloudTrace((level, data) =>
+              log[level]('network', 'A call to Conduit Cloud failed', data),
+            ),
             failed: (method, error) =>
               log.error('network', 'network call failed', { method, error }),
           })
@@ -1250,6 +1254,7 @@ export function createServices(o: ServicesOptions) {
 
   if (identity) {
     sessionsRelay = createSessionLifecycle({
+      log,
       tasksChanged: settleMoves,
       agentWork: {
         start: (who, args, request, confirmed) =>

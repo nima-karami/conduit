@@ -391,6 +391,7 @@ it.each(['revision', 'cloud-loss', 'remote-off'] as const)(
         {
           kind,
           name: kind === 'terminal' ? 'raw-1' : 'workbench',
+          connectionId: '',
           onClose: (f) => {
             finish = f;
           },
