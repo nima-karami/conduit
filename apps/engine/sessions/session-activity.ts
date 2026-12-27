@@ -135,7 +135,7 @@ export class SessionActivity {
 
   /**
    * Record PTY output for a session: `bytes` in the chunk (UTF-16 code units — close
-   * enough at this threshold) and how many of its BELs were real bells (apps/engine/sessions/last-line.ts
+   * enough at this threshold) and how many of its BELs were real bells (apps/engine/sessions/ansi.ts
    * `countBareBells`). Returns true if public flags changed.
    */
   recordOutput(id: string, now: number, bytes: number, bareBells: number): boolean {
@@ -299,8 +299,7 @@ export class SessionActivity {
 
   /**
    * Merge the derived flags onto each session (untracked -> false). `decorate` adds the
-   * fields the tracker does not own but that ride the same broadcast — today the PTY
-   * tail's `lastLine` — so the host has one merge point rather than two passes.
+   * fields the tracker does not own but that ride the same broadcast, so the host has one merge point rather than two passes.
    */
   apply(sessions: Session[], decorate?: (id: string) => Partial<Session>): Session[] {
     return sessions.map((s) => ({ ...s, ...this.statusOf(s.id), ...decorate?.(s.id) }));

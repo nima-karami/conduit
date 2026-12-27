@@ -22,8 +22,7 @@ async function live(h: ReturnType<typeof harness>, extra: Record<string, unknown
   return id;
 }
 
-const data = (h: ReturnType<typeof harness>, sessionId: string, chunk: string, tail?: string[]) => {
-  if (tail) h.runtime.tails.set(sessionId, tail);
+const data = (h: ReturnType<typeof harness>, sessionId: string, chunk: string) => {
   h.runtime.fire({ type: 'data', sessionId, generation: 1, data: chunk });
 };
 
@@ -90,15 +89,6 @@ describe('server domain: event order', () => {
 });
 
 describe('server domain: internal subscribers on C1 data', () => {
-  it('derives lastLine from tailLines', async () => {
-    const h = harness();
-    const id = await live(h);
-    data(h, id, 'hello\r\n', ['first', 'hello'.repeat(40)]);
-    const line = viewOf(h, id)?.lastLine ?? '';
-    expect(line.startsWith('hellohello')).toBe(true);
-    expect(line.length).toBe(120);
-  });
-
   // see spec 2026-11-13-scheduler-auto-resume R6: rules read the rendered screen, not the tail.
   it('arms one resume job from a limit notice on the rendered screen, per autoResume', async () => {
     const h = harness();

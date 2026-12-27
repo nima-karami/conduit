@@ -6,6 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Conduit uses far less data while agents work. A window that shows another machine got the whole list of its agents again at every step of an agent's moving status.
+- A terminal's name no longer changes with the sign that an agent turns in front of its title while it works.
+
 ## [0.85.0] — 2026-12-27
 
 ### Added

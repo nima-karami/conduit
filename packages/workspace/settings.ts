@@ -48,7 +48,6 @@ export const FONT_SIZE_SCALE: Record<FontSize, number> = {
 };
 export type CardField =
   | 'name'
-  /** The session's last output line (host-derived `lastLine`, D6). */
   | 'live'
   | 'agent'
   | 'folder'
