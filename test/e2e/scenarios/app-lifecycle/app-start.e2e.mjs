@@ -21,16 +21,18 @@ import {
 const log = makeLog('app-start');
 const MARK = `TYPED-${Date.now()}`;
 
-/** Runs in each window before the app's first render, and notes what the start screen goes through. */
+/** Notes what the start screen of a window goes through. The first to run in a page is the one. */
 const WATCH = `(() => {
+  if (window.__start) return;
   window.__terms = window.__terms || {};
-  const seen = (window.__start = {
-    screen: !!document.getElementById('start'), entrance: false, fade: false,
-  });
-  new MutationObserver(() => {
+  const seen = (window.__start = { screen: false, entrance: false, fade: false });
+  const look = () => {
+    if (document.getElementById('start')) seen.screen = true;
     if (document.querySelector('canvas[data-entrance]')) seen.entrance = true;
     if (document.querySelector('#start[data-fading]')) seen.fade = true;
-  }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  };
+  new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true });
+  look();
 })()`;
 
 const dir = mkdtempSync(join(tmpdir(), 'conduit-start-'));
@@ -111,12 +113,15 @@ try {
   await over(page);
   assert((await seen(page)).traces === 0, 'nothing of the start is left after being used');
 
+  // From here on before the page's own code: on a slow machine a fade is over before dom-ready is heard.
+  await page.context().addInitScript(WATCH);
   await page.reload();
   await page.waitForFunction(() => window.__start && !document.getElementById('start'), null, {
     timeout: 30000,
   });
   const reloaded = await seen(page);
   assert(reloaded.start === 'again', 'a reload is no real start');
+  log('reload', reloaded);
   assert(!reloaded.entrance && reloaded.fade, 'a reload fades and plays no entrance');
 
   const opening = app.waitForEvent('window');
@@ -126,6 +131,7 @@ try {
     timeout: 30000,
   });
   const further = await seen(second);
+  log('further window', further);
   assert(second.url().includes('window=more'), 'a further window says that it is one');
   assert(further.start === 'again', 'a further window is no real start');
   assert(!further.entrance && further.fade, 'a further window fades');
