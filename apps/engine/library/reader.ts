@@ -127,7 +127,12 @@ export function createLibraryModule({
         () => network.self()?.person,
       )
     : undefined;
-  const folders = createFolderConnections(cloud, mirror, () => network.self()?.person);
+  const folders = createFolderConnections(
+    cloud,
+    mirror,
+    () => network.self()?.person,
+    () => void refresh(),
+  );
   const legacy = local && createLocalReads(local, folders);
   const imports = local && createFolderImport(local, folders, () => network.self());
   const warnings = new Map<string, string>();

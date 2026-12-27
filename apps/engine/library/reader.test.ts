@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID as uuid } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LibraryRoute } from '@conduit/protocol/network/cloud-caller';
@@ -716,3 +716,42 @@ it('keeps when it last heard at least every hour, so that a crash costs little',
   await mod.refresh();
   expect(readFileSync(join(dir, 'library.sqlite')).equals(before)).toBe(false);
 });
+
+it.each(['before the start', 'while connected'])(
+  'notices within seconds that a connected folder is back, asking the Cloud nothing meanwhile: gone %s',
+  async (when) => {
+    const { state, mod, dir, restart } = await setup();
+    const drive = join(dir, 'drive');
+    const root = join(drive, 'files');
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'local'), 'first');
+    await mod.folders.connect(
+      network,
+      root,
+      'notes/drive',
+      [],
+      await mod.folders.preview(root, []),
+    );
+    cpSync(drive, `${drive}.copy`, { recursive: true });
+    const unplug = () => rmSync(drive, { recursive: true });
+    if (when === 'before the start') unplug();
+    const next = await restart();
+    const status = () => next.folders.status(network)[0].state;
+    if (when === 'while connected') {
+      expect(status()).toBe('connected');
+      unplug();
+      await next.refresh();
+    }
+    await vi.waitFor(() => expect(status()).toBe('unavailable'), 10_000);
+    const { asked } = state;
+    const posts = state.posts.length;
+    await new Promise((resolve) => setTimeout(resolve, 6_000));
+    expect(state.asked).toBe(asked);
+    cpSync(`${drive}.copy`, drive, { recursive: true });
+    await vi.waitFor(() => expect(status()).toBe('connected'), 8_000);
+    await vi.waitFor(() => expect(state.asked).toBe(asked + 1), 2_000);
+    // Files that vanish under a watch can be a deletion, which is proposed.
+    if (when === 'before the start') expect(state.posts).toHaveLength(posts);
+  },
+  40_000,
+);
