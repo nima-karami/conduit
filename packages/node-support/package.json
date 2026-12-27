@@ -6,6 +6,7 @@
     "./database": "./database.ts",
     "./disk-space": "./disk-space.ts",
     "./linux-recursive-watch": "./linux-recursive-watch.ts",
+    "./log-file": "./log-file.ts",
     "./open-file-watcher": "./open-file-watcher.ts",
     "./workbench/session-folder-runtime": "./workbench/session-folder-runtime.ts",
     "./workbench/project-watcher": "./workbench/project-watcher.ts",

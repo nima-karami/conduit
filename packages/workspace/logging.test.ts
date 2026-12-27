@@ -4,9 +4,11 @@ import {
   formatRecord,
   type LogRecord,
   levelEnabled,
-  pruneOldLogs,
+  logsToDelete,
   redact,
-  shouldRotate,
+  redactRecord,
+  redactText,
+  shouldRoll,
   tailLines,
 } from './logging';
 
@@ -146,46 +148,194 @@ describe('redact — masks sensitive keys', () => {
   });
 });
 
-describe('shouldRotate — size cap boundary', () => {
-  const CAP = 5 * 1024 * 1024;
-  it('does not rotate below the cap', () => {
-    expect(shouldRotate(0, CAP)).toBe(false);
-    expect(shouldRotate(CAP - 1, CAP)).toBe(false);
+// Built from parts so the repository's secret scan doesn't read them as real.
+const FAKE = 'a1B2c3D4'.repeat(5);
+const SHAPES: [string, string][] = [
+  ['GitHub', `ghp_${FAKE.slice(0, 36)}`],
+  ['GitHub fine-grained', `github_pat_${FAKE}`],
+  ['sk-', `sk-${FAKE}`],
+  ['Slack', `xoxb-${'1234567890-'.repeat(2)}${FAKE.slice(0, 24)}`],
+  ['npm', `npm_${FAKE.slice(0, 36)}`],
+  ['AWS', `AKIA${'A1B2C3D4'.repeat(2)}`],
+  ['Google key', `AIza${FAKE.slice(0, 35)}`],
+  ['Google access token', `ya29.${FAKE}`],
+  ['signed token', ['eyJhbGciOi', 'eyJzdWIiOiIx', FAKE].join('.')],
+  [
+    'private key block',
+    `-----BEGIN ${'PRIVATE KEY'}-----\n${FAKE}\n-----END ${'PRIVATE KEY'}-----`,
+  ],
+  ['cut-off private key block', `-----BEGIN RSA ${'PRIVATE KEY'}-----\n${FAKE}`],
+];
+
+describe('secret names', () => {
+  const masked = (name: string) => redact({ [name]: 'v' })?.[name] === '[redacted]';
+
+  it.each([
+    'sshkey',
+    'STRIPE_KEY',
+    'authtoken',
+    'apiKeys',
+    'signing-key',
+    'env',
+    'hcEnv',
+    'ENV_VARS',
+    'child-env',
+    'Cookie',
+  ])('hides %s', (name) => {
+    expect(masked(name)).toBe(true);
   });
 
-  it('rotates at or above the cap', () => {
-    expect(shouldRotate(CAP, CAP)).toBe(true);
-    expect(shouldRotate(CAP + 1, CAP)).toBe(true);
+  it.each(['environment', 'keyboard', 'envelope', 'keyCode', 'sessionId'])('keeps %s', (name) => {
+    expect(masked(name)).toBe(false);
   });
 });
 
-describe('pruneOldLogs — keeps N most recent', () => {
-  // Ordering contract: filenames sort lexicographically ascending = oldest→newest
-  // (conduit-YYYYMMDD[-N].log). Caller passes them in that ascending order.
-  const files = [
-    'conduit-20260101.log',
-    'conduit-20260102.log',
-    'conduit-20260103.log',
-    'conduit-20260104.log',
-    'conduit-20260105.log',
-  ];
-
-  it('returns the oldest files beyond keep, to delete', () => {
-    expect(pruneOldLogs(files, 3)).toEqual(['conduit-20260101.log', 'conduit-20260102.log']);
+describe('redactText — known shapes', () => {
+  it.each(SHAPES)('hides a %s secret and keeps the words around it', (_name, secret) => {
+    const out = redactText(`before ${secret}`);
+    expect(out).toBe('before [redacted]');
   });
 
-  it('deletes nothing when count is within keep', () => {
-    expect(pruneOldLogs(files.slice(0, 2), 5)).toEqual([]);
-    expect(pruneOldLogs(files, 5)).toEqual([]);
+  it.each(SHAPES)('hides a %s secret in every part of a record', (_name, secret) => {
+    const line = formatRecord({
+      ts: 1,
+      level: 'info',
+      scope: secret,
+      msg: `got ${secret}`,
+      data: { nested: { note: secret }, list: [secret, [secret]] },
+    });
+    expect(line).not.toContain(FAKE.slice(0, 16));
+    expect(line).not.toContain('A1B2C3D4');
+    expect(line).not.toContain('eyJzdWIiOiIx');
+    expect(line.startsWith('{"ts":1,')).toBe(true);
   });
 
-  it('sorts an unsorted input before pruning', () => {
-    const shuffled = ['conduit-20260103.log', 'conduit-20260101.log', 'conduit-20260102.log'];
-    expect(pruneOldLogs(shuffled, 1)).toEqual(['conduit-20260101.log', 'conduit-20260102.log']);
+  it.each([
+    [`Authorization: Bearer ${FAKE}`, 'Authorization: Bearer [redacted]'],
+    [`sent basic ${'dXNlcjpw' + 'YXNzd29yZA=='}`, 'sent basic [redacted]'],
+    [`run GITHUB_TOKEN=abc123 now`, 'run GITHUB_TOKEN=[redacted] now'],
+    [`PASSWORD="two words" ok`, 'PASSWORD=[redacted] ok'],
+    [`PASSWORD='never closed`, 'PASSWORD=[redacted]'],
+    [`cli --api-key abc123 --verbose`, 'cli --api-key [redacted] --verbose'],
+    [`cli --password=abc123`, 'cli --password=[redacted]'],
+    [`cli --token --verbose`, 'cli --token --verbose'],
+    [`clone https://me:pw@example.com/a/b`, 'clone https://[redacted]@example.com/a/b'],
+    [`clone https://pat@example.com`, 'clone https://[redacted]@example.com'],
+    [
+      `open https://example.com/cb?code=abc&x=1 done`,
+      'open https://example.com/cb?[redacted] done',
+    ],
+    [`open wss://example.com/s#frag`, 'open wss://example.com/s#[redacted]'],
+  ])('%s', (input, expected) => {
+    expect(redactText(input)).toBe(expected);
   });
 
-  it('keep 0 deletes everything', () => {
-    expect(pruneOldLogs(['a', 'b'], 0)).toEqual(['a', 'b']);
+  it.each([
+    '/home/me/projects/conduit/packages/workspace/logging.ts',
+    'C:\\Users\\me\\AppData\\Roaming\\Conduit\\server.log',
+    'ee2957c0d4f1a2b3c4d5e6f708192a3b4c5d6e7f',
+    '3f2b8c1e-9a4d-4c6b-8e1f-2a7d5b9c0e13',
+    'task-runner-with-a-rather-long-name in disk-space-report-directory',
+    'npm_config_user_agent',
+    'Basic authentication failed; the bearer is unknown',
+    'environment=production keyboard=us',
+    'https://example.com/a/b and user@example.com',
+  ])('leaves %s alone', (text) => {
+    expect(redactText(text)).toBe(text);
+  });
+
+  it.each([
+    ['prose', 'the quick brown fox. '],
+    ['one long run', 'a'],
+    ['signed-token starts', 'eyJ'],
+    ['scheme starts', 'a.'],
+    ['dashes', '-'],
+    ['bearer words', 'Bearer '],
+    ['key block starts', `-----BEGIN ${'PRIVATE KEY'}-----`],
+  ])('does not take quadratic time on 100 kB of %s', (_name, piece) => {
+    const text = piece.repeat(Math.ceil(100_000 / piece.length));
+    const start = performance.now();
+    redactText(text);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+});
+
+describe('redactRecord', () => {
+  it('neither hangs nor throws on a value that contains itself', () => {
+    const data: Record<string, unknown> = { name: 'loop' };
+    data.self = data;
+    data.list = [data];
+    const out = redactRecord({ ts: 1, level: 'info', scope: 's', msg: 'm', data });
+    expect(out.data).toEqual({ name: 'loop', self: '[circular]', list: ['[circular]'] });
+  });
+
+  it('keeps a value that appears twice without containing itself', () => {
+    const shared = { a: 1 };
+    const out = redactRecord({
+      ts: 1,
+      level: 'info',
+      scope: 's',
+      msg: 'm',
+      data: { shared, b: shared },
+    });
+    expect(out.data).toEqual({ shared: { a: 1 }, b: { a: 1 } });
+  });
+
+  it('writes a value the way JSON would', () => {
+    const line = formatRecord({
+      ts: 1,
+      level: 'info',
+      scope: 's',
+      msg: 'm',
+      data: { at: new Date(0) },
+    });
+    expect(JSON.parse(line).data.at).toBe('1970-01-01T00:00:00.000Z');
+  });
+});
+
+const MB = 1024 * 1024;
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = Date.UTC(2026, 11, 26);
+
+describe('shouldRoll — size and age', () => {
+  it('rolls at 5 MB', () => {
+    expect(shouldRoll(5 * MB - 1, NOW, NOW)).toBe(false);
+    expect(shouldRoll(5 * MB, NOW, NOW)).toBe(true);
+  });
+
+  it('rolls when the first record is 7 days old', () => {
+    expect(shouldRoll(10, NOW - 7 * DAY + 1, NOW)).toBe(false);
+    expect(shouldRoll(10, NOW - 7 * DAY, NOW)).toBe(true);
+  });
+
+  it('rolls a file whose first record can’t be read, unless it is empty', () => {
+    expect(shouldRoll(10, null, NOW)).toBe(true);
+    expect(shouldRoll(0, null, NOW)).toBe(false);
+  });
+});
+
+describe('logsToDelete — 23 days and 20 MB', () => {
+  const file = (name: string, size: number, ageDays: number) => ({
+    name,
+    size,
+    mtimeMs: NOW - ageDays * DAY,
+  });
+
+  it('deletes files last written over 23 days ago', () => {
+    expect(logsToDelete([file('a', 1, 23), file('b', 1, 23.01), file('c', 1, 1)], NOW)).toEqual([
+      'b',
+    ]);
+  });
+
+  it('then deletes the oldest until the total is 20 MB or less', () => {
+    const files = [file('new', 8 * MB, 1), file('old', 8 * MB, 3), file('mid', 8 * MB, 2)];
+    expect(logsToDelete(files, NOW)).toEqual(['old']);
+    expect(logsToDelete([file('a', 10 * MB, 1), file('b', 10 * MB, 2)], NOW)).toEqual([]);
+  });
+
+  it('deletes the newest only for its age', () => {
+    expect(logsToDelete([file('huge', 30 * MB, 1), file('older', 1, 2)], NOW)).toEqual(['older']);
+    expect(logsToDelete([file('huge', 30 * MB, 24)], NOW)).toEqual(['huge']);
   });
 });
 

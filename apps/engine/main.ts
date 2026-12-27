@@ -1,6 +1,7 @@
-import { appendFileSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { createLogFile, type LogFile } from '@conduit/node-support/log-file';
 import {
   directStopAll,
   hcBinaryOf,
@@ -120,6 +121,11 @@ export async function runServer(
   // Before compose, so no hello is answered until the secret is on disk.
   const secret = writeServerSecret(userData);
   const logPath = path.join(userData, 'server.log');
+  // Made by the winner only: making it rolls and deletes files.
+  const logFile = createLogFile({
+    path: logPath,
+    onFailure: (error) => console.error('server.log failed', error),
+  });
   const supervisorTerminal = argValue(args, '--supervisor-terminal');
   const trayProc =
     dependencies.trayProc === undefined
@@ -141,6 +147,7 @@ export async function runServer(
       userData,
       names,
       logPath,
+      logFile,
       appVersion: serverVersion,
       e2e: args.includes('--e2e'),
       shimDir: argValue(args, '--shim-dir'),
@@ -171,7 +178,7 @@ export async function runServer(
     ...(supervisorTerminal
       ? { supervisor: { name: names.supervisorName, terminal: supervisorTerminal } }
       : {}),
-    writeLog: (line) => appendFileSync(logPath, `${line}\n`),
+    writeLog: logFile.append,
     exit: async (code) => {
       shell.lifecycle.dispose();
       try {
@@ -230,6 +237,7 @@ function createServerServices(o: {
   userData: string;
   names: InstanceNames;
   logPath: string;
+  logFile: LogFile;
   appVersion: string;
   e2e: boolean;
   form: 'full' | 'lite';
@@ -249,9 +257,8 @@ function createServerServices(o: {
       // Load-time warnings come before compose and its logging settings: written at the default.
       if (shell) shell.record(level, scope, msg, data);
       else
-        appendFileSync(
-          o.logPath,
-          `${formatRecord({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) })}\n`,
+        o.logFile.append(
+          formatRecord({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) }),
         );
     };
   const log = { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') };
