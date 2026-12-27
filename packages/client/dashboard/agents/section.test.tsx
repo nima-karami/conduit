@@ -48,6 +48,7 @@ import {
 } from '../network.fake';
 import { AGENTS_STR } from './agents-strings';
 import { agentsSection } from './section';
+import { agentId } from './travelling-row';
 
 let width = 1440;
 beforeAll(() => {
@@ -213,7 +214,7 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role
 describe('the Agents page', () => {
   it('is one table, whoever needs you first and then the newest', async () => {
     await show();
-    expect(columns()).toEqual(['Agent', 'Space', 'Lead', 'Machine', 'Person', 'Active']);
+    expect(columns()).toEqual(['Agent', 'Space', 'Parent', 'Machine', 'Person', 'Active']);
     expect(titles()).toEqual([
       'Payment tests',
       'Checkout refactor',
@@ -423,12 +424,12 @@ describe('grouping', () => {
       },
     ];
     await show(createFakeNetwork({ directory: { ...demoDirectory, sessions } }));
-    await groupBy('Lead');
+    await groupBy('Parent');
     expect(grid().getAttribute('role')).toBe('treegrid');
     expect(grouped()).toEqual([
       ['Checkout refactor', 'Checkout refactor', 'Payment tests', 'Deeper', 'Cart page'],
       ['Deploy pipeline', 'Deploy pipeline', 'Log cleanup'],
-      ['No lead', 'Search index', 'Docs site'],
+      ['No parent', 'Search index', 'Docs site'],
     ]);
     const indent = (title: string) =>
       row(title).querySelector<HTMLElement>('.agent-table__name')?.style.paddingInlineStart;
@@ -478,7 +479,7 @@ describe('columns', () => {
     await click(menuItem('Person'));
     expect(choice('Program').getAttribute('aria-checked')).toBe('true');
     expect(choice('Person').getAttribute('aria-checked')).toBe('false');
-    expect(columns()).toEqual(['Agent', 'Space', 'Lead', 'Machine', 'Program', 'Active']);
+    expect(columns()).toEqual(['Agent', 'Space', 'Parent', 'Machine', 'Program', 'Active']);
     expect(row('Cart page').querySelector('[data-column="program"]')?.textContent).toBe('Codex');
   });
 
@@ -494,10 +495,10 @@ describe('a narrow table', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it.each([
-    [1100, ['Agent', 'Space', 'Lead', 'Machine', 'Person', 'Program', 'Active']],
-    [1000, ['Agent', 'Space', 'Lead', 'Machine', 'Person', 'Active']],
-    [900, ['Agent', 'Space', 'Lead', 'Machine', 'Active']],
-    [800, ['Agent', 'Space', 'Lead', 'Machine']],
+    [1100, ['Agent', 'Space', 'Parent', 'Machine', 'Person', 'Program', 'Active']],
+    [1000, ['Agent', 'Space', 'Parent', 'Machine', 'Person', 'Active']],
+    [900, ['Agent', 'Space', 'Parent', 'Machine', 'Active']],
+    [800, ['Agent', 'Space', 'Parent', 'Machine']],
     [600, ['Agent', 'Space', 'Machine']],
     [460, ['Agent', 'Machine']],
     [400, ['Agent']],
@@ -567,7 +568,7 @@ describe('keyboard', () => {
 
   it('arrows move, Left goes to the lead, Enter opens and the menu key opens the menu', async () => {
     await show();
-    await groupBy('Lead');
+    await groupBy('Parent');
     await act(async () => grid().focus());
     expect(name()).toBe('Checkout refactor');
     await key(grid(), 'ArrowDown');
@@ -821,12 +822,42 @@ describe('what a person can do to an agent', () => {
       });
     if (headings().length === 0) await groupBy('Space');
     await fire(row(title), 'dragstart');
-    const target = [...document.querySelectorAll('.dtable__group')].find(
-      (el) => el.getAttribute('aria-label') === onto,
-    ) as Element;
+    const target =
+      [...document.querySelectorAll('.dtable__group')].find(
+        (el) => el.getAttribute('aria-label') === onto,
+      ) ?? row(onto);
     await fire(target, 'dragover');
     await fire(target, 'drop');
   };
+
+  const asked = () => h.posted.filter((m) => m.type === 'session:reparent');
+  it('an agent dropped on another becomes its subagent and stays in its space', async () => {
+    const calls: unknown[] = [];
+    const cloud: CloudReply = (route, request) => {
+      if (route === 'PUT spaces/:id/sessions') calls.push(request);
+      return demoCloud(route, request);
+    };
+    await show(createFakeNetwork({ cloud }));
+    await drop('Docs site', 'Cart page');
+    const docs = demoDirectory.sessions.find((s) => s.title === 'Docs site');
+    const cart = demoDirectory.sessions.find((s) => s.title === 'Cart page');
+    if (!docs || !cart) throw new Error('the demo lost an agent');
+    expect(asked()).toMatchObject([
+      { sessionIds: [agentId(docs, null)], parentId: agentId(cart, null) },
+    ]);
+    expect(calls).toEqual([]);
+  });
+
+  it('an agent can’t be dropped on its own subagent', async () => {
+    await show();
+    const below = demoDirectory.sessions.find((s) => s.openedBy);
+    const above = demoDirectory.sessions.find(
+      (s) => s.machine === below?.openedBy?.machine && s.session === below.openedBy.session,
+    );
+    if (!below || !above) throw new Error('the demo has no parent');
+    await drop(above.title, below.title);
+    expect(asked()).toEqual([]);
+  });
 
   const shopPeople = demoDirectory.spaces.find((space) => space.id === SPACES.shop)?.people ?? [];
   it('a move into a shared space first says who will see it', async () => {

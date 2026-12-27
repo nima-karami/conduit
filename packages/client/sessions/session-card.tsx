@@ -4,7 +4,7 @@ import { split } from '@conduit/workspace/contracts/machine-id';
 import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
 import { formatStateAge } from '@conduit/workspace/sidebar-state';
 import type { AgentStatusText, Session } from '@conduit/workspace/types';
-import { EyeOff as IconEyeOff, RotateCw } from 'lucide-react';
+import { EyeOff as IconEyeOff, CornerDownRight as IconMove, RotateCw } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { LiveMark } from '../agent-marks/live-mark';
 import { markState } from '../agent-marks/mark-state';
@@ -27,6 +27,8 @@ interface AgentRowDragProps {
   onDragLeave: (e: React.DragEvent) => void;
   onDrop: (e: React.DragEvent) => void;
   dropCue: boolean;
+  /** False for a row that others can be dropped on but that stays where it is. */
+  movable?: boolean;
 }
 
 export type AgentRowModel = Pick<
@@ -53,6 +55,7 @@ export function AgentRow({
   label,
   tooltip,
   parentNote,
+  move,
   statusText,
   now,
   selected,
@@ -86,6 +89,8 @@ export function AgentRow({
   label: string;
   tooltip: string;
   parentNote?: string;
+  /** A change of parent that waits, or that didn't happen. */
+  move?: string;
   statusText?: AgentStatusText;
   now: number;
   selected: boolean;
@@ -133,6 +138,7 @@ export function AgentRow({
     machineName,
     statusText && SIDEBAR_STR.agentSays(statusText),
     parentNote,
+    move,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -199,7 +205,7 @@ export function AgentRow({
       onPointerUp={press.stop}
       onPointerCancel={press.stop}
       onTouchEnd={press.lift}
-      draggable={!!drag && !editing}
+      draggable={!!drag && drag.movable !== false && !editing}
       onDragStart={
         drag &&
         ((e) => {
@@ -290,6 +296,11 @@ export function AgentRow({
             className={`session__chev${row.folded ? '' : ' session__chev--open'}`}
           />
         </button>
+      )}
+      {!editing && move && (
+        <span className="session__moving" title={move} aria-hidden>
+          <IconMove size={12} />
+        </span>
       )}
       {!editing && person && (
         <span className="session__person" title={person.name}>

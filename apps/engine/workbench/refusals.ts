@@ -80,6 +80,7 @@ const payload = {
   'session:removeRoot': op,
   'session:relaunchBatch': () => ({ relaunched: [] }),
   'session:reparent': op,
+  'session:cancelMove': op,
   'session:setHome': op,
   'session:locateFolder': () => ({ ok: false, reason: 'server-unavailable' }),
   'session:addDirsToAgent': scope,

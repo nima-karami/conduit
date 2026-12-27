@@ -137,7 +137,7 @@ it.each(['owner', 'filtered'] as const)(
       emit: (m) => sent.push(m),
       trash: vi.fn(),
       moves: createUnfinishedMoves(join(top, 'unfinished-moves')),
-      ignored: async () => new Set(),
+      ignored: { names: async () => new Set(), below: async () => new Set() },
       watch: () => ({ set: vi.fn(), close: vi.fn() }),
     });
     const reach = remoteReach({ roots, files, isSecret: secretsOf(join(home, 'profile')) });
@@ -212,7 +212,7 @@ async function remoteHome(files: 'owner' | 'filtered' = 'filtered') {
     emit,
     moves: createUnfinishedMoves(join(top, 'unfinished-moves')),
     trash: vi.fn(),
-    ignored: async () => new Set(),
+    ignored: { names: async () => new Set(), below: async () => new Set() },
     watch: () => ({ set: vi.fn(), close: vi.fn() }),
   });
   const reach = remoteReach({ roots, files, isSecret: secretsOf(join(home, 'profile')) });

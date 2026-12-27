@@ -7,11 +7,11 @@
  *   - parent P → child C → grandchild G: aria-level 2 / 3 / 4, DOM order follows the tree;
  *   - child Done discount: C's counted completion shows Idle nested and never makes P Done;
  *   - a Needs-you grandchild lifts every ancestor into Needs you (root count only), adds
- *     ", a sub-agent needs you" to each ancestor's label and leaves its own status word;
+ *     ", a subagent needs you" to each ancestor's label and leaves its own status word;
  *   - folds: row fold hides descendants but not the promotion; group fold; ArrowDown / ArrowUp /
  *     ArrowLeft / ArrowRight skip folded rows;
  *   - closing P leaves C running as a root that now shows its own Done;
- *   - a parent owned by another window makes the child a root here.
+ *   - a parent owned by another window makes the child a root here, and an agent can be moved under it.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -137,14 +137,14 @@ await runScenario(
     await waitLabel(
       page,
       c,
-      'tree-child, Idle, a sub-agent needs you',
-      'C keeps its own word and says a sub-agent needs you',
+      'tree-child, Idle, a subagent needs you',
+      'C keeps its own word and says a subagent needs you',
     );
     await waitLabel(
       page,
       p,
-      `${pName}, Idle, a sub-agent needs you`,
-      'P keeps its own word and says a sub-agent needs you',
+      `${pName}, Idle, a subagent needs you`,
+      'P keeps its own word and says a subagent needs you',
     );
     await waitGroup(page, p, 'blocked', 'a Needs-you grandchild lifts the root');
     assert(
@@ -166,7 +166,7 @@ await runScenario(
     const pFold = row(page, p).locator('[data-agent-action="fold"]');
     assert((await pFold.getAttribute('aria-expanded')) === 'true', 'P’s fold starts expanded');
     assert(
-      (await pFold.getAttribute('aria-label')) === 'Hide sub-agents',
+      (await pFold.getAttribute('aria-label')) === 'Hide subagents',
       `P's fold label: ${await pFold.getAttribute('aria-label')}`,
     );
     await pFold.click();
@@ -174,8 +174,8 @@ await runScenario(
     assert((await pFold.getAttribute('aria-expanded')) === 'false', 'P’s fold reads collapsed');
     assert((await row(page, p).getAttribute('aria-expanded')) === 'false', 'P row collapsed');
     assert(
-      (await pFold.getAttribute('aria-label')) === 'Show sub-agents',
-      'a folded row offers Show sub-agents',
+      (await pFold.getAttribute('aria-label')) === 'Show subagents',
+      'a folded row offers Show subagents',
     );
     const kids = (await row(page, p).locator('.session__kids').textContent())?.trim();
     assert(kids === '2', `the folded count includes every descendant, got ${kids}`);
@@ -264,7 +264,7 @@ await runScenario(
       'orphan reason is accessible',
     );
     // Detached, C is a root: its own counted completion is Done again, still unseen.
-    await waitLabel(page, c, 'tree-child, Done, a sub-agent needs you', 'root C shows its Done');
+    await waitLabel(page, c, 'tree-child, Done, a subagent needs you', 'root C shows its Done');
     await waitGroup(page, c, 'blocked', 'G still lifts its new root');
     // Looking at G puts its bell down (server visibility), so C ranks on its own Done.
     await row(page, g).locator('[data-agent-action="select"]').click();
@@ -315,8 +315,8 @@ await runScenario(
     );
     log('a foreign-window parent leaves its child a root ✓');
 
-    const refused = await page.evaluate(
-      async ({ c, g }) => {
+    const [moved, malformed, relaunch] = await page.evaluate(
+      async ({ c, x }) => {
         const request = (message, expected) =>
           new Promise((resolve) => {
             const subscription = window.agentDeck.subscribe((reply) => {
@@ -328,7 +328,7 @@ await runScenario(
           });
         return Promise.all([
           request(
-            { type: 'session:reparent', sessionIds: [g], parentId: c, requestId: 501 },
+            { type: 'session:reparent', sessionIds: [x], parentId: c, requestId: 501 },
             'session:opResult',
           ),
           request(
@@ -341,20 +341,21 @@ await runScenario(
           ),
         ]);
       },
-      { c, g },
+      { c, x },
     );
-    assert(!refused[0].ok && refused[0].reason === 'missing_session', 'foreign parent is refused');
+    assert(moved.ok, `a parent in another window is allowed: ${JSON.stringify(moved)}`);
     assert(
-      !refused[1].ok && refused[1].reason === 'invalid_selection',
+      !malformed.ok && malformed.reason === 'invalid_selection',
       'malformed selection is refused',
     );
     assert(
-      refused[2].relaunched.length === 0,
+      relaunch.relaunched.length === 0,
       'foreign session cannot be relaunched from this window',
     );
-    assert(
-      (await sessionOf(page, g))?.treeParentId === undefined,
-      'refused move did not set an override',
+    await waitFact(
+      () => sessionOf(page, x),
+      (s) => s?.treeParentId === c,
+      'X should have the parent in the other window',
     );
 
     phase('cleanup');

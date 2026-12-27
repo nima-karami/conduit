@@ -209,7 +209,7 @@ export function AgentTable({
       drop={{
         takes: (id) => {
           const space = spaceOf(id);
-          return !!space && !!dragged && dragged.session.space !== space.id;
+          return !!space && !!dragged && actions.canPlace(dragged, space);
         },
         drop: (id) => {
           const space = spaceOf(id);

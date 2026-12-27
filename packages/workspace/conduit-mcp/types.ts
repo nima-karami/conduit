@@ -2,6 +2,8 @@
 
 export type Handle = string;
 export const HUMAN_HANDLE = 'you';
+/** Conduit itself, telling an agent what a person did. Nobody can write to it, and no agent gets this name. */
+export const CONDUIT_HANDLE = 'conduit';
 export type Priority = 'fyi' | 'normal' | 'urgent';
 export type MessageKind = 'inform' | 'request' | 'question' | 'done';
 /** Agent messages per thread before it pauses for the human (spec §2 loop guard). */

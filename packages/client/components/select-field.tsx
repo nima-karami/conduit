@@ -50,7 +50,7 @@ export function SelectField({
   /** For a `<label htmlFor>` beside it. */
   id?: string;
 }) {
-  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [menu, setMenu] = useState<Omit<MenuState, 'items'> | null>(null);
   const valueId = useId();
   const hint = useContext(ControlHint);
   // The label replaces the button's text, so the pick is announced only from here.
@@ -66,46 +66,45 @@ export function SelectField({
   const open = () => {
     const el = triggerRef.current;
     if (!el) return;
-    setMenu({
-      ...triggerMenu(el.getBoundingClientRect()),
-      items: [
-        ...options.flatMap((o) => [
-          ...(o.group
-            ? [
-                {
-                  label: o.group,
-                  key: `group:${o.value}`,
-                  separatorBefore: true,
-                  disabled: true,
-                  onClick: () => {},
-                },
-              ]
-            : []),
-          {
-            key: o.value,
-            label: o.label,
-            detail: o.detail ?? o.note,
-            separatorBefore: o.separatorBefore,
-            disabled: o.disabled,
-            wrapLabel: true,
-            icon: o.mark,
-            current: o.value === value,
-            onClick: () => onChange(o.value),
-          },
-        ]),
-        ...(action
-          ? [
-              {
-                label: action.label,
-                disabled: action.disabled,
-                separatorBefore: options.length > 0,
-                onClick: action.run,
-              },
-            ]
-          : []),
-      ],
-    });
+    setMenu({ ...triggerMenu(el.getBoundingClientRect()), opening: {} });
   };
+  // Read while it is open: a machine that comes back must not stay disabled in it.
+  const items = (): MenuState['items'] => [
+    ...options.flatMap((o) => [
+      ...(o.group
+        ? [
+            {
+              label: o.group,
+              key: `group:${o.value}`,
+              separatorBefore: true,
+              disabled: true,
+              onClick: () => {},
+            },
+          ]
+        : []),
+      {
+        key: o.value,
+        label: o.label,
+        detail: o.detail ?? o.note,
+        separatorBefore: o.separatorBefore,
+        disabled: o.disabled,
+        wrapLabel: true,
+        icon: o.mark,
+        current: o.value === value,
+        onClick: () => onChange(o.value),
+      },
+    ]),
+    ...(action
+      ? [
+          {
+            label: action.label,
+            disabled: action.disabled,
+            separatorBefore: options.length > 0,
+            onClick: action.run,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <>
@@ -138,7 +137,7 @@ export function SelectField({
       </button>
       {menu && (
         <ContextMenu
-          menu={menu}
+          menu={{ ...menu, items: items() }}
           onClose={() => setMenu(null)}
           triggerRef={triggerRef}
           minWidth={selectMenuMinWidth(

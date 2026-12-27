@@ -1086,7 +1086,7 @@ export const statusBar = (page) => page.locator('footer[data-status-bar]');
 export const statusItem = (page, item) =>
   page.locator(`footer[data-status-bar] [data-status-item="${item}"]`);
 
-/** An agent row's accessible name ("<name>, <status>[, <space>][, a sub-agent needs you]"). */
+/** An agent row's accessible name ("<name>, <status>[, <space>][, a subagent needs you]"). */
 export function rowLabel(page, sessionId) {
   return page
     .locator(`[data-agent-tree] .session[data-sessionid="${sessionId}"]`)

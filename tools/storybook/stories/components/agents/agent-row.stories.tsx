@@ -60,6 +60,7 @@ export const Selected: Story = { args: { selected: true } };
 export const SomeoneElses: Story = {
   args: { person: { id: 'sam', name: 'Sam' }, machine: { name: 'Sam’s laptop' } },
 };
+export const WaitsToMove: Story = { args: { move: 'Moves to Checkout when finished' } };
 export const Stopped: Story = {
   args: {
     session: { ...demoSessions[0], status: 'exited' },

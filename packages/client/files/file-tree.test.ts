@@ -1,26 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { folderKey } from '../../workspace/files/folder-key';
-import type { ChangeDTO, DirEntryDTO, RepoChanges } from '../../workspace/protocol';
+import type { ChangeDTO, RepoChanges } from '../../workspace/protocol';
 import {
   ancestorDirChain,
-  applyEntries,
   buildChangeMap,
   buildRowChangeMap,
-  collapseAll,
   expandLoaded,
   findFileByKey,
   findNode,
   isSearchActive,
   joinPath,
-  mergeEntries,
   nearestSurvivor,
   pathsToRefresh,
   resolveCreateTarget,
   type TreeNode,
 } from './file-tree';
-
-const ents = (...names: [string, 'dir' | 'file'][]): DirEntryDTO[] =>
-  names.map(([name, kind]) => ({ name, kind }));
 
 describe('ancestorDirChain', () => {
   it('returns the root for a direct child file', () => {
@@ -90,11 +84,17 @@ describe('findNode', () => {
 });
 
 describe('findFileByKey', () => {
-  const winTree = (): TreeNode[] => {
-    const root = 'G:\\r';
-    const withSrc = applyEntries([], root, root, ents(['src', 'dir'], ['a.ts', 'file']));
-    return applyEntries(withSrc, root, joinPath(root, 'src'), ents(['a.ts', 'file']));
-  };
+  const file = (path: string): TreeNode => ({ name: 'a.ts', path, kind: 'file', expanded: false });
+  const winTree = (): TreeNode[] => [
+    {
+      name: 'src',
+      path: 'G:\\r/src',
+      kind: 'dir',
+      expanded: true,
+      children: [file('G:\\r/src/a.ts')],
+    },
+    file('G:\\r/a.ts'),
+  ];
 
   it('finds a nested file by key across drive-case and separator spellings', () => {
     const hit = findFileByKey(winTree(), folderKey('g:/r/src/a.ts'));
@@ -112,7 +112,7 @@ describe('findFileByKey', () => {
   });
 
   it('POSIX is case-sensitive', () => {
-    const tree = applyEntries([], '/r', '/r', ents(['a.ts', 'file']));
+    const tree = [file('/r/a.ts')];
     expect(findFileByKey(tree, '/r/a.ts')?.path).toBe('/r/a.ts');
     expect(findFileByKey(tree, '/R/a.ts')).toBeUndefined();
   });
@@ -123,125 +123,6 @@ describe('joinPath', () => {
     expect(joinPath('/a/b', 'c.ts')).toBe('/a/b/c.ts');
     expect(joinPath('/a/b/', 'c.ts')).toBe('/a/b/c.ts');
     expect(joinPath('C:\\a\\b\\', 'c.ts')).toBe('C:\\a\\b/c.ts');
-  });
-});
-
-describe('mergeEntries', () => {
-  it('builds fresh collapsed nodes when nothing existed', () => {
-    const out = mergeEntries(undefined, '/root', ents(['src', 'dir'], ['a.ts', 'file']));
-    expect(out).toEqual([
-      { name: 'src', path: '/root/src', kind: 'dir', expanded: false },
-      { name: 'a.ts', path: '/root/a.ts', kind: 'file', expanded: false },
-    ]);
-  });
-
-  it('adds a newly-appeared file without disturbing existing nodes', () => {
-    const existing: TreeNode[] = [
-      { name: 'a.ts', path: '/root/a.ts', kind: 'file', expanded: false },
-    ];
-    const out = mergeEntries(existing, '/root', ents(['a.ts', 'file'], ['NEW.ts', 'file']));
-    expect(out.map((n) => n.name)).toEqual(['a.ts', 'NEW.ts']);
-  });
-
-  it('drops a removed entry', () => {
-    const existing: TreeNode[] = [
-      { name: 'a.ts', path: '/root/a.ts', kind: 'file', expanded: false },
-      { name: 'gone.ts', path: '/root/gone.ts', kind: 'file', expanded: false },
-    ];
-    const out = mergeEntries(existing, '/root', ents(['a.ts', 'file']));
-    expect(out.map((n) => n.name)).toEqual(['a.ts']);
-  });
-
-  it('preserves an expanded directory and its loaded children across a refresh', () => {
-    const existing: TreeNode[] = [
-      {
-        name: 'src',
-        path: '/root/src',
-        kind: 'dir',
-        expanded: true,
-        children: [{ name: 'x.ts', path: '/root/src/x.ts', kind: 'file', expanded: false }],
-      },
-    ];
-    const out = mergeEntries(existing, '/root', ents(['src', 'dir'], ['new.ts', 'file']));
-    const src = out.find((n) => n.name === 'src');
-    expect(src?.expanded).toBe(true);
-    expect(src?.children?.map((c) => c.name)).toEqual(['x.ts']);
-    expect(out.map((n) => n.name)).toEqual(['src', 'new.ts']);
-  });
-
-  it('treats a name that switched kind (file ⇄ dir) as a fresh node', () => {
-    const existing: TreeNode[] = [
-      { name: 'thing', path: '/root/thing', kind: 'file', expanded: false },
-    ];
-    const out = mergeEntries(existing, '/root', ents(['thing', 'dir']));
-    expect(out[0]).toEqual({ name: 'thing', path: '/root/thing', kind: 'dir', expanded: false });
-  });
-});
-
-describe('applyEntries', () => {
-  it('returns the same tree, by reference, when no node is the reply dir', () => {
-    const roots: TreeNode[] = [
-      {
-        name: 'a',
-        path: '/root/a',
-        kind: 'dir',
-        expanded: true,
-        children: [{ name: 'x', path: '/root/a/x', kind: 'dir', expanded: false, children: [] }],
-      },
-    ];
-    expect(applyEntries(roots, '/root', '/other/a', ents(['y', 'file']))).toBe(roots);
-  });
-
-  it('shares every branch the reply does not touch', () => {
-    const a: TreeNode = {
-      name: 'a',
-      path: '/root/a',
-      kind: 'dir',
-      expanded: true,
-      children: [{ name: 'k', path: '/root/a/k', kind: 'file', expanded: false }],
-    };
-    const b: TreeNode = { name: 'b', path: '/root/b', kind: 'dir', expanded: false, children: [] };
-    const out = applyEntries([a, b], '/root', '/root/b', ents(['n', 'file']));
-    expect(out[0]).toBe(a);
-    expect(out[1]).not.toBe(b);
-  });
-
-  it('merges at the root level when dirPath is the root', () => {
-    const roots: TreeNode[] = [{ name: 'a.ts', path: '/root/a.ts', kind: 'file', expanded: false }];
-    const out = applyEntries(roots, '/root', '/root', ents(['a.ts', 'file'], ['b.ts', 'file']));
-    expect(out.map((n) => n.name)).toEqual(['a.ts', 'b.ts']);
-  });
-
-  it('merges children into a nested directory WITHOUT changing its expanded flag', () => {
-    // Loading contents must not auto-expand: a refresh reply landing after the user
-    // collapsed the folder must not pop it back open. Expansion is a separate action.
-    const collapsed: TreeNode[] = [
-      { name: 'src', path: '/root/src', kind: 'dir', expanded: false },
-    ];
-    const out = applyEntries(collapsed, '/root', '/root/src', ents(['x.ts', 'file']));
-    const src = out.find((n) => n.name === 'src');
-    expect(src?.expanded).toBe(false);
-    expect(src?.children?.map((c) => c.name)).toEqual(['x.ts']);
-
-    const expanded: TreeNode[] = [{ name: 'src', path: '/root/src', kind: 'dir', expanded: true }];
-    const out2 = applyEntries(expanded, '/root', '/root/src', ents(['x.ts', 'file']));
-    expect(out2.find((n) => n.name === 'src')?.expanded).toBe(true);
-  });
-
-  it('leaves unrelated branches untouched', () => {
-    const roots: TreeNode[] = [
-      {
-        name: 'a',
-        path: '/root/a',
-        kind: 'dir',
-        expanded: true,
-        children: [{ name: 'keep.ts', path: '/root/a/keep.ts', kind: 'file', expanded: false }],
-      },
-      { name: 'b', path: '/root/b', kind: 'dir', expanded: false },
-    ];
-    const out = applyEntries(roots, '/root', '/root/b', ents(['new.ts', 'file']));
-    const a = out.find((n) => n.name === 'a');
-    expect(a?.children?.map((c) => c.name)).toEqual(['keep.ts']);
   });
 });
 
@@ -289,72 +170,6 @@ describe('isSearchActive', () => {
   it('returns true for non-empty non-whitespace string', () => {
     expect(isSearchActive('foo')).toBe(true);
     expect(isSearchActive('  bar  ')).toBe(true);
-  });
-});
-
-describe('collapseAll', () => {
-  it('collapses all expanded directories recursively', () => {
-    const roots: TreeNode[] = [
-      {
-        name: 'src',
-        path: '/root/src',
-        kind: 'dir',
-        expanded: true,
-        children: [
-          {
-            name: 'inner',
-            path: '/root/src/inner',
-            kind: 'dir',
-            expanded: true,
-            children: [],
-          },
-          { name: 'a.ts', path: '/root/src/a.ts', kind: 'file', expanded: false },
-        ],
-      },
-    ];
-    const result = collapseAll(roots);
-    expect(result[0].expanded).toBe(false);
-    expect(result[0].children?.[0].expanded).toBe(false);
-    // files are unchanged
-    expect(result[0].children?.[1].expanded).toBe(false);
-  });
-
-  it('does not mutate original nodes', () => {
-    const roots: TreeNode[] = [
-      { name: 'src', path: '/root/src', kind: 'dir', expanded: true, children: [] },
-    ];
-    const result = collapseAll(roots);
-    expect(roots[0].expanded).toBe(true); // original unchanged
-    expect(result[0].expanded).toBe(false);
-  });
-
-  it('handles dirs without children (unloaded)', () => {
-    const roots: TreeNode[] = [{ name: 'src', path: '/root/src', kind: 'dir', expanded: true }];
-    const result = collapseAll(roots);
-    expect(result[0].expanded).toBe(false);
-    expect(result[0].children).toBeUndefined();
-  });
-
-  it('is idempotent — calling on an already-collapsed tree is safe (single button behaviour)', () => {
-    // The "Collapse all" button always calls collapseAll regardless of current state.
-    // When everything is already collapsed the result must be identical in shape.
-    const roots: TreeNode[] = [
-      {
-        name: 'lib',
-        path: '/root/lib',
-        kind: 'dir',
-        expanded: false,
-        children: [
-          { name: 'utils', path: '/root/lib/utils', kind: 'dir', expanded: false, children: [] },
-          { name: 'b.ts', path: '/root/lib/b.ts', kind: 'file', expanded: false },
-        ],
-      },
-    ];
-    const result = collapseAll(roots);
-    // All dirs remain collapsed; calling again is a safe no-op.
-    expect(result[0].expanded).toBe(false);
-    expect(result[0].children?.[0].expanded).toBe(false);
-    expect(result[0].children?.[1].name).toBe('b.ts');
   });
 });
 

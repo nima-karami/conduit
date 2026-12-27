@@ -48,8 +48,15 @@ export type RemotePeer = Pick<NetworkPeer, 'open' | 'onState' | 'onEvent' | 'sta
 export type TerminalEvent =
   | ReturnType<typeof terminalDown.parse>
   | { t: 'submit-ready'; ready: boolean }
+  | LocalTerminalEvent;
+/** What happened to the keys typed here. It says nothing about the machine. */
+export type LocalTerminalEvent =
   /** Typed here, and the machine never said it took it. */
-  | { t: 'unsent'; data: string };
+  | { t: 'unsent'; data: string }
+  /** Typed here just now. `seq` only ever grows. */
+  | { t: 'typing'; data: string; seq: number }
+  /** The machine took everything typed up to `seq`. */
+  | { t: 'typed'; seq: number };
 type Pending = {
   progress(): void;
   /** No answer will come. */
@@ -71,13 +78,30 @@ export class Unanswered extends ChannelClosed {}
 /** Nobody waits longer for the answer to something they did. */
 const PROMISE_MS = 30_000;
 export const READING = new Set<string>(['list', 'view', 'files.read']);
-type Typed = { data: string };
+type Typed = { data: string; seq: number; sent: boolean };
+/** Of the channel's window, so a key held down leaves room for a resize or for giving up control. */
+const KEYS_IN_FLIGHT = 4;
+let keystrokes = 0;
+/**
+ * Keys that mean the same in one message as in several. Enter is not one: agents take text that
+ * arrives together with it for a paste, and don't send it.
+ */
+const JOINED = ['[^\\p{Cc}]+', '\\x7f+', '(?:\\x1b[\\[O][A-D])+'].map(
+  (kind) => new RegExp(`^${kind}$`, 'u'),
+);
+function joins(before: string, data: string) {
+  return (
+    before.length + data.length <= TERMINAL_INPUT_CHARS &&
+    JOINED.some((kind) => kind.test(before) && kind.test(data))
+  );
+}
 type Sink = {
   emit(message: HostToWebview): void;
   owner(): boolean;
   workbench(ready: boolean, code?: NetworkErrorCode, unsure?: Unsure): void;
   end(code: NetworkErrorCode, unsure: Unsure): void;
-  terminal(id: string, event: TerminalEvent): void;
+  terminal(id: string, event: Exclude<TerminalEvent, LocalTerminalEvent>): void;
+  typing(id: string, event: LocalTerminalEvent): void;
 };
 function failure(error: unknown) {
   return error instanceof ChannelClosed ? (error.code ?? 'machine_offline') : 'invalid';
@@ -94,6 +118,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   let rpc: Promise<Channel> | undefined;
   let stopped: NetworkErrorCode | undefined;
   let supportsSubmit: boolean | undefined;
+  let readsAhead = false;
   let unwatchFocus: (() => void) | undefined;
   function forgetWindow() {
     unwatchFocus?.();
@@ -186,6 +211,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         supportsSubmit = event.terminalSubmit === true;
         for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: true });
       }
+      if (event.type === 'state') readsAhead = event.readsAhead === true;
       if (event.type === 'state' && event.windowFocus === true)
         unwatchFocus ??= watchWindowFocus((focused) => post({ type: 'window:focus', focused }));
       if (to === 'reply' && !replies.accept(event)) return;
@@ -205,6 +231,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (code === 'no_access' || code === 'remote_off' || code === 'signed_out') return close(code);
     rpc = undefined;
     supportsSubmit = undefined;
+    readsAhead = false;
     forgetWindow();
     for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: false });
     const old = workbench;
@@ -296,6 +323,9 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   }
   function invoke<T>(call: HostCallName, args: unknown[]): Promise<T> {
     if (stopped) return Promise.reject(new ChannelClosed(stopped));
+    // Nobody asked for a tree, so it neither opens a connection nor waits for one.
+    if (call === 'readTree' && !readsAhead)
+      return Promise.reject(new ChannelClosed('machine_needs_update'));
     const id = crypto.randomUUID();
     return new Promise<T>((resolve, reject) => {
       const delay =
@@ -337,6 +367,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   }
   function post(message: WebviewToHost) {
     if (stopped) return;
+    if (message.type === 'readDiff' && message.maxBytes !== undefined && !readsAhead) return;
     if (!message.type.startsWith('term:') || message.type === 'term:facts')
       return send({ post: numbered(message) }, undefined, message);
     if (!('sessionId' in message) || !message.sessionId) return;
@@ -445,12 +476,14 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
       if (pending.has(requestId)) return;
       pending.add(requestId);
       submits.set(channel, pending);
-      void channel
-        .send(JSON.stringify(body.data))
+      flush(id);
+      // Behind the keys, which wait for the channel's promise too.
+      void Promise.resolve(terminals.get(id))
+        .then(() => channel.send(JSON.stringify(body.data)))
         .catch(() => settleSubmit(channel, requestId, 'unknown'));
     } else if (message.type === 'term:input' || message.type === 'term:resize') {
       if (message.type === 'term:resize')
-        terminal(id, { t: 'resize', cols: message.cols, rows: message.rows });
+        command(id, { t: 'resize', cols: message.cols, rows: message.rows });
       else {
         const { data } = message;
         for (let from = 0; from < data.length; ) {
@@ -467,12 +500,36 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
    * and says nothing about which of it arrived. Never sent again by itself, or a line could run twice.
    */
   function type(id: string, data: string) {
-    const typed = isCountedInput(data) ? { data } : null;
-    if (typed) {
-      const waiting = unconfirmed.get(id) ?? new Set();
-      unconfirmed.set(id, waiting.add(typed));
+    if (!isCountedInput(data)) return command(id, { t: 'input', data });
+    const seq = ++keystrokes;
+    sink.typing(id, { t: 'typing', data, seq });
+    const last = held(id);
+    if (last && joins(last.data, data)) {
+      last.data += data;
+      last.seq = seq;
+      return;
     }
-    terminal(id, { t: 'input', data }, typed);
+    flush(id);
+    const typed = { data, seq, sent: false };
+    const waiting = unconfirmed.get(id) ?? new Set();
+    unconfirmed.set(id, waiting.add(typed));
+    if (waiting.size <= KEYS_IN_FLIGHT || !joins(data, data)) flush(id);
+  }
+  /** The last keys, while they wait here for their turn. */
+  function held(id: string) {
+    const last = [...(unconfirmed.get(id) ?? [])].at(-1);
+    return last?.sent ? undefined : last;
+  }
+  function flush(id: string) {
+    const typed = held(id);
+    if (!typed) return;
+    typed.sent = true;
+    terminal(id, { t: 'input', data: typed.data }, typed);
+  }
+  /** Anything but keys, in its place among them. */
+  function command(id: string, body: unknown) {
+    flush(id);
+    terminal(id, body);
   }
   function confirmed(id: string, typed: Typed) {
     const waiting = unconfirmed.get(id);
@@ -485,9 +542,12 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (!unconfirmed.get(id)?.has(typed)) return;
     for (const earlier of [...(unconfirmed.get(id) ?? [])]) {
       confirmed(id, earlier);
-      sink.terminal(id, { t: 'unsent', data: earlier.data });
-      if (earlier === typed) return;
+      sink.typing(id, { t: 'unsent', data: earlier.data });
+      if (earlier === typed) break;
     }
+    // Nothing is under way any more that could bring its turn.
+    const last = held(id);
+    if (last && unconfirmed.get(id)?.size === 1) lost(id, last);
   }
   function refuse(id: string, code: NetworkErrorCode) {
     if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
@@ -508,7 +568,10 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
           return;
         }
         await ch.send(JSON.stringify(terminalUp.parse(body)));
-        if (typed) confirmed(id, typed);
+        if (typed && confirmed(id, typed)) {
+          sink.typing(id, { t: 'typed', seq: typed.seq });
+          flush(id);
+        }
       })
       .catch((error) => {
         if (typed) lost(id, typed);
@@ -518,7 +581,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   return {
     invoke,
     post,
-    terminal,
+    terminal: command,
     close,
     reconnect() {
       if (!stopped) void connect();
@@ -722,6 +785,7 @@ export function createRemoteCalls(raw: Invoke): HostCalls {
         return { ok: false, error: reason(why), code };
       }
     },
+    readTree: (...args) => invoke('readTree', args),
     pasteFiles: (...args) => invoke('pasteFiles', args),
     previewOrigin: (...args) => invoke('previewOrigin', args),
     lsp: (...args) => invoke(args[0].type, args),

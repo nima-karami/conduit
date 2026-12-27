@@ -273,6 +273,20 @@ it("shows a guest nothing of the owner's other sessions, spaces and settings", a
   expect(JSON.stringify(state)).not.toMatch(/mine|Private|Shop|--key|\/opt|elsewhere/);
 });
 
+it('never shows a guest the opener as parent when the real parent is hidden', async () => {
+  const { post, states, levels, shown } = setup();
+  shown.sessions = [
+    session('s', { openedBy: opened, treeParentId: 'secret' }),
+    session('mine'),
+    session('secret'),
+  ];
+  levels.set('mine', 'view');
+  await post({ type: 'visible', ids: ['s'] });
+  const row = states()[0].sessions.find((one: { id: string }) => one.id === 's');
+  expect(row).not.toHaveProperty('openedBy');
+  expect(row).not.toHaveProperty('treeParentId');
+});
+
 it('names the space of a session only to who may see that space', async () => {
   const { post, states, levels } = setup();
   levels.set('space-1', 'view');

@@ -10,13 +10,13 @@ All notable user-facing changes to Conduit. Format follows
 
 - Dialogs, notices, lists, groups, search fields, chips and switches move like the menus do: what opens grows out of what you pressed, and what you remove drains away while the rest closes up.
 - **Motion** in Settings, Appearance: turn animations off, or keep only the calm ones.
-- `list_machines` tells an agent what each machine has, how busy it is and which is the freest, so a lead can spread its work.
+- `list_machines` tells an agent what each machine has, how busy it is and which is the freest, so an agent with subagents can spread their work.
 
 ### Changed
 
 - New agent can choose the machine for you: **Freest machine** picks the least busy one that has the program, and every machine in the list shows how busy it is.
 - When you change view, panels become the next ones: two close along their seam, one parts into two, and what keeps its place stays still.
-- Agents are one table. Click a column to sort by it, group by space, lead, machine, person, state or program, and choose which columns show. Phones keep their list.
+- Agents are one table. Click a column to sort by it, group by space, parent, machine, person, state or program, and choose which columns show. Phones keep their list.
 - Machines are one table too. It shows how busy each machine is, how much memory it uses, its programs, running agents, owner and when it joined. Click a column to sort, group or filter the rows, and rename a machine or give it an icon in its row. The agents on a machine are listed on its own page.
 - People, Roles and Activity are tables too, with sorting, grouping, filters and a choice of columns. Change a role in a person's row, and open a person beside the table. Phones keep their lists.
 - What opens from the top bar has the bar's own colour and edge. Picking an agent no longer sends its icon flying to its tab.
@@ -38,6 +38,33 @@ All notable user-facing changes to Conduit. Format follows
 - Searching file contents with a pattern works on machines that run Conduit Lite.
 - A tab you point at lights up as a shape of its own, with no stray line or corner beside the panel.
 - An agent hears that a machine went offline or came back only once that has lasted a minute, not each time a sleeping laptop wakes for a second.
+
+## [0.84.0] — 2026-12-26
+
+### Added
+
+- Drag an agent onto another agent to make it that agent's subagent, also when the two are on different machines. It works in the sidebar and in the Dashboard, and “Move under…” in the menu does the same.
+- When an agent is still working for a parent, Conduit asks whether to move it now or when it has finished. A move that waits shows on the row in the sidebar, whose menu can make it at once or cancel it.
+- The agent, its new parent and its old parent are each told about a move.
+- Files opens ready. Once an agent's terminal shows, Conduit quietly fetches the names of everything in its folders, so you can click through the whole tree without waiting for the other machine. New files appear in it by themselves.
+- The five files that changed last open their diff at once from Changes. On a phone, or in a browser that asks to save data, only the names are fetched ahead.
+
+### Changed
+
+- Typing in a terminal on another machine shows each letter at once instead of after a round trip. Passwords are never shown.
+- Holding a key down or typing fast on a slow connection no longer queues up key by key.
+- When a filter hides a parent, its subagents show under the next parent up instead of at the top level.
+- A folder you open in Files is read again each time, so it shows what changed since you last opened it. The list it already had shows at once.
+- Files keeps its open folders when you hide the panel. The kept lists have a fixed memory limit and go when their agent is closed.
+- The Dashboard groups agents by “Parent” instead of “Lead”.
+- Moving an agent under another one on the same machine now makes that agent its real parent. The new parent's messages direct it, “Its subagents” permissions follow it, and the old parent no longer has either. Agents you had already moved keep their place, and that place now counts.
+- Agents are told who their “parent” and “subagents” are. Lead and Worker are only permission roles.
+
+### Fixed
+
+- An open menu of choices follows changes: a machine that comes back can be picked in New agent without closing the menu first.
+- An agent opened from another machine sits under its parent in the sidebar on both machines, also once you open it.
+- An agent opened from another machine keeps its parent after Conduit restarts.
 
 ## [0.83.1] — 2026-12-26
 

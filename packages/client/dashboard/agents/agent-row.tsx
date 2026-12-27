@@ -6,6 +6,7 @@ import {
   type MouseEvent,
   type ReactNode,
   useRef,
+  useState,
 } from 'react';
 import { LiveMark } from '../../agent-marks/live-mark';
 import { directoryMarkState } from '../../agent-marks/mark-state';
@@ -27,6 +28,9 @@ export interface AgentListActions {
   menuOn: string | null;
   canMove(row: Row): boolean;
   drag(row: Row | null): void;
+  /** Whether the dragged agent can become this one's subagent. */
+  canDrop(row: Row): boolean;
+  drop(row: Row): void;
   /** The row being renamed, by key. */
   renaming: string | null;
   renamed(row: Row, name: string | null): void;
@@ -51,6 +55,7 @@ export function AgentRow({
   children: ReactNode;
 } & HTMLAttributes<HTMLElement>) {
   const { thisMachine } = useNetworkStore();
+  const [over, setOver] = useState(false);
   return (
     <TravellingRow
       {...rest}
@@ -62,6 +67,7 @@ export function AgentRow({
         directoryMarkState(row.session.state, row.machine.online === false) === 'needs_you' ||
         undefined
       }
+      data-drop={over || undefined}
       draggable={actions.canMove(row) && actions.renaming !== row.key}
       onDragStart={(e: DragEvent) => {
         e.dataTransfer.effectAllowed = 'move';
@@ -70,6 +76,21 @@ export function AgentRow({
         actions.drag(row);
       }}
       onDragEnd={() => actions.drag(null)}
+      onDragOver={(e: DragEvent) => {
+        if (!actions.canDrop(row)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setOver(true);
+      }}
+      onDragLeave={(e: DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e: DragEvent) => {
+        setOver(false);
+        if (!actions.canDrop(row)) return;
+        e.preventDefault();
+        actions.drop(row);
+      }}
       onMouseDown={(e: MouseEvent) => {
         // The list holds the focus; the row under the pointer only becomes its cursor.
         if (e.target instanceof HTMLInputElement) return;

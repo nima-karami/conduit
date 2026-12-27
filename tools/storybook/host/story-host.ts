@@ -34,6 +34,7 @@ const optionalBridge = new Set<string>([
   'machine',
   'folders',
   'upload',
+  'readTree',
   'previewOrigin',
   'pasteFiles',
 ] satisfies (keyof HostBridge)[]);

@@ -17,7 +17,7 @@ try {
         .waitFor();
       phase('group by lead');
       await content.getByRole('button', { name: 'Group', exact: true }).click();
-      await page.getByRole('menuitemradio', { name: 'Lead', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Parent', exact: true }).click();
       const tree = content.getByRole('treegrid', { name: 'Agents', exact: true });
       const rows = tree.locator('.agent-row');
       const title = (name) => tree.locator('.agent-row__title').getByText(name, { exact: true });

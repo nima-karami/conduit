@@ -42,7 +42,7 @@ import type { SessionOpResult } from '../sessions/session-ops';
 import { listAgentsOutput } from './agent-listing';
 import { isRefusedLeaf, resolveAgentArg } from './agent-resolve';
 import type { GitCall } from './git-refs';
-import { openedByRemote } from './permissions/policy-targets';
+import { isRemoteParentOf } from './permissions/policy-targets';
 import { ROUTED_TOOLS } from './remote-routing';
 import {
   type AgentListing,
@@ -172,10 +172,9 @@ export interface ControlDeps {
 export interface TargetSession {
   sessionId: string;
   handle: Handle;
-  /** A local opener's session. A remote opener has no session here: see remoteOpener. */
-  openerSessionId: string | null;
-  /** The remote lead that opened it, when one did (the remote variant of SessionOpener). */
-  remoteOpener?: { handle: string; machineId: string } | null;
+  /** A parent on this machine. One on another has no session here: see remoteParent. */
+  parentSessionId: string | null;
+  remoteParent?: { handle: string; machineId: string } | null;
 }
 /** A prepare answer: a call to ask about and run, or a result known without acting (no token spent). */
 export type Prepared<T> = PreparedCall<T> | { done: Result<T> };
@@ -444,7 +443,7 @@ class Window {
 
 /**
  * Who a tool acts for. A local caller has its session and that session's home folder. A remote
- * lead (plan decision 4) has neither: it reaches only what it opened, and relative paths mean
+ * lead (plan decision 4) has neither: it reaches only its subagents, and relative paths mean
  * nothing to it.
  */
 export type Actor = { sessionId: string | null; remote?: RemoteCaller };
@@ -479,8 +478,8 @@ export function localOnly<T>(
 }
 
 /**
- * The reach a target admits (spec 2026-10-30 tool-policy §3.2). A remote lead reaches what it
- * opened; `window` reads as `opened` for it, as the policy layer maps it (forPrincipal). A local
+ * The reach a target admits (spec 2026-10-30 tool-policy §3.2); `opened` means its current subagents.
+ * A remote lead reaches those; `window` reads as `opened` for it, as the policy layer maps it (forPrincipal). A local
  * caller keeps the session and window comparisons.
  */
 export function reachAdmits(
@@ -492,10 +491,10 @@ export function reachAdmits(
   if (reach === 'any') return true;
   if (actor.remote?.granted) return reach !== 'self';
   if (actor.remote !== undefined)
-    return reach !== 'self' && openedByRemote(t.remoteOpener ?? null, actor.remote);
+    return reach !== 'self' && isRemoteParentOf(t.remoteParent ?? null, actor.remote);
   if (actor.sessionId === null) return false;
   if (t.sessionId === actor.sessionId) return true;
-  if (reach === 'opened' && t.openerSessionId === actor.sessionId) return true;
+  if (reach === 'opened' && t.parentSessionId === actor.sessionId) return true;
   if (reach === 'window') {
     const w = ownerWindowOf(t.sessionId);
     return w !== null && w === ownerWindowOf(actor.sessionId);

@@ -1,8 +1,10 @@
 import type { Directory, PersonEntry } from '@conduit/protocol/network/directory';
+import { id as networkId } from '@conduit/protocol/network/result';
 import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
 import type { AgentNode } from '@conduit/workspace/agent-node';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import { parentOf } from '@conduit/workspace/session-parent';
 import type { Project } from '@conduit/workspace/types';
 import { sessionMachine } from './session-machine';
 import { SIDEBAR_STR } from './sidebar-strings';
@@ -11,8 +13,22 @@ export interface DirectoryAgent extends AgentNode {
   icon: ResolvedSessionIcon;
   harness: string;
   form?: 'full' | 'lite';
+  /** The person may only look at it. */
+  viewOnly?: boolean;
   /** The machine's owner, when that is somebody else. */
   person?: Pick<PersonEntry, 'id' | 'name'>;
+}
+
+/**
+ * A parent as this window lists it. An opener on another machine has no session id here, only its
+ * machine and the id it has there; another machine names a parent on this one by its full address.
+ */
+export function withParentElsewhere<T extends AgentNode>(node: T, thisMachine: string | null): T {
+  const parent = parentOf(node);
+  if (!parent || !networkId.safeParse(parent.machine).success) return node;
+  const at = parent.machine === thisMachine ? null : parent.machine;
+  const treeParentId = qualify(at, parent.session);
+  return treeParentId === node.treeParentId ? node : { ...node, treeParentId };
 }
 
 export function directoryAgents(
@@ -56,6 +72,7 @@ export function directoryAgents(
       icon: { type: 'kind', kind: agentIconKindFromText(session.harness) ?? 'terminal' },
       harness: session.harness,
       form: device.form,
+      viewOnly: session.access === 'view',
       person: owner === directory.me ? undefined : people.get(owner ?? ''),
     };
   });

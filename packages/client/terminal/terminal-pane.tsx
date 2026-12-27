@@ -20,12 +20,7 @@ import '@xterm/xterm/css/xterm.css';
 import type { DisplayFacts } from '@conduit/workspace/contracts/frames';
 import { split } from '@conduit/workspace/contracts/machine-id';
 import { folderKey } from '@conduit/workspace/folder-key';
-import {
-  type InputBoxPrompt,
-  inPromptEcho,
-  inputBoxTop,
-  type RowView,
-} from '@conduit/workspace/input-box-rows';
+import { type InputBoxPrompt, inPromptEcho, inputBoxTop } from '@conduit/workspace/input-box-rows';
 import { isAncestorOf } from '@conduit/workspace/owning-session';
 import type { ResolveRoot } from '@conduit/workspace/path-link-roots';
 import type { PathCandidate, TokenResolution } from '@conduit/workspace/path-resolve';
@@ -50,6 +45,7 @@ import {
   pathForDroppedFile,
   post,
   subscribe,
+  subscribeTerminal,
   windowsPtyOf,
 } from '../bridge';
 import { ContextMenu, type MenuItem, type MenuState } from '../components/context-menu';
@@ -122,6 +118,7 @@ import {
   proposeInOwnerLayout,
   registerGridView,
 } from './terminal-grid';
+import { rowViews } from './terminal-line';
 import { mayStart, useInputPaused } from './terminal-link';
 import { lastPick, notePick } from './terminal-link-picks';
 import {
@@ -153,6 +150,7 @@ import { createPtySizeSync, terminalFaceLoaded } from './terminal-size';
 import { shouldFocusOnTerminalStart } from './terminal-start-focus';
 import { createTerminalTokenCache } from './terminal-token-cache';
 import { TerminalUnsent } from './terminal-unsent';
+import { bindTypingOverlay } from './typing-overlay';
 import { buildXtermTheme } from './xterm-theme';
 
 const MENU_ICONS = {
@@ -890,34 +888,7 @@ export function TerminalPane({
       const userRowsNow = () => {
         const buf = term.buffer.active;
         const prompt = inputBoxRef.current;
-        const cell = buf.getNullCell();
-        const bgOf = () =>
-          cell.isBgDefault() ? '' : `${cell.getBgColorMode()}:${cell.getBgColor()}`;
-        // Memoised per ask, text read lazily: the keyboard path asks for every viewport row, and the
-        // echo walks mostly stop on a style check.
-        const views = new Map<number, RowView | undefined>();
-        const rowAt = (y: number): RowView | undefined => {
-          if (views.has(y)) return views.get(y);
-          const line = buf.getLine(y);
-          let view: RowView | undefined;
-          if (line) {
-            line.getCell(term.cols - 1, cell);
-            const bgLast = bgOf();
-            line.getCell(0, cell);
-            let text: string | undefined;
-            view = {
-              get text() {
-                text ??= line.translateToString(true);
-                return text;
-              },
-              bg0: bgOf(),
-              dim0: cell.isDim() !== 0,
-              bgLast,
-            };
-          }
-          views.set(y, view);
-          return view;
-        };
+        const rowAt = rowViews(term);
         const boxTop = inputBoxTop(rowAt, buf.baseY + buf.cursorY, {
           cols: term.cols,
           rows: term.rows,
@@ -1235,6 +1206,11 @@ export function TerminalPane({
       if (serviceDownRef.current && isCountedInput(data)) terminalControl.keep(sessionId, data);
       else grid.input(data, source);
     });
+    const disposeTyping = bindTypingOverlay(
+      term,
+      (listener) => subscribeTerminal((id, event) => id === sessionId && listener(event)),
+      () => inputBoxRef.current,
+    );
     // Capture the at-bottom state BEFORE the write: a large/chunked write can defeat
     // xterm's own auto-follow and strand a following user mid-scroll, so re-pin after.
     // If the user had scrolled up, leave their position alone.
@@ -1287,6 +1263,7 @@ export function TerminalPane({
       // initialized); dispose addons before the terminal that owns them.
       try {
         disposeInput();
+        disposeTyping();
         for (const d of kittyParserDisposables) d.dispose();
         term.element?.removeEventListener('mousedown', suppressLinkMiddleDown, true);
       } catch {

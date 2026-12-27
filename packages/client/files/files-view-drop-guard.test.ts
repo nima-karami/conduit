@@ -6,6 +6,7 @@ import { folderKey } from '../../workspace/files/folder-key';
 import type { HostToWebview, WebviewToHost } from '../../workspace/protocol';
 import type { MenuState } from '../components/context-menu';
 import { __resetToastsForTest, getToastsSnapshot } from '../overlays/toast-store';
+import { createTreeStore } from '../prewarm/tree-store';
 import { SettingsProvider } from '../settings/settings';
 import { FilesView } from './files-view';
 
@@ -48,7 +49,7 @@ async function render(setMenu: (m: MenuState | null) => void) {
           ],
           rowChanges: new Map(),
           osDropSeam: true,
-          folderUi: { treeCache: new Map(), collapsed: new Set<string>() },
+          folderUi: { trees: createTreeStore(), collapsed: new Set<string>() },
           activeTarget: null,
           onOpenFile: noop,
           onOpenMatch: noop,

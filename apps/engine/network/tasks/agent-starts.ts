@@ -2,7 +2,8 @@ import type { Principal } from '@conduit/protocol/network/access';
 import { type SessionAddress, sessionAddress } from '@conduit/protocol/network/directory';
 import type { NetworkErrorCode, NetworkResult } from '@conduit/protocol/network/result';
 import type { CallOutcome } from '@conduit/protocol/network/tasks';
-import type { SessionOpener } from '@conduit/workspace/types';
+import { parentOf } from '@conduit/workspace/session-parent';
+import type { Session } from '@conduit/workspace/types';
 import { RpcFault } from '../../transport/pipe';
 import type { createLaunchService } from '../session/launch';
 import type { AgentPort } from './agent-network';
@@ -76,11 +77,15 @@ const words: Record<string, string> = {
   'invalid-path': 'You may not start agents in that folder.',
 };
 
-/** The agent that opened a session, as the directory names it. One on another machine isn't in there. */
-export function openerOf(opener: SessionOpener | undefined, here: string): SessionAddress | null {
-  if (!opener) return null;
-  const named = opener.sessionId
-    ? { machine: here, session: opener.sessionId }
-    : { machine: opener.machineId, session: opener.handle };
-  return sessionAddress.safeParse(named).data ?? null;
+/** A session's current parent, as the directory names it. One recorded before the network has no address. */
+export function parentAddress(
+  session: Pick<Session, 'openedBy' | 'treeParentId'>,
+  here: string,
+): SessionAddress | null {
+  const parent = parentOf(session);
+  if (!parent) return null;
+  return (
+    sessionAddress.safeParse({ machine: parent.machine ?? here, session: parent.session }).data ??
+    null
+  );
 }

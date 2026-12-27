@@ -11,7 +11,11 @@ import {
 export interface FsFire {
   root: string;
   folders: string[];
+  /** The folders whose own lists changed. Absent when that isn't known: read them all again. */
+  dirs?: string[];
 }
+/** Beyond this one new listing costs less than so many paths. See spec 2026-12-26-session-prewarm §5.4. */
+const DIRS_MAX = 200;
 
 /**
  * Live, debounced watch over the active session's folders (and their `.git`), so the Changes
@@ -35,6 +39,7 @@ export class ProjectWatcher {
   private readonly lostKeys = new Set<string>();
   // Folder indexes, never paths, so a 10k-event burst costs nothing to hold (L12 S4).
   private touched = new Set<number>();
+  private dirs: Set<string> | null = new Set();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly debounceMs: number;
   private readonly log?: (m: string) => void;
@@ -112,6 +117,7 @@ export class ProjectWatcher {
     this.folders = [];
     this.keys = [];
     this.touched.clear();
+    this.dirs = new Set();
     this.live();
   }
 
@@ -139,7 +145,7 @@ export class ProjectWatcher {
           },
           onSkip: (rel, err) => this.log?.(`skipped unreadable folder ${dir}/${rel}: ${err}`),
         },
-        (_event, filename) => this.onEvent(key, filename ?? ''),
+        (event, filename) => this.onEvent(key, filename ?? '', event),
         (err) => {
           this.log?.(err ? `watch error on ${dir}: ${err}` : `watched folder vanished: ${dir}`);
           this.watches.delete(key);
@@ -159,6 +165,7 @@ export class ProjectWatcher {
 
   private lost(key: string): void {
     this.lostKeys.add(key);
+    this.dirs = null;
     const lost = this.foldersUnder(key).map((i) => this.folders[i]);
     this.onSuspect?.(lost);
     this.onLost?.(lost);
@@ -177,7 +184,7 @@ export class ProjectWatcher {
     return this.keys.flatMap((k, i) => (covers(k) ? [i] : []));
   }
 
-  private onEvent(watchKey: string, filename: string): void {
+  private onEvent(watchKey: string, filename: string, event: string): void {
     // Agents' dotfile churn in home re-walked home on every write (CON-5).
     if (this.isBroad(watchKey) && isBroadRootDotfileEvent(filename)) return;
     if (!filename) {
@@ -185,6 +192,7 @@ export class ProjectWatcher {
       const lost = hit.map((i) => this.folders[i]);
       this.onSuspect?.(lost);
       this.onLost?.(lost);
+      this.dirs = null;
       this.mark(hit);
       return;
     }
@@ -196,9 +204,24 @@ export class ProjectWatcher {
     // Sliced by segment count rather than by the case-folded key, so the filter sees the
     // user's spelling.
     const depth = this.keys[deepest].split('/').length - watchKey.split('/').length;
-    if (shouldIgnoreWatchPath(segs.slice(depth).join('/'))) return;
+    const below = segs.slice(depth);
+    this.listed(this.folders[deepest], below, event);
+    if (shouldIgnoreWatchPath(below.join('/'))) return;
     this.onPath?.(absKey);
     this.mark(hit);
+  }
+
+  private listed(folder: string, below: readonly string[], event: string): void {
+    const name = below.at(-1);
+    // What it says decides how every folder below it is drawn.
+    if (name === '.gitignore') this.dirs = null;
+    // A deleted folder says so in its own name on some systems, which leaves `below` empty.
+    if (!this.dirs || event !== 'rename' || !name || below.includes('.git')) return;
+    const parent = below.slice(0, -1);
+    // The folder that holds an ignored one still shows it, and is read with the next change.
+    if (shouldIgnoreWatchPath(parent.join('/'))) return;
+    this.dirs.add([folder.replace(/[\\/]+$/, ''), ...parent].join('/'));
+    if (this.dirs.size > DIRS_MAX) this.dirs = null;
   }
 
   private mark(indexes: number[]): void {
@@ -209,7 +232,9 @@ export class ProjectWatcher {
       this.timer = null;
       const folders = [...this.touched].sort((a, b) => a - b).map((i) => this.folders[i]);
       this.touched.clear();
-      if (folders.length > 0) this.onFire({ root: folders[0], folders });
+      const dirs = this.dirs && [...this.dirs];
+      this.dirs = new Set();
+      if (folders.length > 0) this.onFire({ root: folders[0], folders, ...(dirs && { dirs }) });
     }, this.debounceMs);
   }
 }

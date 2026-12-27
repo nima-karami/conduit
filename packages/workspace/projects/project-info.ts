@@ -211,7 +211,9 @@ export async function readRepoChanges(
   );
   // Same meaning as GitInfo.dirty (non-empty porcelain with --untracked-files=no).
   const trackedDirty = rawEntries.some(({ x, y }) => !(x === '?' && y === '?'));
-  if (!opts.lines) return { ok: true, changes: changesFrom(rawEntries), trackedDirty };
+  const mtimes = await mtimesOf(cwd, rawEntries);
+  if (!opts.lines)
+    return { ok: true, changes: changesFrom(rawEntries, { ...NO_LINES, mtimes }), trackedDirty };
 
   // Two numstat passes: staged side (index vs HEAD, --cached) and unstaged side
   // (worktree vs index). Newly-added staged files, deleted files, and untracked
@@ -299,6 +301,7 @@ export async function readRepoChanges(
       unstagedStats,
       headLineCounts,
       fileLineCounts,
+      mtimes,
     }),
     trackedDirty,
   };
@@ -311,14 +314,25 @@ interface LineSources {
   unstagedStats: LineStats;
   headLineCounts: Map<string, number>;
   fileLineCounts: Map<string, number>;
+  mtimes: Map<string, number>;
 }
 
-const NO_LINES: LineSources = {
+const NO_LINES: Omit<LineSources, 'mtimes'> = {
   stagedStats: new Map(),
   unstagedStats: new Map(),
   headLineCounts: new Map(),
   fileLineCounts: new Map(),
 };
+
+async function mtimesOf(cwd: string, entries: StatusEntry[]): Promise<Map<string, number>> {
+  const times = new Map<string, number>();
+  await mapWithConcurrency(entries, COUNT_CONCURRENCY, async ({ p }) => {
+    // A deleted file has none.
+    const found = await fs.promises.lstat(path.join(cwd, p)).catch(() => null);
+    if (found) times.set(p, Math.round(found.mtimeMs));
+  });
+  return times;
+}
 
 /** Porcelain marks a conflict with `U` on either side, or with `AA` / `DD`. */
 const isConflicted = (x: string, y: string): boolean =>
@@ -326,9 +340,13 @@ const isConflicted = (x: string, y: string): boolean =>
 
 function changesFrom(
   rawEntries: StatusEntry[],
-  { stagedStats, unstagedStats, headLineCounts, fileLineCounts }: LineSources = NO_LINES,
+  { stagedStats, unstagedStats, headLineCounts, fileLineCounts, mtimes }: LineSources,
 ): ChangeDTO[] {
   const changes: ChangeDTO[] = [];
+  const timeOf = (p: string) => {
+    const mtime = mtimes.get(p);
+    return mtime === undefined ? {} : { mtime };
+  };
   // Emit one ChangeDTO for a single side (staged or unstaged) of an entry, when
   // its status code is a real change. Shared by both sides to avoid duplication.
   const pushSide = (
@@ -351,6 +369,7 @@ function changesFrom(
       removed,
       kind,
       staged,
+      ...timeOf(p),
       ...(conflicted ? { conflicted } : {}),
       ...(staged && orig !== undefined ? { origPath: orig } : {}),
     });
@@ -364,7 +383,7 @@ function changesFrom(
         fileLineCounts.get(p),
         undefined,
       );
-      changes.push({ path: p, added, removed, kind: 'U', staged: false });
+      changes.push({ path: p, added, removed, kind: 'U', staged: false, ...timeOf(p) });
       continue;
     }
     const conflicted = isConflicted(x, y);

@@ -36,8 +36,8 @@ describe('SIDEBAR_STR', () => {
     expect(SIDEBAR_STR.agentCount(0)).toBe('0 agents');
     expect(SIDEBAR_STR.agentCount(1)).toBe('1 agent');
     expect(SIDEBAR_STR.agentCount(5)).toBe('5 agents');
-    expect(SIDEBAR_STR.hiddenKids(1)).toBe('1 hidden sub-agent');
-    expect(SIDEBAR_STR.hiddenKids(3)).toBe('3 hidden sub-agents');
+    expect(SIDEBAR_STR.hiddenKids(1)).toBe('1 hidden subagent');
+    expect(SIDEBAR_STR.hiddenKids(3)).toBe('3 hidden subagents');
     expect(SIDEBAR_STR.menu.snooze(1)).toBe('Snooze for 1 minute');
     expect(SIDEBAR_STR.menu.snooze(10)).toBe('Snooze for 10 minutes');
   });
@@ -57,7 +57,7 @@ describe('SIDEBAR_STR', () => {
         space: 'Conduit',
         descendantNeedsYou: true,
       }),
-    ).toBe('lead, Idle, Conduit, a sub-agent needs you');
+    ).toBe('lead, Idle, Conduit, a subagent needs you');
   });
 
   it('keeps user names verbatim in action labels', () => {

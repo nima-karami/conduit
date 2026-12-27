@@ -124,7 +124,14 @@ d('non-ASCII and special filenames through status and the git actions', () => {
     modifyAll();
     const changes = await readOk(root);
     for (const n of NAMES) {
-      expect(changes).toContainEqual({ path: n, added: 1, removed: 0, kind: 'M', staged: false });
+      expect(changes).toContainEqual({
+        path: n,
+        added: 1,
+        removed: 0,
+        kind: 'M',
+        staged: false,
+        mtime: expect.any(Number),
+      });
     }
   });
 

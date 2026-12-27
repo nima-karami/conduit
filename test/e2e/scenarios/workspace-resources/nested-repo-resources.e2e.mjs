@@ -20,6 +20,12 @@ import {
 } from '../../harness.mjs';
 import { patchMain } from '../../main-process-patch.mjs';
 
+/**
+ * The window reads the five newest diffs ahead, however many repos there are, and each takes at most
+ * three Git calls: its size, its repo's top folder, its text. See spec 2026-12-26-session-prewarm §2.
+ */
+const READ_AHEAD_CALLS = 5 * 3;
+
 runScenario('nested-repo-resources', async ({ app, page, log }) => {
   const fixture = mkdtempSync(join(tmpdir(), 'conduit-nested-resources-'));
   const slash = (p) => p.replace(/\\/g, '/');
@@ -240,7 +246,10 @@ runScenario('nested-repo-resources', async ({ app, page, log }) => {
         modified.numstatPerRepoMax <= 2,
         `modified fill: lines are read once per repo, two numstat passes (max ${modified.numstatPerRepoMax})`,
       );
-      assert(modified.gitCalls <= count * 10, 'modified refresh has bounded Git work');
+      assert(
+        modified.gitCalls <= count * 10 + READ_AHEAD_CALLS,
+        `modified refresh has bounded Git work (${modified.gitCalls} calls)`,
+      );
       assert(modified.peakGit <= 16, 'modified refresh does not fan out overlapping processes');
       await page.waitForFunction(
         (count) => document.querySelectorAll('.repo-head').length === count,

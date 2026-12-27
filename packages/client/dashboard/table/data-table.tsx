@@ -213,7 +213,8 @@ export function DataTable<C extends string, R extends PlacedRow>({
         className="dtable__body"
         style={{ height }}
         onDragOver={(e: DragEvent) => {
-          const group = taking(e.target);
+          // A row that takes it itself comes before its group.
+          const group = e.defaultPrevented ? null : taking(e.target);
           setOver(group);
           if (group === null) return;
           e.preventDefault();
@@ -223,7 +224,7 @@ export function DataTable<C extends string, R extends PlacedRow>({
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
         }}
         onDrop={(e: DragEvent) => {
-          const group = taking(e.target);
+          const group = e.defaultPrevented ? null : taking(e.target);
           setOver(null);
           if (group === null) return;
           e.preventDefault();

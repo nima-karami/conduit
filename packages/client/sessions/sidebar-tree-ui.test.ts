@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -103,6 +104,7 @@ interface Setup {
   onRowMenu?: (s: Session, at: { anchor: unknown; keyboard: true }) => void;
   remote?: DirectoryAgent[];
   directoryAgents?: DirectoryAgent[];
+  thisMachine?: string | null;
   onSelectDirectory?: (id: string) => void;
   spaces?: Project[];
   agentsView?: Partial<AgentsView>;
@@ -184,6 +186,7 @@ async function render(s: Setup) {
         onRowMenu: s.onRowMenu,
         sessionsLoaded: s.sessionsLoaded,
         directoryAgents: [...remoteRows, ...(s.directoryAgents ?? [])],
+        thisMachine: s.thisMachine,
         onSelectDirectory: s.onSelectDirectory,
         onMoveSession: (id, projectId, text) =>
           projectAnnouncer.moveSession(id, projectId, text, () => {}),
@@ -284,7 +287,7 @@ describe('selector contract', () => {
     const header = q('button.proj__label[data-agent-group="blocked"]');
     expect(header.getAttribute('aria-label')).toBe('Needs you (1)');
     expect(rowEl('p').className).toContain('session--attention');
-    expect(rowEl('p').getAttribute('aria-label')).toBe('p, Idle, Alpha, a sub-agent needs you');
+    expect(rowEl('p').getAttribute('aria-label')).toBe('p, Idle, Alpha, a subagent needs you');
     expect(rowEl('g').getAttribute('aria-label')).toBe('g, Needs you, Alpha');
   });
 });
@@ -495,7 +498,7 @@ describe('multi-selection', () => {
     expect(selectedIds()).toEqual(['c']);
   });
 
-  it('a lead passes its sub-agents, every descendant and not itself', async () => {
+  it('a lead passes its subagents, every descendant and not itself', async () => {
     const onContextMenu = vi.fn((e: React.MouseEvent, _s: Session, _scope: RowMenuScope) =>
       e.preventDefault(),
     );
@@ -1020,7 +1023,7 @@ it('a folded linked lead exposes its blocked descendant in its label', async () 
   const helper = { ...rowModel, attentionReason: 'blocked' as const };
   await render({ sessions: [], remote: [lead, helper], ui: { foldedSessions: [lead.id] } });
   const row = q(`[data-sessionid="${lead.id}"]`);
-  expect(row.getAttribute('aria-label')).toContain('a sub-agent needs you');
+  expect(row.getAttribute('aria-label')).toContain('a subagent needs you');
   expect(row.querySelector('.session__mark[data-state="working"]')).not.toBeNull();
   await click(row.querySelector('[data-agent-action=fold]'));
   expect(q(`[data-sessionid="${helper.id}"]`)).not.toBeNull();
@@ -1217,5 +1220,93 @@ describe('F2 and where focus is', () => {
     await act(async () => setSessions(two()));
     await f2();
     expect(onSetRenaming).not.toHaveBeenCalledWith('near');
+  });
+});
+
+const PARENT_MACHINE = 'e6a15cf4-02fe-41fa-a178-060fd8dc675d';
+const SUBAGENT_MACHINE = 'a6a15cf4-02fe-41fa-a178-060fd8dc675d';
+
+it('nests this computer’s agent under its parent on another machine', async () => {
+  const lead = { ...remoteRow('lead', null), id: `machine:${PARENT_MACHINE}:lead` };
+  await render({
+    sessions: [session('worker', { openedBy: { handle: 'lead', machineId: PARENT_MACHINE } })],
+    directoryAgents: [lead],
+    thisMachine: SUBAGENT_MACHINE,
+  });
+  expect(rowIds()).toEqual([lead.id, 'worker']);
+  expect(rowEl('worker').getAttribute('aria-level')).toBe(
+    String(Number(rowEl(lead.id).getAttribute('aria-level')) + 1),
+  );
+});
+
+it('keeps an opened agent of another machine under its parent here', async () => {
+  const id = `machine:${SUBAGENT_MACHINE}:worker`;
+  await render({
+    sessions: [
+      session('lead'),
+      session(id, { openedBy: { handle: 'lead', machineId: PARENT_MACHINE } }),
+    ],
+    directoryAgents: [{ ...remoteRow('worker', 'lead'), id }],
+    thisMachine: PARENT_MACHINE,
+  });
+  expect(rowIds()).toEqual(['lead', id]);
+  expect(rowEl(id).getAttribute('aria-level')).toBe(
+    String(Number(rowEl('lead').getAttribute('aria-level')) + 1),
+  );
+});
+
+it('keeps an opened agent of someone else under the parent that only the directory names', async () => {
+  const id = `machine:${SUBAGENT_MACHINE}:worker`;
+  await render({
+    sessions: [session('lead'), session(id)],
+    directoryAgents: [{ ...remoteRow('worker', 'lead'), id }],
+    thisMachine: PARENT_MACHINE,
+  });
+  expect(rowEl(id).getAttribute('aria-level')).toBe(
+    String(Number(rowEl('lead').getAttribute('aria-level')) + 1),
+  );
+});
+
+const dragOnto = async (from: string, onto: string) => {
+  const fire = (id: string, name: string) =>
+    act(async () => {
+      const event = new Event(name, { bubbles: true, cancelable: true });
+      const dataTransfer = { effectAllowed: '', dropEffect: '', setDragImage() {} };
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      rowEl(id).dispatchEvent(event);
+    });
+  await fire(from, 'dragstart');
+  await fire(onto, 'dragover');
+  await fire(onto, 'drop');
+};
+const movesAsked = () =>
+  requests.filter((m) => (m as { type: string }).type === 'session:reparent');
+
+it('puts an agent of another machine under one here, though it was never opened here', async () => {
+  const machine = '11111111-1111-4111-8111-111111111111';
+  const here = '22222222-2222-4222-8222-222222222222';
+  const far = { ...remoteRow('far', null), id: qualify(machine, 'far') };
+  await render({ sessions: [session('local')], remote: [far], thisMachine: here });
+  await dragOnto(far.id, 'local');
+  expect(movesAsked()).toMatchObject([{ sessionIds: [far.id], parentId: qualify(here, 'local') }]);
+  requests.length = 0;
+  await dragOnto('local', far.id);
+  expect(movesAsked()).toMatchObject([{ sessionIds: ['local'], parentId: far.id }]);
+});
+
+it('says on the row that a move waits, and offers to stop waiting', async () => {
+  const onContextMenu = vi.fn((e: React.MouseEvent, _s: Session, _scope: RowMenuScope) =>
+    e.preventDefault(),
+  );
+  const waits = { ...session('a'), pendingParent: { parentId: 'b' } };
+  await render({ sessions: [waits, session('b')], onContextMenu });
+  expect(rowEl('a').title).toContain('Moves to b when finished');
+  await act(async () =>
+    rowEl('a').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
+  );
+  await act(async () => onContextMenu.mock.calls[0][2].move?.pending?.cancel());
+  expect(requests.at(-1)).toMatchObject({
+    type: 'session:cancelMove',
+    sessionIds: ['a'],
   });
 });

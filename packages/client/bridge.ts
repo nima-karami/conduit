@@ -36,7 +36,7 @@ import type {
   SourceCheck,
 } from '@conduit/workspace/contracts/library';
 import { qualify, split } from '@conduit/workspace/contracts/machine-id';
-import { noAnswer } from '@conduit/workspace/contracts/no-answer';
+import { awaited, noAnswer } from '@conduit/workspace/contracts/no-answer';
 import { sentBy } from '@conduit/workspace/contracts/sent-by';
 import type { LogLevel } from '@conduit/workspace/logging';
 import type { LspCallType, LspMessage, LspResult } from '@conduit/workspace/lsp-protocol';
@@ -96,6 +96,7 @@ interface HostBridge
       | 'folders'
       | 'upload'
       | 'readFileChunk'
+      | 'readTree'
       | 'previewOrigin'
       | 'pasteFiles'
     >
@@ -277,6 +278,7 @@ export function callsOn(machine: string | null): HostCalls {
       config: host.config ?? offline.config,
       linksReplaced: host.linksReplaced ?? offline.linksReplaced,
       readFileChunk: host.readFileChunk ?? offline.readFileChunk,
+      readTree: host.readTree ?? offline.readTree,
       upload: host.upload ?? offline.upload,
       previewOrigin: host.previewOrigin ?? offline.previewOrigin,
       pasteFiles: host.pasteFiles ?? offline.pasteFiles,
@@ -421,9 +423,19 @@ function emitBrowserState(): void {
     },
   });
 }
+const askers = new Set<(answer: string) => void>();
+/** A person asks for something and waits: `answer` names what `awaited` says of the reply. */
+export function subscribeAsked(cb: (answer: string) => void) {
+  askers.add(cb);
+  return () => {
+    askers.delete(cb);
+  };
+}
 export function post(asked: WebviewToHost): void {
   const msg = spaces ? spaces.handle(asked) : asked;
   if (!msg) return;
+  const answer = askers.size && sentBy(msg) !== 'app' ? awaited(msg) : null;
+  if (answer) for (const cb of askers) cb(answer);
   if (browserVersion && msg.type === 'updateSettings') {
     if (msg.settings.osAttention !== initialSettings.osAttention)
       services?.notifications?.(msg.settings.osAttention);

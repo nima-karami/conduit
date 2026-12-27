@@ -1,10 +1,11 @@
 // The `git show` blob path and its memoised rev-parse lookups. Electron-free, so the host and the
 // remote server share one implementation. See docs/plans/2026-11-16-remote-ssh-git.plan.md §decision 2.
+import { lstat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { gitFailureOf, runGit } from '@conduit/git/git-exec';
 import { GIT_TIMEOUT, type GitFailure } from '@conduit/protocol/git';
 import { UNMERGED, type Unmerged } from '../files/file-service';
-import type { DiffBase } from '../protocol';
+import type { DiffBase, DiffScope } from '../protocol';
 import { resolveLfsImage } from './git-lfs';
 import { createAsyncMemo } from './git-memo';
 import type { HeadBlobShow } from './head-blob';
@@ -25,6 +26,8 @@ export interface GitShow {
   /** The same reads, in a repo whose top level the caller has already chosen (never recomputed). */
   gitShowIn(root: string, absPath: string, ref?: DiffBase): Promise<string | Unmerged>;
   gitShowBufferIn(root: string, absPath: string, ref?: DiffBase): Promise<Buffer | null | Unmerged>;
+  /** The larger side of a diff, found without reading either. A side that isn't there counts as 0. */
+  diffBytes(absPath: string, scope: DiffScope, root?: string | null): Promise<number>;
 }
 
 /**
@@ -65,6 +68,16 @@ async function indexUnmerged(root: string, rel: string): Promise<boolean> {
   if (!res.ok)
     throw new Error(`Could not check the Git index for conflicts (${gitFailureOf(res)})`);
   return res.stdout.trim() !== '';
+}
+
+async function blobBytes(root: string, absPath: string, ref: DiffBase): Promise<number> {
+  const rel = repoRelPath(root, absPath);
+  if (!rel) return 0;
+  const res = await runGit(['cat-file', '-s', ref === 'index' ? `:${rel}` : `HEAD:${rel}`], {
+    cwd: root,
+    timeoutMs: GIT_TIMEOUT.metadata,
+  });
+  return res.ok ? Number(res.stdout) : 0;
 }
 
 async function readBlob(
@@ -178,5 +191,27 @@ export function createGitShow(): GitShow {
     return root ? gitShowBufferIn(root, absPath, ref) : null;
   };
 
-  return { repoTopLevel, headShaFor, gitShow, gitShowBuffer, gitShowIn, gitShowBufferIn };
+  const diffBytes: GitShow['diffBytes'] = async (absPath, { base = 'head', side }, chosen) => {
+    const root = chosen ?? (await repoTopLevel(path.dirname(absPath)));
+    const sides = await Promise.all([
+      side === 'index'
+        ? blobBytes(root, absPath, 'index')
+        : lstat(absPath).then(
+            ({ size }) => size,
+            () => 0,
+          ),
+      blobBytes(root, absPath, base),
+    ]);
+    return Math.max(...sides);
+  };
+
+  return {
+    repoTopLevel,
+    headShaFor,
+    gitShow,
+    gitShowBuffer,
+    gitShowIn,
+    gitShowBufferIn,
+    diffBytes,
+  };
 }

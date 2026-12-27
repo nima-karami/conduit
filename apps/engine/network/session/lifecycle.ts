@@ -80,6 +80,8 @@ type Deps = Pick<
   stopDeparted(session: string): Promise<void>;
   /** The work that agents on other machines ask for. */
   agentWork: AgentPort;
+  /** An agent was given a task, or finished one. */
+  tasksChanged(): void;
   identity: Identity;
   dir: string;
   warn(): void;
@@ -339,7 +341,22 @@ export function createSessionLifecycle(d: Deps) {
         const seen = live.view.directory();
         if (!seen) return;
         try {
-          workers.update(seen.machines, tasks.connections());
+          // A current parent hears of it too, with or without a task between the two.
+          const parents = seen.sessions.flatMap(
+            ({ machine, session, openedBy, state, lastActivity }) =>
+              openedBy?.machine === engine && state !== 'ended'
+                ? [
+                    {
+                      kind: 'leads' as const,
+                      from: openedBy,
+                      to: { machine, session },
+                      state: 'active' as const,
+                      lastActivity,
+                    },
+                  ]
+                : [],
+          );
+          workers.update(seen.machines, [...tasks.connections(), ...parents]);
         } catch {
           d.warn();
         }
@@ -493,6 +510,7 @@ export function createSessionLifecycle(d: Deps) {
         changed() {
           host?.changed();
           tellWorkers();
+          d.tasksChanged();
         },
         warn: d.warn,
       });

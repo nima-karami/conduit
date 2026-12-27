@@ -58,13 +58,15 @@ function Group({ group, actions }: { group: AgentGroup; actions: AgentActions })
   const [over, setOver] = useState(false);
   const name = space?.name ?? AGENTS_STR.noSpace;
   const { dragged } = actions;
-  const takes = space !== null && dragged !== null && dragged.session.space !== space.id;
+  const takes = space !== null && dragged !== null && actions.canPlace(dragged, space);
   return (
     <section
       className="agents-page__group"
       aria-label={name}
       data-drop={(takes && over) || undefined}
       onDragOver={(e: DragEvent) => {
+        // An agent under the pointer takes it as its subagent.
+        if (e.defaultPrevented) return setOver(false);
         if (!takes) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
@@ -75,7 +77,7 @@ function Group({ group, actions }: { group: AgentGroup; actions: AgentActions })
       }}
       onDrop={(e: DragEvent) => {
         setOver(false);
-        if (!takes) return;
+        if (!takes || e.defaultPrevented) return;
         e.preventDefault();
         actions.drag(null);
         actions.move(dragged, space);

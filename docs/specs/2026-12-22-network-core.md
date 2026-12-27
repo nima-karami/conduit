@@ -98,7 +98,8 @@ guests and links are gone and control is taken explicitly.
    button. A space's header adds its people, **Share** and a menu. Each space keeps its own sorting.
 7. **Agents** lists every session under its space. A space shows its agents beside its people and, read-only, its Library items. A
    shared space appears once, with everyone's agents. Other people's sessions carry their picture.
-8. A session sits under the agent that opened it, even across machines. A Dashboard row shows name, harness icon,
+8. A session sits under its parent, even across machines: the agent that opened it, or the one a person gave it to
+   ([cross-machine subagents](2026-12-26-cross-machine-subagents.md)). A Dashboard row shows name, harness icon,
    machine, a state icon, and a message icon with a count when it has any. Its place in the tree shows who leads whom.
 9. **Quiet.** Every screen follows the quiet rule in [UX §9](../UX.md#9-rules-for-this-product). In §8, quoted words are the tooltip
    and accessible name of an icon unless the reference image prints them. Printing words the image doesn't show is a defect.
