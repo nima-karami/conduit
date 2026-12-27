@@ -24,4 +24,4 @@ Most severe first. Checked against 0.84.0 (`6dd2a133`). Exploitable security def
 ## Other messages without a handler in the engine
 
 - The rest carry no machine in any field, so the client never sends them to another one, or the Cloud answers them (spaces).
-- Checking a dropped folder or a brief file on another machine answers "unavailable". Which screens reach that is not measured.
+- `folder:probe` and `brief:probe` never leave this computer. New agent checks folders only for this computer and sends a brief as text. Files dropped on another machine's folder are uploaded.
