@@ -208,7 +208,8 @@ The design gate in Network core §6 applies.
 ## 7. Acceptance criteria
 
 **EARS**
-- When a change is approved, every online machine shall serve the new version within 10 seconds.
+- When a change is approved, every connected machine shall serve the new version at once, and within a minute if
+  the announcement is lost.
 - While a machine is offline, its agents shall read its last copy, marked with its time.
 - If the files a change touches have changed since, then the system shall refuse approval until it is updated.
 - The cloud shall refuse any approval without a valid passkey confirmation for that exact change.

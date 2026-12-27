@@ -2,7 +2,7 @@ import { accessSnapshot, SNAPSHOT_TYPE } from '@conduit/protocol/network/access'
 import { SNAPSHOT_CHARS } from '@conduit/protocol/network/result';
 import type { Signer } from '../identity/devices';
 import type { CloudContext } from '../module';
-import { grants } from '../people/grants';
+import { grantsAround } from '../people/grants';
 export function revision(ctx: CloudContext) {
   return Number(ctx.db.prepare('SELECT access FROM revisions').get()?.access);
 }
@@ -25,7 +25,7 @@ export function snapshot(
       people: ctx.spaceMembers(String(r.space)),
     }));
   const ids = new Set(spaces.map((s) => s.id));
-  const all = grants(ctx);
+  const all = grantsAround(ctx, engine, owner);
   const relevant = all.filter((g) =>
     g.on.kind === 'space'
       ? ids.has(g.on.id)

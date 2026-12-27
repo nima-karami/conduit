@@ -75,20 +75,32 @@ export function share(ctx: CloudContext, person: string, body: CloudBody<'PUT gr
   ctx.record(network, { who: person, what: 'shared', person: to, on, level });
   return value;
 }
-export function grants(ctx: CloudContext, person?: string) {
-  const stmt = ctx.db.prepare('SELECT * FROM grants WHERE ? IS NULL OR author=? OR recipient=?');
-  return stmt.all(person ?? null, person ?? null, person ?? null).map((r) =>
-    grant.parse({
-      id: r.id,
-      network: r.network,
-      to: r.recipient,
-      by: r.author,
-      on: JSON.parse(String(r.resource)),
-      level: r.level,
-      agentsToo: !!r.agents,
-      at: r.at,
-    }),
-  );
+const read = (r: Record<string, unknown>) =>
+  grant.parse({
+    id: r.id,
+    network: r.network,
+    to: r.recipient,
+    by: r.author,
+    on: JSON.parse(String(r.resource)),
+    level: r.level,
+    agentsToo: !!r.agents,
+    at: r.at,
+  });
+export function grants(ctx: CloudContext, person: string) {
+  return ctx.db
+    .prepare('SELECT * FROM grants WHERE author=? OR recipient=?')
+    .all(person, person)
+    .map(read);
+}
+/** What this machine's owner shares, and what the owners of the spaces its sessions are in share. */
+export function grantsAround(ctx: CloudContext, machine: string, owner: string) {
+  return ctx.db
+    .prepare(
+      `SELECT * FROM grants WHERE author=?
+        OR author IN (SELECT s.owner FROM assigned a JOIN spaces s ON s.id=a.space WHERE a.machine=?)`,
+    )
+    .all(owner, machine)
+    .map(read);
 }
 export function unshare(ctx: CloudContext, person: string, id: string) {
   const row = ctx.db

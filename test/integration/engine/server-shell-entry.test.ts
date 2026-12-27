@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptySnapshot } from '../../../apps/engine/compose';
 import type { ShellCore } from '../../../apps/engine/lifecycle/shell';
 import { runServer } from '../../../apps/engine/main';
+import { SERVER_SECRET_FILE } from '../../../packages/workspace/runtime/server-secret';
 
 const directories: string[] = [];
 const closes: (() => Promise<void>)[] = [];
@@ -85,6 +86,21 @@ describe('server entry wiring', () => {
     } finally {
       exit.mockRestore();
     }
+  });
+
+  it('gives up its pipe and says why when its start fails, so the next start can succeed', async () => {
+    const dir = await profile();
+    // Nothing can be moved over a folder that holds something, on every system.
+    const secret = path.join(dir, SERVER_SECRET_FILE);
+    await mkdir(secret);
+    await writeFile(path.join(secret, 'x'), '');
+    await expect(runServer(['--user-data', dir], { core: core() })).rejects.toThrow();
+    expect(await readFile(path.join(dir, 'server.log'), 'utf8')).toContain('start failed');
+
+    await rm(secret, { recursive: true });
+    const next = await runServer(['--user-data', dir], { core: core() });
+    closes.push(() => next.close?.() ?? Promise.resolve());
+    expect(next.transport).toBeDefined();
   });
 
   it('goes on while its log cannot be written, says so once, and logs again when it can', async () => {

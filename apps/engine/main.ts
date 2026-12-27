@@ -132,114 +132,129 @@ export async function runServer(
     throw new Error('Server composition pending');
   };
   if (!(await transport.listen((request, peer) => handle(request, peer)))) return { code: 0 };
-  // Only the winner writes: a second start that loses the bind must not replace the live secret.
-  // Before compose, so no hello is answered until the secret is on disk.
-  const secret = writeServerSecret(userData);
   const logPath = path.join(userData, 'server.log');
   const logFile = createLogFile(logPath, (error) => console.error('server.log failed', error));
-  const supervisorTerminal = argValue(args, '--supervisor-terminal');
-  const trayProc =
-    dependencies.trayProc === undefined
-      ? dependencies.core
-        ? null
-        : process
-      : dependencies.trayProc;
-  const tapped = trayProc ? createEventTap(transport.emit) : null;
-  if (tapped) transport.emit = tapped.emit;
-  let services: Services | undefined;
-  let composed: ReturnType<typeof compose> | undefined;
-  if (!dependencies.core) {
-    const previousExe = argValue(args, '--previous-exe');
-    const previousShim = argValue(args, '--previous-shim');
-    services = createServerServices({
-      form,
-      ...(liteManifest ? { liteOffer: () => liteOffer } : {}),
-      platform: dependencies.platform ?? process.platform,
-      userData,
-      names,
-      logPath,
-      logFile,
-      appVersion: serverVersion,
-      e2e: args.includes('--e2e'),
-      shimDir: argValue(args, '--shim-dir'),
-      previousShims:
-        previousExe && previousShim ? [{ execPath: previousExe, shimPath: previousShim }] : [],
-      hcEnv,
-      hcBin,
+  try {
+    // Only the winner writes: a second start that loses the bind must not replace the live secret.
+    // Before compose, so no hello is answered until the secret is on disk.
+    const secret = writeServerSecret(userData);
+    const supervisorTerminal = argValue(args, '--supervisor-terminal');
+    const trayProc =
+      dependencies.trayProc === undefined
+        ? dependencies.core
+          ? null
+          : process
+        : dependencies.trayProc;
+    const tapped = trayProc ? createEventTap(transport.emit) : null;
+    if (tapped) transport.emit = tapped.emit;
+    let services: Services | undefined;
+    let composed: ReturnType<typeof compose> | undefined;
+    if (!dependencies.core) {
+      const previousExe = argValue(args, '--previous-exe');
+      const previousShim = argValue(args, '--previous-shim');
+      services = createServerServices({
+        form,
+        ...(liteManifest ? { liteOffer: () => liteOffer } : {}),
+        platform: dependencies.platform ?? process.platform,
+        userData,
+        names,
+        logPath,
+        logFile,
+        appVersion: serverVersion,
+        e2e: args.includes('--e2e'),
+        shimDir: argValue(args, '--shim-dir'),
+        previousShims:
+          previousExe && previousShim ? [{ execPath: previousExe, shimPath: previousShim }] : [],
+        hcEnv,
+        hcBin,
+        transport,
+        shell: () => composed,
+      });
+    }
+    const core = dependencies.core ?? services?.core;
+    if (!core) throw new Error('Server core composition failed');
+    const shell = compose({
       transport,
-      shell: () => composed,
-    });
-  }
-  const core = dependencies.core ?? services?.core;
-  if (!core) throw new Error('Server core composition failed');
-  const shell = compose({
-    transport,
-    core,
-    ...(services
-      ? {
-          dispatch: services.dispatch,
-          disconnected: services.disconnected,
-          connected: services.connected,
+      core,
+      ...(services
+        ? {
+            dispatch: services.dispatch,
+            disconnected: services.disconnected,
+            connected: services.connected,
+          }
+        : {}),
+      version: serverVersion,
+      instance: names.instance,
+      logPath,
+      secret,
+      ...(supervisorTerminal
+        ? { supervisor: { name: names.supervisorName, terminal: supervisorTerminal } }
+        : {}),
+      writeLog: logFile.write,
+      exit: async (code) => {
+        shell.lifecycle.dispose();
+        try {
+          await services?.close();
+          await transport.close();
+        } catch (error) {
+          logError(error);
+        } finally {
+          // A handle a service left open must not keep a stopped server alive; the supervisor waits on it.
+          if (dependencies.exit) await dependencies.exit(code);
+          else process.exit(code);
         }
-      : {}),
-    version: serverVersion,
-    instance: names.instance,
-    logPath,
-    secret,
-    ...(supervisorTerminal
-      ? { supervisor: { name: names.supervisorName, terminal: supervisorTerminal } }
-      : {}),
-    writeLog: logFile.write,
-    exit: async (code) => {
-      shell.lifecycle.dispose();
-      try {
+      },
+    });
+    composed = shell;
+    handle = shell.handle;
+    logError = (error) => shell.log('error', String(error));
+    shell.log('info', 'server listening');
+    shell.lifecycle.start();
+    const channel =
+      trayProc && tapped
+        ? startTrayChannel({
+            proc: trayProc,
+            tap: tapped.tap,
+            seed: () => {
+              const snap = core.snapshot();
+              return {
+                sessions: snap.sessions,
+                needs: {
+                  openRequests: snap.mcp.requests.open,
+                  waitingAsks: snap.mcp.waitingAsks,
+                  attention: snap.mcp.attention,
+                },
+                health: shell.lifecycle.runtime.state,
+              };
+            },
+            stopAll: shell.stopAll,
+            log: (message) => shell.log('warn', message),
+          })
+        : null;
+    channel?.ready();
+    return {
+      transport,
+      close: async () => {
+        channel?.dispose();
+        shell.lifecycle.dispose();
         await services?.close();
         await transport.close();
-      } catch (error) {
-        logError(error);
-      } finally {
-        // A handle a service left open must not keep a stopped server alive; the supervisor waits on it.
-        if (dependencies.exit) await dependencies.exit(code);
-        else process.exit(code);
-      }
-    },
-  });
-  composed = shell;
-  handle = shell.handle;
-  logError = (error) => shell.log('error', String(error));
-  shell.log('info', 'server listening');
-  shell.lifecycle.start();
-  const channel =
-    trayProc && tapped
-      ? startTrayChannel({
-          proc: trayProc,
-          tap: tapped.tap,
-          seed: () => {
-            const snap = core.snapshot();
-            return {
-              sessions: snap.sessions,
-              needs: {
-                openRequests: snap.mcp.requests.open,
-                waitingAsks: snap.mcp.waitingAsks,
-                attention: snap.mcp.attention,
-              },
-              health: shell.lifecycle.runtime.state,
-            };
-          },
-          stopAll: shell.stopAll,
-          log: (message) => shell.log('warn', message),
-        })
-      : null;
-  channel?.ready();
-  return {
-    transport,
-    close: async () => {
-      channel?.dispose();
-      shell.lifecycle.dispose();
-      await services?.close();
-      await transport.close();
-    },
-  };
+      },
+    };
+  } catch (error) {
+    logFile.write(
+      formatRecord({
+        ts: Date.now(),
+        level: 'error',
+        scope: 'server',
+        msg: 'start failed',
+        data: { error: String(error) },
+      }),
+    );
+    // The open pipe would keep this process alive, refusing every call, and nothing would start another.
+    await transport.close();
+    throw error;
+  }
 }
 
 /** The real services over our hc core; tests pass a ShellCore instead. */
@@ -334,7 +349,7 @@ if (require.main === module) {
       if (result.code !== undefined) process.exitCode = result.code;
     })
     .catch((error: unknown) => {
-      process.stderr.write(`${String(error)}\n`);
-      process.exitCode = 1;
+      // A handle that the failed start left open must not keep it alive: the supervisor waits for its end.
+      process.stderr.write(`${String(error)}\n`, () => process.exit(1));
     });
 }

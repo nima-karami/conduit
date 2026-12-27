@@ -55,6 +55,7 @@ import {
 } from './unconfirmed-send';
 
 export const PERSIST_COALESCE_MS = 250;
+export const PERSIST_RETRY_MS = 30_000;
 export interface RemotePermissionFields {
   tool: ToolName;
   title: string;
@@ -216,7 +217,7 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
   let dirty = false;
   let stopping = false;
   const activeWrites = new Set<Promise<void>>();
-  let persistTimer: Timer | null = null;
+  let persistTimer: (Timer & { wait: number }) | null = null;
   const inFlight = new Set<string>();
   const remoteWaits = new Map<string, (r: RequestRecord) => void>();
 
@@ -244,14 +245,24 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
   const markDirty = (): void => {
     if (!writable) return;
     dirty = true;
-    if (stopping || persistTimer !== null) return;
+    scheduleWrite(PERSIST_COALESCE_MS);
+  };
+
+  const scheduleWrite = (wait: number): void => {
+    if (stopping) return;
+    if (persistTimer !== null) {
+      // A change doesn't wait for the retry.
+      if (wait >= persistTimer.wait) return;
+      deps.clearTimer(persistTimer.handle);
+    }
     persistTimer = {
+      wait,
       handle: deps.setTimer(() => {
         persistTimer = null;
         const write = writeNow();
         activeWrites.add(write);
         void write.finally(() => activeWrites.delete(write));
-      }, PERSIST_COALESCE_MS),
+      }, wait),
     };
   };
 
@@ -262,8 +273,9 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     try {
       await deps.io.write(text);
     } catch (e) {
-      // Still dirty: the next change or stop() writes it again rather than losing it.
+      // Still dirty: a retry, the next change or stop() writes it again rather than losing it.
       dirty = true;
+      scheduleWrite(PERSIST_RETRY_MS);
       deps.warn('requests.json could not be saved', e);
     }
   };

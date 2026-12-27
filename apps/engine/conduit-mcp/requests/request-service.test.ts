@@ -7,7 +7,12 @@ import type {
 } from '../../../../packages/workspace/conduit-mcp/request-types';
 import type { Caller } from '../tools';
 import type { CallKey } from '../window-waits';
-import { createRequestService, PERSIST_COALESCE_MS, type RequestService } from './request-service';
+import {
+  createRequestService,
+  PERSIST_COALESCE_MS,
+  PERSIST_RETRY_MS,
+  type RequestService,
+} from './request-service';
 import type { QuestionMessage, SessionNeedsYou } from './request-sources';
 
 const T0 = Date.parse('2026-11-14T10:00:00.000Z');
@@ -491,6 +496,27 @@ describe('request service: persistence', () => {
     await h.service.stop();
     expect(h.store.writes).toHaveLength(1);
     expect(JSON.parse(h.store.writes[0] ?? '{}').requests).toHaveLength(1);
+  });
+
+  it('tries a failed save again by itself, and at once with the next change', async () => {
+    const h = harness();
+    const ok = h.store.io.write;
+    const full = vi.fn(async () => {
+      throw new Error('disk full');
+    });
+    h.store.io.write = full;
+    void h.service.tools.requestInput(alice, ask({ title: 'A', wait_s: 0 }), key(1));
+    h.c.advance(PERSIST_COALESCE_MS);
+    await flush();
+    void h.service.tools.requestInput(alice, ask({ title: 'B', wait_s: 0 }), key(2));
+    h.c.advance(PERSIST_COALESCE_MS);
+    await flush();
+    expect(full).toHaveBeenCalledTimes(2);
+    h.store.io.write = ok;
+    h.c.advance(PERSIST_RETRY_MS);
+    await flush();
+    expect(h.store.writes).toHaveLength(1);
+    expect(JSON.parse(h.store.writes[0] ?? '{}').requests).toHaveLength(2);
   });
 
   it('keeps the requests of a file saved while away and drops its presence', async () => {

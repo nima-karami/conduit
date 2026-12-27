@@ -8,6 +8,13 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- A folder that is deleted right after it was added or located is shown as missing within seconds, also when it still looked present at the first check.
+- When Conduit's background service can't finish its start, it ends, says why in its log, and is started again. Before, it stayed as it was and refused everything, for example after an update.
+- A signed-in machine no longer stops when the disk is full at the moment a space changes or a subagent's machine goes offline.
+- Agents, timed messages, spaces and requests that could not be saved, for example on a full disk, are saved within half a minute once it works again. Before, that waited for the next change, and a restart could forget them.
+- An item whose move was cut off is still put back later when Conduit can't read its note about the move at that start. Before, the note was thrown away and the item stayed under a hidden name.
+- An idle machine asks Conduit Cloud for the Library about once a minute instead of every 5 seconds. Changes still arrive at once.
+- A terminal on another machine no longer shows its older text twice after the connection dropped, and it keeps the lines and the place you had. Text still shows twice when the program ended meanwhile.
 - A timed message is no longer typed twice when Conduit restarts while sending it. A normal restart finishes the message first. After a crash it says **Maybe not delivered** in Needs you and in Timed messages, and is sent again only when you choose **Send again**.
 - A timed message you cancel is not sent, also when it was waiting behind another one.
 - The Library opens again after Conduit was stopped while setting it up for the first time.
