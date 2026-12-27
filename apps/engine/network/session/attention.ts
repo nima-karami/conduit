@@ -149,10 +149,22 @@ export function createWorkerPresence(
       }
     });
     if (wait !== Number.POSITIVE_INFINITY) {
-      again = setTimeout(() => update(machines, links), wait);
-      again.unref();
+      later(machines, links, wait);
     }
     void flush();
+  }
+
+  function later(machines: Directory['machines'], links: readonly Connection[], wait: number) {
+    again = setTimeout(() => {
+      try {
+        update(machines, links);
+      } catch {
+        // Nothing else catches here, and a full disk gets space again.
+        warn();
+        later(machines, links, settleMs);
+      }
+    }, wait);
+    again.unref();
   }
 
   return {
