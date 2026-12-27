@@ -21,6 +21,13 @@ export interface SceneHandle {
 const INNER_FOCUS_MS = 1000;
 const CLOSE_MS = 1000;
 
+const OWN_REASONS = [
+  'context lost',
+  'no WebGL2',
+  'this browser cannot draw off the main thread',
+  'its worker failed',
+];
+
 /** The page's side of a scene: the canvas, its worker, and what the worker cannot see. */
 export function mountScene(
   parent: HTMLElement,
@@ -61,7 +68,9 @@ export function mountScene(
     worker?.terminate();
     remove();
     if (lost && retry === 'unused') retry = 'waiting';
-    if (!said) log.warn('theme', `the scene is off: ${reason}`);
+    // The worker's reason can be an error's text: only our own are logged.
+    if (!said)
+      log.warn('theme', 'the scene is off', { reason: OWN_REASONS.find((own) => own === reason) });
     said = true;
   }
 

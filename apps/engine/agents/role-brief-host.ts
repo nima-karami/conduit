@@ -219,7 +219,7 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
           fs.mkdirSync(storeDir, { recursive: true });
           atomicWriteFileSync(file, decoded.text);
         } catch (err) {
-          log.warn(LOG_SCOPE, 'brief write failed', { id, error: String(err) });
+          log.warn(LOG_SCOPE, 'brief write failed', { id, error: err });
           rmCanonical(id);
           error = 'brief-io';
         }
@@ -254,7 +254,7 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
         fs.mkdirSync(storeDir, { recursive: true });
         fs.copyFileSync(from, to);
       } catch (err) {
-        log.warn(LOG_SCOPE, 'brief copy failed', { sourceId, id, error: String(err) });
+        log.warn(LOG_SCOPE, 'brief copy failed', { sourceId, id, error: err });
         rmCanonical(id);
         queue(id, { code: 'copy-failed' });
         return { id, brief: undefined, rollback };
@@ -303,7 +303,7 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
             sendPrompt = plan.sendPrompt;
           }
         } catch (err) {
-          log.warn(LOG_SCOPE, 'brief rebuild failed', { sessionId, error: String(err) });
+          log.warn(LOG_SCOPE, 'brief rebuild failed', { sessionId, error: err });
           // A `sent` brief was delivered at an earlier launch, so nothing is owed or retried.
           if (plan.sendPrompt) banners.push(briefBanner({ code: 'rebuild-failed' }));
         }
@@ -326,7 +326,7 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
         try {
           await fs.promises.rm(target, { recursive: true, force: true });
         } catch (err) {
-          log.warn(LOG_SCOPE, 'brief delete failed', { sessionId, target, error: String(err) });
+          log.warn(LOG_SCOPE, 'brief delete failed', { sessionId, target, error: err });
         }
       }
     },
@@ -342,8 +342,7 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
         try {
           names = fs.readdirSync(dir);
         } catch (err) {
-          if (!isEnoent(err))
-            log.warn(LOG_SCOPE, 'brief sweep list failed', { dir, error: String(err) });
+          if (!isEnoent(err)) log.warn(LOG_SCOPE, 'brief sweep list failed', { dir, error: err });
           continue;
         }
         for (const name of names) {
@@ -351,7 +350,7 @@ export function createRoleBriefHost(deps: RoleBriefHostDeps): RoleBriefHost {
           try {
             fs.rmSync(path.join(dir, name), { recursive: true, force: true });
           } catch (err) {
-            log.warn(LOG_SCOPE, 'brief sweep remove failed', { dir, name, error: String(err) });
+            log.warn(LOG_SCOPE, 'brief sweep remove failed', { dir, name, error: err });
           }
         }
       }

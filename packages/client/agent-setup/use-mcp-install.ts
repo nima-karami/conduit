@@ -57,7 +57,7 @@ export function useMcpInstall(projectPath: string | null): McpInstallApi {
       setChecking(NONE);
     };
     void mcpInstallStatus(path).then(land, (error: unknown) => {
-      log.warn('mcp-install', 'status read failed', { error: String(error) });
+      log.warn('mcp-install', 'status read failed', { error });
       land(unreadable());
     });
   }, []);
@@ -82,7 +82,7 @@ export function useMcpInstall(projectPath: string | null): McpInstallApi {
       try {
         result = await mcpInstallAct(full);
       } catch (error) {
-        log.warn('mcp-install', 'action failed', { error: String(error), cli: req.cli });
+        log.warn('mcp-install', 'action failed', { error, cli: req.cli });
         return null;
       }
       if (mounted.current) {

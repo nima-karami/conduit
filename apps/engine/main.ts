@@ -16,6 +16,7 @@ import { stopAll } from '@conduit/runtime/lifecycle/stop-all';
 import { SHIM_LEAF } from '@conduit/workspace/conduit-mcp/install-entries';
 import type { InstanceNames } from '@conduit/workspace/contracts/session-identity';
 import { instanceNames } from '@conduit/workspace/instance-names';
+import { hcDetail } from '@conduit/workspace/logging';
 import { runtimeBinaryName } from '@conduit/workspace/runtime-binary';
 import { readServerSecret } from '@conduit/workspace/server-secret';
 import { version } from '../../package.json';
@@ -208,7 +209,7 @@ export async function runServer(
   });
   composed = shell;
   handle = shell.handle;
-  logError = (error) => shell.log('error', String(error));
+  logError = (error) => shell.log('error', 'server error', { error });
   shell.log('info', 'server listening');
   shell.lifecycle.start();
   const channel =
@@ -229,7 +230,7 @@ export async function runServer(
             };
           },
           stopAll: shell.stopAll,
-          log: (message) => shell.log('warn', message),
+          log: () => shell.log('warn', 'tray channel send failed'),
         })
       : null;
   channel?.ready();
@@ -283,7 +284,7 @@ function createServerServices(o: {
     identityAdapters: (feed) => [
       createClaudeIdentityAdapter({
         subscribeHooks: feed.subscribe,
-        onError: (error) => log.warn('claude-identity', String(error)),
+        onError: (error) => log.warn('claude-identity', 'identity adapter error', { error }),
       }),
       createCodexIdentityAdapter({ rendezvousDir }),
     ],
@@ -295,7 +296,7 @@ function createServerServices(o: {
     logPath: o.logPath,
     env: process.env,
     homeDir: homedir(),
-    hc: hcClient(o.names, o.hcEnv, (m) => log.warn('hc', m)),
+    hc: hcClient(o.names, o.hcEnv, (m) => log.warn('hc', 'hc warning', hcDetail(m))),
     startCore: () => startCore(o.hcBin, o.names, o.hcEnv),
     packaged: o.shimDir !== undefined,
     serverDir: __dirname,

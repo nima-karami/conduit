@@ -494,7 +494,8 @@ export class LspManager {
       } else if (!trusted && rec.state !== 'restricted' && rec.state !== 'absent') {
         // Revoked under a running server: Restricted now, and no automatic re-prompt.
         this.denied.add(this.folderId(rec.workspaceRoot));
-        this.deps.log.info(SCOPE, `${rec.spec.binary} stopping: folder no longer trusted`, {
+        this.deps.log.info(SCOPE, 'server stopping: folder no longer trusted', {
+          binary: rec.spec.binary,
           root: rec.lexicalRoot,
         });
         for (const [ac, key] of this.inFlight) if (key === rec.key) ac.abort(RESTRICTED);
@@ -879,7 +880,8 @@ export class LspManager {
     rec.dormantTimer = setTimeout(() => {
       rec.dormantTimer = null;
       if (isDormant(this.residencyOf(rec, this.visibleUnion()), Date.now())) {
-        this.deps.log.info(SCOPE, `${rec.spec.binary} stopping: dormant`, {
+        this.deps.log.info(SCOPE, 'server stopping: dormant', {
+          binary: rec.spec.binary,
           root: rec.lexicalRoot,
         });
         void this.stopRecord(rec).then(() => this.afterResidencyStop(rec));
@@ -906,7 +908,10 @@ export class LspManager {
     ]);
     clearTimeout(timer);
     if (!exited) {
-      this.deps.log.warn(SCOPE, `${binary} still running ${EVICT_EXIT_WAIT_MS} ms after ${why}`, {
+      this.deps.log.warn(SCOPE, 'server still running after its stop wait', {
+        binary,
+        why,
+        waitMs: EVICT_EXIT_WAIT_MS,
         pid: handle.pid,
       });
     }
@@ -915,7 +920,7 @@ export class LspManager {
   private async evict(rec: ServerRecord): Promise<void> {
     // An already-stopped record is evicted by waiting out the process it left behind.
     const handle = rec.handle ?? rec.lingering;
-    this.deps.log.info(SCOPE, `${rec.spec.binary} evicted`, { root: rec.lexicalRoot });
+    this.deps.log.info(SCOPE, 'server evicted', { binary: rec.spec.binary, root: rec.lexicalRoot });
     await this.stopRecord(rec);
     if (handle) await this.awaitExit(handle, rec.spec.binary, 'eviction');
     this.afterResidencyStop(rec);
@@ -1150,7 +1155,10 @@ export class LspManager {
       await handle.initialized;
     } catch (err) {
       if (this.disposed || gen !== rec.generation || rec.stopping) return;
-      this.deps.log.warn(SCOPE, `${rec.spec.binary} failed to initialize`, { error: String(err) });
+      this.deps.log.warn(SCOPE, 'server failed to initialize', {
+        binary: rec.spec.binary,
+        error: err,
+      });
       rec.generation++;
       rec.handle = null;
       handle.killSync();
@@ -1175,7 +1183,8 @@ export class LspManager {
     const wasLive = rec.live;
     rec.live = false;
     rec.handle = null;
-    this.deps.log.info(SCOPE, `${rec.spec.binary} exited`, {
+    this.deps.log.info(SCOPE, 'server exited', {
+      binary: rec.spec.binary,
       root: rec.lexicalRoot,
       code: e.code,
       signal: e.signal,

@@ -104,7 +104,7 @@ export function createIdentityRegistry(deps: {
         if (active.get(id) === instance && instance.conversationId === conversationId)
           deps.sync(id, revision, { status: 'synced' });
       } catch (error) {
-        deps.warn('agent name update failed', { sessionId: id, error: String(error) });
+        deps.warn('agent name update failed', { sessionId: id, error });
         if (active.get(id) === instance && instance.conversationId === conversationId)
           deps.sync(id, revision, { status: 'failed', reason: 'Agent name could not be updated.' });
       } finally {
@@ -142,7 +142,7 @@ export function createIdentityRegistry(deps: {
       if (exists === 'missing') return 'resume-conversation-missing';
       if (exists !== 'present') return 'resume-check-unavailable';
     } catch (error) {
-      deps.warn('conversation existence check failed', { error: String(error) });
+      deps.warn('conversation existence check failed', { error });
       return 'resume-check-unavailable';
     }
   }
@@ -215,7 +215,7 @@ export function createIdentityRegistry(deps: {
       } catch (error) {
         deps.warn('conversation reference write failed', {
           sessionId: session.id,
-          error: String(error),
+          error,
         });
       }
     }
@@ -265,7 +265,7 @@ export function createIdentityRegistry(deps: {
       } catch (error) {
         deps.warn('native name could not be saved', {
           sessionId: session.id,
-          error: String(error),
+          error,
         });
       }
     };
@@ -343,7 +343,7 @@ export function createIdentityRegistry(deps: {
       close(session.id);
       deps.warn('agent identity could not reattach', {
         sessionId: session.id,
-        error: String(error),
+        error,
       });
       deps.changed();
     }

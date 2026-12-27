@@ -84,7 +84,8 @@ export class ServerFolderHealth {
     try {
       await this.reconcile(r, bounded);
     } catch (e) {
-      this.deps.log.warn('folders', `health apply failed: ${String(e)}`, {
+      this.deps.log.warn('folders', 'health apply failed', {
+        error: e,
         sessionId: r.sessionId,
       });
     }

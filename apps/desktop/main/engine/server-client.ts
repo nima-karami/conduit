@@ -301,7 +301,8 @@ export class ServerClient {
     try {
       message = JSON.parse(line);
     } catch {
-      this.o.log('error', 'server-client: unparsable line; closing', { line: line.slice(0, 200) });
+      // Its length only: the line can carry what someone typed.
+      this.o.log('error', 'server-client: unparsable line; closing', { length: line.length });
       this.socket?.destroy();
       return;
     }
@@ -329,7 +330,7 @@ export class ServerClient {
       if (this.only) return void this.socket?.destroy();
       this.resubscribe().catch((error: unknown) =>
         this.o.log('warn', 'server-client: re-subscribe after missed failed', {
-          err: String(error),
+          error,
         }),
       );
       return;
@@ -342,7 +343,10 @@ export class ServerClient {
     try {
       fn();
     } catch (error) {
-      this.o.log('error', `server-client: ${what} handler threw`, { err: String(error) });
+      this.o.log('error', 'server-client: handler threw', {
+        what,
+        error,
+      });
     }
   }
 

@@ -40,7 +40,6 @@ import {
 import { fontZoomTarget } from '../appearance/font-zoom';
 import {
   isHosted,
-  logToHost,
   openLink,
   pathForDroppedFile,
   post,
@@ -60,6 +59,7 @@ import {
   IconSearch,
   IconTerminal,
 } from '../icons';
+import { log } from '../log';
 import { serveTerminalEditMenu } from '../menu-bridge';
 import { isMiddleButton, terminalLinkMiddleAction } from '../middle-click';
 import { PathCandidatePicker, type PickerMode } from '../navigation/path-candidate-picker';
@@ -751,7 +751,7 @@ export function TerminalPane({
         onFontRefresh: () => refitAfterFonts(),
       });
     } catch (e) {
-      logToHost(`xterm init failed: ${e instanceof Error ? e.message : String(e)}`);
+      log.info('renderer', 'xterm init failed', { error: e });
       return;
     }
 

@@ -36,6 +36,7 @@ import { SERVER_EXHAUSTED_FILE } from '@conduit/workspace/contracts/session-iden
 import { FOLDER_PROBE_RPC_MS } from '@conduit/workspace/folder-probe';
 
 import { coreStartEnv, instanceNames } from '@conduit/workspace/instance-names';
+import { hcDetail } from '@conduit/workspace/logging';
 import { seedNewSession } from '@conduit/workspace/new-session-seed';
 import {
   type OsOpenChoice,
@@ -636,7 +637,7 @@ function createWindow(opts: {
     opts.onGone(w.id);
     const decision = decideCrashRecovery(details.reason, crashReloads.get(w) ?? [], Date.now());
     crashReloads.set(w, decision.reloads);
-    hostLog?.error('window', `render process gone (${details.reason})`, {
+    hostLog?.error('window', 'render process gone', {
       windowId: w.id,
       reason: details.reason,
       exitCode: details.exitCode,
@@ -1048,7 +1049,7 @@ app.whenReady().then(() => {
       try {
         atomicWriteFileSync(file, data);
       } catch (e) {
-        log.error('persist', `sync flush failed for ${label}: ${String(e)}`);
+        log.error('persist', 'sync flush failed', { file: label, error: e });
       }
     };
     write(settingsFile(), serializeSettings(settings), 'settings.json');
@@ -1161,7 +1162,7 @@ app.whenReady().then(() => {
     if (typeof m.requestId === 'number') {
       dispatch(sessionOpResult(m.requestId, r));
     } else if (!r.ok) {
-      log.info('session', `${m.type} refused`, { reason: r.reason });
+      log.info('session', 'request refused', { type: m.type, reason: r.reason });
     }
   };
   const mutateSession = (sessionId: string, mutation: SessionMutation) =>
@@ -1182,7 +1183,7 @@ app.whenReady().then(() => {
       r: Omit<Extract<HostToWebview, { type: 'openRepo:result' }>, 'type' | 'requestId'>,
     ) => {
       if (requestId !== undefined) dispatch({ type: 'openRepo:result', requestId, ...r });
-      else if (r.error) log.info('session', 'openRepo refused', { error: r.error });
+      else if (r.error) log.info('session', 'openRepo refused', { reason: r.error });
     };
     if (typeof m.path !== 'string' || m.path === '') {
       answer({ droppedRoots: [], error: 'invalid-path' });
@@ -1235,7 +1236,7 @@ app.whenReady().then(() => {
         liveWindow(destination)?.close();
       const failure = openRepoFailure(err, requestId !== undefined || job !== undefined);
       if (!failure) throw err;
-      log.warn('session', 'openRepo failed', { err: String(err), osOpen: job !== undefined });
+      log.warn('session', 'openRepo failed', { error: err, osOpen: job !== undefined });
       answer({ droppedRoots: [], ...failure });
     } finally {
       if (job) {
@@ -1256,7 +1257,9 @@ app.whenReady().then(() => {
       broadcast(msg);
       return [...windows.keys()].some((id) => presence.isReady(id));
     },
-    (event, data) => log.info('updater', event, data),
+    function onUpdaterEvent(event, data) {
+      log.info('updater', event, data);
+    },
     () => ({
       focused: BrowserWindow.getAllWindows().some((w) => w.isFocused()),
       visible: BrowserWindow.getAllWindows().some((w) => w.isVisible()),
@@ -1304,7 +1307,7 @@ app.whenReady().then(() => {
   const closeFallbackDeps = {
     setTimer: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimer: (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>),
-    log: (message: string) => log.warn('window', message),
+    log: (message: string) => log.warn('window', 'close guard', { detail: message }),
   };
 
   /** The stop-failure question when no window is open to show it. */
@@ -1453,7 +1456,7 @@ app.whenReady().then(() => {
         },
         failed: (message) => {
           windowClosing.delete(id);
-          log.warn('window', 'session removal on close failed', { windowId: id, message });
+          log.warn('window', 'session removal on close failed', { windowId: id });
           if (!liveWindow(id)) return;
           // A sibling that closed meanwhile as the last window left its sessions to this one.
           if (heldLayout.release()) {
@@ -1478,7 +1481,7 @@ app.whenReady().then(() => {
     },
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
-    log: (message) => log.warn('window', message),
+    log: (message) => log.warn('window', 'close guard', { detail: message }),
   });
 
   const quitGrant = createQuitGrant({
@@ -1582,11 +1585,11 @@ app.whenReady().then(() => {
   const e2e = process.env.CONDUIT_E2E === '1';
   const appLog: AppLog = (level, msg, data) => log[level]('server', msg, data);
   const names = instanceNames(userData(), process.platform, os.tmpdir(), {
-    log: (m) => log.warn('hc', m),
+    log: (m) => log.warn('hc', 'hc warning', hcDetail(m)),
   });
   // M22: isolated XDG for our core; every app hc call goes through this env (our HC_SESSION).
   const hcEnv = coreStartEnv(process.env, names);
-  const hc = hcClient(names, hcEnv, (m) => log.warn('hc', m));
+  const hc = hcClient(names, hcEnv, (m) => log.warn('hc', 'hc warning', hcDetail(m)));
   // Before the lifecycle: the start rule and its F6/F9 waits read this one subscription.
   const hcEvents = createHcEvents(hc, { 'conduit.instance': names.instance }, appLog);
   let lifecycle: ReturnType<typeof createServerLifecycle> | null = null;
@@ -1722,7 +1725,7 @@ app.whenReady().then(() => {
   const removeSession = (id: string): Promise<void> =>
     callServer('sessions.remove', { sessionId: id }).then(
       () => {},
-      (err: unknown) => log.warn('session', 'remove failed', { sessionId: id, err: String(err) }),
+      (err: unknown) => log.warn('session', 'remove failed', { sessionId: id, error: err }),
     );
 
   // ── Presence (C2 ui.presence): visible, ready, focus and owners, coalesced per tick ──
@@ -1746,7 +1749,7 @@ app.whenReady().then(() => {
     const c = serverClient();
     if (c)
       void registerPresence(c).catch((err: unknown) =>
-        log.warn('server', 'ui.presence failed', { err: String(err) }),
+        log.warn('server', 'ui.presence failed', { error: err }),
       );
   };
   const schedulePresence = () => {
@@ -1944,7 +1947,10 @@ app.whenReady().then(() => {
           appVersion,
           hcVersion: HC_PINNED_VERSION,
           shimVersion: CURRENT_SHIM_GENERATION,
-          warn: (message) => log.warn('runtime', message),
+          warn: (message) =>
+            log.warn('runtime', 'runtime preparation warning', {
+              detail: message.match(/^Could not remove quarantine from [^:]*/)?.[0],
+            }),
         })
       : undefined;
     const layout = runtimeLayout({
@@ -1969,7 +1975,7 @@ app.whenReady().then(() => {
       );
       if (gc.removed.length || gc.inUse.length) log.info('runtime', 'gc', { ...gc });
     } catch (err) {
-      log.warn('runtime', 'gc failed', { err: String(err) });
+      log.warn('runtime', 'gc failed', { error: err });
     }
     // E2e hooks reach the server as argv: hc may refresh the env on Windows (M10).
     const serverArgs = ['--form', 'full', ...(e2e ? ['--e2e'] : [])];
@@ -2004,7 +2010,7 @@ app.whenReady().then(() => {
         env: hcEnv,
         coreCwd: layout.coreCwd,
         startCore: () => startCore(layout.hcExe, names, hcEnv),
-        connect: () => hcClient(names, hcEnv, (m) => log.warn('hc', m)),
+        connect: () => hcClient(names, hcEnv, (m) => log.warn('hc', 'hc warning', hcDetail(m))),
       },
       markerExists: () =>
         fs.promises.access(marker).then(
@@ -2021,16 +2027,15 @@ app.whenReady().then(() => {
           env: supervisorEnv(hcEnv, names),
           cwd: path.dirname(layout.superviseJs),
         });
-        child.on('error', (err) =>
-          log.error('server', 'supervisor spawn failed', { err: String(err) }),
-        );
+        child.on('error', (err) => log.error('server', 'supervisor spawn failed', { error: err }));
         child.unref();
       },
       now: Date.now,
       log: appLog,
     });
     lifecycle.onState((s) => {
-      log.info('server', `state ${s.state}`, { ...s });
+      // `detail` can be an error's text.
+      log.info('server', 'state changed', { ...s, detail: undefined });
       serverCalls.stateChanged(s);
       needsCounts.connection(s.state);
       if (s.state !== 'connected') otherAgents.asks(null);
@@ -2070,7 +2075,7 @@ app.whenReady().then(() => {
           c.call('server.setLogging', {
             logging: settings.logging,
             logLevel: settings.logLevel,
-          }).catch((err: unknown) => log.warn('server', 'setLogging failed', { err: String(err) }));
+          }).catch((err: unknown) => log.warn('server', 'setLogging failed', { error: err }));
           resolveFirstSnapshot();
           if (sessionsLoaded) return;
           sessionsLoaded = true;
@@ -2273,7 +2278,7 @@ app.whenReady().then(() => {
         case 'session:restart': {
           const { requestId, sessionId } = m;
           if (typeof requestId !== 'number') {
-            log.warn('agentScope', `${m.type} without a requestId`);
+            log.warn('agentScope', 'request without a requestId', { type: m.type });
             break;
           }
           // Only the window showing the session may act on it (review N1).
@@ -2333,7 +2338,7 @@ app.whenReady().then(() => {
         }
         case 'project:rename':
           await callServer('projects.rename', { id: m.id, name: m.name }).catch((err: unknown) =>
-            log.info('project', 'project:rename refused', { id: m.id, err: String(err) }),
+            log.info('project', 'project:rename refused', { id: m.id, error: err }),
           );
           break;
         case 'project:deletePreview': {
@@ -2343,7 +2348,7 @@ app.whenReady().then(() => {
             const result = await callServer('projects.deletePreview', { id });
             replyHere({ type: 'project:deletePreviewResult', requestId, rules: result.rules });
           } catch (error) {
-            log.warn('project', 'project:deletePreview failed', { id, err: String(error) });
+            log.warn('project', 'project:deletePreview failed', { id, error });
             replyHere({
               type: 'project:deletePreviewResult',
               requestId,
@@ -2361,14 +2366,14 @@ app.whenReady().then(() => {
           } catch (error) {
             log.warn('project', 'project:delete failed', {
               id: m.id,
-              err: String(error),
+              error,
             });
             replyOp(replyHere, m, projectDeleteFailure(error));
           }
           break;
         case 'project:reorder':
           await callServer('projects.reorder', { ids: m.ids }).catch((err: unknown) =>
-            log.warn('project', 'project:reorder failed', { err: String(err) }),
+            log.warn('project', 'project:reorder failed', { error: err }),
           );
           break;
         case 'launchers:rescan':
@@ -2464,7 +2469,7 @@ app.whenReady().then(() => {
             decode: (png) => nativeImage.createFromBuffer(png),
             write: (image) => clipboard.writeImage(image),
             reportError: (error) =>
-              log.warn('ipc', 'Could not write image to the clipboard', { error: String(error) }),
+              log.warn('ipc', 'Could not write image to the clipboard', { error }),
           });
           replyHere({ type: 'fs:copyImageResult', requestId: m.requestId, outcome });
           break;
@@ -2555,7 +2560,7 @@ app.whenReady().then(() => {
             await answerOp(
               mutateSession(m.id, { op: 'rename', name: m.name }).then(opResultOf),
               (answer) => replyOp(replyHere, m, answer),
-              (err) => log.warn('session', 'rename failed', { sessionId: m.id, err: String(err) }),
+              (err) => log.warn('session', 'rename failed', { sessionId: m.id, error: err }),
             );
           break;
         case 'setSessionIcon':
@@ -2578,7 +2583,7 @@ app.whenReady().then(() => {
             await answerOp(
               callServer('sessions.remove', { sessionId: m.id }).then(() => ({ ok: true })),
               (answer) => replyOp(replyHere, m, answer),
-              (err) => log.warn('session', 'remove failed', { sessionId: m.id, err: String(err) }),
+              (err) => log.warn('session', 'remove failed', { sessionId: m.id, error: err }),
             );
           break;
         case 'visible':
@@ -2626,9 +2631,7 @@ app.whenReady().then(() => {
                 logging: settings.logging,
                 logLevel: settings.logLevel,
               })
-              .catch((err: unknown) =>
-                log.warn('server', 'setLogging failed', { err: String(err) }),
-              );
+              .catch((err: unknown) => log.warn('server', 'setLogging failed', { error: err }));
           // Broadcast the settings the host actually kept: every OTHER window learns of the
           // change only from a broadcast, which for an idle session can be never otherwise.
           postState();
@@ -2646,7 +2649,7 @@ app.whenReady().then(() => {
               settings: r.settings,
             });
           } catch (err) {
-            log.warn('settings', 'server settings patch failed', { err: String(err) });
+            log.warn('settings', 'server settings patch failed', { error: err });
             replyHere({
               type: 'serverSettings:result',
               requestId: m.requestId,
@@ -2750,7 +2753,7 @@ app.whenReady().then(() => {
             }
           } catch (error) {
             if (error instanceof AttachmentMarkError) outcome = 'mark-failed';
-            log.warn('mcp', 'Could not save attachment', { error: String(error) });
+            log.warn('mcp', 'Could not save attachment', { error });
           }
           replyHere({ type: 'mcp:attachmentSaved', requestId: m.requestId, outcome });
           break;
@@ -2986,7 +2989,7 @@ app.whenReady().then(() => {
         return;
       }
       const message = err instanceof Error ? err.message : String(err);
-      log.error('ipc', `handler failed: ${m.type}`, { message });
+      log.error('ipc', 'handler failed', { type: m.type, error: err });
       if (m.type === 'folder:probe' && typeof m.requestId === 'number') {
         replyHere({
           type: 'folder:probeResult',
@@ -3108,7 +3111,7 @@ app.whenReady().then(() => {
   let fileManagerQueue =
     fileManager?.reconcileStartup().catch((error: unknown) => {
       log.warn('file-manager', 'could not restore file manager preference', {
-        error: String(error),
+        error,
       });
     }) ?? Promise.resolve();
   ipcMain.handle('file-manager-integration', (event, enabled: unknown) => {
@@ -3472,7 +3475,7 @@ app.whenReady().then(() => {
               detail: copy.body,
             })
           ).response === 1,
-        onError: (err) => log.warn('tray', 'stop confirmation failed', { err: String(err) }),
+        onError: (err) => log.warn('tray', 'stop confirmation failed', { error: err }),
         actions: macShell,
         profileLabel: profileLabelOf(userData(), app.getPath('appData'), '/'),
       })
@@ -3551,7 +3554,8 @@ app.whenReady().then(() => {
       if (isPreviewGuest()) {
         if (isPreviewUrl(url)) {
           void contents.loadURL(url).catch((err: unknown) => {
-            log.warn('preview', 'popup load failed', { url, error: String(err) });
+            // Not the address: it carries the preview's token.
+            log.warn('preview', 'popup load failed', { error: err });
           });
         } else if (isHttpUrl(url)) {
           gateExternal(url);
@@ -3703,7 +3707,7 @@ app.whenReady().then(() => {
         await serverCalls.whenConnected();
         if (lifecycle && !sessionsLoaded) await waitForServerSnapshot(firstSnapshot, lifecycle);
       } catch (err) {
-        log.warn('app', 'os-open unavailable', { err: String(err) });
+        log.warn('app', 'os-open unavailable', { error: err });
         unavailable = true;
       }
       if (!presence.isReady(target.id)) {
@@ -3796,7 +3800,7 @@ app.whenReady().then(() => {
       completeOsOpen(job, result.sessionId);
     } catch (err) {
       if (spawned && !spawned.isDestroyed()) spawned.close();
-      log.warn('app', 'os-open failed', { err: String(err) });
+      log.warn('app', 'os-open failed', { error: err });
       if (!job.sessionId && isLiveWindow(target.id)) offerAfterFailure?.(err);
     } finally {
       job.busy = false;
@@ -3842,7 +3846,7 @@ app.whenReady().then(() => {
           void showNextOsOpen();
         })
         .catch((err: unknown) => {
-          log.warn('app', 'os-open arguments failed', { err: String(err) });
+          log.warn('app', 'os-open arguments failed', { error: err });
           resolve(undefined);
         });
     });
@@ -3872,7 +3876,7 @@ app.whenReady().then(() => {
         throw new Error(after.detail ?? 'The background service did not respond.');
     },
     failed: (error) => {
-      log.error('app', 'stop all agents failed', { err: String(error) });
+      log.error('app', 'stop all agents failed', { error });
       dialog.showErrorBox('Conduit', error instanceof Error ? error.message : String(error));
     },
   });
@@ -3908,9 +3912,7 @@ app.whenReady().then(() => {
     void openArg([process.execPath, ...paths], target ?? primaryWindowId, '/');
   });
 
-  startServer().catch((err: unknown) =>
-    log.error('server', 'start failed', { err: err instanceof Error ? err.message : String(err) }),
-  );
+  startServer().catch((err: unknown) => log.error('server', 'start failed', { error: err }));
 });
 
 app.on('window-all-closed', () => {

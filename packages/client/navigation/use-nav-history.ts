@@ -98,7 +98,7 @@ export function useNavHistory<E>(
         const pending = op();
         if (pending instanceof Promise) await pending;
       } catch (err) {
-        log.error('nav', 'history op failed', { error: String(err) });
+        log.error('nav', 'history op failed', { error: err });
         commit(before);
       }
     }

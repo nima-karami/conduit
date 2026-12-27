@@ -186,6 +186,13 @@ function groupOf(event: string, error: LoggedError): string {
   return hash(JSON.stringify([event, error.type, error.code, places]));
 }
 
+/** An hc warning can end in the error's text: what stands before it, or nothing. */
+export const hcDetail = (line: string) => ({
+  detail: line.match(
+    /^hc (?:(?:endpoint unavailable|socket): .*|.*?(?: failed| threw| notification)(?=: ))/,
+  )?.[0],
+});
+
 /** One JSONL record per line — no trailing newline (the sink owns line termination). */
 export function formatRecord(r: LogRecord, source: LogSource): string {
   const found = splitError(r.data);

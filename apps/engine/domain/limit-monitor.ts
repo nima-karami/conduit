@@ -260,7 +260,7 @@ export function createLimitMonitor(deps: LimitMonitorDeps): LimitMonitor {
       proposed,
     });
     if (!r.ok) {
-      deps.log.warn('resume job refused', { sessionId: ep.sessionId, error: r.error });
+      deps.log.warn('resume job refused', { sessionId: ep.sessionId, reason: r.error });
       deps.setResumeIssue(ep.sessionId, `Auto-resume could not be scheduled: ${r.error}`);
       return;
     }
@@ -427,7 +427,7 @@ export function createLimitMonitor(deps: LimitMonitorDeps): LimitMonitor {
     try {
       rows = await deps.screen(sessionId);
     } catch (err) {
-      deps.log.warn('rules scan: screen read failed', { sessionId, err: String(err) });
+      deps.log.warn('rules scan: screen read failed', { sessionId, error: err });
     }
     st.running = false;
     // The session was closed or restarted while the screen was read: these rows are stale.

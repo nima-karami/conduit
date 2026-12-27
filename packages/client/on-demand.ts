@@ -58,7 +58,7 @@ export function useOnDemand<T>(part: OnDemand<T>, wanted: boolean): T | null {
   const value = useSyncExternalStore(part.subscribe, part.now, part.now);
   useEffect(() => {
     if (!wanted || part.now()) return;
-    part.load().catch((error) => log.error('renderer', `code failed to load: ${error}`));
+    part.load().catch((error) => log.error('renderer', 'code failed to load', { error }));
   }, [part, wanted]);
   return value;
 }

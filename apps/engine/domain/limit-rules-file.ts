@@ -16,6 +16,12 @@ export interface LimitRulesSource {
   dispose(): void;
 }
 
+/** A pattern that doesn't compile gives an exception's text, which holds the pattern. */
+const reasonOf = (problem: string) =>
+  problem.startsWith('Invalid regular expression')
+    ? 'pattern is not a regular expression'
+    : problem;
+
 export function createLimitRulesSource(deps: {
   userData: string;
   watchDirWhilePresent: typeof watchDirWhilePresent;
@@ -52,7 +58,7 @@ export function createLimitRulesSource(deps: {
       } catch (err) {
         deps.log.warn('could not create limit rules file; using the defaults', {
           file,
-          error: String(err),
+          error: err,
         });
       }
       compiled = defaults();
@@ -70,11 +76,11 @@ export function createLimitRulesSource(deps: {
       return;
     }
     for (const rule of parsed.invalid) {
-      deps.log.warn('limit rule excluded', { file, id: rule.id, error: rule.error });
+      deps.log.warn('limit rule excluded', { file, id: rule.id, reason: reasonOf(rule.error) });
     }
     compiled = compileLimitRules(parsed.rules);
     for (const rule of compiled.invalid) {
-      deps.log.warn('limit rule excluded', { file, id: rule.id, error: rule.error });
+      deps.log.warn('limit rule excluded', { file, id: rule.id, reason: reasonOf(rule.error) });
     }
   };
 
@@ -83,7 +89,9 @@ export function createLimitRulesSource(deps: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const watch = deps.watchDirWhilePresent(
     deps.userData,
-    { log: (message, error) => deps.log.warn(message, { error: String(error) }) },
+    {
+      log: (message, error) => deps.log.warn(message, { error }),
+    },
     (_event, name) => {
       if (name !== null && name !== FILE_NAME) return;
       if (timer) clearTimeout(timer);

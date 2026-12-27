@@ -314,7 +314,7 @@ export function createRepoTracker(deps: RepoTrackerDeps): RepoTracker {
         mark(repo, ['tree']);
       }
     } catch (error) {
-      deps.log('warn', '[repo-tracker] refresh failed', { root: repo.root, error: String(error) });
+      deps.log('warn', '[repo-tracker] refresh failed', { root: repo.root, error });
       // A demand rise left to this run would otherwise go unread.
       if (repo.linesLeftToRun && repos.get(key) === repo && wantsLinesFor(repo) && isShown(repo))
         mark(repo, ['tree'], { immediate: true });

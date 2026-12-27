@@ -268,7 +268,7 @@ export function createPathLinkResolver(deps: PathLinkResolverDeps): PathLinkReso
           }),
           (error: unknown) => {
             // A failed index degrades this root to stat-only resolution (no suffix search).
-            deps.log.warn('links', 'index-failed', { root, error: String(error) });
+            deps.log.warn('links', 'index-failed', { root, error });
             return null;
           },
         ),

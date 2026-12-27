@@ -99,12 +99,12 @@ export function compose(options: ComposeOptions) {
       options.writeLog?.({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) });
     }
   };
-  const log = (level: Exclude<LogLevel, 'off'>, message: string) =>
-    record(level, 'server', message);
+  const log = (level: Exclude<LogLevel, 'off'>, message: string, data?: Record<string, unknown>) =>
+    record(level, 'server', message, data);
   const lifecycle = new ServerLifecycle({
     ...options,
     emit: options.transport.emit,
-    onError: (error) => log('error', String(error)),
+    onError: (error) => log('error', 'server lifecycle error', { error }),
   });
   options.transport.onConnect = () => lifecycle.connected();
   options.transport.onDisconnect = (peer) => {
@@ -116,7 +116,7 @@ export function compose(options: ComposeOptions) {
     const stopped = await lifecycle.stop('stopAll', 'stopAll');
     if (stopped.kind === 'late') return stopped;
     if (stopped.kind === 'failed') {
-      log('error', `server.stopAll failed: ${String(stopped.error)}`);
+      log('error', 'server.stopAll failed', { error: stopped.error });
       return stopped;
     }
     return { kind: 'ok', killed: stopped.killed, afterReply: stopped.afterReply };
@@ -192,7 +192,7 @@ export function compose(options: ComposeOptions) {
       return lifecycle.stop('restart', p.reason).then((stopped): RpcAnswer => {
         if (stopped.kind === 'late') return { reply: false };
         if (stopped.kind === 'failed') {
-          log('error', `server.restart failed: ${String(stopped.error)}`);
+          log('error', 'server.restart failed', { error: stopped.error });
           return { error: stopped.error, afterReply: stopped.afterReply };
         }
         return { result: {}, afterReply: stopped.afterReply };

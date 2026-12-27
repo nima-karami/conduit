@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { formatRecord } from '@conduit/workspace/logging';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { isPackaged: true } }));
@@ -18,7 +19,7 @@ async function report(err: unknown, installing = false) {
   });
   return {
     shown: send.mock.calls[0][0].message as string,
-    logged: onEvent.mock.calls[0][1].message as string,
+    logged: onEvent.mock.calls[0][1] as { error: unknown; status?: number },
   };
 }
 
@@ -44,14 +45,17 @@ const feedError = (status: number, text: string) =>
   );
 
 describe('what the user reads when an update fails', () => {
-  it('is one plain sentence for a 404, with the redacted detail in the log', async () => {
+  it('is one plain sentence for a 404, and logs the status and none of the text', async () => {
     const { shown, logged } = await report(feedError(404, 'Not Found'));
     expect(shown).toBe("The update files aren't available yet. Try again later.");
-    expect(logged).toContain('404 Not Found');
-    expect(logged).toContain('createHttpError (~/app.asar');
-    expect(logged).toContain('"server": "github.com"');
-    expect(logged).not.toMatch(/SECRET/);
-    expect(logged).not.toContain(homedir());
+    expect(logged.status).toBe(404);
+    const line = formatRecord(
+      { ts: 0, level: 'info', scope: 'updater', msg: 'error', data: logged },
+      { service: 'conduit-app', version: '0', instance: 'i' },
+    );
+    expect(JSON.parse(line).error).toMatchObject({ code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' });
+    expect(line).not.toMatch(/SECRET|latest\.yml|github\.com/);
+    expect(line).not.toContain(homedir());
   });
 
   it.each([

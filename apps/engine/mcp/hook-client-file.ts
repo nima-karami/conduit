@@ -48,7 +48,7 @@ fi
     i.fs.writeAtomic(paths.launcher, Buffer.from(launcher));
     return true;
   } catch (err) {
-    i.warn('agent runtime refresh failed', { dir: paths.dir, err: String(err) });
+    i.warn('agent runtime refresh failed', { dir: paths.dir, error: err });
     return false;
   }
 }

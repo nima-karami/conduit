@@ -295,7 +295,7 @@ export function createActivityLog(deps: {
       io.remove(day);
       return true;
     } catch (error) {
-      warn(`activity purge could not remove ${day}`, error);
+      warn('activity purge could not remove a day file', error);
       return false;
     }
   }

@@ -741,7 +741,7 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
         deps.warn('requests.json is unreadable; starting empty, and the next save replaces it');
       }
       if (parsed.dropped > 0) {
-        deps.warn(`dropped ${parsed.dropped} unreadable request(s) from requests.json`);
+        deps.warn('dropped unreadable requests from requests.json', { dropped: parsed.dropped });
       }
       queue.load(parsed.file.requests);
     },

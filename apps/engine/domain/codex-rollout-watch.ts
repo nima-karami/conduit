@@ -165,7 +165,7 @@ export function createCodexRolloutWatch(deps: CodexWatchDeps): CodexWatch {
             if (error)
               deps.log.warn('rollout folder watch failed', {
                 dir,
-                error: String(error),
+                error,
               });
             reconcile();
           },
@@ -177,7 +177,7 @@ export function createCodexRolloutWatch(deps: CodexWatchDeps): CodexWatch {
           openWarned.add(dir);
           deps.log.warn('could not watch rollout folder', {
             dir,
-            error: String(err),
+            error: err,
           });
         }
         return;
@@ -196,7 +196,7 @@ export function createCodexRolloutWatch(deps: CodexWatchDeps): CodexWatch {
     } catch (err) {
       deps.log.warn('could not list rollout folder', {
         dir,
-        error: String(err),
+        error: err,
       });
     }
   };
@@ -457,7 +457,7 @@ export function createCodexRolloutWatch(deps: CodexWatchDeps): CodexWatch {
         s.posture = { ...s.posture, freshness: 'stale' };
         if (s.linked) deps.onPosture(sessionId, s.ids);
       }
-      deps.log.warn('rollout read failed', { file, error: String(err) });
+      deps.log.warn('rollout read failed', { file, error: err });
     } finally {
       s.reading = false;
       if (s.readAgain && current()) {

@@ -135,7 +135,10 @@ export function loadAgentsConfig(file: string, opts: AgentsConfigOpts): AgentsCo
     return fallback();
   }
   if (raw.length > MAX_AGENTS)
-    opts.warn(`agents.json has ${raw.length} entries; only the first ${MAX_AGENTS} are read`);
+    opts.warn('agents.json has too many entries; the rest are not read', {
+      count: raw.length,
+      read: MAX_AGENTS,
+    });
 
   const defs: AgentDefinition[] = [];
   const briefs = new Map<string, AgentBriefSource>();
@@ -143,7 +146,7 @@ export function loadAgentsConfig(file: string, opts: AgentsConfigOpts): AgentsCo
   for (const [index, entry] of raw.slice(0, MAX_AGENTS).entries()) {
     const parsed = parseEntry(entry, opts.warn);
     if (!parsed.ok) {
-      opts.warn(`agent entry ${index} dropped: ${parsed.reason}`);
+      opts.warn('agent entry dropped', { index, reason: parsed.reason });
       continue;
     }
     const { def } = parsed;

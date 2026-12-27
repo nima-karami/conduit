@@ -366,7 +366,7 @@ export function createShimEndpoint(opts: {
       reader.write(chunk, () => socket.writable && !closing);
     });
     socket.on('error', (err) =>
-      opts.log.debug('conduit-mcp', 'endpoint socket error', { id, err: String(err) }),
+      opts.log.debug('conduit-mcp', 'endpoint socket error', { id, error: err }),
     );
     socket.on('close', () => {
       sockets.delete(socket);
@@ -384,7 +384,7 @@ export function createShimEndpoint(opts: {
           // A socket file left by a crashed server would make listen fail with EADDRINUSE.
           await fs.promises.rm(opts.path, { force: true });
         } catch (err) {
-          opts.log.warn('conduit-mcp', 'endpoint path prep failed', { err: String(err) });
+          opts.log.warn('conduit-mcp', 'endpoint path prep failed', { error: err });
           return { ok: false, error: toolError('host_unavailable', 'endpoint path unusable') };
         }
       }
@@ -403,7 +403,7 @@ export function createShimEndpoint(opts: {
         server.listen(opts.path, () => {
           server.off('error', onError);
           server.on('error', (err) =>
-            opts.log.warn('conduit-mcp', 'endpoint server error', { err: String(err) }),
+            opts.log.warn('conduit-mcp', 'endpoint server error', { error: err }),
           );
           resolve({ ok: true, value: undefined });
         });
