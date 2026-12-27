@@ -1750,6 +1750,56 @@ describe('LspManager — Workspace Trust (spec 2026-09-23-workspace-trust)', () 
       expect(JSON.stringify(t.statuses)).not.toContain('/real');
     });
 
+    it('names a place in another module by the folder as it was opened', async () => {
+      const t = setup({ roots: ['/p/link'], files: ['/p/link/m/go.mod'], trusted: [] });
+      t.trust.store = { trusted: [], links: [{ path: '/p/link', real: '/real/project' }] };
+      t.deps.realRoot = (path) => path.replace(/^\/p\/link/, '/real/project');
+      t.realpaths.set('/p/link', '/real/project');
+      t.realpaths.set('/p/link/m', '/real/project/m');
+      t.targets.set('/p/link/other/x.go', 'package other');
+      await t.open('/p/link/m/main.go');
+      await t.ready();
+      t.servers[0]?.answers.set('textDocument/definition', () => [
+        { ...DEF[0], uri: 'file:///real/project/other/x.go' },
+      ]);
+      const reply = await t.req('/p/link/m/main.go', 'definition');
+      expect(reply).toMatchObject({ locations: [{ path: '/p/link/other/x.go' }] });
+      expect(JSON.stringify(reply)).not.toContain('/real');
+    });
+
+    it('gives two servers of one name an id each', async () => {
+      const { t, to } = linked();
+      const first = await t.open('/p/link/main.go');
+      await flush();
+      await answer(t, 'trust');
+      to['/p/link'] = '/real/other';
+      t.realpaths.set('/p/link', '/real/other');
+      const second = await t.open('/p/link/b.go');
+      expect(first).toMatchObject({ serverKey: 'go:/p/link' });
+      expect(second).toMatchObject({ serverKey: 'go:/p/link#2' });
+    });
+
+    it('asks nothing by itself after trust was removed, also while the server stops', async () => {
+      const { t } = linked();
+      t.deps.documentIdentity = (file) => file;
+      await t.open('/p/link/main.go');
+      await flush();
+      await answer(t, 'trust');
+      await t.ready();
+      const stopped = Promise.withResolvers<void>();
+      t.servers[0]?.stop.mockImplementationOnce(() => stopped.promise);
+      await t.send(1, 'e1', { type: 'lsp:trustRevoke', path: '/p/link' });
+      expect(await t.req('/p/link/main.go', 'hover')).toMatchObject({ reason: 'restricted' });
+      stopped.resolve();
+      await flush();
+      t.mgr.dropDocument(1, '/p/link/main.go');
+      await flush();
+      await t.open('/p/link/main.go');
+      await t.show(['/p/link/main.go']);
+      await flush();
+      expect(prompt(t)).toBeNull();
+    });
+
     it('asks once more about a link trusted before its real folder was kept', async () => {
       const { t } = linked(['/p/link']);
       await t.open('/p/link/main.go');

@@ -144,6 +144,7 @@ interface ServerRecord {
   lexicalRoot: string;
   /** The folder a Workspace Trust decision is asked about (the writeRoot holding the root). */
   workspaceRoot: string;
+  realWorkspace: string;
   adHoc: boolean;
   state: LspServerState;
   progress: string | undefined;
@@ -421,6 +422,8 @@ export class LspManager {
       return false;
     }
     if (!rec.handle) return false;
+    // Already on its way out: its trust was removed, and that was an answer.
+    if (rec.stopping) return true;
     this.applyTrust();
     // Nobody declined the folder that the link leads to now.
     this.denied.delete(this.folderId(rec.workspaceRoot));
@@ -777,6 +780,15 @@ export class LspManager {
 
   // ---------- servers ----------
 
+  /** A link that moved leaves a server of the same name behind for a while. */
+  private publicKeyFor(name: string, client?: ClientKey): string {
+    const own = [...this.servers.values()].filter((rec) => rec.client === client);
+    const taken = new Set(own.map((rec) => rec.publicKey));
+    let key = name;
+    for (let n = 2; taken.has(key); n++) key = `${name}#${n}`;
+    return key;
+  }
+
   private ensureRecord(
     root: ServerRoot,
     spec: LanguageServerSpec,
@@ -789,18 +801,21 @@ export class LspManager {
       if (existing.state === 'restricted' && !existing.handle) {
         existing.lexicalRoot = root.root;
         existing.workspaceRoot = root.workspaceRoot;
+        existing.realWorkspace = root.realWorkspace;
       }
       return existing;
     }
+    const owner = this.deps.documentIdentity ? client : undefined;
     const rec: ServerRecord = {
       key,
       // Not `root.key`: that says where a link leads.
-      publicKey: serverKeyFor(primaryLanguageId(spec), root.root),
-      client: this.deps.documentIdentity ? client : undefined,
+      publicKey: this.publicKeyFor(serverKeyFor(primaryLanguageId(spec), root.root), owner),
+      client: owner,
       spec,
       realRoot: root.realRoot,
       lexicalRoot: root.root,
       workspaceRoot: root.workspaceRoot,
+      realWorkspace: root.realWorkspace,
       adHoc: root.adHoc,
       state: 'stopped',
       progress: undefined,
@@ -1588,6 +1603,14 @@ export class LspManager {
     return this.locationsReply(client, rec, result as Parameters<typeof toLocations>[0], signal);
   }
 
+  /** Another module of the same project is outside this server's root. */
+  private asOpened(rec: ServerRecord, path: string): string {
+    const { platform } = this.deps;
+    return isWithin(path, rec.realRoot, platform)
+      ? toLexicalPath(path, rec.realRoot, rec.lexicalRoot, platform)
+      : toLexicalPath(path, rec.realWorkspace, rec.workspaceRoot, platform);
+  }
+
   private async locationsReply(
     client: ClientKey,
     rec: ServerRecord,
@@ -1595,7 +1618,7 @@ export class LspManager {
     signal: AbortSignal,
   ): Promise<LspReply> {
     const locations = toLocations(result).map((l) => ({
-      path: toLexicalPath(l.path, rec.realRoot, rec.lexicalRoot, this.deps.platform),
+      path: this.asOpened(rec, l.path),
       range: l.range,
     }));
     if (locations.length === 0) return { kind: 'empty', adHocRoot: rec.adHoc };
