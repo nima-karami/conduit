@@ -2,11 +2,20 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { REQ_STR } from '../requests/request-strings';
 import { type filterOptions, NO_FILTERS } from '../requests/request-view-model';
 import { NeedsYouMenu, type NeedsYouMenuProps } from './needs-you-menu';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    },
+  );
 });
 
 const OPTIONS: ReturnType<typeof filterOptions> = {
@@ -53,7 +62,7 @@ function must<T>(v: T | null | undefined): T {
 }
 
 const trigger = () => must(host.querySelector<HTMLButtonElement>('button.needs-menu__trigger'));
-const menus = () => Array.from(host.querySelectorAll<HTMLElement>('[role="menu"]'));
+const menus = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menu"]'));
 /** The items of one menu level: a submenu's items belong to it, not to the menu around it. */
 const itemsOf = (menu: HTMLElement) =>
   Array.from(menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')).filter(
@@ -61,7 +70,7 @@ const itemsOf = (menu: HTMLElement) =>
   );
 const itemNamed = (role: string, name: string) =>
   must(
-    Array.from(host.querySelectorAll<HTMLElement>(`[role="${role}"]`)).find((el) =>
+    Array.from(document.querySelectorAll<HTMLElement>(`[role="${role}"]`)).find((el) =>
       (el.textContent ?? '').trim().startsWith(name),
     ),
   );
@@ -74,6 +83,35 @@ const open = () => click(trigger());
 const active = () => must(document.activeElement as HTMLElement | null);
 
 describe('NeedsYouMenu', () => {
+  it('Tab from the menu or a submenu goes on from the trigger and closes it', () => {
+    mount(props());
+    for (const isSub of [false, true]) {
+      open();
+      if (isSub) click(itemNamed('menuitem', REQ_STR.filterSection.session));
+      expect(menus()).toHaveLength(isSub ? 2 : 1);
+      const from = active();
+      expect(from.closest('[role="menu"]')).not.toBeNull();
+      const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      let before: Element | null = null;
+      // The browser moves on from here, right after the last listener.
+      window.addEventListener('keydown', () => (before = document.activeElement), { once: true });
+      act(() => void from.dispatchEvent(tab));
+      expect(before).toBe(trigger());
+      expect(tab.defaultPrevented).toBe(false);
+      expect(menus()).toHaveLength(0);
+    }
+  });
+
+  it('lights the rows of the submenu it goes to straight from another', () => {
+    mount(props());
+    open();
+    click(itemNamed('menuitem', REQ_STR.filterSection.session));
+    click(itemNamed('menuitem', REQ_STR.filterSection.type));
+    const row = itemsOf(menus()[1])[0];
+    act(() => void row.dispatchEvent(new Event('pointermove', { bubbles: true })));
+    expect(row.hasAttribute('data-lit')).toBe(true);
+  });
+
   it('opens from the trigger and closes on Esc, returning focus', () => {
     mount(props());
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
@@ -146,11 +184,11 @@ describe('NeedsYouMenu', () => {
   it('Escape in a submenu returns to its row and keeps the menu open', () => {
     mount(props());
     open();
-    press(itemNamed('menuitem', 'Type'), 'ArrowRight');
+    press(itemNamed('menuitem', REQ_STR.filterSection.type), 'ArrowRight');
     press(active(), 'Escape');
 
     expect(menus()).toHaveLength(1);
-    expect(active()).toBe(itemNamed('menuitem', 'Type'));
+    expect(active()).toBe(itemNamed('menuitem', REQ_STR.filterSection.type));
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
   });
 
@@ -176,7 +214,7 @@ describe('NeedsYouMenu', () => {
     mount(p);
     open();
 
-    press(itemNamed('menuitem', 'Lead group'), 'ArrowRight');
+    press(itemNamed('menuitem', 'Parent group'), 'ArrowRight');
     expect(itemNamed('menuitemcheckbox', 'Three-process lead')).toBeTruthy();
     press(active(), 'ArrowLeft');
 
@@ -200,7 +238,7 @@ describe('NeedsYouMenu submenu placement', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
-      const width = this.classList.contains('needs-menu__menu--sub') ? 220 : 224;
+      const width = 224;
       return { left, right: left + width, top: 100, bottom: 130, width, height: 90 } as DOMRect;
     });
   const submenu = () => {
@@ -213,12 +251,12 @@ describe('NeedsYouMenu submenu placement', () => {
   it('opens to the left when the window has no room on the right', () => {
     boxAt(window.innerWidth - 232);
     mount(props());
-    expect(submenu().style.left).toBe('-220px');
+    expect(submenu().style.left).toBe(`${window.innerWidth - 232 - 224}px`);
   });
 
   it('opens to the right when it fits there', () => {
     boxAt(40);
     mount(props());
-    expect(submenu().style.left).toBe('224px');
+    expect(submenu().style.left).toBe('264px');
   });
 });

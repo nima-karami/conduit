@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { finishScenario, openNeedsYou, phase, pollUntil } from '../../harness.mjs';
-import { showAgents, showMachines } from '../../helpers/dashboard.mjs';
+import { machineRow, showAgents, showMachines } from '../../helpers/dashboard.mjs';
 import { withSharedMachine } from '../../helpers/people.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
 import { checkRemoteAgent, checkStartedTerminal, chooseRemoteAgent } from './remote-start.mjs';
 
 async function guestStart({ page, guest, person, bName, remote, peer, owner, directory }) {
   phase('cancel the warning and verify the Guest still has only View');
-  await person.press('Enter');
+  await person.click();
   const sam = page.getByRole('article', { name: 'Sam' });
   const grant = sam.getByRole('button', { name: `Sam’s access to ${bName}` });
   const access = async () =>
@@ -104,7 +104,10 @@ async function guestStart({ page, guest, person, bName, remote, peer, owner, dir
   assert.equal(grants[0].who, owner.id);
   assert(grants[0].at <= start.at);
   await page.getByRole('tab', { name: 'Activity', exact: true }).click();
-  const row = page.locator('.activity li').filter({ hasText: /Sam started / });
+  const row = page.locator('.ptable__row').filter({
+    has: page.getByRole('rowheader', { name: 'Sam', exact: true }),
+    hasText: /started /,
+  });
   await visibleBox(page, row, 'Guest start in Activity');
   assert.equal(
     await row.locator('time').getAttribute('datetime'),
@@ -134,12 +137,11 @@ async function guestStart({ page, guest, person, bName, remote, peer, owner, dir
   const machine = (await guest.directory()).machines.find(({ id }) => id === guest.local);
   assert(machine?.name);
   const machines = await showMachines(page);
-  await machines.content
-    .getByRole('article', { name: machine.name, exact: true })
+  await machineRow(machines.content, machine.name)
     .filter({ has: page.locator('svg.lucide-lock') })
     .waitFor();
   const { content } = await showAgents(page);
-  await content.getByRole('treeitem').filter({ hasText: entry.title }).click();
+  await content.locator('.agent-row').filter({ hasText: entry.title }).click();
   await page.locator('.xterm:visible').waitFor();
   await guest.call('POST networks/:id/leave', { params });
   assert(

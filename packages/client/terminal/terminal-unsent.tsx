@@ -53,8 +53,7 @@ function Notice({ sessionId, ended, ready, onSent, data }: Props & { data: strin
   const card = useRef<HTMLDivElement>(null);
   useSurface(card, {
     id: `unsent:${sessionId}`,
-    layer: 'menu',
-    home: 'main',
+    layer: 'toast',
     shows: shown ? 'text' : '',
   });
   const more = data.length - DRAWN;

@@ -192,6 +192,8 @@
 }
 .lib-field,
 .lib-field-inline {
+  /* The role chips are placed by their offsets in it (../../motion/chips.ts). */
+  position: relative;
   flex-wrap: wrap;
   gap: 7px;
 }

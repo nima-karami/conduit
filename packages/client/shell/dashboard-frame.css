@@ -215,6 +215,9 @@
   box-shadow: var(--focus-ring-field);
   outline: var(--focus-outline);
 }
+.dash__search > svg {
+  flex: none;
+}
 .dash__search input {
   flex: 1;
   min-width: 0;
@@ -229,6 +232,82 @@
 .dash__search input:focus-visible {
   outline: none;
   box-shadow: none;
+}
+/* The field opens out of its icon and goes back into it: its width, and the icon and words in it,
+   all in one movement. */
+.dash__search[data-grows] {
+  overflow: hidden;
+  animation: dash-search-opens calc(0.36s * var(--motion)) var(--ease-spring) backwards;
+}
+@keyframes dash-search-opens {
+  from {
+    flex-grow: 0;
+    flex-basis: 28px;
+    padding-inline: 6px;
+    border-color: transparent;
+  }
+}
+.iconbtn[data-shrinks] {
+  animation: dash-search-shrinks calc(0.3s * var(--motion)) var(--ease-spring) backwards;
+}
+.iconbtn[data-shrinks] > svg {
+  animation: dash-search-icon calc(0.3s * var(--motion)) var(--ease-spring) backwards;
+}
+@keyframes dash-search-shrinks {
+  from {
+    width: 240px;
+    box-shadow: inset 0 0 0 1px var(--border-2);
+  }
+}
+/* Where the icon stands at the field's start, from the middle of a button as wide as the field. */
+@keyframes dash-search-icon {
+  from {
+    translate: -106px;
+  }
+}
+/* Asked for in "…": it leaves from there, over the icons in between, and takes no room at first. */
+.dash__search[data-grows="back"] {
+  position: relative;
+  z-index: 1;
+  animation-name: dash-search-leaves;
+}
+@keyframes dash-search-leaves {
+  from {
+    flex-basis: 28px;
+    margin-inline-start: -32px;
+    padding-inline: 6px;
+    translate: var(--seek-from, 0px);
+    background-color: var(--panel);
+  }
+  70% {
+    background-color: var(--panel);
+  }
+}
+/* Sized by `width`: the tools take their width from what their items hold, not from a basis. */
+.dash__search--back {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 240px;
+  overflow: hidden;
+  pointer-events: none;
+  animation: dash-search-returns calc(0.3s * var(--motion)) ease-in-out forwards;
+}
+.dash__search--back[hidden] {
+  display: none;
+}
+@keyframes dash-search-returns {
+  from {
+    background-color: var(--panel);
+  }
+  to {
+    width: 28px;
+    margin-inline-start: -32px;
+    padding-inline: 6px;
+    translate: var(--seek-from, 0px);
+    opacity: 0;
+    background-color: var(--panel);
+  }
 }
 .dash__head .viewmenu__trigger[data-on]::after {
   content: "";
@@ -264,6 +343,22 @@
   /* A theme's panel may be see-through, and this one lies over the page's own text. */
   background: linear-gradient(var(--panel), var(--panel)), var(--ground);
   box-shadow: var(--elev-3);
+}
+
+/* A table's icons are all one size, and one in use wears the accent. */
+.dash__head--table .dash__tools {
+  gap: 4px;
+}
+.dash__head--table .viewmenu__trigger {
+  width: 28px;
+  height: 28px;
+}
+.dash__head--table .dash__tools .iconbtn:is([aria-expanded="true"], [data-on]) {
+  background: var(--state-sel-bg);
+  color: var(--state-on-fg);
+}
+.dash__head--table .viewmenu__trigger[data-on]::after {
+  content: none;
 }
 
 /* ---------- phone (NT6_01, NT6_02): one surface, edge to edge ---------- */

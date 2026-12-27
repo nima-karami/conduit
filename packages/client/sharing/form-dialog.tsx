@@ -44,7 +44,7 @@ export function FormDialog({
   const titleId = useId();
   useFocusTrap(frame);
   return (
-    <ModalLayer onDismiss={busy ? undefined : onClose}>
+    <ModalLayer pops onDismiss={busy ? undefined : onClose}>
       <form
         ref={frame}
         className="modal ns sharing"

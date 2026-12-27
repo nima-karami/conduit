@@ -35,6 +35,8 @@ function setup() {
   const run = vi.fn(async () => ({ ok: true, value: { ok: true, value: {} } }));
   const directory = { machines: [machine], sessions: [session] };
   const port = signedInNetwork({
+    cloud: () => null,
+    local: {} as never,
     view: () => ({ machine: here, person, directory: () => directory, calls: { run } as never }),
     onChange: () => () => {},
     sessionOf: (handle) => (handle === 'claude-1' ? 'lead' : null),

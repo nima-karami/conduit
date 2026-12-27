@@ -18,8 +18,11 @@ const actions = {
   open: fn(),
   menu: fn(),
   canMove: () => true,
+  canDrop: () => false,
+  drop: fn(),
   drag: fn(),
   renaming: null,
+  menuOn: null,
   renamed: fn(),
 };
 const meta = {

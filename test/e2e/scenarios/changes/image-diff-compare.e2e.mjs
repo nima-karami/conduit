@@ -91,7 +91,7 @@ async function geometry(card) {
 async function checkReview(page) {
   await page.locator(`.rightpane .review__navrow[data-path="${PATH}"] .review__navbtn`).click();
   const card = page.locator(`.review .rcard[data-path="${PATH}"]`);
-  await card.getByRole('button', { name: 'Side by side', exact: true }).click();
+  await card.getByRole('radio', { name: 'Side by side', exact: true }).click();
   await card.locator('.imgstage__img--ready').first().waitFor({ state: 'attached' });
   await card
     .locator('.imgdiff img')

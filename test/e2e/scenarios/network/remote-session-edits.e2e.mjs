@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { finishScenario, hcTerminalOf, ownHc, phase, pollUntil } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { openAgentOnMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
@@ -15,10 +15,7 @@ try {
     });
     assert((await peer.c2.call('sessions.start', { sessionId })).ok);
     const { content } = await showMachines(page);
-    await content
-      .getByRole('article', { name: bName, exact: true })
-      .getByRole('button', { name, exact: true })
-      .click();
+    await openAgentOnMachine(content, bName, name);
     const row = page.locator(`.session[data-sessionid="machine:${remote}:${sessionId}"]`);
     const snapshot = () => peer.c2.call('events.subscribe');
     const choose = async (label) => {

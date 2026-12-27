@@ -77,7 +77,7 @@ export const DraftChanges: Story = {
   play: async ({ canvas }) => {
     const draft = await canvas.findByDisplayValue(reviewDraft.draft);
     await userEvent.type(draft, ' Include the packing report.');
-    await userEvent.click(await canvas.findByRole('button', { name: 'Changes' }));
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Changes' }));
     await expect(await canvas.findByText('1 line changed')).toBeVisible();
   },
 };

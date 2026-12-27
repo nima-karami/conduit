@@ -17,7 +17,9 @@ try {
       ),
     );
     const inNavigation = nav.getByRole('button', { name: /^Checkout review\b/ });
-    const group = content.getByRole('region', { name, exact: true });
+    await content.getByRole('button', { name: 'Group', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Space', exact: true }).click();
+    const group = content.getByRole('row', { name, exact: true });
     const heading = group.getByRole('button', { name, exact: true });
     await visibleBox(page, heading, 'Shared space in Agents');
     assert.equal(await inNavigation.count(), 0);

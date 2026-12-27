@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finishScenario, logicalLines, phase, pollUntil, showRightView } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import {
+  machineRow,
+  openAgentOnMachine,
+  runningAgent,
+  showMachines,
+} from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { observeTerminals, removeGuest, withSharedMachine } from '../../helpers/people.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
@@ -15,7 +20,8 @@ const seen = async (page, id, text) =>
 
 async function openViewer(page, card, id) {
   await observeTerminals(page);
-  await card.getByRole('button', { name, exact: true }).click();
+  await card.locator('.machine-row__title').click();
+  await runningAgent(page, name).click();
   await visibleBox(
     page,
     page.locator('.terminal-grid-scroll:visible').filter({ has: page.locator('.xterm') }),
@@ -67,11 +73,7 @@ try {
           await login();
           phase('open the same shared terminal and file in the guest’s browser');
           const { content } = await showMachines(page);
-          const browser = await openViewer(
-            page,
-            content.getByRole('article', { name: bName, exact: true }),
-            id,
-          );
+          const browser = await openViewer(page, machineRow(content, bName), id);
 
           phase('close the guest’s file and terminal in both clients within five seconds');
           const { promise: removedAt, resolve: removingAt } = Promise.withResolvers();
@@ -94,10 +96,7 @@ try {
           phase('confirm new output on the owner side after the guest views close');
           writeFileSync(path, 'AfterRemoval');
           const machines = await showMachines(owner);
-          await machines.content
-            .getByRole('article', { name: bName, exact: true })
-            .getByRole('button', { name, exact: true })
-            .click();
+          await openAgentOnMachine(machines.content, bName, name);
           await owner.locator('.xterm:visible').click();
           await owner.keyboard.insertText('AfterRemoval');
           assert(

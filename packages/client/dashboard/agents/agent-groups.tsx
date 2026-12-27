@@ -1,10 +1,7 @@
-import { UserPlus } from 'lucide-react';
 import { type DragEvent, useState } from 'react';
 import { useMenuButton } from '../../components/menu-button';
-import { PersonMark } from '../../components/person-mark';
 import { IconMore, IconPlus } from '../../icons';
-import { useDialogs, useDirectory, useNavigation } from '../../shell/seams';
-import { useWindowSize } from '../../shell/window-size';
+import { useDialogs, useNavigation } from '../../shell/seams';
 import type { AgentActions } from './agent-actions';
 import { AgentList } from './agent-list';
 import type { AgentGroup, Space } from './agent-tree';
@@ -40,7 +37,7 @@ export function NewAgentIn({ space }: { space: Space }) {
   );
 }
 
-function SpaceMenu({ space, actions }: { space: Space; actions: AgentActions }) {
+export function SpaceMenu({ space, actions }: { space: Space; actions: AgentActions }) {
   const items = actions.spaceMenu(space);
   const { pressed, menu } = useMenuButton(() => items);
   if (items.length === 0) return null;
@@ -58,21 +55,18 @@ function SpaceMenu({ space, actions }: { space: Space; actions: AgentActions }) 
 function Group({ group, actions }: { group: AgentGroup; actions: AgentActions }) {
   const { space } = group;
   const { go } = useNavigation();
-  const { share } = useDialogs();
-  const me = useDirectory()?.me;
-  const phone = useWindowSize() === 'phone';
-  const known = useDirectory()?.people ?? [];
   const [over, setOver] = useState(false);
   const name = space?.name ?? AGENTS_STR.noSpace;
   const { dragged } = actions;
-  const takes = space !== null && dragged !== null && dragged.session.space !== space.id;
-  const people = space ? [...new Set([space.owner, ...space.people])] : [];
+  const takes = space !== null && dragged !== null && actions.canPlace(dragged, space);
   return (
     <section
       className="agents-page__group"
       aria-label={name}
       data-drop={(takes && over) || undefined}
       onDragOver={(e: DragEvent) => {
+        // An agent under the pointer takes it as its subagent.
+        if (e.defaultPrevented) return setOver(false);
         if (!takes) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
@@ -83,7 +77,7 @@ function Group({ group, actions }: { group: AgentGroup; actions: AgentActions })
       }}
       onDrop={(e: DragEvent) => {
         setOver(false);
-        if (!takes) return;
+        if (!takes || e.defaultPrevented) return;
         e.preventDefault();
         actions.drag(null);
         actions.move(dragged, space);
@@ -103,39 +97,13 @@ function Group({ group, actions }: { group: AgentGroup; actions: AgentActions })
             <span className="agents-page__space-name">{name}</span>
           )}
         </h2>
-        {!phone && space && (
-          <>
-            {/* Ahead of the people, so that nothing moves when they show. */}
-            <span className="agents-page__tools">
-              {space.owner === me && (
-                <button
-                  type="button"
-                  className="iconbtn"
-                  title={AGENTS_STR.shareSpace(name)}
-                  aria-label={AGENTS_STR.shareSpace(name)}
-                  onClick={() => share({ kind: 'space', id: space.id })}
-                >
-                  <UserPlus size={16} aria-hidden />
-                </button>
-              )}
-              <NewAgentIn space={space} />
-              <SpaceMenu space={space} actions={actions} />
-            </span>
-            <span className="agents-page__people">
-              {people.map((id) => {
-                const person = known.find((entry) => entry.id === id);
-                return person && <PersonMark key={id} person={person} />;
-              })}
-            </span>
-          </>
-        )}
       </div>
       {group.count > 0 && <AgentBlocks group={group} actions={actions} />}
     </section>
   );
 }
 
-/** Every agent, under its space. */
+/** A phone's list: every agent, under its space. */
 export function AgentGroups({
   groups,
   actions,

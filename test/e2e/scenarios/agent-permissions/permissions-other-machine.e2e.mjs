@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { finishScenario, openNeedsYou, phase, pollUntil } from '../../harness.mjs';
 import { askingAgent } from '../../helpers/asking-agent.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { openAgentOnMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { assignProfileCas } from '../../helpers/permissions-policy-helpers.mjs';
 import { pickOption } from '../../helpers/select-helpers.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
@@ -20,10 +20,7 @@ try {
     });
     assert((await peer.c2.call('sessions.start', { sessionId })).ok);
     const { content } = await showMachines(page);
-    await content
-      .getByRole('article', { name: bName, exact: true })
-      .getByRole('button', { name, exact: true })
-      .click();
+    await openAgentOnMachine(content, bName, name);
     const id = `machine:${remote}:${sessionId}`;
     const row = page.locator(`.session[data-sessionid="${id}"]`);
     await visibleBox(page, row, 'session of the other machine');

@@ -47,7 +47,7 @@ export function ConflictDialog({
     : '';
 
   return (
-    <ModalLayer onDismiss={() => onResolve({ action: 'cancel', applyToAll })}>
+    <ModalLayer pops onDismiss={() => onResolve({ action: 'cancel', applyToAll })}>
       <div className="confirm" role="alertdialog" aria-modal onClick={(e) => e.stopPropagation()}>
         <span className="confirm__title">“{prompt.name}” already exists</span>
         <p className="confirm__msg">

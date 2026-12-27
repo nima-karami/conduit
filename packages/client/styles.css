@@ -314,8 +314,15 @@ input:where(
 
 /* Controls whose own corners differ from the default ring radius keep their shape. */
 .omnibar:focus-visible {
+  outline: none;
+  border-radius: var(--r-ctl);
+  box-shadow: none;
+}
+/* The ring goes along with the field drawn (motion/gliding-field.css). */
+.omnibar:focus-visible::before {
   outline: var(--focus-outline);
   outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 .tab:focus-visible {
   border-radius: var(--r-round);
@@ -704,13 +711,13 @@ body.resizing .panel__resize::after {
   width: clamp(220px, 38%, 460px);
   max-width: 460px;
   height: var(--density-topctl-h);
-  padding: 0 12px 0 14px;
+  padding: 0 13px 0 15px;
   font-size: calc(13px * var(--font-scale));
   line-height: 1;
   color: var(--text-dim);
-  /* A recessed field on the topbar surface, drawn with the neutral overlay wash. */
-  background: rgba(var(--overlay), 0.05);
-  border: 1px solid transparent;
+  /* Its fill, edge and ring are drawn by motion/gliding-field.css. */
+  background: none;
+  border: 0 solid transparent;
   border-radius: var(--r-ctl);
   cursor: text;
   transition:
@@ -1017,8 +1024,8 @@ body.resizing .panel__resize::after {
   max-height: calc(100vh - 96px);
   display: flex;
   flex-direction: column;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
 }
@@ -1129,9 +1136,19 @@ body.resizing .panel__resize::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.selectfield__note {
+  margin-inline-start: 4px;
+  color: var(--text-dim);
+}
 .selectfield__caret {
   flex: 0 0 auto;
   color: var(--text-dim);
+}
+[aria-expanded="true"] > :is(.selectfield__caret, .gh__reffilter-caret) {
+  transform: rotate(180deg);
+}
+:root[data-motion="full"] :is(.selectfield__caret, .gh__reffilter-caret) {
+  transition: transform calc(0.28s * var(--motion)) cubic-bezier(0.3, 1.5, 0.5, 1);
 }
 .modal__actions {
   display: flex;
@@ -1317,6 +1334,8 @@ body.resizing .panel__resize::after {
 /* ---------- Spaces (sidebar-agent-tree spec §3) ----------
    A Space row is a filter button: a name and a count. */
 .spaces {
+  /* The moving rows measure from here (motion/moving-rows.ts). */
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
@@ -1418,7 +1437,7 @@ body.resizing .panel__resize::after {
   --agent-step: 20px;
 }
 .agents {
-  /* The moving rows measure from here (sessions/use-moving-rows.ts). */
+  /* The moving rows measure from here (motion/moving-rows.ts). */
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1451,6 +1470,12 @@ body.resizing .panel__resize::after {
   display: flex;
   align-items: center;
   opacity: 0.7;
+}
+.proj__chevron svg {
+  transition: transform calc(0.3s * var(--motion)) var(--ease-spring);
+}
+.proj__chevron--open {
+  transform: rotate(90deg);
 }
 .proj__name {
   flex: 1 1 auto;
@@ -1607,6 +1632,14 @@ body.resizing .panel__resize::after {
 .session__waiting:hover {
   color: var(--text);
 }
+.session__moving {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  width: 14px;
+  height: 20px;
+  color: var(--text-dim);
+}
 .session__fold {
   flex: 0 0 auto;
   height: 20px;
@@ -1659,7 +1692,7 @@ body.resizing .panel__resize::after {
   }
 }
 .session__chev {
-  transition: transform calc(0.12s * var(--motion));
+  transition: transform calc(0.3s * var(--motion)) var(--ease-spring);
 }
 .session__chev--open {
   transform: rotate(90deg);
@@ -1893,8 +1926,6 @@ body.resizing .panel__resize::after {
 .editor-group > .tabbar-wrap .tab {
   /* Half the strip at most, so a corner and the curve under it never overlap in Compact. */
   --join: min(var(--tab-join), var(--density-tabbar-h) / 2);
-  --tab-fill: transparent;
-  --tab-line: transparent;
   /* A tab fills its strip, which clips anything outside it. */
   --focus-ring: var(--focus-ring-inset);
   height: var(--density-tabbar-h);
@@ -1920,11 +1951,26 @@ body.resizing .panel__resize::after {
 .editor-group > .tabbar-wrap .tab:focus-visible {
   z-index: 2;
 }
-.editor-group > .tabbar-wrap .tab:hover {
-  --tab-fill: var(--state-hover-bg);
+/* Only the open tab is one with the panel. Any other lights up inside the strip, on its own: at
+   the start of the strip the panel's corner curves away under it. */
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current) {
+  isolation: isolate;
+  background: transparent;
 }
-.editor-group > .tabbar-wrap .tab:active {
-  --tab-fill: var(--state-press-bg);
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 5px 5px 6px;
+  border-radius: var(--tab-corner);
+  transition: background calc(0.12s * var(--motion));
+  pointer-events: none;
+}
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current):hover::before {
+  background: var(--state-hover-bg);
+}
+.editor-group > .tabbar-wrap .tab:not(.tab--active, .tab--current):active::before {
+  background: var(--state-press-bg);
 }
 .editor-group > .tabbar-wrap .tab:is(.tab--active, .tab--current) {
   --tab-fill: var(--panel);
@@ -1936,7 +1982,7 @@ body.resizing .panel__resize::after {
 }
 /* The curves on both sides that lead a tab into the bar. At the start of the strip the left one
    falls outside it and is clipped, so a first tab runs straight down. */
-.editor-group > .tabbar-wrap .tab::after {
+.editor-group > .tabbar-wrap .tab:is(.tab--active, .tab--current)::after {
   content: "";
   position: absolute;
   inset: auto calc(-1 * var(--join)) 0;
@@ -2529,10 +2575,6 @@ body.resizing .panel__resize::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.repo-picker-menu__nocheck {
-  display: inline-block;
-  width: 13px;
-}
 .repo-picker-menu__text {
   display: flex;
   flex-direction: column;
@@ -2558,7 +2600,10 @@ body.resizing .panel__resize::after {
 
 /* ---------- branch switcher (branch chip menu) ---------- */
 .git-branch-menu {
+  display: flex;
+  flex-direction: column;
   min-width: 220px;
+  min-height: 0;
 }
 .git-branch-menu__filter {
   width: 100%;
@@ -2571,11 +2616,6 @@ body.resizing .panel__resize::after {
   color: var(--text);
   font: inherit;
   font-size: calc(13px * var(--font-scale));
-}
-.git-branch-menu__check {
-  flex: none;
-  margin-inline-start: auto;
-  color: var(--accent);
 }
 .git-branch-menu__name {
   overflow: hidden;
@@ -2667,8 +2707,8 @@ body.resizing .panel__resize::after {
 .compare-dialog {
   width: 560px;
   max-width: calc(100vw - 48px);
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
   padding: 0 24px 20px;
@@ -2737,8 +2777,9 @@ body.resizing .panel__resize::after {
   cursor: pointer;
 }
 .cmp-combo__menu {
-  max-height: 280px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  max-height: min(280px, var(--popover-room, 100vh));
   padding: 6px;
 }
 .cmp-combo__grouphead {
@@ -2997,11 +3038,6 @@ body.resizing .panel__resize::after {
 }
 .gh__reffilter-icon {
   flex: 0 0 auto;
-}
-/* Reserve the check column so labels align whether or not a row is the active ref. */
-.gh__reffilter-checkpad {
-  display: inline-block;
-  width: 13px;
 }
 .gh__reffilter:focus-visible {
   box-shadow: var(--focus-ring);
@@ -3479,6 +3515,17 @@ body.gh-resizing {
 .termpane .xterm .xterm-viewport {
   background-color: transparent;
 }
+/* Letters typed to another machine, until that machine shows them itself (typing-overlay.ts). */
+.typing-overlay {
+  position: absolute;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+.typing-overlay > span {
+  position: absolute;
+  inset-block: 0;
+}
 /* The lane stays xterm's 14px, because the fit reserves it; only the painted thumb is slim. */
 .termpane .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:where(.xterm *) {
   box-sizing: border-box;
@@ -3661,9 +3708,8 @@ body.gh-resizing {
 .term-find--md {
   top: 46px;
 }
-/* The terminal's own bar is uncovered by the motion engine instead. */
-.term-find--md,
-.term-find--review {
+/* Where the motion engine takes the bar, it uncovers it instead. */
+.term-find--md:not([data-surface]) {
   animation: modal-fade calc(0.1s * var(--motion)) ease;
 }
 .term-find__count {
@@ -4915,6 +4961,8 @@ body.gh-resizing {
   padding: 0 8px 12px 9px;
 }
 .rightpane > .rightpane__scroll--files {
+  /* The folders' motion measures from here (motion/moving-rows.ts). */
+  position: relative;
   padding-top: 6px;
 }
 .changes__header + .rightpane__scroll {
@@ -5879,8 +5927,8 @@ body.gh-resizing {
   /* The menus' opaque raised surface, not the panel material: a toast floats over live text
      with no backdrop blur of its own, and the translucent panel fill let that text read
      through the message. */
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   color: var(--text);
   font-size: calc(13px * var(--font-scale));
   font-weight: 600;
@@ -6185,7 +6233,7 @@ body.gh-resizing {
 }
 /* Drop-target highlight for drag-and-drop (D5): a subtle accent outline inside
    the row so the target folder is obvious without being distracting. */
-/* The moving rows measure from here (sessions/use-moving-rows.ts). */
+/* The moving rows measure from here (motion/moving-rows.ts). */
 .files-section__tree {
   position: relative;
 }
@@ -6208,7 +6256,8 @@ body.gh-resizing {
   background: transparent;
   background-clip: padding-box;
 }
-.files__bar:hover {
+.files__bar:hover,
+.files__bar:has(> .files__bar-more[aria-expanded="true"]) {
   background-color: var(--state-hover-bg);
 }
 /* The folder's actions are drawn on the row in use. Opacity, so Tab still reaches them. */
@@ -6450,9 +6499,9 @@ body.gh-resizing {
   box-sizing: border-box;
   width: min(680px, calc(100vw - 32px));
   max-height: 90vh;
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
-  background: var(--raise);
+  background: var(--popover-background, var(--raise));
   color: var(--text);
   box-shadow: var(--elev-3);
 }
@@ -7175,7 +7224,6 @@ body.gh-resizing {
   align-items: flex-start;
 }
 .palette {
-  --palette-head: 30px;
   width: 580px;
   max-width: calc(100vw - 24px);
   margin-top: 12vh;
@@ -7200,18 +7248,25 @@ body[data-palette-hung] .omnibar {
 }
 .palette--hung {
   position: relative;
-  margin-top: calc(var(--palette-bar) - var(--palette-head));
+  margin-top: var(--palette-top);
   background: none;
   border: 0;
-  /* It paints nothing itself; the motion reads its corners here. */
-  border-radius: 0 0 14px 14px;
   box-shadow: none;
   overflow: visible;
 }
-/* The curves start where the bar ends, over the list's own side borders. */
-.palette--hung > .bar-outline {
+.palette__drop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+/* It paints nothing itself; the motion reads its corners here. */
+.palette--hung .palette__drop {
+  border-radius: 0 0 14px 14px;
+}
+/* The curves lie over the list's own side borders. */
+.palette__drop > .bar-outline {
   z-index: 1;
-  inset-block-start: var(--palette-head);
   inset-inline: 0;
 }
 .palette__head {
@@ -7220,13 +7275,27 @@ body[data-palette-hung] .omnibar {
   align-items: center;
   flex: 0 0 auto;
   height: 46px;
-  padding-right: 20px;
   border-bottom: 1px solid var(--border);
 }
 .palette--hung .palette__head {
+  align-items: flex-start;
   height: var(--palette-head);
-  background: var(--panel);
+  padding-inline: 12px;
   border-bottom: 0;
+}
+.palette__field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline: 19px 20px;
+}
+/* The bar's own field, wider. */
+.palette--hung .palette__field {
+  box-sizing: border-box;
+  height: var(--density-topctl-h);
+  padding-inline: 15px 13px;
+  border: 0 solid transparent;
 }
 .palette__glass {
   flex: 0 0 auto;
@@ -7241,7 +7310,7 @@ body[data-palette-hung] .omnibar {
   color: var(--text);
   background: transparent;
   border: 0;
-  padding: 0 12px 0 19px;
+  padding: 0 12px 0 0;
   outline: none;
 }
 /* It has no edge of its own for the accent to turn: the caret marks the focus. */
@@ -7257,8 +7326,8 @@ body[data-palette-hung] .omnibar {
 }
 /* Its side borders start under the curves, which paint over the first 26px. */
 .palette--hung .palette__list {
-  background: linear-gradient(var(--panel) 2px, var(--raise) 36px);
-  border: 1px solid var(--border-2);
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-top: 0;
   border-radius: 0 0 var(--r-float) var(--r-float);
   box-shadow: var(--elev-3);
@@ -7484,12 +7553,19 @@ body[data-palette-hung] .omnibar {
   /* A menu whose rows load while it is open sets its top, so it scrolls instead of moving up. */
   max-height: min(
     var(--ctxmenu-max-h, min(480px, 80vh)),
-    calc(100vh - var(--ctxmenu-top, 8px) - 8px)
+    var(--popover-room, calc(100vh - var(--ctxmenu-top, 8px) - 8px))
   );
   display: flex;
   flex-direction: column;
   padding: 7px;
   --popover-radius: calc(var(--r-ctl) + 3px);
+}
+/* Joined to a field, its first row is as near to the field as the rows are to each other. */
+.ctxmenu[data-straight][data-joined="below"] {
+  padding-block-start: 2px;
+}
+.ctxmenu[data-straight][data-joined="above"] {
+  padding-block-end: 2px;
 }
 .ctxmenu__heading {
   display: grid;
@@ -7525,7 +7601,8 @@ body[data-palette-hung] .omnibar {
   font-weight: 600;
   text-align: left;
 }
-.ctxmenu__item--active:not(:disabled) {
+.ctxmenu__item--active:not(:disabled),
+.ctxmenu__item[data-lit] {
   background: var(--state-sel-bg);
 }
 /* Forced colours flatten the fill, and a script-focused menu frame draws no ring of its own,
@@ -7540,11 +7617,11 @@ body[data-palette-hung] .omnibar {
    all. The branch switcher used to render its current branch `disabled` instead, which made
    the row the menu exists to confirm the faintest thing in it. */
 /* A chosen row with the check at its end needs no fill; rows that draw no check keep it. */
-.ctxmenu__item[aria-checked="true"]:not(:has(> .ctxmenu__check)) {
+.ctxmenu__item[aria-checked="true"]:not(:has(> .ctxmenu__check, > .viewmenu__ind)) {
   background: var(--state-sel-bg);
   color: var(--state-sel-fg);
 }
-.ctxmenu__item[aria-checked="true"]:not(:has(> .ctxmenu__check)):hover:not(
+.ctxmenu__item[aria-checked="true"]:not(:has(> .ctxmenu__check, > .viewmenu__ind)):hover:not(
   :disabled,
   [aria-disabled="true"],
   [data-pointer="resting"] *
@@ -7620,6 +7697,11 @@ body[data-palette-hung] .omnibar {
 }
 .ctxmenu__item[aria-checked="true"] .ctxmenu__icon {
   color: var(--state-on-fg);
+}
+.ctxmenu__group {
+  padding: 6px 11px 2px;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--font-scale));
 }
 .ctxmenu__sep {
   height: 1px;
@@ -7725,6 +7807,16 @@ body[data-palette-hung] .omnibar {
   font-size: calc(11.5px * var(--font-scale));
   letter-spacing: var(--label-track);
   text-transform: var(--label-case);
+}
+/* Gives under the press and springs back, filled or emptied. */
+.viewmenu__chip {
+  transition:
+    scale calc(0.3s * var(--motion)) var(--ease-spring),
+    background-color calc(0.2s * var(--motion)),
+    color calc(0.2s * var(--motion));
+}
+.viewmenu__chip:active {
+  scale: 0.92;
 }
 .viewmenu__chip[aria-checked="true"] {
   border-color: var(--state-sel-edge);
@@ -7994,6 +8086,29 @@ button.toggle--on .toggle__knob {
     left calc(0.42s * var(--motion)) var(--ease-spring),
     right calc(0.2s * var(--motion)) cubic-bezier(0.2, 0.8, 0.3, 1);
 }
+/* Long, it is thin, like a drop on its way. Two names, so that each flip starts it again. */
+button.toggle[data-flipped] .toggle__knob {
+  animation: toggle-knob-off calc(0.42s * var(--motion)) ease-out;
+}
+button.toggle--on[data-flipped] .toggle__knob {
+  animation-name: toggle-knob-on;
+}
+@keyframes toggle-knob-off {
+  30% {
+    scale: 1 0.76;
+  }
+  70% {
+    scale: 1 1.06;
+  }
+}
+@keyframes toggle-knob-on {
+  30% {
+    scale: 1 0.76;
+  }
+  70% {
+    scale: 1 1.06;
+  }
+}
 button.toggle:enabled:active .toggle__knob {
   right: 13px;
 }
@@ -8033,12 +8148,17 @@ input[type="radio"]::before {
   content: "";
   position: absolute;
 }
+/* A drop that fills the box: across first and then down, so that it squashes as it lands. */
 input[type="checkbox"]::before {
   inset: -1.5px;
-  border-radius: var(--r-knob);
+  border-radius: 50%;
   background: var(--accent-fill);
-  transform: scale(0);
-  transition: transform calc(0.26s * var(--motion)) var(--ease-spring);
+  transform: scaleX(0);
+  scale: 1 0;
+  transition:
+    transform calc(0.24s * var(--motion)) var(--ease-spring),
+    scale calc(0.38s * var(--motion)) cubic-bezier(0.3, 1.6, 0.4, 1),
+    border-radius calc(0.3s * var(--motion)) ease-in;
 }
 input[type="radio"]::before {
   inset: 3.5px;
@@ -8051,7 +8171,11 @@ input[type="checkbox"]:is(:checked, :indeterminate),
 input[type="checkbox"]:is(:checked, :indeterminate)::before {
   border-color: var(--accent-fill);
 }
-input[type="checkbox"]:is(:checked, :indeterminate)::before,
+input[type="checkbox"]:is(:checked, :indeterminate)::before {
+  border-radius: var(--r-knob);
+  transform: scaleX(1);
+  scale: 1;
+}
 input[type="radio"]:checked::before {
   transform: scale(1);
 }
@@ -8144,8 +8268,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .confirm {
   width: var(--confirm-width, 400px);
   max-width: calc(100vw - 48px);
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
   padding: 0 var(--confirm-pad);
@@ -8871,8 +8995,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   z-index: 5;
   min-width: 260px;
   padding: 10px 12px;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
 }
@@ -9026,6 +9150,27 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   border-radius: 0;
   background: transparent;
   padding: 3px 12px;
+  animation: review-find-row calc(0.3s * var(--motion)) var(--ease-spring);
+}
+/* It comes out from under the header and goes back under it, and the body below goes along. */
+@keyframes review-find-row {
+  from {
+    margin-top: -28px;
+    clip-path: inset(28px 0 0);
+  }
+}
+.term-find--review.term-find--leaving {
+  pointer-events: none;
+  animation: review-find-leaves calc(0.22s * var(--motion)) ease-in forwards;
+}
+@keyframes review-find-leaves {
+  from {
+    clip-path: inset(0);
+  }
+  to {
+    margin-top: -28px;
+    clip-path: inset(28px 0 0);
+  }
 }
 /* The bar spans the document, so the status takes the slack and the controls hug the right
    edge — left-packed they would float in the middle of an empty row. */
@@ -9331,6 +9476,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .review__tools {
   order: 2;
+  /* The counts that push them to the end are gone in a narrow head. */
+  margin-left: auto;
 }
 .review__scroll {
   flex: 1;
@@ -9380,7 +9527,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 21px;
+  /* The toggle is a target, so 24px at least (WCAG 2.5.8). */
+  min-height: 24px;
   padding: 0 8px 0 18px;
   /* Opaque, because the diff rows scroll under a stuck header. */
   background: var(--panel);
@@ -9394,6 +9542,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .rcard__toggle {
   position: relative;
   display: flex;
+  align-self: stretch;
   align-items: center;
   gap: 14px;
   flex: 1;
@@ -9467,10 +9616,29 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   font-family: var(--font-mono);
   white-space: nowrap;
 }
-/* Header action group: Open file (icon only) and Mark reviewed. Open side-by-side sits between
-   them as a plain .iconbtn, which only needs hiding with the others. */
-.rcard__sbs {
+/* Header action group: open the file, open it side by side, and Mark reviewed. Until it shows it
+   takes no room from the file's name, and then it stands over the end of the row. */
+.rcard__actions {
+  position: absolute;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel);
   opacity: 0;
+  pointer-events: none;
+}
+.rcard__head:is(:hover, :focus-within) .rcard__actions,
+.rcard--done .rcard__actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* "Reviewed" stays, beside the name. */
+.rcard--done .rcard__head:not(:hover, :focus-within) .rcard__actions {
+  position: static;
+}
+.rcard--done .rcard__head:not(:hover, :focus-within) :is(.rcard__open, .rcard__sbs) {
+  display: none;
 }
 .rcard__open,
 .rcard__reviewed {
@@ -9486,7 +9654,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   padding: 0 7px;
   cursor: pointer;
   white-space: nowrap;
-  opacity: 0;
 }
 .rcard__reviewed {
   font-family: var(--label-font);
@@ -9494,15 +9661,15 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   text-transform: var(--label-case);
   letter-spacing: var(--label-track);
 }
-.rcard__head:is(:hover, :focus-within) :is(.rcard__open, .rcard__reviewed, .rcard__sbs),
-.rcard__reviewed[aria-pressed="true"] {
-  opacity: 1;
-}
 @media (hover: none) {
-  .rcard__open,
-  .rcard__reviewed,
-  .rcard__sbs {
+  .rcard__head .rcard__actions,
+  .rcard--done .rcard__head:not(:hover, :focus-within) .rcard__actions {
+    position: static;
     opacity: 1;
+    pointer-events: auto;
+  }
+  .rcard--done .rcard__head:not(:hover, :focus-within) :is(.rcard__open, .rcard__sbs) {
+    display: inline-flex;
   }
 }
 .rcard__open:hover,
@@ -9984,7 +10151,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   align-items: center;
   justify-content: center;
   width: 24px;
-  height: 21px;
+  height: 24px;
   border: none;
   border-radius: var(--r-badge);
   background: transparent;
@@ -9993,6 +10160,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .rfold__count {
   flex: 1;
+  align-self: stretch;
   text-align: left;
   background: transparent;
   border: none;
@@ -10741,8 +10909,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   position: relative;
   width: 92vw;
   height: 90vh;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   overflow: hidden;
   box-shadow: var(--elev-3);
@@ -10974,8 +11142,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .tmdlg {
   width: min(620px, 92vw);
   padding: 0 24px 20px;
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
 }
@@ -11427,9 +11595,10 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .planflow__picker {
   min-width: 190px;
-  max-height: 280px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(280px, var(--popover-room, 100vh));
   padding: 4px;
-  overflow-y: auto;
 }
 .planflow__picker-title {
   padding: 4px 8px;
@@ -11637,7 +11806,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--red);
 }
 .plancomment__text {
-  white-space: pre-wrap;
+  /* A space that hangs past the line's end would carry the strike-through out of the panel. */
+  white-space: break-spaces;
   overflow-wrap: anywhere;
 }
 .plancomment__row--resolved .plancomment__text {
@@ -11685,9 +11855,10 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .plancomment__picker {
   min-width: 190px;
-  max-height: 280px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(280px, var(--popover-room, 100vh));
   padding: 4px;
-  overflow-y: auto;
 }
 
 /* ---------- Conduit MCP: the Messages tab, card badge, chip reason ----------
@@ -12066,6 +12237,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--text-faint);
 }
 .mcpmsg-compose__field {
+  /* The attachments are placed by their offsets in it (motion/chips.ts). */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -12182,6 +12355,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 /* Settings → MCP agent CLI rows and project entries (docs/specs/archive/2026-10-27-conduit-mcp-install.md §8, §10). */
 .mcp-install-row,
 .mcp-project__cli {
+  /* The moving rows measure from here (motion/moving-rows.ts). */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -12375,7 +12550,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 
 /* Needs you: menu (CON-20) */
 .needs-menu {
-  position: relative;
   display: inline-block;
 }
 .needs-menu__trigger {
@@ -12393,25 +12567,13 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--text);
 }
 .needs-menu__menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: var(--layer-popover);
+  --popover-radius: var(--r-float);
+  display: flex;
+  flex-direction: column;
   min-width: 232px;
+  max-height: var(--popover-room, calc(100vh - 16px));
   padding: 6px;
-  background: var(--raise);
   color: var(--text);
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-float);
-  box-shadow: var(--elev-3);
-}
-.needs-menu__menu--sub {
-  top: 0;
-  right: auto;
-  left: 100%;
-}
-.needs-menu__row {
-  position: relative;
 }
 .needs-menu__heading {
   padding: 8px 10px 4px;
@@ -12457,23 +12619,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .needs-menu__hint {
   color: var(--text-dim);
   font-size: calc(12px * var(--font-scale));
-}
-.needs-menu__mark {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-badge);
-}
-.needs-menu__item[role="menuitemradio"] .needs-menu__mark {
-  border-radius: 50%;
-}
-.needs-menu__item[aria-checked="true"] .needs-menu__mark {
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
-}
-.needs-menu__item[role="menuitemradio"][aria-checked="true"] .needs-menu__mark {
-  box-shadow: inset 0 0 0 2px var(--raise);
 }
 
 /* Needs you: panel (CON-20) */
@@ -13035,8 +13180,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   }
 }
 .reqtpl-popup .reqtpl {
-  background: var(--raise);
-  border: 1px solid var(--border-2);
+  background: var(--popover-background, var(--raise));
+  border: 1px solid var(--popover-border, var(--border-2));
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
 }
@@ -13108,19 +13253,14 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: color-mix(in srgb, var(--amber) 70%, var(--text));
 }
 .needs-pill__menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: var(--layer-popover);
+  --popover-radius: var(--r-float);
+  display: flex;
+  flex-direction: column;
   min-width: 240px;
   max-width: 360px;
+  max-height: var(--popover-room, calc(100vh - 16px));
   padding: 6px;
-  background: var(--raise);
   color: var(--text);
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-float);
-  --rest-shadow: var(--elev-3);
-  box-shadow: var(--rest-shadow);
 }
 .needs-pill__item {
   display: flex;
@@ -13668,6 +13808,11 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   margin: 0;
   color: var(--text-dim);
   text-align: right;
+}
+/* The moving rows measure from these two (motion/moving-rows.ts). */
+.permissions-stack--grants,
+.permissions-grants {
+  position: relative;
 }
 .permissions-stack > :is(h2, h3, h4, p, ul, fieldset) {
   margin: 0;
@@ -14311,6 +14456,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   text-transform: var(--label-case);
 }
 .library-collection-grid {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-content: start;
@@ -14453,6 +14599,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   border-top: 1px solid var(--border);
 }
 .library-tree {
+  /* The moving rows measure from here (motion/moving-rows.ts). */
+  position: relative;
   width: 100%;
   min-width: 450px;
   table-layout: fixed;
@@ -14575,6 +14723,12 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .library-tree-chevron--expanded {
   transform: rotate(90deg);
+}
+/* A row that is gone moves on as a picture, out of its table's columns. */
+.library-tree tr[aria-hidden] {
+  display: grid;
+  grid-template-columns: 34% 34% 8% 1fr;
+  align-items: center;
 }
 .library-tree-message {
   display: block;

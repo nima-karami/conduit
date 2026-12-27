@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { IconClose, IconSearch } from '../icons';
+import { useSurface } from '../motion/surfaces';
 
 /**
  * Find bar for the rendered markdown viewer (spec 2026-07-01-markdown-search). A thin shell:
@@ -29,6 +30,10 @@ export function MdFindBar({
   onClose: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const id = useId();
+  // Out of the pane's edge and back into it, as the terminal's does.
+  useSurface(barRef, { id: `md-find${id}`, layer: 'menu', home: 'main' });
 
   // focusNonce is an intentional trigger (bumped on every Ctrl/Cmd+F), not read in the body,
   // so a re-press while the bar is already open refocuses + reselects the input.
@@ -45,7 +50,7 @@ export function MdFindBar({
   const disabled = count === 0;
 
   return (
-    <div className="term-find term-find--md" role="search">
+    <div ref={barRef} className="term-find term-find--md" role="search">
       <span className="term-find__icon">
         <IconSearch size={13} />
       </span>

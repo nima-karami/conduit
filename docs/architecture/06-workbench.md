@@ -83,6 +83,15 @@ refresh the moment an agent writes to disk.
   ([apps/engine/workbench/files/trash.ts](../../apps/engine/workbench/files/trash.ts)). A trash
   failure is reported and never becomes a permanent delete.
 
+**Reading ahead.** Once a session's terminal shows, the client fetches the names in its whole folder
+tree, then the diffs of the five files that changed last. It sends one request at a time, after the
+person's own. Kept trees share a budget of 24 MB, or 6 MB on a phone. A phone, or a browser that asks
+to save data, reads no diffs ahead
+([prewarm.ts](../../packages/client/prewarm/prewarm.ts),
+[read-ahead.ts](../../packages/client/prewarm/read-ahead.ts),
+[tree-walk.ts](../../apps/engine/workbench/files/tree-walk.ts),
+[spec](../specs/2026-12-26-session-prewarm.md)).
+
 **Watching.**
 
 | Decision | Reason |

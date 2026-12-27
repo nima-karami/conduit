@@ -54,6 +54,7 @@ export const gitMessages = z.discriminatedUnion('type', [
     type: z.literal('readDiff'),
     path,
     auto: z.boolean().optional(),
+    maxBytes: z.int().positive().optional(),
     base: z.enum(['index', 'head']).optional(),
     side: z.enum(['worktree', 'index']).optional(),
   }),

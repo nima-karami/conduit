@@ -6,6 +6,14 @@ import { z } from 'zod';
 import { enrollEngine, startLiveNetworkCloud, unwrap } from './live-network-cloud';
 import { agentOf, connectAgent, soon, startNetworkEngine } from './network-engine';
 
+// The real wait is a minute, and attention.test.ts holds it to that.
+vi.mock('../../../apps/engine/network/session/attention', async (original) => {
+  const real = await original<typeof import('../../../apps/engine/network/session/attention')>();
+  const createWorkerPresence: typeof real.createWorkerPresence = (db, machine, deliver, warn) =>
+    real.createWorkerPresence(db, machine, deliver, warn, 200);
+  return { ...real, createWorkerPresence };
+});
+
 type Agent = Awaited<ReturnType<typeof agentOf>>;
 const reply = z.object({ structuredContent: z.looseObject({}) });
 const use = async (agent: Agent, tool: string, args: object = {}) =>
@@ -85,7 +93,7 @@ it('keeps opposite leads separate and delivers each worker report once', async (
   const notices = async () =>
     (await messages(leadA))
       .map(({ body }) => body)
-      .filter((body) => body.includes('Your worker’s machine'));
+      .filter((body) => body.includes('Your subagent’s machine'));
   await b.restart(async () => {
     // Let the production heartbeat deadline expire while A keeps sending heartbeats.
     await vi.waitFor(

@@ -1,7 +1,7 @@
 # One network: finishing plan
 
 What is left of `2026-12-22-one-network.plan.md`, cut into tasks for implementers who have the repository
-but not the conversations. Specs: `docs/specs/2026-12-22-network-{core,library,people-and-access}.md`.
+but not the conversations. Specs: `docs/specs/archive/2026-12-22-network-{core,library,people-and-access}.md`.
 Paths are from the repository root.
 
 ## Rules for every task

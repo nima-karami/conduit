@@ -2,30 +2,53 @@ import assert from 'node:assert/strict';
 import { assertOnTop, assertUnder, button, focused, open } from './signed-in-app.mjs';
 
 /** Dashboard › Machines under a real mouse and keyboard, against the made-up network. */
-const list = 'components-dashboard-machinecard--';
+const list = 'components-dashboard-machinetable--';
 const page_ = 'components-dashboard-machinepage--';
 
-const card = (page, name) => page.getByRole('article', { name, exact: true });
+const row = (page, name) => page.locator(`.machine-row[data-name="${name}"]`);
 const heading = (page) => page.locator('h1:visible').textContent();
 const dialog = (page, name) => page.getByRole('dialog', { name });
 
-async function wholeCardOpens(page, origin) {
+async function wholeRowOpens(page, origin) {
   await open(page, origin, `${list}all`);
-  const box = await card(page, 'Workstation').boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 8);
+  const box = await row(page, 'Workstation').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4);
   await page.getByRole('heading', { name: 'Access' }).waitFor();
   assert.equal(await heading(page), 'Workstation');
 }
 
-async function controlsOnACard(page, origin) {
+async function controlsOnARow(page, origin) {
   await open(page, origin, `${list}all`);
-  const update = card(page, 'Mac').getByRole('button', { name: 'Update' });
-  await assertOnTop(update, 'Update');
-  await update.click();
-  await update.waitFor({ state: 'detached' });
-  assert.equal(await heading(page), 'Machines', 'Update stays on the list');
-  await assertOnTop(card(page, 'Sam’s server').getByRole('button', { name: 'Ask' }), 'Ask');
-  await assertOnTop(card(page, 'Laptop').getByRole('button', { name: 'Log cleanup' }), 'an agent');
+  const more = button(page, 'More for Mac');
+  await row(page, 'Mac').hover();
+  await assertOnTop(more, 'More for Mac');
+  await more.click();
+  const menu = page.getByRole('menu');
+  await menu.waitFor();
+  await assertOnTop(menu, 'row menu');
+  await page.mouse.move(400, 700);
+  assert.equal(await more.evaluate((el) => getComputedStyle(el).opacity), '1', '… stays shown');
+  assert.equal(await heading(page), 'Machines', 'the menu stays on the list');
+  await page.getByRole('menuitem', { name: 'Update' }).click();
+  await menu.waitFor({ state: 'detached' });
+  await assertOnTop(row(page, 'Sam’s server').getByRole('button', { name: 'Ask' }), 'Ask');
+}
+
+async function iconsAndName(page, origin) {
+  await open(page, origin, `${list}all`);
+  const icon = button(page, 'Change the icon of Mac');
+  await icon.click();
+  const choice = page.getByRole('menuitemradio', { name: 'Rocket' });
+  await assertOnTop(choice, 'icons');
+  await choice.click();
+  await choice.waitFor({ state: 'detached' });
+  assert.equal(await heading(page), 'Machines', 'choosing an icon stays on the list');
+  await row(page, 'Mac').hover();
+  await button(page, 'Rename Mac').click();
+  const field = page.getByRole('textbox', { name: 'Rename Mac' });
+  assert.ok(await focused(field), 'the name takes the keyboard');
+  await page.keyboard.press('Escape');
+  await field.waitFor({ state: 'detached' });
 }
 
 async function addAMachine(page, origin) {
@@ -87,7 +110,7 @@ async function machineSettings(page, origin) {
 }
 
 async function phone(page, origin) {
-  await open(page, origin, `${list}many-agents`, 390);
+  await open(page, origin, `${list}many-machines`, 390);
   const wide = () =>
     page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -101,8 +124,9 @@ async function phone(page, origin) {
 }
 
 export const machineChecks = [
-  ['anywhere on a machine’s card opens it', wholeCardOpens],
-  ['a card’s own controls lie above it', controlsOnACard],
+  ['anywhere on a machine’s row opens it', wholeRowOpens],
+  ['a row’s menu keeps its button, and Ask lies above the row', controlsOnARow],
+  ['a row’s icon and name change in place', iconsAndName],
   ['Add a machine by keyboard, and Copy', addAMachine],
   ['a machine’s menu, rename and remove', machineMenu],
   ['a machine’s settings and their warning', machineSettings],

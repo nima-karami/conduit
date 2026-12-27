@@ -37,7 +37,7 @@ async function drops({ cloud, peer, directory }) {
     async ({ page, login }) => {
       await login();
       const agents = page.getByRole('region', { name: 'Agents', exact: true });
-      const agent = (name) => agents.getByRole('treeitem').filter({ hasText: name });
+      const agent = (name) => agents.locator('.agent-row').filter({ hasText: name });
       await agent('Drop target').click();
       await showRightView(page, 'files');
       const explorer = page.locator('.rightpane__scroll--files:visible');

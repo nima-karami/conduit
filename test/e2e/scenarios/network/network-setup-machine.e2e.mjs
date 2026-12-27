@@ -52,6 +52,8 @@ async function setup({ cloud, peer, directory, bName, home }) {
       phase('On a phone Settings fill the screen, one level at a time');
       await page.setViewportSize({ width: 390, height: 844 });
       const settings = page.getByRole('region', { name: 'Settings', exact: true });
+      // The section that was open stays open.
+      await settings.getByRole('button', { name: 'All settings', exact: true }).click();
       await settings.getByRole('button', { name: 'Appearance', exact: true }).waitFor();
       assert.deepEqual(await settings.boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
       await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
@@ -78,7 +80,7 @@ async function setup({ cloud, peer, directory, bName, home }) {
       const agent = (tab) =>
         tab
           .getByRole('region', { name: 'Agents', exact: true })
-          .getByRole('treeitem')
+          .locator('.agent-row')
           .filter({ hasText: name });
       const check = async (tab) => {
         const picker = tab.getByRole('combobox', { name: 'Settings machine' });

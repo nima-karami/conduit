@@ -66,10 +66,8 @@ export const SIDEBAR_STR = {
   applyRules: (what: string) => `Change what may be done to ${what}?`,
   apply: 'Apply',
   agreeFailed: (what: string) => `Couldn’t change ${what}`,
-  moveCycle: 'A session cannot move beneath itself or its descendants.',
-  moveFailed: 'Could not move the selected sessions.',
   movedAgents: (n: number, parent: string | undefined) =>
-    `Moved ${count(n, 'session', 'sessions')} ${parent ? `under ${parent}` : 'to top level'}.`,
+    `Moved ${count(n, 'agent', 'agents')} ${parent ? `under ${parent}` : 'to top level'}.`,
   parentUnavailable: 'Parent closed or unavailable',
   agentSays: ({ text, more }: AgentStatusText) => {
     const extra = more ? ` (+${number.format(more)} more)` : '';
@@ -131,7 +129,7 @@ export const SIDEBAR_STR = {
    * All, and a descendant's Needs you, which the own mark does not show.
    */
   rowLabel: (o: { name: string; state: AgentState; space?: string; descendantNeedsYou: boolean }) =>
-    [o.name, STATE[o.state], o.space ?? '', o.descendantNeedsYou ? 'a sub-agent needs you' : '']
+    [o.name, STATE[o.state], o.space ?? '', o.descendantNeedsYou ? 'a subagent needs you' : '']
       .filter(Boolean)
       .join(', '),
   goTo: (name: string) => `Go to ${name}`,
@@ -139,9 +137,9 @@ export const SIDEBAR_STR = {
   unpin: 'Unpin',
   close: (name: string) => `Close ${name}`,
   relaunch: (name: string) => `Relaunch ${name}`,
-  showKids: 'Show sub-agents',
-  hideKids: 'Hide sub-agents',
-  hiddenKids: (n: number) => count(n, 'hidden sub-agent', 'hidden sub-agents'),
+  showKids: 'Show subagents',
+  hideKids: 'Hide subagents',
+  hiddenKids: (n: number) => count(n, 'hidden subagent', 'hidden subagents'),
   // Empty and filtered states (spec §9).
   firstRunTitle: 'No agents yet',
   startAgent: 'Start an agent',
@@ -206,7 +204,7 @@ export const SIDEBAR_STR = {
     copyHome: 'Copy home path',
     copyName: 'Copy name',
     close: 'Close',
-    closeSubAgents: (n: number) => `Close all sub-agents (${number.format(n)})`,
+    closeSubAgents: (n: number) => `Close all subagents (${number.format(n)})`,
     closeOthers: 'Close others',
     closeAll: 'Close all',
     moveUnder: 'Move under…',

@@ -39,18 +39,19 @@ function machineChoices(directory: Directory | null, thisMachine: string | null)
   });
 }
 
-/** The CLI already picked, when that machine has it ready; else the first one that is. */
+/** This computer says `cli:codex`; a machine may report it either way. */
+export const programOf = (id: string) => id.replace(/^cli:/u, '');
+
+/** The same program as that machine spells it. Choosing a machine never changes the program. */
 export function agentOn(machine: MachineChoice | undefined, agentId: string): string {
-  // This computer says `cli:codex`; a machine may report it either way.
-  const program = (id: string) => id.replace(/^cli:/u, '');
-  const ready = machine?.agents.filter((agent) => agent.state === 'ready') ?? [];
-  return (
-    (
-      ready.find((agent) => program(agent.cli) === program(agentId)) ??
-      ready[0] ??
-      machine?.agents[0]
-    )?.cli ?? ''
-  );
+  const same = machine?.agents.find((agent) => programOf(agent.cli) === programOf(agentId));
+  return same?.cli ?? agentId;
+}
+
+/** For when no program was picked yet. */
+export function firstAgentOn(machine: MachineChoice | undefined): string {
+  const agents = machine?.agents ?? [];
+  return (agents.find((agent) => agent.state === 'ready') ?? agents[0])?.cli ?? '';
 }
 
 const never = () => () => {};
@@ -64,6 +65,22 @@ export function useMachineChoices(): MachineChoice[] {
   const out = useSyncExternalStore(store?.subscribe ?? never, signedOut);
   const here = store?.thisMachine ?? null;
   return useMemo(() => machineChoices(out ? null : directory, here), [out, directory, here]);
+}
+
+/** What the list of machines leaves out: this computer's own entry, and how busy each one is. */
+export function useMachineActivity() {
+  const store = useContext(NetworkStoreContext);
+  const directory = useSyncExternalStore(store?.subscribe ?? never, store?.directory ?? nothing);
+  const here = store?.thisMachine ?? null;
+  return useMemo(() => {
+    const running = new Map<string, number>();
+    for (const session of directory?.sessions ?? []) {
+      if (session.state !== 'ended')
+        running.set(session.machine, (running.get(session.machine) ?? 0) + 1);
+    }
+    const own = directory?.machines.find((machine) => machine.id === here);
+    return { here, agents: own && own.access !== 'locked' ? own.agents : [], running };
+  }, [directory, here]);
 }
 
 export function useHiddenFolders(): [boolean, (hidden: boolean) => void] {

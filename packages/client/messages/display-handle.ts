@@ -1,4 +1,5 @@
 import type { Directory } from '@conduit/protocol/network/directory';
+import { CONDUIT_HANDLE, HUMAN_HANDLE } from '@conduit/workspace/conduit-mcp/types';
 import { split } from '@conduit/workspace/contracts/machine-id';
 import { parseAddress } from '@conduit/workspace/network/addresses';
 import { useCallback, useContext, useSyncExternalStore } from 'react';
@@ -18,7 +19,7 @@ export function displayHandle(
   const address = parseAddress(at.id);
   const machine = address?.machine ?? at.machine;
   const name = address?.handle ?? at.id;
-  if (at.id === 'conduit' || at.id === 'you') return at.id;
+  if (at.id === CONDUIT_HANDLE || at.id === HUMAN_HANDLE) return at.id;
   if (name.startsWith('machine:')) return 'Unknown agent';
   if (!machine || machine === here) return name;
   const row = directory?.machines.find(({ id }) => id === machine);

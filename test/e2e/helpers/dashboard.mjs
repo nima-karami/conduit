@@ -29,6 +29,22 @@ export async function showAgents(page) {
   return { nav, agents: link, content };
 }
 export const showMachines = (page) => showSection(page, 'Machines');
+/** By its name, or by `{ id }` where the machines of two people share one name. */
+export const machineRow = (scope, machine) =>
+  scope.locator(
+    typeof machine === 'string'
+      ? `.machine-row[data-name=${JSON.stringify(machine)}]`
+      : `.machine-row[data-key=${JSON.stringify(machine.id)}]`,
+  );
+export const openMachine = (scope, machine) =>
+  machineRow(scope, machine).locator('.machine-row__title').click();
+/** An agent in the Running list of the machine's own page. */
+export const runningAgent = (scope, title) =>
+  scope.locator(`.machine__main .agent-row:has(.agent-row__title[title=${JSON.stringify(title)}])`);
+export async function openAgentOnMachine(scope, machine, title) {
+  await openMachine(scope, machine);
+  await runningAgent(scope, title).click();
+}
 export const showLibrary = (page) => showSection(page, 'Library');
 
 export async function seedAgents({ peer, remote, directory, publishHistory }) {

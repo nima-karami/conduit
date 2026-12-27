@@ -10,7 +10,7 @@ const labels = (directory: typeof demoDirectory) =>
 
 it('choices keep the directory’s order, whichever agent comes first', () => {
   const expected = [
-    ['Alex', 'Sam'],
+    ['You', 'Sam'],
     ['Laptop', 'Workstation', 'Mac', 'Sam’s laptop'],
     ['Claude Code', 'Codex'],
     ['Working', 'Needs you'],

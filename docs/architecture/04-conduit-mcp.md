@@ -4,7 +4,7 @@
 [3. Sessions and agents](03-sessions-and-agents.md) · Next: [5. Network](05-network.md)
 
 Conduit exposes a Model Context Protocol server to the agents it runs. Through it an agent
-can message other agents and the human, ask the human a question, open helper sessions, read
+can message other agents and the human, ask the human a question, open subagents, read
 another session's screen, and open files and views in the app. This page covers how a call
 travels, how the caller is identified, how messages and questions are delivered, and how
 permissions are decided.
@@ -154,7 +154,7 @@ flowchart TB
   the last thirty seconds.
 - **Typing goes through the single writer** described in
   [2. Terminal data path](02-terminal.md).
-- **Waiting.** `wait_sessions` lets a lead block until a helper finishes a turn, exits, needs
+- **Waiting.** `wait_sessions` lets an agent block until a subagent finishes a turn, exits, needs
   the human or sends a message. Timeouts are clamped to what the calling CLI will tolerate.
 
 ## Requests to the human
@@ -218,7 +218,7 @@ flowchart TB
 
 - **Roles.** A role (called a profile in code) maps each tool to off, ask or on, with two
   qualifiers: whether the caller's session must be on screen, and how far the tool may reach
-  (itself, sessions it opened, its window, any). Three are built in: Observer, Worker and
+  (itself, its subagents, its window, any). Three are built in: Observer, Worker and
   Lead ([policy-profiles.ts](../../packages/workspace/conduit-mcp/policy-profiles.ts)).
 - **Assignments.** A role is assigned at three levels, most specific first: one session, one
   CLI, the default.

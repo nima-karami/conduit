@@ -6,6 +6,7 @@ import { setMotionSettings } from './allowed';
 import { startMotion } from './engine';
 import { type FakeWindow, fakeWindow } from './motion.fake';
 import type { Box } from './piece';
+import { drain } from './removals';
 import type { Shape } from './shapes';
 import { type SurfaceSpec, useSurface } from './surfaces';
 import { markOf, openFrom, useTraveller } from './travellers';
@@ -543,6 +544,118 @@ describe('what hangs from the bottom bar', () => {
     win.run(3000);
     expect(bar?.dataset.lent).toBeUndefined();
     expectRest();
+  });
+});
+
+describe('a dialog that leaves what was pressed', () => {
+  const BUTTON: Box = [100, 100, 230, 130];
+  const DIALOG: Box = [400, 300, 900, 600];
+  const button = () => document.querySelector<HTMLElement>('[data-testid=opener]');
+  const pops = {
+    paint: { fill: 'rgb(8, 8, 12)', edge: 'rgb(60, 60, 64)' },
+    from: () => new DOMRect(100, 100, 130, 30),
+    leaves: button,
+    returns: () => {
+      const control = button();
+      return control && { control, joined: true };
+    },
+  };
+  const page = (open: boolean, at = DIALOG) => (
+    <>
+      <Panel id="main" layer="page" at={MAIN} />
+      <button
+        type="button"
+        data-testid="opener"
+        ref={(element) => void (element && win.put(element, BUTTON))}
+      />
+      {open && <Panel id="ask" layer="dialog" pops={pops} at={at} />}
+    </>
+  );
+
+  it('is one surface with the control in its colours, opens, and leaves nothing behind', async () => {
+    await show(page(false));
+    await show(page(true));
+    const [neck, drop] = gpu.drawn[0].shapes;
+    expect(neck.box).toEqual(BUTTON);
+    expect(button()?.style.opacity).toBe('1');
+    expect(drop.kin).toEqual([0]);
+    expect(drop.tone).toEqual(pops.paint);
+    win.run(3000);
+    expect(last().map(({ box }) => box.map(Math.round))).toEqual([DIALOG]);
+    expectRest();
+    expect(button()?.style.opacity).toBe('');
+  });
+
+  it('is gone from the page at once, and its drop goes back into the control', async () => {
+    await show(page(true));
+    const dialog = document.querySelector('[data-testid=ask]');
+    await show(page(false));
+    expect(dialog?.isConnected).toBe(false);
+    win.run(400);
+    expect(boxes(last())[0][2]).toBeLessThan(DIALOG[0]);
+    win.run(3000);
+    expectRest();
+    expect(button()?.style.opacity).toBe('');
+  });
+
+  it('takes along what is on it when it grows', async () => {
+    await show(page(true));
+    win.run(3000);
+    await show(
+      <>
+        {page(true, [400, 280, 900, 620])}
+        <Panel id="toast:t1" layer="toast" at={[1000, 820, 1300, 868]} />
+      </>,
+    );
+    const dialog = document.querySelector<HTMLElement>('[data-testid=ask]');
+    const down = () => Number.parseFloat(dialog?.style.translate.split(' ')[1] ?? '0');
+    // Where it stood.
+    expect(down()).toBeCloseTo(20, 0);
+    win.run(120);
+    expect(down()).toBeLessThan(19);
+    win.run(3000);
+    expectRest();
+    expect(dialog?.style.translate).toBe('');
+  });
+});
+
+describe('a row that is removed', () => {
+  const ROW: Box = [20, 200, 260, 230];
+  const NOTICE: Box = [1000, 820, 1300, 868];
+  const removal = { id: 'removal:1', paint: { fill: 'rgb(8, 8, 12)', edge: 'rgb(60, 60, 64)' } };
+  const page = (notice: boolean) => (
+    <>
+      <Panel id="main" layer="page" at={MAIN} />
+      {notice && <Panel id="toast:t1" layer="toast" removal={removal} at={NOTICE} />}
+    </>
+  );
+  const remove = () =>
+    drain({ removal, element: document.createElement('div'), box: ROW, radius: 6, x: 240 });
+
+  it('becomes the notice that speaks of it, in the colours of its list', async () => {
+    await show(page(false));
+    expect(remove()).toBe(true);
+    win.run(50);
+    expect(last()).toHaveLength(1);
+    expect(last()[0].tone).toEqual(removal.paint);
+    await show(page(true));
+    expect(last()).toHaveLength(1);
+    win.run(4000);
+    expect(last().map(({ box }) => box.map(Math.round))).toEqual([NOTICE]);
+    expectRest();
+  });
+
+  it('falls and is gone where there is no notice', async () => {
+    await show(page(false));
+    remove();
+    win.run(3000);
+    expectRest();
+  });
+
+  it('only goes where nothing can move', async () => {
+    await show(page(false));
+    stop();
+    expect(remove()).toBe(false);
   });
 });
 

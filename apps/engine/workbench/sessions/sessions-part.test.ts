@@ -273,6 +273,20 @@ it("shows a guest nothing of the owner's other sessions, spaces and settings", a
   expect(JSON.stringify(state)).not.toMatch(/mine|Private|Shop|--key|\/opt|elsewhere/);
 });
 
+it('never shows a guest the opener as parent when the real parent is hidden', async () => {
+  const { post, states, levels, shown } = setup();
+  shown.sessions = [
+    session('s', { openedBy: opened, treeParentId: 'secret' }),
+    session('mine'),
+    session('secret'),
+  ];
+  levels.set('mine', 'view');
+  await post({ type: 'visible', ids: ['s'] });
+  const row = states()[0].sessions.find((one: { id: string }) => one.id === 's');
+  expect(row).not.toHaveProperty('openedBy');
+  expect(row).not.toHaveProperty('treeParentId');
+});
+
 it('names the space of a session only to who may see that space', async () => {
   const { post, states, levels } = setup();
   levels.set('space-1', 'view');
@@ -617,6 +631,45 @@ it.each(['refused before', 'refused while it looked for the space'])(
     expect(editSession).not.toHaveBeenCalled();
   },
 );
+
+const onFolder = (type: string, path = '/work/api') => ({
+  type,
+  sessionId: 's',
+  path,
+  requestId: 9,
+});
+
+it.each([
+  ['session:addRoot', 'addRoot', '/work/api'],
+  ['session:removeRoot', 'removeRoot', '/w/s'],
+  ['session:setHome', 'setHome', '/work/api'],
+])('changes the folders of an agent for the owner: %s', async (type, op, path) => {
+  const { post, got, editSession } = setup('owner');
+  await post(onFolder(type, path));
+  expect(editSession).toHaveBeenCalledExactlyOnceWith('s', { op, path });
+  expect(got).toEqual([{ type: 'session:opResult', requestId: 9, ok: true }]);
+});
+
+it.each(['session:addRoot', 'session:setHome'])(
+  'opens no other folder for a guest who controls the agent: %s',
+  async (type) => {
+    const { post, got, levels, editSession } = setup();
+    levels.set('s', 'control');
+    await post(onFolder(type));
+    expect(editSession).not.toHaveBeenCalled();
+    expect(got).toMatchObject([{ type: 'session:opResult', requestId: 9, ok: false }]);
+  },
+);
+
+it('takes a folder off an agent for a guest who controls it, and only one it has', async () => {
+  const { post, levels, editSession } = setup();
+  await post(onFolder('session:removeRoot', '/w/s'));
+  levels.set('s', 'control');
+  await post(onFolder('session:removeRoot'));
+  expect(editSession).not.toHaveBeenCalled();
+  await post(onFolder('session:removeRoot', '/w/s'));
+  expect(editSession).toHaveBeenCalledOnce();
+});
 
 it('renames an agent and says whether it did', async () => {
   const { post, got, levels, editSession } = setup();

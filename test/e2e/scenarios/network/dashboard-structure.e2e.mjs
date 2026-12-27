@@ -22,7 +22,7 @@ const chrome = (page) => ({
 async function oneSwitch(page) {
   for (const name of ['Dashboard', 'Editor'])
     assert.equal(
-      await page.getByRole('button', { name, exact: true }).filter({ visible: true }).count(),
+      await page.getByRole('radio', { name, exact: true }).filter({ visible: true }).count(),
       1,
       `one ${name} switch`,
     );
@@ -90,7 +90,7 @@ async function content(page, section) {
 }
 
 /**
- * Searching leaves the one card with an agent row, first in the grid and so under the open
+ * Searching leaves the one machine with that agent, first in the table and so under the open
  * navigation: the page's own controls must not paint over it.
  */
 async function coversThePage(page, nav, sections) {
@@ -102,12 +102,15 @@ async function coversThePage(page, nav, sections) {
   await openNavigation();
   await arrowTo(page, nav, 'Machines');
   const machines = await content(page, 'Machines');
-  await tabTo(page, machines.getByRole('button', { name: 'Search', exact: true }), 'Search');
+  await tabTo(page, machines.getByRole('button', { name: 'More', exact: true }), 'More');
+  await page.keyboard.press('Enter');
+  // Search ends the menu.
+  await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   const field = machines.getByRole('textbox', { name: 'Search Machines', exact: true });
   await field.waitFor();
   await page.keyboard.type(AGENT);
-  await machines.getByRole('article').nth(1).waitFor({ state: 'detached' });
+  await machines.locator('.machine-row').nth(1).waitFor({ state: 'detached' });
   await openNavigation();
   for (const section of SECTIONS)
     await onTop(
@@ -220,7 +223,7 @@ async function run({ page, cloud, peer, remote, directory }) {
   const open = (at) =>
     at
       .getByRole('region', { name: 'Agents', exact: true })
-      .getByRole('treeitem')
+      .locator('.agent-row')
       .filter({ hasText: AGENT })
       .click();
 

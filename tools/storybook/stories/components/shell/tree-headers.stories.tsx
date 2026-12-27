@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { FilesView } from '../../../../../packages/client/files/files-view';
+import { createTreeStore } from '../../../../../packages/client/prewarm/tree-store';
 import { ChangesView } from '../../../../../packages/client/source-control/changes-view';
 import { changesModel } from '../../../../../packages/client/source-control/changes-view-model';
 import type { RepoChanges } from '../../../../../packages/workspace/protocol';
@@ -53,6 +54,10 @@ function Changes({ view }: { view: ChangesViewMode }) {
 function Panels({ width }: { width: number }) {
   const pane = (name: string, children: React.ReactNode) => (
     <aside className="rightpane" data-testid={name} style={{ width, flex: 'none', height: 520 }}>
+      {/* The app's panel has this title row, which holds the Changes tools. */}
+      <div className="panel-head">
+        <span className="panel-title">{name === 'files' ? 'Files' : 'Changes'}</span>
+      </div>
       {children}
     </aside>
   );
@@ -66,7 +71,7 @@ function Panels({ width }: { width: number }) {
           sections={[homeFolder, refFolder]}
           rowChanges={new Map()}
           osDropSeam={false}
-          folderUi={{ treeCache: new Map(), collapsed: new Set() }}
+          folderUi={{ trees: createTreeStore(), collapsed: new Set() }}
           activeTarget={null}
           onOpenMatch={fn()}
           onDelete={fn()}

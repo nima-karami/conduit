@@ -6,8 +6,8 @@ import { canonicalPath } from '../../workspace/files/canonical-path';
 import { folderKey } from '../../workspace/files/folder-key';
 import type { HostToWebview, WebviewToHost } from '../../workspace/protocol';
 import { activeTarget } from '../active-target';
+import { createTreeStore } from '../prewarm/tree-store';
 import { SettingsProvider } from '../settings/settings';
-import type { TreeNode } from './file-tree';
 import { FilesView, type FilesViewHandle } from './files-view';
 
 const listeners = vi.hoisted(() => new Set<(m: HostToWebview) => void>());
@@ -62,34 +62,14 @@ const cases = [false, true].flatMap((delayed) =>
 );
 
 it.each(cases)('reveals a search hit: %j', async ({ delayed, cached, caseVariant }) => {
-  const folderUi = {
-    treeCache: new Map<string, TreeNode[]>(
-      cached
-        ? [
-            [
-              folderKey(home),
-              [
-                {
-                  name: 'webview',
-                  path: `${home}/webview`,
-                  kind: 'dir',
-                  expanded: false,
-                  children: [
-                    {
-                      name: 'components',
-                      path: `${home}/webview/components`,
-                      kind: 'dir',
-                      expanded: false,
-                    },
-                  ],
-                },
-              ],
-            ],
-          ]
-        : [],
-    ),
-    collapsed: new Set([folderKey(home)]),
-  };
+  const trees = createTreeStore();
+  if (cached) {
+    const release = trees.hold(home);
+    trees.set(home, home, [{ name: 'webview', kind: 'dir' }]);
+    trees.set(home, `${home}/webview`, [{ name: 'components', kind: 'dir' }]);
+    release();
+  }
+  const folderUi = { trees, collapsed: new Set([folderKey(home)]) };
   function Harness() {
     const [target, setTarget] = useState<ReturnType<typeof activeTarget>>(null);
     const [ready, setReady] = useState(!delayed);
@@ -145,12 +125,12 @@ it.each(cases)('reveals a search hit: %j', async ({ delayed, cached, caseVariant
   }
   expect(folderUi.collapsed.size).toBe(0);
   // Opening a view is the app's read, so a machine going away meanwhile raises no dialog.
-  if (!cached) expect(posted).toContainEqual({ type: 'readDir', path: home, auto: true });
+  expect(posted).toContainEqual({ type: 'readDir', path: home, auto: true });
   await reply(`${home}/webview`, 'components', 'dir');
   await reply(`${home}/webview/components`, 'right-pane.tsx', 'file');
   expect(host.querySelector('.filerow--revealed')?.getAttribute('data-path')).toBe(path);
-  if (!cached)
-    expect(posted).toContainEqual({ type: 'readDir', path: `${home}/webview`, auto: true });
+  // Known or not, every folder it opens is read again.
+  expect(posted).toContainEqual({ type: 'readDir', path: `${home}/webview`, auto: true });
   expect(posted).toContainEqual({
     type: 'readDir',
     path: `${home}/webview/components`,

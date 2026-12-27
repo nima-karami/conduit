@@ -1,12 +1,28 @@
 import type { SessionEntry } from '@conduit/protocol/network/directory';
-import { LogOut, Monitor, PanelLeft, Pencil, Plug, Square, UserPlus } from 'lucide-react';
+import { wouldCreateTreeCycle } from '@conduit/workspace/tree-cycle';
+import {
+  CornerDownRight,
+  LogOut,
+  Monitor,
+  PanelLeft,
+  Pencil,
+  Plug,
+  Square,
+  UserPlus,
+} from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog, type ConfirmState } from '../../components/confirm-dialog';
 import { ContextMenu, type MenuEntry, type MenuState } from '../../components/context-menu';
+import { isSecondPress } from '../../components/menu-button';
+import { removingRow } from '../../components/row-removal';
 import { requestHost } from '../../host-request';
 import { MCP_STR } from '../../messages/conduit-mcp-strings';
 import { agentRow, openFrom } from '../../motion/travellers';
 import { pushToast } from '../../overlays/toast-store';
+import { moveAgents } from '../../sessions/move-agents';
+import { MOVE_STR } from '../../sessions/move-strings';
+import { sessionMachine } from '../../sessions/session-machine';
+import { SIDEBAR_STR } from '../../sessions/sidebar-strings';
 import { useDialogs, useNavigation, useNetworkStore } from '../../shell/seams';
 import type { AgentListActions } from './agent-list';
 import { type AgentRow, programOf, type Space, sessionKey } from './agent-tree';
@@ -22,6 +38,7 @@ export interface AgentActions extends AgentListActions {
   /** The agent under the pointer while one is dragged. */
   readonly dragged: AgentRow | null;
   move(row: AgentRow, to: Space): void;
+  canPlace(row: AgentRow, space: Space): boolean;
   /** Empty for someone else's space, which only its owner can change. */
   spaceMenu(space: Space): MenuEntry[];
   readonly overlays: ReactNode;
@@ -36,7 +53,7 @@ export function useAgentActions(): AgentActions {
     placeNow.current = place;
   }, [place]);
   const { share, moveAgent, endWithUnsavedText } = useDialogs();
-  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [menu, setMenu] = useState<(MenuState & { row: string }) | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renamingSpace, setRenamingSpace] = useState<Space | null>(null);
@@ -66,6 +83,53 @@ export function useAgentActions(): AgentActions {
     };
 
     const mine = (row: AgentRow) => row.session.access === 'owner';
+    const controls = (row: AgentRow) =>
+      row.session.access !== 'view' && row.machine.online !== false;
+    const agentAt = (id: string) =>
+      store.directory()?.sessions.find((entry) => agentId(entry, store.thisMachine) === id);
+    const deviceOf = (entry: SessionEntry) =>
+      sessionMachine(
+        store.directory()?.machines.find(({ id }) => id === entry.machine),
+        entry,
+      );
+    const parentKeys = () => {
+      const up = new Map(
+        store
+          .directory()
+          ?.sessions.map((entry) => [
+            sessionKey(entry),
+            entry.openedBy ? sessionKey(entry.openedBy) : null,
+          ]),
+      );
+      return (key: string) => up.get(key) ?? null;
+    };
+    const canDirect = (row: AgentRow, parent: SessionEntry, parentOf = parentKeys()) =>
+      parent.access !== 'view' &&
+      parentOf(row.key) !== sessionKey(parent) &&
+      !wouldCreateTreeCycle(parentOf, new Set([row.key]), sessionKey(parent));
+    const moveUnder = async (row: AgentRow, parent: SessionEntry | null) => {
+      const { failure, waiting } = await moveAgents(
+        [address(row)],
+        parent && agentId(parent, store.thisMachine),
+        {
+          thisMachine: store.thisMachine,
+          confirm: setConfirm,
+          describe(id) {
+            const entry = agentAt(id);
+            const up = entry?.openedBy;
+            const device = entry && deviceOf(entry);
+            return {
+              name: entry?.title,
+              parent: up ? agentAt(agentId(up, store.thisMachine))?.title : undefined,
+              machine: device?.name,
+              offline: device?.online === false,
+            };
+          },
+        },
+      );
+      if (failure) pushToast({ message: failure, variant: 'error' });
+      else if (waiting.length > 0) pushToast({ message: MOVE_STR.willMove(1), variant: 'info' });
+    };
     const moveFailed = (row: AgentRow, to: Space) =>
       pushToast({ message: AGENTS_STR.moveFailed(row.session.title, to.name), variant: 'error' });
     /** The Cloud refuses it when anyone else is in there by now. */
@@ -120,13 +184,15 @@ export function useAgentActions(): AgentActions {
     };
 
     const stop = (row: AgentRow) => {
-      const end = () =>
-        change(
+      const end = () => {
+        removingRow(row.key);
+        return change(
           row,
           { type: 'kill' },
           (session) => !session || session.state === 'ended',
           AGENTS_STR.stop.failed(row.session.title),
         );
+      };
       if (endWithUnsavedText(address(row), end)) return;
       setConfirm({
         title: AGENTS_STR.stop.title(row.session.title),
@@ -140,6 +206,10 @@ export function useAgentActions(): AgentActions {
     const open = (row: AgentRow) => {
       openFrom(agentRow(address(row)));
       go({ view: 'editor', session: address(row) });
+    };
+    const targetName = (entry: SessionEntry) => {
+      const { name } = deviceOf(entry);
+      return name ? `${entry.title} · ${name}` : entry.title;
     };
     const rowMenu = (row: AgentRow): MenuEntry[] => {
       const offline = row.machine.online === false;
@@ -158,6 +228,28 @@ export function useAgentActions(): AgentActions {
           icon: <Pencil size={15} />,
           ...blocked,
           onClick: () => setRenaming(row.key),
+        },
+        {
+          label: SIDEBAR_STR.menu.moveUnder,
+          icon: <CornerDownRight size={15} />,
+          ...blocked,
+          submenu: () => {
+            const parents = parentKeys();
+            return [
+              {
+                label: SIDEBAR_STR.menu.topLevel,
+                disabled: !row.session.openedBy,
+                onClick: () => void moveUnder(row, null),
+              },
+              ...(store.directory()?.sessions ?? [])
+                .filter((entry) => entry.state !== 'ended' && canDirect(row, entry, parents))
+                .map((entry) => ({
+                  key: sessionKey(entry),
+                  label: targetName(entry),
+                  onClick: () => void moveUnder(row, entry),
+                })),
+            ];
+          },
         },
         mine(row)
           ? {
@@ -207,8 +299,12 @@ export function useAgentActions(): AgentActions {
     };
 
     const openMenu: AgentListActions['menu'] = (row, at, keyboard) => {
+      if (isSecondPress(menu, at)) {
+        setMenu(null);
+        return;
+      }
       const opening = {};
-      setMenu({ ...at, keyboard, opening, items: rowMenu(row) });
+      setMenu({ ...at, keyboard, opening, row: row.key, items: rowMenu(row) });
       if (!mine(row) || row.machine.online === false) return;
       const { machine, harness } = row.session;
       void needsSetUp(machine === store.thisMachine ? null : machine, programOf(harness)).then(
@@ -244,6 +340,8 @@ export function useAgentActions(): AgentActions {
                   confirmLabel: MENU.remove,
                   danger: true,
                   onConfirm: async () => {
+                    // Its heading, where the table is grouped by space.
+                    removingRow(`group ${space.id}`);
                     const removed = await store.cloud.call('DELETE spaces/:id', {
                       params: { id: space.id },
                     });
@@ -267,7 +365,14 @@ export function useAgentActions(): AgentActions {
 
     return {
       open,
-      canMove: mine,
+      canMove: controls,
+      canPlace: (row, space) => mine(row) && row.session.space !== space.id,
+      canDrop: (row) => dragged !== null && canDirect(dragged, row.session),
+      drop: (row) => {
+        if (!dragged) return;
+        setDragged(null);
+        void moveUnder(dragged, row.session);
+      },
       move: (row, to) => move(row, to),
       spaceMenu,
       dragged,
@@ -284,13 +389,14 @@ export function useAgentActions(): AgentActions {
           );
       },
       menu: openMenu,
+      menuOn: menu?.trigger ? menu.row : null,
       overlays: (
         <>
           {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
           {confirm && (
             <ConfirmDialog
               // A question asked again is a new one, with the focus in it.
-              key={JSON.stringify(confirm.viewers ?? confirm.message)}
+              key={JSON.stringify(confirm.viewers ?? [confirm.title, confirm.message])}
               state={confirm}
               // Confirming can ask again, and that one stays.
               onClose={() => setConfirm((now) => (now === confirm ? null : now))}

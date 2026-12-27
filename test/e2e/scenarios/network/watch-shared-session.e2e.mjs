@@ -52,7 +52,7 @@ try {
         ),
       );
       const ownerAgents = await showAgents(page);
-      await ownerAgents.content.getByRole('treeitem').filter({ hasText: title }).waitFor();
+      await ownerAgents.content.locator('.agent-row').filter({ hasText: title }).waitFor();
       phase('invite Sam to watch just one session');
       const nav = page.getByRole('navigation', { name: 'Dashboard' });
       await nav.getByRole('button', { name: /^People\b/ }).click();
@@ -102,13 +102,13 @@ try {
       phase('watch terminal and file changes while keystrokes remain blocked');
       await observeTerminals(guest.page);
       const { content } = await showAgents(guest.page);
-      await content.getByRole('treeitem').filter({ hasText: title }).click();
+      await content.locator('.agent-row').filter({ hasText: title }).click();
       const id = `machine:${remote}:${sessionId}`;
       const sees = async (text) =>
         (await logicalLines(guest.page, id))?.some((line) => line.includes(text));
       assert(await pollUntil(() => sees('E2E-READY'), 20000));
       const publisher = await showAgents(page);
-      await publisher.content.getByRole('treeitem').filter({ hasText: title }).click();
+      await publisher.content.locator('.agent-row').filter({ hasText: title }).click();
       const type = async (target, message) => {
         await target.locator('.xterm:visible').click();
         await target.keyboard.insertText(message);
@@ -144,7 +144,7 @@ try {
       phase('Control requires a warning and lets Sam type without sharing either machine');
       const share = async () => {
         const { content } = await showAgents(page);
-        await content.getByRole('treeitem').filter({ hasText: title }).click({ button: 'right' });
+        await content.locator('.agent-row').filter({ hasText: title }).click({ button: 'right' });
         await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: `Share ${title}`, exact: true });
         await dialog.waitFor();
@@ -173,13 +173,13 @@ try {
       await page.keyboard.press('Escape');
       await sharing.waitFor({ state: 'hidden' });
       const ownerView = await showAgents(page);
-      await ownerView.content.getByRole('treeitem').filter({ hasText: title }).click();
+      await ownerView.content.locator('.agent-row').filter({ hasText: title }).click();
       await page.locator('.xterm:visible').waitFor();
 
       const { content: machines } = await showMachines(guest.page);
       const listed = (await guest.directory()).machines;
       assert(listed.every(({ owner: machineOwner }) => machineOwner === guest.person.id));
-      assert.equal(await machines.getByRole('article').count(), listed.length);
+      assert.equal(await machines.locator('.machine-row').count(), listed.length);
       await guest.page
         .getByRole('radiogroup', { name: 'View', exact: true })
         .getByRole('radio', { name: 'Editor', exact: true })

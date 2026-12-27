@@ -13,9 +13,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { cpus } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
+import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { z } from 'zod';
 import {
@@ -30,6 +32,14 @@ import {
 } from '../../../../test/integration/engine/network-engine';
 import * as keyStores from '../identity/key-store';
 import { checkWindowsStorage } from '../private-storage';
+
+// The real wait is a minute, and attention.test.ts holds it to that.
+vi.mock('./attention', async (original) => {
+  const real = await original<typeof import('./attention')>();
+  const createWorkerPresence: typeof real.createWorkerPresence = (db, machine, deliver, warn) =>
+    real.createWorkerPresence(db, machine, deliver, warn, 200);
+  return { ...real, createWorkerPresence };
+});
 
 const EVERYONE = '*S-1-1-0';
 function letEveryoneRead(path: string) {
@@ -952,6 +962,14 @@ it.each(['full', 'lite'] as const)(
 
     await use(worker, 'send_message', { to: [brief[0].from], body: 'Which year?' });
     await vi.waitFor(async () => expect(await inbox(lead)).toHaveLength(1), soon);
+    const move = (parentId: string | null) =>
+      second.call('sessions.reparent', { sessionIds: [worker.session], parentId });
+    const parentThere = async () =>
+      (await directory()).sessions.find((s) => s.session === worker.session)?.openedBy;
+    // Its task from this parent is still open, so the person is asked first.
+    expect(await move(null)).toEqual({
+      result: { ok: false, reason: 'busy', busy: [worker.session] },
+    });
     const report = { task: opened.task, text: 'All correct', requestId: randomUUID() };
     for (let i = 0; i < 2; i++)
       expect(await use(worker, 'submit_worker_report', report)).not.toHaveProperty('error');
@@ -965,6 +983,20 @@ it.each(['full', 'lite'] as const)(
           expect.objectContaining({ task: opened.task, state: 'done' }),
         ),
       soon,
+    );
+    expect(await move(null)).toEqual({ result: { ok: true } });
+    await vi.waitFor(async () => expect(await parentThere()).toBeNull(), soon);
+    await vi.waitFor(
+      async () =>
+        expect((await inbox(lead)).map((m) => m.body)).toContainEqual(
+          expect.stringContaining('is no longer your subagent'),
+        ),
+      soon,
+    );
+    expect(await move(qualify(here, lead.session))).toEqual({ result: { ok: true } });
+    await vi.waitFor(async () => expect(await parentThere()).toEqual(from), soon);
+    expect((await inbox(worker)).map((m) => m.body)).toContainEqual(
+      expect.stringContaining(`Your parent is now ${lead.session}@${here}`),
     );
     const waiting = use(lead, 'wait_sessions', {
       sessions: [address],
@@ -1399,10 +1431,49 @@ it("another person's agent never passes for the owner's own", async () => {
   expect(files.join('')).not.toContain('"trust":"own"');
 }, 45_000);
 
+it('settles a waiting move when its parent closes and when a question ends, also signed out', async () => {
+  const e = await startEngine({ listen: true });
+  const [first, second, last, worker] = [
+    await agentOf(e),
+    await agentOf(e),
+    await agentOf(e),
+    await agentOf(e),
+  ];
+  const move = (parentId: string, when?: 'finished') =>
+    e.call('sessions.reparent', {
+      sessionIds: [worker.session],
+      parentId,
+      ...(when && { when }),
+    });
+  const row = () => sessionsOf(e).find(({ id }) => id === worker.session);
+  const question = z
+    .object({ structuredContent: z.object({ request_id: z.string() }) })
+    .parse(
+      await worker.call('request_input', { kind: 'confirm', title: 'Ship it?', wait_s: 0 }),
+    ).structuredContent;
+  // Moves go through until the engine has heard of the question.
+  let next = first.session;
+  await vi.waitFor(async () => {
+    const answer = await move(next);
+    if (row()?.treeParentId !== next)
+      return expect(answer).toMatchObject({ result: { ok: false } });
+    next = next === first.session ? second.session : first.session;
+    throw Error('Not busy yet');
+  }, soon);
+  const parent = row()?.treeParentId;
+  await move(next, 'finished');
+  await e.call('sessions.remove', { sessionId: next });
+  await vi.waitFor(() => expect(row()?.pendingParent).toMatchObject({ ended: true }), soon);
+  await move(last.session, 'finished');
+  expect(row()?.treeParentId).toBe(parent);
+  await worker.call('withdraw_request', question);
+  await vi.waitFor(() => expect(row()?.treeParentId).toBe(last.session), soon);
+}, 60000);
+
 it('tells a lead once when its worker goes offline and once when it comes back', async () => {
   const first = await startEngine({ listen: true });
   const second = await startEngine({ listen: true, beside: first });
-  const { directory } = await first.join();
+  const { machine: here, directory } = await first.join();
   const { machine } = await second.join();
   const lead = await agentOf(first);
   const response = z.object({ structuredContent: z.looseObject({}) });
@@ -1433,6 +1504,17 @@ it('tells a lead once when its worker goes offline and once when it comes back',
       }),
     );
   }, soon);
+  // Each engine has just started one agent, and the one there says so through the Cloud.
+  const has = { processors: cpus().length, load: { agents_starting: 1 } };
+  await vi.waitFor(
+    async () =>
+      expect(await use('list_machines', {})).toMatchObject({
+        machines: [{ machine_id: machine, ...has }],
+        this_machine: { machine_id: here, sessions: 1, ...has },
+        freest: expect.any(String),
+      }),
+    soon,
+  );
   const notices = async () =>
     z
       .object({

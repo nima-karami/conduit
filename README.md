@@ -20,7 +20,7 @@ side in **real embedded terminals**, grouped into Spaces, with git, review and a
 
 </div>
 
-> **Status:** early but functional, Windows and Linux releases (`v0.83.1`). Conduit is also an
+> **Status:** early but functional, Windows and Linux releases (`v0.84.0`). Conduit is also an
 > experiment in agentic development — see [How this project is built](#how-this-project-is-built).
 
 ## Why
@@ -32,7 +32,7 @@ real terminal, using **your own auth** — no billing middleman, no chat pane on
 
 - **Sessions and Spaces** — group terminals into Spaces, sort and filter the sidebar, and
   see what each reporting agent is doing. Move sessions between windows without restarting.
-  Helper sessions sit under their lead. Select several rows to move, relaunch or close them.
+  Subagents sit under their parent, on any machine. Drag an agent onto another to move it there. Select several rows to move, relaunch or close them.
 - **Launchers** — Conduit detects shells and the `claude`, `codex`, `cursor-agent`, `gemini`,
   `aider` and `opencode` commands on your PATH. Save another command as a custom launcher.
   Set a role brief at launch and attach extra folders. Claude Code receives launch-time
@@ -154,7 +154,7 @@ assignments can opt in to supported native launch permissions.
 | Ask you for input and track the request | `request_input`, `wait_request`, `withdraw_request`, `list_requests` |
 | Work with sessions and terminals | `open_session`, `open_terminal`, `focus_session`, `close_session`, `read_screen`, `send_input`, `attach_folder` |
 | Open and close views | `open_file`, `close_files`, `open_review`, `open_diff`, `open_git_history`, `open_url` |
-| See your other machines | `list_machines` |
+| See your machines, how busy they are and which is freest | `list_machines` |
 | Read the Library their role allows | `browse_library`, `search_library`, `read_library` |
 | When signed in, propose Library changes and use the friction log | `submit_library_proposal`, `record_friction`, `read_friction` |
 | When signed in, report on a task or cancel one they gave | `submit_worker_report`, `cancel_task` |

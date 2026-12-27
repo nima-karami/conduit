@@ -172,15 +172,22 @@
 }
 .ns-brief-panel {
   display: flex;
+  width: min(420px, calc(100vw - 24px));
+  max-height: var(--popover-room, calc(100vh - 16px));
+  --popover-radius: var(--r-float);
+}
+/* The frame may not clip: its outline goes on around the button. */
+.ns-brief-panel__body {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 14px;
-  width: min(420px, calc(100vw - 24px));
+  min-width: 0;
   padding: 14px;
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-float);
-  background: var(--raise);
-  box-shadow: var(--elev-3);
-  outline: none;
+  overflow-y: auto;
+}
+.ns-brief-panel__body > * {
+  flex: none;
 }
 .ns-folders__row {
   display: flex;
@@ -429,4 +436,16 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+.ns-machine__load {
+  display: flex;
+  justify-content: flex-end;
+}
+.ns-machine__load .load-bar__value {
+  text-align: right;
+}
+/* The room of the check, so that the bars of all rows line up. The rows are the select field's. */
+.ctxmenu__item:has(> .ctxmenu__detail > .ns-machine__load):not(:has(> .ctxmenu__check)) {
+  padding-right: 36px;
 }

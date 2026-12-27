@@ -7,6 +7,7 @@ import { ModalLayer } from '../components/modal-layer';
 import { PersonMark } from '../components/person-mark';
 import { IconCheck, IconClose, IconCopy } from '../icons';
 import { displayHandle } from '../messages/display-handle';
+import { useMovingRows } from '../motion/moving-rows';
 import { useFocusTrap } from '../overlays/use-focus-trap';
 import { problem } from './entry-page';
 import { LINKS_STR as STR } from './links-replaced-strings';
@@ -42,7 +43,21 @@ export function LinksReplacedDialog({
     restoreFocus();
     onClose();
   }
+  const rows = useRef<HTMLUListElement>(null);
+  // Held here: an old machine's code is never written into the page.
+  const ids = useRef(new WeakMap<Element, string>());
+  const known = (id: string) => (row: HTMLLIElement | null) => {
+    if (row) ids.current.set(row, id);
+  };
+  const removing = useMovingRows(
+    rows,
+    [...notice.machines, ...notice.people].map(({ id }) => id),
+    (row) => ids.current.get(row) ?? null,
+    false,
+    '[data-row]',
+  );
   async function drop(id: string | null) {
+    if (id !== null) removing(id);
     setBusy(true);
     setError(null);
     const done = await dismiss(id);
@@ -80,7 +95,7 @@ export function LinksReplacedDialog({
       })
       .join(', ');
   return (
-    <ModalLayer onDismiss={close}>
+    <ModalLayer pops onDismiss={close}>
       <div
         ref={dialog}
         className="modal modal--upgrade"
@@ -98,11 +113,11 @@ export function LinksReplacedDialog({
           <p className="links-replaced__error" role="alert">
             {error}
           </p>
-          <ul>
+          <ul ref={rows} className="links-replaced__dismissable">
             {notice.machines.map(({ id, name, system }) => {
               const line = command(system);
               return (
-                <li key={id}>
+                <li key={id} ref={known(id)} data-row>
                   <Monitor size={16} aria-hidden />
                   <bdi className="links-replaced__name">{name}</bdi>
                   {line && <CopyButton text={line} label={STR.copyCommand(name)} />}
@@ -111,7 +126,7 @@ export function LinksReplacedDialog({
               );
             })}
             {notice.people.map((person) => (
-              <li key={person.id}>
+              <li key={person.id} ref={known(person.id)} data-row>
                 <PersonMark person={person} decorative />
                 <bdi className="links-replaced__name">{person.name}</bdi>
                 {!signIn && invite && (

@@ -102,7 +102,7 @@ export const SessionRow = screenStory('object-menus/session-row', {
       await expect(rows[copy].sepBefore, 'a rule above the reference group').toBe(true);
       await expect(rows[copy + 3].sepBefore, 'a rule above the close group').toBe(true);
       // The demo session has one helper, so its close group offers closing it.
-      const close = ['Close', 'Close all sub-agents (1)', 'Close others', 'Close all'];
+      const close = ['Close', 'Close all subagents (1)', 'Close others', 'Close all'];
       await expect(names.slice(copy + 3)).toEqual(close);
       await expect(labels(rows.filter((r) => r.danger))).toEqual(close);
     },

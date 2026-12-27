@@ -97,7 +97,7 @@ export interface SessionMenuInput {
   mcpLink?: SessionMcpLink | null;
   otherCount: number;
   allCount: number;
-  /** Descendants under this row in the agent tree; the sub-agents entry shows only when > 0. */
+  /** Descendants under this row in the agent tree; the subagents entry shows only when > 0. */
   subAgentCount?: number;
   moveUnder?: MenuEntry;
   windowMoves: readonly MenuItem[];

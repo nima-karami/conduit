@@ -36,7 +36,7 @@ async function requestControl({ page, guest, cloud, owner, local, directory }) {
       await login();
       await sam
         .getByRole('region', { name: 'Agents', exact: true })
-        .getByRole('treeitem')
+        .locator('.agent-row')
         .filter({ hasText: title })
         .click();
       await sam.locator('.xterm:visible').waitFor();

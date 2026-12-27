@@ -18,7 +18,7 @@ function local(handle: string): DirectoryEntry {
   return {
     handle,
     sessionId: `sid-${handle}`,
-    openedBy: null,
+    parentSessionId: null,
     label: handle,
     agent: 'claude',
     project: null,

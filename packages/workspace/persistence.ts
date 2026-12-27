@@ -152,6 +152,8 @@ export function parseSessions(blob: string | undefined): SessionsParse {
     delete s.mcpToolPolicy;
     delete s.openedBy;
     if (s.treeParentId !== null && !nonEmpty(s.treeParentId)) delete s.treeParentId;
+    const waiting = s.pendingParent?.parentId;
+    if (waiting !== null && !nonEmpty(waiting)) delete s.pendingParent;
     delete s.command;
     delete s.model;
     if (!validConversationRef(s.conversationRef)) delete s.conversationRef;

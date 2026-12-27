@@ -77,6 +77,18 @@ Human keystrokes do not queue behind that writer. They go straight to the runtim
 is never delayed by a notice in progress. Both still pass through the one server process,
 which is what T1 requires.
 
+### Typing on another machine
+
+- **Letters show before the echo.** The client guesses what the line will look like and draws it over
+  the terminal, never into it ([typing-prediction.ts](../../packages/client/terminal/typing-prediction.ts),
+  [typing-overlay.ts](../../packages/client/terminal/typing-overlay.ts)). The other machine's output
+  replaces the guess. Text a program does not echo, such as a password, is never drawn.
+- **Keys join only on a slow line.** While fewer than four messages are under way, a key goes at
+  once. After that, keys of one kind leave together
+  ([remote-session.ts](../../packages/client/host/remote-session.ts)).
+
+See the [smooth remote typing spec](../specs/2026-12-26-smooth-remote-typing.md).
+
 ## Output: PTY to pixels
 
 `hc` sends each chunk of output to two consumers that do not depend on each other.

@@ -50,7 +50,7 @@ export function AddMachine({
     );
   const isCopied = copied === command;
   return (
-    <ModalLayer onDismiss={close}>
+    <ModalLayer pops onDismiss={close}>
       <div
         ref={frame}
         className="modal ns add-machine"

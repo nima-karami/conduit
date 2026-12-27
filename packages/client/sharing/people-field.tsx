@@ -1,7 +1,10 @@
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from 'react';
 import { PersonMark } from '../components/person-mark';
+import { Popover } from '../components/popover';
 import { IconClose } from '../icons';
-import { useOverlayEntry } from '../overlays/use-overlay-entry';
+import { useChips } from '../motion/chips';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
+import type { Rect } from '../workbench/menu-position';
 import type { Person } from './access';
 import { SHARING_STR } from './sharing-strings';
 
@@ -20,7 +23,14 @@ export function PeopleField({
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
-  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<Rect | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useSlidingFill(list, '[aria-selected="true"]', HIGHLIGHT);
+  useChips(box, 'input');
+  const open = anchor !== null;
+  const setOpen = (on: boolean) =>
+    setAnchor((at) => (on ? (at ?? box.current?.getBoundingClientRect() ?? null) : null));
   const [at, setAt] = useState(0);
   const words = text.trim().toLocaleLowerCase();
   const found = useMemo(
@@ -64,9 +74,14 @@ export function PeopleField({
   }
   return (
     <div className="people-field">
-      <div className="people-field__box" onClick={() => input.current?.focus()}>
+      <div ref={box} className="people-field__box" onClick={() => input.current?.focus()}>
         {picked.map((person) => (
-          <span key={person.id} className="people-field__person" title={person.email}>
+          <span
+            key={person.id}
+            data-chip={person.id}
+            className="people-field__person"
+            title={person.email}
+          >
             <PersonMark person={person} decorative />
             <bdi>{person.name}</bdi>
             <button
@@ -103,9 +118,13 @@ export function PeopleField({
           onKeyDown={onKeyDown}
         />
       </div>
-      {open && <CloseOnEscape onClose={() => setOpen(false)} />}
-      {open && (
-        <div
+      {anchor && (
+        <Popover
+          anchor={anchor}
+          align="start"
+          width={anchor.right - anchor.left}
+          triggerRef={box}
+          onClose={() => setOpen(false)}
           id={listId}
           className="people-field__list"
           role="listbox"
@@ -113,37 +132,33 @@ export function PeopleField({
           // The field keeps the focus, or the list would close before the click arrives.
           onMouseDown={(e) => e.preventDefault()}
         >
-          {found.map((person, index) => (
-            <div
-              key={person.id}
-              id={optionId(index)}
-              role="option"
-              tabIndex={-1}
-              className="people-field__option"
-              aria-label={nameOf(person)}
-              aria-selected={index === active}
-              onMouseMove={() => setAt(index)}
-              onClick={() => add(person)}
-            >
-              <PersonMark person={person} decorative />
-              <bdi>{person.name}</bdi>
-              {/* People with the same name are told apart by it (People §10). */}
-              <span className="people-field__email">{person.email}</span>
-            </div>
-          ))}
-          {found.length === 0 && (
-            <p className="people-field__none">
-              {words ? SHARING_STR.noMatch : SHARING_STR.noPeople}
-            </p>
-          )}
-        </div>
+          <div ref={list} className="ctxmenu__scroll">
+            {found.map((person, index) => (
+              <div
+                key={person.id}
+                id={optionId(index)}
+                role="option"
+                tabIndex={-1}
+                className="people-field__option"
+                aria-label={nameOf(person)}
+                aria-selected={index === active}
+                onMouseMove={() => setAt(index)}
+                onClick={() => add(person)}
+              >
+                <PersonMark person={person} decorative />
+                <bdi>{person.name}</bdi>
+                {/* People with the same name are told apart by it (People §10). */}
+                <span className="people-field__email">{person.email}</span>
+              </div>
+            ))}
+            {found.length === 0 && (
+              <p className="people-field__none">
+                {words ? SHARING_STR.noMatch : SHARING_STR.noPeople}
+              </p>
+            )}
+          </div>
+        </Popover>
       )}
     </div>
   );
-}
-
-/** Escape closes the list first, and only then the dialog around it. */
-function CloseOnEscape({ onClose }: { onClose(): void }) {
-  useOverlayEntry('popover', onClose);
-  return null;
 }

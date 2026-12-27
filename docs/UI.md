@@ -97,8 +97,10 @@ control 7 · badge 5 · Space tile and switch knob 4 · round 999.
 `calc(0.12s * var(--motion))`.
 
 Panels, menus and dialogs that open or change into each other are moved by `packages/client/motion/`,
-which belongs to the app and not to the theme. At rest, CSS alone draws every surface. The ground
-moves only at `full`.
+which belongs to the app and not to the theme. A menu pours out of the control you press and drains
+back into it; notices, list rows, groups and chips move the same way. At rest, CSS alone draws every
+surface. The ground and these shapes move only at `full`; the shapes also need a GPU and more room
+than a phone (`motionAllowed`).
 
 ## 3. Components
 
@@ -110,7 +112,8 @@ Renderer components live under `packages/client/` by feature. Shared components 
 | Choice row `ChoiceRow` | Choose between options that need a sentence | Title + description | as button | Use it instead of `.btn` for rich content |
 | Icon button `.iconbtn` | A compact action in a band | 16-grid icon + tooltip | as button; `aria-pressed` for toggles | Always has a tooltip and an accessible name |
 | Segmented control `Segmented` | Choose one of a few, or switch the panel shown | Words, icons, swatches or counts; radio or tabs; regular or small | selected is a soft accent fill that slides | The only one: don't build another |
-| Select `.selectfield`, popover, context menu `.ctxmenu` | Choose from a list; actions on a thing | Items, checks, separators, submenus | active, checked, disabled | Every context-menu action also has a visible path (UX rule) |
+| Select `.selectfield`, popover, context menu `.ctxmenu` | Choose from a list; actions on a thing | Items, checks on the right, separators, submenus. Open, it is one shape with its control | active, checked, disabled | Every context-menu action also has a visible path (UX rule) |
+| Table `DataTable` | The Dashboard's rows: agents, machines, people, roles, activity | Sortable headings, groups, a choice of columns (`packages/client/dashboard/table/`) | sorted, grouped, filtered, empty | A phone gets a list instead |
 | Modal `.modal` + confirm | One focused task | Title, body, actions | — | Confirm only what can't be undone |
 | Toast `.toast` | A brief result | Message + one action (Undo, Renew) | info, error | Silence means success; no "Saved!" toasts |
 | Settings page | Configure Conduit | Back, machine picker, left navigation, section content | Section selected | MCP uses tabs and side panels for role and agent details |

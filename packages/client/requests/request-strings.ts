@@ -26,7 +26,7 @@ export const REQ_STR = {
   sort: { soonest: 'Soonest needed', newest: 'Newest', oldest: 'Oldest', session: 'By session' },
   filterSection: {
     session: 'Session',
-    leads: 'Lead group',
+    leads: 'Parent group',
     space: 'Space',
     type: 'Type',
     machine: 'Machine',

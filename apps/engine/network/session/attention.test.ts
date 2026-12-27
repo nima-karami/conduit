@@ -4,8 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Directory } from '@conduit/protocol/network/directory';
-import { expect, it, onTestFinished, vi } from 'vitest';
-import { createWorkerPresence } from './attention';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
+import { createWorkerPresence, SETTLE_MS } from './attention';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+const settle = () => vi.advanceTimersByTimeAsync(SETTLE_MS);
 
 it('remembers that it told a lead before restarting, then tells it once when its worker comes back', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'conduit-presence-'));
@@ -38,6 +46,7 @@ it('remembers that it told a lead before restarting, then tells it once when its
   show(true);
   show(false);
   show(false);
+  await settle();
   await vi.waitFor(() =>
     expect(tell).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -54,6 +63,7 @@ it('remembers that it told a lead before restarting, then tells it once when its
   show(false);
   show(true);
   show(true);
+  await settle();
   await vi.waitFor(() => expect(tell).toHaveBeenCalledTimes(2));
   expect(tell).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -94,7 +104,9 @@ it('sends a notice queued mid-delivery and stops retrying once the lead has ende
   const show = (online: boolean) => presence.update([{ ...worker, agents: [], online }], [link]);
   try {
     show(false);
+    await settle();
     show(true);
+    await settle();
     expect(tell).toHaveBeenCalledOnce();
     finish();
     await vi.waitFor(() => expect(tell).toHaveBeenCalledTimes(2));
@@ -108,4 +120,49 @@ it('sends a notice queued mid-delivery and stops retrying once the lead has ende
     finish();
     presence.close();
   }
+});
+
+it('tells a lead once about a sleeping laptop that wakes for a second every minute', async () => {
+  using db = new DatabaseSync(':memory:');
+  const from = { machine: 'lead-machine', session: 'lead' };
+  const to = { machine: 'worker-machine', session: 'worker' };
+  const link = { kind: 'leads', from, to, state: 'active', lastActivity: 1 } as const;
+  const worker = {
+    id: to.machine,
+    owner: 'owner',
+    name: 'Worker',
+    system: 'darwin',
+    form: 'full',
+    version: '1',
+    lastSeen: 1,
+    remoteAccess: true,
+    access: 'owner',
+  } as const;
+  const tell = vi.fn<import('../tasks/agent-network').AgentPort['deliver']>(async () => null);
+  const presence = createWorkerPresence(db, from.machine, tell, vi.fn());
+  onTestFinished(() => presence.close());
+  const show = (online: boolean) => presence.update([{ ...worker, agents: [], online }], [link]);
+  const texts = () => tell.mock.calls.map(([message]) => message.text);
+
+  show(true);
+  await settle();
+  show(false);
+  await vi.advanceTimersByTimeAsync(3000);
+  show(true);
+  await settle();
+  expect(texts()).toEqual([]);
+
+  for (let minute = 0; minute < 5; minute++) {
+    show(false);
+    await vi.advanceTimersByTimeAsync(54_000);
+    show(true);
+    await vi.advanceTimersByTimeAsync(1000);
+  }
+  expect(texts()).toEqual([expect.stringContaining('is offline')]);
+
+  await settle();
+  expect(texts()).toEqual([
+    expect.stringContaining('is offline'),
+    expect.stringContaining('is back online'),
+  ]);
 });

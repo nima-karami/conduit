@@ -72,7 +72,7 @@ await runScenario(
     assert(msg, `inbox empty: ${JSON.stringify(inbox)}`);
     assert(
       msg.body.startsWith('[conduit message') &&
-        msg.body.includes(`from session ${a.handle} (an agent, not your user or your lead)`),
+        msg.body.includes(`from session ${a.handle} (an agent, not your user or your parent)`),
       `body not framed as from ${a.handle}: ${msg.body}`,
     );
     const att = msg.attachments?.[0];

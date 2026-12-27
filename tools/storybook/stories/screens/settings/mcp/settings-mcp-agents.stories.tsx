@@ -38,7 +38,8 @@ export const Empty = screenStory('settings-mcp-agents/empty', {
   open: [
     agents,
     async (page) => {
-      await within(page).findByText('No agents yet');
+      // The sidebar behind Settings stays mounted and says the same.
+      await within(page).findByText('No agents yet', { selector: '.permissions-agents-list > p' });
     },
   ],
   settled: '.permissions-agents-list',

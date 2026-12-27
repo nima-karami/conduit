@@ -30,6 +30,16 @@ export const Open: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Editor font' }));
   },
 };
+export const OpenUpward: Story = {
+  ...Open,
+  decorators: [
+    (Story) => (
+      <div style={{ position: 'fixed', bottom: 24, left: 24, width: 260 }}>
+        <Story />
+      </div>
+    ),
+  ],
+};
 export const Disabled: Story = { args: { disabled: true } };
 export const Empty: Story = { args: { options: [], value: '' } };
 export const LongOption: Story = {

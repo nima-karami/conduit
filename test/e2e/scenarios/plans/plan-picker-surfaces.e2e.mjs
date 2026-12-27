@@ -4,6 +4,7 @@ import {
   assert,
   captureHiddenWindow,
   fixtureMkdtemp,
+  motionAtRest,
   openSession,
   runScenario,
   showRightView,
@@ -57,6 +58,8 @@ runScenario(
     const results = [];
     const inspect = async (picker, name, theme) => {
       await picker.getByRole('option').first().waitFor({ state: 'visible', timeout: 10000 });
+      // On its way a canvas paints it, and it has no background of its own.
+      await motionAtRest(page, name);
       const result = await picker.evaluate((element) => {
         const bounds = element.getBoundingClientRect();
         const context = document.createElement('canvas').getContext('2d');

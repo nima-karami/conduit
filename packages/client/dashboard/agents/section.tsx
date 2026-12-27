@@ -1,14 +1,6 @@
 import type { Directory } from '@conduit/protocol/network/directory';
-import { FolderPlus, List } from 'lucide-react';
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { List } from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { EmptyState } from '../../components/empty-state';
 import { createLiveAnnouncer } from '../../live-region';
 import {
@@ -22,26 +14,24 @@ import {
 import { useWindowSize } from '../../shell/window-size';
 import { PasskeyOffer } from '../../sign-in/passkey-offer';
 import { CloudPage, PageLoading } from '../cloud-page';
+import { TABLE_STR } from '../table/table-strings';
+import { columnChoices } from '../table/table-view';
 import { useAgentActions } from './agent-actions';
-import { AgentGroups } from './agent-groups';
-import {
-  type AgentQuery,
-  agentGroups,
-  DEFAULT_VIEW,
-  isFiltering,
-  NO_QUERY,
-  type Space,
-  type SpaceView,
-} from './agent-tree';
+import { AgentBlocks, AgentGroups } from './agent-groups';
+import { AgentTable } from './agent-table';
+import { type AgentQuery, agentGroups, isFiltering, NO_QUERY, type Space } from './agent-tree';
 import { AGENTS_STR } from './agents-strings';
 import { agentFilter, viewChoices } from './filters';
 import { NewSpaceDialog } from './new-space';
 import { readSpaceLibrary, type SpaceItem } from './space-library';
 import { type SpaceLibrary, SpacePage } from './space-page';
+import { COLUMNS, GROUPINGS, type GroupId, tableGroups } from './table-model';
+import { usePageView } from './table-view-store';
 import './agents.css';
 
 const ALL = 'all';
 const NO_ITEMS: readonly SpaceItem[] = [];
+const NONE_FOLDED: ReadonlySet<string> = new Set();
 
 function useSpaceLibrary(space: Space | undefined): SpaceLibrary {
   const { cloud } = useNetworkStore();
@@ -106,7 +96,6 @@ const useView: Section['useView'] = (place) => {
   const { newAgent, share } = useDialogs();
   const directory = useDirectory();
   const status = useSyncExternalStore(store.subscribe, store.status);
-  const preferences = useSyncExternalStore(store.subscribe, store.preferences);
   const actions = useAgentActions();
   const phone = useWindowSize() === 'phone';
   const [naming, setNaming] = useState(false);
@@ -126,33 +115,38 @@ const useView: Section['useView'] = (place) => {
   const query = queries[id ?? ALL] ?? NO_QUERY;
   const setQuery = (next: AgentQuery) => setQueries((all) => ({ ...all, [id ?? ALL]: next }));
 
-  // The Agents page has no space of its own, so its view is kept under the person's id.
-  const viewKey = id ?? directory?.me;
-  /** Chosen here. Saving takes a moment, and the next choice builds on this one. */
-  const [views, setViews] = useState<Readonly<Record<string, SpaceView>>>({});
-  useEffect(() => {
-    if (!preferences) return;
-    const saved = (key: string, { sort, group }: SpaceView) =>
-      preferences.spaces[key]?.sort === sort && preferences.spaces[key]?.group === group;
-    setViews((all) => {
-      const left = Object.entries(all).filter(([key, view]) => !saved(key, view));
-      return left.length === Object.keys(all).length ? all : Object.fromEntries(left);
-    });
-  }, [preferences]);
-  const view = (viewKey && (views[viewKey] ?? preferences?.spaces[viewKey])) || DEFAULT_VIEW;
-  const groups = useMemo(
-    () => (directory ? agentGroups(directory, query, () => view, Date.now()) : []),
-    [directory, query, view],
+  const page = id === undefined ? ALL : `space:${id}`;
+  const [pageView, setPageView] = usePageView(page);
+  // Within a space there is one space, so it is neither a column nor a way to group.
+  const onSpace = id !== undefined;
+  const grouped = onSpace && pageView.group === 'space' ? 'none' : pageView.group;
+  const hideable = COLUMNS.filter(
+    (column) => column !== 'name' && !(onSpace && column === 'space'),
   );
-  const setView = useCallback(
-    (next: SpaceView) => {
-      if (!viewKey) return;
-      const chosen = { ...views, [viewKey]: next };
-      setViews(chosen);
-      store.setPreferences({ spaces: { ...preferences?.spaces, ...chosen } });
-    },
-    [store, preferences, viewKey, views],
+  const columns = hideable.filter(
+    (column) => !pageView.hidden.includes(column) && column !== grouped,
   );
+  const sort = pageView.sort;
+  const listed = useMemo(
+    () =>
+      directory && phone ? agentGroups(directory, query, () => pageView.list, Date.now()) : [],
+    [directory, phone, query, pageView.list],
+  );
+  const tabled = useMemo(
+    () =>
+      directory && !phone
+        ? tableGroups(directory, query, { sort, group: grouped }, Date.now(), id ?? null)
+        : [],
+    [directory, phone, query, sort, grouped, id],
+  );
+  const [folds, setFolds] = useState<Readonly<Record<string, ReadonlySet<string>>>>({});
+  const folding = `${page} ${grouped}`;
+  const folded = folds[folding] ?? NONE_FOLDED;
+  const fold = (group: string) => {
+    const next = new Set(folded);
+    if (!next.delete(group)) next.add(group);
+    setFolds((all) => ({ ...all, [folding]: next }));
+  };
 
   const words = query.text.trim().toLocaleLowerCase();
   const kinds = query.picked.library ?? [];
@@ -166,6 +160,7 @@ const useView: Section['useView'] = (place) => {
     if (!directory || arriving) return null;
     if (id !== undefined && !space)
       return <EmptyState variant="pane" title={AGENTS_STR.spaceGone} />;
+    const groups = phone ? listed : tabled;
     if (isFiltering(query) && groups.length === 0 && shownItems.length === 0)
       return (
         <EmptyState
@@ -178,16 +173,40 @@ const useView: Section['useView'] = (place) => {
           }
         />
       );
-    if (space)
-      return (
-        <SpacePage
-          space={space}
-          group={groups.find((group) => group.space?.id === space.id)}
-          items={shownItems}
-          library={library}
+    const table = (label: string) =>
+      tabled.length > 0 && (
+        <AgentTable
+          label={label}
+          groups={tabled}
+          group={grouped}
+          sort={sort}
+          columns={columns}
+          onSort={(next) => setPageView({ ...pageView, sort: next })}
+          folded={folded}
+          onFold={fold}
           actions={actions}
         />
       );
+    if (space) {
+      const own = listed.find((group) => group.space?.id === space.id);
+      return (
+        <SpacePage
+          space={space}
+          agents={
+            (phone
+              ? own && own.count > 0 && <AgentBlocks group={own} actions={actions} />
+              : table(AGENTS_STR.space(space.name))) || null
+          }
+          items={shownItems}
+          library={library}
+        />
+      );
+    }
+    const list = phone ? (
+      <AgentGroups groups={listed} actions={actions} />
+    ) : (
+      <div className="agents-page">{table(AGENTS_STR.title)}</div>
+    );
     const unjoined = directory.sessions.length === 0 && directory.machines.length === 0;
     const first = (
       <button
@@ -219,42 +238,52 @@ const useView: Section['useView'] = (place) => {
       return (
         <>
           <div className="agents-page__first">{first}</div>
-          {groups.length > 0 && <AgentGroups groups={groups} actions={actions} />}
+          {groups.length > 0 && list}
         </>
       );
     if (groups.length === 0) return <EmptyState variant="pane" title={AGENTS_STR.noAgents} />;
-    return <AgentGroups groups={groups} actions={actions} />;
+    return list;
   };
 
   const newSpace = () => setNaming(true);
+  const menu = [
+    ...(space ? actions.spaceMenu(space) : []),
+    ...(directory && !onSpace ? [{ label: AGENTS_STR.newSpace, onClick: newSpace }] : []),
+  ];
   const header: SectionHeader = {
     title: space?.name ?? arriving?.name ?? AGENTS_STR.title,
     ...(id !== undefined && { back: () => go({ view: 'dashboard', section: 'agents' }) }),
     ...(space && {
       people: [...new Set([space.owner, ...space.people])],
-      menu: actions.spaceMenu(space),
       ...(space.owner === directory?.me && {
         share: () => share({ kind: 'space', id: space.id }),
       }),
     }),
-    ...(directory &&
-      id === undefined &&
-      // An action takes a row of its own on a phone.
-      (phone
-        ? { menu: [{ label: AGENTS_STR.newSpace, onClick: newSpace }] }
-        : {
-            actions: [
-              {
-                label: AGENTS_STR.newSpace,
-                icon: <FolderPlus size={16} aria-hidden />,
-                run: newSpace,
-              },
-            ],
-          })),
+    ...(menu.length > 0 && { menu }),
     ...(directory && {
       search: { text: query.text, change: (text: string) => setQuery({ ...query, text }) },
       filter: agentFilter(directory, id ?? null, items, query, setQuery),
-      ...viewChoices(view, setView),
+      ...(phone
+        ? viewChoices(pageView.list, (list) => setPageView({ ...pageView, list }))
+        : {
+            table: {
+              group: {
+                value: grouped,
+                options: GROUPINGS.filter((value) => !(onSpace && value === 'space')).map(
+                  (value) => ({ value, label: AGENTS_STR.tableGroups[value] }),
+                ),
+                pick: (group: string) => setPageView({ ...pageView, group: group as GroupId }),
+              },
+              columns: columnChoices(
+                TABLE_STR.columns,
+                hideable,
+                AGENTS_STR.columns,
+                pageView.hidden,
+                (hidden) => setPageView({ ...pageView, hidden }),
+              ),
+              more: AGENTS_STR.title,
+            },
+          }),
       add: {
         label: AGENTS_STR.newAgent,
         run: () => newAgent(space ? { space: space.id } : {}),

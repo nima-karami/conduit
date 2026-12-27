@@ -1,6 +1,6 @@
 import type { RequestView } from '@conduit/workspace/conduit-mcp/request-types';
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { openedFrom } from '../components/surface-origin';
+import { inPaint, poppedFrom } from '../components/surface-origin';
 import { useConduitMcp } from '../messages/use-conduit-mcp';
 import { useSurface } from '../motion/surfaces';
 import { openRequest, openRequestTerminal, requestPopup, usePopupRequest } from './request-open';
@@ -38,8 +38,8 @@ export function RequestPopup({ sessions }: RequestPopupProps) {
 
   // Read as it opens: the row or marker that was pressed. Next is pressed inside it.
   const open = shownId !== null;
-  const [origin, setOrigin] = useState(() => ({ open, from: open ? openedFrom() : null }));
-  if (origin.open !== open) setOrigin({ open, from: open ? openedFrom() : null });
+  const [origin, setOrigin] = useState(() => ({ open, pops: open ? poppedFrom() : undefined }));
+  if (origin.open !== open) setOrigin({ open, pops: open ? poppedFrom() : undefined });
   const panel = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     panel.current = boxRef.current?.querySelector<HTMLElement>('.reqtpl') ?? null;
@@ -48,7 +48,8 @@ export function RequestPopup({ sessions }: RequestPopupProps) {
     id: 'request-popup',
     layer: 'dialog',
     ...(shownId !== null && { shows: shownId }),
-    from: () => origin.from?.() ?? null,
+    pops: origin.pops,
+    from: () => origin.pops?.from() ?? null,
   });
 
   useEffect(() => {
@@ -103,7 +104,12 @@ export function RequestPopup({ sessions }: RequestPopupProps) {
     // First child of .centerpane: a zero-height positioned layer anchors the pop-up to the
     // top of the editor area without making the pane itself a containing block.
     <div className="reqtpl-popup-layer">
-      <div ref={boxRef} className="reqtpl-popup" onKeyDown={onKeyDown}>
+      <div
+        ref={boxRef}
+        className="reqtpl-popup"
+        style={origin.pops?.paint ? inPaint(origin.pops.paint) : undefined}
+        onKeyDown={onKeyDown}
+      >
         <RequestTemplate
           request={current}
           sessionName={sessionName}

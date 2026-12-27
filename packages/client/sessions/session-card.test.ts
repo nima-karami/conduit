@@ -121,13 +121,13 @@ describe('AgentRow — the selector contract', () => {
     const open = row({ row: { childIds: ['c'], descendantCount: 1, childState: 'working' } });
     expect(attr(open, 'aria-expanded')).toBe('true');
     expect(open).toMatch(
-      /data-agent-action="fold" aria-expanded="true" aria-label="Hide sub-agents"/,
+      /data-agent-action="fold" aria-expanded="true" aria-label="Hide subagents"/,
     );
     const folded = row({
       row: { childIds: ['c'], descendantCount: 3, childState: 'blocked', folded: true },
     });
     expect(attr(folded, 'aria-expanded')).toBe('false');
-    expect(folded).toMatch(/aria-label="Show sub-agents" title="3 hidden sub-agents"/);
+    expect(folded).toMatch(/aria-label="Show subagents" title="3 hidden subagents"/);
     expect(folded).toContain('<span class="session__kids session__kids--blocked">3</span>');
   });
 

@@ -48,7 +48,9 @@ erDiagram
 
 - **Session** is defined in [packages/workspace/types.ts](../../packages/workspace/types.ts). Its persisted part is small:
   identity, name, agent, home folder and extra folders, Space, status, the conversation
-  reference, the role brief, and who opened it. Everything about what it is doing right now
+  reference, the role brief, and its parent: the agent that opened it, or the one a person moved it
+  under, on any machine ([parent-moves.ts](../../apps/engine/sessions/parent-moves.ts),
+  [spec](../specs/2026-12-26-cross-machine-subagents.md)). Everything about what it is doing right now
   (busy, needs attention, last line, repository state) is runtime-only and is stripped before
   writing ([packages/workspace/persistence.ts](../../packages/workspace/persistence.ts)).
 - **Status** has three values: `running`, `exited` and `stale`. Stale means "we remember this

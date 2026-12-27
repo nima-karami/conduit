@@ -33,9 +33,18 @@ const move = z.strictObject({
   requestId: z.number().optional(),
 });
 
+const folder = z.strictObject({
+  type: z.enum(['session:addRoot', 'session:removeRoot', 'session:setHome']),
+  sessionId: z.string(),
+  path: z.string(),
+  requestId: z.number().optional(),
+});
+
+type OpResult = Extract<HostToWebview, { type: 'session:opResult' }>;
 type SessionCommand =
   | 'sessions.restart'
   | 'sessions.reparent'
+  | 'sessions.cancelMove'
   | 'sessions.relaunch'
   | 'sessions.duplicate'
   | 'sessions.start';
@@ -55,6 +64,12 @@ const reparent = z.strictObject({
   type: z.literal('session:reparent'),
   sessionIds: ids.min(1),
   parentId: session.nullable(),
+  when: z.enum(['now', 'finished']).optional(),
+  requestId: request,
+});
+const cancelMove = z.strictObject({
+  type: z.literal('session:cancelMove'),
+  sessionIds: ids.min(1),
   requestId: request,
 });
 const restart = z.strictObject({
@@ -96,7 +111,7 @@ export function createSessionEdits(
     answer(await d.editSession(session, mutation), requestId);
   }
   function answer(
-    { ok, reason, gains, rules, message }: ServerMethods['sessions.mutate']['result'],
+    { ok, reason, gains, rules, message, busy }: Omit<OpResult, 'type' | 'requestId'>,
     requestId?: number,
   ) {
     if (requestId !== undefined)
@@ -108,6 +123,7 @@ export function createSessionEdits(
         ...(gains ? { gains } : {}),
         ...(rules ? { rules } : {}),
         ...(message ? { message } : {}),
+        ...(busy ? { busy } : {}),
       });
     else if (!ok) throw new RpcFault('invalid', 'The agent was not changed');
   }
@@ -138,6 +154,18 @@ export function createSessionEdits(
       requestId,
     );
   }
+  async function setFolders(message: unknown) {
+    const { type, sessionId, path, requestId } = parsed(folder, message);
+    if (type === 'session:removeRoot')
+      return edit(sessionId, { op: 'removeRoot', path }, requestId);
+    // Either one opens a folder to everyone who reaches the agent.
+    if (!isOwner()) throw new RpcFault('refused', 'access-ended');
+    return edit(
+      sessionId,
+      { op: type === 'session:addRoot' ? 'addRoot' : 'setHome', path },
+      requestId,
+    );
+  }
   function run<M extends SessionCommand>(
     method: M,
     params: ServerMethods[M]['params'],
@@ -145,8 +173,8 @@ export function createSessionEdits(
     who?: Principal,
   ) {
     if (!d.run) throw new RpcFault('unavailable', 'The agent is unavailable');
-    if (!ids) return d.run(method, params);
-    const guard = () => mayStart(ids);
+    const guard = ids && (() => mayStart(ids));
+    if (!guard && !who) return d.run(method, params);
     return who ? d.run(method, params, guard, who) : d.run(method, params, guard);
   }
 
@@ -206,8 +234,10 @@ export function createSessionEdits(
   }
 
   async function moveUnder(message: unknown) {
-    const { sessionIds, parentId, requestId } = parsed(reparent, message);
-    answer(await run('sessions.reparent', { sessionIds, parentId }), requestId);
+    const { sessionIds, parentId, when, requestId } = parsed(reparent, message);
+    const asked = { sessionIds, parentId, ...(when && { when }) };
+    const who = d.who === 'local' ? undefined : d.who;
+    answer(await run('sessions.reparent', asked, undefined, who), requestId);
   }
 
   return {
@@ -216,8 +246,16 @@ export function createSessionEdits(
       if (type === 'duplicate' || type === 'relaunch') return startSingle(message);
       if (type === 'session:relaunchBatch') return startBatch(message);
       if (type === 'session:reparent') return moveUnder(message);
+      if (type === 'session:cancelMove') {
+        const { sessionIds, requestId } = parsed(cancelMove, message);
+        return run('sessions.cancelMove', { sessionIds }).then((result) =>
+          answer(result, requestId),
+        );
+      }
       if (type === 'session:restart') return restartSession(message);
       if (type === 'session:setProject') return setProject(message);
+      if (type === 'session:addRoot' || type === 'session:removeRoot' || type === 'session:setHome')
+        return setFolders(message);
       if (type === 'setSessionIcon') return setSessionIcon(message);
       return type === 'rename' ? setName(message) : null;
     },

@@ -1,6 +1,7 @@
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useSurface } from '../motion/surfaces';
-import { useOverlayEntry } from '../overlays/use-overlay-entry';
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
+import { Popover } from '../components/popover';
+import { IconCheck } from '../icons';
+import { useSlidingLight } from '../motion/sliding-fill';
 import { REQ_STR } from '../requests/request-strings';
 import type {
   filterOptions,
@@ -8,7 +9,7 @@ import type {
   ShowOnCards,
   SortKey,
 } from '../requests/request-view-model';
-import { besidePopover, clampMenuPosition } from '../workbench/menu-position';
+import type { Rect } from '../workbench/menu-position';
 
 export interface NeedsYouMenuProps {
   sort: SortKey;
@@ -34,11 +35,7 @@ const itemsOf = (menu: HTMLElement | null): HTMLElement[] =>
 const toggled = <T,>(list: readonly T[], v: T): T[] =>
   list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 
-/** The list around this menu is on the overlay stack, so the menu has to be too, above it. */
-function EscapeOf({ onEscape }: { onEscape: () => void }) {
-  useOverlayEntry('popover', onEscape);
-  return null;
-}
+const CHECK = <IconCheck size={14} className="ctxmenu__check" />;
 
 interface FilterRow {
   key: string;
@@ -48,9 +45,10 @@ interface FilterRow {
 }
 
 export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const [sub, setSub] = useState<string | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<Rect | null>(null);
+  const open = anchor !== null;
+  const [beside, setBeside] = useState<{ key: string; anchor: Rect } | null>(null);
+  const sub = beside?.key ?? null;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const subRef = useRef<HTMLDivElement>(null);
@@ -116,53 +114,34 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
   }, [open]);
 
   useLayoutEffect(() => {
-    const menu = subRef.current;
-    const row = menu?.parentElement;
-    if (sub === null || !menu || !row) return;
-    const rect = row.getBoundingClientRect();
-    const size = menu.getBoundingClientRect();
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const at = clampMenuPosition(besidePopover(rect, size, viewport, 0), size, viewport);
-    menu.style.left = `${at.x - rect.left}px`;
-    menu.style.top = `${at.y - rect.top}px`;
-    itemsOf(menu)[0]?.focus();
+    if (sub !== null) itemsOf(subRef.current)[0]?.focus();
   }, [sub]);
+  useSlidingLight(menuRef, ITEM_SELECTOR, open);
+  useSlidingLight(subRef, ITEM_SELECTOR, sub ?? false);
 
-  useSurface(menuRef, {
-    id: 'needs-menu',
-    layer: 'menu',
-    from: () => triggerRef.current?.getBoundingClientRect() ?? null,
-  });
-  // After the layout effect above, which puts it beside its row.
-  useSurface(subRef, {
-    id: `needs-submenu:${sub}`,
-    layer: 'menu',
-    from: () =>
-      rootRef.current?.querySelector(`[data-dim="${sub}"]`)?.getBoundingClientRect() ?? null,
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (e.target instanceof Node && !rootRef.current?.contains(e.target)) {
-        setOpen(false);
-        setSub(null);
-      }
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
+  const rowOf = (key: string) =>
+    menuRef.current?.querySelector<HTMLElement>(`[role="menuitem"][data-dim="${key}"]`);
+  const openSub = (key: string) => {
+    const frame = menuRef.current?.getBoundingClientRect();
+    const row = rowOf(key)?.getBoundingClientRect();
+    if (!frame || !row) return;
+    const { left, right } = frame;
+    setBeside({ key, anchor: { left, right, top: row.top, bottom: row.bottom } });
+  };
+  const dismiss = () => {
+    setAnchor(null);
+    setBeside(null);
+  };
 
   const close = () => {
-    setOpen(false);
-    setSub(null);
+    dismiss();
     triggerRef.current?.focus();
   };
 
   const backToRow = () => {
-    const dim = sub;
-    setSub(null);
-    rootRef.current?.querySelector<HTMLElement>(`[role="menuitem"][data-dim="${dim}"]`)?.focus();
+    const row = sub === null ? null : rowOf(sub);
+    setBeside(null);
+    row?.focus();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -187,7 +166,7 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
         return handled(() => items[items.length - 1]?.focus());
       case 'ArrowRight': {
         const dim = e.target.dataset.dim;
-        if (!inSub && dim) handled(() => setSub(dim));
+        if (!inSub && dim) handled(() => openSub(dim));
         return;
       }
       case 'ArrowLeft':
@@ -197,7 +176,7 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
       case 'Enter': {
         const dim = e.target.dataset.dim;
         if (e.target.getAttribute('aria-haspopup') === 'menu') {
-          if (dim) handled(() => setSub(dim));
+          if (dim) handled(() => openSub(dim));
           return;
         }
         handled(() => e.target instanceof HTMLElement && e.target.click());
@@ -208,8 +187,9 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
     }
   };
 
+  const shownRow = rows.find(({ key }) => key === sub);
   return (
-    <div className="needs-menu" ref={rootRef} onKeyDown={onKeyDown}>
+    <div className="needs-menu" onKeyDown={onKeyDown}>
       <button
         ref={triggerRef}
         type="button"
@@ -217,45 +197,52 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={REQ_STR.needsMenu.trigger}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() =>
+          open ? close() : setAnchor(triggerRef.current?.getBoundingClientRect() ?? null)
+        }
       >
         <span aria-hidden="true">⋯</span>
       </button>
-      {open && <EscapeOf onEscape={() => (sub === null ? close() : backToRow())} />}
-      {open && (
-        <div
+      {anchor && (
+        <Popover
           ref={menuRef}
+          insideRef={subRef}
+          anchor={anchor}
+          triggerRef={triggerRef}
+          onClose={dismiss}
+          onEscape={close}
           role="menu"
           aria-label={REQ_STR.needsMenu.trigger}
           className="needs-menu__menu"
         >
-          <div role="presentation" className="needs-menu__heading">
-            {REQ_STR.needsMenu.sortHeading}
-          </div>
-          {SORTS.map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="menuitemradio"
-              aria-checked={p.sort === k}
-              tabIndex={-1}
-              className="needs-menu__item"
-              onClick={() => p.onSort(k)}
-            >
-              <span className="needs-menu__mark" aria-hidden="true" />
-              <span className="needs-menu__label">{REQ_STR.sort[k]}</span>
-              {k === 'soonest' && (
-                <span className="needs-menu__hint">{REQ_STR.needsMenu.defaultSort}</span>
-              )}
-            </button>
-          ))}
-          <div role="separator" className="needs-menu__sep" />
-          <div role="presentation" className="needs-menu__heading">
-            {REQ_STR.needsMenu.filterHeading}
-          </div>
-          {rows.map((row) => (
-            <div key={row.key} role="none" className="needs-menu__row">
+          <div className="ctxmenu__scroll">
+            <div role="presentation" className="needs-menu__heading">
+              {REQ_STR.needsMenu.sortHeading}
+            </div>
+            {SORTS.map((k) => (
               <button
+                key={k}
+                type="button"
+                role="menuitemradio"
+                aria-checked={p.sort === k}
+                tabIndex={-1}
+                className="needs-menu__item"
+                onClick={() => p.onSort(k)}
+              >
+                <span className="needs-menu__label">{REQ_STR.sort[k]}</span>
+                {k === 'soonest' && (
+                  <span className="needs-menu__hint">{REQ_STR.needsMenu.defaultSort}</span>
+                )}
+                {p.sort === k && CHECK}
+              </button>
+            ))}
+            <div role="separator" className="needs-menu__sep" />
+            <div role="presentation" className="needs-menu__heading">
+              {REQ_STR.needsMenu.filterHeading}
+            </div>
+            {rows.map((row) => (
+              <button
+                key={row.key}
                 type="button"
                 role="menuitem"
                 aria-haspopup="menu"
@@ -263,7 +250,7 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
                 data-dim={row.key}
                 tabIndex={-1}
                 className="needs-menu__item"
-                onClick={() => setSub(row.key)}
+                onClick={() => openSub(row.key)}
               >
                 <span className="needs-menu__label">{row.label}</span>
                 <span className="needs-menu__value">
@@ -271,63 +258,73 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
                   <span aria-hidden="true"> ›</span>
                 </span>
               </button>
-              {sub === row.key && (
-                <div
-                  ref={subRef}
-                  role="menu"
-                  aria-label={row.label}
-                  className="needs-menu__menu needs-menu__menu--sub"
-                >
-                  {row.items.map((o) => (
-                    <button
-                      key={o.value}
-                      type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={o.checked}
-                      tabIndex={-1}
-                      className="needs-menu__item"
-                      onClick={o.onToggle}
-                    >
-                      <span className="needs-menu__mark" aria-hidden="true" />
-                      <span className="needs-menu__label">{o.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+            ))}
+            <div role="separator" className="needs-menu__sep" />
+            <div role="presentation" className="needs-menu__heading">
+              {REQ_STR.needsMenu.showHeading}
             </div>
-          ))}
-          <div role="separator" className="needs-menu__sep" />
-          <div role="presentation" className="needs-menu__heading">
-            {REQ_STR.needsMenu.showHeading}
-          </div>
-          {(['space', 'age', 'machine'] as const).map((k) => (
+            {(['space', 'age', 'machine'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={p.show[k]}
+                tabIndex={-1}
+                className="needs-menu__item"
+                onClick={() => p.onShow({ ...p.show, [k]: !p.show[k] })}
+              >
+                <span className="needs-menu__label">{REQ_STR.show[k]}</span>
+                {p.show[k] && CHECK}
+              </button>
+            ))}
+            <div role="separator" className="needs-menu__sep" />
             <button
-              key={k}
               type="button"
-              role="menuitemcheckbox"
-              aria-checked={p.show[k]}
+              role="menuitem"
               tabIndex={-1}
               className="needs-menu__item"
-              onClick={() => p.onShow({ ...p.show, [k]: !p.show[k] })}
+              onClick={() => {
+                close();
+                p.onLegend();
+              }}
             >
-              <span className="needs-menu__mark" aria-hidden="true" />
-              <span className="needs-menu__label">{REQ_STR.show[k]}</span>
+              <span className="needs-menu__label">{REQ_STR.legend}</span>
             </button>
-          ))}
-          <div role="separator" className="needs-menu__sep" />
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="needs-menu__item"
-            onClick={() => {
-              close();
-              p.onLegend();
-            }}
-          >
-            <span className="needs-menu__label">{REQ_STR.legend}</span>
-          </button>
-        </div>
+          </div>
+        </Popover>
+      )}
+      {beside && (
+        <Popover
+          key={beside.key}
+          ref={subRef}
+          insideRef={menuRef}
+          triggerRef={triggerRef}
+          anchor={beside.anchor}
+          beside
+          gap={0}
+          onClose={dismiss}
+          onEscape={backToRow}
+          role="menu"
+          aria-label={shownRow?.label}
+          className="needs-menu__menu"
+        >
+          <div className="ctxmenu__scroll">
+            {shownRow?.items.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={o.checked}
+                tabIndex={-1}
+                className="needs-menu__item"
+                onClick={o.onToggle}
+              >
+                <span className="needs-menu__label">{o.label}</span>
+                {o.checked && CHECK}
+              </button>
+            ))}
+          </div>
+        </Popover>
       )}
     </div>
   );

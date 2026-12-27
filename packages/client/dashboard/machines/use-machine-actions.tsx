@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import type { MenuEntry } from '../../components/context-menu';
+import { removingRow } from '../../components/row-removal';
 import { cliName } from '../../new-session/new-session-strings';
 import { getOverlays } from '../../overlays/overlay-store';
 import { pushToast } from '../../overlays/toast-store';
@@ -116,6 +117,7 @@ export function useMachineActions(settings: KnownSettings) {
   useEffect(() => followRunning(), [settings.known]);
 
   async function remove(machine: string) {
+    removingRow(machine);
     const removed = await store.cloud.call('DELETE devices/:id', { params: { id: machine } });
     // A second try is refused when the first one worked and only its answer was lost.
     if (
@@ -186,6 +188,13 @@ export function useMachineActions(settings: KnownSettings) {
         : MACHINES_STR.notUpdated(version);
     },
     openSettings: ({ id }: OpenMachine) => setAsked({ what: 'settings', id }),
+    askRemove: ({ id }: OpenMachine) => setAsked({ what: 'remove', id }),
+    /** Says so when the machine didn't take the name. */
+    async rename({ id, name }: OpenMachine, to: string) {
+      const changed = await change(id, { set: 'name', to });
+      if (!changed) complain(MACHINES_STR.renameFailed(name));
+      return changed;
+    },
 
     async setUp(machine: OpenMachine, cli: string, step: 'install' | 'login') {
       const opened = await answered(callsFor(machine.id).setUp({ cli, step }));

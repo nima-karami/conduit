@@ -246,7 +246,7 @@ async function backStaysUnderDialogs(page, origin) {
 
 async function shareOpensFromAnAgent(page, origin) {
   await open(page, origin, `${dashboard}agents`);
-  const row = page.locator('.dash [role="treeitem"]:visible').first();
+  const row = page.locator('.dash .agent-row:visible').first();
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Share' }).click();
   const dialog = page.getByRole('dialog', { name: /^Share/ });
@@ -264,7 +264,10 @@ async function shareOpensFromAnAgent(page, origin) {
 
 async function anAgentStillLoadingSaysSo(page, origin) {
   await open(page, origin, `${dashboard}agents`);
-  const row = page.locator('.dash [role="treeitem"]:visible').first();
+  // One of this computer's: those are the ones that never arrive in this story.
+  const row = page
+    .locator('.dash .agent-row:visible')
+    .filter({ has: page.locator('.agent-row__title').getByText('Log cleanup', { exact: true }) });
   await row.click();
   const notice = page.getByText(/is still loading$/);
   await notice.waitFor();
@@ -290,8 +293,9 @@ async function aClickLeavesNoRing(page, origin) {
 
 async function aSpaceHasItsMenu(page, origin) {
   await open(page, origin, `${dashboard}agents`);
-  const group = page.getByRole('region', { name: 'shop', exact: true });
-  await group.getByRole('heading').hover();
+  await button(page, 'Group').click();
+  await page.getByRole('menuitemradio', { name: 'Space' }).click();
+  await page.getByRole('row', { name: 'shop', exact: true }).hover();
   const more = button(page, 'More for shop');
   const menu = page.getByRole('menu');
   await more.click();
