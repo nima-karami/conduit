@@ -145,7 +145,6 @@ import {
 } from './terminal-query-replies';
 import { keepScrollbarInStep } from './terminal-resize-off-screen';
 import { isViewportAtBottom, shouldHandleWheelLocally, wheelScrollLines } from './terminal-scroll';
-import { attachScrollDiagnostics } from './terminal-scroll-diagnostics';
 import { createPtySizeSync, terminalFaceLoaded } from './terminal-size';
 import { shouldFocusOnTerminalStart } from './terminal-start-focus';
 import { createTerminalTokenCache } from './terminal-token-cache';
@@ -772,11 +771,6 @@ export function TerminalPane({
     // The picker is anchored to a buffer cell: any terminal scroll leaves it pointing elsewhere.
     // (A wheel scroll never fires onScroll; the viewport's scroll event closes it via Popover.)
     const onScrollPicker = term.onScroll(() => setPicker(null));
-    // TEMPORARY (scroll-lock investigation): records every user scroll attempt and each
-    // hidden/shown transition to the host log. Remove with terminal-scroll-diagnostics.ts.
-    const detachScrollDiag = ref.current
-      ? attachScrollDiagnostics(sessionId, term as never, ref.current)
-      : () => {};
     // xterm reports a wheel/scrollbar scroll with suppressScrollEvent, so onScroll fires for
     // new output and for scrollLines() but NEVER for the wheel — watching only onScroll left
     // the control invisible on an idle terminal, the exact moment it is wanted. The viewport's
@@ -1272,7 +1266,6 @@ export function TerminalPane({
       try {
         onScrollFollow.dispose();
         onScrollPicker.dispose();
-        detachScrollDiag();
         viewportEl?.removeEventListener('scroll', syncFollow);
       } catch {
         /* listener may already be gone */
