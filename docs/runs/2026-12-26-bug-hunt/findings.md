@@ -48,6 +48,16 @@ Most severe first. Checked against 0.84.0 (`6dd2a133`). Exploitable security def
 - Permissions between machines do what the people and access spec says. New tests cover what View lets through, what a
   Guest sees, and that only a machine's owner can share it. Each fails when its rule is loosened.
 
+## Many agents at once (0.85.0, on a MacBook Air)
+
+| Question | Result |
+|---|---|
+| Does the engine hold up when many agents start together? | Yes. 20 pretend agents started in 48 ms. |
+| Do Codex's app servers get in each other's way? | No. One is ready in 37 ms, the slowest of 20 together in 281 ms, and in 1.1 s at the lowest processor priority. The start gives up after 15 s. Each takes about 58 MB. The very first start took about 2 s. |
+| What limits agents that open agents? | 10 a minute for each caller and 20 in all. Nothing limits how many run (read in the code). A Claude agent took about 332 MB on average, so memory runs out first. |
+| What does **Relaunch all stale** do? | It restarts every stale agent at once (read in the code). With the numbers above that needs no queue. Real Claude agents were not started together (ASSUMED to behave alike). |
+| Does choosing the freest machine look at memory? | Only as a last resort: a machine above 85% comes last. |
+
 ## Other messages without a handler in the engine
 
 - The rest carry no machine in any field, so the client never sends them to another one, or the Cloud answers them (spaces).
