@@ -77,7 +77,11 @@ function createSharedTracker() {
         continue;
       }
       const ignore = (rel: string) => shouldIgnoreWatchPath(`.git/${rel}`);
-      entry.watch ??= watchDirWhilePresent(dir, { recursive: true, ignore }, (_, name) => {
+      // The repository was read to find this folder, so what changed since would go unseen.
+      const onReady = () => {
+        if (may()) entry.onLost();
+      };
+      entry.watch ??= watchDirWhilePresent(dir, { recursive: true, ignore, onReady }, (_, name) => {
         if (!may()) return;
         if (name === null) return entry.onLost();
         if (!ignore(name)) entry.onPath(folderKey(path.join(dir, name)));

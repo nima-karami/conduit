@@ -186,6 +186,22 @@ describe('createRecursiveWatch', () => {
     expect(fw.opened.every((x) => x.close.mock.calls.length === 1)).toBe(true);
   });
 
+  it('says when every folder is watched, and never once it was closed', async () => {
+    const root = mkRoot();
+    mkTree(root, ['a/b/c']);
+    const fw = fakeWatch();
+    const watched: number[] = [];
+    const opts = { ignore: () => false, watch: fw.watch };
+    const ready = () => watched.push(fw.opened.length);
+    const w = createRecursiveWatch(root, { ...opts, onReady: ready }, vi.fn(), vi.fn());
+    expect(watched).toEqual([]);
+    await vi.waitFor(() => expect(watched).toEqual([4]));
+    w.close();
+    createRecursiveWatch(root, { ...opts, onReady: ready }, vi.fn(), vi.fn()).close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(watched).toHaveLength(1);
+  });
+
   it('close() during the walk cancels it: no watch is opened afterwards', async () => {
     const root = mkRoot();
     mkTree(root, ['a/b', 'c/d', 'e']);

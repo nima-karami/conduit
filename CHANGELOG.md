@@ -32,6 +32,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- A commit made right after a project opens shows at once, instead of with the next change.
 - Search opens in the field you clicked: it widens in place with its icon and text, and narrows back when you close it.
 - The folder names above an open file list their folder again when the file is on another machine.
 - Adding a folder to an agent on another machine, removing one and making one its home work. They always failed before.

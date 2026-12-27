@@ -13,6 +13,7 @@ import {
 import { join } from 'node:path';
 import * as gitExec from '@conduit/git/git-exec';
 import { runGitBin } from '@conduit/git/git-exec';
+import { watchDirWhilePresent } from '@conduit/node-support/watch-dir';
 import { MAX_DOCUMENT_BYTES } from '@conduit/node-support/workbench/conduit-fs';
 import { folderKey } from '@conduit/workspace/folder-key';
 import * as guard from '@conduit/workspace/path-guard';
@@ -27,6 +28,7 @@ import { guardFixture } from './guard-fixture.fake';
 import { createWindowProject } from './window-project';
 
 vi.mock('node:child_process', { spy: true });
+vi.mock('@conduit/node-support/watch-dir', { spy: true });
 
 function setup(
   owner = false,
@@ -380,6 +382,27 @@ it.each(['subfolder', 'alias', 'worktree'])(
     }
   },
 );
+
+it('notices a commit made after the first read and before the Git folder is watched', async () => {
+  const { root, other, s, project, mergeRepoGit } = setup(true);
+  const { git } = await fixture(root);
+  s.home = join(other, 'other');
+  await git('worktree', 'add', '-b', 'side', s.home);
+  vi.mocked(watchDirWhilePresent).mockImplementation((_dir, opts) => {
+    void git('-C', s.home, 'switch', '-qc', 'late').then(() => opts.onReady?.());
+    return { close() {} };
+  });
+  try {
+    project.show(['s']);
+    await project.post({ type: 'requestProject', path: s.home, sessionId: 's' });
+    await vi.waitFor(() => expect(JSON.stringify(mergeRepoGit.mock.lastCall)).toContain('"late"'), {
+      timeout: 4000,
+    });
+  } finally {
+    vi.mocked(watchDirWhilePresent).mockRestore();
+    project.close();
+  }
+});
 
 it('resolves hoisted local type definitions outside the open subfolder', async () => {
   const { project, s, root, messages } = setup(true);
