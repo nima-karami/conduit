@@ -615,6 +615,7 @@ export function createTransport({
     return (
       shownAt(machine).length > 0 ||
       asking.has(machine) ||
+      snapshots.has(machine) ||
       subscriptions.has(machine) ||
       documents.has(machine) ||
       waitingAt(machine).length > 0
@@ -654,7 +655,8 @@ export function createTransport({
     for (const message of asked?.values() ?? [])
       if (message.type !== 'visible') session.post(message);
     const ids = shownAt(machine);
-    if (asked?.has('visible') || ids.length || asking.has(machine))
+    // The machine sends its list only after this, and this window may still show the one from before.
+    if (asked?.has('visible') || ids.length || asking.has(machine) || snapshots.has(machine))
       session.post({ type: 'visible', ids });
     for (const message of documents.get(machine)?.values() ?? []) session.post(message);
     for (const [, { again }] of waitingAt(machine)) if (again) session.post(again);

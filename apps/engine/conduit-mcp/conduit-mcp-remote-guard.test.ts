@@ -186,6 +186,13 @@ describe('attach_folder from a remote lead, on the machine it names', () => {
     expect(w.calls).toEqual([]);
   });
 
+  it('a folder with no real path is refused, and no root is added', async () => {
+    const w = world({ realPath: async () => null, targets: () => openedBy });
+    const r = await answerOf(w.app.prepareAttachFolder(remote, named, opened));
+    expect(r).toBe('path_missing');
+    expect(w.calls).toEqual([]);
+  });
+
   it('a real absolute folder is added to the named session, at that path', async () => {
     const w = world({ targets: () => openedBy });
     const p = await w.app.prepareAttachFolder(remote, named, opened);

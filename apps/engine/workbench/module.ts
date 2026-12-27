@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { AccessCheck, Principal } from '@conduit/protocol/network/access';
 import type { Channel } from '@conduit/protocol/network/channel';
@@ -16,6 +17,7 @@ import {
   terminalAttachmentRoot,
 } from '@conduit/workspace/terminal-attachments';
 import { fsImport } from '@conduit/workspace/workbench/fs-import';
+import { deletingIn } from '@conduit/workspace/workbench/fs-mutations';
 import { createUnfinishedMoves } from '@conduit/workspace/workbench/unfinished-moves';
 import { z } from 'zod';
 import type { EngineModule, SessionReader } from '../compose/module';
@@ -188,6 +190,9 @@ export function createWorkbenchModule(d: WorkbenchDeps): WorkbenchModule {
     },
     () => d.log.warn('files', 'unfinished moves could not be read'),
   );
+  void rm(deletingIn(d.userData), { recursive: true, force: true }).catch(() =>
+    d.log.warn('files', 'what is left of deleted items could not be removed'),
+  );
   const connections = new Map<number, Map<string, Window>>();
   const inspections = new Map<number, ReturnType<typeof createInspection>>();
   function inspection(connection: number) {
@@ -260,6 +265,28 @@ export function createWorkbenchModule(d: WorkbenchDeps): WorkbenchModule {
     };
   }
 
+  /** The first window that opens the project of an item brings that item back. */
+  async function settleMoves(connection: number, client: string) {
+    const opened = () => [
+      ...host.sessionRoots(),
+      ...[...connections.values()].flatMap((windows) =>
+        [...windows.values()].flatMap((window) => window.remembered()),
+      ),
+    ];
+    try {
+      for (const place of await moves.settle(opened))
+        await d.emit(connection, 'workbench.message', {
+          client,
+          message: {
+            type: 'error',
+            message: `Conduit stopped while it was moving or copying an item. It is at ${place} now, and goes back once its project is open and its old name is free.`,
+          },
+        });
+    } catch {
+      d.log.warn('files', 'unfinished moves could not be read');
+    }
+  }
+
   async function handle(method: string, params: unknown, connection: number): Promise<unknown> {
     const windows = connections.get(connection) ?? new Map<string, Window>();
     if (d.e2e && method === 'workbench.inspect') return inspection(connection).handle(params);
@@ -271,6 +298,7 @@ export function createWorkbenchModule(d: WorkbenchDeps): WorkbenchModule {
         if (!focused || !windows.has(client)) window.remember(remembered);
         windows.set(client, window);
         connections.set(connection, windows);
+        void settleMoves(connection, client);
         return {};
       }
       case 'workbench.preview': {

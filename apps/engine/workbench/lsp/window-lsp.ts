@@ -35,7 +35,7 @@ import {
 } from '@conduit/workspace/lsp-registry';
 import { isEnginePathDenied } from '@conduit/workspace/network/fs-deny';
 import { readRegular } from '@conduit/workspace/open-regular';
-import { realPathLeaf } from '@conduit/workspace/path-guard';
+import { placeOf } from '@conduit/workspace/place';
 import type { HostToWebview } from '@conduit/workspace/protocol';
 import { contained, permitted, type RealPath, resolvedOnce, type WindowScope } from '../git/scope';
 import { languageServerEnv } from './tool-environment';
@@ -155,17 +155,11 @@ export function createLanguageServers({
     platform: hostPlatform,
     workspaceRoots: writeRoots,
     documentIdentity: (file) => {
-      const real = realPathLeaf(file);
+      const real = placeOf(file) ?? file;
       return hostPlatform === 'win32' ? real.toLowerCase() : real;
     },
     person: (id) => clients.get(id)?.person,
-    realRoot: (root) => {
-      try {
-        return fs.realpathSync.native(root);
-      } catch {
-        return null;
-      }
-    },
+    realRoot: (root) => (fs.existsSync(root) ? placeOf(root) : null),
     canPrompt: (id) => clients.get(id)?.role() === 'owner',
     canUse: (id, file, root) => {
       const c = clients.get(id);
@@ -252,7 +246,7 @@ export function createLanguageServers({
     const safe = (
       file: string,
       action: RemoteAction = 'files.read',
-      realPath: RealPath = realPathLeaf,
+      realPath: RealPath = placeOf,
     ) => {
       const r = current();
       if (
@@ -264,6 +258,7 @@ export function createLanguageServers({
       if (r === 'owner') return true;
       const real = realPath(file);
       return (
+        real !== null &&
         !isEnginePathDenied(file) &&
         !isEnginePathDenied(real) &&
         isTrustedAt(trustStore, file, real, hostPlatform)

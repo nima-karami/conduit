@@ -12,7 +12,7 @@ import type {
   NeedsYouFact,
   ServerAttentionSnapshot,
 } from '../contracts/server-ports';
-import { type BellScanState, countBareBells } from '../sessions/last-line';
+import { type BellScanState, countBareBells } from '../sessions/ansi';
 import { SessionActivity } from '../sessions/session-activity';
 import { scanInertOutput } from '../sessions/terminal-output';
 

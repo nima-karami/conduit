@@ -36,7 +36,6 @@ export class FakeRuntime implements TerminalRuntime {
   readonly calls: string[] = [];
   readonly spawns: SpawnCall[] = [];
   readonly terminals = new Map<string, RuntimeTerminal>();
-  readonly tails = new Map<string, string[]>();
   /** The rendered rows `screen()` answers with, per session (the Limit monitor's rules scan). */
   readonly screens = new Map<string, string[]>();
   private listeners: ((e: RuntimeEvent) => void)[] = [];
@@ -101,9 +100,6 @@ export class FakeRuntime implements TerminalRuntime {
   async screen(sessionId: string) {
     const lines = this.screens.get(sessionId);
     return lines ? { lines, cursorY: lines.length - 1, cursorX: 0, cursorRowStyles: '' } : null;
-  }
-  tailLines(sessionId: string, n: number): string[] {
-    return (this.tails.get(sessionId) ?? []).slice(-n);
   }
   async kill(sessionId: string): Promise<void> {
     this.calls.push(`kill:${sessionId}`);

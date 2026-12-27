@@ -5,6 +5,7 @@ import type {
   OutgoingFolders,
   OutgoingVerdict,
 } from '@conduit/workspace/outgoing-paths';
+import type { Place } from '@conduit/workspace/place';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { createDragDownloadGate } from '../workbench/drag-download-gate';
 import {
@@ -47,8 +48,7 @@ export interface DragOutHostDeps {
   /** The folders of every session this window owns: a drag-download names no session. */
   windowFolders(windowId: number): OutgoingFolders;
   isDirectory(p: string): boolean;
-  /** realPathLeaf semantics. */
-  realpath(p: string): string;
+  placeOf(p: string): Place;
   now(): number;
 }
 export interface DragOutHost {
@@ -91,7 +91,8 @@ export function createDragOutHost(deps: DragOutHostDeps): DragOutHost {
     } catch {
       return false;
     }
-    return gate.claim(windowId, deps.realpath(p), deps.now());
+    const place = deps.placeOf(p);
+    return place !== null && gate.claim(windowId, place, deps.now());
   };
 
   const nativeDrags = new Set<number>();
@@ -210,7 +211,9 @@ export function createDragOutHost(deps: DragOutHostDeps): DragOutHost {
       if (!verdict.ok) return refuseArm(verdict.path ?? m.path, verdict.reason);
       const [p] = verdict.paths;
       if (deps.isDirectory(p)) return refuseArm(p, 'bad-request');
-      gate.arm(windowId, deps.realpath(p), deps.now());
+      const place = deps.placeOf(p);
+      if (place === null) return refuseArm(p, 'symlink-escape');
+      gate.arm(windowId, place, deps.now());
       record({ kind: 'arm', path: p, accepted: true });
     },
 

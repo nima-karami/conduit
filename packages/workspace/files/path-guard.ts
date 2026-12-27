@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { type Place, placeOf, placesOf } from './place';
 
 /**
  * Path-confinement for the write-file IPC (I2). The renderer must NOT be able to
@@ -45,57 +46,42 @@ export function isInsideRoot(child: string, root: string): boolean {
   return cWithSep.startsWith(r);
 }
 
-/** `realPathLeaf` for code that must not wait: on a dead network drive the other one stops the whole process. */
-export async function realLeaf(target: string): Promise<string> {
-  const abs = path.resolve(target);
-  try {
-    return await fs.promises.realpath(abs);
-  } catch {
-    const dir = path.dirname(abs);
-    return dir === abs ? abs : path.join(await realLeaf(dir), path.basename(abs));
-  }
-}
-
 /** True when the resolved target is contained by ANY of the given roots. */
 export function isInsideAnyRoot(child: string, roots: readonly string[]): boolean {
   return roots.some((root) => isInsideRoot(child, root));
 }
 
-/**
- * Resolve the real (symlink-followed) path of a target for re-checking containment.
- * If the file does not yet exist (a legitimate first save can't happen here — the
- * editor only writes files it opened — but be defensive), resolve the nearest
- * existing ancestor's real path and re-append the remaining segments, so a symlinked
- * PARENT directory can't be used to escape the root either.
- */
-export function realPathLeaf(target: string): string {
-  const abs = path.resolve(target);
-  try {
-    return fs.realpathSync.native(abs);
-  } catch {
-    // Target itself missing: walk up to the nearest existing ancestor, realpath
-    // that, then re-join the not-yet-existing tail. This still catches a symlinked
-    // existing parent that points outside the root.
-    let dir = path.dirname(abs);
-    const tail: string[] = [path.basename(abs)];
-    // Guard against an infinite loop at the filesystem root.
-    while (dir !== path.dirname(dir)) {
-      try {
-        const realDir = fs.realpathSync.native(dir);
-        return path.join(realDir, ...tail.reverse());
-      } catch {
-        tail.push(path.basename(dir));
-        dir = path.dirname(dir);
-      }
-    }
-    return abs;
-  }
-}
-
 /** Root aliases must be canonicalized too or `/var` and `/private/var` reject a valid child. */
 export function isInsideAnyRealRoot(child: string, roots: readonly string[]): boolean {
-  const realChild = realPathLeaf(child);
-  return roots.some((root) => isInsideRoot(realChild, realPathLeaf(root)));
+  const place = placeOf(child);
+  return place !== null && isInsideAnyRoot(place, placesOf(roots));
+}
+
+export const UNPLACED_FOLDER =
+  "Conduit can't tell where this folder really is, so it won't change files here.";
+
+/**
+ * The place where a change may happen, or the reason for the person why it may not: by its name, then by its place.
+ * `where` is `entryPlaceOf` for a change to the entry itself.
+ */
+export function confined(
+  target: string,
+  roots: readonly string[],
+  where: (target: string) => Place = placeOf,
+  doing = 'act',
+): { ok: true; place: string } | { ok: false; error: string } {
+  const abs = path.resolve(target);
+  const outside = `Refusing to ${doing} outside the workspace`;
+  if (!isInsideAnyRoot(abs, roots)) return { ok: false, error: `${outside}: ${target}` };
+  const place = where(abs);
+  if (place !== null && isInsideAnyRoot(place, placesOf(roots))) return { ok: true, place };
+  if (roots.some((root) => isInsideRoot(abs, root) && placeOf(root) === null))
+    return { ok: false, error: UNPLACED_FOLDER };
+  if (place !== null) return { ok: false, error: `${outside} (symlink): ${target}` };
+  return {
+    ok: false,
+    error: `Conduit can't tell where this really is, so it was not changed: ${target}`,
+  };
 }
 
 /**
@@ -108,6 +94,7 @@ export function isInsideAnyRealRoot(child: string, roots: readonly string[]): bo
  *    absolute paths outside any root).
  *  - The symlink-resolved REAL path escapes every root (covers symlink traversal:
  *    a file or parent dir inside the root that links to somewhere outside it).
+ *  - The system does not name the target's real place (see place.ts).
  *  - The resolved target is an existing directory (never overwrite a dir as a file).
  *
  * The two-stage check (lexical first, then real-path) mirrors a defence-in-depth
@@ -121,23 +108,14 @@ export function validateWrite(target: string, roots: readonly string[]): WriteRe
   if (roots.length === 0) {
     return { ok: false, error: 'No open workspace to write into.' };
   }
-  const abs = path.resolve(target);
-  // Stage 1 — lexical containment (rejects `..` escapes and absolute-outside paths).
-  if (!isInsideAnyRoot(abs, roots)) {
-    return { ok: false, error: `Refusing to write outside the workspace: ${target}` };
-  }
-  // Stage 2 — real-path containment (rejects symlink traversal).
-  const real = realPathLeaf(abs);
-  if (!isInsideAnyRealRoot(real, roots)) {
-    return { ok: false, error: `Refusing to write outside the workspace (symlink): ${target}` };
-  }
+  const found = confined(target, roots, placeOf, 'write');
+  if (!found.ok) return found;
   // Never clobber a directory.
   try {
-    if (fs.statSync(real).isDirectory()) {
+    if (fs.statSync(found.place).isDirectory())
       return { ok: false, error: `Refusing to write over a directory: ${target}` };
-    }
   } catch {
     /* missing target — fine; the atomic write creates it within the root */
   }
-  return { ok: true, path: real };
+  return { ok: true, path: found.place };
 }

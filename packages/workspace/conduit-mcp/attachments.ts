@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { imageMime, mediaKindForPath } from '../files/media-kind';
-import { isInsideRoot, realPathLeaf } from '../files/path-guard';
+import { isInsideRoot } from '../files/path-guard';
+import { placeOf } from '../files/place';
 import { printableName } from '../network/addresses';
 import { type Result, toolError } from './types';
 
@@ -96,8 +97,10 @@ export async function snapshotAttachment(
   const roots = [sender.home, ...sender.roots];
   const root = roots.find((r) => isInsideRoot(abs, r));
   if (root === undefined) return fail('path_outside_roots', `${rawPath} is outside your roots`);
-  const real = realPathLeaf(abs);
-  const realRoot = realPathLeaf(root);
+  const real = placeOf(abs);
+  const realRoot = placeOf(root);
+  if (real === null || realRoot === null)
+    return fail('path_unreadable', `Conduit can't tell where ${rawPath} really is`);
   if (!isInsideRoot(real, realRoot))
     return fail('path_outside_roots', `${rawPath} resolves outside your roots`);
   const name = path.basename(abs);
@@ -111,8 +114,9 @@ export async function snapshotAttachment(
     try {
       // See conduit-network §6.8 for the attachment confinement residual.
       const opened = await file.stat();
-      const confined = realPathLeaf(abs);
+      const confined = placeOf(abs);
       if (
+        confined === null ||
         !opened.isFile ||
         opened.dev !== selected.dev ||
         opened.ino !== selected.ino ||

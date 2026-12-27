@@ -154,6 +154,30 @@ describe('SessionManager (model)', () => {
     expect(calls).toBe(2); // create + first setStatus
   });
 
+  it.each([
+    [true, '⠙ proj', 'proj'],
+    [true, '⠙', '⠙'],
+    [false, '⠙ proj', '⠙ proj'],
+  ])('restores a shell that follows its title: %s, from %s as %s', (follows, saved, name) => {
+    mgr.restore([
+      {
+        id: 'x',
+        name: saved,
+        agentId: 'shell:sh',
+        home: '/work/proj',
+        status: 'running',
+        namingState: {
+          version: 1,
+          name: saved,
+          revision: 1,
+          naming: 'decoupled',
+          followTerminalTitle: follows,
+        },
+      } as Session,
+    ]);
+    expect(mgr.get('x')?.name).toBe(name);
+  });
+
   it('restores persisted sessions as stale, backfilling lastActiveAt from createdAt', () => {
     // Legacy persisted session: has createdAt but no lastActiveAt field.
     mgr.restore([

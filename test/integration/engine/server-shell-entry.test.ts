@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -84,6 +84,37 @@ describe('server entry wiring', () => {
       await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(3));
     } finally {
       exit.mockRestore();
+    }
+  });
+
+  it('goes on while its log cannot be written, says so once, and logs again when it can', async () => {
+    const dir = await profile();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { transport, close } = await runServer(['--user-data', dir], { core: core() });
+      if (!transport) throw new Error('missing transport');
+      closes.push(() => close?.() ?? Promise.resolve());
+      // Fails like a full disk does, on every system.
+      const log = path.join(dir, 'server.log');
+      await rm(log);
+      await mkdir(log);
+      transport.onError(new Error('one'));
+      transport.onError(new Error('two'));
+      expect(said).toHaveBeenCalledTimes(1);
+      await rm(log, { recursive: true });
+      // The log waits a minute before it tries again.
+      vi.setSystemTime(Date.now() + 61_000);
+      transport.onError(new TypeError('three'));
+      const records = (await readFile(log, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l));
+      expect(records[0]).toMatchObject({ event: 'log.lines_lost' });
+      expect(records.at(-1)).toMatchObject({ error: { type: 'TypeError' } });
+    } finally {
+      vi.useRealTimers();
+      said.mockRestore();
     }
   });
 

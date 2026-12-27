@@ -3,6 +3,8 @@ import { existsSync, lstatSync, readdirSync, readlinkSync } from 'node:fs';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { STAGED_PREFIX } from '@conduit/workspace/network/fs-deny';
+import { isInsideAnyRoot } from '@conduit/workspace/path-guard';
+import { entryPlaceOf, placesOf, stillAt } from '@conduit/workspace/place';
 import { z } from 'zod';
 import { compareFiles, flush, flushFolder, isAlike } from './item-content';
 import { type FileId, inTurn, isTaken, type Made, moveNew, removeIf } from './place-new';
@@ -21,10 +23,13 @@ const unfinished = z.object({
   copy: z.boolean(),
   /** A move to another drive: the original has to go once `to` is there. */
   moving: z.boolean().optional(),
+  /** These names are places. 0.85.0 and earlier recorded names that can go through a link or differ in case. */
+  placed: z.literal(true).optional(),
   /** The file this move made as `to` and may not have filled. */
   made: z.union([z.literal('next'), fileId.extend({ source: fileId })]).optional(),
 });
-export type Unfinished = z.infer<typeof unfinished>;
+type Recorded = z.infer<typeof unfinished>;
+export type Unfinished = Omit<Recorded, 'placed'>;
 
 export interface MoveRecord {
   /** Settles once it is on the disk, so what it tells about may begin. Replaces what it said before. */
@@ -35,6 +40,11 @@ export interface UnfinishedMoves {
   begin(): MoveRecord;
   /** Finishes what was cut off before. Called once, before the first `begin`. `left` can't be done now; a next start tries again. */
   recover(): Promise<{ restored: number; left: number }>;
+  /**
+   * Finishes what an earlier version recorded by a name that is no place, once that leads into one of these projects.
+   * Answers where the others wait, each only once.
+   */
+  settle(projects: () => readonly string[]): Promise<string[]>;
 }
 
 const infoOf = (at: string) => lstatSync(at, { bigint: true, throwIfNoEntry: false });
@@ -72,6 +82,30 @@ async function isFilled(source: string, to: string, made: Made): Promise<boolean
   return holds === 'same';
 }
 
+const namesOf = ({ from, staged, to }: Unfinished) =>
+  [from, staged, to].filter((at) => at !== undefined);
+const arePlaces = (move: Unfinished) => namesOf(move).every((at) => stillAt(at, entryPlaceOf));
+
+/** The same move by its places, or null when one is in none of these projects. */
+function placedIn(projects: readonly string[], move: Unfinished): Unfinished | null {
+  const roots = placesOf(projects);
+  const placeIn = (at: string) => {
+    const place = entryPlaceOf(at);
+    return place !== null && isInsideAnyRoot(place, roots) ? place : null;
+  };
+  const from = placeIn(move.from);
+  const staged = move.staged && placeIn(move.staged);
+  const to = move.to && placeIn(move.to);
+  return from === null || staged === null || to === null ? null : { ...move, from, staged, to };
+}
+
+/** Whether this is the item the record tells of, and not another one at the same names. */
+function isRecorded({ from, staged, made }: Unfinished): boolean {
+  if (staged) return isTaken(staged);
+  const now = infoOf(from);
+  return now !== undefined && made !== undefined && made !== 'next' && isFile(now, made.source);
+}
+
 /** Where items wait under a hidden name, so that a power cut can't leave them there. */
 export function createUnfinishedMoves(folder: string): UnfinishedMoves {
   const clear = (file: string) => rm(file, { force: true });
@@ -81,7 +115,7 @@ export function createUnfinishedMoves(folder: string): UnfinishedMoves {
       const next = `${file}.tmp`;
       const handle = await open(next, 'w', 0o600);
       try {
-        await handle.writeFile(JSON.stringify(move));
+        await handle.writeFile(JSON.stringify({ ...move, placed: true }));
         await handle.sync();
       } finally {
         await handle.close();
@@ -106,6 +140,8 @@ export function createUnfinishedMoves(folder: string): UnfinishedMoves {
   async function finish(move: Unfinished, record: MoveRecord): Promise<Result> {
     const { from, staged, to, copy, moving, made } = move;
     const source = staged ?? from;
+    // A folder can have become a link since.
+    if (!arePlaces(move)) return 'later';
     // Without its folder nothing is known: the drive can be unplugged.
     if (!existsSync(path.dirname(source))) return 'later';
     if (!isTaken(source)) {
@@ -138,33 +174,82 @@ export function createUnfinishedMoves(folder: string): UnfinishedMoves {
     return 'done';
   }
 
+  const byOldNames = new Map<string, { move: Unfinished; told?: true }>();
+  let recovered: Promise<unknown> = Promise.resolve();
+
+  /** What put an item back or let it be has no record any more. */
+  const settled = (file: string, move: Unfinished) =>
+    finish(move, recordIn(file)).catch(() => (existsSync(file) ? 'later' : 'nothing'));
+
+  const recordedIn = (file: string) =>
+    readFile(file, 'utf8')
+      .then((text) => unfinished.safeParse(JSON.parse(text)).data)
+      // Without a readable record there is nothing to go on.
+      .catch(() => undefined);
+
+  async function recover() {
+    const names = lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()
+      ? readdirSync(folder)
+      : [];
+    const count = { restored: 0, left: 0 };
+    for (const name of names) {
+      const file = path.join(folder, name);
+      const move = await recordedIn(file);
+      let result: Result = 'nothing';
+      // Cut off while it was written, so what it was to tell about had not begun.
+      if (move && !name.endsWith('.tmp')) {
+        if (move.placed || arePlaces(move)) result = await settled(file, move);
+        else {
+          byOldNames.set(file, { move });
+          result = 'later';
+        }
+      }
+      if (result === 'later') count.left += 1;
+      else await clear(file);
+      if (result === 'done') count.restored += 1;
+    }
+    return count;
+  }
+
+  async function settle(projects: () => readonly string[]) {
+    const waiting: string[] = [];
+    for (const [file, old] of byOldNames) {
+      const placed = placedIn(projects(), old.move);
+      // One that isn't there waits somewhere else, and its record is all that tells of it.
+      if (placed && isRecorded(placed)) {
+        if ((await settled(file, placed)) !== 'later') {
+          await clear(file);
+          byOldNames.delete(file);
+          continue;
+        }
+        // It got further and wrote down how far. The next start goes on from there.
+        if ((await recordedIn(file))?.placed) byOldNames.delete(file);
+      }
+      // Without a hidden name it never left its place.
+      const place = old.move.staged ? entryPlaceOf(old.move.staged) : null;
+      if (old.told || !place || !isTaken(place)) continue;
+      old.told = true;
+      waiting.push(place);
+    }
+    return waiting;
+  }
+
   return {
     begin() {
       return recordIn(path.join(folder, `${randomUUID()}.json`));
     },
-    async recover() {
-      const names = lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()
-        ? readdirSync(folder)
-        : [];
-      const count = { restored: 0, left: 0 };
-      for (const name of names) {
-        const file = path.join(folder, name);
-        const read = await readFile(file, 'utf8')
-          .then((text) => unfinished.safeParse(JSON.parse(text)))
-          .catch(() => null);
-        // Cut off while it was written, so what it was to tell about had not begun.
-        const result =
-          read?.success && !name.endsWith('.tmp')
-            ? // The owner sees the item in its folder. What put it back or let it be has no record any more.
-              await finish(read.data, recordIn(file)).catch(() =>
-                existsSync(file) ? 'later' : 'nothing',
-              )
-            : 'nothing';
-        if (result === 'later') count.left += 1;
-        else await clear(file);
-        if (result === 'done') count.restored += 1;
-      }
+    recover() {
+      const count = recover();
+      // Only for the order: the caller gets the error from `count`.
+      recovered = count.catch(() => {});
       return count;
+    },
+    settle(projects) {
+      // One at a time: two windows can open at once.
+      const waiting = recovered.then(() => settle(projects));
+      // Only for the order, as above.
+      recovered = waiting.catch(() => {});
+      return waiting;
     },
   };
 }

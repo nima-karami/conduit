@@ -139,7 +139,6 @@ it('answers the first visible request with sessions before the MCP and timer sna
             lastActiveAt: 2,
             attentionReason: null,
             completions: 0,
-            lastLine: '',
             runtime: { generation: 1, spawn: 'live', reportedStatus: null, lastSize: null },
           },
         ],

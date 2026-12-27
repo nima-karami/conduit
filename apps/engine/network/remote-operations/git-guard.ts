@@ -7,7 +7,8 @@ import { hasDotSegment } from '@conduit/workspace/canonical-path';
 import type { getCommitDiff } from '@conduit/workspace/git-history';
 import { isEnginePathDenied } from '@conduit/workspace/network/fs-deny';
 import { readRegular } from '@conduit/workspace/open-regular';
-import { isInsideAnyRealRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideAnyRealRoot } from '@conduit/workspace/path-guard';
+import { placeOf, samePlace } from '@conduit/workspace/place';
 import { type PinnedRepo, readNeutralEnv } from './git-neutral';
 
 /** Where a folder's repo is: none, refused, unreadable, or a top the session may read. */
@@ -82,12 +83,12 @@ async function ownsGitDir(
   if (isInsideAnyRealRoot(gitDir, roots) && isInsideAnyRealRoot(commonDir, roots)) return true;
   // Only an admin dir directly under `<common>/worktrees` can be a worktree's; anything else is a
   // foreign repo whose back-link a peer could not have written without reaching outside.
-  if (realPathLeaf(path.dirname(gitDir)) !== realPathLeaf(path.join(commonDir, 'worktrees'))) {
+  if (!samePlace(path.dirname(gitDir), path.join(commonDir, 'worktrees'))) {
     return false;
   }
   const back = await readBackLink(path.join(gitDir, 'gitdir'));
   if (back === null) return false;
-  return realPathLeaf(path.resolve(gitDir, back)) === realPathLeaf(path.join(top, '.git'));
+  return samePlace(path.resolve(gitDir, back), path.join(top, '.git'));
 }
 
 /**
@@ -124,7 +125,8 @@ async function anyGitDirReachesOut(
   dirs: readonly string[],
   roots: readonly string[],
 ): Promise<boolean> {
-  for (const dir of new Set(dirs.map((d) => realPathLeaf(d)))) {
+  for (const dir of new Set(dirs.map(placeOf))) {
+    if (dir === null) return true;
     if (isInsideAnyRealRoot(dir, roots) && (await gitDirReachesOut(dir, roots))) return true;
   }
   return false;
@@ -195,12 +197,14 @@ export const locate = async (
     refuse('git_dir_outside');
     return { kind: 'refused' };
   }
+  const places = { gitDir: placeOf(gitDir), commonDir: placeOf(commonDir), top: placeOf(top) };
+  if (places.gitDir === null || places.commonDir === null || places.top === null) {
+    refuse('git_dir_outside');
+    return { kind: 'refused' };
+  }
+  const { gitDir: realGitDir, commonDir: realCommonDir, top: realTop } = places;
   const neutral = await readNeutralEnv(
-    {
-      gitDir: realPathLeaf(gitDir),
-      commonDir: realPathLeaf(commonDir),
-      top: realPathLeaf(top),
-    },
+    { gitDir: realGitDir, commonDir: realCommonDir, top: realTop },
     configRoots,
   );
   if (!neutral.ok) {

@@ -8,7 +8,8 @@ import {
   type UploadPart,
   type UploadResult,
 } from '@conduit/workspace/contracts/upload';
-import { isInsideAnyRealRoot, isInsideAnyRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { confined, isInsideAnyRealRoot } from '@conduit/workspace/path-guard';
+import { checkEntries, stillAt } from '@conduit/workspace/place';
 import { uniqueDestPath } from '@conduit/workspace/workbench/conflict';
 import { takesRoot } from '@conduit/workspace/workbench/fs-mutations';
 import {
@@ -70,11 +71,9 @@ export function createUploads(
   };
 
   function checkedFolder(folder: string) {
-    const lexical = path.resolve(folder);
-    const near = roots();
-    if (!isInsideAnyRoot(lexical, near) || !isInsideAnyRealRoot(lexical, near))
-      throw Error('Refusing to upload outside the workspace.');
-    return realPathLeaf(lexical);
+    const found = confined(folder, roots(), undefined, 'upload');
+    if (!found.ok) throw Error(found.error);
+    return found.place;
   }
 
   async function diskRoom(folder: string, bytes: number) {
@@ -142,10 +141,7 @@ export function createUploads(
     upload.written = total;
     await diskRoom(upload.folder, bytes.length);
     const file = path.join(upload.temp, ...relative);
-    if (
-      realPathLeaf(upload.temp) !== upload.temp ||
-      (upload.directory && !isInsideAnyRealRoot(file, [upload.temp]))
-    )
+    if (!stillAt(upload.temp) || (upload.directory && !isInsideAnyRealRoot(file, [upload.temp])))
       return refused('The temporary folder changed.');
     await appendFile(file, bytes, { flag: upload.directory && !leaf ? 'wx' : 'a', mode: 0o600 });
     upload.leaves.set(key, { size, done: part.last });
@@ -164,8 +160,7 @@ export function createUploads(
       const old =
         part.onConflict === 'overwrite' ? lstatSync(dest, { throwIfNoEntry: false }) : undefined;
       if (old?.isDirectory() && part.entry === undefined) return refused('A folder has this name.');
-      if (old && takesRoot(dest, roots().map(realPathLeaf)))
-        return refused('Refusing to replace a workspace root.');
+      if (old && takesRoot(dest, roots())) return refused('Refusing to replace a workspace root.');
       const target =
         part.onConflict === 'rename' ? uniqueDestPath(upload.folder, upload.name, isTaken) : dest;
       if (denies?.(target)) return refused('You do not have access to this file.');
@@ -175,6 +170,7 @@ export function createUploads(
         const move = { from: dest, staged: upload.temp, to: target, copy: true };
         const record = upload.record;
         await record?.set(move);
+        checkEntries(upload.temp, target);
         await moveNew(upload.temp, target, {
           hidden: true,
           copying: record ? (made) => record.set({ ...move, made }) : undefined,
@@ -227,7 +223,7 @@ export function createUploads(
         )
           return refused('That is not a folder name.');
         const dir = path.join(upload.temp, ...part.relative);
-        if (realPathLeaf(upload.temp) !== upload.temp || !isInsideAnyRealRoot(dir, [upload.temp]))
+        if (!stillAt(upload.temp) || !isInsideAnyRealRoot(dir, [upload.temp]))
           return refused('The temporary folder changed.');
         await mkdir(dir, { mode: 0o700 });
         return { ok: true, path: path.join(folder, part.name, ...part.relative) };

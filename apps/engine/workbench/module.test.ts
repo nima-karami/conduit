@@ -688,3 +688,28 @@ it('clears a staged import when its window closes before placement', async () =>
     await module.close();
   }
 });
+
+it('brings back what an earlier version left once its project is open, and says where the rest is', async () => {
+  const top = realpathSync(dir);
+  const staged = `.conduit-moving-${'0'.repeat(8)}`;
+  mkdirSync(path.join(top, 'unfinished-moves'));
+  for (const name of ['one', 'two']) {
+    mkdirSync(path.join(top, name));
+    writeFileSync(path.join(top, name, staged), name);
+    symlinkSync(path.join(top, name), path.join(top, `${name}-opened`), 'junction');
+    const at = (file: string) => path.join(top, `${name}-opened`, file);
+    writeFileSync(
+      path.join(top, 'unfinished-moves', `${name}.json`),
+      JSON.stringify({ from: at('item'), staged: at(staged), copy: false }),
+    );
+  }
+  const { call, emit } = setup();
+  await call('open', { client: 'w1', folders: [path.join(top, 'one-opened')] });
+  const told = () => emit.mock.calls.filter(([, , data]) => JSON.stringify(data).includes(staged));
+  await vi.waitFor(() => expect(told()).toHaveLength(1));
+  const message = expect.stringContaining(`It is at ${path.join(top, 'two', staged)} now`);
+  const shown = { client: 'w1', message: { type: 'error', message } };
+  expect(told()[0]).toEqual([1, 'workbench.message', shown]);
+  expect(readFileSync(path.join(top, 'one', 'item'), 'utf8')).toBe('one');
+  expect(existsSync(path.join(top, 'two', 'item'))).toBe(false);
+});

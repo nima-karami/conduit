@@ -53,9 +53,8 @@ import {
   validateOutgoingPaths,
 } from '@conduit/workspace/outgoing-paths';
 import { resolveOwningSession } from '@conduit/workspace/owning-session';
-import { realPathLeaf } from '@conduit/workspace/path-guard';
-
 import { parseDocs, restoreDocsReply, serializeDocs } from '@conduit/workspace/persistence';
+import { placeOf } from '@conduit/workspace/place';
 import { isPreviewUrl } from '@conduit/workspace/preview-url';
 import type {
   AboutInfo,
@@ -808,7 +807,7 @@ app.whenReady().then(() => {
         return false;
       }
     },
-    realpath: realPathLeaf,
+    placeOf,
     now: Date.now,
   });
   // The app windows' session: web tabs and previews download through their own partitions.
