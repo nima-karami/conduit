@@ -8779,7 +8779,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .about__row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
@@ -8809,6 +8809,10 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   justify-content: flex-end;
   gap: 10px;
   min-width: 0;
+}
+/* The row lines up with their words; the status before them can begin with an icon. */
+.about__updatectl > .btn {
+  align-self: baseline;
 }
 .about__updatestatus {
   display: inline-flex;
@@ -8851,12 +8855,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   line-height: 1.5;
   color: var(--text-dim);
   text-align: right;
-}
-.about__channellinks {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px 12px;
 }
 .about__updatestatus--wrap {
   display: -webkit-box;

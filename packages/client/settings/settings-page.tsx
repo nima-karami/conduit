@@ -2108,12 +2108,7 @@ function UpdateChannelControl({
         )}
         {kept && <p className="about__channelnote">{t.previewKept}</p>}
       </div>
-      {kept && (
-        <div className="about__channellinks">
-          <AboutLink href={GOING_BACK_URL}>{t.goingBack}</AboutLink>
-          <AboutLink href={RELEASES_URL}>{t.releasesPage}</AboutLink>
-        </div>
-      )}
+      {kept && <AboutLink href={GOING_BACK_URL}>{t.goingBack}</AboutLink>}
     </div>
   );
 }

@@ -90,7 +90,7 @@ export const NoPreview = screenStory('settings-about/no-preview', {
 export const PreviewKept = screenStory('settings-about/preview-kept', {
   host: answering({ status: 'preview-kept' }, '0.86.0-preview.11'),
   open: [about, pick('Preview'), pick('Stable')],
-  settled: '.about__channellinks',
+  settled: '.about__channel a',
 });
 
 export const PreviewHeld = screenStory('settings-about/preview-held', {

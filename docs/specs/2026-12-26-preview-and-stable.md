@@ -110,7 +110,7 @@ Where security sits, using the four groups of NIST's Secure Software Development
 | Setting is Preview | The check runs every 30 minutes instead of every 4 hours |
 | A Preview is installed | A "Preview" label at the version, whatever the setting is: a Stable must not call itself a Preview |
 | Switched to Preview | A check at once, then the states Updates has today |
-| Switched to Stable while on a Preview | "You keep this Preview.", with links to the steps below and to the releases page |
+| Switched to Stable while on a Preview | "You keep this Preview.", with a link to the steps below, which lead to the releases page |
 | Switched to Stable with a Preview already downloaded | It isn't installed when Conduit quits. On a Mac, macOS already has it, so the text says that it will still be installed |
 | Offline, or an app that can't update itself | The choice is saved; the message is the one Updates shows today |
 | A newer Preview exists without this system's files | "Preview 12 isn't ready for this system yet", never "up to date". The newest one that has them is offered, if it is newer than the installed one |

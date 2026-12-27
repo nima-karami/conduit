@@ -119,7 +119,7 @@ describe('Stable or Preview, in Settings → About', () => {
   it('links to the steps for returning to Stable from an installed Preview', async () => {
     await show('0.85.0-preview.3', { status: 'preview-kept' });
     expect(said()).toMatch(/You keep this Preview/);
-    await act(async () => host.querySelector<HTMLAnchorElement>('.about__channellinks a')?.click());
+    await act(async () => host.querySelector<HTMLAnchorElement>('.about__channel a')?.click());
     expect(bridge.openExternal).toHaveBeenCalledWith(
       'https://github.com/nima-karami/conduit/blob/main/docs/release/going-back.md',
     );
