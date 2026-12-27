@@ -28,7 +28,7 @@ const CODES =
   /^(MISSING_PROXY_ADDRESS|PROVIDER_API|TOKEN_EXCHANGE|ERR_SQLITE_ERROR|ERR_SQLITE_BUSY|EACCES|ENOSPC|ECONNREFUSED|ETIMEDOUT|ENOENT|EIO|ESOCKET|EAUTH|ECONNECTION)$/;
 
 /** `route` is one of our own patterns, filled in as the routes are registered. */
-export type Kind = 'id' | 'number' | 'route' | readonly string[] | { list: Fields };
+type Kind = 'id' | 'number' | 'route' | readonly string[] | { list: Fields };
 type Fields = Record<string, Kind>;
 type Event = { level: LogRecord['level']; message: string; fields: Fields; limited?: true };
 
@@ -159,7 +159,7 @@ const MAX_GROUPS = 200;
 export function createCloudLog(o: {
   version: string;
   /** `last` is set for a record the process may not outlive. False says the line was dropped. */
-  write?: (line: string, last: boolean) => boolean | void;
+  write?: (line: string, last: boolean) => unknown;
   now?: () => number;
 }): CloudLog {
   const now = o.now ?? Date.now;
@@ -281,7 +281,7 @@ export function createCloudLog(o: {
 /** Built in by `tools/build/build-network.mjs`. */
 declare const CLOUD_VERSION: string | undefined;
 
-/** The process's one log, as `console` is its one console. */
+/** The process's one log: there is one standard output. */
 export const cloudLog = createCloudLog({
   version: typeof CLOUD_VERSION === 'string' ? CLOUD_VERSION : 'dev',
 });

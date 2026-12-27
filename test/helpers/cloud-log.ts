@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-export type CloudRecord = {
+type CloudRecord = {
   event: string;
   severity: string;
   version: string;

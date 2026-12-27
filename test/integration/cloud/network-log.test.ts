@@ -130,7 +130,13 @@ describe('a record for each request that is refused, fails or is slow', () => {
   it('records a slow request that succeeded', async () => {
     await start();
     let at = 0;
-    vi.spyOn(performance, 'now').mockImplementation(() => (at += 3000));
+    vi.spyOn(performance, 'now').mockImplementation(() => at);
+    const prepare = f.ctx.db.prepare.bind(f.ctx.db);
+    // Only this route reads the migrations, so nothing else moves the clock.
+    vi.spyOn(f.ctx.db, 'prepare').mockImplementation((sql) => {
+      if (sql.includes('FROM migrations')) at += 3000;
+      return prepare(sql);
+    });
     expect((await send('GET', '/v2/health')).statusCode).toBe(200);
     await recorded(1);
     expect(requests()[0]).toMatchObject({
@@ -166,7 +172,8 @@ describe('health.summary', () => {
     await send('GET', '/v2/health');
     await send('GET', '/v2/health');
     await send('GET', '/v2/account');
-    f.ctx.db.exec('DROP TABLE activity');
+    // Fails this route only: the ticks that the fake clock runs must not add faults.
+    f.ctx.db.exec("CREATE TRIGGER fail BEFORE INSERT ON roles BEGIN SELECT RAISE(ABORT,'no'); END");
     await send(
       'POST',
       `/v2/${f.net}/roles`,
@@ -180,7 +187,7 @@ describe('health.summary', () => {
       host: '127.0.0.1',
       path: '/v2/mail/ack',
       method: 'POST',
-      headers: { host: 'cloud.test', 'content-length': '100' },
+      headers: { host: 'cloud.test', 'content-type': 'application/json', 'content-length': '100' },
     });
     upload.on('error', () => {});
     const received = once(f.app.server, 'request');
@@ -304,7 +311,8 @@ it('keeps a marker out of every line', async () => {
   f.ctx.db.exec(
     `CREATE TRIGGER fail BEFORE INSERT ON roles BEGIN SELECT RAISE(ABORT,'${MARK}'); END`,
   );
-  expect((await post(`/v2/${f.net}/roles`, role)).statusCode).toBe(503);
+  const another = { ...role, name: `${MARK} 2` };
+  expect((await post(`/v2/${f.net}/roles`, another)).statusCode).toBe(503);
   createStore(f.ctx, f.network).save('version', 1, { n: 1, commit: MARK } as never);
   await send(
     'GET',
