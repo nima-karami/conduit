@@ -132,8 +132,9 @@ function sentError(value: unknown): LoggedError | undefined {
 function splitError(data: LogRecord['data']): { error?: LoggedError; data: LogRecord['data'] } {
   for (const name of ['error', 'err']) {
     const value = data?.[name];
-    const error = isError(value) ? describeError(value) : sentError(value);
-    if (!error) continue;
+    if (value === undefined) continue;
+    // Anything can be thrown: a string there is an error's text as well.
+    const error = (!isError(value) && sentError(value)) || describeError(value);
     const { [name]: _moved, ...rest } = data as Record<string, unknown>;
     return { error, data: rest };
   }

@@ -215,8 +215,8 @@ export function harness(opts: HarnessOptions = {}) {
   };
   const firstMessages: { sessionId: string; body: string }[] = [];
   const logs: string[] = [];
-  const log = (level: string) => (scope: string, msg: string) =>
-    logs.push(`${level} ${scope} ${msg}`);
+  const log = (level: string) => (scope: string, msg: string, data?: { file?: unknown }) =>
+    logs.push([level, scope, msg, data?.file].filter(Boolean).join(' '));
   const deps: DomainDeps = {
     userData,
     homeDir: home,

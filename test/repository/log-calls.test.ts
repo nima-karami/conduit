@@ -88,6 +88,7 @@ function holdsErrorText(node: Node, caught: ReadonlySet<string>): boolean {
 
 /** Whether a value made from `node` is itself the text: not so for a test or a match of it. */
 function isText(node: Node, caught: ReadonlySet<string>): boolean {
+  if (node.type === 'AwaitExpression') return isText(node.argument as Node, caught);
   if (node.type === 'ConditionalExpression')
     return [node.consequent, node.alternate].some((side) => isText(side as Node, caught));
   if (node.type === 'LogicalExpression' || node.type === 'BinaryExpression')
@@ -190,7 +191,42 @@ const FORWARDERS: { file: string; name: string; why: string; callers?: [string, 
   { file: 'apps/engine/services.ts', name: 'warn', why: "the agent runtime's warnings" },
   { file: 'apps/engine/mcp/index.ts', name: 'warn', why: "the token and binding stores' warnings" },
   { file: 'apps/engine/mcp/install.ts', name: 'setup', why: "agent setup's warnings" },
-  { file: 'apps/engine/domain/limit-rules-file.ts', name: 'reject', why: 'why a file was refused' },
+  {
+    file: 'apps/engine/domain/limit-rules-file.ts',
+    name: 'reject',
+    why: 'why a file was refused',
+    callers: ['apps/engine/domain/limit-rules-file.ts', 'reject'],
+  },
+  {
+    file: 'apps/engine/domain/index.ts',
+    name: 'settingsStore',
+    why: "the settings store's messages",
+    callers: ['apps/engine/domain/server-settings.ts', 'onError'],
+  },
+  {
+    file: 'apps/engine/domain/index.ts',
+    name: 'createDomain',
+    why: "the start's warnings",
+  },
+  {
+    file: 'apps/engine/domain/index.ts',
+    name: 'error',
+    why: 'what is wrong with agents.json',
+    callers: ['packages/workspace/config.ts', 'error'],
+  },
+  {
+    file: 'apps/engine/domain/index.ts',
+    name: 'warn',
+    why: 'agents.json, identity, scheduler and feed gap warnings',
+  },
+  { file: 'apps/engine/domain/index.ts', name: 'info', why: "the scheduler's log calls" },
+  { file: 'apps/engine/domain/index.ts', name: 'debug', why: "the scheduler's log calls" },
+  {
+    file: 'apps/engine/conduit-mcp/host.ts',
+    name: 'warn',
+    why: 'tool, request, policy and identity warnings',
+  },
+  { file: 'apps/engine/conduit-mcp/host.ts', name: 'info', why: "the identity's log calls" },
   { file: 'apps/engine/domain/limit-rules-file.ts', name: 'log', why: "the watcher's messages" },
   { file: 'apps/engine/workbench/host.ts', name: 'warn', why: "the workbench's warnings" },
   {
@@ -266,9 +302,6 @@ const WORDS: { file: string; why: string }[] = [
   { file: 'packages/workspace/source-control/git-info.ts', why: 'the console' },
 ];
 
-/** Waiting for another branch: remove with the second commit of plan task T5. */
-const HELD_BACK = ['apps/engine/conduit-mcp/host.ts', 'apps/engine/domain/index.ts'];
-
 const sources = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (/^(node_modules|out|dist|cloud|testing)$/.test(entry.name)) return [];
@@ -287,18 +320,17 @@ it('has no log call with a changing message or an error’s text', () => {
       FORWARDERS.flatMap((f) => (f.callers?.[0] === file ? [f.callers[1]] : [])),
     );
     for (const found of check(readFileSync(join(root, file), 'utf8'), extra)) {
-      const listed = HELD_BACK.includes(file)
-        ? file
-        : (WORDS.find((w) => w.file === file) ??
-          (found.rule === 'message' && found.forwarded
-            ? FORWARDERS.find((f) => f.file === file && f.name === found.name)
-            : undefined));
+      const listed =
+        WORDS.find((w) => w.file === file) ??
+        (found.rule === 'message' && found.forwarded
+          ? FORWARDERS.find((f) => f.file === file && f.name === found.name)
+          : undefined);
       if (listed) used.add(listed);
       else problems.push(`${file}:${found.line} ${found.rule} (in ${found.name})`);
     }
   }
   expect(problems).toEqual([]);
-  const stale = [...FORWARDERS, ...WORDS, ...HELD_BACK].filter((entry) => !used.has(entry));
+  const stale = [...FORWARDERS, ...WORDS].filter((entry) => !used.has(entry));
   expect(stale).toEqual([]);
 });
 
@@ -326,6 +358,7 @@ it.each([
 it.each([
   ['String of an error', 'try {} catch (e) { log.warn("a", "b", { why: String(e) }) }'],
   ['a template of one', 'p.catch((x) => log.warn("a", "b", { why: `no: $' + '{x}` }))'],
+  ['an awaited one', 'const why = await String(e.error); log.warn("a", "b", { why })'],
   ['its message', 'p.then(ok, (x) => log.warn("a", "b", { why: x.message }))'],
   ['its stack', 'child.on("error", (x) => log.warn("a", "b", { at: x.stack }))'],
   ['a result’s error', 'log.warn("a", "b", { why: String(r.error) })'],
@@ -342,6 +375,8 @@ it('passes the error itself, a described one and fixed text', () => {
     log.warn('a', 'b', { error });
     log.warn('a', 'b', { error: describeError(error), code: (error as E).code });
     deps.log.warn('b', { detail: message });
+    const result = await (async () => { try { return a(); } catch (e) { return String(e); } })();
+    log.info('a', 'b', { ok: result.ok });
   }`;
   expect(check(source)).toEqual([]);
 });

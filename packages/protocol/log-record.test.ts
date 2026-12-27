@@ -101,11 +101,20 @@ describe('formatRecord — JSONL line', () => {
     });
   });
 
-  it('keeps other text under those names as an attribute', () => {
-    const data = { error: 'spawn failed', err: { type: 'x', frames: [], other: 1 } };
-    const out = parsed({ data });
-    expect(out.attributes).toEqual(data);
+  it.each([
+    ['a string', 'secret-text', 'string'],
+    ['an object', { type: 'x', frames: [], message: 'secret-text' }, 'object'],
+    ['null', null, 'null'],
+  ])('gives only the type of %s that was thrown', (_, thrown, type) => {
+    const line = format({ ts: 1, level: 'warn', scope: 's', msg: 'm', data: { error: thrown } });
+    expect(line).not.toContain('secret');
+    expect(JSON.parse(line).error).toMatchObject({ type, frames: [] });
+  });
+
+  it('has no error when there was none', () => {
+    const out = parsed({ data: { error: undefined, id: 1 } });
     expect(out).not.toHaveProperty('error');
+    expect(out.attributes).toEqual({ id: 1 });
   });
 
   it('reduces an Error anywhere in the data', () => {
@@ -539,7 +548,7 @@ describe('createErrorLimiter', () => {
   it('never limits a record without an error', () => {
     const limiter = createErrorLimiter();
     const out = Array.from({ length: 50 }, (_, i) =>
-      limiter.admit({ ts: i, level: 'error', scope: 'a', msg: 'b', data: { error: 'text' } }),
+      limiter.admit({ ts: i, level: 'error', scope: 'a', msg: 'b', data: { detail: 'text' } }),
     ).flat();
     expect(out).toHaveLength(50);
   });

@@ -129,7 +129,7 @@ describe('server domain: sessions.start', () => {
     await expect(start(h, id)).rejects.toSatisfy((e: unknown) => isFault(e, 'unavailable'));
     expect(h.runtime.spawns).toHaveLength(0);
     expect(h.domain.sessions.get(id)).not.toHaveProperty('lastGeneration');
-    expect(h.logs.some((line) => line.includes('sessions.json write failed'))).toBe(true);
+    expect(h.logs.some((line) => line.includes('write failed sessions.json'))).toBe(true);
   });
 
   it('waits for the launch seam and prepares the launch before spawning with the same ids', async () => {

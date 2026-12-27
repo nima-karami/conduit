@@ -63,7 +63,7 @@ export class ServerSettingsStore {
 
   constructor(
     userData: string,
-    private readonly onError: (message: string) => void,
+    private readonly onError: (message: string, data?: Record<string, unknown>) => void,
     private readonly isKnownAgentId: (id: string) => boolean = () => false,
   ) {
     this.file = join(userData, FILE);
@@ -148,7 +148,7 @@ export class ServerSettingsStore {
       return;
     }
     if (sourceFile.kind === 'unreadable') {
-      this.onError(`${FILE} is unreadable (${sourceFile.code}); not writing it`);
+      this.onError('server-settings.json is unreadable; not writing it', { code: sourceFile.code });
     }
     this.writable =
       sourceFile.kind === 'absent' ||
@@ -226,15 +226,17 @@ export class ServerSettingsStore {
     const backup = join(userData, CORRUPT_FILE);
     // The first corruption is the one worth recovering from; a later one never replaces it.
     if (isFile(backup)) {
-      this.onError(`${FILE} is corrupt; ${CORRUPT_FILE} already holds an earlier one; re-seeded`);
+      this.onError('server-settings.json is corrupt; an earlier backup is kept; re-seeded');
       return true;
     }
     try {
       atomicWriteFileSync(backup, blob);
-      this.onError(`${FILE} is corrupt; backed up to ${CORRUPT_FILE} and re-seeded`);
+      this.onError('server-settings.json is corrupt; backed up and re-seeded');
       return true;
     } catch (e) {
-      this.onError(`${FILE} is corrupt and its backup failed; not writing it: ${String(e)}`);
+      this.onError('server-settings.json is corrupt and its backup failed; not writing it', {
+        error: e,
+      });
       return false;
     }
   }
@@ -249,7 +251,7 @@ export class ServerSettingsStore {
       atomicWriteFileSync(this.file, JSON.stringify(document));
       return true;
     } catch (e) {
-      this.onError(`${FILE} write failed: ${String(e)}`);
+      this.onError('server-settings.json write failed', { error: e });
       return false;
     }
   }

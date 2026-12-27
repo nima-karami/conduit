@@ -382,7 +382,7 @@ describe('server domain: persisted formats', () => {
       });
       vi.advanceTimersByTime(1000);
       await vi.waitFor(() =>
-        expect(h.logs.some((l) => l.includes('sessions.json write failed'))).toBe(true),
+        expect(h.logs.some((l) => l.includes('write failed sessions.json'))).toBe(true),
       );
       rmSync(file, { recursive: true });
       vi.advanceTimersByTime(30_000);

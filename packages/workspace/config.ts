@@ -120,14 +120,14 @@ export function loadAgentsConfig(file: string, opts: AgentsConfigOpts): AgentsCo
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { defs: [], briefs: new Map() };
-    opts.error('agents.json unreadable; keeping the last good set', { err: String(err) });
+    opts.error('agents.json unreadable; keeping the last good set', { error: err });
     return fallback();
   }
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (err) {
-    opts.error('agents.json is not valid JSON; keeping the last good set', { err: String(err) });
+    opts.error('agents.json is not valid JSON; keeping the last good set', { error: err });
     return fallback();
   }
   if (!Array.isArray(raw)) {

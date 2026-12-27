@@ -12,7 +12,7 @@ text. The same error 500 times is at most 11 lines. A crash leaves a record. Cop
 - **Part A, the writer (T1 to T4).** A few files. Call sites keep working: an `Error` anywhere in a record's data is reduced to type, code and
   frames by the writer itself.
 - **Part B, the call sites (T5).** 171 of the 313 log calls, in 33 files, put an error's text or a changing text in the record. A
-  wide change: the lead has seen the file list and agreed (2026-12-26). `conduit-mcp/host.ts` and `domain/index.ts` wait for another branch to merge.
+  wide change: the lead has seen the file list and agreed (2026-12-26). `conduit-mcp/host.ts` and `domain/index.ts` followed in a second commit (2026-12-27).
   Client edits touch the log line only. Part A is useful without Part B.
 
 ## Decisions
@@ -52,7 +52,7 @@ export function createLogFile(o: LogPath & { source: LogSource; now?: () => numb
 
 One line, `time` first: `{"time","severity","event","message","scope","service","version","instance","attributes"?,"error"?}`.
 `error` and `err` in `data` move to `error` when they hold an `Error` or the shape `describeError` gives (the window sends that, since an `Error`
-can't cross). Any other text under those names stays an attribute until Part B. `type` and `code` must look like identifiers; anything else becomes
+can't cross). Anything else there gives its type only, since anything can be thrown. `type` and `code` must look like identifiers; anything else becomes
 `unknown`, so text can't hide there.
 
 `group` is a short non-secret hash of event, type, code and the first 3 function-and-file pairs, without line numbers.
@@ -82,12 +82,12 @@ At most 5 MB: 2 MB each for app and server, 0.5 MB each for the other two, newes
 - Checks: groups and counts across rolled files; only 24 hours; the limit; missing files named as missing; a secret in an old line hidden; old lines read; the time
   for 5 MB measured, under 1 second.
 
-**T5. Call sites, last, on a fresh merge of main.** 31 files in one commit; the two held-back files in a second, when the lead says so. Every error goes in as `{ error }`. Every message becomes fixed text, its values moved to `data`. Loggers that take
+**T5. Call sites, last, on a fresh merge of main.** 31 files in one commit; `conduit-mcp/host.ts` and `domain/index.ts` in a second. Every error goes in as `{ error }`. Every message becomes fixed text, its values moved to `data`. Loggers that take
 one string (`hc`, `runtime`, `window`, `persist`) get a fixed message and put the text in a named attribute only when its source is ours and holds no error text.
 - Check: a repository test parses every log call and fails on a message that isn't a plain string, and on error text in a call. A wrapper that forwards a
-  message is listed by name in the test, and its callers are checked instead. Until the second commit the test names the two held-back files as exceptions.
+  message is listed by name in the test, and its callers are checked instead.
 The second commit also makes the writer treat anything under `error` or `err` as an error, so that a thrown string can't carry its text in. Before
-that, the held-back files would lose their only detail. Slice 2 is released only with both commits.
+that, those two files would have lost their only detail. Slice 2 is released only with both commits.
 
 **Notes with T4:** `CHANGELOG.md`; the spec's lines on `event`, attribute names and logging switched off.
 

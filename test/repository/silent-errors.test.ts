@@ -58,9 +58,6 @@ function silent(source: string): number[] {
   return found;
 }
 
-/** Changed on other branches, so their places are looked at once those have merged. */
-const WAITING = ['apps/engine/domain/index.ts', 'apps/engine/library/connected-folders.ts'];
-
 const sources = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (/^(node_modules|out|dist|testing|test-support)$/.test(entry.name)) return [];
@@ -72,14 +69,12 @@ const sources = (dir: string): string[] =>
   });
 
 it('has no error that is ignored without a reason', () => {
-  const found = new Map<string, number[]>();
+  const found: string[] = [];
   for (const file of ['apps', 'packages'].flatMap((dir) => sources(join(root, dir)))) {
     const lines = silent(readFileSync(join(root, file), 'utf8'));
-    if (lines.length) found.set(file, lines);
+    if (lines.length) found.push(`${file}:${lines}`);
   }
-  const problems = [...found].filter(([file]) => !WAITING.includes(file));
-  expect(problems.map(([file, lines]) => `${file}:${lines}`)).toEqual([]);
-  expect(WAITING.filter((file) => !found.has(file))).toEqual([]);
+  expect(found).toEqual([]);
 });
 
 it.each([

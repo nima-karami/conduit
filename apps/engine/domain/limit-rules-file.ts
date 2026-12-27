@@ -43,7 +43,7 @@ export function createLimitRulesSource(deps: {
     try {
       text = deps.fs.read(file);
     } catch (err) {
-      reject('limit rules file is unreadable', { error: String(err) });
+      reject('limit rules file is unreadable', { error: err });
       return;
     }
     if (text === null) {
@@ -68,7 +68,7 @@ export function createLimitRulesSource(deps: {
     try {
       parsed = parseLimitRulesFile(text);
     } catch (err) {
-      reject('limit rules file is corrupt', { error: String(err) });
+      reject('limit rules file is corrupt', { error: err });
       return;
     }
     if (parsed.version === 'newer') {
