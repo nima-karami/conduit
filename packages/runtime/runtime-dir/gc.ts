@@ -27,11 +27,12 @@ const newestFirst = (a: string, b: string) => {
   return order === 'same' ? 0 : order === 'appNewer' ? -1 : 1;
 };
 
-/** Version dirs past the newest two, never `current`; leftovers of an earlier GC or preparation. */
+/** Version dirs past the newest two, never `current` or the last Stable, which a person can go back to; leftovers of an earlier GC or preparation. */
 function candidates(entries: string[], current: string, sweepStaging: boolean): string[] {
   const out: string[] = [];
   const versions = entries.filter((e) => SEMVER_DIR.test(e)).sort(newestFirst);
-  for (const v of versions.slice(KEEP_NEWEST)) if (v !== current) out.push(v);
+  const stable = versions.find((v) => !v.includes('-'));
+  for (const v of versions.slice(KEEP_NEWEST)) if (v !== current && v !== stable) out.push(v);
   for (const e of entries)
     if (e.endsWith(GC_SUFFIX) || (sweepStaging && e.endsWith('.tmp'))) out.push(e);
   return out.filter((e) => !e.startsWith(SHIM_RUNTIME_DIR) || e.endsWith('.tmp'));
