@@ -144,6 +144,7 @@
     "./range-preset": "./source-control/range-preset.ts",
     "./read-grants": "./files/read-grants.ts",
     "./repo-git": "./source-control/repo-git.ts",
+    "./repo-file": "./source-control/repo-file.ts",
     "./repo-rel": "./source-control/repo-rel.ts",
     "./repo-scan": "./source-control/repo-scan.ts",
     "./review-hunks": "./review/review-hunks.ts",

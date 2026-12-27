@@ -1,4 +1,7 @@
+import { mkdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { testTempDir } from '../../../test/helpers/temp-roots';
 import { MAX_BYTES } from '../files/file-service';
 import { type HeadBlobDeps, type HeadBlobShow, readHeadBlob } from './head-blob';
 
@@ -38,6 +41,24 @@ describe('readHeadBlob', () => {
     const d = deps({ repoRoot: async () => '/home/u/other' });
     expect(await readHeadBlob(FILE, d)).toEqual({ headSha: null, text: null, reason: 'notRepo' });
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'finds a file opened through a link to its repo',
+    async () => {
+      const base = realpathSync.native(testTempDir('hb-linked-'));
+      const root = join(base, 'real');
+      mkdirSync(join(root, 'src'), { recursive: true });
+      symlinkSync(root, join(base, 'link'));
+      // The leaf stays as named: Git tracks a link inside the repo as itself.
+      symlinkSync(join(base, 'elsewhere.ts'), join(root, 'src', 'a.ts'));
+      const showBlob = vi.fn(async () => shown('x'));
+      await readHeadBlob(
+        join(base, 'link', 'src', 'a.ts'),
+        deps({ repoRoot: async () => root, showBlob }),
+      );
+      expect(showBlob).toHaveBeenCalledWith(root, 'src/a.ts');
+    },
+  );
 
   it('reports untracked on an unborn HEAD without asking for a blob', async () => {
     const showBlob = vi.fn(async () => shown('x'));

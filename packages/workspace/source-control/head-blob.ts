@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { MAX_BYTES, toLf } from '../files/file-service';
 import type { HeadBlobReason } from '../protocol';
-import { repoRelPath } from './repo-rel';
+import { repoFilePath } from './repo-file';
 
 /** One `git show HEAD:<rel>` outcome, narrowed to what the classification below needs. */
 export interface HeadBlobShow {
@@ -41,7 +41,7 @@ export async function readHeadBlob(absPath: string, deps: HeadBlobDeps): Promise
   const root = await deps.repoRoot(path.dirname(absPath));
   if (!root) return { headSha: null, text: null, reason: 'notRepo' };
 
-  const rel = repoRelPath(root, absPath);
+  const rel = repoFilePath(root, absPath);
   if (rel === null) return { headSha: null, text: null, reason: 'notRepo' };
 
   const headSha = await deps.headSha(root);

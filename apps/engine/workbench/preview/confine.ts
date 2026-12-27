@@ -6,7 +6,7 @@
 import { createHmac } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { isInsideRoot } from '@conduit/workspace/path-guard';
+import { isInsideRoot, realLeaf } from '@conduit/workspace/path-guard';
 import {
   MAX_PREVIEW_BYTES,
   type PreviewReason,
@@ -15,21 +15,49 @@ import {
 
 export { MAX_PREVIEW_BYTES } from '@conduit/workspace/preview-url';
 
+/** An open root by its name, and the folder that name led to when its token was made. */
+export interface PreviewRoot {
+  root: string;
+  real: string;
+}
+
 /**
  * Tokens come from a key this machine keeps, not from chance: a page that is open while the engine restarts must still
  * load under the address it has.
  */
-export function createPreviewTokens(key: Uint8Array) {
-  const rootByToken = new Map<string, string>();
-  function tokenFor(root: string): string {
-    const token = createHmac('sha256', key).update(root).digest('hex').slice(0, 32);
-    rootByToken.set(token, root);
-    return token;
+export function createPreviewTokens(
+  key: Uint8Array,
+  realRoot: (root: string) => Promise<string> = (root) => fs.promises.realpath(root),
+) {
+  const granted = new Map<string, PreviewRoot>();
+  const half = (text: string) => createHmac('sha256', key).update(text).digest('hex').slice(0, 16);
+  /** Its first half names the root, its second the folder the root led to: ADR 0005 §3. */
+  const tokenOf = ({ root, real }: PreviewRoot) => half(root) + half(`${root}\0${real}`);
+
+  /** Undefined when the root leads nowhere, and then nothing of it is served. */
+  async function grant(root: string): Promise<(PreviewRoot & { token: string }) | undefined> {
+    const real = await realRoot(root).catch(() => undefined);
+    if (real === undefined) return undefined;
+    const token = tokenOf({ root, real });
+    granted.set(token, { root, real });
+    return { token, root, real };
   }
+  /** Only the name, for a first access check. What may be read is for `granted` to say. */
   function rootOf(token: string, openRoots: readonly string[]): string | undefined {
-    return rootByToken.get(token) ?? openRoots.find((root) => tokenFor(root) === token);
+    return granted.get(token)?.root ?? openRoots.find((root) => token.slice(0, 16) === half(root));
   }
-  return { tokenFor, rootOf };
+  /** The folder as it was when the token was made, also after a restart. */
+  async function grantOf(
+    token: string,
+    openRoots: readonly string[],
+  ): Promise<PreviewRoot | undefined> {
+    const known = granted.get(token);
+    if (known) return known;
+    const root = rootOf(token, openRoots);
+    const now = root === undefined ? undefined : await grant(root);
+    return now?.token === token ? now : undefined;
+  }
+  return { grant, rootOf, grantOf };
 }
 export type PreviewTokens = ReturnType<typeof createPreviewTokens>;
 
@@ -48,6 +76,17 @@ export type PreviewStat =
   | { kind: 'other' }
   | { kind: 'missing' }
   | { kind: 'unreadable'; detail: string };
+
+/** Rejects when the real location can't be confirmed. A missing file resolves through its folder. See ADR 0005 §3. */
+export async function previewRealPath(p: string): Promise<string> {
+  try {
+    return await fs.promises.realpath(p);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return realLeaf(p);
+    throw e;
+  }
+}
 
 /** `fs`-backed `stat` adapter for `previewVerdictForPath`, shared with `html:canPreview`. */
 export async function previewStat(p: string): Promise<PreviewStat> {
@@ -68,19 +107,34 @@ export async function previewStat(p: string): Promise<PreviewStat> {
  * file of another open root served under this one's token is a cross-project read.
  * Containment is checked TWICE on purpose: `isInsideRoot` is purely lexical and catches
  * `../..`, while only re-checking the symlink-resolved path catches a file (or parent dir)
- * inside the root that links outside it.
+ * inside the root that links outside it. The real path is held to the root's own real path, for the
+ * root itself may be a link.
  */
 export async function previewVerdictForPath(
   absPath: string,
-  root: string,
+  { root, real: realRoot }: PreviewRoot,
   stat: (p: string) => Promise<PreviewStat>,
   realPath: (p: string) => Promise<string>,
 ): Promise<PreviewVerdict> {
   if (!isInsideRoot(absPath, root)) {
     return { ok: false, reason: 'blocked', status: 404, detail: 'Outside the open workspace.' };
   }
-  const real = await realPath(absPath);
-  if (!isInsideRoot(real, root)) {
+  let real: string;
+  try {
+    real = await realPath(absPath);
+  } catch (e) {
+    // One answer for everything outside: the difference is itself a leak.
+    if (!isInsideRoot(await realLeaf(absPath), realRoot))
+      return {
+        ok: false,
+        reason: 'blocked',
+        status: 404,
+        detail: 'Resolves outside the workspace.',
+      };
+    const detail = (e as NodeJS.ErrnoException).code ?? 'Unknown error.';
+    return { ok: false, reason: 'unreadable', status: 500, detail };
+  }
+  if (!isInsideRoot(real, realRoot)) {
     return { ok: false, reason: 'blocked', status: 404, detail: 'Resolves outside the workspace.' };
   }
   const st = await stat(real);
@@ -104,18 +158,23 @@ export async function previewVerdictForRequest(
   stat: (p: string) => Promise<PreviewStat>,
   realPath: (p: string) => Promise<string>,
 ): Promise<PreviewVerdict> {
-  const root = tokens.rootOf(parsed.token, openRoots);
-  if (root === undefined) return { ok: false, reason: 'unsupported', status: 404 };
-  if (!openRoots.includes(root)) {
+  const granted = await tokens.grantOf(parsed.token, openRoots);
+  if (granted === undefined) return { ok: false, reason: 'unsupported', status: 404 };
+  if (!openRoots.includes(granted.root)) {
     return { ok: false, reason: 'blocked', status: 404, detail: 'Outside the open workspace.' };
   }
-  return previewVerdictForPath(path.join(root, ...parsed.segments), root, stat, realPath);
+  return previewVerdictForPath(
+    path.join(granted.root, ...parsed.segments),
+    granted,
+    stat,
+    realPath,
+  );
 }
 
 type PreviewRefusal = Extract<PreviewVerdict, { ok: false }>;
 export type PreviewTarget =
   | PreviewRefusal
-  | { ok: true; root: string; path: string; contentType: string };
+  | (PreviewRoot & { ok: true; token: string; path: string; contentType: string });
 
 /**
  * `html:canPreview`'s decision: the DEEPEST open root that passes `previewVerdictForPath` on its
@@ -125,6 +184,7 @@ export type PreviewTarget =
  * Y is refused, not re-homed under Y's origin.
  */
 export async function previewTargetForPath(
+  tokens: PreviewTokens,
   absPath: string,
   openRoots: readonly string[],
   stat: (p: string) => Promise<PreviewStat>,
@@ -136,8 +196,10 @@ export async function previewTargetForPath(
     .sort((a, b) => path.resolve(b).length - path.resolve(a).length);
   let refusal: PreviewRefusal | undefined;
   for (const root of candidates) {
-    const verdict = await previewVerdictForPath(absPath, root, stat, realPath);
-    if (verdict.ok) return { ...verdict, root };
+    const granted = await tokens.grant(root);
+    if (!granted) continue;
+    const verdict = await previewVerdictForPath(absPath, granted, stat, realPath);
+    if (verdict.ok) return { ...verdict, ...granted };
     refusal ??= verdict;
   }
   return (

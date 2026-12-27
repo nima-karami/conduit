@@ -1,4 +1,4 @@
-import fs, { mkdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
@@ -184,6 +184,27 @@ describe('file diffs with real Git', () => {
     expect(await fs.promises.realpath(await repoTopLevel(inner))).toBe(
       await fs.promises.realpath(inner),
     );
+  });
+
+  // Git names a repo by its real path, whatever folder the project was opened through.
+  it.skipIf(process.platform === 'win32')('reads a project opened through a link', async () => {
+    const base = testTempDir('rd-linked-');
+    const root = join(base, 'real');
+    mkdirSync(join(root, 'sub'), { recursive: true });
+    await git(root, 'init', '--quiet');
+    for (const name of ['changed.ts', 'sub/deleted.ts'])
+      writeFileSync(join(root, name), 'before\n');
+    await commitBase(root);
+    writeFileSync(join(root, 'changed.ts'), 'after\n');
+    rmSync(join(root, 'sub'), { recursive: true });
+    const link = join(base, 'link');
+    symlinkSync(root, link);
+
+    const { gitShow, gitShowBuffer, diffBytes } = createGitShow();
+    const read = (name: string) => readDiffReply(join(link, name), gitShow, gitShowBuffer, {});
+    expect(await read('changed.ts')).toMatchObject({ head: 'before\n', work: 'after\n' });
+    expect(await read('sub/deleted.ts')).toMatchObject({ head: 'before\n', work: '' });
+    expect(await diffBytes(join(link, 'changed.ts'), {})).toBe(7);
   });
 
   it('reads a file outside Git as a whole-file addition', async () => {

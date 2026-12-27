@@ -54,6 +54,11 @@ export const Disclosed: Story = {
 export const WithoutParent: Story = {
   parameters: { host: trustHost({ ...prompt, parent: null }) },
 };
+export const Linked: Story = {
+  parameters: {
+    host: trustHost({ ...prompt, real: '/srv/orchard/catalogue', parent: null }),
+  },
+};
 export const LongPath: Story = {
   parameters: { host: trustHost({ ...prompt, folder: `${demoHome}/${LONG_TEXT}/catalogue` }) },
 };
