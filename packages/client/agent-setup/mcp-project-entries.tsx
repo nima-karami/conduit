@@ -8,7 +8,7 @@ import type {
   ProjectSetupResult,
 } from '@conduit/workspace/conduit-mcp/setup-types';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useMovingRows } from '../motion/moving-rows';
 import '../components/loading-places.css';
@@ -145,7 +145,7 @@ function ProjectCli({
         aria-atomic="true"
         title={failure?.code}
       >
-        {pending && <DropMark size={12} />}
+        {pending && <IconWorking size={12} />}
         {pending ? S.state.pending : failure ? S.actionFailed(failure.path, failure.code) : ''}
       </span>
     </div>

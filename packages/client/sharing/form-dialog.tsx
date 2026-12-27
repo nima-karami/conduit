@@ -4,7 +4,7 @@ import { useFocusTrap } from '../overlays/use-focus-trap';
 import { SHARING_STR } from './sharing-strings';
 import '../new-session/new-session.css';
 import './sharing.css';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 
 /** Puts the focus back where it was before a dialog that asks in several steps, each a layer of its own. */
 export function useCloseTo(onClose: () => void): () => void {
@@ -79,7 +79,7 @@ export function FormDialog({
               disabled={!ready || busy}
               aria-busy={busy || undefined}
             >
-              {busy && <DropMark size={14} />}
+              {busy && <IconWorking size={14} />}
               {action}
             </button>
           </div>

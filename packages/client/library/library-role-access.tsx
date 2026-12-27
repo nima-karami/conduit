@@ -1,6 +1,6 @@
 import type { Profile } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useId } from 'react';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { pushToast } from '../overlays/toast-store';
 import { collectionFileCount, roleCanRead, setRoleCollection } from './library-browser';
 import { useLibraryState } from './library-state';
@@ -54,7 +54,7 @@ export function LibraryRoleAccess({
         {hint}
       </span>
       <div className={loading ? 'set__desc drop-line' : 'set__desc'} role="status">
-        {loading && <DropMark size={12} />}
+        {loading && <IconWorking size={12} />}
         {status}
       </div>
       {library.error && (

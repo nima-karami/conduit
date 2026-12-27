@@ -136,7 +136,7 @@ export function LogoWaiting({ label, size = 72 }: { label: string; size?: number
 }
 
 /** In the place of a control's icon while it works. Decorative: the control says so itself. */
-export function DropMark({ size = 16 }: { size?: number }): JSX.Element {
+export function IconWorking({ size = 16 }: { size?: number }): JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null);
   const code = useOnDemand(drawing, true);
   const moving = useSyncExternalStore(onMotionAllowedChange, motionAllowed);

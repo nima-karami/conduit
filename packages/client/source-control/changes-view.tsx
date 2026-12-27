@@ -13,7 +13,7 @@ import { FileTypeIcon } from '../files/file-icons';
 import { joinPath } from '../files/file-tree';
 import { TreeChevronSpacer } from '../files/tree-chevron';
 import { IconMore, IconRefresh } from '../icons';
-import { DropMark, Loading } from '../loading/loading';
+import { IconWorking, Loading } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { liftGhost } from '../motion/drag-ghost';
 import { useSlidingFill } from '../motion/sliding-fill';
@@ -198,7 +198,7 @@ function HeaderSummary({ model }: { model: ChangesViewProps['model'] }) {
   if (model.kind !== 'ready' || (model.loading && model.count === 0))
     return (
       <span className="changes__header-summary" title={STR.loading}>
-        <DropMark size={12} />
+        <IconWorking size={12} />
         <span className="changes__header-count">{STR.loading}</span>
       </span>
     );

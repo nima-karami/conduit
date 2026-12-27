@@ -21,7 +21,7 @@ import type { Session } from '@conduit/workspace/types';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BackHandler } from '../agent-setup/mcp-section';
 import { SelectField } from '../components/select-field';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { ConflictLine } from '../source-control/conflict-line';
@@ -229,7 +229,7 @@ function ReplayPreview({
         aria-busy={pending || undefined}
         onClick={() => void run()}
       >
-        {pending && <DropMark size={12} />}
+        {pending && <IconWorking size={12} />}
         Compare Activity
       </button>
       <div role="status" aria-live="polite">

@@ -3,7 +3,7 @@ import type { McpAttachmentPayload } from '@conduit/workspace/conduit-mcp/ui-typ
 import { useEffect, useId, useRef, useState } from 'react';
 import { canSave } from '../bridge';
 import { requestHost } from '../host-request';
-import { DropMark, Loading } from '../loading/loading';
+import { IconWorking, Loading } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { useFocusTrap } from '../overlays/use-focus-trap';
@@ -142,7 +142,7 @@ export function AttachmentViewModal({
                   setSaving(false);
                 }}
               >
-                {saving && <DropMark size={12} />}
+                {saving && <IconWorking size={12} />}
                 Save as…
               </button>
             )}

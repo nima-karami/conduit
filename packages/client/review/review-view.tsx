@@ -241,7 +241,7 @@ import {
 // Shared syntax palette (also imported by markdown-viewer; esbuild dedupes). Explicit here so
 // review rows keep their token colours even if markdown-viewer's import ever changes (spec D2).
 import '../appearance/hljs-theme.css';
-import { DropMark, Loading } from '../loading/loading';
+import { IconWorking, Loading } from '../loading/loading';
 import '../components/loading-places.css';
 
 /**
@@ -2685,7 +2685,7 @@ export function ReviewView({
                 aria-busy={bulkBusy || undefined}
                 onClick={() => void onStageAll()}
               >
-                {bulkBusy && <DropMark size={12} />}
+                {bulkBusy && <IconWorking size={12} />}
                 Stage all
               </button>
             )}

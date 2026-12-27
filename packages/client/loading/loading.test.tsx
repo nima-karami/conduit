@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { setMotionSettings } from '../motion/allowed';
 import { type FakeWindow, fakeWindow } from '../motion/motion.fake';
-import { DropMark, Loading, LogoWaiting, Waiting } from './loading';
+import { IconWorking, Loading, LogoWaiting, Waiting } from './loading';
 
 let win: FakeWindow;
 let root: Root;
@@ -362,7 +362,7 @@ it('brings the logo after the same moment', async () => {
 });
 
 it('moves the drop of a busy control only where things may move', async () => {
-  await render(<DropMark />);
+  await render(<IconWorking />);
   await measured();
   expect(canvas()?.getAttribute('aria-hidden')).toBe('true');
   expect(canvas()?.style.width).toBe('16px');

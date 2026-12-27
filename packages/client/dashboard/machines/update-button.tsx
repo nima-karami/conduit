@@ -1,5 +1,5 @@
 import { type RefObject, useLayoutEffect, useRef } from 'react';
-import { DropMark } from '../../loading/loading';
+import { IconWorking } from '../../loading/loading';
 import { MACHINES_STR } from './machines-strings';
 
 /** Keeps the keyboard while the update runs, which `disabled` would drop, and hands it to `next` when it goes. */
@@ -29,7 +29,7 @@ export function UpdateButton({
       aria-busy={running || undefined}
       onClick={() => !running && onUpdate()}
     >
-      {running && <DropMark size={12} />}
+      {running && <IconWorking size={12} />}
       {MACHINES_STR.update}
     </button>
   );

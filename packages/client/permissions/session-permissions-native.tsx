@@ -7,7 +7,7 @@ import type {
 import { NATIVE_LAUNCH_REFUSAL_MESSAGES } from '@conduit/workspace/contracts/native-launch';
 import type { StartRefusal } from '@conduit/workspace/types';
 import { useId, useState } from 'react';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 
 export interface SessionPermissionsNativeProps {
@@ -153,7 +153,7 @@ export function SessionPermissionsNative({
             aria-busy={pending || undefined}
             onClick={() => void linkThread()}
           >
-            {pending && <DropMark size={12} />}
+            {pending && <IconWorking size={12} />}
             Link thread
           </button>
           {failed && <p role="alert">Could not link the thread. Check the UUID and try again.</p>}

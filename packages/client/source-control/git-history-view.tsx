@@ -36,7 +36,7 @@ import {
   IconRefresh,
   IconSearch,
 } from '../icons';
-import { DropMark, Loading } from '../loading/loading';
+import { IconWorking, Loading } from '../loading/loading';
 import { useEscapeKey } from '../overlays/use-escape-key';
 import { relativeTime } from '../relative-time';
 import { useSettings } from '../settings/settings';
@@ -672,7 +672,7 @@ export function GitHistoryView({
         disabled={state.phase === 'loading-more'}
         aria-busy={state.phase === 'loading-more' || undefined}
       >
-        {state.phase === 'loading-more' && <DropMark size={12} />}
+        {state.phase === 'loading-more' && <IconWorking size={12} />}
         {STR.loadMore}
       </button>
     </div>

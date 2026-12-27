@@ -18,7 +18,7 @@ import {
 import { getLibraryBridge } from '../bridge';
 import { useRemovable } from '../components/row-removal';
 import { IconChevron } from '../icons';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { useMovingRows } from '../motion/moving-rows';
 import { type Group, useUnfolding } from '../motion/unfolding';
 import { agentPath, collectionFileCount, matchingExclude, rowExclude } from './library-browser';
@@ -298,7 +298,7 @@ function PreviewMessage({ waiting, children }: { waiting?: boolean; children: Re
           className={waiting ? 'library-tree-message drop-line' : 'library-tree-message'}
           role="status"
         >
-          {waiting && <DropMark size={12} />}
+          {waiting && <IconWorking size={12} />}
           {children}
         </small>
       </td>
@@ -470,7 +470,7 @@ function PreviewNode({
           <div className="library-shared">
             {reason && (
               <span className={pending ? 'drop-line' : undefined}>
-                {pending && <DropMark size={12} />}
+                {pending && <IconWorking size={12} />}
                 <span className="library-tag">{reason[0]}</span>
                 {reason[1] && <small> · {reason[1]}</small>}
               </span>

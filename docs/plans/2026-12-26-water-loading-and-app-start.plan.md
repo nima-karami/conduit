@@ -6,7 +6,7 @@ The rest of that spec is not approved and is not part of this plan.
 
 ## Locked decisions
 
-1. **One loading component**, `packages/client/loading/`. Every place that waits uses it, or `DropMark` for a control.
+1. **One loading component**, `packages/client/loading/`. Every place that waits uses it, or `IconWorking` for a control.
    The looks it replaces are deleted in the same commit as their last user.
 2. **A skeleton knows only the kind, the box and a usual row height.** It never gets content, counts or lengths.
 3. **Timing:** nothing for 150 ms; the look fades in; a look that wasn't seen leaves no trace; Still water takes 1.12 s.
@@ -35,7 +35,7 @@ The rest of that spec is not approved and is not part of this plan.
 | `loading/water.ts` new, on demand | the CPU field, the melt, the map and the SVG filter, from the drawing's `Water` and `filterFor` |
 | `loading/arrival.ts` new, on demand with water | one place: waiting, landing, at rest; no React |
 | `loading/clock.ts` new | one `requestAnimationFrame` loop for all places; stops when none moves or the window is hidden |
-| `loading/loading.tsx`, `.css` new | `Loading`, `Waiting`, `LogoWaiting`, `DropMark` |
+| `loading/loading.tsx`, `.css` new | `Loading`, `Waiting`, `LogoWaiting`, `IconWorking` |
 | `loading/logo.ts` new, on demand | `loadLogo(src): Promise<Logo>`, `drawLogo(canvas, logo, size, seconds, options)`; works in a worker. Group B uses it as it is |
 | `loading/*.test.ts(x)` new | beside each |
 | `tools/storybook/stories/primitives/loading.stories.tsx` rewritten | every kind; hold; shorter, longer and different contents; reduced |
@@ -49,7 +49,7 @@ export function Waiting(p: { kind: Kind; label: string; room?: number }): JSX.El
 /** The logo, for a page, a dialog or a terminal. */
 export function LogoWaiting(p: { label: string; size?: number }): JSX.Element;
 /** In the place of a control's icon while it works. Decorative: the control says so itself. */
-export function DropMark(p: { size?: number }): JSX.Element;
+export function IconWorking(p: { size?: number }): JSX.Element;
 ```
 
 `motion/loading.*` stays until slice 2 has moved its last user. Group A touches no user of it.

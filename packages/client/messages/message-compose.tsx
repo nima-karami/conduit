@@ -16,7 +16,7 @@ import { canSave } from '../bridge';
 import { Segmented } from '../components/segmented';
 import { SelectField } from '../components/select-field';
 import { requestHost } from '../host-request';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { useChips } from '../motion/chips';
 import {
   type ComposeAttempt,
@@ -519,7 +519,7 @@ export function MessageCompose({
           title={MCP_STR.composeSendShortcut}
           aria-busy={phase.t === 'sending' || undefined}
         >
-          {phase.t === 'sending' && <DropMark size={12} />}
+          {phase.t === 'sending' && <IconWorking size={12} />}
           {MCP_STR.send}
         </button>
         <button

@@ -90,7 +90,7 @@ import { SettingsHeadSlot } from './head-slot';
 import '../shell/dashboard-frame.css';
 import { quietPointerFocus } from '../shell/dashboard-pointer-focus';
 import './settings-nav.css';
-import { DropMark, Waiting } from '../loading/loading';
+import { IconWorking, Waiting } from '../loading/loading';
 import { isMac } from '../shortcuts';
 import { ConflictLine } from '../source-control/conflict-line';
 import { APPEARANCE_SECTIONS, type AppearanceControlId } from './appearance-sections';
@@ -1135,7 +1135,7 @@ function SettingFeedback({ field, current }: { field: RemoteKey; current: string
   if (status === 'saving')
     return (
       <span role="status" className="settools__hint drop-line">
-        <DropMark size={12} />
+        <IconWorking size={12} />
         Saving…
       </span>
     );
@@ -2055,7 +2055,7 @@ function UpdatesControl({
           disabled={checking}
           aria-busy={checking || undefined}
         >
-          {checking && <DropMark size={12} />}
+          {checking && <IconWorking size={12} />}
           {s === 'error' ? 'Retry' : 'Check now'}
         </button>
       </>

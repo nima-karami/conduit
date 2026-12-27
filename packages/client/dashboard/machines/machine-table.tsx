@@ -6,7 +6,7 @@ import { ContextMenu, type MenuEntry, type MenuState } from '../../components/co
 import { PersonMark } from '../../components/person-mark';
 import { pressedAfresh } from '../../components/pressed-afresh';
 import { IconMore } from '../../icons';
-import { DropMark } from '../../loading/loading';
+import { IconWorking } from '../../loading/loading';
 import { LoadBar, memoryPercent, memoryText } from '../../machines/load-bar';
 import { useMachineFacts, useSetMachineIcon } from '../../machines/machine-facts';
 import { MachineMark } from '../../machines/machine-mark';
@@ -373,7 +373,7 @@ export function MachineTable({
                     title={MACHINES_STR.updating}
                     aria-label={MACHINES_STR.updating}
                   >
-                    <DropMark size={14} />
+                    <IconWorking size={14} />
                   </span>
                 )}
                 {notUpdated !== null && (

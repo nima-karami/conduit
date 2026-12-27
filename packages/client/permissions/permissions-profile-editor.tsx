@@ -13,7 +13,7 @@ import type { NativeModes } from '@conduit/workspace/contracts/native-launch';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Segmented } from '../components/segmented';
 import { SelectField } from '../components/select-field';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import type { PolicySaveResult } from '../messages/use-conduit-mcp';
 import { PermissionsDrawer } from './permissions-drawer';
 import { groupCounts, groupState, groupText } from './permissions-role-summary';
@@ -165,7 +165,7 @@ export function PermissionsProfileEditor({
             aria-busy={pending || undefined}
             onClick={save}
           >
-            {pending && <DropMark size={14} />}
+            {pending && <IconWorking size={14} />}
             {oneStep ? 'Save' : 'Review and save'}
           </button>
         </>

@@ -5,7 +5,7 @@ import {
 } from '@conduit/workspace/contracts/machine-config';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { personAsks, subscribe } from '../bridge';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { ConflictLine } from '../source-control/conflict-line';
 import type { SettingsTarget } from './settings-target';
 
@@ -154,7 +154,7 @@ export function ConfigFileEditor({
             if (base) void save(base.rev);
           }}
         >
-          {saving && <DropMark size={14} />}
+          {saving && <IconWorking size={14} />}
           Save
         </button>
         {readError && (

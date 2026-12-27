@@ -27,7 +27,7 @@ import { hangOn, isSecondPress } from '../components/menu-button';
 import { ModalLayer } from '../components/modal-layer';
 import { clipboardPathText } from '../files/clipboard-paths';
 import { IconChevron } from '../icons';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useUnfolding } from '../motion/unfolding';
 import { useFocusTrap } from '../overlays/use-focus-trap';
@@ -227,7 +227,7 @@ function Review({
             role="status"
             aria-live="polite"
           >
-            {(phase === 'planning' || phase === 'running') && <DropMark size={12} />}
+            {(phase === 'planning' || phase === 'running') && <IconWorking size={12} />}
             {phase === 'planning' && S.planning}
             {phase === 'failed' && S.failed}
             {phase === 'incompatible' && S.incompatible}
@@ -654,7 +654,7 @@ export function AgentSetupGroup({
           className={checking ? 'settools__hint drop-line' : 'settools__hint'}
           aria-live="polite"
         >
-          {checking && <DropMark size={12} />}
+          {checking && <IconWorking size={12} />}
           {summary}
           {attention && ` ${CLI_DISPLAY_NAME[attention.cli]} · ${S.state[attention.state]}.`}
         </p>

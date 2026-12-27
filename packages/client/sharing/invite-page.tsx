@@ -9,7 +9,7 @@ import { roleIn } from './access';
 import { IconMachine, LevelIcon } from './resource-glyph';
 import { JOIN_STR as STR } from './sharing-strings';
 import './sharing.css';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 
 export function InvitePage() {
   const [token] = useState(() => location.pathname.split('/')[2]);
@@ -183,7 +183,7 @@ export function JoinNetwork({
             aria-busy={busy === 'join' || undefined}
             onClick={() => void answer(true)}
           >
-            {busy === 'join' && <DropMark />}
+            {busy === 'join' && <IconWorking />}
             {STR.join}
           </button>
         )}
@@ -194,7 +194,7 @@ export function JoinNetwork({
           aria-busy={busy === 'decline' || undefined}
           onClick={() => void answer(false)}
         >
-          {busy === 'decline' && <DropMark />}
+          {busy === 'decline' && <IconWorking />}
           {STR.decline}
         </button>
       </div>
@@ -255,7 +255,7 @@ function BringMachines({
           aria-busy={busy || undefined}
           onClick={() => void bring()}
         >
-          {busy && <DropMark />}
+          {busy && <IconWorking />}
           {STR.bring}
         </button>
         <button type="button" className="btn btn--page" disabled={busy} onClick={open}>

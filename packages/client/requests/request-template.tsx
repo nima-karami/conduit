@@ -15,7 +15,7 @@ import {
 } from 'react';
 import { Segmented } from '../components/segmented';
 import { IconClose } from '../icons';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { useDisplayHandle } from '../messages/display-handle';
 import { clearDraft, setDraft, useDraft } from './request-drafts';
 import { answeredRequestLabel, REQ_STR } from './request-strings';
@@ -553,7 +553,7 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
                   if (answer) void send(answer);
                 }}
               >
-                {pending === 'answer' && <DropMark size={12} />}
+                {pending === 'answer' && <IconWorking size={12} />}
                 {REQ_STR.send}
               </button>
             </div>
@@ -595,7 +595,7 @@ export function RequestTemplate(p: RequestTemplateProps): JSX.Element {
                 if (!guardedNow()) void send({ outcome: 'dismissed' });
               }}
             >
-              {pending === 'skip' && <DropMark size={12} />}
+              {pending === 'skip' && <IconWorking size={12} />}
               {REQ_STR.skip}
             </button>
           )}

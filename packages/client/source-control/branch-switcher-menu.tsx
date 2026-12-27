@@ -8,7 +8,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { post, subscribe } from '../bridge';
 import { IconBranch, IconCheck } from '../icons';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { useHoverGate } from '../overlays/hover-gate';
 import { focusOpened } from '../shell/dashboard-pointer-focus';
 import { acceptsRepoResult } from './branch-chip-model';
@@ -151,7 +151,7 @@ function SwitchableList({
 
       {!refs.loaded && (
         <div className="ctxmenu__item" aria-disabled>
-          <DropMark size={14} />
+          <IconWorking size={14} />
           {STR.loading}
         </div>
       )}
@@ -185,7 +185,11 @@ function SwitchableList({
                 }}
               >
                 <span className="ctxmenu__icon">
-                  {switching && pending === b ? <DropMark size={13} /> : <IconBranch size={13} />}
+                  {switching && pending === b ? (
+                    <IconWorking size={13} />
+                  ) : (
+                    <IconBranch size={13} />
+                  )}
                 </span>
                 <span className="git-branch-menu__name" dir="ltr">
                   {b}

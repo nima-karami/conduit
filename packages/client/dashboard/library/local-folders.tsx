@@ -26,7 +26,7 @@ import {
 import { LibraryPreview, type LibraryRowAction, LibraryTree } from '../../library/library-preview';
 import { libraryError, useLibraryState } from '../../library/library-state';
 import { LIBRARY_STR as S } from '../../library/library-strings';
-import { DropMark, Waiting } from '../../loading/loading';
+import { IconWorking, Waiting } from '../../loading/loading';
 import { useConduitMcp } from '../../messages/use-conduit-mcp';
 import { useMovingRows } from '../../motion/moving-rows';
 import { type Group, useUnfolding } from '../../motion/unfolding';
@@ -1075,7 +1075,7 @@ export function LocalFolders({
               )}
               {checking && (
                 <span className="drop-line" role="status">
-                  <DropMark size={12} />
+                  <IconWorking size={12} />
                   {S.check}
                 </span>
               )}

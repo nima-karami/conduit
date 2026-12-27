@@ -6,7 +6,7 @@ import type {
 } from '@conduit/workspace/conduit-mcp/request-types';
 import { useId, useRef, useState } from 'react';
 import { SelectField } from '../components/select-field';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { onDemand, useOnDemand } from '../on-demand';
 import '../components/loading-places.css';
 
@@ -260,7 +260,7 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
       )}
       {pending && (
         <p className="permissions-request-body__status drop-line" role="status">
-          <DropMark size={12} />
+          <IconWorking size={12} />
           Sending…
         </p>
       )}

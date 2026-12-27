@@ -1,6 +1,6 @@
 import type { Grant, PolicyUiState } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useEffect, useRef, useState } from 'react';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { useMovingRows } from '../motion/moving-rows';
 import { machineLabel, type PermissionController } from './permissions-agents-list';
@@ -107,7 +107,7 @@ export function PermissionsGrants({
       {error && <p role="alert">{error}</p>}
       {pending && (
         <p className="drop-line" role="status">
-          <DropMark size={12} />
+          <IconWorking size={12} />
           Saving grant change…
         </p>
       )}

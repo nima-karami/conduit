@@ -6,7 +6,7 @@ import type {
 } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useId, useRef, useState } from 'react';
 import { SelectField } from '../components/select-field';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 
 export interface CheckRequestSession {
   id: string;
@@ -160,7 +160,7 @@ export function PermissionsCheckRequest({
           aria-busy={pending || undefined}
           onClick={() => void check()}
         >
-          {pending && <DropMark size={12} />}
+          {pending && <IconWorking size={12} />}
           Check request
         </button>
       </div>

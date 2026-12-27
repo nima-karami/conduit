@@ -76,7 +76,6 @@ it.each([
     '<button className="btn trust-prompt__parent">Trust Parent Folder: <span className="trust-prompt__path">{trustPrompt.parent}</span></button>',
   ],
   ['plain text', '<button className="btn">Apply</button>'],
-  ['a button at work', '<button className="btn">{busy && <DropMark size={12} />}{label}</button>'],
   [
     'icon and text expression',
     `<button className="btn btn--sm"><IconCheck />{busy ? 'Saving…' : 'Save'}</button>`,

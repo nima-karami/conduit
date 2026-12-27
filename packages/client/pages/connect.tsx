@@ -2,7 +2,7 @@ import type { CloudAnswer } from '@conduit/protocol/network/cloud-api';
 import { Key as IconKey } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { IconWarning } from '../icons';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { assert } from '../shell/passkey';
 import { useNetworkStore } from '../shell/seams';
 import { EntryPage, EntryWaiting, problem, useLoaded } from './entry-page';
@@ -117,7 +117,7 @@ export function ConnectPage({ code: given }: { code?: string }) {
           onClick={() => void connect()}
         >
           {busy === 'connect' ? (
-            <DropMark />
+            <IconWorking />
           ) : (
             passkeys.length > 0 && <IconKey size={16} aria-hidden />
           )}
@@ -130,7 +130,7 @@ export function ConnectPage({ code: given }: { code?: string }) {
           aria-busy={busy === 'cancel' || undefined}
           onClick={() => void cancel()}
         >
-          {busy === 'cancel' && <DropMark />}
+          {busy === 'cancel' && <IconWorking />}
           {STR.cancel}
         </button>
       </div>

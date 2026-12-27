@@ -25,7 +25,7 @@ import { ModalLayer } from '../components/modal-layer';
 import { Popover } from '../components/popover';
 import type { ReviewSource } from '../editor/docs';
 import { IconClose, IconCompare, IconSwap } from '../icons';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { log } from '../log';
 import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { relativeTime } from '../relative-time';
@@ -637,7 +637,7 @@ export function CompareDialog({
             <div className="compare-dialog__actions">
               {(refsPhase === 'loading' || historyPhase === 'loading') && (
                 <span className="compare-dialog__loading drop-line">
-                  <DropMark size={12} />
+                  <IconWorking size={12} />
                   {refsPhase === 'loading' ? STR.loading : STR.loadingCommits}
                 </span>
               )}

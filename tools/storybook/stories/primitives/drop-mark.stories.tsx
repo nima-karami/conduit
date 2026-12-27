@@ -1,16 +1,16 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { DropMark } from '../../../../packages/client/loading/loading';
+import { IconWorking } from '../../../../packages/client/loading/loading';
 
 const meta = {
   title: 'Primitives/Drop mark',
-  component: DropMark,
+  component: IconWorking,
   render: (args) => (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-      <DropMark {...args} />
+      <IconWorking {...args} />
       Saving
     </span>
   ),
-} satisfies Meta<typeof DropMark>;
+} satisfies Meta<typeof IconWorking>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 

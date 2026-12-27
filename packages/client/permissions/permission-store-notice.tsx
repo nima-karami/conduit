@@ -1,6 +1,6 @@
 import type { PolicyEditResult } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useState } from 'react';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 
 export interface PermissionStoreNoticeProps {
   saveError: string | null;
@@ -49,7 +49,7 @@ export function PermissionStoreNotice(props: PermissionStoreNoticeProps) {
         aria-busy={pending || undefined}
         onClick={retry}
       >
-        {pending && <DropMark size={14} />}
+        {pending && <IconWorking size={14} />}
         Retry saving current rules
       </button>
     </div>

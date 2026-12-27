@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { DropMark } from '../loading/loading';
+import { IconWorking } from '../loading/loading';
 import { assert } from '../shell/passkey';
 import { useNetworkStore } from '../shell/seams';
 import { IconProvider } from './entry-icons';
@@ -87,7 +87,7 @@ export function ContinuePage({ id: given }: { id?: string }) {
           aria-busy={busy || undefined}
           onClick={() => void approve()}
         >
-          {busy ? <DropMark /> : provider && <IconProvider provider={provider} />}
+          {busy ? <IconWorking /> : provider && <IconProvider provider={provider} />}
           {STR.as(account.name)}
         </button>
         <a
