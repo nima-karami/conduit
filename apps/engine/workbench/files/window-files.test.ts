@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { STAGED_PREFIX } from '@conduit/workspace/network/fs-deny';
+import { STAGED_PREFIX } from '@conduit/workspace/on-its-way';
 import { openRegular } from '@conduit/workspace/open-regular';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { createUnfinishedMoves } from '@conduit/workspace/workbench/unfinished-moves';

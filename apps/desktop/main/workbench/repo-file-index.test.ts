@@ -1,6 +1,8 @@
+import { basename } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { folderKey } from '../../../../packages/workspace/files/folder-key';
 import type { SearchHit } from '../../../../packages/workspace/protocol';
+import { waitingIn } from '../../../../packages/workspace/workbench/place-new';
 import { createRepoFileIndex, LOOSE_FILE_CAP, type RepoFileIndexDeps } from './repo-file-index';
 
 const repo = (root: string) => ({ key: folderKey(root), root });
@@ -56,6 +58,12 @@ function harness(
 const rels = (files: ReadonlyArray<{ rel: string }>) => files.map((f) => f.rel).sort();
 
 describe('createRepoFileIndex', () => {
+  it('leaves out what is on its way to a new name in a repo', async () => {
+    const name = () => basename(waitingIn('/w'));
+    const h = harness({ '/w/repoA': ['a.ts', name(), `src/${name()}/b.ts`] });
+    expect(rels(await h.index.build('/w', [repo('/w/repoA')]))).toEqual(['repoA/a.ts']);
+  });
+
   it('build unions repo listings with root-relative rels and loose files', async () => {
     const h = harness(
       { '/w/repoA': ['src/a.ts', '.gitignore'], '/w/tickets/T-1/repoB': ['b.ts'] },

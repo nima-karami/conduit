@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readlinkSync } from 'node:fs';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { STAGED_PREFIX } from '@conduit/workspace/network/fs-deny';
+import { STAGED_PREFIX } from '@conduit/workspace/on-its-way';
 import { isInsideAnyRoot } from '@conduit/workspace/path-guard';
 import { entryPlaceOf, placesOf, stillAt } from '@conduit/workspace/place';
 import { z } from 'zod';

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { link, lstat, open, readlink, rename, symlink, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { STAGED_PREFIX } from '@conduit/workspace/network/fs-deny';
+import { basename, dirname, join } from 'node:path';
+import { arrived, STAGED_PREFIX, setOut } from '@conduit/workspace/on-its-way';
 import { UNPLACED_FOLDER } from '@conduit/workspace/path-guard';
 import { findPlace } from '@conduit/workspace/place';
 
@@ -29,8 +29,14 @@ const NO_LINK = ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK', 'EACCES']
 const infoOf = (path: string) => lstat(path, { bigint: true });
 type Info = Awaited<ReturnType<typeof infoOf>>;
 
-/** A name beside others that nobody else uses: hidden from other people, visible to the owner. */
-export const waitingIn = (folder: string) => join(folder, `${STAGED_PREFIX}${randomUUID()}`);
+/** A name beside others that nobody else uses. No list shows it until `endWait`. */
+export function waitingIn(folder: string): string {
+  const name = `${STAGED_PREFIX}${randomUUID()}`;
+  setOut(name);
+  return join(folder, name);
+}
+/** The move is over. What is still there now is left over, and its owner has to see it. */
+export const endWait = (waiting: string) => arrived(basename(waiting));
 
 export interface FileId {
   ino: string;
@@ -123,6 +129,19 @@ export async function removeIf(
   copying?: Copying,
 ): Promise<boolean> {
   const aside = waitingIn(dirname(path));
+  try {
+    return await removeAside(path, aside, isMeant, copying);
+  } finally {
+    endWait(aside);
+  }
+}
+
+async function removeAside(
+  path: string,
+  aside: string,
+  isMeant: (now: Info) => boolean,
+  copying?: Copying,
+): Promise<boolean> {
   await rename(path, aside);
   let fault: unknown;
   try {

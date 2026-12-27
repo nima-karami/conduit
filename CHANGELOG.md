@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- While a file or folder is moved or replaced, its temporary name `.conduit-moving-…` no longer shows in the file tree, in search or in quick open.
 - A commit or file change made right after a project opens shows at once, instead of with the next change.
 - A folder that is deleted right after it was added or located is shown as missing within seconds, also when it still looked present at the first check.
 - When Conduit's background service can't finish its start, it ends, says why in its log, and is started again. Before, it stayed as it was and refused everything, for example after an update.

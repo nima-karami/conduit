@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { STAGED_PREFIX } from '@conduit/workspace/network/fs-deny';
+import { STAGED_PREFIX } from '@conduit/workspace/on-its-way';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
 import { localReach, remoteReach, secretsOf } from './reach';

@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { waitingIn } from '../workbench/place-new';
 import { indexToSearchHits, SEARCH_IGNORE, walkFiles, walkFilesAsync } from './file-search';
 import type { IndexedFile } from './path-resolve';
 
@@ -55,6 +56,16 @@ describe('walkFiles', () => {
     const rels = walkFiles(root).map((h) => h.rel);
     expect(rels.some((r) => r.includes('node_modules'))).toBe(false);
     expect(SEARCH_IGNORE.has('node_modules')).toBe(true);
+  });
+
+  it('leaves out what is on its way to a new name, with all it holds', async () => {
+    const root = tmpTree();
+    fs.writeFileSync(waitingIn(path.join(root, 'src')), 'x');
+    const folder = waitingIn(root);
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, 'a.ts'), 'x');
+    const rels = (await walkFilesAsync(root)).map((h) => h.rel).sort();
+    expect(rels).toEqual(['README.md', 'src/index.ts', 'src/util.ts']);
   });
 
   it('prune skips repo dirs during the loose walk', async () => {

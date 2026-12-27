@@ -31,6 +31,20 @@ import {
 } from '../../helpers/file-integrity-helpers.mjs';
 import { dragFilesTo } from '../../helpers/native-file-drag-helpers.mjs';
 
+/**
+ * A replace takes the source away first and lands it last. The step to the trash between them starts
+ * a program on Windows, which the app itself gives a minute.
+ */
+const replaced = (root, name, folder) =>
+  waitFor(
+    () =>
+      !existsSync(join(root, name)) &&
+      existsSync(join(root, folder, name)) &&
+      disk(root, `${folder}/${name}`) === 'src\n',
+    `${name} to take the place of ${folder}/${name}`,
+    60_000,
+  );
+
 async function phaseDragMove({ app, page, root, log }) {
   await setMode(page, 'off');
   await openFile(page, 'm.ts');
@@ -92,7 +106,7 @@ async function phaseDragReplace({ page, root, log }) {
   await dragFilesTo(page, rRows.nth(1), row(page, 'rdir'), [join(root, 'r.ts')]);
   await page.locator('.confirm .btn--danger').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();
-  await waitFor(() => !existsSync(join(root, 'r.ts')), 'the move on disk', 10000);
+  await replaced(root, 'r.ts', 'rdir');
   await waitFor(
     async () => (await page.locator('.tabbar [role="tab"]', { hasText: 'r.ts' }).count()) === 1,
     'one r.ts tab left',
@@ -137,12 +151,7 @@ async function phaseDragReplaceDirty({ app, page, root, log, shot }) {
   await dragFilesTo(page, qRows.nth(1), row(page, 'qdir'), [join(root, 'q.ts')]);
   await page.locator('.confirm .btn--danger').first().waitFor({ state: 'visible', timeout: 8000 });
   await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();
-  // A replace takes the source away first and lands it last, with the slow step to the trash between.
-  const landed = () =>
-    !existsSync(join(root, 'q.ts')) &&
-    existsSync(join(root, 'qdir', 'q.ts')) &&
-    disk(root, 'qdir/q.ts') === 'src\n';
-  await waitFor(landed, 'the move on disk', 10000);
+  await replaced(root, 'q.ts', 'qdir');
   await sleep(500);
   assert(disk(root, 'qdir/q.ts') === 'src\n', 'the moved file is on disk, unwritten');
   assert(
