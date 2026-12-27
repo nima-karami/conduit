@@ -67,6 +67,14 @@ with confinement moved **into the main process**.
    a project inside an open enclosing folder never gets the enclosing folder's origin. Pinned by `apps/engine/workbench/preview/confine-origin.test.ts` and
    `test/e2e/scenarios/document-viewers/preview-origin.e2e.mjs`.
 
+   *Amended 2026-12-26:* a root can itself be a link (`/tmp` is one on a Mac), and then the real
+   path of every file in it is outside the root's name, so nothing was served. The real path is now
+   held to the root's **real** path. That path is resolved once, when the token is made, and kept
+   with the token: a link that is pointed elsewhere later serves nothing under the old token. Both
+   checks stay, each against the token's own root, and a root that can't be resolved is refused. The
+   token's first half names the root and its second half the folder it led to, so a restarted
+   engine, which keeps no list, still refuses a link that moved. Pinned by the same unit test.
+
 4. **Traversal is refused at the parse boundary, and the parse is hand-written.** Measured: the
    WHATWG `URL` parser collapses dot segments before anything can inspect them — `.../a/../b`,
    `.../a/%2e%2e/b` and `.../a/%2E%2E/b` all yield pathname `/b`. A traversal check built on
