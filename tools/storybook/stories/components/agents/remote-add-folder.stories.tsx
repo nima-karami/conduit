@@ -31,3 +31,7 @@ export const Warning: Story = {
     await waitFor(() => expect(page.querySelector('.fb-confirm')).toBeVisible());
   },
 };
+export const Locate: Story = {
+  ...Warning,
+  args: { replacing: qualify(WORKSTATION, '/srv/work/old') },
+};

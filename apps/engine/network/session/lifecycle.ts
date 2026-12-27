@@ -548,12 +548,20 @@ export function createSessionLifecycle(d: Deps) {
         tellWithheld();
         if (placements.differs(seen)) live.view.load();
       }
+      /** What could not be saved, on a full disk for example, must not end the engine: nothing catches a listener. */
+      async function tried(work: () => void | Promise<void>) {
+        try {
+          await work();
+        } catch {
+          d.warn();
+        }
+      }
       // After the view's own, so that whoever hears of an event reads the list it made.
       offs.push(
         peer.onEvent((event) => {
-          follow();
+          void tried(follow);
           if (event.t === 'directory') {
-            void own.told(event.changed.spaces ?? [], event.removed.spaces);
+            void tried(() => own.told(event.changed.spaces ?? [], event.removed.spaces));
             tellWorkers();
             tellDepartures();
           }

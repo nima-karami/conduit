@@ -174,17 +174,36 @@ export function createUnfinishedMoves(folder: string): UnfinishedMoves {
     return 'done';
   }
 
-  const byOldNames = new Map<string, { move: Unfinished; told?: true }>();
+  /** `unread`: the record can tell more than `move` by now, so nothing is done until it was read again. */
+  type Old = { move: Unfinished; told?: true; unread?: boolean };
+  const byOldNames = new Map<string, Old>();
   let recovered: Promise<unknown> = Promise.resolve();
 
   /** What put an item back or let it be has no record any more. */
   const settled = (file: string, move: Unfinished) =>
     finish(move, recordIn(file)).catch(() => (existsSync(file) ? 'later' : 'nothing'));
 
-  const recordedIn = (file: string) =>
-    readFile(file, 'utf8')
-      .then((text) => unfinished.safeParse(JSON.parse(text)).data)
-      .catch(() => undefined);
+  /** Null when it is gone or makes no sense. One that can't be read now still tells of an item that waits. */
+  async function recordedIn(file: string): Promise<Recorded | null | 'unread'> {
+    let text: string;
+    try {
+      text = await readFile(file, 'utf8');
+    } catch (error) {
+      return error instanceof Error && 'code' in error && error.code === 'ENOENT' ? null : 'unread';
+    }
+    try {
+      return unfinished.parse(JSON.parse(text));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether it got further and wrote down how far. */
+  async function gotFurther(file: string, old: Old): Promise<boolean> {
+    const now = await recordedIn(file);
+    old.unread = now === 'unread';
+    return now !== 'unread' && now?.placed === true;
+  }
 
   async function recover() {
     const names = lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()
@@ -193,10 +212,11 @@ export function createUnfinishedMoves(folder: string): UnfinishedMoves {
     const count = { restored: 0, left: 0 };
     for (const name of names) {
       const file = path.join(folder, name);
-      const move = await recordedIn(file);
-      let result: Result = 'nothing';
       // Cut off while it was written, so what it was to tell about had not begun.
-      if (move && !name.endsWith('.tmp')) {
+      const move = name.endsWith('.tmp') ? null : await recordedIn(file);
+      let result: Result = 'nothing';
+      if (move === 'unread') result = 'later';
+      else if (move) {
         if (move.placed || arePlaces(move)) result = await settled(file, move);
         else {
           byOldNames.set(file, { move });
@@ -213,7 +233,12 @@ export function createUnfinishedMoves(folder: string): UnfinishedMoves {
   async function settle(projects: () => readonly string[]) {
     const waiting: string[] = [];
     for (const [file, old] of byOldNames) {
-      const placed = placedIn(projects(), old.move);
+      // The next start goes on from there.
+      if (old.unread && (await gotFurther(file, old))) {
+        byOldNames.delete(file);
+        continue;
+      }
+      const placed = old.unread ? null : placedIn(projects(), old.move);
       // One that isn't there waits somewhere else, and its record is all that tells of it.
       if (placed && isRecorded(placed)) {
         if ((await settled(file, placed)) !== 'later') {
@@ -221,8 +246,7 @@ export function createUnfinishedMoves(folder: string): UnfinishedMoves {
           byOldNames.delete(file);
           continue;
         }
-        // It got further and wrote down how far. The next start goes on from there.
-        if ((await recordedIn(file))?.placed) byOldNames.delete(file);
+        if (await gotFurther(file, old)) byOldNames.delete(file);
       }
       // Without a hidden name it never left its place.
       const place = old.move.staged ? entryPlaceOf(old.move.staged) : null;

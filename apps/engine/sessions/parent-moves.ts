@@ -104,7 +104,10 @@ export function createParentMoves(d: ParentMoveDeps) {
     },
     /** Called whenever an agent, a task or the list of machines changed. */
     settle() {
-      for (const { id, pendingParent } of sessions.list()) {
+      for (const { id, openedBy, pendingParent } of sessions.list()) {
+        // 0.84.0 and older saved an opener on this machine as one on another.
+        if (openedBy?.machineId !== undefined && openedBy.machineId === d.here())
+          sessions.setLocalOpener(id, openedBy.handle);
         if (!pendingParent || pendingParent.ended) continue;
         const to = read(pendingParent.parentId);
         // A loop can have formed since: the parent it waits for was moved under it.

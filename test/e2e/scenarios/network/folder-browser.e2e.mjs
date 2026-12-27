@@ -287,6 +287,17 @@ async function browseRemoteFolders() {
         const moved = async () =>
           realpathSync((await agent()).home) === realpathSync(join(original, JAPANESE));
         assert(await pollUntil(moved, WAIT), 'The machine should have the new home');
+        // Deleted while the machine is away, below.
+        await menu(JAPANESE, 'Add folder…');
+        await browser.getByRole('listbox').waitFor();
+        await openPath(join(original, SPACED));
+        await chosenIs(join(original, SPACED));
+        await browser.getByRole('button', { name: 'Choose', exact: true }).click();
+        await page
+          .getByRole('dialog', { name: 'Add folder' })
+          .getByRole('button', { name: 'Add folder', exact: true })
+          .click();
+        await section(SPACED).waitFor();
 
         phase('keep the last list while offline and recover when the machine returns');
         await browse();
@@ -309,9 +320,31 @@ async function browseRemoteFolders() {
           assert.equal(await rows.count(), before, 'The last list stays while the machine is away');
           assert(await browser.getByRole('button', { name: 'Choose', exact: true }).isDisabled());
           mkdirSync(join(home, newName));
+          rmSync(join(home, SPACED), { recursive: true });
         });
         await row(newName).waitFor();
         assert(await browser.getByRole('button', { name: 'Choose', exact: true }).isEnabled());
+
+        phase('locate a folder that is gone from the other machine');
+        await browser.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await browser.waitFor({ state: 'hidden' });
+        await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await dialog.waitFor({ state: 'hidden' });
+        await page
+          .getByRole('group', { name: `${SPACED}, not found` })
+          .getByRole('button', { name: 'Locate…', exact: true })
+          .click();
+        await browser.getByRole('listbox').waitFor();
+        await openPath(join(original, newName));
+        await chosenIs(join(original, newName));
+        await browser.getByRole('button', { name: 'Choose', exact: true }).click();
+        await page
+          .getByRole('dialog', { name: 'Use this folder' })
+          .getByRole('button', { name: 'Use this folder', exact: true })
+          .click();
+        await section(newName).waitFor();
+        const folders = (await agent()).roots.map((root) => root.split(/[\\/]/).at(-1));
+        assert(folders.includes(newName) && !folders.includes(SPACED), folders.join(', '));
       } finally {
         setLocked(join(home, 'locked'), false);
       }

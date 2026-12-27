@@ -24,6 +24,7 @@ vi.mock('node:fs/promises', async (original) => {
     link: hooked('link', real.link),
     unlink: hooked('unlink', real.unlink),
     rm: hooked('rm', real.rm),
+    readFile: hooked('readFile', real.readFile),
   };
 });
 
@@ -44,6 +45,13 @@ afterEach(() => {
   after.clear();
 });
 const left = () => (fs.existsSync(records) ? fs.readdirSync(records) : []);
+/** The next read of a record fails, and those after it don't. */
+const failOneRead = (code: string) =>
+  before.set('readFile', (file) => {
+    if (path.dirname(file) !== records) return;
+    before.delete('readFile');
+    throw Object.assign(new Error(code), { code });
+  });
 const trash = async (item: string) => fs.rmSync(item, { recursive: true });
 const otherDrive = (from: string, to: string) => {
   if (path.dirname(from) !== path.dirname(to) && from.startsWith(root))
@@ -207,7 +215,31 @@ describe('what an earlier version recorded by a name that is no place', () => {
     expect(left()).toEqual(leadsTo === 'Dir' ? [] : ['one.json']);
   });
 
-  it('comes back in no part when it was cut off while it was deleted', async () => {
+  it('goes back at a next try when its record could not be read after the first', async () => {
+    recordedBy('opened');
+    link('Dir', 'opened');
+    const moves = createUnfinishedMoves(records);
+    await moves.recover();
+    for (const step of ['link', 'rename'])
+      before.set(step, (from) => {
+        if (path.basename(from) === staged) throw new Error('EACCES');
+      });
+    failOneRead('EIO');
+    expect(await moves.settle(() => [at('Dir')])).toEqual([at('Dir', staged)]);
+    expect(before.has('readFile')).toBe(false);
+    failOneRead('EIO');
+    expect(await moves.settle(() => [at('Dir')])).toEqual([]);
+    expect(left()).toEqual(['one.json']);
+    before.clear();
+    expect(await moves.settle(() => [at('Dir')])).toEqual([]);
+    expect(fs.readFileSync(at('Dir', 'item'), 'utf8')).toBe('mine');
+    expect(left()).toEqual([]);
+  });
+
+  it.each([
+    ['', false],
+    [', also when its record could not be read for a moment', true],
+  ])('comes back in no part when it was cut off while it was deleted%s', async (_, unread) => {
     put(at('Dir', 'a', 'x'), '');
     for (const name of [staged, 'item']) {
       put(at('Dir', 'b', name, 'one'), '1');
@@ -223,6 +255,7 @@ describe('what an earlier version recorded by a name that is no place', () => {
     });
     const moves = createUnfinishedMoves(records);
     await moves.recover();
+    if (unread) failOneRead('EMFILE');
     for (let window = 0; window < 2; window++) await moves.settle(() => [at('Dir')]);
     expect(fs.existsSync(at('Dir', 'a', 'item'))).toBe(false);
     expect(left()).toEqual(['one.json']);
@@ -612,6 +645,28 @@ it('believes no record that was only half replaced', async () => {
   write('1.json.tmp', true);
   expect(await recover()).toEqual({ restored: 1, left: 0 });
   expect(fs.readFileSync(at('a'), 'utf8')).toBe('x');
+  expect(left()).toEqual([]);
+});
+
+it.each(['EACCES', 'EMFILE', 'EIO'])(
+  'keeps a record that could not be read, and puts its item back at the next start: %s',
+  async (code) => {
+    put(at('a'), 'mine');
+    await cutOff({}, inspecting);
+    failOneRead(code);
+    expect(await recover()).toEqual({ restored: 0, left: 1 });
+    expect(left()).toHaveLength(1);
+    expect(await recover()).toEqual({ restored: 1, left: 0 });
+    expect(fs.readFileSync(at('a'), 'utf8')).toBe('mine');
+    expect(left()).toEqual([]);
+  },
+);
+
+it('has nothing to do for a record that is gone or makes no sense', async () => {
+  for (const [name, text] of Object.entries({ gone: '{}', half: '{"from":', other: '{}' }))
+    put(path.join(records, `${name}.json`), text);
+  failOneRead('ENOENT');
+  expect(await recover()).toEqual({ restored: 0, left: 0 });
   expect(left()).toEqual([]);
 });
 

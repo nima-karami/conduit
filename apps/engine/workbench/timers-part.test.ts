@@ -28,14 +28,16 @@ const edit = {
     trigger: job.trigger,
   },
 };
-function setup(control: boolean) {
+function setup(control: boolean, owner = false) {
+  const run = vi.fn(async () => ({}));
   const emit = vi.fn();
   const editTimer = vi.fn(async () => {});
   const part = createTimersPart({
     who: { ...setter, via: 'client' },
     access: {
       decide: (_, action, target) =>
-        target.kind === 'session' && target.session === 'a' && (action === 'view' || control)
+        (owner && target.kind === 'machine') ||
+        (target.kind === 'session' && target.session === 'a' && (action === 'view' || control))
           ? { ok: true, files: 'filtered' }
           : { ok: false, error: 'no_access' },
     },
@@ -57,15 +59,16 @@ function setup(control: boolean) {
         },
       ],
       jobs: [job],
-      offer: null,
+      offer: { id: 'o', sessionId: 'a', line: 'limit', resetAt: 1, at: 0 } as never,
     }),
     timerSession: () => 'a',
     setterName: () => 'Guest',
     later: (make) => emit(make()),
     emit,
     editTimer,
+    run: run as never,
   });
-  return { part, emit, editTimer };
+  return { part, emit, editTimer, run };
 }
 it('checks both sessions when moving a timer and refuses forged provenance', async () => {
   expect(timerResources(edit, () => 'a')).toEqual(['a', 'b']);
@@ -89,4 +92,26 @@ it('shows View the due time and gives Control the message and name without devic
     expect(state.jobs[0].setter).toBeUndefined();
     expect(state.jobs[0].action.message).toBe(control ? 'private message' : '');
   }
+});
+it('lets only the owner arm a resume, and shows the offer to nobody else', async () => {
+  const asked = [
+    [
+      { type: 'timer:setSessionAutoResume', sessionId: 'a', mode: 'on' },
+      'scheduler.setSessionAutoResume',
+    ],
+    [{ type: 'timer:offer', sessionId: 'a', action: 'arm' }, 'timers.offer'],
+  ] as const;
+  const owner = setup(true, true);
+  const guest = setup(true);
+  for (const [message, method] of asked) {
+    const { type: _type, ...params } = message;
+    await owner.part.part.post(message, reach);
+    expect(owner.run).toHaveBeenLastCalledWith(method, params);
+    await expect(async () => guest.part.part.post(message, reach)).rejects.toThrow('access-ended');
+  }
+  expect(guest.run).not.toHaveBeenCalled();
+  owner.part.changed();
+  guest.part.changed();
+  expect(owner.emit.mock.calls[0][0].offer).not.toBeNull();
+  expect(guest.emit.mock.calls[0][0].offer).toBeNull();
 });

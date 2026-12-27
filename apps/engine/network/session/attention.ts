@@ -111,48 +111,66 @@ export function createWorkerPresence(
     }
     settled.keep(workers);
     const previous = new Map<string, Set<string>>();
-    networkTransaction(db, () => {
-      for (const row of offline.all()) {
-        const worker = String(row.worker);
-        const lead = String(row.lead);
-        if (!workers.get(worker)?.has(lead)) {
-          clear.run(worker, lead);
-          continue;
+    try {
+      networkTransaction(db, () => {
+        for (const row of offline.all()) {
+          const worker = String(row.worker);
+          const lead = String(row.lead);
+          if (!workers.get(worker)?.has(lead)) {
+            clear.run(worker, lead);
+            continue;
+          }
+          const down = previous.get(worker) ?? new Set();
+          down.add(lead);
+          previous.set(worker, down);
         }
-        const down = previous.get(worker) ?? new Set();
-        down.add(lead);
-        previous.set(worker, down);
-      }
-      for (const [worker, leads] of workers) {
-        const entry = status.get(worker);
-        if (!entry || entry.access === 'locked') continue;
-        const steady = settled.read(worker, entry.online, now);
-        if (steady.online === null) {
-          wait = Math.min(wait, steady.wait);
-          continue;
+        for (const [worker, leads] of workers) {
+          const entry = status.get(worker);
+          if (!entry || entry.access === 'locked') continue;
+          const steady = settled.read(worker, entry.online, now);
+          if (steady.online === null) {
+            wait = Math.min(wait, steady.wait);
+            continue;
+          }
+          for (const [lead, to] of leads) {
+            const wasOffline = previous.get(worker)?.has(lead) === true;
+            if (entry.online !== wasOffline) continue;
+            if (entry.online) clear.run(worker, lead);
+            else mark.run(worker, lead);
+            // Keep the same message ID if the engine closes before acknowledging delivery.
+            const state = entry.online ? 'back online' : 'offline';
+            enqueue.run(
+              randomUUID(),
+              worker,
+              to.session,
+              lead,
+              `Your subagent’s machine ${entry.name} is ${state}.`,
+            );
+          }
         }
-        for (const [lead, to] of leads) {
-          const wasOffline = previous.get(worker)?.has(lead) === true;
-          if (entry.online !== wasOffline) continue;
-          if (entry.online) clear.run(worker, lead);
-          else mark.run(worker, lead);
-          // Keep the same message ID if the engine closes before acknowledging delivery.
-          const state = entry.online ? 'back online' : 'offline';
-          enqueue.run(
-            randomUUID(),
-            worker,
-            to.session,
-            lead,
-            `Your subagent’s machine ${entry.name} is ${state}.`,
-          );
-        }
-      }
-    });
+      });
+    } catch (error) {
+      // A full disk gets space again, maybe without other news.
+      later(machines, links, settleMs);
+      throw error;
+    }
     if (wait !== Number.POSITIVE_INFINITY) {
-      again = setTimeout(() => update(machines, links), wait);
-      again.unref();
+      later(machines, links, wait);
     }
     void flush();
+  }
+
+  function later(machines: Directory['machines'], links: readonly Connection[], wait: number) {
+    if (closed) return;
+    again = setTimeout(() => {
+      try {
+        update(machines, links);
+      } catch {
+        // Nothing else catches here.
+        warn();
+      }
+    }, wait);
+    again.unref();
   }
 
   return {

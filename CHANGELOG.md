@@ -9,6 +9,23 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - A commit or file change made right after a project opens shows at once, instead of with the next change.
+- A signed-in machine no longer stops when the disk is full at the moment a space changes or a subagent's machine goes offline.
+- Agents, timed messages, spaces and requests that could not be saved, for example on a full disk, are saved within half a minute once it works again. Before, that waited for the next change, and a restart could forget them.
+- An item whose move was cut off is still put back later when Conduit can't read its note about the move at that start. Before, the note was thrown away and the item stayed under a hidden name.
+- An idle machine asks Conduit Cloud for the Library about once a minute instead of every 5 seconds. Changes still arrive at once.
+- A terminal on another machine no longer shows its older text twice after the connection dropped, and it keeps the lines and the place you had. Text still shows twice when the program ended meanwhile.
+- A timed message is no longer typed twice when Conduit restarts while sending it. A normal restart finishes the message first. After a crash it says **Maybe not delivered** in Needs you and in Timed messages, and is sent again only when you choose **Send again**.
+- A timed message you cancel is not sent, also when it was waiting behind another one.
+- The Library opens again after Conduit was stopped while setting it up for the first time.
+- An agent that has a task of its own can again direct the subagents it opens on the same machine. It could not read their screens, and they took its instructions for those of a stranger. Subagents opened before this update are repaired too.
+- **Locate** works for a missing folder of an agent on another machine. Choose the folder there, as with Add folder. Only the machine's owner can.
+- For an agent on another machine, **Retry launch**, **Discard**, **Start new conversation** and closing the folder notice work. They always failed before.
+- A missing folder on another machine shows its path without the machine's internal id.
+- Turning auto-resume on or off, and answering a usage limit, work for an agent on another machine you own. They always failed before. Other people no longer see them.
+- An agent on another machine can be told about folders you added while it runs. That always failed before.
+- `list_machines` no longer has `survives_logout`. It was always empty.
+- `list_sessions` no longer gives an empty home folder for a session on another machine. It leaves the folders out, because it doesn't know them.
+- On Windows, Conduit starts PowerShell less often to check who can read its own files. The checks are the same.
 
 ## [0.85.1] — 2026-12-27
 

@@ -933,3 +933,27 @@ it('caps the pending approval list and sorts newer proposals first', async () =>
     },
   });
 });
+
+it('refuses a machine’s next read once the collection is no longer shared with its owner', async () => {
+  const { call, propose, approve } = await fixture();
+  const id = uuid();
+  const share = (people: object[]) =>
+    call(`PUT collections/${id}`, {
+      id,
+      name: 'Shared',
+      paths: ['x'],
+      spaces: [],
+      agentRoles: [],
+      people,
+    });
+  await share([{ id: member, level: 'read', agentsToo: true }]);
+  expect((await approve(await propose('x'))).ok).toBe(true);
+  const file = () => call('GET versions/1/file?path=x', undefined, peer);
+  const tree = () => call('GET versions/1/tree', undefined, peer);
+  expect((await file()).value).toEqual({ text: 'hello' });
+  expect((await tree()).value).toHaveLength(1);
+  await share([]);
+  expect((await file()).ok).toBe(false);
+  expect((await tree()).value ?? []).toEqual([]);
+  expect((await call('GET collections', undefined, peer)).value ?? []).toEqual([]);
+});

@@ -16,7 +16,8 @@ export function MissingFolder({
   onRemove,
 }: {
   section: FolderSectionModel;
-  onLocate: () => void;
+  /** Absent when only the machine's owner may choose another folder there. */
+  onLocate?: () => void;
   onRemove?: () => void;
 }) {
   const shown = nativePath(section.path);
@@ -39,9 +40,11 @@ export function MissingFolder({
         {shown}
       </code>
       <div className="files-missing__actions">
-        <button type="button" className="btn" onClick={onLocate}>
-          {STR.locate}
-        </button>
+        {onLocate && (
+          <button type="button" className="btn" onClick={onLocate}>
+            {STR.locate}
+          </button>
+        )}
         {onRemove && (
           <button type="button" className="btn" onClick={onRemove}>
             {STR.remove}

@@ -118,6 +118,7 @@ export async function previewFolder(root: string, exclude: string[]): Promise<Pr
 }
 /** Whether the machine's owner approved every change to `path` since the folder last had `base`. */
 type Approved = (path: string, base: string | undefined) => Promise<boolean>;
+const LOOK_MS = 5000;
 type Connection = {
   root: string;
   prefix: string;
@@ -128,6 +129,8 @@ type Connection = {
   conflicts?: string[];
   declined?: [string, string][];
   changed?(): void;
+  /** The folder is back, or an edit in it could not be proposed. */
+  refresh?(): void;
   authorized?(): boolean;
   propose(files: FileChange[], part: number, total: number): Promise<void>;
 };
@@ -138,6 +141,7 @@ export function createConnectedFolder({
   initial,
   propose,
   changed,
+  refresh,
   authorized = () => true,
   ...stored
 }: Connection) {
@@ -153,6 +157,8 @@ export function createConnectedFolder({
   let previous = stored.previous ?? '',
     watch: DirWatch | undefined,
     timer: NodeJS.Timeout | undefined,
+    look: NodeJS.Timeout | undefined,
+    missing = false,
     closed = false;
   let state: 'connected' | 'unavailable' | 'conflict' = 'connected';
   const conflicts = new Set<string>(stored.conflicts);
@@ -176,6 +182,7 @@ export function createConnectedFolder({
     } catch (e) {
       state = 'unavailable';
       if (expected) throw e;
+      if (!fs.existsSync(root)) lost();
       if (
         (e as NodeJS.ErrnoException).code !== 'ENOENT' ||
         fs.existsSync(root) ||
@@ -264,6 +271,7 @@ export function createConnectedFolder({
   ) {
     if (closed || !fs.existsSync(root)) {
       state = 'unavailable';
+      lost();
       return [];
     }
     const next = new Map(
@@ -373,9 +381,65 @@ export function createConnectedFolder({
   function schedule(deleted = false) {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
-      void serial(() => scan(deleted));
+      serial(() => scan(deleted)).catch(() => refresh?.());
     }, 200);
     timer.unref();
+  }
+  // A folder without a watch can't say that it is back, as when its drive is plugged in again.
+  function lookAgain() {
+    clearTimeout(look);
+    if (closed) return;
+    look = setTimeout(() => {
+      const back = missing;
+      try {
+        start();
+      } catch {
+        // It is there but can't be watched yet, as while its drive is still being mounted.
+        state = 'unavailable';
+        missing = back;
+        lookAgain();
+      }
+      if (!watch) return;
+      void serial(() => scan());
+      if (back) refresh?.();
+    }, LOOK_MS);
+    look.unref();
+  }
+  // On a Mac the watch of a folder that vanished stays open and often says nothing, so every start looks.
+  function lost() {
+    watch?.close();
+    watch = undefined;
+    missing = true;
+    lookAgain();
+  }
+  function start() {
+    if (closed) return;
+    if (!fs.existsSync(root)) {
+      state = 'unavailable';
+      lost();
+      return;
+    }
+    if (watch) return;
+    missing = false;
+    clearTimeout(look);
+    watch = watchDir(
+      root,
+      {
+        recursive: true,
+        onSkip: () => {
+          state = 'unavailable';
+        },
+      },
+      () => schedule(),
+      (err) => {
+        watch = undefined;
+        state = 'unavailable';
+        missing = !fs.existsSync(root);
+        lookAgain();
+        if (!err) schedule(true);
+      },
+    );
+    retry = true;
   }
   return {
     scan: (expected?: Preview) =>
@@ -430,34 +494,13 @@ export function createConnectedFolder({
     baseline: () => [...base],
     apply: (snapshot: Map<string, Buffer>, blocked?: string[], approved?: Approved) =>
       serial(() => apply(snapshot, undefined, blocked, approved)),
-    start() {
-      if (closed || watch) return;
-      if (!fs.existsSync(root)) {
-        state = 'unavailable';
-        return;
-      }
-      watch = watchDir(
-        root,
-        {
-          recursive: true,
-          onSkip: () => {
-            state = 'unavailable';
-          },
-        },
-        () => schedule(),
-        (err) => {
-          watch = undefined;
-          state = 'unavailable';
-          if (!err) schedule(true);
-        },
-      );
-      retry = true;
-    },
+    start,
     status: () => state,
     disconnect() {
       closed = true;
       watch?.close();
       clearTimeout(timer);
+      clearTimeout(look);
       return tail;
     },
   };
@@ -481,6 +524,7 @@ export function createFolderConnections(
   cloud: LibraryCloud,
   mirror: ReturnType<typeof createMirror>,
   person: () => string | undefined,
+  refresh?: () => void,
 ) {
   const active = new Map<
     string,
@@ -507,6 +551,7 @@ export function createFolderConnections(
       initial: record.base,
       authorized,
       changed: () => save(network),
+      refresh,
       async propose(files, part, total) {
         check();
         if (part === 1) {
