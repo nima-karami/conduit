@@ -10,6 +10,7 @@ pollutes context; see ADR 0003). New specs are `YYYY-MM-DD-<slug>.md` with
 
 | Date | Spec |
 |------|------|
+| 2026-12-26 | [ui-polish-and-search](2026-12-26-ui-polish-and-search.md) — CON-188: the design inventory for the last look-and-feel round: shared parts and the side panel, one liquid loading look, Settings in three groups, a first run, mark all read, and one search bar with signs for agents, files, text and terminals, with the engine work behind it. Proposed; drawings on the canvas page "UI polish". (FULL) |
 | 2026-12-26 | [smooth-remote-typing](2026-12-26-smooth-remote-typing.md) — letters typed in a terminal on another machine show at once and are corrected by what that machine draws; keys join into one message only when the line is slow; passwords are never drawn. Built, not released. (LITE) |
 | 2026-12-26 | [session-prewarm](2026-12-26-session-prewarm.md) — once a session is open and its terminal shows, Conduit quietly fetches the shape of the whole file tree, then the newest changed files, kept in one cache with a memory budget. Built, with its e2e not run yet. (FULL) |
 | 2026-12-26 | [cross-machine-subagents](2026-12-26-cross-machine-subagents.md) — an agent sits under its parent on every machine, and dragging it to another agent makes that agent its real parent, with a dialog when it is mid-task. Built, not released. (FULL) |
