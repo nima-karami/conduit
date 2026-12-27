@@ -123,6 +123,14 @@ export async function previewVerdictForPath(
   try {
     real = await realPath(absPath);
   } catch (e) {
+    // One answer for everything outside: the difference is itself a leak.
+    if (!isInsideRoot(await realLeaf(absPath), realRoot))
+      return {
+        ok: false,
+        reason: 'blocked',
+        status: 404,
+        detail: 'Resolves outside the workspace.',
+      };
     const detail = (e as NodeJS.ErrnoException).code ?? 'Unknown error.';
     return { ok: false, reason: 'unreadable', status: 500, detail };
   }

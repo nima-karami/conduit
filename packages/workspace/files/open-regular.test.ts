@@ -19,6 +19,8 @@ import { openRegular, openResolved, readRegular, readRegularSync } from './open-
 
 /** What happens right after a file was opened. */
 let afterOpen = () => {};
+/** What happens right after a file's real path was asked. */
+let afterRealPath = () => {};
 /** The most that one read gives, and what happens after it. */
 let atMost = Number.POSITIVE_INFINITY;
 let afterRead = () => {};
@@ -46,13 +48,19 @@ vi.mock('node:fs/promises', async (original) => {
     }) as typeof file.read;
     return file;
   };
-  return { ...real, open };
+  const realpath = async (name: string) => {
+    const found = await real.realpath(name);
+    afterRealPath();
+    return found;
+  };
+  return { ...real, open, realpath };
 });
 
 let dir: string;
 const at = (name: string) => path.join(dir, name);
 beforeEach(() => {
   afterOpen = () => {};
+  afterRealPath = () => {};
   afterRead = () => {};
   atMost = Number.POSITIVE_INFINITY;
   dir = realpathSync.native(testTempDir('open-regular-'));
@@ -79,6 +87,24 @@ it.skipIf(process.platform === 'win32')(
     expect(await openResolved(at('page'))).toBeNull();
   },
 );
+
+it.skipIf(process.platform === 'win32')('opens a file only at the path it was given', async () => {
+  for (const name of ['real', 'other']) {
+    mkdirSync(at(name));
+    writeFileSync(at(`${name}/page`), name);
+  }
+  const point = (name: string) => {
+    rmSync(at('folder'), { recursive: true });
+    if (name === 'real') {
+      mkdirSync(at('folder'));
+      writeFileSync(at('folder/page'), name);
+    } else symlinkSync(at(name), at('folder'));
+  };
+  symlinkSync(at('other'), at('folder'));
+  afterOpen = () => point('real');
+  afterRealPath = () => point('other');
+  expect(await openResolved(at('folder/page'))).toBeNull();
+});
 
 it('opens no folder, and tells the size of a file that is over the limit', async () => {
   mkdirSync(at('folder'));

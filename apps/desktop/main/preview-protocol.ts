@@ -75,18 +75,26 @@ function failure(reason: PreviewReason, status: 404 | 413 | 500, contentType = '
  * The file as a streamed body. Opened before the Response exists so an unreadable file still
  * fails the request, and the handle closes with the stream (end, error or cancel).
  *
- * Opened at the location the engine confirmed. See ADR 0005 §3.
+ * Null when it is no longer at the location the engine confirmed. See ADR 0005 §3.
  */
-export async function previewFileResponse(file: string, contentType: string): Promise<Response> {
+export async function previewFileResponse(
+  file: string,
+  contentType: string,
+): Promise<Response | null> {
   const handle = await openResolved(file);
-  if (!handle) return failure('missing', 404, contentType);
+  if (!handle) return null;
   try {
     const { size } = await handle.stat();
     if (size > MAX_PREVIEW_BYTES) {
       await handle.close();
       return failure('too-large', 413, contentType);
     }
-    const body = Readable.toWeb(handle.createReadStream()) as ReadableStream<Uint8Array>;
+    // An empty file has no last byte to stop at.
+    if (size === 0) await handle.close();
+    const body =
+      size > 0
+        ? (Readable.toWeb(handle.createReadStream({ end: size - 1 })) as ReadableStream<Uint8Array>)
+        : null;
     return new Response(body, {
       headers: {
         'content-type': contentType,
@@ -100,12 +108,36 @@ export async function previewFileResponse(file: string, contentType: string): Pr
   }
 }
 
+type PreviewAddress = ServerMethods['workbench.preview']['params'];
+type AskPreview = (
+  address: PreviewAddress,
+) => Promise<ServerMethods['workbench.preview']['result']>;
+
+/** Who saves a file often replaces it, so the one that was checked can be gone again. */
+const TRIES = 3;
+
+export async function servePreview(
+  ask: AskPreview,
+  address: PreviewAddress,
+  leafType: string,
+): Promise<Response> {
+  for (let left = TRIES; left > 0; left--) {
+    const verdict = await ask(address);
+    if (!verdict.ok) return failure(verdict.reason, verdict.status, leafType);
+    try {
+      const response = await previewFileResponse(verdict.path, verdict.contentType);
+      if (response) return response;
+    } catch {
+      return failure('unreadable', 500, verdict.contentType);
+    }
+  }
+  return failure('unreadable', 500, leafType);
+}
+
 export function registerPreviewProtocol(
   ses: Session,
   /** The engine's answer. It must not reject: a blank pane says nothing. */
-  ask: (
-    address: ServerMethods['workbench.preview']['params'],
-  ) => Promise<ServerMethods['workbench.preview']['result']>,
+  ask: AskPreview,
   isNetworkAllowed: (guestId: number | undefined) => boolean,
   onBlocked: (guestId: number | undefined, host: string) => void,
   remote?: {
@@ -136,14 +168,7 @@ export function registerPreviewProtocol(
       return reply;
     }
 
-    const verdict = await ask(parsed);
-    if (!verdict.ok) return failure(verdict.reason, verdict.status, leafType);
-
-    try {
-      return await previewFileResponse(verdict.path, verdict.contentType);
-    } catch {
-      return failure('unreadable', 500, verdict.contentType);
-    }
+    return servePreview(ask, parsed, leafType);
   });
 
   // No-filter overload: `WebRequestFilter.urls` is required in the form that takes one.

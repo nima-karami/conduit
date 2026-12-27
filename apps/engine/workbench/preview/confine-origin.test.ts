@@ -327,9 +327,9 @@ describe('a root that is itself a link', () => {
     },
   );
 
-  it('answers the same for a missing file outside as for one that is there', async () => {
+  it('answers the same for anything outside, there or not', async () => {
     link('two', 'one/out');
-    for (const name of ['page.html', 'gone.html'])
+    for (const name of ['page.html', 'gone.html', 'n'.repeat(256)])
       expect(await ask(await req(at('root'), 'out', name))).toMatchObject(refused);
   });
 
