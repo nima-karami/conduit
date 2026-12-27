@@ -11,6 +11,7 @@ type Reply = (m: WebviewToHost & { requestId: number }) => Partial<HostToWebview
 function harness(
   replies: Partial<Record<WebviewToHost['type'], Reply | Reply[]>>,
   dirty: string[] = [],
+  mayAdd = true,
 ) {
   const sent: WebviewToHost[] = [];
   const posted: WebviewToHost[] = [];
@@ -37,6 +38,7 @@ function harness(
     post: (m) => posted.push(m),
     toast: (t) => toasts.push(t),
     dirtyPaths: () => new Set(dirty),
+    mayAdd,
   });
   return { actions, sent, posted, toasts, timeouts };
 }
@@ -171,6 +173,13 @@ describe('FolderActions.remove', () => {
       requestId: 2,
     });
     expect(h.toasts).toHaveLength(1);
+  });
+
+  it('offers no Undo to who may not add a folder', async () => {
+    const h = harness({ 'session:removeRoot': ok }, [], false);
+    await h.actions.remove(sec());
+    expect(h.toasts[0].message).toBe('Removed ci-image from session');
+    expect(h.toasts[0].action).toBeUndefined();
   });
 
   it('Undo duplicate is silent', async () => {

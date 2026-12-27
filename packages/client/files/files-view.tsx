@@ -617,7 +617,7 @@ export function FilesView({
         items: buildFolderMenuItems(
           section,
           {
-            makeHome: () => void actions.makeHome(section),
+            makeHome: mayAdd ? () => void actions.makeHome(section) : undefined,
             reveal: canUseLocalFileManager(section.path)
               ? () => revealPath(section.path)
               : undefined,
@@ -634,6 +634,10 @@ export function FilesView({
     },
   };
 
+  const elsewhere = split(sessionId).machine;
+  const machines = useMachineChoices();
+  // Only a machine's owner may widen what others reach there (Network core §8).
+  const mayAdd = elsewhere === null || machines.some(({ id, mine }) => id === elsewhere && mine);
   const actions = useMemo(
     () =>
       createFolderActions({
@@ -642,8 +646,9 @@ export function FilesView({
         post,
         toast: pushToast,
         dirtyPaths: getDirtySnapshot,
+        mayAdd,
       }),
-    [sessionId],
+    [sessionId, mayAdd],
   );
 
   // ---- OS drop → attach or copy (spec §2.7) ----
@@ -730,10 +735,6 @@ export function FilesView({
 
   // Focus follows a folder the user just added or located, once its section arrives with the
   // next `state` (spec §10); a remove moves it to a neighbouring section's chevron.
-  const elsewhere = split(sessionId).machine;
-  const machines = useMachineChoices();
-  // Only a machine's owner may widen what others reach there (Network core §8).
-  const mayAdd = elsewhere === null || machines.some(({ id, mine }) => id === elsewhere && mine);
   const [addingThere, setAddingThere] = useState(false);
   const addFolder = () => (elsewhere ? setAddingThere(true) : void actions.add().then(onOutcome));
   const [pendingFocusKey, setPendingFocusKey] = useState<string | null>(null);

@@ -39,6 +39,8 @@ export interface FolderActionsDeps {
   toast: (t: PushToastInput) => void;
   /** app: getDirtySnapshot (packages/client/editor/dirty-store.ts) */
   dirtyPaths: () => ReadonlySet<string>;
+  /** Undo adds the folder again, which not everyone who may remove it may do. */
+  mayAdd: boolean;
 }
 
 export interface FolderActions {
@@ -116,7 +118,7 @@ export function createFolderActions(deps: FolderActionsDeps): FolderActions {
         message: STR.removed(section.label),
         variant: 'info',
         // addRoot would reject a folder that isn't on disk, so a missing one gets no Undo.
-        ...(section.missing
+        ...(section.missing || !deps.mayAdd
           ? {}
           : {
               removal,
