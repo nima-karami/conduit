@@ -133,6 +133,27 @@ const listAtRest = async (page) => {
   assert(rests, 'The list never came to rest');
 };
 
+/**
+ * A card that was never drawn counts with an estimate, and coming back can draw one more than before. So each is drawn
+ * once first: then every height is a measured one, and has to be the same afterwards.
+ */
+const drawEach = async (page) => {
+  const drawn = new Set();
+  const look = async () => {
+    await listAtRest(page);
+    for (const path of await page.$$eval('.review .rcard', (els) => els.map((e) => e.dataset.path)))
+      drawn.add(path);
+  };
+  await look();
+  for (let steps = 0; drawn.size < FILES && steps < 4 * FILES; steps++) {
+    await page.$eval('.review__scroll', (el) => {
+      el.scrollTop += el.clientHeight;
+    });
+    await look();
+  }
+  assert(drawn.size === FILES, `only ${drawn.size} of ${FILES} cards were drawn`);
+};
+
 const scrollTo = async (page, top) => {
   await page.$eval(
     '.review__scroll',
@@ -228,7 +249,7 @@ runScenario('review-tab-state', async ({ page, log }) => {
   );
 
   // ── 2. Scroll a meaningful distance ─────────────────────────────────────────────────────
-  await listAtRest(page);
+  await drawEach(page);
   const target = await page.$eval('.review__scroll', (el) => Math.round(el.scrollHeight * 0.4));
   await scrollTo(page, target);
   await listAtRest(page);
