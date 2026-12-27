@@ -24,6 +24,7 @@ export interface ServerRoot {
    *  URIs agree under a junction/subst. */
   root: string;
   workspaceRoot: string;
+  realWorkspace: string;
   adHoc: boolean;
 }
 
@@ -166,6 +167,7 @@ export async function resolveServerRoot(
     realRoot,
     root,
     workspaceRoot: workspace,
+    realWorkspace,
     adHoc: highestWorkspace === null && nearestModule === null,
   };
 }

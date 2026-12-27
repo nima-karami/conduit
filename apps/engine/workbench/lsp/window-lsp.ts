@@ -13,9 +13,10 @@ import { startLanguageServer } from '@conduit/node-support/workbench/lsp-server'
 import { watchServerRoot } from '@conduit/node-support/workbench/lsp-watcher';
 import { defaultTreeKillDeps } from '@conduit/node-support/workbench/process-tree';
 import {
-  isTrusted,
+  isTrustedAt,
   parseTrustStore,
   serializeTrustStore,
+  trustedFolders,
 } from '@conduit/node-support/workbench/workspace-trust';
 import type { AccessCheck, Principal, RemoteAction } from '@conduit/protocol/network/access';
 import { atomicWriteFileSync } from '@conduit/workspace/atomic-write';
@@ -107,8 +108,8 @@ export function createLanguageServers({
   function rootsFor(c: Connected) {
     const roots = c.scope.roots();
     const realPath = resolvedOnce();
-    return (c.role() === 'starter' ? [...roots, ...trustStore.trusted] : roots).filter((r) =>
-      c.safe(r, 'files.read', realPath),
+    return (c.role() === 'starter' ? [...roots, ...trustedFolders(trustStore)] : roots).filter(
+      (r) => c.safe(r, 'files.read', realPath),
     );
   }
   const writeRoots = () => [...new Set([...clients.values()].flatMap(rootsFor))];
@@ -265,8 +266,7 @@ export function createLanguageServers({
       return (
         !isEnginePathDenied(file) &&
         !isEnginePathDenied(real) &&
-        isTrusted(trustStore, file, hostPlatform) &&
-        isTrusted(trustStore, real, hostPlatform)
+        isTrustedAt(trustStore, file, real, hostPlatform)
       );
     };
     const target = (file: string) => (current() === 'owner' ? permitted(scope, file) : safe(file));

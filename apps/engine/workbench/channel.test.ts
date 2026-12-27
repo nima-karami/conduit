@@ -603,7 +603,7 @@ it("gives no address and no page of a secret or of another session's files", asy
   const tokens = createPreviewTokens(Buffer.alloc(32, 1));
   const load = async (root: string, url: string) => {
     const send = vi.fn(async (_text: string) => {});
-    const page = host.openPreview({ name: tokens.tokenFor(root), send }, ben);
+    const page = host.openPreview({ name: (await tokens.grant(root))?.token ?? '', send }, ben);
     await page.handle(
       { kind: 'preview', body: { id: randomUUID(), path: url } },
       ben,

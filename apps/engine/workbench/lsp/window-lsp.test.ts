@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LspManager } from '@conduit/node-support/workbench/lsp-manager';
 import { expect, it, vi } from 'vitest';
@@ -7,7 +7,7 @@ import { createLanguageServers, LSP_MAX_CHARS, LSP_MAX_DOCS } from './window-lsp
 
 it('only the machine owner grants trust, and other clients stay Restricted', async () => {
   const userData = testTempDir('lsp-data-'),
-    root = testTempDir('lsp-root-'),
+    root = realpathSync.native(testTempDir('lsp-root-')),
     path = join(root, 'main.go');
   const host = createLanguageServers({ userData });
   const scope = { roots: () => [root], allow: () => true, emit: vi.fn() };
@@ -177,9 +177,8 @@ it('keeps unapproved clients out of the manager and lets the owner navigate to o
   }
 });
 
-function sharedHost() {
-  const root = testTempDir('shared-root-'),
-    userData = testTempDir('shared-trust-');
+function sharedHost(root = testTempDir('shared-root-')) {
+  const userData = testTempDir('shared-trust-');
   let starts = true;
   const listeners = new Set<() => void>();
   const host = createLanguageServers({
@@ -264,6 +263,44 @@ it('allows the owner’s client to manage trust and restart, and starters only t
     host.close();
   }
 });
+it.skipIf(process.platform === 'win32')(
+  'lets only the owner trust a linked project, for a guest too',
+  async () => {
+    const base = realpathSync.native(testTempDir('shared-linked-'));
+    mkdirSync(join(base, 'real'));
+    symlinkSync(join(base, 'real'), join(base, 'link'));
+    const { host, root, open, doc } = sharedHost(join(base, 'link'));
+    try {
+      const [starter, owner] = [open('starter'), open('owner')];
+      const ask = { type: 'lsp:trustRequest', path: doc.path, languageId: 'go' };
+      expect(await starter.lsp(ask)).toEqual({ ok: false, promptId: null });
+      const asked = await owner.lsp(ask);
+      if (!('promptId' in asked && asked.promptId)) throw Error('Expected a trust prompt');
+      expect(owner.emit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          prompt: expect.objectContaining({ folder: root, real: join(base, 'real'), parent: null }),
+        }),
+      );
+      const trust = { type: 'lsp:trustAnswer', promptId: asked.promptId, choice: 'trust' };
+      expect(await starter.lsp(trust)).toEqual({ ok: false });
+      expect(await starter.lsp(doc)).toMatchObject({ state: 'restricted' });
+      expect(await owner.lsp(trust)).toEqual({ ok: true });
+      expect(await starter.lsp(doc)).toMatchObject({ serverKey: expect.any(String) });
+      expect(starter.emit.mock.calls.some(([msg]) => msg.type === 'lsp:trust')).toBe(false);
+
+      rmSync(root);
+      mkdirSync(join(base, 'other'));
+      symlinkSync(join(base, 'other'), root);
+      expect(await open('starter').lsp(doc)).toMatchObject({ state: 'restricted' });
+
+      rmSync(root);
+      mkdirSync(root);
+      expect(await open('starter').lsp(doc)).toMatchObject({ state: 'restricted' });
+    } finally {
+      host.close();
+    }
+  },
+);
 it('drops a starter’s documents immediately on loss of start access and suppresses late replies', async () => {
   const { host, open, trust, doc, setStart } = sharedHost();
   const { LspManager } = await import('@conduit/node-support/workbench/lsp-manager');

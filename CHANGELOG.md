@@ -6,6 +6,12 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A commit or file change made right after a project opens shows at once, instead of with the next change.
+
+## [0.85.0] — 2026-12-27
+
 ### Added
 
 - Dialogs, notices, lists, groups, search fields, chips and switches move like the menus do: what opens grows out of what you pressed, and what you remove drains away while the rest closes up.
@@ -32,14 +38,15 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
-- A commit or file change made right after a project opens shows at once, instead of with the next change.
 - Search opens in the field you clicked: it widens in place with its icon and text, and narrows back when you close it.
 - The folder names above an open file list their folder again when the file is on another machine.
 - Adding a folder to an agent on another machine, removing one and making one its home work. They always failed before.
 - Searching file contents with a pattern works on machines that run Conduit Lite.
 - A tab you point at lights up as a shape of its own, with no stray line or corner beside the panel.
 - An agent hears that a machine went offline or came back only once that has lasted a minute, not each time a sleeping laptop wakes for a second.
-- In a project opened through a linked folder, a changed file no longer shows as entirely new, and blame shows its lines.
+- In a project opened through a linked folder, a changed file no longer shows as entirely new, blame shows its lines, and HTML files open in the preview.
+- Trusting a project opened through a linked folder works: Go, Python, Rust, C# and C++ features start there. The question shows the real folder too.
+- HTML previews are confined more strictly.
 
 ## [0.84.0] — 2026-12-26
 

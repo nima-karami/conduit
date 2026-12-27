@@ -57,6 +57,7 @@ describe('resolveServerRoot', () => {
       realRoot: 'C:\\w\\a',
       root: 'C:\\w\\a',
       workspaceRoot: 'C:\\w',
+      realWorkspace: 'C:\\w',
       adHoc: false,
     });
   });
