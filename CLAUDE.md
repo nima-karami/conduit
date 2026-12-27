@@ -15,12 +15,15 @@ spec/ADR/test, not here.
   (`path`, `\`, drive-letter casing, `process.platform`) in a unit test; normalise in the code.
 - **Test placement** follows [test/README.md](test/README.md). Colocate unit tests with their subjects
   and put repository-wide guards in `test/repository/`.
+- **Prove a change in the cheapest layer that can fail for it** ([test/README.md](test/README.md)). Add an e2e
+  scenario (`test/e2e/scenarios/<feature>/<name>.e2e.mjs`) only when the failure needs the real app: PTY bytes, native
+  input, focus, restart, windows, installer. Extend the feature's scenario before adding a file. Never leave it as
+  "needs human smoke".
 - **E2E runs remotely**: `npm run e2e:remote` (`--affected` default, `-- --full`, or `-- <names>`).
   A release tags on a passing `--release` or `--full` run of its tree. A scenario that failed or was flaky
   on a tree blocks that tree: fix it and commit. `-- --rerun <runId>` only supplies scenarios whose shard never started.
   On Windows or Linux, build first and run ONE exact name with `npm run e2e -- <name>`.
-  Launch only via `launchElectron` and exit only via `finishScenario`. Host/PTY/IPC changes get a `test/e2e/scenarios/<feature>/<name>.e2e.mjs`, not a
-  "needs human smoke". Quarantine only by a reviewed edit to `test/e2e/quarantine.json`.
+  Launch only via `launchElectron` and exit only via `finishScenario`. Quarantine only by a reviewed edit to `test/e2e/quarantine.json`.
 - **CI skips its Linux checks on a tree that already passed them** (`test/e2e/ci/ci-checks-proof.mjs`). A check
   whose result can change while the tree doesn't belongs in `verify.yml`'s `fresh` job.
 - **A loaded machine fails PTY e2es like a broken PTY does.** Confirm a local failure remotely

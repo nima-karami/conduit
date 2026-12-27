@@ -72,6 +72,10 @@ The GUI scenarios run separately from `npm run verify`.
 - **Scenarios launch only through `launchElectron` and exit only through `finishScenario`**
   (harness.mjs); `test/e2e/e2e-harness-guards.test.ts` enforces both. A profile dir a scenario
   keeps across relaunches comes from `profileDir()`: `launchElectron` refuses any other.
+- **A scenario starts with no folder open.** One that needs a folder opens `sampleProject()`
+  (`helpers/sample-project.mjs`) or its own temporary one. `checkoutFolder()` and `releaseText()` tie a scenario
+  to every file in the repository, so use them only when nothing smaller shows the behaviour. `openSession` fails
+  when the agent never starts or prints; an agent that prints nothing passes `silent: true`.
 - **`remote-exclusions.json`** lists scenarios the hosted runner can't run (no OS focus, small
   display). They are skipped remotely, reported EXCLUDED with the reason, and run locally.
 

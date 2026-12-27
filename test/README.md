@@ -61,6 +61,10 @@ already proves it, don't prove it again higher up; keep one real path through th
 
 - A lower-layer test replaces a higher one only when it fails for the same regression. Break the code,
   see both fail, then remove the higher one.
+- Acceptance criteria are not tests: write one scenario per behaviour, not one per criterion, machine or
+  client.
+- Delete a sweep for a migration when the migration is done.
+- Fixing a flake includes asking whether the test should exist.
 - A test that passes only on a second try is a bug. Fix it; it doesn't count as a pass.
 - A scenario for one platform must run on that platform somewhere. Skipping everywhere is a gap.
 
