@@ -29,7 +29,7 @@ import { DORMANT_MS, EVICT_MIN_HIDDEN_MS } from './lsp-residency';
 import { resolveServerRoot } from './lsp-root';
 import { type LspLog, LspRequestError, type LspServerHandle } from './lsp-server';
 import type { WatchedChange } from './lsp-watcher';
-import type { TrustStore } from './workspace-trust';
+import { isTrusted, type TrustStore } from './workspace-trust';
 
 type Answer = (params: unknown) => unknown;
 
@@ -1551,6 +1551,97 @@ describe('LspManager — Workspace Trust (spec 2026-09-23-workspace-trust)', () 
     await answer(t, 'deny', shown?.id);
     expect(prompt(t)?.id).toBe((reply as { promptId: string }).promptId);
     expect(prompt(t)?.folder).toBe('/a');
+  });
+
+  describe('a project opened through a link', () => {
+    const LINKED = { roots: ['/p/link'], files: ['/p/link/go.mod'] };
+    /** `leads`: where each folder's name leads, by now. */
+    function linked(trusted: string[] = [], leads: Record<string, string> = {}) {
+      const t = setup({ ...LINKED, trusted });
+      const to: Record<string, string> = { '/p/link': '/real/project', ...leads };
+      t.deps.realRoot = (path) => to[path] ?? path;
+      t.realpaths.set('/p/link', '/real/project');
+      return { t, to };
+    }
+    const covers = (t: Setup, path: string) => isTrusted(t.trust.store, path, 'linux');
+
+    it('shows the real folder, and Trust covers both and starts the server', async () => {
+      const { t } = linked();
+      await t.open('/p/link/main.go');
+      await flush();
+      expect(prompt(t)).toMatchObject({ folder: '/p/link', real: '/real/project', parent: null });
+      expect(await answer(t, 'trust')).toEqual({ ok: true });
+      await flush();
+      expect(t.startServer).toHaveBeenCalledTimes(1);
+      expect(prompt(t)).toBeNull();
+      expect(await t.send(1, 'e1', { type: 'lsp:trustState' })).toMatchObject({
+        trusted: ['/p/link'],
+      });
+    });
+
+    it('trusts nothing beside or above either folder, and takes no parent', async () => {
+      const { t } = linked();
+      await t.open('/p/link/main.go');
+      await flush();
+      expect(await answer(t, 'trustParent')).toEqual({ ok: false });
+      expect(t.trust.saves).toEqual([]);
+      await answer(t, 'trust');
+      expect(covers(t, '/real/project/sub')).toBe(true);
+      for (const other of ['/p', '/p/other', '/p/link2', '/real', '/real/other', '/real/project2'])
+        expect(covers(t, other), other).toBe(false);
+    });
+
+    it('asks again, and saves nothing, when the link moved while the question stood', async () => {
+      const { t, to } = linked();
+      await t.open('/p/link/main.go');
+      await flush();
+      const first = prompt(t);
+      to['/p/link'] = '/real/other';
+      expect(await answer(t, 'trust')).toEqual({ ok: false });
+      expect(t.trust.saves).toEqual([]);
+      expect(t.startServer).not.toHaveBeenCalled();
+      const second = prompt(t);
+      expect(second).toMatchObject({ folder: '/p/link', real: '/real/other' });
+      expect(second?.id).not.toBe(first?.id);
+    });
+
+    it('asks again when a plain folder became a link while the question stood', async () => {
+      const { t, to } = linked([], { '/p/link': '/p/link' });
+      await t.open('/p/link/main.go');
+      await flush();
+      expect(prompt(t)?.real).toBeUndefined();
+      to['/p/link'] = '/real/other';
+      expect(await answer(t, 'trust')).toEqual({ ok: false });
+      expect(t.trust.saves).toEqual([]);
+    });
+
+    it('does not follow a link that moved after it was trusted', async () => {
+      const { t, to } = linked();
+      await t.open('/p/link/main.go');
+      await flush();
+      await answer(t, 'trust');
+      to['/p/link'] = '/real/other';
+      const ask = { type: 'lsp:trustRequest', path: '/p/link/main.go', languageId: 'go' } as const;
+      expect(await t.send(1, 'e1', ask)).toEqual({ ok: true, promptId: prompt(t)?.id });
+      expect(prompt(t)).toMatchObject({ real: '/real/other' });
+      await answer(t, 'trust');
+      expect(covers(t, '/real/other')).toBe(true);
+      expect(covers(t, '/real/project')).toBe(false);
+    });
+
+    it('asks once more about a link trusted before its real folder was kept', async () => {
+      const { t } = linked(['/p/link']);
+      await t.open('/p/link/main.go');
+      await flush();
+      expect(prompt(t)).toMatchObject({ real: '/real/project' });
+    });
+
+    it('asks nothing about a folder that leads nowhere', async () => {
+      const { t } = linked();
+      t.deps.realRoot = () => null;
+      const ask = { type: 'lsp:trustRequest', path: '/p/link/main.go', languageId: 'go' } as const;
+      expect(await t.send(1, 'e1', ask)).toEqual({ ok: false, promptId: null });
+    });
   });
 
   it('T5: forged or reused prompt ids and out-of-workspace paths reach nothing', async () => {

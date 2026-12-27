@@ -97,6 +97,16 @@ describe('TrustPrompt', () => {
     expect(labels).toEqual(['Trust', 'Don’t Trust']);
   });
 
+  it('shows where a link leads, as a path of its own', () => {
+    mount();
+    const paths = () =>
+      [...host.querySelectorAll('.trust-prompt__folder')].map((p) => p.textContent);
+    act(() => applyTrustState({ trusted: [], prompt: PROMPT }));
+    expect(paths()).toEqual([PROMPT.folder]);
+    act(() => applyTrustState({ trusted: [], prompt: { ...PROMPT, real: 'D:\\clone' } }));
+    expect(paths()).toEqual([PROMPT.folder, 'D:\\clone']);
+  });
+
   it('answers by the host prompt id only', () => {
     mount();
     act(() => applyTrustState({ trusted: [], prompt: PROMPT }));

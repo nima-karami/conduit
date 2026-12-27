@@ -9,6 +9,14 @@ import { isWithin } from './lsp-root';
 export interface TrustStore {
   /** Trusted folders in the canonical spelling. A folder covers everything under it. */
   readonly trusted: readonly string[];
+  /** Folders trusted by the name of a link. Apart from `trusted`, so that removing a link leaves
+   *  its real folder trusted if someone trusted that by itself. */
+  readonly links?: readonly TrustedLink[];
+}
+/** `real`: where the link led when it was trusted. It covers that folder, not wherever it leads now. */
+export interface TrustedLink {
+  readonly path: string;
+  readonly real: string;
 }
 
 /** The canonical spelling of an admissible folder, or null (relative, or has `.`/`..`). */
@@ -25,24 +33,55 @@ function folderKey(raw: string, platform: HostPlatform): string | null {
   return /^[a-zA-Z]:$/.test(trimmed) ? `${trimmed}\\` : trimmed;
 }
 
-const sameFolder = (a: string, b: string, platform: HostPlatform) =>
+export const sameFolder = (a: string, b: string, platform: HostPlatform) =>
   isWithin(a, b, platform) && isWithin(b, a, platform);
 
 export function isTrusted(store: TrustStore, path: string, platform: HostPlatform): boolean {
   const key = folderKey(path, platform);
-  return key !== null && store.trusted.some((t) => isWithin(key, t, platform));
+  if (key === null) return false;
+  const folders = [...store.trusted, ...(store.links ?? []).flatMap((l) => [l.path, l.real])];
+  return folders.some((t) => isWithin(key, t, platform));
 }
+
+/** What a person trusted, by the name they know it by. */
+export function trustedFolders(store: TrustStore): string[] {
+  return [...store.trusted, ...(store.links ?? []).map((l) => l.path)];
+}
+
+const withLinks = (trusted: readonly string[], links: readonly TrustedLink[]): TrustStore =>
+  links.length > 0 ? { trusted, links } : { trusted };
 
 export function addTrusted(store: TrustStore, path: string, platform: HostPlatform): TrustStore {
   const key = folderKey(path, platform);
   if (key === null || store.trusted.some((t) => sameFolder(t, key, platform))) return store;
-  return { trusted: [...store.trusted, key] };
+  return withLinks([...store.trusted, key], store.links ?? []);
+}
+
+/** In place of whatever this name stood for before. */
+export function addTrustedLink(
+  store: TrustStore,
+  link: TrustedLink,
+  platform: HostPlatform,
+): TrustStore {
+  const path = folderKey(link.path, platform);
+  const real = folderKey(link.real, platform);
+  if (path === null || real === null) return store;
+  const other = (name: string) => !sameFolder(name, path, platform);
+  return withLinks(store.trusted.filter(other), [
+    ...(store.links ?? []).filter((l) => other(l.path)),
+    { path, real },
+  ]);
 }
 
 export function removeTrusted(store: TrustStore, path: string, platform: HostPlatform): TrustStore {
   const key = folderKey(path, platform);
   if (key === null) return store;
-  return { trusted: store.trusted.filter((t) => !sameFolder(t, key, platform)) };
+  const other = (name: string) => !sameFolder(name, key, platform);
+  return withLinks(
+    store.trusted.filter(other),
+    // A link that leads here would keep the folder trusted.
+    (store.links ?? []).filter((l) => other(l.path) && other(l.real)),
+  );
 }
 
 /** The folder "Trust Parent Folder" would record — or null when that parent is a filesystem
@@ -74,13 +113,16 @@ export function parseTrustStore(raw: string, platform: HostPlatform): TrustStore
   } catch {
     return { trusted: [] };
   }
-  const list = (data as { trusted?: unknown } | null)?.trusted;
+  const { trusted: list, links } = (data ?? {}) as { trusted?: unknown; links?: unknown };
   if (!Array.isArray(list)) return { trusted: [] };
   let store: TrustStore = { trusted: [] };
   for (const p of list) if (typeof p === 'string') store = addTrusted(store, p, platform);
+  for (const l of Array.isArray(links) ? links : [])
+    if (typeof l?.path === 'string' && typeof l.real === 'string')
+      store = addTrustedLink(store, l, platform);
   return store;
 }
 
 export function serializeTrustStore(store: TrustStore): string {
-  return `${JSON.stringify({ trusted: store.trusted }, null, 2)}\n`;
+  return `${JSON.stringify(withLinks(store.trusted, store.links ?? []), null, 2)}\n`;
 }

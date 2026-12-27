@@ -48,10 +48,13 @@ import { pathToFileUri } from './lsp-uri';
 import type { LspWatcherHandle, WatchedChange } from './lsp-watcher';
 import {
   addTrusted,
+  addTrustedLink,
   isTrusted,
   parentFolder,
   removeTrusted,
+  sameFolder,
   type TrustStore,
+  trustedFolders,
 } from './workspace-trust';
 
 export interface LspManagerDeps {
@@ -397,16 +400,28 @@ export class LspManager {
   // ---------- Workspace Trust (docs/specs/archive/2026-09-23-workspace-trust.md) ----------
 
   private isRootTrusted(rec: ServerRecord): boolean {
+    return this.isFolderTrusted(rec.lexicalRoot);
+  }
+
+  /** By its name and by where that leads now: a link must not carry trust to another folder. */
+  private isFolderTrusted(folder: string): boolean {
     const store = this.deps.trustStore.get();
-    if (!isTrusted(store, rec.lexicalRoot, this.deps.platform)) return false;
+    if (!isTrusted(store, folder, this.deps.platform)) return false;
     if (!this.deps.realRoot) return true;
-    const real = this.deps.realRoot(rec.lexicalRoot);
+    const real = this.deps.realRoot(folder);
     return !!real && isTrusted(store, real, this.deps.platform);
+  }
+
+  /** Where a folder leads when that isn't itself; null when it leads nowhere. */
+  private linkedTo(folder: string): string | undefined | null {
+    if (!this.deps.realRoot) return undefined;
+    const real = this.deps.realRoot(folder);
+    return real && sameFolder(real, folder, this.deps.platform) ? undefined : real;
   }
 
   private trustState(): LspTrustState {
     return {
-      trusted: [...this.deps.trustStore.get().trusted],
+      trusted: trustedFolders(this.deps.trustStore.get()),
       prompt: this.prompts.values().next().value ?? null,
     };
   }
@@ -426,11 +441,16 @@ export class LspManager {
     const pending = this.prompts.get(id);
     if (pending) return pending.id;
     if (!force && this.denied.has(id)) return null;
+    const real = this.linkedTo(folder);
+    if (real === null) return null;
     this.denied.delete(id);
     const prompt: LspTrustPrompt = {
       id: randomUUID(),
       folder,
-      parent: parentFolder(folder, this.deps.platform, this.deps.homeDir),
+      ...(real === undefined ? {} : { real }),
+      // A link's parent says nothing about the folder it leads to.
+      parent:
+        real === undefined ? parentFolder(folder, this.deps.platform, this.deps.homeDir) : null,
       languageId: primaryLanguageId(spec),
       displayName: spec.displayName,
       // Trust is per folder, so granting it lets every registry server start there.
@@ -453,9 +473,9 @@ export class LspManager {
       .filter((w) => isWithin(path, w, platform))
       .sort((a, b) => b.length - a.length)[0];
     if (!spec || folder === undefined) return { ok: false, promptId: null };
-    if (isTrusted(this.deps.trustStore.get(), folder, platform))
-      return { ok: true, promptId: null };
-    return { ok: true, promptId: this.raisePrompt(folder, spec, true) };
+    if (this.isFolderTrusted(folder)) return { ok: true, promptId: null };
+    const promptId = this.raisePrompt(folder, spec, true);
+    return { ok: promptId !== null, promptId };
   }
 
   private answerTrust(promptId: string, choice: LspTrustChoice): boolean {
@@ -468,8 +488,19 @@ export class LspManager {
     if (choice === 'deny') {
       this.denied.add(id);
     } else {
-      const folder = choice === 'trustParent' && prompt.parent ? prompt.parent : prompt.folder;
-      this.deps.trustStore.set(addTrusted(this.deps.trustStore.get(), folder, this.deps.platform));
+      if (this.linkedTo(prompt.folder) !== prompt.real) {
+        // Not the folder the question showed any more, so it is a new question.
+        const spec = serverSpecFor(prompt.languageId, this.deps.registry);
+        if (!spec || this.raisePrompt(prompt.folder, spec, true) === null) this.publishTrust();
+        return false;
+      }
+      const { platform, trustStore } = this.deps;
+      const path = choice === 'trustParent' && prompt.parent ? prompt.parent : prompt.folder;
+      trustStore.set(
+        prompt.real === undefined
+          ? addTrusted(trustStore.get(), path, platform)
+          : addTrustedLink(trustStore.get(), { path, real: prompt.real }, platform),
+      );
     }
     this.publishTrust();
     this.applyTrust();

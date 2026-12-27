@@ -48,6 +48,7 @@ export function TrustPrompt() {
           Do you trust the authors of the files in this folder?
         </h2>
         <p className="trust-prompt__folder">{prompt.folder}</p>
+        {prompt.real && <p className="trust-prompt__folder">{prompt.real}</p>}
         <p className="trust-prompt__why">
           {prompt.displayName} navigation runs tools from this project. Trusting it lets each of
           these run:
