@@ -33,8 +33,8 @@ import { dragFilesTo } from '../../helpers/native-file-drag-helpers.mjs';
 
 /**
  * Confirms the replace and waits for its real end. It takes the source away first and lands it last, with
- * the step to the trash between them. On Windows that step was measured at 0.9 s at most, so one that needs
- * longer than this hangs.
+ * the step to the trash between them. 15 s because that step was measured on Windows at about 0.5 s and
+ * never much over 1 s: a slow runner stays below the limit, and a step that hangs doesn't pass.
  */
 async function replace({ page, root, log }, name, folder) {
   await page.locator('.confirm .btn--danger', { hasText: 'Replace' }).click();

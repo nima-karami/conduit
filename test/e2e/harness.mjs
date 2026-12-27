@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { markCoverageIncomplete, startCoverage, stopCoverage } from './coverage-capture.mjs';
 import {
   attemptDir,
+  saveEngineLogs,
   saveHostLog,
   screenshotWindows,
   startCapture,
@@ -172,6 +173,8 @@ export async function shutdownApp(app, page) {
  * @param {...{app?: {cleanup: () => Promise<void>}, server?: {userData: string, stop: () => Promise<void>}}} profiles
  */
 export async function cleanupProfiles(...profiles) {
+  // Whether the scenario failed isn't known here. A pass drops them with its artifacts.
+  keepEngineLogs();
   const errors = [];
   const failed = new Set();
   const forEach = async (step) => {
@@ -299,6 +302,14 @@ export function ownServer(userData) {
 /** For a server that was stopped and whose profile is gone. */
 export function disownServer(userData) {
   ownedProfiles.delete(userData);
+}
+
+function keepEngineLogs() {
+  try {
+    saveEngineLogs(ownedProfiles);
+  } catch (e) {
+    console.error('[harness] engine logs not saved:', e?.message || e);
+  }
 }
 
 async function teardownProfile(dir) {
@@ -588,11 +599,12 @@ function lowerAppTree(app) {
 }
 
 /**
- * Save every still-open app's trace, then its screenshots (slow on runners), within the budget.
+ * Save the engine logs, then every still-open app's trace and its screenshots (slow on runners), within the budget.
  * For a failure path that closes its apps before it reaches `finishScenario`. No-op locally.
  */
 export async function captureFailure() {
   if (!attemptDir()) return;
+  keepEngineLogs();
   const apps = [...liveApps];
   const work = (async () => {
     for (const app of apps) await stopTrace(app);

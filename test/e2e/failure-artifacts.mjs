@@ -8,7 +8,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 /** `$E2E_ARTIFACT_DIR/<scenario>/attempt-<n>/`, or null unless the runner set all three. */
 export function attemptDir(env = process.env) {
@@ -100,5 +100,41 @@ export function saveHostLog(sinceMs) {
     }
   }
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'host-log.jsonl'), lines.length ? `${lines.join('\n')}\n` : '');
+  writeFileSync(
+    join(dir, 'host-log.jsonl'),
+    maskSecrets(lines.length ? `${lines.join('\n')}\n` : ''),
+  );
+}
+
+/**
+ * The artifacts of a public repository are public. A record's own fields are masked by the engine, so this is for
+ * what an error's text or an address can carry: the server secret, a session's or an account's token, a private key.
+ * Shorter random names, such as session and launch ids, stay.
+ */
+export function maskSecrets(text) {
+  return text
+    .replace(/\bM[CI][A-Za-z0-9+/]{38,}={0,2}/g, '[masked]')
+    .replace(/[A-Za-z0-9_-]{40,}/g, '[masked]')
+    .replace(/\b(Bearer\s+)[^\s"'\\]+/gi, '$1[masked]')
+    .replace(/([?&#](?:[\w-]*(?:token|secret|key|code))=)[^&\s"'\\]+/gi, '$1[masked]');
+}
+
+const ENGINE_LOGS = ['server.log', 'tray.log'];
+
+/** The engine's and its supervisor's side of a failure. A clean-up deletes the profile, so it comes first. */
+export function saveEngineLogs(profiles) {
+  const dir = attemptDir();
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  for (const profile of profiles)
+    for (const name of ENGINE_LOGS) {
+      let text;
+      try {
+        text = readFileSync(join(profile, name), 'utf8');
+      } catch (e) {
+        if (e?.code === 'ENOENT') continue;
+        throw e;
+      }
+      writeFileSync(join(dir, `${basename(profile)}-${name}`), maskSecrets(text));
+    }
 }
