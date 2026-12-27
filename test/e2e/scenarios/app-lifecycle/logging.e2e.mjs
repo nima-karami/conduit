@@ -129,6 +129,14 @@ try {
     assert(typeof r.scope === 'string', 'record missing scope');
     assert(typeof r.msg === 'string', 'record missing msg');
   }
+  // By session: the app opens one of its own at launch, in another folder.
+  const findSpawn = () =>
+    readServerRecords(launched.userDataDir).find(
+      (r) =>
+        r.scope === 'pty' && r.msg === 'spawn' && r.level === 'info' && r.data.sessionId === sid,
+    );
+  await waitForHost(page, findSpawn, 'the pty/spawn record of the opened session in server.log');
+  const spawn = findSpawn();
   const serverRecords = readServerRecords(launched.userDataDir);
   for (const r of serverRecords) {
     assert(typeof r.ts === 'number', 'server record missing numeric ts');
@@ -136,10 +144,6 @@ try {
     assert(typeof r.scope === 'string', 'server record missing scope');
     assert(typeof r.msg === 'string', 'server record missing msg');
   }
-  const spawn = serverRecords.find(
-    (r) => r.scope === 'pty' && r.msg === 'spawn' && r.level === 'info',
-  );
-  assert(spawn, 'expected an info pty/spawn record in server.log from the session launch');
   log('PASS: well-formed JSONL, pty/spawn record in server.log ✓');
   assert(
     spawn.data.cwd.includes('conduit-logwork-[redacted]'),
