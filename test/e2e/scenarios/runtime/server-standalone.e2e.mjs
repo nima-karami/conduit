@@ -5,12 +5,11 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { c2Auth } from '../../c2-auth.mjs';
-import { C2 } from '../../c2-peer.mjs';
 import { assert, finishScenario, makeLog, phase, REPO, resolveHcBinary } from '../../harness.mjs';
 import { assertOwnSession, hcEnv, stopHc, teardownNames } from '../../harness-server-teardown.mjs';
 import { HC_VERSION } from '../../hc-pins.mjs';
 import { currentTools, FAKE_AGENT, sleep, until } from '../../helpers/conduit-mcp-helpers.mjs';
+import { attachApp } from '../../helpers/net-helpers.mjs';
 
 // The integration lane's walking skeleton on real hc, with no Electron: the built supervisor runs
 // the server inside an hc terminal of a private HC_SESSION (derived from a temp userData, with its
@@ -24,51 +23,10 @@ const log = makeLog('server-standalone');
 // Absolute, as the app passes it (runtime-layout.ts): the supervisor's terminal gets the PATH hc
 // rebuilds, not ours, so a bare `--hc hc` would not resolve there.
 const HC = resolveHcBinary();
-/** The app's own version: an older one may not restart the server (versionOrder, D26). */
-const APP_VERSION = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version;
 const ECHO_AGENT = 'e2e-echo';
 const FAKE_AGENT_ID = 'e2e-fake-mcp';
 const ECHO_PROGRAM = String.raw`process.stdout.write('E2E-READY\n');process.stdin.on('data',d=>{const s=d.toString().trim();if(s==='exit-23'){process.exitCode=23;process.stdin.destroy();process.stdout.write('E2E-EXITING\n')}else process.stdout.write('ECHO:'+s+'\n')})`;
 const SIZE = { cols: 100, rows: 30 };
-
-/** The app's connect: hello, logging, subscribe, a ready window and its panes' sizes. */
-async function attachApp(endpoint, userData, sessionIds) {
-  let c2;
-  assert(
-    await until(
-      async () => {
-        try {
-          c2 = await C2.open(endpoint);
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      30_000,
-      250,
-    ),
-    'the server pipe never accepted a connection',
-  );
-  const hello = await c2.call('hello', {
-    appVersion: APP_VERSION,
-    generation: 1,
-    auth: c2Auth(userData),
-  });
-  await c2.call('server.setLogging', { logging: true, logLevel: 'debug' });
-  const snapshot = await c2.call('events.subscribe');
-  await c2.call('ui.presence', {
-    windows: [
-      {
-        windowId: 1,
-        focused: true,
-        ready: true,
-        visibleSessionIds: sessionIds,
-        ownedSessionIds: sessionIds,
-      },
-    ],
-  });
-  return { c2, hello, snapshot };
-}
 
 const runtimeState = (c2, snapshot) =>
   c2.events.filter((e) => e.type === 'runtime.changed').at(-1)?.data.state ??
@@ -194,7 +152,7 @@ async function run() {
     phase('1. supervisor through hc; the server binds and serves C2');
     await startSupervisor();
     client = new NodeHcClient({ session: names.hcSession, env, log: (m, e) => log(m, String(e)) });
-    app = await attachApp(names.serverEndpoint, userData, []);
+    app = await attachApp(names.serverEndpoint, userData);
     assert(
       app.hello.supervisor?.name === names.supervisorName,
       `hello.supervisor: ${JSON.stringify(app.hello)}`,
@@ -340,7 +298,10 @@ async function run() {
     downStream.close();
 
     await startSupervisor();
-    app = await attachApp(names.serverEndpoint, userData, [echo, fake, noMcp, exitsWhileDown]);
+    app = await attachApp(names.serverEndpoint, userData, {
+      previousSecret: app.secret,
+      sessionIds: [echo, fake, noMcp, exitsWhileDown],
+    });
     assert(
       await until(() => runtimeState(app.c2, app.snapshot) === 'ready', 30_000),
       'runtime never ready after the restart',
