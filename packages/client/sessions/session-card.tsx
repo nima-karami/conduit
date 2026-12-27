@@ -1,21 +1,17 @@
 import type { PersonEntry } from '@conduit/protocol/network/directory';
 import type { AgentTreeRow } from '@conduit/workspace/agent-tree';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
 import { formatStateAge } from '@conduit/workspace/sidebar-state';
 import type { AgentStatusText, Session } from '@conduit/workspace/types';
-import {
-  EyeOff as IconEyeOff,
-  CornerDownRight as IconMove,
-  Monitor,
-  RotateCw,
-  Server,
-} from 'lucide-react';
+import { EyeOff as IconEyeOff, CornerDownRight as IconMove, RotateCw } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { LiveMark } from '../agent-marks/live-mark';
 import { markState } from '../agent-marks/mark-state';
 import { PersonMark } from '../components/person-mark';
 import { useLongPress } from '../dashboard/agents/use-long-press';
 import { IconChevron, IconClose, IconPin } from '../icons';
+import { MachineMark } from '../machines/machine-mark';
 import { liftGhost } from '../motion/drag-ghost';
 import { agentRow, useTraveller } from '../motion/travellers';
 import { RefusalChip, type RefusalChipData } from '../requests/refusal-chip';
@@ -137,7 +133,6 @@ export function AgentRow({
   useTraveller(rowRef, agentRow(session.id));
   useRowWash(rowRef, row.state);
   const machineName = machine?.name ?? remote?.machine;
-  const MachineIcon = machine?.form === 'lite' ? Server : Monitor;
   const description = [
     person?.name,
     machineName,
@@ -318,7 +313,7 @@ export function AgentRow({
           title={machineName ?? SIDEBAR_STR.viewMenu.thisComputer}
           aria-hidden
         >
-          <MachineIcon size={14} />
+          <MachineMark machine={split(session.id).machine} form={machine?.form} size={14} />
         </span>
       )}
       {!editing && (

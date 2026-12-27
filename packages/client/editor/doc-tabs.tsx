@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { LiveMark, type MarkState, ProgramMark } from '../agent-marks/live-mark';
 import { ContextMenu, type MenuState } from '../components/context-menu';
+import { hangOn } from '../components/menu-button';
 import { isPanelDragTarget } from '../drag-drop/drag-guard';
 import { leftDropTarget, pointerInsertionIndex } from '../drag-drop/reorder-drop';
 import { stampFileDrag } from '../files/file-drag-data';
@@ -249,9 +250,8 @@ export function DocTabs({
   }, [activeId, scrollTabIntoView]);
 
   const openDropdown = useCallback(() => {
-    const btn = dropdownTriggerRef.current;
-    if (!btn) return;
-    const rect = btn.getBoundingClientRect();
+    const button = dropdownTriggerRef.current;
+    if (!button) return;
     // Give React a tick to commit the active-tab change, then scroll it into view.
     const selectAndScroll = (id: string | null) => {
       onSelect(id);
@@ -283,8 +283,7 @@ export function DocTabs({
       onClick: () => selectAndScroll(d.id),
     }));
     setDropdownMenu({
-      x: rect.right,
-      y: rect.bottom + 2,
+      ...hangOn(button),
       items: showTerminal ? [terminalItem, ...docItems] : docItems,
     });
   }, [
@@ -522,9 +521,8 @@ export function DocTabs({
             wasOpenRef.current = dropdownMenu !== null;
           }}
           onClick={() => {
-            if (menuToggleIntent(wasOpenRef.current) === 'open') {
-              openDropdown();
-            }
+            if (menuToggleIntent(wasOpenRef.current) === 'open') openDropdown();
+            else setDropdownMenu(null);
           }}
         >
           <IconChevronDown size={13} />

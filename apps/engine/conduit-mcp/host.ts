@@ -1321,7 +1321,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     onStored: storedFollowUp,
     onThreadLimit: threadLimitHit,
     warn: (message, data) => deps.log.warn('conduit-mcp', message, data),
-    humanPresence: () => requestService.presence().state,
   });
 
   const requestTimers = {
@@ -1332,7 +1331,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
   const notices = createRequestNotices({
     ...requestTimers,
-    away: () => requestService.presence().state === 'away',
     emit: (e) => deps.emit('attention.edge', e),
   });
 
@@ -2259,7 +2257,24 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
   const control = createControlHandlers(controlDeps);
   const app = createAppControlHandlers(controlDeps, control.prepared);
-  const machines = createMachineTools({ network: () => deps.network }, control.prepared);
+  const machines = createMachineTools(
+    {
+      network: () => deps.network,
+      mayOpen({ sessionId }) {
+        const principal = sessionId === null ? null : principalOf(sessionId);
+        if (!principal) return false;
+        const { decision } = policyService.decide({
+          principal,
+          tool: 'open_session',
+          targets: [],
+          masterOn: deps.domain.messagingOn(),
+          toYou: false,
+        });
+        return decision !== 'deny';
+      },
+    },
+    control.prepared,
+  );
   const screen = createScreenToolHandlers(
     {
       control: controlDeps,
@@ -3977,7 +3992,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       case 'open_url':
         return app.prepareOpenUrl(caller, args, ctx);
       case 'list_machines':
-        return machines.prepareListMachines(caller, args);
+        return machines.prepareListMachines(caller, args, ctx);
     }
     throw new Error(`prepareControl: ${name} is not a control tool`);
   };
@@ -4973,7 +4988,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     },
 
     onRendererInput(sessionId, data) {
-      requestService.humanActive();
       // Ahead of noteInput's filter, which serves the notice gate's draft state only.
       detectTyped(sessionId, data);
       if (!noteInput(sessionId, data, true)) return;
@@ -5627,9 +5641,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           });
           return;
         }
-        case 'mcp:setAway':
-          requestService.setAway(m.away, m.until);
-          return;
         case 'mcp:pause':
           deps.sessions.setMcp(m.sessionId, { mcpNoticesPaused: m.paused });
           scheduleBroadcast();

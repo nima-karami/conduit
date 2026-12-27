@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
-import { showMachines } from '../../helpers/dashboard.mjs';
+import { openAgentOnMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
@@ -24,7 +24,6 @@ try {
     async ({ cloud, page, peer, bName, remote }) => {
       await observeTerminals(page);
       const { content } = await showMachines(page);
-      const machine = content.getByRole('article', { name: bName, exact: true });
       const name = 'Typing';
       const { sessionId } = await peer.c2.call('sessions.create', {
         agentId: LINE_EDITOR.id,
@@ -32,7 +31,7 @@ try {
         name,
       });
       assert((await peer.c2.call('sessions.start', { sessionId })).ok);
-      await machine.getByRole('button', { name, exact: true }).click();
+      await openAgentOnMachine(content, bName, name);
       const id = `machine:${remote}:${sessionId}`;
       const shows = (text, ms = 15_000) =>
         pollUntil(

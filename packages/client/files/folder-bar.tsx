@@ -1,8 +1,13 @@
+import { useState } from 'react';
+import type { MenuState } from '../components/context-menu';
+import { hangOn } from '../components/menu-button';
 import { IconFolder, IconMore, IconPlus, IconRefresh } from '../icons';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { RepoTagPill } from '../source-control/repo-picker-menu';
 import { fileNameOf } from './file-tree';
 import { TreeChevron } from './tree-chevron';
+
+export type FolderMenuPlace = Pick<MenuState, 'x' | 'y' | 'keyboard' | 'anchor' | 'trigger'>;
 
 export interface FolderBarProps {
   section: FolderSectionModel;
@@ -15,7 +20,10 @@ export interface FolderBarProps {
   onRefresh: () => void;
   onNewFile: () => void;
   onNewFolder: () => void;
-  onMenu: (at: { x: number; y: number; keyboard: boolean }) => void;
+  /** The button whose menu is open, this bar's "…" or any other. */
+  openOn: Element | null;
+  onCloseMenu: () => void;
+  onMenu: (at: FolderMenuPlace) => void;
 }
 
 export function FolderBar({
@@ -28,9 +36,13 @@ export function FolderBar({
   onRefresh,
   onNewFile,
   onNewFolder,
+  openOn,
+  onCloseMenu,
   onMenu,
 }: FolderBarProps) {
   const { label } = section;
+  const [more, setMore] = useState<HTMLButtonElement | null>(null);
+  const menuOpen = more !== null && openOn === more;
   const atRoot = createTarget === section.path;
   const newFile = atRoot
     ? `New file at root of ${label}`
@@ -108,17 +120,19 @@ export function FolderBar({
         <IconFolder size={15} />
       </button>
       <button
+        ref={setMore}
         type="button"
         className="iconbtn iconbtn--sm files__bar-more"
         title={`Folder actions for ${label}`}
         aria-label={`Folder actions for ${label}`}
         aria-haspopup="menu"
+        aria-expanded={menuOpen}
         onClick={(e) => {
           // The scroller's click closes any open menu; this one must survive its own click.
           e.stopPropagation();
-          const r = e.currentTarget.getBoundingClientRect();
+          if (menuOpen) return onCloseMenu();
           // detail 0 = keyboard activation (Enter/Space) → start the menu highlighted.
-          onMenu({ x: r.left, y: r.bottom, keyboard: e.detail === 0 });
+          onMenu({ ...hangOn(e.currentTarget), keyboard: e.detail === 0 });
         }}
       >
         <IconMore size={14} />

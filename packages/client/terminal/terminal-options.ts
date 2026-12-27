@@ -3,6 +3,7 @@
 
 import type { WindowsPtyInfo } from '@conduit/workspace/protocol';
 import type { ITerminalOptions, Terminal } from '@xterm/xterm';
+import { motionLevel, onMotionLevelChange } from '../motion/allowed';
 import { windowsPtyOptions } from './terminal-conpty';
 import { terminalFontFamily } from './terminal-fonts';
 import { terminalGpu } from './terminal-gpu';
@@ -22,7 +23,7 @@ export function baseTerminalOptions(o: {
     // A fallback-face glyph wider than the cell (✔ ⏺ from the symbol font) is scaled into it
     // instead of overlapping its neighbour.
     rescaleOverlappingGlyphs: true,
-    cursorBlink: true,
+    cursorBlink: motionLevel() !== 'off',
     // xterm's default ring is 1000 lines — roughly eight seconds of a working agent.
     // Once the ring is full, a scrolled-up reader is pushed AWAY from the bottom on
     // every trimmed line (see TerminalPane's follow-state listener), so a small ring turns
@@ -40,8 +41,8 @@ export function baseTerminalOptions(o: {
 }
 
 /**
- * Gives an opened terminal its WebGL slot and reports its context loss. Returns the release, which
- * drops the listener and frees the slot. Call after `term.open`: the listener needs the canvas.
+ * Gives an opened terminal its WebGL slot, reports its context loss and keeps its cursor still
+ * while animations are off. Returns the release, which drops the listeners and frees the slot. Call after `term.open`: the listener needs the canvas.
  */
 export function attachTerminalGpu(
   term: Terminal,
@@ -50,9 +51,13 @@ export function attachTerminalGpu(
   const reportLoss = () => terminalGpu.reportLoss(term);
   // `webglcontextlost` doesn't bubble out of xterm's canvas; capture still sees it.
   term.element?.addEventListener('webglcontextlost', reportLoss, true);
+  const unfollow = onMotionLevelChange(() => {
+    term.options.cursorBlink = motionLevel() !== 'off';
+  });
   const release = terminalGpu.register(term, opts.onFontRefresh, { visible: opts.visible });
   return () => {
     term.element?.removeEventListener('webglcontextlost', reportLoss, true);
+    unfollow();
     release();
   };
 }

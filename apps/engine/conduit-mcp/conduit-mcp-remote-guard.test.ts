@@ -90,7 +90,10 @@ function world(over: Partial<ControlDeps> = {}) {
   };
   const control = createControlHandlers(deps);
   const app = createAppControlHandlers(deps, control.prepared);
-  const machines = createMachineTools({ network: () => undefined }, control.prepared);
+  const machines = createMachineTools(
+    { network: () => undefined, mayOpen: () => true },
+    control.prepared,
+  );
   return { calls, control, app, machines };
 }
 
@@ -104,7 +107,7 @@ async function answerOf<T>(p: Promise<Result<Prepared<T>>>): Promise<string> {
 describe('a remote lead is refused the tools outside the six, and nothing runs', () => {
   it('list_machines: not_in_session, before the tool itself answers for no network', async () => {
     const w = world();
-    expect(await answerOf(w.machines.prepareListMachines(remote, {}))).toBe('not_in_session');
+    expect(await answerOf(w.machines.prepareListMachines(remote, {}, ctx))).toBe('not_in_session');
   });
 
   it('open_file: not_in_session, and it never reaches the path or the open', async () => {

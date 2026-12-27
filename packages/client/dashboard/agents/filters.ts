@@ -6,6 +6,7 @@ import { pickedFilter } from '../picked-filter';
 import { type AgentQuery, programOf, type SpaceView } from './agent-tree';
 import { AGENTS_STR } from './agents-strings';
 import type { SpaceItem } from './space-library';
+import { readPeople } from './table-model';
 
 type Option = { value: string; label: string };
 
@@ -28,7 +29,7 @@ export function agentFilter(
   change: (query: AgentQuery) => void,
 ): Filter {
   const sessions = directory.sessions.filter((entry) => space === null || entry.space === space);
-  const people = new Map(directory.people.map((person) => [person.id, person.name]));
+  const nameOf = readPeople(directory);
   const networkOf = new Map(directory.spaces.map((entry) => [entry.id, entry.network]));
   const here = new Set(sessions.map(({ machine }) => machine));
   const used = directory.machines.filter(({ id }) => here.has(id));
@@ -48,7 +49,7 @@ export function agentFilter(
     {
       id: 'person',
       label: AGENTS_STR.person,
-      options: used.map(({ owner }) => ({ value: owner, label: people.get(owner) ?? '' })),
+      options: used.map(({ owner }) => ({ value: owner, label: nameOf(owner) })),
     },
     {
       id: 'machine',

@@ -126,7 +126,7 @@ export function DesktopSignInDialog({
     if (status?.state === 'signed-in') close();
   }, [status?.state, close]);
   return (
-    <ModalLayer onDismiss={close}>
+    <ModalLayer pops onDismiss={close}>
       <div ref={ref} className="confirm" role="dialog" aria-modal aria-labelledby={titleId}>
         <div className="confirm__head">
           <span id={titleId} className="confirm__title">

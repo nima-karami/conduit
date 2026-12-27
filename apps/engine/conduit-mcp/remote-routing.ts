@@ -15,7 +15,7 @@ import {
   toolError,
 } from '@conduit/workspace/conduit-mcp/types';
 import type { AskSummary } from '@conduit/workspace/conduit-mcp/ui-types';
-import type { MachineView } from '@conduit/workspace/contracts/machines';
+import type { ListMachinesOutput, MachineView } from '@conduit/workspace/contracts/machines';
 import { parseAddress } from '@conduit/workspace/network/addresses';
 import type { WaitReading } from './session-waits';
 import type { DirectoryEntry, StructuredOutput } from './tools';
@@ -133,8 +133,13 @@ export interface NetworkPort {
   /** What that machine lets me do, not what I let it do. */
   peerCapabilitiesOf(machineId: string): Capabilities | null;
   onChange(listener: () => void): () => void;
-  /** Every machine I may use, with its state, meta and session count (list_machines). */
+  /** Every machine I may use, with its state, meta and session count. */
   listMachines(): MachineView[];
+  /**
+   * The same with this machine, what each has and how busy it is (list_machines). Numbers that don't
+   * come in time are null; it never fails for want of them. `mayOpen`: the asking agent may open sessions.
+   */
+  measuredMachines(ask: { mayOpen: boolean; signal: AbortSignal }): Promise<ListMachinesOutput>;
   /** This machine's name, shown to a remote lead that must be answered here (remote_ask). */
   selfName(): string;
   ownLinkName(machineId: string): string | undefined;

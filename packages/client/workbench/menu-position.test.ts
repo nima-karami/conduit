@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { anchorPopover, clampMenuPosition, selectMenuMinWidth, triggerMenu } from './menu-position';
+import {
+  anchorPopover,
+  clampMenuPosition,
+  joinPopover,
+  selectMenuMinWidth,
+  triggerMenu,
+} from './menu-position';
 
 // Pure viewport-clamp positioning for the shared context menu.
 // Given the requested cursor position, the measured menu size, and the
@@ -98,5 +104,38 @@ describe('selectMenuMinWidth', () => {
     [120, 12, 0],
   ])('fits a %dpx trigger in a %dpx viewport', (trigger, viewport, expected) => {
     expect(selectMenuMinWidth(trigger, viewport)).toBe(expected);
+  });
+});
+
+describe('joinPopover', () => {
+  const viewport = { width: 1000, height: 800 };
+  const host = { left: 300, right: 460, top: 100, bottom: 138 };
+  const down = { align: 'end', side: 'below' } as const;
+
+  it('is as wide as its control where it is hardly wider', () => {
+    const at = joinPopover(host, { width: 170, height: 200 }, viewport, down);
+    expect(at).toMatchObject({ side: 'below', x: 300, y: 138, straight: true, room: 654 });
+  });
+  it('keeps one side in line where it is wider, the other one where that does not fit', () => {
+    const wide = { width: 260, height: 200 };
+    expect(joinPopover(host, wide, viewport, down)).toMatchObject({ x: 200, straight: false });
+    const near = { ...host, left: 20, right: 180 };
+    expect(joinPopover(near, wide, viewport, down)).toMatchObject({ x: 20 });
+  });
+  it('goes up where there is no room below, and stays there while it is open', () => {
+    const low = { ...host, top: 700, bottom: 738 };
+    const size = { width: 160, height: 200 };
+    expect(joinPopover(low, size, viewport, down)).toMatchObject({ side: 'above', y: 500 });
+    const less = { width: 160, height: 30 };
+    const held = joinPopover(low, less, viewport, { ...down, held: 'above' });
+    expect(held).toMatchObject({ side: 'above', y: 670 });
+  });
+  it('takes the side with more room when it fits on neither', () => {
+    const at = joinPopover(host, { width: 160, height: 2000 }, viewport, down);
+    expect(at).toMatchObject({ side: 'below', room: 654 });
+  });
+  it('is not joined where the two cannot touch', () => {
+    const wide = { width: 990, height: 200 };
+    expect(joinPopover(host, wide, viewport, down)).toBeNull();
   });
 });

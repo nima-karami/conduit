@@ -1,6 +1,7 @@
 /** What the two take-control scenarios share: Sam in a browser at an agent on the owner's computer. */
 import assert from 'node:assert/strict';
 import { fixtureMkdtemp, logicalLines, openSession, phase, pollUntil } from '../harness.mjs';
+import { openAgentOnMachine } from './dashboard.mjs';
 import { observeTerminals, withSharedMachine } from './people.mjs';
 import { visibleBox } from './visible-box.mjs';
 import { webAccount, webCloud } from './web-account.mjs';
@@ -34,7 +35,7 @@ export const click = async (page, locator, name) => {
  * Runs `steps` once Sam has the agent open and the owner, at the machine itself, has control.
  */
 export function takeControl(label, steps) {
-  const control = async ({ page: owner, guest, cloud, owner: { network }, local, directory }) => {
+  const control = async ({ page: owner, guest, cloud, owner: { network }, local }) => {
     await observeTerminals(owner);
     const session = await openSession(owner, { path: fixtureMkdtemp('take-control-') });
     const share = (level) =>
@@ -56,7 +57,6 @@ export function takeControl(label, steps) {
         },
       );
     await share('control');
-    const machine = (await directory()).machines.find((m) => m.id === local).name;
 
     /** Real keys, in whichever window is in front. */
     const typeIn = async (page, text) => {
@@ -87,17 +87,14 @@ export function takeControl(label, steps) {
         };
 
         phase('the owner types at the machine itself, and Sam opens the agent in a browser');
-        await owner.getByRole('button', { name: 'Editor', exact: true }).click();
+        await owner.getByRole('radio', { name: 'Editor', exact: true }).click();
         await arrives(owner, 'o1');
         await sam
           .getByRole('navigation', { name: 'Dashboard' })
           .getByRole('button', { name: /^Machines\b/ })
           .click();
         const title = (await guest.directory()).sessions.find((s) => s.session === session).title;
-        await sam
-          .getByRole('article', { name: machine, exact: true })
-          .getByRole('button', { name: title, exact: true })
-          .click();
+        await openAgentOnMachine(sam, { id: local }, title);
         await onTop(sam, take(sam), 'Take control for Sam');
         await onTop(sam, picture(sam, 'Owner'), 'The picture of the owner');
         await steps({ owner, sam, share, arrives, typeIn, printed, goesNowhere });

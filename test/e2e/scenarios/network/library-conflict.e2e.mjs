@@ -282,7 +282,7 @@ try {
                 const section = readerPage.getByRole('region', { name: 'Library', exact: true });
                 await section.getByRole('button', { name: 'More', exact: true }).click();
                 await readerPage.getByRole('menu').getByText(networkName, { exact: true }).click();
-                await readerNav.getByRole('button', { name: /^Changes(?:\s|$)/ }).click();
+                await readerPage.getByRole('tab', { name: /^Changes/ }).click();
                 await readerPage.getByRole('button', { name: /Clarify the code review/ }).click();
                 await visibleBox(
                   readerPage,

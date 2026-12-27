@@ -165,11 +165,13 @@ export function createDevices(ctx: CloudContext, origin: string, signer: Signer)
             ?.n,
         );
         check(ctx.devicesOf(person).length < (browserCount ? 50 : 49), 'limit');
-        db.prepare('INSERT INTO devices(id,kind,person,seen) VALUES(?,?,?,?)').run(
+        const now = clock();
+        db.prepare('INSERT INTO devices(id,kind,person,seen,added) VALUES(?,?,?,?,?)').run(
           id,
           kind,
           person,
-          clock(),
+          now,
+          kind === 'engine' ? now : null,
         );
       }
       check(

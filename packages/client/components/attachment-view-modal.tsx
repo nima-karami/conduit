@@ -86,7 +86,7 @@ export function AttachmentViewModal({
   }
 
   return (
-    <ModalLayer onDismiss={close}>
+    <ModalLayer pops onDismiss={close}>
       <div
         ref={dialogRef}
         className="modal mcpmsg-attview"

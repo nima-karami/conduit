@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent } from 'storybook/test';
+import { expect, fn, screen, userEvent } from 'storybook/test';
 import { NeedsYouMenu } from '../../../../../packages/client/attention/needs-you-menu';
 import {
   filterOptions,
@@ -31,7 +31,7 @@ export const Open: Story = {
   play: async ({ canvas }) => {
     const name = 'Sort, filter and show';
     await userEvent.click(await canvas.findByRole('button', { name }));
-    await expect(await canvas.findByRole('menu', { name })).toBeVisible();
+    await expect(await screen.findByRole('menu', { name })).toBeVisible();
   },
 };
 export const MachineFilter: Story = {

@@ -44,6 +44,7 @@ import {
   withOffline,
 } from '../network.fake';
 import { createFakeMachineCalls } from './machine-calls.fake';
+import { cloudWithFacts, facts, load } from './machine-facts.fake';
 import { machinesSection } from './section';
 
 let width = 1440;
@@ -116,6 +117,7 @@ beforeEach(() => {
   h.machine = calls.on;
   h.links = null;
   root = createRoot(document.body.appendChild(document.createElement('div')));
+  localStorage.clear();
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -125,20 +127,42 @@ afterEach(async () => {
 });
 
 const main = () => document.querySelector('main') as HTMLElement;
-const card = (name: string) => {
-  const found = [...document.querySelectorAll<HTMLElement>('.machine-card')].find(
-    (el) => el.querySelector('h2')?.textContent === name,
-  );
-  if (!found) throw new Error(`no card ${name}`);
+const rows = () => [...document.querySelectorAll<HTMLElement>('.machine-row')];
+const names = () => rows().map((el) => el.querySelector('.machine-row__title')?.textContent);
+const row = (name: string) => {
+  const found = rows().find((el) => el.dataset.name === name);
+  if (!found) throw new Error(`no row ${name}`);
   return found;
 };
+const cell = (name: string, column: string) =>
+  row(name).querySelector<HTMLElement>(`[data-column="${column}"]`);
+const menu = () => document.querySelector('[role="menu"]') as HTMLElement;
+const items = () =>
+  [...menu().querySelectorAll<HTMLElement>('[role^="menuitem"]')].map((el) => el.textContent);
+const openRowMenu = (name: string) => click(named(`More for ${name}`, row(name)));
+/** What the row's menu holds, and shut again. */
+const offered = async (name: string) => {
+  await openRowMenu(name);
+  const found = items();
+  await openRowMenu(name);
+  return found;
+};
+const choose = async (name: string, item: string) => {
+  await openRowMenu(name);
+  await click(named(item, menu()));
+};
+const updating = (name: string) => row(name).querySelector('[aria-label="Updating"]') !== null;
+const press = (el: Element, key: string, over: KeyboardEventInit = {}) =>
+  act(async () => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...over }));
+  });
 const controls = (within: ParentNode) =>
   [...within.querySelectorAll<HTMLElement>('button, [role="menuitem"], [role="switch"]')].map(
     (el) => el.getAttribute('aria-label') ?? el.textContent,
   );
 const named = (name: string, within: ParentNode = document) => {
   const found = [
-    ...within.querySelectorAll<HTMLElement>('button, input, [role="menuitem"], [role="switch"]'),
+    ...within.querySelectorAll<HTMLElement>('button, input, [role^="menuitem"], [role="switch"]'),
   ].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === name);
   if (!found) throw new Error(`nothing named ${name} among ${controls(within).join(', ')}`);
   return found;
@@ -179,50 +203,267 @@ const gate = () => {
 };
 
 describe('the list', () => {
-  it('a card each, with the agents there; the navigation counts them', async () => {
-    await show();
-    expect([...document.querySelectorAll('.machine-card h2')].map(text)).toEqual([
-      'Laptop',
-      'Workstation',
-      'Mac',
-      'Sam’s laptop',
-      'Sam’s server',
-    ]);
-    expect(text(card('Workstation'))).toContain('Payment tests');
+  /** Laptop busiest, Mac idlest; Workstation has said nothing. */
+  const measured = () => [
+    facts(MACHINES.laptop, { load: load(62, 30, 32), days: 300 }),
+    facts(MACHINES.mac, { load: load(6, 9, 24), days: 45 }),
+    facts(MACHINES.sams, { load: load(40, 11, 16), days: null }),
+    facts(MACHINES.workstation, { days: 510 }),
+  ];
+  const withNumbers = (known = measured(), over: { directory?: Directory } = {}) =>
+    show(LIST, createFakeNetwork({ cloud: cloudWithFacts(known), ...over }));
+
+  it('a row each, least busy first, unknown and locked last; the navigation counts them', async () => {
+    await withNumbers();
+    expect(names()).toEqual(['Mac', 'Sam’s laptop', 'Laptop', 'Workstation', 'Sam’s server']);
     expect(text(document.querySelector('.dash__item'))).toBe('Machines5');
+    expect(text(cell('Mac', 'processor'))).toBe('6%');
+    expect(text(cell('Mac', 'memory'))).toBe('9 / 24 GB');
+    expect(text(cell('Mac', 'added'))).toBe('45d');
+    expect(text(cell('Laptop', 'added'))).toBe('10mo');
+    expect(text(cell('Workstation', 'added'))).toBe('1.4y');
+    expect(text(cell('Sam’s laptop', 'added'))).toBe('');
+    expect(text(cell('Workstation', 'processor'))).toBe('');
+    expect(text(cell('Workstation', 'agents'))).toBe('2');
+    expect(cell('Laptop', 'memory')?.querySelector('.load-bar--full')).not.toBeNull();
+    expect(row('Laptop').closest('[role="grid"]')).not.toBeNull();
+    expect([...document.querySelectorAll('[role="columnheader"]')].map(text)).toEqual([
+      'Machine',
+      'Programs',
+      'Processor',
+      'Memory',
+      'Agents',
+      'Person',
+      'Added',
+    ]);
+  });
+
+  it('shows the programs a machine has, and which are not signed in', async () => {
+    await show();
+    expect(
+      [...row('Workstation').querySelectorAll('.machine-row__program')].map((el) =>
+        el.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Claude Code', 'Codex, not signed in']);
+  });
+
+  it('offline comes after online in either direction, and says so', async () => {
+    const directory = withOffline(demoDirectory, MACHINES.mac);
+    await withNumbers(measured(), { directory });
+    const ordered = ['Sam’s laptop', 'Laptop', 'Workstation', 'Mac', 'Sam’s server'];
+    expect(names()).toEqual(ordered);
+    expect(text(cell('Mac', 'processor'))).toBe('Offline');
+    expect(text(cell('Mac', 'memory'))).toBe('');
+    await click(named('Processor', main()));
+    expect(names()).toEqual(['Laptop', 'Sam’s laptop', 'Workstation', 'Mac', 'Sam’s server']);
+  });
+
+  it('keeps its order while the numbers change, and takes it again on a sort', async () => {
+    vi.useFakeTimers();
+    let known = measured();
+    const cloud: CloudReply = (route, request) => cloudWithFacts(known)(route, request);
+    await show(LIST, createFakeNetwork({ cloud }));
+    const before = names();
+    known = known.map((one) =>
+      one.id === MACHINES.mac ? { ...one, load: load(99, 23, 24) } : one,
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(text(cell('Mac', 'processor'))).toBe('99%');
+    expect(names()).toEqual(before);
+    await click(named('Processor', main()));
+    await click(named('Processor', main()));
+    expect(names()).toEqual(['Sam’s laptop', 'Laptop', 'Mac', 'Workstation', 'Sam’s server']);
+  });
+
+  it('a Cloud that knows nothing of facts leaves those cells empty', async () => {
+    await show();
+    expect(names()).toEqual(['Laptop', 'Mac', 'Sam’s laptop', 'Workstation', 'Sam’s server']);
+    for (const column of ['processor', 'memory', 'added'])
+      expect(text(cell('Mac', column))).toBe('');
+  });
+
+  it('remembers the sort on this device', async () => {
+    await show();
+    await click(named('Machine', main()));
+    await click(named('Machine', main()));
+    expect(JSON.parse(localStorage.getItem('conduit.machines.view') ?? '{}').all.sort).toEqual({
+      column: 'name',
+      reversed: true,
+    });
+    expect(names()[0]).toBe('Workstation');
+  });
+
+  it('groups by person', async () => {
+    await show();
+    await click(named('Group'));
+    await click(named('Person', menu()));
+    expect([...document.querySelectorAll('.dtable__group h2')].map(text)).toEqual(['Sam', 'You']);
+    expect(cell('Mac', 'person')).toBeNull();
+  });
+
+  it('filters by program', async () => {
+    const [laptop, ...others] = demoDirectory.machines;
+    const agents = [{ cli: 'opencode', state: 'ready', firstMessage: true, version: null }];
+    const directory = {
+      ...demoDirectory,
+      machines: [{ ...laptop, agents } as typeof laptop, ...others],
+    };
+    await show(LIST, createFakeNetwork({ directory }));
+    await click(named('Filter'));
+    await click(named('OpenCode'));
+    expect(names()).toEqual(['Laptop']);
+  });
+
+  it('a column can be taken away', async () => {
+    await show();
+    await click(named('More', main()));
+    await click(named('Memory', menu()));
+    expect(cell('Mac', 'memory')).toBeNull();
   });
 
   it('a locked machine shows its name and owner and nothing else', async () => {
-    await show();
-    const locked = card('Sam’s server');
-    expect(controls(locked)).toEqual(['Sam’s server', 'Ask for access']);
-    expect(text(locked)).toBe('Sam’s serverAskS');
+    await withNumbers();
+    const locked = row('Sam’s server');
+    expect(controls(locked)).toEqual(['Ask for access']);
+    expect(text(locked)).toBe('Sam’s serverSAsk');
     expect(locked.querySelector('.person-mark')?.getAttribute('aria-label')).toBe('Sam');
+    expect(locked.querySelector('.lucide-lock')).not.toBeNull();
     expect(calls.asked.some(([machine]) => machine === MACHINES.build)).toBe(false);
   });
 
-  it('opens a machine by its name and an agent by its own', async () => {
+  it('opens a machine by a click on its row, or Enter', async () => {
     await show();
-    await click(named('Deploy pipeline', card('Workstation')));
-    expect(go).toHaveBeenLastCalledWith({
-      view: 'editor',
-      session: qualify(MACHINES.workstation, 'deploy'),
-    });
-    await click(named('Workstation', card('Workstation')));
+    await click(row('Workstation'));
     expect(go).toHaveBeenLastCalledWith(at(MACHINES.workstation));
+    await click(document.querySelector('.dash__item') as HTMLElement);
+    const grid = main().querySelector<HTMLElement>('[role="grid"]') as HTMLElement;
+    await act(async () => grid.focus());
+    await press(grid, 'ArrowDown');
+    await press(grid, 'Enter');
+    expect(go).toHaveBeenLastCalledWith(at(MACHINES.mac));
   });
 
-  it('many agents on one machine show a few and how many more', async () => {
-    const [first] = demoDirectory.sessions;
-    const sessions = Array.from({ length: 40 }, (_, i) => ({
-      ...first,
-      session: `s${i}`,
-      title: `Agent ${i}`,
-    }));
-    await show(LIST, createFakeNetwork({ directory: { ...demoDirectory, sessions } }));
-    expect(card('Laptop').querySelectorAll('li')).toHaveLength(6);
-    await click(named('35 more', card('Laptop')));
-    expect(go).toHaveBeenLastCalledWith(at(MACHINES.laptop));
+  it('my machine’s menu has everything, and New agent here is for it', async () => {
+    const network = await show();
+    expect(await offered('Workstation')).toEqual([
+      'New agent here',
+      'Rename',
+      'Change icon',
+      'Share',
+      'Settings',
+      'Remove',
+    ]);
+    await choose('Workstation', 'New agent here');
+    await choose('Workstation', 'Share');
+    expect(network.asked).toEqual([
+      ['newAgent', { machine: MACHINES.workstation }],
+      ['share', { kind: 'machine', id: MACHINES.workstation }],
+    ]);
+  });
+
+  it('the keyboard opens the menu, on this computer without its id', async () => {
+    const network = createFakeNetwork({ thisMachine: MACHINES.laptop });
+    await show(LIST, network);
+    const grid = main().querySelector<HTMLElement>('[role="grid"]') as HTMLElement;
+    await act(async () => grid.focus());
+    await press(grid, 'F10', { shiftKey: true });
+    await click(named('New agent here', menu()));
+    expect(network.asked).toEqual([['newAgent', {}]]);
+  });
+
+  it('an offline machine can’t be renamed, set up or started on, and says why', async () => {
+    await show(LIST, createFakeNetwork({ directory: withOffline(demoDirectory, MACHINES.mac) }));
+    await openRowMenu('Mac');
+    for (const name of ['New agent here', 'Rename', 'Settings'])
+      expect((named(name, menu()) as HTMLButtonElement).disabled).toBe(true);
+    expect((named('Remove', menu()) as HTMLButtonElement).disabled).toBe(false);
+    const pen = named('Rename Mac', row('Mac'));
+    expect(pen.title).toBe('Mac is offline');
+    await click(pen);
+    expect(row('Mac').querySelector('input')).toBeNull();
+  });
+
+  it('someone else’s machine offers only New agent here, and only with control and start', async () => {
+    await show();
+    expect(controls(row('Sam’s laptop'))).toEqual([]);
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    const directory = changeMachine(MACHINES.sams, { access: 'control-start' });
+    await show(LIST, createFakeNetwork({ directory }));
+    expect(controls(row('Sam’s laptop'))).toEqual(['More for Sam’s laptop']);
+    expect(await offered('Sam’s laptop')).toEqual(['New agent here']);
+  });
+
+  it('renames in place: Enter saves, Escape leaves, leaving the field saves', async () => {
+    await show();
+    const field = () => row('Mac').querySelector('input') as HTMLInputElement;
+    await click(named('Rename Mac', row('Mac')));
+    await press(field(), 'Escape');
+    expect(calls.asked.some(([, what]) => what === 'change')).toBe(false);
+    await choose('Mac', 'Rename');
+    await type(field(), 'Studio');
+    await press(field(), 'Enter');
+    expect(calls.asked).toContainEqual([MACHINES.mac, 'change', { set: 'name', to: 'Studio' }]);
+    expect(go).not.toHaveBeenCalled();
+    expect(names()).toContain('Studio');
+  });
+
+  it('leaving the field saves, and a name the machine didn’t take comes back', async () => {
+    await show();
+    calls.refuse.add('change');
+    await click(named('Rename Mac', row('Mac')));
+    const field = row('Mac').querySelector('input') as HTMLInputElement;
+    await type(field, 'Studio');
+    await act(async () => field.blur());
+    expect(toasts()).toEqual(['Couldn’t rename Mac']);
+    expect(names()).toContain('Mac');
+  });
+
+  it('the owner picks one of ten icons, also while the machine is off', async () => {
+    const seen: [string, unknown][] = [];
+    const known = cloudWithFacts(measured());
+    const cloud: CloudReply = (route, request) => {
+      seen.push([route, request]);
+      return known(route, request);
+    };
+    const directory = withOffline(demoDirectory, MACHINES.mac);
+    await show(LIST, createFakeNetwork({ cloud, directory }));
+    expect(row('Sam’s laptop').querySelector('[data-icon-of]')).toBeNull();
+    await click(named('Change the icon of Mac', row('Mac')));
+    expect(menu().querySelectorAll('[role="menuitemradio"]')).toHaveLength(10);
+    expect(document.activeElement).toBe(named('Monitor', menu()));
+    await press(document.activeElement as Element, 'ArrowRight');
+    await press(document.activeElement as Element, 'ArrowDown');
+    expect(document.activeElement).toBe(named('Lab', menu()));
+    await click(document.activeElement as HTMLElement);
+    expect(seen).toContainEqual([
+      'PUT machines/:id/icon',
+      { params: { id: MACHINES.mac }, body: { icon: 'lab' } },
+    ]);
+    expect(menu()).toBeNull();
+    await choose('Mac', 'Change icon');
+    expect(named('Lab', menu()).getAttribute('aria-checked')).toBe('true');
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it('an icon the Cloud didn’t take says so', async () => {
+    await show();
+    await click(named('Change the icon of Mac', row('Mac')));
+    await click(named('Star', menu()));
+    expect(toasts()).toEqual(['Couldn’t save this']);
+  });
+
+  it('Remove asks first', async () => {
+    await show();
+    await choose('Mac', 'Remove');
+    expect(text(asking())).toContain('Remove Mac?');
+    expect(document.activeElement).toBe(named('Cancel', asking()));
+  });
+
+  it('Settings opens the machine’s settings', async () => {
+    await show();
+    await choose('Mac', 'Settings');
+    expect(text(dialog())).toContain('Mac settings');
   });
 
   it('Update shows only where there is one, and asks only my own machines that are on', async () => {
@@ -232,10 +473,10 @@ describe('the list', () => {
       [MACHINES.workstation, 'settings'],
       [MACHINES.mac, 'settings'],
     ]);
-    expect(controls(card('Workstation'))).not.toContain('Update');
-    await click(named('Update', card('Mac')));
+    expect(await offered('Workstation')).not.toContain('Update');
+    await choose('Mac', 'Update');
     expect(calls.asked).toContainEqual([MACHINES.mac, 'update', '0.84.0']);
-    expect(controls(card('Mac'))).not.toContain('Update');
+    expect(await offered('Mac')).not.toContain('Update');
   });
 
   describe('while the list stays open', () => {
@@ -258,7 +499,7 @@ describe('the list', () => {
       await show();
       found();
       await wait(5 * 60_000);
-      expect(named('Update', card('Workstation'))).toBeDefined();
+      expect(await offered('Workstation')).toContain('Update');
     });
 
     it('a failed repeat keeps the button', async () => {
@@ -267,7 +508,7 @@ describe('the list', () => {
       calls.refuse.add('settings');
       await wait(5 * 60_000);
       expect(reads()).toBeGreaterThan(before);
-      expect(named('Update', card('Mac'))).toBeDefined();
+      expect(await offered('Mac')).toContain('Update');
     });
 
     it('a hidden window asks nothing, and is read again when it is back', async () => {
@@ -279,7 +520,7 @@ describe('the list', () => {
       expect(reads()).toBe(before);
       await turn('visible');
       expect(reads()).toBe(before * 2);
-      expect(named('Update', card('Workstation'))).toBeDefined();
+      expect(await offered('Workstation')).toContain('Update');
     });
 
     it('a machine that hasn’t answered isn’t asked a second time', async () => {
@@ -309,22 +550,25 @@ describe('the list', () => {
   it('an update that fails says so and can be tried again', async () => {
     await show();
     calls.refuse.add('update');
-    await click(named('Update', card('Mac')));
+    await choose('Mac', 'Update');
     expect(toasts()).toEqual(['Couldn’t update Mac']);
-    expect((named('Update', card('Mac')) as HTMLButtonElement).disabled).toBe(false);
+    expect(await offered('Mac')).toContain('Update');
   });
 
   it('an update stays under way until the machine has it', async () => {
     vi.useFakeTimers();
     const network = await show();
     calls.slow.add(MACHINES.mac);
-    await click(named('Update', card('Mac')));
+    await choose('Mac', 'Update');
     await act(async () => vi.advanceTimersByTimeAsync(20_000));
-    expect(named('Updating', card('Mac')).getAttribute('aria-disabled')).toBe('true');
+    expect(updating('Mac')).toBe(true);
+    await openRowMenu('Mac');
+    expect((named('Updating', menu()) as HTMLButtonElement).disabled).toBe(true);
+    await openRowMenu('Mac');
     calls.set(MACHINES.mac, { updating: undefined, update: null });
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(controls(card('Mac'))).not.toContain('Updating');
-    expect(controls(card('Mac'))).not.toContain('Update');
+    expect(updating('Mac')).toBe(false);
+    expect(await offered('Mac')).not.toContain('Update');
     const asked = calls.asked.length;
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(calls.asked.length).toBe(asked);
@@ -337,20 +581,22 @@ describe('the list', () => {
         ),
       }),
     );
-    expect(controls(card('Mac'))).toContain('Update');
+    expect(await offered('Mac')).toContain('Update');
   });
 
-  it('one that didn’t install says which, on the card and the page, and can be tried again', async () => {
+  const note = (name: string, label: string) =>
+    row(name).querySelector(`[role="img"][aria-label="${label}"]`);
+
+  it('one that didn’t install says which, on the row and the page, and can be tried again', async () => {
     vi.useFakeTimers();
     await show();
-    expect(text(main())).not.toContain('didn’t install');
     calls.slow.add(MACHINES.mac);
-    await click(named('Update', card('Mac')));
+    await choose('Mac', 'Update');
     calls.set(MACHINES.mac, { updating: undefined, updateFailed: { version: '0.84.0' } });
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(text(card('Mac'))).toContain('0.84.0 didn’t install');
-    expect(named('Update', card('Mac'))).toBeDefined();
-    await click(named('Mac', card('Mac')));
+    expect(note('Mac', '0.84.0 didn’t install')).not.toBeNull();
+    expect(await offered('Mac')).toContain('Update');
+    await click(row('Mac'));
     expect(text(main())).toContain('0.84.0 didn’t install');
     await click(named('Update', main()));
     expect(calls.asked.filter(([, what]) => what === 'update')).toHaveLength(2);
@@ -361,16 +607,16 @@ describe('the list', () => {
     vi.useFakeTimers();
     await show();
     calls.slow.add(MACHINES.mac);
-    await click(named('Update', card('Mac')));
+    await choose('Mac', 'Update');
     calls.refuse.add('settings');
     await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000));
-    expect(controls(card('Mac'))).toContain('Updating');
+    expect(updating('Mac')).toBe(true);
     const asked = calls.asked.length;
     for (let i = 0; i < 90; i++) {
       await act(async () => vi.advanceTimersByTimeAsync(4000));
       expect(toasts()).toEqual([]);
     }
-    expect(controls(card('Mac'))).not.toContain('Updating');
+    expect(updating('Mac')).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(calls.asked.length - asked).toBeLessThan(80);
   });
@@ -379,8 +625,8 @@ describe('the list', () => {
     vi.useFakeTimers();
     calls.set(MACHINES.mac, { updating: { version: '0.84.0', since: 1 } });
     await show();
-    await click(named('Updating', card('Mac')));
-    await click(named('Mac', card('Mac')));
+    expect(updating('Mac')).toBe(true);
+    await click(row('Mac'));
     expect(text(main().querySelector('dl'))).toContain('Updating');
     expect(calls.asked.some(([, what]) => what === 'update')).toBe(false);
     calls.set(MACHINES.mac, { updating: undefined, update: null });
@@ -392,12 +638,12 @@ describe('the list', () => {
     vi.useFakeTimers();
     calls.set(MACHINES.mac, { updateFailed: { version: '0.84.0' } });
     await show();
-    expect(text(card('Mac'))).toContain('0.84.0 didn’t install');
+    expect(note('Mac', '0.84.0 didn’t install')).not.toBeNull();
     calls.slow.add(MACHINES.mac);
-    await click(named('Update', card('Mac')));
+    await choose('Mac', 'Update');
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(text(card('Mac'))).not.toContain('didn’t install');
-    expect(controls(card('Mac'))).toContain('Updating');
+    expect(note('Mac', '0.84.0 didn’t install')).toBeNull();
+    expect(updating('Mac')).toBe(true);
   });
 
   it('an update whose answer is lost is looked up before it is called failed', async () => {
@@ -405,11 +651,11 @@ describe('the list', () => {
     await show();
     calls.slow.add(MACHINES.mac);
     calls.lost.add('update');
-    await click(named('Update', card('Mac')));
-    expect(controls(card('Mac'))).toContain('Updating');
+    await choose('Mac', 'Update');
+    expect(updating('Mac')).toBe(true);
     calls.set(MACHINES.mac, { updating: undefined, update: null });
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(controls(card('Mac'))).not.toContain('Update');
+    expect(await offered('Mac')).not.toContain('Update');
     expect(toasts()).toEqual([]);
   });
 
@@ -417,11 +663,11 @@ describe('the list', () => {
     vi.useFakeTimers();
     await show();
     calls.slow.add(MACHINES.mac);
-    await click(named('Update', card('Mac')));
+    await choose('Mac', 'Update');
     calls.set(MACHINES.mac, { updating: undefined });
     await act(async () => vi.advanceTimersByTimeAsync(6000));
     expect(toasts()).toEqual(['Couldn’t update Mac']);
-    expect(controls(card('Mac'))).toContain('Update');
+    expect(await offered('Mac')).toContain('Update');
   });
 
   it('an update that never reached the machine says so within about a minute', async () => {
@@ -429,46 +675,30 @@ describe('the list', () => {
     await show();
     calls.refuse.add('update');
     calls.refuse.add('settings');
-    await click(named('Update', card('Mac')));
+    await choose('Mac', 'Update');
     expect(toasts()).toEqual([]);
     await act(async () => vi.advanceTimersByTimeAsync(61_000));
     expect(toasts()).toEqual(['Couldn’t update Mac']);
-    expect(controls(card('Mac'))).not.toContain('Updating');
+    expect(updating('Mac')).toBe(false);
   });
 
   it('a machine that needs repair says how, and offers no update that would fail again', async () => {
     calls.set(MACHINES.mac, { updateFailed: { version: '0.84.0', reason: 'repair_required' } });
     await show();
     const how = 'Run the installer on Mac to repair Conduit.';
-    expect(text(card('Mac'))).toContain(how);
-    expect(controls(card('Mac'))).not.toContain('Update');
-    await click(named('Mac', card('Mac')));
+    expect(note('Mac', how)).not.toBeNull();
+    expect(await offered('Mac')).not.toContain('Update');
+    await click(row('Mac'));
     expect(text(main())).toContain(how);
     await click(named('More'));
     expect(controls(document)).not.toContain('Update');
-  });
-
-  it('Update keeps the keyboard while it runs, and hands it to the machine after', async () => {
-    vi.useFakeTimers();
-    await show();
-    calls.slow.add(MACHINES.mac);
-    named('Update', card('Mac')).focus();
-    await click(named('Update', card('Mac')));
-    const running = named('Updating', card('Mac')) as HTMLButtonElement;
-    expect(document.activeElement).toBe(running);
-    expect(running.disabled).toBe(false);
-    await click(running);
-    expect(calls.asked.filter(([, what]) => what === 'update')).toHaveLength(1);
-    calls.set(MACHINES.mac, { updating: undefined, update: null });
-    await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(document.activeElement).toBe(named('Mac', card('Mac')));
   });
 
   it('nobody reads on after leaving during an update', async () => {
     vi.useFakeTimers();
     await show();
     calls.slow.add(MACHINES.mac);
-    await click(named('Update', card('Mac')));
+    await choose('Mac', 'Update');
     await act(async () => root.render(null));
     const asked = calls.asked.length;
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
@@ -498,8 +728,8 @@ describe('the list', () => {
     const directory = { ...demoDirectory, machines: [...demoDirectory.machines, ...more] };
     await show(LIST, createFakeNetwork({ directory, cloud }));
     expect(reads.filter((route) => route === 'GET access-requests')).toHaveLength(1);
-    expect(text(card('Sam’s server'))).toContain('Asked');
-    expect(controls(card('Locked 1'))).toContain('Ask for access');
+    expect(text(row('Sam’s server'))).toContain('Asked');
+    expect(controls(row('Locked 1'))).toContain('Ask for access');
   });
 
   it('without a locked machine nobody reads the access requests', async () => {
@@ -511,22 +741,6 @@ describe('the list', () => {
     const machines = demoDirectory.machines.filter(({ access }) => access !== 'locked');
     await show(LIST, createFakeNetwork({ directory: { ...demoDirectory, machines }, cloud }));
     expect(reads).not.toContain('GET access-requests');
-  });
-
-  it('an offline machine says so once, on the card', async () => {
-    await show(LIST, createFakeNetwork({ directory: withOffline(demoDirectory, MACHINES.mac) }));
-    const marks = card('Mac').querySelectorAll('[role="img"][aria-label="Mac is offline"]');
-    expect(marks).toHaveLength(1);
-    expect(card('Mac').dataset.offline).toBe('true');
-  });
-
-  it('no agent programs is said, with a way to the page that installs them', async () => {
-    const agents = [{ cli: 'claude', state: 'not_installed', firstMessage: false, version: null }];
-    const directory = { ...changeMachine(MACHINES.mac, { agents }), sessions: [] };
-    await show(LIST, createFakeNetwork({ directory }));
-    expect(text(card('Mac'))).toContain('No agents installed');
-    await click(named('Install', card('Mac')));
-    expect(go).toHaveBeenLastCalledWith(at(MACHINES.mac));
   });
 
   it('asks for access once, and shows that it did', async () => {
@@ -546,22 +760,23 @@ describe('the list', () => {
       return answering(replies, seen)(route, sent);
     };
     await show(LIST, createFakeNetwork({ cloud }));
-    await click(named('Ask for access', card('Sam’s server')));
+    await click(named('Ask for access', row('Sam’s server')));
     expect(seen).toContainEqual([
       'POST access-requests',
       { body: { on: { kind: 'machine', id: MACHINES.build } } },
     ]);
-    expect(controls(card('Sam’s server'))).toEqual(['Sam’s server', 'Cancel your request']);
-    expect(text(card('Sam’s server'))).toContain('Asked');
+    expect(controls(row('Sam’s server'))).toEqual(['Cancel your request']);
+    expect(text(row('Sam’s server'))).toContain('Asked');
   });
 
   it('nothing matches, and Clear filters brings them back', async () => {
     await show();
-    await click(named('Search', main()));
+    await click(named('More', main()));
+    await click(named('Search', menu()));
     await type(document.querySelector('.dash input') as HTMLElement, 'zzz');
     expect(text(main())).toContain('Nothing matches');
     await click(named('Clear filters'));
-    expect(document.querySelectorAll('.machine-card')).toHaveLength(5);
+    expect(rows()).toHaveLength(5);
   });
 });
 
@@ -663,7 +878,7 @@ describe('a machine’s page', () => {
     await click(named('Remove'));
     await click(named('Remove', document.querySelector('[role="alertdialog"]') as HTMLElement));
     await click(document.querySelector('.dash__item') as HTMLElement);
-    await click(named('Laptop', card('Laptop')));
+    await click(row('Laptop'));
     go.mockClear();
     await act(async () => release());
     expect(go).not.toHaveBeenCalled();

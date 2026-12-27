@@ -80,7 +80,7 @@ export function RemoteAddFolder({
   };
 
   return (
-    <ModalLayer onDismiss={chosen === null ? onClose : back}>
+    <ModalLayer pops onDismiss={chosen === null ? onClose : back}>
       <div
         ref={dialogRef}
         className={`modal ${chosen === null ? 'fb-dialog' : 'fb-confirm'}`}

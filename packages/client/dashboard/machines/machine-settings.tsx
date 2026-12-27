@@ -53,7 +53,7 @@ export function MachineSettingsDialog({
     setSaving(false);
   };
   return (
-    <ModalLayer onDismiss={close}>
+    <ModalLayer pops onDismiss={close}>
       <div
         ref={frame}
         className="modal ns machine-settings"

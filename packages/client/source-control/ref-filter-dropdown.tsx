@@ -1,7 +1,8 @@
 import type { GitRef } from '@conduit/workspace/protocol';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ContextMenu, type MenuState } from '../components/context-menu';
-import { IconCheck, IconChevronDown } from '../icons';
+import { IconChevronDown } from '../icons';
+import { triggerMenu } from '../workbench/menu-position';
 
 const STR = {
   allRefs: 'All branches',
@@ -25,7 +26,7 @@ export function RefFilterDropdown({
   onRefFilter: (r: string | null) => void;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const [menuPos, setMenuPos] = useState<ReturnType<typeof triggerMenu> | null>(null);
   const onRefFilterRef = useRef(onRefFilter);
   useLayoutEffect(() => {
     onRefFilterRef.current = onRefFilter;
@@ -38,23 +39,20 @@ export function RefFilterDropdown({
   // refresh hands over a fresh refOptions array with the same refs (review r2).
   const namesKey = refOptions.map((r) => r.name).join('\0');
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: namesKey stands in for refOptions.
   const menu = useMemo((): MenuState | null => {
     if (!menuPos) return null;
-    const mark = (on: boolean) =>
-      on ? <IconCheck size={13} /> : <span className="gh__reffilter-checkpad" />;
     const names = namesKey ? namesKey.split('\0') : [];
     return {
       ...menuPos,
       items: [
         {
           label: STR.allRefs,
-          icon: mark(active === null),
+          current: active === null,
           onClick: () => onRefFilterRef.current(null),
         },
         ...names.map((name) => ({
           label: name,
-          icon: mark(active === name),
+          current: active === name,
           onClick: () => onRefFilterRef.current(name),
         })),
       ],
@@ -67,7 +65,7 @@ export function RefFilterDropdown({
       return;
     }
     const r = triggerRef.current?.getBoundingClientRect();
-    if (r) setMenuPos({ x: r.left, y: r.bottom + 2 });
+    if (r) setMenuPos(triggerMenu(r, 'below', 'start'));
   };
 
   return (

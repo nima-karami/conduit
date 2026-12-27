@@ -376,46 +376,6 @@ describe('request service: withdraw and list', () => {
   });
 });
 
-describe('request service: presence', () => {
-  it('away until a time ends at that time and records lastAway', () => {
-    const h = harness();
-    const until = new Date(T0 + HOUR).toISOString();
-    h.service.setAway(true, until);
-    expect(h.service.presence()).toMatchObject({ state: 'away', until });
-
-    h.c.advance(HOUR - 1);
-    expect(h.service.presence().state).toBe('away');
-
-    h.c.advance(1);
-    expect(h.service.presence()).toEqual({
-      state: 'here',
-      since: new Date(T0 + HOUR).toISOString(),
-      until: null,
-      lastAway: {
-        from: new Date(T0).toISOString(),
-        to: new Date(T0 + HOUR).toISOString(),
-      },
-    });
-  });
-
-  it('humanActive ends away', () => {
-    const h = harness();
-    h.service.setAway(true, null);
-    h.service.humanActive();
-    expect(h.service.presence()).toMatchObject({
-      state: 'here',
-      lastAway: { from: expect.any(String), to: expect.any(String) },
-    });
-  });
-
-  it('an invalid until is warned about and ignored', () => {
-    const h = harness();
-    h.service.setAway(true, 'soon');
-    expect(h.service.presence().state).toBe('here');
-    expect(h.warnings).toHaveLength(1);
-  });
-});
-
 describe('request service: expiry default', () => {
   it('a default at expiry with nobody waiting delivers answered_by default', async () => {
     const h = harness();
@@ -445,7 +405,6 @@ describe('request service: persistence', () => {
     const h = harness();
     void h.service.tools.requestInput(alice, ask({ title: 'A', wait_s: 0 }), key(1));
     void h.service.tools.requestInput(alice, ask({ title: 'B', wait_s: 0 }), key(2));
-    h.service.setAway(true, null);
 
     h.c.advance(PERSIST_COALESCE_MS - 1);
     expect(h.store.writes).toHaveLength(0);
@@ -453,7 +412,6 @@ describe('request service: persistence', () => {
     expect(h.store.writes).toHaveLength(1);
     const saved = JSON.parse(h.store.writes[0] ?? '{}');
     expect(saved.requests).toHaveLength(2);
-    expect(saved.presence.state).toBe('away');
 
     h.c.advance(10 * PERSIST_COALESCE_MS);
     expect(h.store.writes).toHaveLength(1);
@@ -467,7 +425,7 @@ describe('request service: persistence', () => {
       await release.promise;
       await write(text);
     });
-    h.service.setAway(true, null);
+    void h.service.tools.requestInput(alice, ask({ wait_s: 0 }), key(1));
     h.c.advance(PERSIST_COALESCE_MS);
     expect(h.store.io.write).toHaveBeenCalledTimes(1);
 
@@ -490,14 +448,32 @@ describe('request service: persistence', () => {
     h.store.io.write = async () => {
       throw new Error('disk full');
     };
-    h.service.setAway(true, null);
+    void h.service.tools.requestInput(alice, ask({ wait_s: 0 }), key(1));
     h.c.advance(PERSIST_COALESCE_MS);
     await flush();
     expect(h.warnings).toContain('requests.json could not be saved');
     h.store.io.write = ok;
     await h.service.stop();
     expect(h.store.writes).toHaveLength(1);
-    expect(JSON.parse(h.store.writes[0] ?? '{}').presence.state).toBe('away');
+    expect(JSON.parse(h.store.writes[0] ?? '{}').requests).toHaveLength(1);
+  });
+
+  it('keeps the requests of a file saved while away and drops its presence', async () => {
+    const earlier = harness();
+    void earlier.service.tools.requestInput(alice, ask({ title: 'A', wait_s: 0 }), key(1));
+    earlier.c.advance(PERSIST_COALESCE_MS);
+    await flush();
+    const presence = { state: 'away', since: new Date(T0).toISOString(), until: null };
+    const initial = JSON.stringify({ ...JSON.parse(earlier.store.current() ?? '{}'), presence });
+
+    const h = harness({ initial });
+    expect(h.service.ui().open).toMatchObject([{ title: 'A' }]);
+    h.service.onSessionDeleted('s-alice');
+    h.c.advance(PERSIST_COALESCE_MS);
+    await flush();
+    const saved = JSON.parse(h.store.writes.at(-1) ?? '{}');
+    expect(saved.requests).toMatchObject([{ title: 'A', state: 'orphaned' }]);
+    expect(saved).not.toHaveProperty('presence');
   });
 
   it('never writes after a newer file', async () => {
@@ -507,7 +483,6 @@ describe('request service: persistence', () => {
       'requests.json is from a newer version; requests will not be saved',
     );
     void h.service.tools.requestInput(alice, ask({ wait_s: 0 }), key(1));
-    h.service.setAway(true, null);
     h.c.advance(10_000);
     await h.service.stop();
     expect(h.store.writes).toHaveLength(0);

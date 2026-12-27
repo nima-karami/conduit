@@ -8,13 +8,15 @@ import {
 import { buildBrowserClient } from './browser-client.mjs';
 import { bundleBoundaries } from './bundle-boundaries.mjs';
 
-const [component, flag, out] = process.argv.slice(2);
+const [component, flag, out, only] = process.argv.slice(2);
 if (!out || flag !== '--out' || !['client', 'server'].includes(component))
   throw Error('Expected client or server --out <dir>');
+// `npm run dev:web` serves the app itself from source and takes only the files around it.
+const app = only !== '--without-app';
 await mkdir(out, { recursive: true });
 if (component === 'client') {
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));
-  for (const { path, contents } of (await buildBrowserClient({ version, out })).files) {
+  for (const { path, contents } of app ? (await buildBrowserClient({ version, out })).files : []) {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, contents);
   }

@@ -1,4 +1,4 @@
-export const libraryPageTitles = {
+const libraryPageTitles = {
   changes: 'Changes',
   history: 'History',
   machines: 'Machines',
@@ -6,7 +6,12 @@ export const libraryPageTitles = {
 };
 type Page = keyof typeof libraryPageTitles;
 
-export const libraryPages = (Object.keys(libraryPageTitles) as Page[]).map((id) => ({
-  id,
-  label: libraryPageTitles[id],
-}));
+const library = { view: 'dashboard', section: 'library' } as const;
+export const libraryTabs = [
+  { id: 'files', label: 'Files', place: library },
+  ...(Object.keys(libraryPageTitles) as Page[]).map((id) => ({
+    id,
+    label: libraryPageTitles[id],
+    place: { ...library, page: id },
+  })),
+];

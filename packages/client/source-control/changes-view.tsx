@@ -1,4 +1,3 @@
-import type { GitFailure } from '@conduit/protocol/git';
 import { folderKey } from '@conduit/workspace/folder-key';
 import { countNoun } from '@conduit/workspace/menu-selection';
 import type { ChangeDTO, DiffTabScope } from '@conduit/workspace/protocol';
@@ -18,6 +17,7 @@ import { middleClickProps } from '../middle-click';
 import { liftGhost } from '../motion/drag-ghost';
 import { Loading } from '../motion/loading';
 import { useSlidingFill } from '../motion/sliding-fill';
+import { type Group, useUnfolding } from '../motion/unfolding';
 import { relativeTime } from '../relative-time';
 import { useSettings } from '../settings/settings';
 import { triggerMenu } from '../workbench/menu-position';
@@ -31,6 +31,14 @@ import type { GitActionIntent } from './git-intent';
 import { HeaderDiffstat, headerStat, headerStatText, LinesPending } from './lines-pending';
 import { repoLabel, repoSub } from './repo-display';
 import { RepoHead } from './repo-head';
+
+/** A repository folds its list, and those below ride. */
+const REPOS: Group = {
+  blocks: '.repo-head, .repo-head__list',
+  lines:
+    '.repo-head__list .change, .repo-head__list [class^="changes__section"], .repo-head__list [class^="repo-head__"]',
+  chevron: '.repo-head__chev .treechev',
+};
 
 const STR = {
   loading: 'Loading…',
@@ -271,6 +279,7 @@ export function ChangesView({
   }, [hlId]);
 
   useSlidingFill(bodyRef, '.change--active');
+  useUnfolding(bodyRef, [...collapsedRepos].join('\n'), REPOS);
 
   if (model.kind === 'no-repos') return <EmptyState title={STR.noRepos} />;
 
@@ -437,7 +446,6 @@ export function ChangesView({
   const soleRoot = solo ? model.heads[0]?.repo.root : undefined;
   return (
     <>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's menu, from the line that stands in for it; its buttons take the keys */}
       <div
         className="changes__header"
         onContextMenu={

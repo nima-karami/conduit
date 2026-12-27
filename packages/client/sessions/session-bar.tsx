@@ -3,6 +3,7 @@ import { Shield } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import { useEffect, useReducer, useSyncExternalStore } from 'react';
 import type { MenuEntry, MenuState } from '../components/context-menu';
+import { hangOn } from '../components/menu-button';
 import { IconClock, IconMore } from '../icons';
 import { startTimerCountdown } from '../messages/timer-countdown';
 import {
@@ -12,7 +13,6 @@ import {
   sendTimedMessageNow,
   subscribeTimers,
 } from '../messages/timer-store';
-import { type Rect, triggerMenu } from '../workbench/menu-position';
 
 /** How long a fire keeps flashing on the bar before it goes back or goes away (§2). */
 const LATE_FLASH_MS = 10_000;
@@ -53,7 +53,7 @@ export function SessionBar({
   phone?: boolean;
   /** The second half of a split has no tab, so its bar names the agent and closes it. */
   split?: SplitBarParts;
-  onSessionMenu: (rect: Rect, keyboard: boolean) => void;
+  onSessionMenu: (button: Element, keyboard: boolean) => void;
   onPermissions: (opener: HTMLButtonElement) => void;
   onOpen: () => void;
   onScheduleMenu: (menu: MenuState) => void;
@@ -186,7 +186,7 @@ export function SessionBar({
     }
     items.push({ label: 'Timed messages…', separatorBefore: items.length > 0, onClick: onOpen });
     onScheduleMenu({
-      ...triggerMenu(event.currentTarget.getBoundingClientRect()),
+      ...hangOn(event.currentTarget),
       keyboard: event.detail === 0,
       heading: { title: auto ? 'Auto-resume' : `Message at ${at}`, description },
       items,
@@ -220,19 +220,6 @@ export function SessionBar({
       <span className="session-bar__gap" />
       <button
         type="button"
-        className="session-bar__session"
-        aria-label={`Session menu for ${name}`}
-        aria-description={namingStatus}
-        title={`Session menu for ${name}`}
-        aria-haspopup="menu"
-        onClick={(event) =>
-          onSessionMenu(event.currentTarget.getBoundingClientRect(), event.detail === 0)
-        }
-      >
-        <IconMore size={14} aria-hidden />
-      </button>
-      <button
-        type="button"
         className="session-bar__schedule"
         data-mode={mode}
         title={label}
@@ -244,6 +231,17 @@ export function SessionBar({
           {mode === 'offer' ? '!' : <IconClock size={12} />}
         </span>
         {text && <span>{text}</span>}
+      </button>
+      <button
+        type="button"
+        className="session-bar__session"
+        aria-label={`Session menu for ${name}`}
+        aria-description={namingStatus}
+        title={`Session menu for ${name}`}
+        aria-haspopup="menu"
+        onClick={(event) => onSessionMenu(event.currentTarget, event.detail === 0)}
+      >
+        <IconMore size={14} aria-hidden />
       </button>
       {split?.close}
     </div>

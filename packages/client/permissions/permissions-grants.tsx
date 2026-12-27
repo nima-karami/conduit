@@ -1,8 +1,11 @@
 import type { Grant, PolicyUiState } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useEffect, useRef, useState } from 'react';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
+import { useMovingRows } from '../motion/moving-rows';
 import { machineLabel, type PermissionController } from './permissions-agents-list';
 import { describeExceptionScope } from './session-permission-exceptions';
+
+const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
 const GRANTS_HINT =
   'Permissions granted for a specific action and scope. Other restrictions still apply.';
@@ -44,6 +47,9 @@ export function PermissionsGrants({
   const [receipt, setReceipt] = useState<string | null>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  // Its Undo is here in the page, so a revoked grant only falls.
+  const removing = useMovingRows(sectionRef, null, rowKeyOf, false, 'li[data-row]');
   useEffect(() => {
     if (!receipt) return;
     undoRef.current?.focus();
@@ -78,7 +84,11 @@ export function PermissionsGrants({
   }
 
   return (
-    <section className="permissions-grants" aria-labelledby="permissions-grants-heading">
+    <section
+      ref={sectionRef}
+      className="permissions-grants"
+      aria-labelledby="permissions-grants-heading"
+    >
       <h3
         id="permissions-grants-heading"
         ref={headingRef}
@@ -127,7 +137,7 @@ export function PermissionsGrants({
               grant.state === 'expired' && (grant.for === '1h' || grant.for === '24h');
             const canRevoke = grant.state === 'active' || grant.state === 'suspended';
             return (
-              <li className="permissions-grants__item" key={grant.id}>
+              <li className="permissions-grants__item" key={grant.id} data-row={grant.id}>
                 <strong>{grant.tool}</strong>{' '}
                 <span>
                   {grant.state}
@@ -174,7 +184,10 @@ export function PermissionsGrants({
                     className="btn btn--sm"
                     disabled={pending || policy.readOnly}
                     aria-label={`Revoke ${grant.tool} grant`}
-                    onClick={() => void run(operation('revoke'))}
+                    onClick={() => {
+                      removing(grant.id);
+                      void run(operation('revoke'));
+                    }}
                   >
                     Revoke
                   </button>

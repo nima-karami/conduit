@@ -1039,7 +1039,7 @@ it('offers browser preferences alone when no machine of the person is online', a
       'Resume automatically after a usage limit',
     ])
       expect(document.body.textContent).not.toContain(title);
-    expect(settingSwitch('Reduce motion')).not.toBeNull();
+    expect(document.body.textContent).toContain('Changes view');
     expect(bridge.agentSetupStatus).not.toHaveBeenCalled();
   } finally {
     dispose();

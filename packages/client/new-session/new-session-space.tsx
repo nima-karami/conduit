@@ -1,7 +1,8 @@
 import type { Project } from '@conduit/workspace/types';
 import { useEffect, useRef, useState } from 'react';
 import { Popover } from '../components/popover';
-import { IconChevronDown } from '../icons';
+import { IconCheck, IconChevronDown } from '../icons';
+import { useSlidingLight } from '../motion/sliding-fill';
 import { moveMenuFocus } from '../overlays/menu-focus';
 import { useOverlayEntry } from '../overlays/use-overlay-entry';
 import type { Rect } from '../workbench/menu-position';
@@ -110,6 +111,7 @@ function ProjectMenu({
 }) {
   const [naming, setNaming] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  useSlidingLight(ref, '.ctxmenu__item');
   const newRef = useRef<HTMLButtonElement>(null);
   const reverted = useRef(false);
   useEffect(() => {
@@ -132,50 +134,54 @@ function ProjectMenu({
       onClose={onClose}
       onKeyDown={naming ? undefined : moveMenuFocus}
     >
-      <div role="menu" aria-label="Space" className="ns-projects__menu">
-        <button
-          type="button"
-          role="menuitemradio"
-          aria-checked={current === null}
-          className="ctxmenu__item"
-          onClick={() => onSet(null)}
-        >
-          No space
-        </button>
-        {ordered.map((p) => (
+      <div className="ctxmenu__scroll">
+        <div role="menu" aria-label="Space" className="ns-projects__menu">
           <button
-            key={p.id}
             type="button"
             role="menuitemradio"
-            aria-checked={current === p.id}
+            aria-checked={current === null}
             className="ctxmenu__item"
-            onClick={() => onSet(p.id)}
+            onClick={() => onSet(null)}
           >
-            {p.name}
+            No space
+            {current === null && <IconCheck size={14} className="ctxmenu__check" />}
           </button>
-        ))}
-        <div className="ctxmenu__sep" role="separator" />
-        {!naming && (
-          <button
-            ref={newRef}
-            type="button"
-            role="menuitem"
-            className="ctxmenu__item ns-projects__new"
-            onClick={() => setNaming(true)}
-          >
-            <span>+ New space…</span>
-          </button>
+          {ordered.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={current === p.id}
+              className="ctxmenu__item"
+              onClick={() => onSet(p.id)}
+            >
+              {p.name}
+              {current === p.id && <IconCheck size={14} className="ctxmenu__check" />}
+            </button>
+          ))}
+          <div className="ctxmenu__sep" role="separator" />
+          {!naming && (
+            <button
+              ref={newRef}
+              type="button"
+              role="menuitem"
+              className="ctxmenu__item ns-projects__new"
+              onClick={() => setNaming(true)}
+            >
+              <span>+ New space…</span>
+            </button>
+          )}
+        </div>
+        {naming && (
+          <NewProjectInput
+            onNew={onNew}
+            onRevert={() => {
+              reverted.current = true;
+              setNaming(false);
+            }}
+          />
         )}
       </div>
-      {naming && (
-        <NewProjectInput
-          onNew={onNew}
-          onRevert={() => {
-            reverted.current = true;
-            setNaming(false);
-          }}
-        />
-      )}
     </Popover>
   );
 }

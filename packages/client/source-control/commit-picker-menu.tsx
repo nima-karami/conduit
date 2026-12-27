@@ -11,19 +11,16 @@ import { isStaleHistory } from '@conduit/workspace/git-search';
 import type { CommitNode } from '@conduit/workspace/protocol';
 import type { ResolvedRange } from '@conduit/workspace/range-preset';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { post, subscribe } from '../bridge';
+import { Popover } from '../components/popover';
 import type { ReviewSource } from '../editor/docs';
 import { IconCheck, IconCompare, IconReview } from '../icons';
-import { useSurface } from '../motion/surfaces';
+import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { useHoverGate } from '../overlays/hover-gate';
-import { useOverlayEntry } from '../overlays/use-overlay-entry';
 import { relativeTime } from '../relative-time';
 import { filterCommitsForPicker, isPastedSha } from '../review/review-commit';
 import { buildPinnedSources, isPinnedRowChecked } from '../review/review-picker-rows';
 import { workingSource } from '../review/review-scope';
-import { visibleHeight } from '../shell/phone-viewport';
-import { clampMenuPosition } from '../workbench/menu-position';
 
 const STR = {
   filterPlaceholder: 'Search commits…',
@@ -96,24 +93,14 @@ export function CommitPickerMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const baseId = useId();
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const surfaceId = useId();
-  // Off screen until it is placed, which is no place to come from.
-  useSurface(
-    menuRef,
-    pos && {
-      id: `popover:${surfaceId}`,
-      layer: 'menu',
-      from: () => triggerRef.current?.getBoundingClientRect() ?? null,
-    },
-  );
+  const [anchor] = useState(() => triggerRef.current?.getBoundingClientRect() ?? new DOMRect());
+  const list = useRef<HTMLDivElement>(null);
+  useSlidingFill(list, '.ctxmenu__item--active', HIGHLIGHT);
 
   // Monotonic request id (latest-wins) — a slow earlier `git:historyResult` is dropped.
   const reqCounter = useRef(0);
   const latestReqId = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useOverlayEntry('popover', onClose);
 
   const requestHistory = useMemo(
     () => () => {
@@ -185,44 +172,9 @@ export function CommitPickerMenu({
     return unsub;
   }, [sessionId, repoRoot]);
 
-  // Position below the trigger, clamped to the viewport (portaled + fixed). Re-run when the body
-  // height changes (phase/filter) so a flip-above near the viewport bottom stays correct.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: phase/filter are reposition triggers, not read here.
-  useEffect(() => {
-    const t = triggerRef.current;
-    const el = menuRef.current;
-    if (!t || !el) return;
-    const r = t.getBoundingClientRect();
-    const m = el.getBoundingClientRect();
-    setPos(
-      clampMenuPosition(
-        { x: r.left, y: r.bottom + 2 },
-        { width: m.width, height: m.height },
-        { width: window.innerWidth, height: visibleHeight() },
-      ),
-    );
-  }, [triggerRef, phase, filter]);
-
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
-
-  // Dismiss on outside click / resize; the trigger is excluded so
-  // its toggle click doesn't double-fire.
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (menuRef.current?.contains(target)) return;
-      if (triggerRef.current?.contains(target)) return;
-      onClose();
-    };
-    window.addEventListener('mousedown', onDown, true);
-    window.addEventListener('resize', onClose);
-    return () => {
-      window.removeEventListener('mousedown', onDown, true);
-      window.removeEventListener('resize', onClose);
-    };
-  }, [onClose, triggerRef]);
 
   const currentSha = source?.kind === 'commit' ? source.sha : null;
   const filtered = useMemo(() => filterCommitsForPicker(commits, filter), [commits, filter]);
@@ -424,18 +376,15 @@ export function CommitPickerMenu({
     return null;
   })();
 
-  return createPortal(
-    <div
+  return (
+    <Popover
       ref={menuRef}
+      anchor={anchor}
+      align="start"
+      triggerRef={triggerRef}
+      stays
+      onClose={onClose}
       className="ctxmenu git-branch-menu commit-picker"
-      style={
-        {
-          left: pos?.x ?? -9999,
-          top: pos?.y ?? -9999,
-          visibility: pos ? 'visible' : 'hidden',
-          '--ctxmenu-top': pos ? `${pos.y}px` : undefined,
-        } as React.CSSProperties
-      }
       // A menu may not hold the filter box, so only the rows are a menu.
       role="group"
       aria-label={STR.label}
@@ -461,6 +410,7 @@ export function CommitPickerMenu({
       />
 
       <div
+        ref={list}
         id={`${baseId}-list`}
         className="ctxmenu__scroll commit-picker__list"
         // An empty menu is itself a fault.
@@ -480,16 +430,15 @@ export function CommitPickerMenu({
               }}
               onClick={() => selectSource(row)}
             >
-              <span className="ctxmenu__icon">
-                {row.kind === 'action' ? (
+              {row.kind === 'action' && (
+                <span className="ctxmenu__icon">
                   <IconCompare size={13} />
-                ) : row.checked ? (
-                  <IconCheck size={13} />
-                ) : (
-                  <span style={{ width: 13 }} />
-                )}
-              </span>
+                </span>
+              )}
               {row.render()}
+              {row.kind === 'source' && row.checked && (
+                <IconCheck size={14} className="ctxmenu__check" />
+              )}
             </button>
             {row.kind === 'action' && row.separatorAfter && (
               <div className="ctxmenu__sep" role="separator" />
@@ -499,7 +448,6 @@ export function CommitPickerMenu({
       </div>
 
       {status}
-    </div>,
-    document.body,
+    </Popover>
   );
 }

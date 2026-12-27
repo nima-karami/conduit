@@ -33,7 +33,7 @@ Your parent is the agent that directs your session: the one that opened it, unti
 
 ## Other machines and permissions
 
-- `list_machines` shows the other machines of your network and their state.
+- `list_machines` shows this machine and the others of your network: their state, processors, memory and load, and the `freest` one that can start an agent. It ignores which machine has your repository or the right system. Call it again between starts.
 - Pass `machine` to `list_agents`, `open_session`, or `open_terminal` to run there. Use another machine's session address in `session` for `read_screen`, `send_input`, a single `close_session`, or `attach_folder`. Include such an address in `wait_sessions` to observe it.
 - To delegate, pass `parentTask` to `open_session` or to `send_message` for one agent. Use the task you received or `none` to start an independent task. Reuse `requestId` to retry. To ask your parent something, send a plain message without `parentTask`.
 - Actions on another machine also depend on your access there and that machine's rules. Respect approval and refusal results. Read the error's `hint` when present.

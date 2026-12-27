@@ -9,6 +9,7 @@ import {
   REPO,
   showRightView,
 } from '../../harness.mjs';
+import { openMachine, runningAgent } from '../../helpers/dashboard.mjs';
 import { agentRecords, callTool, startAgent } from '../../helpers/net-helpers.mjs';
 import { withSharedMachine } from '../../helpers/people.mjs';
 import { webAccount, webCloud } from '../../helpers/web-account.mjs';
@@ -19,7 +20,10 @@ const evidence = join(REPO, '.autoloop', 'person-compose-qa', 'evidence');
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
 async function editor(page) {
-  await button(page.getByRole('group', { name: 'View', exact: true }), 'Editor').click();
+  await page
+    .getByRole('radiogroup', { name: 'View', exact: true })
+    .getByRole('radio', { name: 'Editor', exact: true })
+    .click();
   await showRightView(page, 'messages');
 }
 
@@ -205,12 +209,16 @@ try {
         );
         phase('the View-only guest can see the agent but has no New message action');
         async function viewOnly(page) {
-          await button(page.getByRole('group', { name: 'View', exact: true }), 'Dashboard').click();
+          await page
+            .getByRole('radiogroup', { name: 'View', exact: true })
+            .getByRole('radio', { name: 'Dashboard', exact: true })
+            .click();
           await page
             .getByRole('navigation', { name: 'Dashboard' })
             .getByRole('button', { name: /^Machines\b/ })
             .click();
-          await page.getByRole('button', { name: title, exact: true }).first().waitFor();
+          await openMachine(page, bName);
+          await runningAgent(page, title).waitFor();
           await editor(page);
           assert.equal(await button(page, 'New message').count(), 0);
         }

@@ -19,6 +19,7 @@ import {
   tapMcp,
 } from '../../helpers/conduit-mcp-helpers.mjs';
 import { button, eventually, item, visibleControl } from '../../helpers/editor-controls.mjs';
+import { machineOption } from '../../helpers/machine-option.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
 const findings = [];
@@ -216,10 +217,7 @@ async function messages(page, subject) {
   phase('Needs you and the Messages pane');
   await openNeedsYou(page);
   const bell = page.locator('.needs-dialog');
-  await bell
-    .getByRole('button', { name: /^History\b/ })
-    .first()
-    .click();
+  await bell.getByRole('radio', { name: 'History', exact: true }).click();
   await pressEscape(page);
   await bell.waitFor({ state: 'hidden' });
 
@@ -265,7 +263,7 @@ async function launchPicker(page, { bName, directory, remote, local }, folder) {
   await button(page, 'New agent').click();
   const dialog = page.getByRole('dialog', { name: 'New agent', exact: true });
   await button(dialog, 'Machine').click();
-  await item(page, bName).click();
+  await machineOption(page, bName).click();
   await button(dialog, 'Agent').click();
   await item(page, 'Custom command…').click();
   await dialog.getByRole('textbox', { name: 'Command', exact: true }).fill('node');
@@ -319,7 +317,10 @@ try {
         body: subject,
       });
       assert.equal(sent.recipients?.[0]?.status, 'queued', JSON.stringify(sent));
-      await button(page.getByRole('group', { name: 'View', exact: true }), 'Editor').click();
+      await page
+        .getByRole('radiogroup', { name: 'View', exact: true })
+        .getByRole('radio', { name: 'Editor', exact: true })
+        .click();
       await finding(page, 'Messages', () => messages(page, subject));
       await finding(page, 'New agent', () => launchPicker(page, fixture, fixture.peer.work));
       await settingsPages(page, fixture.bName);

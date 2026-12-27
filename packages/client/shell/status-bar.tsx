@@ -3,8 +3,6 @@ import type { AttentionEntry } from '@conduit/workspace/attention';
 import { Monitor } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useState } from 'react';
-import { AwayMenu } from '../attention/away-menu';
-import { awayLabel } from '../attention/away-view-model';
 import { IconBranch, IconDownload, IconWorktree } from '../icons';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { type DisplayHandle, useDisplayHandle } from '../messages/display-handle';
@@ -38,16 +36,8 @@ function attentionReason(entry: AttentionEntry | null, nameOf: DisplayHandle): s
  */
 export function StatusBar(): React.JSX.Element {
   const nameOf = useDisplayHandle();
-  const { status, commandHint, focusAttention, update, presence, setAway } =
-    useWorkbenchChromeState();
+  const { status, commandHint, focusAttention, update } = useWorkbenchChromeState();
   const secondsLeft = useSecondsLeft(status.waitingUntil);
-  const [awayOpen, setAwayOpen] = useState(false);
-  const away = presence?.state === 'away';
-  const awayText = away
-    ? presence.until
-      ? REQ_STR.awayUntil(awayLabel(presence.until))
-      : CHROME_STR.away
-    : CHROME_STR.away;
   const updateLabel =
     update.status?.status === 'downloading'
       ? CHROME_STR.update.statusDownloading(clampPercent(update.status.percent))
@@ -102,28 +92,6 @@ export function StatusBar(): React.JSX.Element {
           {needYou}
           {secondsLeft !== null && ` · ${REQ_STR.waiting(secondsLeft)}`}
         </button>
-      )}
-      {presence && (
-        <span className="statusbar__awaywrap">
-          <button
-            type="button"
-            className={`statusbar__item statusbar__away${away ? ' statusbar__away--on' : ''}`}
-            data-status-item="away"
-            aria-haspopup="menu"
-            aria-expanded={awayOpen}
-            onClick={() => setAwayOpen((o) => !o)}
-          >
-            {awayText}
-          </button>
-          {awayOpen && (
-            <AwayMenu
-              presence={presence}
-              now={Date.now()}
-              onSetAway={setAway}
-              onClose={() => setAwayOpen(false)}
-            />
-          )}
-        </span>
       )}
       {updateLabel && (
         <button

@@ -9,7 +9,9 @@ import { resolveHcBinary } from './hc-binary.mjs';
 import { findByCmdline, killTree, readProcTable } from './proc-table.mjs';
 
 const require = createRequire(import.meta.url);
-const runtimeIdentity = () => require('../../out/server/instance-names.js');
+// An engine built outside out/ (tools/development/web.mjs) brings its own copy.
+const runtimeIdentity = () =>
+  require(process.env.CONDUIT_E2E_INSTANCE_NAMES ?? '../../out/server/instance-names.js');
 
 // Mirror STOP_ALL_*_TIMEOUT_MS and SERVER_PROTOCOL_GENERATION in packages/workspace/contracts/server-protocol.ts
 // (pinned by the unit test).

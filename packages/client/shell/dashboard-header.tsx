@@ -1,37 +1,101 @@
-import { ListFilter, SlidersHorizontal, UserPlus } from 'lucide-react';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import { MenuButton } from '../components/menu-button';
+import { ArrowUpDown, Funnel, StretchHorizontal, UserPlus } from 'lucide-react';
+import {
+  type AnimationEvent,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import type { MenuEntry } from '../components/context-menu';
+import { MenuButton, useMenuButton } from '../components/menu-button';
 import { PersonMark } from '../components/person-mark';
 import { IconChevron, IconMore, IconPlus, IconSearch } from '../icons';
 import type { ViewMenuSection } from '../sessions/sidebar-view-menu';
 import { DashPanel } from './dashboard-panel';
 import { focusOpened, isMouseClick } from './dashboard-pointer-focus';
 import { DASHBOARD_STR } from './dashboard-strings';
+import { HeaderTabs } from './header-tabs';
 import { type Choice, type Filter, type SectionHeader, useDirectory } from './seams';
 import { ViewMenu } from './view-menu';
 
 const ICON = 16;
 
-function Search({ title, search }: { title: string } & Required<Pick<SectionHeader, 'search'>>) {
+/** What search is asked for: the sub-page on screen, where there are several. */
+const searched = ({ title, tabs }: SectionHeader) =>
+  tabs?.items.find((tab) => tab.id === tabs.selected)?.label ?? title;
+
+/** Or it would play again each time a hidden page is shown. */
+const arrived = (e: AnimationEvent, mark: string) => e.currentTarget.removeAttribute(mark);
+
+type SearchProps = { title: string } & Required<Pick<SectionHeader, 'search'>>;
+
+function Search(props: SearchProps) {
   const [asked, setAsked] = useState(false);
+  return <SearchField {...props} asked={asked} setAsked={setAsked} />;
+}
+
+/** The icon, or the field it opens into. `back` stands in for the icon where a menu asks. */
+function SearchField({
+  title,
+  search,
+  asked,
+  setAsked,
+  back,
+}: SearchProps & {
+  asked: boolean;
+  setAsked: (asked: boolean) => void;
+  back?: RefObject<HTMLButtonElement | null>;
+}) {
   const byMouse = useRef(false);
   const field = useRef<HTMLInputElement>(null);
+  // The field grows out of what asked for it and goes back there (./dashboard-frame.css).
+  const grown = useRef(false);
+  const seek = useRef<CSSProperties>({});
   useLayoutEffect(() => {
-    if (asked && document.activeElement !== field.current)
-      focusOpened(field.current, byMouse.current);
-  }, [asked]);
+    const input = field.current;
+    const box = input?.parentElement;
+    if (!asked || !box || document.activeElement === input) return;
+    grown.current = true;
+    const more = back?.current;
+    if (more) {
+      const way = more.getBoundingClientRect().right - box.getBoundingClientRect().right;
+      seek.current = { '--seek-from': `${way}px` } as CSSProperties;
+      box.style.setProperty('--seek-from', `${way}px`);
+    }
+    box.dataset.grows = more ? 'back' : '';
+    focusOpened(input, byMouse.current);
+  }, [asked, back]);
   const icon = useRef<HTMLButtonElement>(null);
   const focusIcon = useRef(false);
   if (!asked && search.text === '') {
+    if (back)
+      // What is left of the field on its way back into "…".
+      return grown.current ? (
+        <span
+          key="back"
+          className="dash__search dash__search--back"
+          style={seek.current}
+          aria-hidden
+          onAnimationEnd={(e) => {
+            e.currentTarget.hidden = true;
+          }}
+        >
+          <IconSearch size={14} />
+        </span>
+      ) : null;
     return (
       <button
         ref={(el) => {
           icon.current = el;
+          if (el && grown.current) el.dataset.shrinks = '';
           if (el && focusIcon.current) el.focus();
           focusIcon.current = false;
         }}
         type="button"
         className="iconbtn"
+        onAnimationEnd={(e) => arrived(e, 'data-shrinks')}
         title={DASHBOARD_STR.search}
         aria-label={DASHBOARD_STR.search}
         onClick={(e) => {
@@ -44,7 +108,7 @@ function Search({ title, search }: { title: string } & Required<Pick<SectionHead
     );
   }
   return (
-    <span className="dash__search">
+    <span className="dash__search" onAnimationEnd={(e) => arrived(e, 'data-grows')}>
       <IconSearch size={14} />
       <input
         ref={field}
@@ -65,6 +129,7 @@ function Search({ title, search }: { title: string } & Required<Pick<SectionHead
           }
           focusIcon.current = true;
           setAsked(false);
+          back?.current?.focus();
         }}
       />
     </span>
@@ -123,7 +188,7 @@ function FilterMenu({ filter, more = [] }: { filter: Filter; more?: ViewMenuSect
   return (
     <ViewMenu
       label={DASHBOARD_STR.filter}
-      icon={<ListFilter size={ICON} aria-hidden />}
+      icon={<Funnel size={ICON} aria-hidden />}
       customizedLabel={DASHBOARD_STR.on}
       resetLabel={DASHBOARD_STR.clear}
       model={{
@@ -140,21 +205,19 @@ function View({ header }: { header: SectionHeader }) {
   return (
     <ViewMenu
       label={DASHBOARD_STR.view}
-      icon={<SlidersHorizontal size={ICON} aria-hidden />}
+      icon={<ArrowUpDown size={ICON} aria-hidden />}
       model={{ sections, reset: null }}
     />
   );
 }
 
 function Add({ add }: { add: NonNullable<SectionHeader['add']> }) {
-  const className = add.quiet ? 'iconbtn' : 'iconbtn dash__add';
   const icon = <IconPlus size={ICON} />;
-  if ('menu' in add)
-    return <MenuButton label={add.label} className={className} icon={icon} items={add.menu} />;
+  if ('menu' in add) return <MenuButton label={add.label} icon={icon} items={add.menu} />;
   return (
     <button
       type="button"
-      className={className}
+      className="iconbtn"
       title={add.label}
       aria-label={add.label}
       onClick={() => add.run()}
@@ -215,6 +278,76 @@ function More({ menu }: { menu: SectionHeader['menu'] }) {
   return <MenuButton label={DASHBOARD_STR.more} icon={<IconMore size={ICON} />} items={menu} />;
 }
 
+/** The icons of a page that is a table: filter, group, new, and the rest under "…". */
+function TableTools({
+  header,
+  table,
+  filter,
+}: {
+  header: SectionHeader;
+  table: NonNullable<SectionHeader['table']>;
+  filter: ReactNode;
+}) {
+  const [searching, setSearching] = useState(false);
+  const { group, columns } = table;
+  const items = (): MenuEntry[] => {
+    const rest: MenuEntry[] = [
+      { label: DASHBOARD_STR.search, onClick: () => setSearching(true) },
+      ...(header.menu ?? []),
+    ];
+    return [
+      ...columns.options.map((column, i) => ({
+        label: column.label,
+        key: column.value,
+        heading: i === 0 ? columns.heading : undefined,
+        checked: column.shown,
+        keepOpen: true,
+        onClick: () => columns.toggle(column.value),
+      })),
+      { ...rest[0], heading: table.more },
+      ...rest.slice(1),
+    ];
+  };
+  const more = useMenuButton(items, undefined, true);
+  return (
+    <>
+      {header.search && (
+        <SearchField
+          title={searched(header)}
+          search={header.search}
+          asked={searching}
+          setAsked={setSearching}
+          back={more.trigger}
+        />
+      )}
+      {filter}
+      <MenuButton
+        label={DASHBOARD_STR.group}
+        icon={<StretchHorizontal size={ICON} aria-hidden />}
+        className={group.value === 'none' ? 'iconbtn' : 'iconbtn iconbtn--on'}
+        items={group.options.map(({ value, label }) => ({
+          label,
+          radio: true,
+          checked: value === group.value,
+          onClick: () => group.pick(value),
+        }))}
+      />
+      <Actions header={header} />
+      {header.add && <Add add={header.add} />}
+      <button
+        {...more.pressed}
+        type="button"
+        className="iconbtn"
+        title={DASHBOARD_STR.more}
+        aria-label={DASHBOARD_STR.more}
+      >
+        <IconMore size={ICON} />
+      </button>
+      {more.menu}
+    </>
+  );
+}
+
 export function DashboardHeader({
   header,
   start,
@@ -239,28 +372,46 @@ export function DashboardHeader({
       surface={split ? 'main' : null}
       // Choosing among what one page lists is no other page.
       shows={header.title}
-      className="dash__head"
+      className={header.table ? 'dash__head dash__head--table' : 'dash__head'}
     >
-      {start}
-      {header.back && (
-        <button
-          type="button"
-          className="iconbtn iconbtn--rot"
-          title={DASHBOARD_STR.back}
-          aria-label={DASHBOARD_STR.back}
-          onClick={() => header.back?.()}
-        >
-          <IconChevron size={ICON} />
-        </button>
+      {/* The tabs wrap under the title, and the icons stay on the first line. */}
+      <div className="dash__lead">
+        {start}
+        {header.back && (
+          <button
+            type="button"
+            className="iconbtn iconbtn--rot"
+            title={DASHBOARD_STR.back}
+            aria-label={DASHBOARD_STR.back}
+            onClick={() => header.back?.()}
+          >
+            <IconChevron size={ICON} />
+          </button>
+        )}
+        <h1 className="dash__title">{header.title}</h1>
+        {header.tabs && <HeaderTabs label={header.title} tabs={header.tabs} />}
+      </div>
+      {header.table ? (
+        <div className="dash__tools">
+          {header.share && (
+            <span className={split ? 'dash__extra' : undefined}>
+              <Share header={header} />
+            </span>
+          )}
+          {header.people && <People ids={header.people} />}
+          <TableTools header={header} table={header.table} filter={filter} />
+        </div>
+      ) : (
+        <div className="dash__tools">
+          {split && <span className="dash__extra">{extra}</span>}
+          {header.people && <People ids={header.people} />}
+          {header.search && <Search title={searched(header)} search={header.search} />}
+          {filter}
+          {!split && extra}
+          <Actions header={header} />
+          {header.add && <Add add={header.add} />}
+        </div>
       )}
-      <h1 className="dash__title">{header.title}</h1>
-      {split && <span className="dash__extra">{extra}</span>}
-      {header.people && <People ids={header.people} />}
-      {header.search && <Search title={header.title} search={header.search} />}
-      {filter}
-      {!split && extra}
-      <Actions header={header} />
-      {header.add && <Add add={header.add} />}
     </DashPanel>
   );
 }
@@ -280,13 +431,11 @@ export function PhoneHeader({
   section,
   back,
   tools,
-  places,
 }: {
   header: SectionHeader;
   section: string;
   back?: () => void;
   tools: PhoneTools | null;
-  places: ReactNode;
 }) {
   const more = header.people || header.share || header.actions?.length;
   return (
@@ -305,7 +454,7 @@ export function PhoneHeader({
         )}
         <h1 className="dash__title">{back ? header.title : section}</h1>
         {tools?.needsYou}
-        {header.search && <Search title={header.title} search={header.search} />}
+        {header.search && <Search title={searched(header)} search={header.search} />}
         {/* The phone has room for one of the two icons (NT6_01), so there the choices share a menu. */}
         {header.filter ? (
           <FilterMenu filter={header.filter} more={viewSections(header)} />
@@ -317,7 +466,7 @@ export function PhoneHeader({
         {!more && <More menu={header.menu} />}
         {tools?.you}
       </header>
-      {!back && places}
+      {header.tabs && <HeaderTabs label={header.title} tabs={header.tabs} />}
       {more && (
         <div className="dash__more">
           {header.people && <People ids={header.people} />}

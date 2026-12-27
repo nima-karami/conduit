@@ -6,12 +6,18 @@ import type {
 } from '@conduit/workspace/conduit-mcp/request-types';
 import { useId, useRef, useState } from 'react';
 import { SelectField } from '../components/select-field';
+import { onDemand, useOnDemand } from '../on-demand';
 
 export interface PermissionsRequestBodyProps {
   guarded?: boolean;
   request: OwnerPermissionView;
   answer(requestId: string, answer: PermissionAnswer): Promise<PermissionAnswerResult>;
 }
+
+/** The request popup is in the first load, and its motion is not. */
+const motionCode = onDemand(() =>
+  import('./request-motion').then(({ RequestMotion }) => ({ RequestMotion })),
+);
 
 const narrowGrant: GrantChoice = { who: 'session', on: 'target', for: 'session-end' };
 const sameChoice = (a: GrantChoice, b: Partial<GrantChoice>) =>
@@ -36,6 +42,8 @@ const forLabel: Record<GrantChoice['for'], string> = {
 export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
   const reasonId = useId();
   const [panel, setPanel] = useState<'allow' | 'deny' | null>(null);
+  const body = useRef<HTMLElement>(null);
+  const motion = useOnDemand(motionCode, true);
   const [reason, setReason] = useState('');
   const { request } = p;
   const { choices } = request;
@@ -74,7 +82,7 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
   };
 
   return (
-    <section className="permissions-request-body" aria-label="Permission decision">
+    <section ref={body} className="permissions-request-body" aria-label="Permission decision">
       <p className="permissions-request-body__why">Why: {request.why}</p>
       {!answerable && (
         <p className="permissions-request-body__unavailable">
@@ -263,6 +271,7 @@ export function PermissionsRequestBody(p: PermissionsRequestBodyProps) {
           {failure}
         </p>
       )}
+      {motion && <motion.RequestMotion body={body} open={panel ?? ''} />}
     </section>
   );
 }

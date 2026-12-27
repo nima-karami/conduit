@@ -14,7 +14,7 @@ export function TravellingRow({
 }: HTMLAttributes<HTMLElement> & { as?: 'div' | 'li'; agent: string }) {
   const row = useRef<HTMLDivElement & HTMLLIElement>(null);
   useTraveller(row, agentRow(agent));
-  return <Tag ref={row} {...rest} />;
+  return <Tag ref={row} {...rest} data-agent={agent} />;
 }
 
 export const agentId = (

@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { setMotionSettings } from './allowed';
 import { MotionStage } from './stage';
 
 const { startMotion, stopMotion } = vi.hoisted(() => {
@@ -31,7 +32,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  delete document.documentElement.dataset.reduceMotion;
+  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
   vi.unstubAllGlobals();
 });
 const mount = () => act(async () => root.render(<MotionStage />));
@@ -48,11 +49,11 @@ it('stops when the person turns motion off, and starts again when they turn it o
   await act(async () => whenIdle());
   await vi.waitFor(() => expect(startMotion).toHaveBeenCalledOnce());
   await act(async () => {
-    document.documentElement.dataset.reduceMotion = 'true';
+    setMotionSettings({ animationsEnabled: true, reduceMotion: true });
   });
   await vi.waitFor(() => expect(stopMotion).toHaveBeenCalledOnce());
   await act(async () => {
-    delete document.documentElement.dataset.reduceMotion;
+    setMotionSettings({ animationsEnabled: true, reduceMotion: false });
   });
   await vi.waitFor(() => expect(startMotion).toHaveBeenCalledTimes(2));
 });

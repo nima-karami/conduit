@@ -23,10 +23,8 @@ beforeEach(() => {
 });
 afterEach(() => act(async () => root.unmount()));
 
-const render = (themeId: string, options = {}, reduceMotion = false) =>
-  act(async () =>
-    root.render(<SceneGround themeId={themeId} options={options} reduceMotion={reduceMotion} />),
-  );
+const render = (themeId: string, options = {}) =>
+  act(async () => root.render(<SceneGround themeId={themeId} options={options} />));
 
 it('is nothing for a theme without a scene', async () => {
   await render('not-a-theme');
@@ -44,15 +42,14 @@ it('sits behind everything, out of reach of pointer and assistive technology', a
   expect(ground.style.zIndex).toBe('-1');
   expect(mountScene).toHaveBeenCalledWith(ground, 'liquid-night', {
     options: {},
-    reduceMotion: false,
   });
 });
 
 it('updates the running scene, and disposes it on the switch away', async () => {
   await render('liquid-night');
   await vi.waitFor(() => expect(mountScene).toHaveBeenCalledOnce());
-  await render('liquid-night', { colour: 'ember' }, true);
-  expect(update).toHaveBeenLastCalledWith({ options: { colour: 'ember' }, reduceMotion: true });
+  await render('liquid-night', { colour: 'ember' });
+  expect(update).toHaveBeenLastCalledWith({ options: { colour: 'ember' } });
   expect(mountScene).toHaveBeenCalledOnce();
   expect(dispose).not.toHaveBeenCalled();
   await render('not-a-theme');

@@ -5,10 +5,13 @@ import type { Session } from '@conduit/workspace/types';
 import { useEffect, useId, useRef, useState } from 'react';
 import { subscribe } from '../bridge';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
+import { useMovingRows } from '../motion/moving-rows';
 import { PermissionStoreNotice } from './permission-store-notice';
 import { SessionPermissionActivity } from './session-permission-activity';
 import { describeExceptionScope } from './session-permission-exceptions';
 import { SessionPermissionsNative } from './session-permissions-native';
+
+const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
 const ACTIVE_GRANTS_HINT = 'Grants apply when their scope matches. Other restrictions still apply.';
 
@@ -31,6 +34,8 @@ export function SessionActiveGrants({
   const [revoking, setRevoking] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const hintId = useId();
+  const sectionRef = useRef<HTMLElement>(null);
+  const removing = useMovingRows(sectionRef, null, rowKeyOf, false, 'li[data-row]');
   const cli = policy.sessions[sessionId]?.launchedCli;
   const grants = policy.grants.filter(
     (grant) =>
@@ -40,6 +45,7 @@ export function SessionActiveGrants({
         (grant.who.kind === 'cli' && grant.who.cli === cli)),
   );
   const revoke = async (id: string) => {
+    removing(id);
     setRevoking(id);
     setError(false);
     try {
@@ -52,7 +58,11 @@ export function SessionActiveGrants({
   };
 
   return (
-    <section className="permissions-stack" aria-label="Active grants">
+    <section
+      ref={sectionRef}
+      className="permissions-stack permissions-stack--grants"
+      aria-label="Active grants"
+    >
       <h4
         className="permissions-agents-drawer__canhead"
         title={ACTIVE_GRANTS_HINT}
@@ -68,7 +78,7 @@ export function SessionActiveGrants({
       ) : (
         <ul className="permissions-agents-drawer__changes">
           {grants.map((grant) => (
-            <li key={grant.id} className="permissions-agents-drawer__change">
+            <li key={grant.id} data-row={grant.id} className="permissions-agents-drawer__change">
               <div>
                 <code>{grant.tool}</code>
                 <span>

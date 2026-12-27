@@ -147,7 +147,9 @@ export const ShareMachine: Story = {
   play: async ({ canvasElement }) => {
     const ui = body(canvasElement);
     await userEvent.click(await ui.findByRole('button', { name: /^Machines/ }, DOWNLOADED));
-    await userEvent.click(await ui.findByRole('button', { name: 'Build bench' }, DOWNLOADED));
+    await userEvent.click(
+      await ui.findByText('Build bench', { selector: '.machine-row__title' }, DOWNLOADED),
+    );
     await userEvent.click(
       await ui.findByRole('button', { name: /^Share .*Build bench/ }, DOWNLOADED),
     );

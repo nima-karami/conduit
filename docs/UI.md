@@ -70,8 +70,10 @@ and change, syntax `--syn-*`, agent identity marks `--mark-*`, timer.
 **Elevation:** `--elev-1/2/3` (Aero Dark: 0 1px 3px .45 / 0 2px 14px .5 / 0 6px 20px .55); Aero is
 lighter, Neon has none. Layers: page 50, modal 60, toast 80, popover 200, theatre 300.
 
-**Motion:** short transitions, mostly 0.12 s ease; the modal pops in 0.14 s. Reduced motion is
-honoured through the OS setting and the in-app Reduce motion setting (`data-reduce-motion`).
+**Motion:** short transitions, mostly 0.12 s ease; the modal pops in 0.14 s. One level, `full`,
+`reduced` or `off`, comes from the Animations and Reduce motion settings and the OS preference
+(`data-motion`, packages/client/motion/allowed.ts). CSS times are written
+`calc(0.12s * var(--motion))`.
 
 ## 3. Components
 

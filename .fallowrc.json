@@ -110,6 +110,10 @@
     {
       "implements": "RuntimeRing",
       "members": ["append", "gap", "resized", "launchStarted"]
+    },
+    {
+      "implements": "Outline",
+      "members": ["window"]
     }
   ],
   "plugins": ["tools/verification/fallow-entry-points.json"]

@@ -33,7 +33,7 @@ async function shows(page, id) {
 const rowOf = (page) =>
   page
     .getByRole('region', { name: 'Agents', exact: true })
-    .getByRole('treeitem')
+    .locator('.agent-row')
     .filter({ hasText: AGENT });
 const byClick = (page) => rowOf(page).click();
 async function byMenu(page) {

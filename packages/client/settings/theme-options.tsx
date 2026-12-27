@@ -3,7 +3,7 @@ import {
   type ThemeOptions,
   themeOptionValues,
 } from '@conduit/workspace/themes';
-import { SegmentedRadios } from '../components/segmented-radios';
+import { Segmented } from '../components/segmented';
 
 /** The picks the chosen theme offers, under its picture. Most themes offer none. */
 export function ThemeOptionPickers({
@@ -22,9 +22,9 @@ export function ThemeOptionPickers({
   return theme.options.map((option) => (
     <div key={option.id} className="themeopt">
       {labelled && <span className="themeopt__label">{option.label}</span>}
-      <SegmentedRadios
+      <Segmented
         label={option.label}
-        className="seg--sm"
+        size="small"
         value={values[option.id]}
         options={option.choices.map(({ id, label, swatch }) => ({ id, label, swatch }))}
         onChange={(choice) =>

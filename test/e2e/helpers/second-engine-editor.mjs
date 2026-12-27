@@ -15,7 +15,7 @@ export function secondEngineEditor(label, { fixture, run, agentId = ECHO_AGENT }
       await showAgents(page);
       await page
         .getByRole('region', { name: 'Agents', exact: true })
-        .getByRole('treeitem')
+        .locator('.agent-row')
         .filter({ hasText: label })
         .click();
       await run({ ...context, sessionId, data });

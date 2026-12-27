@@ -14,6 +14,7 @@ import { RoleDialog } from '../../../../../packages/client/dashboard/people/role
 import { RolesPage } from '../../../../../packages/client/dashboard/people/roles';
 import type { DashboardPlace } from '../../../../../packages/client/shell/navigation';
 import { DashboardStage } from '../../../fixtures/dashboard';
+import { atWindowSize } from '../../../fixtures/viewport';
 
 type Page = Extract<DashboardPlace, { section: 'people' }>['page'];
 const stage =
@@ -44,6 +45,16 @@ const suspended = (person: string, personName: string) => ({
   role: ROLES.member,
 });
 export const Everybody: Story = { render: stage() };
+export const TabsNarrow: Story = { render: stage('roles'), beforeEach: atWindowSize('narrow') };
+export const TabsPhone: Story = {
+  render: stage('activity'),
+  beforeEach: atWindowSize('phone'),
+  play: async ({ canvas }) =>
+    void (await expect(await canvas.findByRole('tab', { name: 'Activity' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )),
+};
 export const Person: Story = {
   render: stage({ person: PEOPLE.sam }),
   play: async ({ canvas }) => void (await canvas.findByText('Search index')),
@@ -93,20 +104,35 @@ export const Offered: Story = {
 export const Remove: Story = {
   render: stage({ person: PEOPLE.sam }),
   play: async ({ canvas, canvasElement, userEvent }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'More' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'More for Sam' }));
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole('menuitem', { name: 'Remove…' }));
     await body.findByRole('alertdialog');
   },
 };
 export const LowerRole: Story = {
-  render: stage({ person: PEOPLE.sam }),
+  render: stage(),
   play: async ({ canvas, canvasElement, userEvent }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Sam’s role' }));
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole('menuitem', { name: 'Reviewer' }));
     await body.findByRole('alertdialog');
   },
+};
+export const RowMenu: Story = {
+  render: stage(),
+  play: async ({ canvas, userEvent }) =>
+    void (await userEvent.click(await canvas.findByRole('button', { name: 'More for Sam' }))),
+};
+export const RoleMenu: Story = {
+  render: stage(),
+  play: async ({ canvas, userEvent }) =>
+    void (await userEvent.click(await canvas.findByRole('button', { name: 'Sam’s role' }))),
+};
+export const RoleRowMenu: Story = {
+  render: stage('roles'),
+  play: async ({ canvas, userEvent }) =>
+    void (await userEvent.click(await canvas.findByRole('button', { name: 'More for Reviewer' }))),
 };
 export const Roles: Story = {
   render: stage('roles'),

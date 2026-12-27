@@ -39,7 +39,7 @@ async function stopWithUnsavedText({ cloud, peer, directory }) {
       const row = ({ name }) =>
         page
           .getByRole('region', { name: 'Agents', exact: true })
-          .getByRole('treeitem')
+          .locator('.agent-row')
           .filter({ hasText: name });
       const question = page.getByRole('alertdialog');
       const asks = async ({ file }) => {
@@ -62,8 +62,8 @@ async function stopWithUnsavedText({ cloud, peer, directory }) {
         await page.keyboard.press('Home');
         await page.keyboard.type(TYPED);
         await page
-          .getByRole('group', { name: 'View' })
-          .getByRole('button', { name: 'Dashboard', exact: true })
+          .getByRole('radiogroup', { name: 'View' })
+          .getByRole('radio', { name: 'Dashboard', exact: true })
           .click();
       }
       await login();

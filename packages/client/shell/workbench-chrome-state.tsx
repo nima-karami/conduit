@@ -1,5 +1,4 @@
 import type { AttentionEntry } from '@conduit/workspace/attention';
-import type { HumanPresence } from '@conduit/workspace/conduit-mcp/request-types';
 import type { RightPaneTab } from '@conduit/workspace/settings';
 import { createContext, useContext } from 'react';
 import type { UpdateStatus } from '../release-notes/update-card';
@@ -17,9 +16,6 @@ export interface WorkbenchChromeContextValue {
   togglePanel(tab: RightPaneTab, opener?: HTMLElement): void;
   openPanel(tab: RightPaneTab, remember: boolean): void;
   status: StatusBarModel;
-  /** The human's Away state from the server; null before the first state. */
-  presence: HumanPresence | null;
-  setAway(away: boolean, until: string | null): void;
   /** The bound openCommands combo for display; '' when unbound. */
   commandHint: string;
   focusAttention(entry: AttentionEntry): void;

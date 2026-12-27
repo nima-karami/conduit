@@ -1,0 +1,10 @@
+/*
+ * Every duration and delay in our styles is multiplied by `--motion`, so that with animations off
+ * nothing takes any time. A keyframe or transition that ends at once still reports its end.
+ */
+html {
+  --motion: 1;
+}
+:root[data-motion="off"] {
+  --motion: 0;
+}

@@ -50,8 +50,6 @@ function chrome(update: WorkbenchChromeContextValue['update']): WorkbenchChromeC
       waitingUntil: null,
     },
     commandHint: '',
-    presence: null,
-    setAway: () => {},
     focusAttention: noop,
     update,
   };

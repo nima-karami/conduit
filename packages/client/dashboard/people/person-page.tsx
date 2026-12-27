@@ -1,4 +1,4 @@
-import type { Grant, Level, Role } from '@conduit/protocol/network/access';
+import type { Grant, Level } from '@conduit/protocol/network/access';
 import type { NetworkResult } from '@conduit/protocol/network/result';
 import { Lock as IconLock } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -7,7 +7,7 @@ import { MenuButton } from '../../components/menu-button';
 import { PersonMark } from '../../components/person-mark';
 import { SelectField } from '../../components/select-field';
 import { IconClose, IconMore, IconPlus } from '../../icons';
-import { AccountDialog, type AccountQuestion } from '../../pages/account-dialog';
+import { useMovingRows } from '../../motion/moving-rows';
 import { problem } from '../../pages/entry-page';
 import {
   isBelow,
@@ -30,31 +30,42 @@ import {
   type HeldAccess,
   heldBy,
 } from '../../sharing/held-access';
-import { LeavingEffect } from '../../sharing/leaving-effect';
 import { AgentsToo, LevelIcon, ResourceGlyph } from '../../sharing/resource-glyph';
 import { accessOptions, ShareDialog } from '../../sharing/share-dialog';
-import { INVITE_STR, NETWORK_STR } from '../../sharing/sharing-strings';
+import { INVITE_STR } from '../../sharing/sharing-strings';
 import { useKeptFocus } from '../../sharing/use-kept-focus';
-import { DashPanel, rectOf } from '../../shell/dashboard-panel';
+import { DashPanel } from '../../shell/dashboard-panel';
 import { useNavigation, useNetworkStore } from '../../shell/seams';
 import { PEOPLE_STR as STR } from './people-strings';
-import { roleLoss } from './role-loss';
 import type { PeopleNetwork } from './use-people';
+import { useRoleChange } from './use-role-change';
+
+const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
 type Work = () => Promise<NetworkResult<unknown>>;
 type Shared = { what: Named; held: HeldAccess; grants: readonly Grant[] };
 
-export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
+export function PersonPage({
+  here,
+  id,
+  onClose,
+}: {
+  here: PeopleNetwork;
+  id: string;
+  /** Given where it stands beside the table; a phone's page has its way back. */
+  onClose?(): void;
+}) {
   const { cloud } = useNetworkStore();
   const { go } = useNavigation();
   const grants = useGrants();
   const roles = useRoles();
   const [error, setError] = useState<string | null>(null);
-  const [question, setQuestion] = useState<AccountQuestion | null>(null);
+  const roleChange = useRoleChange(here, () => go({ view: 'dashboard', section: 'people' }));
   const [warning, setWarning] = useState<{ what: Named; run: Work } | null>(null);
   const [sharing, setSharing] = useState<Named | null>(null);
   const article = useRef<HTMLElement>(null);
   useKeptFocus(article);
+  const removing = useMovingRows(article, null, rowKeyOf, false, 'li[data-row]');
   const { directory, network } = here;
   const person = here.people.find((one) => one.id === id);
   if (!person) return <EmptyState variant="pane" title={STR.gone} />;
@@ -71,6 +82,7 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
   }
   function change({ what, held, grants }: Shared, them: Person, next: string) {
     if (next === held.level) return;
+    if (next === 'stop') removing(`reach:${resourceKey(what.on)}`);
     const work: Work = () =>
       changeAccess(cloud, {
         on: what.on,
@@ -84,70 +96,6 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
     if (next === 'stop' || within(next as Level, held.level)) void run(work);
     else setWarning({ what, run: () => run(work) });
   }
-  /** When the role is no longer what they saw, the question asks about it as it is now. */
-  async function giveRole(them: Person, held: Role, next: Role, changed?: string) {
-    const done = await cloud.call('PATCH networks/:id/people/:person', {
-      params: { id: network.id, person: them.id },
-      body: { role: next.id, revision: next.revision },
-    });
-    edited();
-    if (done.ok || done.error !== 'conflict') return done;
-    const now = await cloud.call('GET networks/:id/roles', { params: { id: network.id } });
-    if (!now.ok) return now;
-    const fresh = (role: Role) => now.value.find(({ id }) => id === role.id) ?? role;
-    askRole(them, fresh(held), fresh(next), changed);
-    return done;
-  }
-  function askRole(them: Person, held: Role, next: Role, changed?: string) {
-    const loss = roleLoss(them.name, held, next);
-    setQuestion({
-      title: STR.changeRoleTitle(them.name, next.name),
-      body: (
-        <LeavingEffect network={network.id} person={them.id}>
-          {(effect) =>
-            [...(changed ? [changed] : []), ...roleLoss(them.name, held, next, effect)].join('\n')
-          }
-        </LeavingEffect>
-      ),
-      confirm: {
-        label: STR.changeRole,
-        danger: loss.length > 0,
-        own: { conflict: STR.roleChanged(next.name) },
-        run: () => giveRole(them, held, next),
-      },
-    });
-  }
-  async function changeRole(them: Person, held: Role, next: Role) {
-    if (roleLoss(them.name, held, next).length > 0) return askRole(them, held, next);
-    setError(null);
-    const done = await giveRole(them, held, next, STR.roleChanged(next.name));
-    if (!done.ok && done.error !== 'conflict') setError(problem(done.error));
-  }
-  function askRemove(them: Person) {
-    setQuestion({
-      title: STR.removeTitle(them.name),
-      body: (
-        <LeavingEffect network={network.id} person={them.id}>
-          {(effect) =>
-            `${STR.removeEffect(them.name)} ${NETWORK_STR.machinesLeave(them.name, effect)}`
-          }
-        </LeavingEffect>
-      ),
-      confirm: {
-        label: STR.removeAction,
-        danger: true,
-        run: async () => {
-          const done = await cloud.call('DELETE networks/:id/people/:person', {
-            params: { id: network.id, person: them.id },
-          });
-          edited();
-          if (done.ok) go({ view: 'dashboard', section: 'people' });
-          return done;
-        },
-      },
-    });
-  }
-
   /** One entry for each thing, whatever number of networks it is shared through. */
   const between = (by: string, to: string): Shared[] => {
     const all = (grants.value ?? []).filter((grant) => grant.by === by && grant.to === to);
@@ -174,9 +122,8 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
   return (
     <DashPanel
       as="article"
-      surface="col-1"
-      shows={person.id}
-      from={rectOf('.people__row[aria-current]')}
+      // Inside the table's panel it is a column of it, with no panel of its own.
+      surface={null}
       ref={article}
       tabIndex={-1}
       className="person"
@@ -197,7 +144,8 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
               .map((one) => ({ value: one.id, label: one.name }))}
             onChange={(value) => {
               const next = here.roles.find((one) => one.id === value);
-              if (role && next && next.id !== role.id) void changeRole(person, role, next);
+              if (role && next && next.id !== role.id)
+                void roleChange.changeRole(person, role, next);
             }}
           />
         ) : (
@@ -207,12 +155,25 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
           <MenuButton
             label={STR.more}
             icon={<IconMore size={16} />}
-            items={[{ label: STR.remove, danger: true, onClick: () => askRemove(person) }]}
+            items={[
+              { label: STR.remove, danger: true, onClick: () => roleChange.askRemove(person) },
+            ]}
           />
+        )}
+        {onClose && (
+          <button
+            type="button"
+            className="iconbtn person__close"
+            title={STR.close}
+            aria-label={STR.close}
+            onClick={onClose}
+          >
+            <IconClose size={16} />
+          </button>
         )}
       </header>
       <p className="people__error" role="alert">
-        {error ?? (grants.error && problem(grants.error))}
+        {error ?? roleChange.error ?? (grants.error && problem(grants.error))}
       </p>
       {id !== me && (
         <>
@@ -239,7 +200,7 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
               {reach.map((shared) => {
                 const { what, held } = shared;
                 return (
-                  <li key={resourceKey(what.on)}>
+                  <li key={resourceKey(what.on)} data-row={`reach:${resourceKey(what.on)}`}>
                     {what.on.kind !== 'space' && <ResourceGlyph of={what} live />}
                     <bdi title={what.name}>{what.name}</bdi>
                     <AgentsToo person={person.name} held={held} />
@@ -265,7 +226,7 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
               </header>
               <ul>
                 {shares.map(({ what, held, grants }) => (
-                  <li key={resourceKey(what.on)}>
+                  <li key={resourceKey(what.on)} data-row={`share:${resourceKey(what.on)}`}>
                     {what.on.kind !== 'space' && <ResourceGlyph of={what} live />}
                     <bdi title={what.name}>{what.name}</bdi>
                     <button
@@ -273,7 +234,10 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
                       className="iconbtn person__give-up"
                       aria-label={STR.giveUp(what.name)}
                       title={STR.giveUp(what.name)}
-                      onClick={() => void run(() => endGrants(cloud, grants))}
+                      onClick={() => {
+                        removing(`share:${resourceKey(what.on)}`);
+                        void run(() => endGrants(cloud, grants));
+                      }}
                     >
                       <IconClose size={14} />
                     </button>
@@ -299,7 +263,7 @@ export function PersonPage({ here, id }: { here: PeopleNetwork; id: string }) {
           )}
         </>
       )}
-      {question && <AccountDialog question={question} onClose={() => setQuestion(null)} />}
+      {roleChange.dialog}
       {warning && (
         <ConfirmControl
           people={[person.name]}

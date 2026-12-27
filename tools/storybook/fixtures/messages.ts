@@ -146,7 +146,22 @@ const libraryState: LibraryUiState = {
   sources: { 's-14b956af': { state: 'ok', files: 2, capped: false } },
 };
 
-export function libraryHost(state: 'ready' | 'empty' | 'loading' | 'error' = 'ready') {
+const librarySeveral: LibraryUiState = {
+  ...libraryState,
+  config: {
+    ...libraryState.config,
+    collections: [
+      catalogueLibrary,
+      ...['Payment rules', 'Release notes', 'Runbooks', 'Test accounts'].map((name, i) => ({
+        ...catalogueLibrary,
+        id: `c-several-${i}`,
+        name,
+      })),
+    ],
+  },
+};
+
+export function libraryHost(state: 'ready' | 'several' | 'empty' | 'loading' | 'error' = 'ready') {
   return {
     bridge: {
       library: {
@@ -155,7 +170,9 @@ export function libraryHost(state: 'ready' | 'empty' | 'loading' | 'error' = 're
           if (state === 'error') throw new Error('Could not open the library catalogue.');
           return state === 'empty'
             ? { config: { rev: 1, collections: [], roleCollections: {} }, sources: {} }
-            : libraryState;
+            : state === 'several'
+              ? librarySeveral
+              : libraryState;
         },
         async preview() {
           return {

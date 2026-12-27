@@ -25,7 +25,7 @@ export const SignedIn = {
 
 /** The agents of a network; those of this computer never arrive. */
 export const Agents = {
-  ...screenStory('dashboard/agents', { host: sideHost(), settled: '.dash [role="treeitem"]' }),
+  ...screenStory('dashboard/agents', { host: sideHost(), settled: '.dash .agent-row' }),
   args: { network: createFakeNetwork({ thisMachine: MACHINES.laptop }).store },
 };
 
@@ -44,7 +44,7 @@ export const EditorSignedIn = {
   ...screenStory('dashboard/editor-signed-in', {
     host: workHost({ mcp: workMcpState }),
     // A phone has no view switch, and with no agent to open it shows the Dashboard.
-    settled: '.view-switch [aria-pressed="true"][aria-label="Editor"], .dash[data-size="phone"]',
+    settled: '.view-switch [aria-checked="true"][aria-label="Editor"], .dash[data-size="phone"]',
   }),
   args: { network: demoNetworkStore('editor') },
 };

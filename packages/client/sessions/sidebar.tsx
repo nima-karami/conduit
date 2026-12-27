@@ -8,7 +8,6 @@ import {
   revealActive,
   type SpaceRowModel,
   sessionTreeParent,
-  wouldCreateTreeCycle,
 } from '@conduit/workspace/agent-tree';
 import type { McpNotConnected, McpSessionBadge } from '@conduit/workspace/conduit-mcp/ui-types';
 import { split } from '@conduit/workspace/contracts/machine-id';
@@ -27,6 +26,7 @@ import {
   machineGroupKey,
   viewSpaceRows,
 } from '@conduit/workspace/sidebar-view';
+import { wouldCreateTreeCycle } from '@conduit/workspace/tree-cycle';
 import type { AgentDefinition, Project, Session } from '@conduit/workspace/types';
 import {
   useCallback,
@@ -42,12 +42,14 @@ import { post } from '../bridge';
 import type { ConfirmState } from '../components/confirm-dialog';
 import { ContextMenu, type MenuItem, type MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
+import { useRemovable } from '../components/row-removal';
 import { requestHost } from '../host-request';
 import { IconClose, IconPencil, IconPlus, IconSearch, IconTrash } from '../icons';
 import { MACHINES_STR } from '../machines/machines-strings';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useDisplayHandle } from '../messages/display-handle';
 import { cardMcpStatus } from '../messages/mcp-card-status';
+import { useMovingRows } from '../motion/moving-rows';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { pushToast } from '../overlays/toast-store';
 import { type MoveSession, moveToProject, projectAnnouncer } from '../project-announcer';
@@ -61,7 +63,6 @@ import { type Rect, triggerMenu } from '../workbench/menu-position';
 import { sessionAgentLabel } from './agent-label';
 import { agentRowTooltip } from './agent-row-tooltip';
 import { type DirectoryAgent, withParentElsewhere } from './directory-agents';
-import { flyToTab } from './fly-to-tab';
 import { moveAgents } from './move-agents';
 import { MOVE_STR } from './move-strings';
 import {
@@ -92,13 +93,13 @@ import { SIDEBAR_STR } from './sidebar-strings';
 import { useSidebarTreeState } from './sidebar-tree-state';
 import { agentViewCounts, buildAgentsViewMenu, buildSpacesViewMenu } from './sidebar-view-menu';
 import { staleSessionIds } from './stale-sessions';
-import { useMovingRows } from './use-moving-rows';
 import { useStillWhilePressed } from './use-still-while-pressed';
 import type { Withheld } from './withheld';
 
 const GROUP_NAV = 'group:';
 const groupNavId = (g: AgentGroupKey) => `${GROUP_NAV}${g}`;
 const isGroupNavId = (id: string) => id.startsWith(GROUP_NAV);
+const spaceIdOf = ({ dataset }: HTMLElement) => dataset.spaceId ?? null;
 const navIdOf = ({ dataset }: HTMLElement) =>
   dataset.sessionid ?? (dataset.agentGroup ? GROUP_NAV + dataset.agentGroup : null);
 
@@ -387,6 +388,13 @@ export function Sidebar({
       viewSpaceRows(spaceRows, spacesView, { sessions, selectedKey: selectionKey(ui.selection) }),
     [spaceRows, spacesView, sessions, ui.selection],
   );
+  const removingSpace = useMovingRows(
+    spacesRef,
+    visibleSpaceRows.map((row) => row.key),
+    spaceIdOf,
+    false,
+    ':scope > [data-space-id]:not([aria-hidden])',
+  );
   const spaceName = (row: SpaceRowModel) =>
     row.key === SPACE_KEY_ALL
       ? SIDEBAR_STR.all
@@ -437,7 +445,10 @@ export function Sidebar({
       confirmLabel: SIDEBAR_STR.deleteSpaceConfirm,
       danger: true,
       focusCancel: true,
-      onConfirm: () => void projectAnnouncer.deleteSpace(project.id, project.name),
+      onConfirm: () => {
+        removingSpace(project.id);
+        void projectAnnouncer.deleteSpace(project.id, project.name);
+      },
     });
   };
 
@@ -682,12 +693,6 @@ export function Sidebar({
   const onRowClick = (id: string, e: React.MouseEvent) => {
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
       setSelection(selectPlain(id));
-      if (id !== activeId) {
-        const mark = e.currentTarget
-          .closest('.session')
-          ?.querySelector<HTMLElement>('.session__mark');
-        if (mark) flyToTab(mark);
-      }
       onSelect(id);
       return;
     }
@@ -806,7 +811,7 @@ export function Sidebar({
   if (gap > 0) renderedTreeItems.push({ kind: 'gap', key: 'gap:end', height: gap - ROW_GAP });
   // In this order: the fill measures where the selected row ends up, before rows start to move.
   useSlidingFill(treeRef, '.session--active');
-  useMovingRows(treeRef, navIds, navIdOf, pressed);
+  useRemovable(useMovingRows(treeRef, navIds, navIdOf, pressed));
   const itemElement = useCallback((navId: string) => {
     const selector = isGroupNavId(navId)
       ? `[data-agent-group="${cssId(navId.slice(GROUP_NAV.length))}"]`

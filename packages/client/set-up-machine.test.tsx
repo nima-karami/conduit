@@ -125,7 +125,6 @@ const messaging = (notConnected: object) => ({
     requests: {
       open: [],
       ended: [],
-      presence: { state: 'here', since: new Date().toISOString(), until: null, lastAway: null },
     },
   },
 });

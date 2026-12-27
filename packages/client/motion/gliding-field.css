@@ -1,0 +1,35 @@
+/* A field that another takes the place of (./gliding-field.ts): only what is drawn moves. */
+.gliding-field {
+  position: relative;
+  isolation: isolate;
+}
+.gliding-field::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  left: var(--glide-start, 0px);
+  right: var(--glide-end, 0px);
+  /* The field says which colour; its own border has no width. */
+  border: 1px solid;
+  border-color: inherit;
+  border-radius: var(--r-ctl);
+  /* A recessed field on the bar's surface, drawn with the neutral overlay wash. */
+  background: rgba(var(--overlay), 0.05);
+}
+.gliding-field > [data-glide="words"],
+.gliding-words {
+  translate: var(--glide-start, 0);
+}
+.gliding-field__end {
+  translate: calc(-1 * var(--glide-end, 0px));
+}
+.gliding-words {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 15px;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
