@@ -225,7 +225,7 @@ const drawn = (rowEl) => {
 
 /** With no mouse the name comes first, and Pin and Close are a long press away. */
 async function touchRow(log) {
-  const launched = await launchApp({ touch: true, openFolder: false });
+  const launched = await launchApp({ touch: true });
   try {
     const { page } = launched;
     assert(

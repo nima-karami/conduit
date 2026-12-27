@@ -10,7 +10,10 @@ import {
   shutdownApp,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import { waitForLine, waitForMessage } from '../../helpers/tray-helpers.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('tray-helper-restart', 'Windows tray helper');
 
@@ -28,9 +31,9 @@ try {
     changed,
   );
   await appendFile(changed, 'conduit tray e2e update');
-  first = await launchApp({ openFolder: false });
+  first = await launchApp();
   const { app, page, userDataDir } = first;
-  await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
   const hello = await waitForMessage(userDataDir, 'in', (m) => m.type === 'hello');
   await waitForMessage(userDataDir, 'in', (m) => m.type === 'shown', 30000, hello.next);
   const restartStarted = Date.now();
@@ -52,7 +55,6 @@ try {
   await closeApp(app, page);
   second = await launchApp({
     userDataDir,
-    openFolder: false,
     env: { CONDUIT_E2E_APP_VERSION: '99.0.0', CONDUIT_TRAY_BINARY: changed },
   });
   const swap = await waitForLine(

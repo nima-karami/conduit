@@ -53,11 +53,9 @@ const require = createRequire(import.meta.url);
 const electronPath = require('electron');
 
 async function launch() {
-  // Launch against the conduit REPO (like durability/launchApp); the temp git repo is opened as
-  // a session via openSession. Passing a foreign dir as the launch arg/cwd stalls window load.
   const app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   const page = await app.firstWindow();
@@ -169,9 +167,6 @@ try {
   await page2.waitForFunction((id) => (window.__sessions || []).some((s) => s.id === id), sid, {
     timeout: 45000,
   });
-  // Launching the app against a folder also auto-opens a session for it, which becomes active —
-  // so select our restored session (unique temp-repo name) to surface its tabs, exactly as a
-  // user with several sessions would click the one they want.
   const repoName = repoArg.split('/').filter(Boolean).pop();
   await page2.locator(`.session:has-text("${repoName}")`).first().waitFor({ timeout: 20000 });
   await page2.locator('.session', { hasText: repoName }).first().click();

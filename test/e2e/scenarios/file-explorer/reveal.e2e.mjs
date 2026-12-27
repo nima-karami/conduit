@@ -19,19 +19,21 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
   spyMain,
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('reveal', 'cmd.exe shell and Explorer reveal');
 
 const log = makeLog('reveal');
 
 // Use well-known paths inside the repo that definitely exist.
-const DIR_PATH = REPO.replace(/\\/g, '/');
-const FILE_PATH = join(REPO, 'package.json').replace(/\\/g, '/');
+const DIR_PATH = project.replace(/\\/g, '/');
+const FILE_PATH = join(project, 'package.json').replace(/\\/g, '/');
 
 let launched;
 try {

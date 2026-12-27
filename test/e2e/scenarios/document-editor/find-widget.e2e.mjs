@@ -21,11 +21,13 @@ import {
   closeApp,
   evaluateMain,
   openSession,
-  REPO,
   runScenario,
   showRightView,
 } from '../../harness.mjs';
 import { rendererSourceRow } from '../../helpers/file-tree.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const THEMES = [{ id: 'liquid-night' }];
 
@@ -133,7 +135,7 @@ const PROBE = `() => {
 }`;
 
 runScenario('find-widget', async ({ app, page, log }) => {
-  await openSession(page, { path: REPO });
+  await openSession(page, { path: project });
   await showRightView(page, 'files');
   await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
   const appRow = await rendererSourceRow(page, 'app.tsx');

@@ -14,12 +14,12 @@
  *
  * Run: node test/e2e/run-smoke.mjs goto-index   (needs `npm run build` first)
  */
-import { assert, openSession, REPO, runScenario, showRightView } from '../../harness.mjs';
+import { assert, checkoutFolder, openSession, runScenario, showRightView } from '../../harness.mjs';
 import { rendererSourceRow } from '../../helpers/file-tree.mjs';
 import { uriPathKey } from '../../platform.mjs';
 
 runScenario('goto-index', async ({ page, log }) => {
-  await openSession(page, { path: REPO });
+  await openSession(page, { path: checkoutFolder() });
 
   // The count can cross 400 before the deep file's chunk reaches Monaco.
   await page.waitForFunction(
@@ -140,10 +140,10 @@ runScenario('goto-index', async ({ page, log }) => {
   // …and in the PROJECT's copy. A checkout carrying a git worktree or agent scratch tree under a
   // dot-directory holds a second copy of every file; landing there still ends in "shortcuts.ts"
   // while sending the user to a stale duplicate (packages/workspace/workbench/source-index.ts).
-  // The dot-dir test applies to the part under REPO only: a worktree checkout lives under a dot
+  // The dot-dir test applies to the part under the project only: a worktree checkout lives under a dot
   // directory (~/projects/.wt/...), and that is the project's own location, not a tool-state copy.
   const landedKey = uriPathKey(landed);
-  const repoKey = uriPathKey(REPO);
+  const repoKey = uriPathKey(checkoutFolder());
   assert(
     landedKey.startsWith(repoKey),
     `Go to Definition must land inside the project (${repoKey}), got ${landed}`,

@@ -15,10 +15,12 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('exit-closes-session', 'ConPTY shell exit');
 
@@ -33,7 +35,7 @@ try {
     window.__terms = {};
   });
 
-  const sid = await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  const sid = await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
   log('shell session opened, id =', sid);
 
   // It must register as running first so the renderer records the running→exited edge.

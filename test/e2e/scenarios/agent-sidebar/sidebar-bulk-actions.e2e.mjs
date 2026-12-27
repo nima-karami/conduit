@@ -103,5 +103,5 @@ await runScenario(
     await waitRows(page, [running], 'Close removes only the selected sessions');
     await killAll(page);
   },
-  { userDataDir: fakeAgentProfile('sidebar-bulk-actions'), openFolder: false },
+  { userDataDir: fakeAgentProfile('sidebar-bulk-actions') },
 );

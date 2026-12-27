@@ -45,6 +45,45 @@ describe('e2e harness choke points', () => {
     expect(offenders).toEqual([]);
   });
 
+  // Both tie a scenario's kept result to the whole tree, so the key has to see them by name:
+  // docs/plans/2026-12-26-reliable-tests.plan.md, "Scenario key".
+  it('opens this repository only through checkoutFolder, and reads its notes through releaseText', () => {
+    const checkout = String.raw`(?:REPO\b|process\.cwd\(\))`;
+    const direct = [
+      new RegExp(
+        String.raw`\b(?:path|home|projectPath|openFolder|roots)\s*:\s*\[?\s*${checkout}(?!\s*,\s*['"\`])`,
+      ),
+      new RegExp(String.raw`=\s*${checkout}(?:\.replace\([^;]*\))?;`),
+      new RegExp(String.raw`openSession\w*\([^;]*${checkout}`),
+      new RegExp(String.raw`user-data-dir=[^;]*,\s*${checkout}\s*,?\s*\]`),
+      /openFolder\s*:\s*true/,
+      /new URL\([^)]*CHANGELOG\.md/,
+      new RegExp(String.raw`join\(\s*${checkout}[^)]*CHANGELOG\.md`),
+    ];
+    const offends = (source: string) => direct.some((use) => use.test(source));
+    for (const source of [
+      'await openSession(page, { path: REPO });',
+      "openSession(page, {\n  path: REPO.replace(/x/g, '/'),\n});",
+      "openSession(page, { path: join(REPO, 'apps') });",
+      'const repo = REPO;',
+      '{ openFolder: true }',
+      ['[`--user-data-dir=$', '{dir}`, REPO]'].join(''),
+      'await openSession(page, { path: process.cwd() });',
+      "readFileSync(new URL('../../CHANGELOG.md', import.meta.url))",
+    ])
+      expect(offends(source), source).toBe(true);
+    expect(offends("cwd: REPO,\nconst png = join(REPO, 'test', 'sample.png');")).toBe(false);
+
+    const files = mjsFiles(E2E).filter((f) => /^(?:scenarios|helpers|visual)\//.test(rel(f)));
+    expect(files.filter((f) => offends(readFileSync(f, 'utf8'))).map(rel)).toEqual([]);
+
+    const tied = [...discoverScenarios(E2E).values()].filter((f) =>
+      /\b(?:checkoutFolder|releaseText)\(/.test(readFileSync(join(E2E, f), 'utf8')),
+    );
+    // More than a tenth of the suite could not carry a result over to a release.
+    expect(tied.length, tied.join(', ')).toBeLessThanOrEqual(42);
+  });
+
   // The host fills a missing key with its default, so a partial payload silently turns the
   // background `launchElectron` stilled back on, and the scenario runs into its deadline.
   it('every updateSettings payload is spread over the live settings', () => {

@@ -25,7 +25,7 @@ export function macProfile(label, options = {}) {
   const userDataDir = profileDir(label);
   const preload = join(userDataDir, 'e2e-mac-seams.cjs');
   writeFileSync(preload, macPreloadSource({ file: preload, ...options }));
-  return { userDataDir, preload, openFolder: false };
+  return { userDataDir, preload };
 }
 
 /** Real paths, because /tmp and /var are links on a Mac and the app reports what they point to. */

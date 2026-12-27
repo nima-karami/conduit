@@ -21,17 +21,19 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('dnd', 'cmd.exe shell sessions');
 
 const log = makeLog('dnd');
 
 // Scratch directory inside the repo for valid moves.
-const SCRATCH = join(REPO, '.conduit', 'dnd-smoke-scratch');
+const SCRATCH = join(project, '.conduit', 'dnd-smoke-scratch');
 mkdirSync(SCRATCH, { recursive: true });
 
 // We use two sub-dirs so the path-guard allows both ends.
@@ -57,7 +59,7 @@ try {
 
   await tapBridge(page);
   // Open a session in the repo so the repo root is in the write-roots.
-  await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
 
   // ── Test 1: valid move inside project root ──────────────────────────────────
   log(`moving ${srcFile} → ${dstFile}`);

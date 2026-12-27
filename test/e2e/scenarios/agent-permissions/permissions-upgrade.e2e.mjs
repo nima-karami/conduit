@@ -83,5 +83,5 @@ await runScenario(
     );
     log('historical upgrade notice and durable keyboard acknowledgement verified');
   },
-  { userDataDir, openFolder: false },
+  { userDataDir },
 );

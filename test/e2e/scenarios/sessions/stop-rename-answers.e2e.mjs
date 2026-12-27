@@ -1,9 +1,12 @@
 /** Stop and Rename are answered to whoever asked, also when they are refused. */
 
-import { assert, closeApp, openSession, REPO, runScenario } from '../../harness.mjs';
+import { assert, closeApp, openSession, runScenario } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 runScenario('stop-rename-answers', async ({ app, page, log }) => {
-  const id = await openSession(page, { path: REPO });
+  const id = await openSession(page, { path: project });
   const ask = (message) =>
     page.evaluate(
       (sent) =>

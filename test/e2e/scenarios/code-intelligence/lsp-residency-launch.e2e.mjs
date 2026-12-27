@@ -151,9 +151,7 @@ runScenario('lsp-residency-launch', async ({ app, page, log }) => {
   assert(docsSaved, 'docs.json did not persist both open language tabs');
   await closeApp(app, page);
 
-  // No folder argument: a launch with one starts another agent, which takes the selection whenever
-  // it arrives.
-  const second = await launchApp({ userDataDir: profile, openFolder: false });
+  const second = await launchApp({ userDataDir: profile });
   try {
     const p2 = second.page;
     await tapBridge(p2);

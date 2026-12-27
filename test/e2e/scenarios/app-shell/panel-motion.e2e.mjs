@@ -14,6 +14,9 @@ import {
   runScenario,
   showRightView,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const pretendGpu = () => {
   window.__terms = {};
@@ -105,7 +108,7 @@ const differs = (page, a, b) =>
 await runScenario('panel-motion', async ({ app, page }) => {
   await page.addInitScript(pretendGpu);
   await page.reload();
-  const session = await openSession(page, { path: process.cwd() });
+  const session = await openSession(page, { path: project });
   await showRightView(page, 'files');
   await page.locator('#right-pane').waitFor();
 

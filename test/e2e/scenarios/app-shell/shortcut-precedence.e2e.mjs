@@ -18,8 +18,10 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 if (!e2ePlatformSupported()) {
   console.log('[shortcut-precedence] SKIP — suite does not run on this platform (macOS)');
@@ -32,10 +34,10 @@ const log = makeLog('shortcut-precedence');
 
 let launched;
 try {
-  launched = await launchApp({ openFolder: false });
+  launched = await launchApp();
   const { app, page } = launched;
 
-  const sid = await openSession(page, { path: REPO });
+  const sid = await openSession(page, { path: project });
   log(`session ${sid}`);
 
   // Focus the ACTIVE terminal's key sink deterministically. The app starts with a second session
@@ -130,8 +132,8 @@ try {
   // have nowhere to go and the check could not fail: open two files, return to the Terminal tab,
   // and confirm Back is live before pressing. A fired navBack would land on a doc tab and blur
   // the terminal; a stray browser-back would blank the app.
-  await openViaTree(page, REPO, ['README.md']);
-  await openViaTree(page, REPO, ['package.json']);
+  await openViaTree(page, project, ['README.md']);
+  await openViaTree(page, project, ['package.json']);
   await page.locator('.tabbar > button.tab:not([role="tab"])').first().click();
   await page.waitForFunction(
     () => !document.querySelector('.tabbar [role="tab"].tab--active'),

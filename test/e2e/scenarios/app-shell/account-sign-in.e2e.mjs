@@ -22,7 +22,6 @@ try {
   const { env } = isolatedHome(userDataDir);
   launched = await launchApp({
     userDataDir,
-    openFolder: false,
     env: { ...env, CONDUIT_E2E: '1', CONDUIT_CLOUD_ORIGIN: cloud.origin },
   });
   const { app, page } = launched;

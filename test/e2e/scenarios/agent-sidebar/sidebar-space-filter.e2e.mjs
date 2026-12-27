@@ -350,7 +350,7 @@ runScenario(
     await closeApp(app, page);
     let second = null;
     try {
-      second = await launchApp({ userDataDir, openFolder: false });
+      second = await launchApp({ userDataDir });
       await waitWindows(second.app, 2, 20_000);
       const pages = second.app.windows();
       assert(pages.length === 2, `two windows restored, got ${pages.length}`);

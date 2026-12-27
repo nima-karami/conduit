@@ -10,13 +10,16 @@
  * Driven against the REAL app: opens CHANGELOG.md (lots of headings) in the rendered view.
  */
 
-import { assert, openSession, REPO, runScenario, showRightView } from '../../harness.mjs';
+import { assert, openSession, runScenario, showRightView } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const menuItem = (page, label) =>
   page.locator('.ctxmenu__item', { hasText: new RegExp(`^${label}$`) });
 
 runScenario('markdown-viewer', async ({ page, log }) => {
-  await openSession(page, { path: REPO });
+  await openSession(page, { path: project });
   await showRightView(page, 'files');
 
   // Open CHANGELOG.md in the rendered markdown view.

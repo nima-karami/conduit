@@ -202,5 +202,5 @@ runScenario(
     );
     log('Dialog kept focus and received all keystrokes without sending input to the terminal');
   },
-  { userDataDir: fakeAgentProfile('terminal-start-focus'), openFolder: false },
+  { userDataDir: fakeAgentProfile('terminal-start-focus') },
 );

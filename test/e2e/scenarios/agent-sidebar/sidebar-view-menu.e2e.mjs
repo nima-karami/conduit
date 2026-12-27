@@ -165,7 +165,7 @@ await runScenario(
     await closeApp(app, page);
     let second = null;
     try {
-      second = await launchApp({ userDataDir, openFolder: false });
+      second = await launchApp({ userDataDir });
       const p2 = second.page;
       await tapBridge(p2);
       await p2.locator(CUSTOMIZED).waitFor({ state: 'attached', timeout: 20_000 });

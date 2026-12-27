@@ -12,12 +12,14 @@
  * changes — which nothing here does. Layout (what this asserts) recomputes either way.
  */
 
-import { assert, closeApp, runScenario } from '../../harness.mjs';
+import { assert, closeApp, openSession, runScenario } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 
 const BANDS = ['.panel--sessions .panel-head', '.tabbar-wrap', '.rightpane > .panel-head'];
 const DENSITIES = ['comfortable', 'compact'];
 
 runScenario('band-alignment', async ({ app, page, log }) => {
+  await openSession(page, { path: sampleProject() });
   await page.locator('.tabbar-wrap').first().waitFor({ state: 'attached', timeout: 20000 });
 
   for (const density of DENSITIES) {

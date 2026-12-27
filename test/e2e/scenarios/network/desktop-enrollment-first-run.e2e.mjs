@@ -246,7 +246,6 @@ try {
   const browser = signInLaunch(userData);
   launched = await launchApp({
     userDataDir: userData,
-    openFolder: false,
     extraArgs: browser.extraArgs,
     env: { ...env, ...browser.env, CONDUIT_E2E: '1', CONDUIT_CLOUD_ORIGIN: cloud.origin },
   });

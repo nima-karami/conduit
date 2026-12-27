@@ -61,7 +61,26 @@ import { killTree } from './proc-table.mjs';
 import { EXIT_WATCHDOG, profilePrefix, RUN_MARKER, watchdogDelayMs } from './smoke-select.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+/** Finds fixtures and `out/`. As a session folder use `sampleProject()`, or `checkoutFolder()`. */
 export const REPO = join(here, '..', '..');
+
+/**
+ * This repository as a folder to open. It ties the scenario's result to every file in the tree, so
+ * use it only when nothing smaller shows the behaviour (docs/plans/2026-12-26-reliable-tests.plan.md,
+ * "Scenario key").
+ */
+export function checkoutFolder() {
+  return REPO;
+}
+
+/** The release notes and version a person is shown. Ties the scenario to the tree too. */
+export function releaseText() {
+  return {
+    changelog: readFileSync(join(REPO, 'CHANGELOG.md'), 'utf8'),
+    version: JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version,
+  };
+}
+
 export {
   defaultShellAgent,
   e2ePlatformSupported,
@@ -681,7 +700,7 @@ function packagedEnv(env) {
 const COLD_OPEN_WAIT_MS = 30000;
 
 /**
- * Settle the fixture's argv open before the scenario starts, so its session can't steal the
+ * Settle the launch folder's open before the scenario starts, so its session can't steal the
  * selection halfway through the scenario. Launches without an open target resolve immediately.
  */
 async function settleColdOpen(app, page) {
@@ -728,16 +747,14 @@ async function settleColdOpen(app, page) {
     if (Date.now() >= deadline) break;
     await new Promise((res) => setTimeout(res, 100));
   }
-  console.log(
-    `[${scenarioName()}] the launch's folder-arg open was still pending after ${COLD_OPEN_WAIT_MS}ms`,
-  );
+  throw new Error(`The launch's folder was still not open after ${COLD_OPEN_WAIT_MS}ms`);
 }
 
 /**
  * Launch the real Conduit app in a throwaway user-data dir.
  *
- * `openFolder: false` launches the app path as `.`, which is no open target (extractOpenTarget),
- * so the launch adds no session of its own: for a scenario whose subject is the startup selection.
+ * The app path is `.`, which is no open target (extractOpenTarget), so the launch adds no session of
+ * its own. `openFolder`: a folder to launch with, for a scenario about the launch folder.
  *
  * `preload`: a CommonJS file Electron runs before main.js, for a seam that must exist before the app
  * starts. It must take itself out of `process.argv`, or the app opens it as a file.
@@ -746,14 +763,14 @@ async function settleColdOpen(app, page) {
  *
  * `touch`: no mouse, so the app draws its touch layout.
  *
- * @param {{ extraArgs?: string[], openFolder?: boolean, preload?: string, settleOpen?: boolean, drawHidden?: boolean, touch?: boolean }} [opts]
+ * @param {{ extraArgs?: string[], openFolder?: string | false, preload?: string, settleOpen?: boolean, drawHidden?: boolean, touch?: boolean }} [opts]
  * @returns {{ app, page, userDataDir: string, cleanup: () => Promise<void> }}
  */
 export async function launchApp({
   extraArgs = [],
   userDataDir,
   env,
-  openFolder = true,
+  openFolder = false,
   preload,
   settleOpen,
   drawHidden,
@@ -770,8 +787,8 @@ export async function launchApp({
       args: [
         `--user-data-dir=${udd}`,
         ...(preload ? ['-r', preload] : []),
-        appDirectory ?? (openFolder ? REPO : '.'),
-        ...(appDirectory && openFolder ? [REPO] : []),
+        appDirectory ?? '.',
+        ...(openFolder ? [openFolder] : []),
         ...extraArgs,
       ],
       cwd: appDirectory ?? REPO,
@@ -2214,8 +2231,8 @@ class AssertionError extends Error {
  * @param {{ env?: Record<string, string>, userDataDir?: string }} [opts]  env overrides for the
  *   launched app only — never mutate this process's env: the harness itself resolves Playwright
  *   through it. `userDataDir`: a profile the scenario prepared (from `profileDir()`), e.g. with an
- *   agents.json written before launch. `openFolder: false` leaves argv without the repo fixture.
- *   `preload`, `settleOpen`, `drawHidden`: see launchApp.
+ *   agents.json written before launch.
+ *   `openFolder`, `preload`, `settleOpen`, `drawHidden`: see launchApp.
  */
 export async function runScenario(
   name,

@@ -1,14 +1,6 @@
 // See CON-97 §§2.3–2.4. OSC travels through hc before any of these surfaces can update.
 
-import {
-  assert,
-  openNeedsYou,
-  openSession,
-  phase,
-  REPO,
-  runScenario,
-  typeLine,
-} from '../../harness.mjs';
+import { assert, openNeedsYou, openSession, phase, runScenario, typeLine } from '../../harness.mjs';
 import {
   focusTerminal,
   selectRow,
@@ -17,6 +9,9 @@ import {
   waitRowState,
 } from '../../helpers/attention-footer-helpers.mjs';
 import { mcpState, tapMcp, until } from '../../helpers/conduit-mcp-helpers.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const encoded = (text) => Buffer.from(text).toString('base64');
 
@@ -26,9 +21,9 @@ function report(page, session, fields) {
 
 await runScenario('agent-status-text', async ({ page, log }) => {
   await tapMcp(page);
-  const session = await openSession(page, { path: REPO });
+  const session = await openSession(page, { path: project });
   await startReporter(page, session);
-  const other = await openSession(page, { path: REPO });
+  const other = await openSession(page, { path: project });
   await selectRow(page, other);
   const row = page.locator(`[data-agent-tree] [data-sessionid="${session}"]`);
   const says = async (text, what) =>

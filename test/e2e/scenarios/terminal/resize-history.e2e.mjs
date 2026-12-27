@@ -27,6 +27,9 @@ import {
   waitForOutput,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('resize-history', 'ConPTY resize repaint');
 
@@ -111,7 +114,7 @@ const check = (ok, msg) => {
 try {
   app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   page = await app.firstWindow();
@@ -124,7 +127,7 @@ try {
   await setContentHeight(app, TALL);
   await page.waitForFunction((h) => window.innerHeight >= h - 120, TALL, { timeout: 10000 });
 
-  const sid = await openSession(page, { path: REPO, agentId: 'shell:cmd' });
+  const sid = await openSession(page, { path: project, agentId: 'shell:cmd' });
   assert(sid, 'No session after openRepo');
   await page.waitForFunction((s) => !!window.__terms?.[s], sid, { timeout: 10000 });
   await page.waitForFunction(
@@ -225,7 +228,7 @@ try {
   await shutdownApp(app, page);
   app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   page = await app.firstWindow();

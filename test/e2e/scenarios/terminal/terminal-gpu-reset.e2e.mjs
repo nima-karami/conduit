@@ -20,7 +20,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, evaluateMain, openSession, REPO, runScenario } from '../../harness.mjs';
+import { assert, evaluateMain, openSession, runScenario } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const SESSIONS = 3;
 const TEXT = `node -e "console.log(('glyphs to measure '.repeat(4)+String.fromCharCode(10)).repeat(20)+'all-'+'printed')"\r`;
@@ -141,7 +144,7 @@ await runScenario('terminal-gpu-reset', async ({ app, page, log }) => {
 
   const sids = [];
   for (let i = 0; i < SESSIONS; i++) {
-    const sid = await openSession(page, { path: REPO });
+    const sid = await openSession(page, { path: project });
     sids.push(sid);
     await page.waitForFunction((id) => !!window.__terms?.[id], sid, { timeout: 15000 });
     await page.evaluate(

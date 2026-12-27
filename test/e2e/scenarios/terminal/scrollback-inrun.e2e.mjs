@@ -36,6 +36,9 @@ import {
   waitForOutput,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('scrollback-inrun', 'cmd.exe /k agent sessions');
 
@@ -148,7 +151,7 @@ const check = (ok, msg) => {
 try {
   app = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   page = await app.firstWindow();
@@ -164,7 +167,7 @@ try {
   await tapBridge(page);
   await setContentSize(app, 1400, 900);
 
-  const sid = await openSession(page, { path: REPO, agentId: AGENT });
+  const sid = await openSession(page, { path: project, agentId: AGENT });
   assert(sid, 'No session after openRepo');
   await typeLine(page, sid, 'for /L %i in (1,1,40) do @echo R1-%i');
   await typeLine(page, sid, `echo ${LONG}`);
