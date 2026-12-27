@@ -281,6 +281,22 @@ it('a Guest sees only who shares with them and what is shared, a Member also the
   });
   expect((await seen(c)).people).toEqual([a.id, b.id, c.id].sort());
 });
+it("not even the network's owner can share a member's machine or a session on it", async () => {
+  const { a, b, c, invite, network, net } = f;
+  await invite(b, 'Member');
+  await invite(c, 'Guest');
+  expect((await b.call(`POST ${net}/machines`, { machines: [b.machine] })).ok).toBe(true);
+  for (const on of [
+    { kind: 'machine', id: b.machine },
+    { kind: 'session', machine: b.machine, session: 's' },
+  ]) {
+    const share = { network, on, level: 'view', agentsToo: false };
+    for (const caller of [a, c])
+      for (const to of [a.id, c.id])
+        expect((await caller.call('PUT grants', { ...share, to })).error).toBe('no_access');
+    expect((await b.call('PUT grants', { ...share, to: a.id })).ok).toBe(true);
+  }
+});
 it('adopt keeps the original home after receiving an older network and creates a home after giving up the last', async () => {
   const { a, b, c, invite, network, net, ctx } = f;
   await invite(b, 'Member');
