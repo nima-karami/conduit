@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reset all** in Settings now resets only your preferences, and says so. It no longer clears this computer's name, turns agent messaging back on, or brings back Conduit's permission rules that you removed from an agent's settings.
+
 ## [0.85.2] — 2026-12-28
 
 ### Fixed

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TOOL_POLICY } from './conduit-mcp/tool-policy';
-import { coerceSettings, DEFAULT_SETTINGS, restoreSettings, serializeSettings } from './settings';
+import {
+  coerceSettings,
+  DEFAULT_SETTINGS,
+  resetPatch,
+  restoreSettings,
+  serializeSettings,
+} from './settings';
 
 // Helper: run coerceSettings on a partial plain object, merging it over an empty base.
 const coerce = (partial: Record<string, unknown>) => coerceSettings(partial);
@@ -666,4 +672,21 @@ describe('network settings', () => {
       networkBindHost: '127.0.0.1',
     });
   });
+});
+
+it('Reset all changes every preference and nothing that protects or identifies the machine', () => {
+  const patch = resetPatch({ ...DEFAULT_SETTINGS, lastSeenVersion: '1.0.0' });
+  const kept = [
+    'conduitMcp',
+    'lastSeenVersion',
+    'mcpGateMigrated',
+    'mcpToolPolicy',
+    'mcpToolPolicyByCli',
+    'networkBindHost',
+    'networkPort',
+    'networkSelfName',
+  ];
+  expect(kept.filter((key) => key in patch)).toEqual([]);
+  expect(Object.keys(patch)).toHaveLength(Object.keys(DEFAULT_SETTINGS).length - kept.length + 1);
+  expect(DEFAULT_SETTINGS).toMatchObject(patch);
 });
