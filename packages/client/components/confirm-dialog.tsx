@@ -75,15 +75,15 @@ export function ConfirmDialog({
     onClose();
   };
 
-  const confirm = () => {
+  const proceed = () => {
     restoreFocus();
     state.onConfirm();
     onClose();
   };
-  const confirmRef = useRef(confirm);
-  confirmRef.current = confirm;
+  const proceedRef = useRef(proceed);
+  proceedRef.current = proceed;
   useEffect(() => {
-    if (moot) confirmRef.current();
+    if (moot) proceedRef.current();
   }, [moot]);
 
   const showCancel = !state.hideCancel;
@@ -169,7 +169,7 @@ export function ConfirmDialog({
             className={`btn ${state.danger ? 'btn--danger' : 'btn--primary'}`}
             autoFocus={focusPrimary}
             data-modal-default={focusPrimary || undefined}
-            onClick={confirm}
+            onClick={proceed}
           >
             {state.confirmLabel ?? 'Confirm'}
           </button>
