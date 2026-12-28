@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.85.2] — 2026-12-28
+
 ### Fixed
 
 - **Copy diagnostics** now starts with what went wrong, grouped and counted, and holds the last 24 hours of the app's, server's and supervisor's logs, and when the tray had a warning or an error.
