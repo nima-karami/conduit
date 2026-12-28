@@ -15,6 +15,19 @@ function line(speed: number, trip: number) {
     set speed(next: number) {
       speed = next;
     },
+    set trip(next: number) {
+      trip = next;
+    },
+    /** Something small, once all else has arrived. */
+    greet() {
+      for (const one of way.splice(0)) {
+        time = Math.max(time, one.at);
+        one.taken();
+      }
+      const small = pace.sent(300);
+      time += trip;
+      small();
+    },
     /** Sends for so long, as the pace and six places allow. A key would have waited for what is before it. */
     run(frame: number, ms: number) {
       const start = time;
@@ -182,4 +195,19 @@ it('is free once everything has arrived, whatever came before', () => {
     for (const taken of way) taken();
     expect(pace.wait(), name).toBe(0);
   }
+});
+
+it('does not take a way that became longer for a slow line', () => {
+  const moved = line(100_000, 2);
+  moved.run(250_000, 1000);
+  moved.trip = 200;
+  moved.greet();
+  expect(moved.run(250_000, 5000).frames).toBeGreaterThanOrEqual(6 * 23);
+});
+
+it('does not take what queues for a longer way', () => {
+  const slow = line(100, 100);
+  slow.run(100_000, 20_000);
+  slow.greet();
+  expect(slow.run(100_000, 40_000).key).toBeLessThanOrEqual(2030);
 });

@@ -1,5 +1,7 @@
 /** Smaller ones say little about the speed: what they take is mostly the way there and back. */
 const TELLS_SPEED_BYTES = 16 * 1024;
+/** Such a small one takes no time of its own, so sent alone it tells how long the way is now. */
+const TELLS_TRIP_BYTES = 4 * 1024;
 /** So much may queue. Without it, a few ms in which a computer is busy look like a slow connection. */
 const MAY_QUEUE_MS = 30;
 /** How long the best speed counts at least. Longer, and a connection that became slower would queue for as long. */
@@ -17,7 +19,7 @@ export function createPace(now: () => number = () => performance.now()) {
   let speed = 0;
   let speedBefore = 0;
   let since = now();
-  /** The shortest way there and back ever. What was only the shortest lately would grow with what queues. */
+  /** The way there and back. Only one sent alone makes it longer: with others before it, it would grow with what queues. */
   let trip = Infinity;
   /** The last frame that tells it met others on its way. */
   let queued = false;
@@ -35,6 +37,7 @@ export function createPace(now: () => number = () => performance.now()) {
     /** Returns what to call when the relay has it. */
     sent(bytes: number): () => void {
       const at = now();
+      const tellsTrip = !onItsWay && bytes <= TELLS_TRIP_BYTES;
       if (!onItsWay) {
         busySince = at;
         free = at;
@@ -49,7 +52,7 @@ export function createPace(now: () => number = () => performance.now()) {
         onItsWay -= bytes;
         arrived += bytes;
         busySince = time;
-        trip = Math.min(trip, took);
+        trip = tellsTrip ? took : Math.min(trip, took);
         if (bytes >= TELLS_SPEED_BYTES) {
           if (time - since >= REMEMBER_MS) {
             speedBefore = speed;
