@@ -7494,6 +7494,8 @@ body[data-palette-hung] .omnibar {
    section label row, switch indicators and agent-type chips. */
 .viewmenu {
   min-width: 208px;
+  /* Every choice shows at once: a row cut off at the end looks like the last one. */
+  --ctxmenu-max-h: 80vh;
 }
 .viewmenu--chips {
   min-width: 252px;
