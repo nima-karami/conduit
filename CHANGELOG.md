@@ -18,6 +18,10 @@ All notable user-facing changes to Conduit. Format follows
 - **Timed message…** is in an agent's **⋯** menu, which also says when the next one is sent. The bar shows a clock only while a message is waiting to be sent.
 - A terminal that connects for the first time shows Conduit's logo instead of saying "Reconnecting".
 
+### Fixed
+
+- **Jump to latest** in a terminal has a solid background, so the output under it no longer mixes with its words.
+
 ### Removed
 
 - **Set icon…** for an agent. An agent always shows its program's icon, also where you chose another one before.

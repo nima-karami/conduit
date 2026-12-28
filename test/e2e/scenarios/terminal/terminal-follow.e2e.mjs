@@ -117,6 +117,15 @@ try {
   await pill.waitFor({ state: 'attached', timeout: 8000 });
   log('PASS: "Jump to latest" appears after a real wheel scroll on an idle terminal ✓');
 
+  const seeThrough = await pill.evaluate((el) => {
+    const [, , , alpha = 1] = getComputedStyle(el)
+      .backgroundColor.match(/[\d.]+/g)
+      .map(Number);
+    return alpha < 1 || Number(getComputedStyle(el).opacity) < 1;
+  });
+  assert(!seeThrough, 'terminal output should not show through "Jump to latest"');
+  log('PASS: its background is opaque ✓');
+
   await pill.click({ force: true });
   const pinned = await page
     .waitForFunction(

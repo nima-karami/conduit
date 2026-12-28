@@ -1862,7 +1862,7 @@ export function TerminalPane({
       {!following && (
         <button
           type="button"
-          className="btn term-follow"
+          className="btn btn--float term-follow"
           title="Jump to the newest output and resume following"
           // Deliberately NOT a keystroke: the End/typing workaround only works because
           // xterm's scrollOnUserInput fires, and it also types into the running agent.

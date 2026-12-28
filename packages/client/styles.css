@@ -4008,6 +4008,11 @@ body.gh-resizing {
   background: var(--state-hover-bg);
   color: var(--text);
 }
+/* Lies over content that keeps moving, so nothing may show through its label. */
+.btn--float {
+  --edge-color: var(--border-2);
+  background: var(--raise);
+}
 
 /* The reusable surface owns its box (border/padding/flex), never its placement. Consumers
    set their own margin — the sidebar below does; flex-bar consumers want none. */
