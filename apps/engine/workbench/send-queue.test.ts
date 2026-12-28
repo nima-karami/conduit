@@ -1,5 +1,5 @@
 import type { HostToWebview } from '@conduit/workspace/protocol';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createSendQueue } from './send-queue';
 
 type Doc = Extract<HostToWebview, { type: 'fileContent' }>['doc'];
@@ -371,4 +371,64 @@ it('keeps every rule for any sequence', async () => {
         expect(left.filter(about), name).toEqual(made.filter(about));
       }
   }
+});
+
+const timed = (path: string): HostToWebview =>
+  ({ ...file(path), times: { accessMs: 1, readMs: 2 } }) as HostToWebview;
+const timesOf = (d: ReturnType<typeof device>, path: string) =>
+  d.sent.flatMap((m) => (m.type === 'fileContent' && m.doc.path === path ? [m.times] : []));
+
+it('says how long an answer waited, and what left before it', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date'] });
+  try {
+    const d = device();
+    void d.queue.send(timed('/first.md'));
+    expect(timesOf(d, '/first.md')).toEqual([{ accessMs: 1, readMs: 2, queueMs: 0, ahead: 0 }]);
+    for (let i = 0; i < 6; i++) void d.queue.send(event(i));
+    for (let i = 10; i < 13; i++) void d.queue.send(event(i));
+    // Without a click it is only a read, which goes before the three that wait.
+    void d.queue.send(timed('/a.md'));
+    vi.advanceTimersByTime(250);
+    await d.confirm();
+    expect(timesOf(d, '/a.md')).toEqual([{ accessMs: 1, readMs: 2, queueMs: 250, ahead: 7 }]);
+    await d.all();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('counts what passed an answer, but nothing this window may not have', async () => {
+  const d = device();
+  for (let i = 0; i < 7; i++) void d.queue.send(event(i));
+  // The last look at who may have it takes these away.
+  for (let i = 0; i < 3; i++) void d.queue.send(() => null, folder(`/secret${i}`));
+  void d.queue.send(folder('/b'));
+  void d.queue.send(timed('/a.md'));
+  await d.confirm(2);
+  expect(timesOf(d, '/a.md')).toMatchObject([{ ahead: 8 }]);
+  await d.all();
+});
+
+it('adds no wait to an answer without times', () => {
+  const d = device();
+  void d.queue.send(file('/a.md'));
+  expect(timesOf(d, '/a.md')).toEqual([undefined]);
+});
+
+it('gives news that became one message the wait of its newest', async () => {
+  const d = device();
+  await full(d);
+  const read = (readMs: number) =>
+    ({
+      ...delta('s', false, { '/r': { readMs } }),
+      times: { accessMs: 0, readMs },
+    }) as HostToWebview;
+  void d.queue.send(event(8));
+  void d.queue.send(read(1));
+  await d.confirm();
+  expect(d.labels()[8]).toBe('event 8');
+  void d.queue.send(read(2));
+  await d.all();
+  const told = d.sent.flatMap((m) => (m.type === 'repoDelta' ? [m.times] : []));
+  expect(told).toMatchObject([{ readMs: 2, ahead: 8 }]);
 });
