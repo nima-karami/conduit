@@ -111,3 +111,71 @@ it('does not take a computer that is busy for a moment for a slow line', () => {
     }
   }
 });
+
+it('holds nothing back on a connection that was idle, whatever small frames came with the large ones', () => {
+  let time = 0;
+  const pace = createPace(() => time);
+  const greeted = pace.sent(300);
+  time = 100;
+  greeted();
+  for (let round = 0; round < 3; round++) {
+    time += 10_000;
+    const small = pace.sent(300);
+    time += 1;
+    const large = pace.sent(20_000);
+    time += 100;
+    small();
+    time += 20;
+    large();
+    expect(pace.wait()).toBe(0);
+  }
+  for (let i = 0; i < 200; i++) {
+    const taken = pace.sent(2000);
+    time += 102;
+    taken();
+  }
+  expect(pace.wait()).toBe(0);
+});
+
+it('knows the speed also when small frames are always on their way', () => {
+  let time = 0;
+  const pace = createPace(() => time);
+  const way: { at: number; taken: () => void }[] = [];
+  let free = 0;
+  const send = (bytes: number) => {
+    free = Math.max(free, time) + bytes / 1000;
+    way.push({ at: free + 100, taken: pace.sent(bytes) });
+  };
+  for (; time < 20_000; time++) {
+    while (way[0]?.at <= time) way.shift()?.taken();
+    if (time % 40 === 0) send(300);
+    if (time % 1000 === 500) send(100_000);
+    // It is sent in 100 ms, and some may queue.
+    if (time > 2000 && time % 1000 > 620) expect(pace.wait()).toBe(0);
+  }
+});
+
+it('is free once everything has arrived, and never holds the next large one for longer than a second', () => {
+  for (let seed = 1; seed <= 500; seed++) {
+    let a = seed;
+    const pick = (below: number) => {
+      a = (a * 48_271) % 2_147_483_647;
+      return a % below;
+    };
+    const name = `seed ${seed}`;
+    let time = 0;
+    const pace = createPace(() => time);
+    const way: (() => void)[] = [];
+    for (let step = 0; step < 200; step++) {
+      const large = pick(3) === 0;
+      if (way.length < 8 && pick(2) && (!large || pace.wait() === 0))
+        way.push(pace.sent(large ? 16_384 + pick(340_000) : 1 + pick(4000)));
+      time += pick(20) ? pick(150) : pick(60_000);
+      expect(pace.wait(), name).toBeLessThanOrEqual(1000);
+      if (pick(2)) way.shift()?.();
+      if (!way.length) expect(pace.wait(), name).toBe(0);
+    }
+    for (const taken of way) taken();
+    expect(pace.wait(), name).toBe(0);
+  }
+});
