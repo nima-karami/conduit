@@ -47,6 +47,9 @@ export type TimedAnswer = Extract<
 const TIMED = new Set<string>(['fileContent', 'dirEntries', 'fileDiff', 'repoDelta']);
 export const isTimed = (message: HostToWebview): message is TimedAnswer => TIMED.has(message.type);
 
+const utf8 = new TextEncoder();
+const bytesOf = (text: string) => utf8.encode(text).length;
+
 function kindOfFile(doc: FileContentDTO): LoadKind {
   if (doc.image) return 'image';
   if (doc.pdf) return 'pdf';
@@ -62,14 +65,14 @@ export function aboutAnswer(message: TimedAnswer): {
   switch (message.type) {
     case 'fileContent': {
       const { doc } = message;
-      const bytes = doc.image?.bytes ?? doc.pdf?.bytes ?? doc.content.length;
+      const bytes = doc.image?.bytes ?? doc.pdf?.bytes ?? bytesOf(doc.content);
       return { kind: kindOfFile(doc), bytes, failed: doc.error !== undefined };
     }
     case 'dirEntries':
       return { kind: 'folder', failed: message.error !== undefined || message.unread === true };
     case 'fileDiff': {
       const { head, work, oversize, error } = message.doc;
-      const bytes = oversize?.bytes ?? head.length + work.length;
+      const bytes = oversize?.bytes ?? bytesOf(head) + bytesOf(work);
       return { kind: 'diff', bytes, failed: error !== undefined };
     }
     case 'repoDelta':

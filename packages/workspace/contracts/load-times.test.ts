@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createLoadSums, LONGEST_MS, parseLoadTimes, SLOW_MS } from './load-times';
+import { aboutAnswer, createLoadSums, LONGEST_MS, parseLoadTimes, SLOW_MS } from './load-times';
 
 const trace = 'a1'.repeat(16);
 
@@ -33,6 +33,13 @@ it.each([
   ['a trace that is no text', { trace: 7, accessMs: 1, readMs: 2 }],
 ])('drops %s', (_name, value) => {
   expect(parseLoadTimes(value)).toBeNull();
+});
+
+it('gives the size of text in bytes, not in characters', () => {
+  const doc = { path: '/a', language: 'plaintext', truncated: false, binary: false };
+  expect(aboutAnswer({ type: 'fileContent', doc: { ...doc, content: 'aé漢😀' } }).bytes).toBe(10);
+  const diff = { path: '/a', head: 'é', work: '漢', binary: false };
+  expect(aboutAnswer({ type: 'fileDiff', doc: diff }).bytes).toBe(5);
 });
 
 it('never calls something slow on another machine before it is slow here', () => {

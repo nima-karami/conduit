@@ -338,6 +338,8 @@ The server of the machine that has the file writes `answered slowly` when its ow
 | `attachMs` | Terminals: from the request to the first output |
 | `drawMs` | From the answer to the content on screen |
 
+`bytes` is the size of what was shown: of an image or PDF its file, of text and of both sides of a diff their size as UTF-8.
+
 **`times` on an answer.** `fileContent`, `dirEntries`, `fileDiff` and `repoDelta` may carry `times: { trace?, accessMs, readMs }`. The
 record takes that trace id, so both machines' lines can be joined; a terminal is joined by its `connectionId`. It is optional both ways:
 0.84.0 and 0.85.2 ignore it, and an answer without it gives `waitMs`. The receiver checks it like any input; bad `times` are dropped and
