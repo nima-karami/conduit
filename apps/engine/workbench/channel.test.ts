@@ -706,7 +706,7 @@ it('reads, lists, watches and previews without holding up the engine on a slow d
 
 /** Nothing is confirmed, so what may be under way at once is, and the rest waits. */
 it.each([
-  ['one large answer', 1, 128 * 1024],
+  ['one large answer', 1, 256 * 1024],
   ['eight small ones', 8, 10],
 ])('gives no answer to who loses access while %s on the way', async (_what, room, size) => {
   for (let i = 0; i <= room; i++) writeFileSync(at(`${i}.md`), `${i}:`.padEnd(size, 'x'));
@@ -814,12 +814,38 @@ it('has one large picture under way at a time, and at most eight messages', asyn
     expect(waiting).toHaveLength(1);
     waiting.shift()?.();
   }
-  for (let i = 0; i < 12; i++) await post({ type: 'readFile', path: at('a.ts') });
+  for (let i = 0; i < 12; i++) {
+    writeFileSync(at(`${i}.md`), 'small');
+    await post({ type: 'readFile', path: at(`${i}.md`) });
+  }
   await vi.waitFor(() => expect(waiting).toHaveLength(8));
   await settle();
   expect(waiting).toHaveLength(8);
   waiting.shift()?.();
   await vi.waitFor(() => expect(messages()).toHaveLength(3 + 9));
+});
+
+it('sends a clicked file before what the app read again by itself, and none whose tab is closed', async () => {
+  const { post, messages, waiting } = slowClient();
+  const paths = Array.from({ length: 12 }, (_, i) => at(`${i}.md`));
+  for (const path of paths) writeFileSync(path, 'text');
+  await post({ type: 'watchFiles', paths });
+  const read = vi.mocked(stat).mock.calls.length;
+  for (const path of paths.slice(0, 10)) await post({ type: 'readFile', path, auto: true });
+  await vi.waitFor(() => expect(waiting).toHaveLength(7));
+  await vi.waitFor(() => expect(vi.mocked(stat).mock.calls.length).toBeGreaterThan(read + 9));
+  await post({ type: 'readFile', path: paths[10] });
+  await vi.waitFor(() => expect(messages()).toHaveLength(8));
+  const sent = () => messages().map((m) => (m as { doc: { path: string } }).doc.path);
+  expect(sent()[7]).toBe(paths[10]);
+  // Waits, as the place for a clicked file is taken.
+  await post({ type: 'readFile', path: paths[11] });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await post({ type: 'watchFiles', paths: paths.slice(0, 11) });
+  await vi.waitFor(() => {
+    waiting.shift()?.();
+    expect(new Set(sent())).toEqual(new Set(paths.slice(0, 11)));
+  });
 });
 
 it('never swaps the answers about one file, whatever their size', async () => {
@@ -845,8 +871,8 @@ it('never swaps the answers about one file, whatever their size', async () => {
 it('sends nothing of a lost connection on the next one', async () => {
   const lost = slowClient();
   for (let i = 0; i < 12; i++) {
-    writeFileSync(at('a.ts'), `old ${i}`);
-    await lost.post({ type: 'readFile', path: at('a.ts') });
+    writeFileSync(at(`${i}.md`), `old ${i}`);
+    await lost.post({ type: 'readFile', path: at(`${i}.md`) });
   }
   await vi.waitFor(() => expect(lost.waiting).toHaveLength(8));
   lost.channel.dispose('machine_offline');

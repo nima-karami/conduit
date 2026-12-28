@@ -3,6 +3,7 @@ import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import { HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import type { HostToWebview } from '@conduit/workspace/protocol';
+import { z } from 'zod';
 import type { ChannelHandler } from '../network/session/accept';
 import { RpcFault } from '../transport/pipe';
 import type { createHost, Files, HostDeps } from './host';
@@ -13,6 +14,13 @@ import { createSendQueue } from './send-queue';
 /** What one client may have going. Cancels aren't counted: they are what makes room. */
 const REQUESTS_AT_ONCE = 64;
 const CHARS_AT_ONCE = 64 * 1024 * 1024;
+const fileRead = z.object({
+  type: z.literal('readFile'),
+  path: z.string(),
+  auto: z.boolean().optional(),
+  requestId: z.number().optional(),
+});
+const tabFiles = z.object({ type: z.literal('watchFiles'), paths: z.array(z.string()) });
 const CANCELS = new Set<unknown>(['folders.cancelSearch', 'lsp:cancel']);
 
 const codes: Partial<Record<RpcFault['kind'], NetworkErrorCode>> = {
@@ -80,8 +88,18 @@ export function openWorkbenchChannel(
     }
   }
 
+  /** What the queue learns from a request: a file somebody waits for, and which files still have a tab. */
+  function note(message: unknown): (() => void) | undefined {
+    const read = fileRead.safeParse(message).data;
+    // The app marks what it reads again by itself, and gives a check on the side an id.
+    if (read && read.requestId === undefined) return queue.reading(read.path, !read.auto);
+    const tabs = tabFiles.safeParse(message).data;
+    if (tabs) queue.tabs(tabs.paths);
+  }
+
   /** False when it was refused, so that a refused watch isn't taken for one that replaced the last. */
   async function post(message: unknown, files: Files): Promise<boolean> {
+    const answered = note(message);
     try {
       await limited(typeOf(message), message, () => client.post(message, files));
       // Access is watched while this runs, so nobody gets an answer after losing it.
@@ -94,6 +112,8 @@ export function openWorkbenchChannel(
       const why = refusalFor(message);
       if (why && !ended) queue.send(why);
       return false;
+    } finally {
+      answered?.();
     }
   }
 

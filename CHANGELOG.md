@@ -8,7 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
-- A file on another machine opens at once while agents work there. Before, it waited behind all other news from that machine, for seconds. The machine that has the file needs this version.
+- A file on another machine opens at once while agents work there. Before, it waited behind all other news from that machine, for seconds. Now a file you click goes first. The machine that has the file needs this version.
 
 ## [0.85.2] — 2026-12-28
 

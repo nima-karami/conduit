@@ -50,14 +50,135 @@ function device() {
         await settle();
       }
     },
+    click(path: string, content?: string) {
+      queue.reading(path, true);
+      return queue.send(file(path, content));
+    },
   };
 }
-/** Eight under way. */
+/** Eight under way: seven of the others and the one in the place kept for a click. */
 async function full(d: ReturnType<typeof device>) {
-  for (let i = 0; i < 8; i++) void d.queue.send(event(i));
+  for (let i = 0; i < 7; i++) void d.queue.send(event(i));
+  void d.click('/other/first.md');
   await d.settle();
   expect(d.sent).toHaveLength(8);
 }
+
+it('sends a clicked file next when eight are under way and ten wait', async () => {
+  const d = device();
+  await full(d);
+  for (let i = 0; i < 10; i++) void d.queue.send(event(100 + i));
+  void d.click('/a.md');
+  await d.settle();
+  expect(d.sent).toHaveLength(8);
+  await d.confirm();
+  expect(d.labels()[8]).toBe('file /a.md');
+  await d.all();
+  expect(d.labels().slice(9)).toEqual(Array.from({ length: 10 }, (_, i) => `event ${100 + i}`));
+});
+
+it('sends a clicked file at once while others fill their places', async () => {
+  const d = device();
+  for (let i = 0; i < 10; i++) void d.queue.send(event(i));
+  expect(d.sent).toHaveLength(7);
+  void d.click('/a.md');
+  expect(d.labels()[7]).toBe('file /a.md');
+  // The kept place is for one, and only for a click.
+  void d.click('/b.md');
+  expect(d.sent).toHaveLength(8);
+});
+
+it('sends the newest click first, then what was read, then news', async () => {
+  const d = device();
+  await full(d);
+  void d.queue.send(event(100));
+  void d.queue.send(folder('/x'));
+  void d.click('/a.md');
+  void d.click('/b.md');
+  await d.all();
+  expect(d.labels().slice(8)).toEqual(['file /b.md', 'file /a.md', 'folder /x', 'event 100']);
+});
+
+it('does not take a file that the app read again by itself for a click', async () => {
+  const d = device();
+  await full(d);
+  d.queue.reading('/a.md', false);
+  void d.queue.send(file('/a.md'));
+  void d.click('/b.md');
+  await d.all();
+  expect(d.labels().slice(8)).toEqual(['file /b.md', 'file /a.md']);
+});
+
+it('keeps the order of messages about the same file, folder or repository', async () => {
+  const d = device();
+  await full(d);
+  void d.queue.send(event(100));
+  void d.queue.send(moved('/r'));
+  void d.queue.send(changed('/r/a.md'));
+  void d.queue.send(folder('/r2'));
+  void d.click('/r/a.md');
+  await d.all();
+  expect(d.labels().slice(8)).toEqual([
+    'moved /r',
+    'changed /r/a.md',
+    'file /r/a.md',
+    'folder /r2',
+    'event 100',
+  ]);
+});
+
+it('lets an action keep its place behind the list that names what it made', async () => {
+  const d = device();
+  await full(d);
+  void d.queue.send(() => event(1));
+  void d.queue.send({ type: 'project:created', id: 'p' } as HostToWebview);
+  await d.all();
+  expect(d.labels().slice(8)).toEqual(['event 1', 'project:created']);
+});
+
+it('sends the message that waits longest within sixteen, whatever comes meanwhile', async () => {
+  const d = device();
+  await full(d);
+  void d.queue.send(event(1000));
+  const from = d.sent.length;
+  for (let i = 0; !d.labels().includes('event 1000'); i++) {
+    void d.click(`/click/${i}.md`);
+    void d.queue.send(folder(`/read/${i}`));
+    await d.confirm();
+    expect(d.sent.length - from).toBeLessThanOrEqual(16);
+  }
+});
+
+it('takes a file out when its tab is closed, and one that is still being read', async () => {
+  const d = device();
+  await full(d);
+  d.queue.tabs(['/a.md', '/b.md', '/c.md']);
+  let left = false;
+  void d.click('/a.md').then(() => {
+    left = true;
+  });
+  const answered = d.queue.reading('/b.md', true);
+  void d.click('/c.md');
+  d.queue.tabs(['/c.md']);
+  await d.settle();
+  expect(left).toBe(true);
+  void d.queue.send(file('/b.md'));
+  answered();
+  // Asked for again, it is wanted again.
+  void d.click('/a.md', 'again');
+  await d.all();
+  expect(d.labels().slice(8)).toEqual(['file /a.md', 'file /c.md']);
+});
+
+it('answers a check on the side also when the tab is closed', async () => {
+  const d = device();
+  await full(d);
+  d.queue.tabs(['/a.md']);
+  void d.queue.send({ ...file('/a.md'), requestId: 1 } as HostToWebview);
+  d.queue.tabs([]);
+  await d.all();
+  expect(d.labels().slice(8)).toEqual(['file /a.md']);
+});
 
 it('tells news that waits together, and each part only to who may still have it', async () => {
   const d = device();
@@ -91,6 +212,7 @@ it('sends nothing more once closed, and keeps nobody waiting', async () => {
   const d = device();
   await full(d);
   const rest = [event(100), changed('/a'), changed('/a'), folder('/x')].map((m) => d.queue.send(m));
+  rest.push(d.click('/a.md'));
   d.queue.close();
   await Promise.all(rest);
   await d.all();
@@ -182,6 +304,7 @@ it('keeps every rule for any sequence', async () => {
       ];
       const m = kinds[pick(kinds.length)]();
       made.push(m);
+      if (m.type === 'fileContent') d.queue.reading(m.doc.path, pick(2) === 0);
       void d.queue.send(() => m, m);
       if (pick(3) === 0) await d.confirm(1 + pick(3));
       expect(d.waiting.length).toBeLessThanOrEqual(8);

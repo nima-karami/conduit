@@ -445,7 +445,7 @@ it('tells its owner that there are no sessions', async () => {
 
 it.each([
   ['one large message', 128 * 1024, 1],
-  ['eight small ones', 1, 8],
+  ['seven small ones', 1, 7],
 ])('sends no list that was true before access was lost, behind %s', async (_what, size, room) => {
   const { post, got, states, line, change, watching, access, shown, levels } = setup();
   levels.set('space-1', 'view');

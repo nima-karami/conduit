@@ -5,6 +5,35 @@ import { made, type Outgoing } from './outbox';
 
 /** On their way before the next is made. A larger message goes, and holds up those after it. */
 const UNDER_WAY_BYTES = 128 * 1024;
+/** One place is only for a file that was clicked, so that it needn't wait until another message has arrived. */
+const PLACES = CHANNEL_WINDOW - 1;
+/** So many of a higher class may pass one that waits. Then the one that waits longest goes: within 16 messages. */
+const IN_A_ROW = 3;
+
+type Class = 'click' | 'read' | 'news';
+
+/**
+ * What was only read. The result of an action stays in line with the news: the app looks for a new session in the
+ * list that was sent before it.
+ */
+const READS = new Set<HostToWebview['type']>([
+  'fileContent',
+  'dirEntries',
+  'fileDiff',
+  'git:commitDiffResult',
+  'git:rangeDiffResult',
+  'git:historyResult',
+  'git:blameResult',
+  'git:headBlobResult',
+  'git:refsResult',
+  'git:resolveRangeResult',
+  'searchResults',
+  'contentSearchResults',
+  'projectFiles',
+  'resolveModuleResult',
+  'md:imageResult',
+]);
+
 /** The files and folders whose state it tells. Search results and the source index tell nobody how a file is now. */
 function subjects(message: HostToWebview): string[] {
   switch (message.type) {
@@ -38,25 +67,34 @@ const within = (path: string, folder: string) =>
   (path.startsWith(folder) && (/[\\/]$/.test(folder) || /[\\/]/.test(path[folder.length])));
 
 type Entry = {
+  class: Class;
   key: string | null;
   paths: string[];
   /** Each looks once more at who may have it, so news that became one message is still judged by its parts. */
   makes: Outgoing[];
+  /** Of a file's content that a tab waits for. */
+  file: string | null;
   settled: { done(): void; failed(error: unknown): void }[];
 };
 const sameSubject = (a: Entry, b: Entry) =>
   a.paths.some((one) => b.paths.some((other) => within(one, other) || within(other, one)));
 
 /**
- * One window's messages to another device, in the order they were made. News that still waits is told together with
- * later news of the same subject.
+ * One window's messages to another device. A clicked file goes first, the newest click before older ones, then what
+ * was read, then news. Two messages about the same file or folder keep their order.
  */
 export function createSendQueue(whole: (message: HostToWebview, text: string) => Promise<boolean>) {
   let queue: Entry[] = [];
+  const reads = new Map<string, { click: boolean; closed: boolean }>();
+  let shown: ReadonlySet<string> = new Set();
   let closed = false;
   let filling = false;
   let under = 0;
   let bytes = 0;
+  /** In the place kept for a click. */
+  let kept = 0;
+  let clicks = 0;
+  let others = 0;
 
   function close() {
     closed = true;
@@ -64,7 +102,39 @@ export function createSendQueue(whole: (message: HostToWebview, text: string) =>
     queue = [];
   }
 
-  async function leave(entry: Entry): Promise<void> {
+  /** What must leave before it, or itself. */
+  function firstFor(entry: Entry): Entry {
+    let first = entry;
+    for (;;) {
+      const older = queue.slice(0, queue.indexOf(first)).find((one) => sameSubject(one, first));
+      if (!older) return first;
+      first = older;
+    }
+  }
+
+  function next(): { entry: Entry; kept: boolean } | null {
+    const click = queue.findLast((one) => one.class === 'click');
+    if (under >= PLACES || bytes >= UNDER_WAY_BYTES)
+      return click && !kept && bytes < 2 * UNDER_WAY_BYTES
+        ? { entry: firstFor(click), kept: true }
+        : null;
+    if (click && clicks < IN_A_ROW) {
+      clicks += 1;
+      return { entry: firstFor(click), kept: false };
+    }
+    clicks = 0;
+    if (click) return { entry: queue[0], kept: false };
+    const read = queue.find((one) => one.class === 'read');
+    const news = queue.find((one) => one.class === 'news');
+    if (read && (!news || others < IN_A_ROW)) {
+      others = news ? others + 1 : 0;
+      return { entry: firstFor(read), kept: false };
+    }
+    others = 0;
+    return news ? { entry: firstFor(news), kept: false } : null;
+  }
+
+  async function leave(entry: Entry, inKept: boolean): Promise<void> {
     try {
       let message: HostToWebview | null = null;
       for (const make of entry.makes) {
@@ -73,13 +143,15 @@ export function createSendQueue(whole: (message: HostToWebview, text: string) =>
       }
       if (message) {
         const text = JSON.stringify({ message });
-        const size = Buffer.byteLength(text);
-        under += 1;
+        const size = inKept ? 0 : Buffer.byteLength(text);
+        if (inKept) kept = Buffer.byteLength(text);
+        else under += 1;
         bytes += size;
         try {
           if (!(await whole(message, text))) close();
         } finally {
-          under -= 1;
+          if (inKept) kept = 0;
+          else under -= 1;
           bytes -= size;
         }
       }
@@ -95,10 +167,11 @@ export function createSendQueue(whole: (message: HostToWebview, text: string) =>
     if (filling) return;
     filling = true;
     try {
-      while (under < CHANNEL_WINDOW && bytes < UNDER_WAY_BYTES) {
-        const entry = queue.shift();
-        if (!entry) return;
-        void leave(entry);
+      while (queue.length) {
+        const turn = next();
+        if (!turn) return;
+        queue.splice(queue.indexOf(turn.entry), 1);
+        void leave(turn.entry, turn.kept);
       }
     } finally {
       filling = false;
@@ -121,19 +194,48 @@ export function createSendQueue(whole: (message: HostToWebview, text: string) =>
   }
 
   return {
-    /** `about` says what it will be. Without it the message is never joined with another. */
+    /** `about` says what it will be. Without it the message keeps its place among the news. */
     send(message: Outgoing, about?: HostToWebview): Promise<void> {
-      if (closed) return Promise.resolve();
       const of = about ?? (typeof message === 'function' ? undefined : message);
+      let kind: Class = of && READS.has(of.type) ? 'read' : 'news';
+      let file: string | null = null;
+      if (of?.type === 'fileContent' && of.requestId === undefined) {
+        file = of.doc.path;
+        const read = reads.get(file);
+        reads.delete(file);
+        if (read?.closed) return Promise.resolve();
+        if (read?.click) kind = 'click';
+      }
+      if (closed) return Promise.resolve();
       return new Promise((done, failed) => {
         add({
+          class: kind,
           key: of ? newsKey(of) : null,
           paths: of ? subjects(of) : [],
           makes: [message],
+          file,
           settled: [{ done, failed }],
         });
         fill();
       });
+    },
+    /** A file is being read for a tab. Returns what to call once it was answered. */
+    reading(file: string, click: boolean): () => void {
+      const read = { click, closed: false };
+      reads.set(file, read);
+      return () => {
+        if (reads.get(file) === read) reads.delete(file);
+      };
+    },
+    /** The files with a tab. Nobody waits any more for one that had a tab and has none now. */
+    tabs(files: readonly string[]) {
+      const now = new Set(files);
+      const gone = (file: string) => shown.has(file) && !now.has(file);
+      for (const [file, read] of reads) if (gone(file)) read.closed = true;
+      const dropped = queue.filter((one) => one.file !== null && gone(one.file));
+      queue = queue.filter((one) => !dropped.includes(one));
+      for (const { settled } of dropped) for (const { done } of settled) done();
+      shown = now;
     },
     close,
   };
