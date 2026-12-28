@@ -80,7 +80,7 @@ it('finds the speed again after a line became slower, and after it became faster
   const changing = line(100_000, 100);
   changing.run(80_000, 2000);
   changing.speed = 1000;
-  changing.run(80_000, 25_000);
+  changing.run(80_000, 3000);
   expect(changing.run(80_000, 5000).key).toBeLessThanOrEqual(190);
   changing.speed = 100_000;
   changing.run(80_000, 3000);

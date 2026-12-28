@@ -711,7 +711,7 @@ it.each([
 ])('gives no answer to who loses access while %s on the way', async (_what, room, size) => {
   for (let i = 0; i <= room; i++) writeFileSync(at(`${i}.md`), `${i}:`.padEnd(size, 'x'));
   const { host } = setup();
-  let shared = true;
+  let mayUse = true;
   let changed = () => {};
   let deliver: Parameters<Channel['onMessage']>[0] = () => {};
   const texts: string[] = [];
@@ -731,7 +731,7 @@ it.each([
     send: async (text) => {
       if (close.mock.calls.length) throw new ChannelClosed('no_access');
       texts.push(text);
-      allowed.push(shared);
+      allowed.push(mayUse);
       await slow;
     },
     close: vi.fn(),
@@ -746,9 +746,9 @@ it.each([
       dropped: () => {},
       access: {
         blocked: () => null,
-        reaches: () => shared,
+        reaches: () => mayUse,
         decide: () =>
-          shared ? { ok: true, files: 'filtered' } : { ok: false, error: 'no_access' },
+          mayUse ? { ok: true, files: 'filtered' } : { ok: false, error: 'no_access' },
         apply: async () => ({ ok: true, value: undefined }),
         onChanged: (listener) => {
           changed = listener;
@@ -765,9 +765,16 @@ it.each([
     await deliver(JSON.stringify({ post: { type: 'readFile', path: at(`${i}.md`) } }));
   // The last answer waits behind the others: all reads ended long ago.
   await vi.waitFor(() => expect(texts).toHaveLength(room));
+  // Of every kind, so that each class has something waiting.
+  for (const post of [
+    { type: 'readFile', path: at('a.ts'), auto: true },
+    { type: 'readDir', path: shared },
+    { type: 'readFile', path: at('0.md'), auto: true, requestId: 1 },
+  ])
+    await deliver(JSON.stringify({ post }));
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(close).not.toHaveBeenCalled();
-  shared = false;
+  mayUse = false;
   changed();
   expect(close).toHaveBeenCalledWith('no_access');
   first();

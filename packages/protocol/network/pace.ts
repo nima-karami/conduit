@@ -2,8 +2,8 @@
 const TELLS_SPEED_BYTES = 16 * 1024;
 /** So much may queue. Without it, a few ms in which a computer is busy look like a slow connection. */
 const MAY_QUEUE_MS = 30;
-/** How long the best speed counts at least. */
-const REMEMBER_MS = 10_000;
+/** How long the best speed counts at least. Longer, and a connection that became slower would queue for as long. */
+const REMEMBER_MS = 1000;
 
 /**
  * When the next large frame may go to the relay. Sent as soon as there is one, they would queue on a slow connection,
