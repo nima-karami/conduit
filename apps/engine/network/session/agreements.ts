@@ -11,13 +11,15 @@ interface Deps {
   owner: string;
   /** Only direct grants count here. A snapshot can still place a session in a space it just left. */
   sees(person: string, session: string | null): boolean;
+  /** Who is in a space could not be saved. */
+  warn(): void;
 }
 
 /**
  * Who the owner agreed may see each session through its space, and who is in those spaces. Both outlive a restart, also
  * one without the Cloud. The Cloud compares again as it writes, so an old list here can only ask too often or too late.
  */
-export function createAgreements({ db, owner, sees }: Deps) {
+export function createAgreements({ db, owner, sees, warn }: Deps) {
   db.exec(`CREATE TABLE IF NOT EXISTS engine_agreed(
  session TEXT PRIMARY KEY,space TEXT NOT NULL,people TEXT NOT NULL) STRICT;
  CREATE TABLE IF NOT EXISTS engine_space_people(
@@ -80,22 +82,30 @@ export function createAgreements({ db, owner, sees }: Deps) {
     keep.run(session, space, JSON.stringify(who));
     agreed.set(session, { space, people: [...who] });
   }
+  function remember(directory: Pick<Directory, 'spaces' | 'people'>) {
+    const names = new Map(directory.people.map((person) => [person.id, person.name]));
+    const listed = new Set(directory.spaces.map((space) => space.id));
+    for (const space of [...members.keys()])
+      if (!listed.has(space)) {
+        unlearn.run(space);
+        members.delete(space);
+      }
+    for (const space of directory.spaces) {
+      const next = space.people
+        .filter((id) => id !== owner)
+        .map((id) => ({ id, name: names.get(id) ?? 'Someone' }));
+      if (JSON.stringify(members.get(space.id)) === JSON.stringify(next)) continue;
+      learn.run(space.id, JSON.stringify(next));
+      members.set(space.id, next);
+    }
+  }
   return {
+    /** A full disk must not cost the caller the rest of the news. What wasn't saved is tried again at the next call. */
     heard(directory: Pick<Directory, 'spaces' | 'people'>) {
-      const names = new Map(directory.people.map((person) => [person.id, person.name]));
-      const listed = new Set(directory.spaces.map((space) => space.id));
-      for (const space of [...members.keys()])
-        if (!listed.has(space)) {
-          unlearn.run(space);
-          members.delete(space);
-        }
-      for (const space of directory.spaces) {
-        const next = space.people
-          .filter((id) => id !== owner)
-          .map((id) => ({ id, name: names.get(id) ?? 'Someone' }));
-        if (JSON.stringify(members.get(space.id)) === JSON.stringify(next)) continue;
-        learn.run(space.id, JSON.stringify(next));
-        members.set(space.id, next);
+      try {
+        remember(directory);
+      } catch {
+        warn();
       }
     },
     /** Who would newly see this session in that space, as far as this machine knows. Null for a new session. */
