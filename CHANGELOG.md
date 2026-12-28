@@ -6,6 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On a Mac, a file that changes just as Conduit opens or closes a project no longer stays out of date in the file tree or in Changes.
+- Code navigation no longer keeps an old view of a file when Conduit could have missed a change to it. Conduit then looks through the folder and tells the language server what is different.
+
 ## [0.85.2] — 2026-12-28
 
 ### Fixed
