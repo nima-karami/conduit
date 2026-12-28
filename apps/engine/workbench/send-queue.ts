@@ -83,7 +83,9 @@ const sameSubject = (a: Entry, b: Entry) =>
  * One window's messages to another device. A clicked file goes first, the newest click before older ones, then what
  * was read, then news. Two messages about the same file or folder keep their order.
  */
-export function createSendQueue(whole: (message: HostToWebview, text: string) => Promise<boolean>) {
+export function createSendQueue(
+  whole: (message: HostToWebview, text: string, click: boolean) => Promise<boolean>,
+) {
   let queue: Entry[] = [];
   const reads = new Map<string, { click: boolean; closed: boolean }>();
   let shown: ReadonlySet<string> = new Set();
@@ -148,7 +150,7 @@ export function createSendQueue(whole: (message: HostToWebview, text: string) =>
         else under += 1;
         bytes += size;
         try {
-          if (!(await whole(message, text))) close();
+          if (!(await whole(message, text, entry.class === 'click'))) close();
         } finally {
           if (inKept) kept = 0;
           else under -= 1;

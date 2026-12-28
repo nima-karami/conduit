@@ -1,5 +1,5 @@
 import type { Principal } from '@conduit/protocol/network/access';
-import { ChannelClosed } from '@conduit/protocol/network/channel';
+import { type Channel, ChannelClosed } from '@conduit/protocol/network/channel';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import { HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import type { HostToWebview } from '@conduit/workspace/protocol';
@@ -36,13 +36,13 @@ const codeOf = (error: unknown): NetworkErrorCode =>
  */
 export function openWorkbenchChannel(
   host: ReturnType<typeof createHost>,
-  channel: { send(text: string): Promise<void>; close(reason: NetworkErrorCode): void },
+  channel: Pick<Channel, 'send'> & { close(reason: NetworkErrorCode): void },
   who: Principal,
   log: HostDeps['log'],
 ): ChannelHandler {
-  const send = async (text: string): Promise<'sent' | 'too-large' | 'closed'> => {
+  const send = async (text: string, first?: boolean): Promise<'sent' | 'too-large' | 'closed'> => {
     try {
-      await channel.send(text);
+      await channel.send(text, first);
       return 'sent';
     } catch (error) {
       if (!(error instanceof ChannelClosed)) throw error;
@@ -51,8 +51,8 @@ export function openWorkbenchChannel(
     }
   };
 
-  async function whole(message: HostToWebview, text: string): Promise<boolean> {
-    const result = await send(text);
+  async function whole(message: HostToWebview, text: string, click: boolean): Promise<boolean> {
+    const result = await send(text, click);
     if (result !== 'too-large') return result === 'sent';
     let instead: HostToWebview;
     if (message.type === 'fileContent') {
