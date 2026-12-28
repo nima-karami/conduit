@@ -243,6 +243,9 @@ jobs:
           npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
           node node_modules/playwright/cli.js install --with-deps --only-shell chromium
 
+      - name: Signature checks in a browser
+        run: node tools/verification/browser-signatures.mjs
+
       - name: Storybook behavior
         run: node tools/storybook/checks/behavior.mjs
 

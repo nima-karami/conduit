@@ -50,6 +50,7 @@
     "./contracts/frames": "./contracts/frames.ts",
     "./contracts/hc": "./contracts/hc.ts",
     "./contracts/library": "./contracts/library.ts",
+    "./contracts/load-times": "./contracts/load-times.ts",
     "./contracts/download": "./contracts/download.ts",
     "./contracts/read-tree": "./contracts/read-tree.ts",
     "./contracts/upload": "./contracts/upload.ts",

@@ -1,4 +1,8 @@
-import { base64url, CompactSign, compactVerify, decodeProtectedHeader } from 'jose';
+// By their own paths: the index brings all of the library's encryption into the browser's first load.
+import * as base64url from 'jose/base64url';
+import { decodeProtectedHeader } from 'jose/decode/protected_header';
+import { CompactSign } from 'jose/jws/compact/sign';
+import { compactVerify } from 'jose/jws/compact/verify';
 import * as z from 'zod';
 import { importWireKey, samePublicKey } from '../public-key';
 import { parseStrictJson } from '../strict-json';

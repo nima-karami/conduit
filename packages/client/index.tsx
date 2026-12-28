@@ -5,6 +5,7 @@ import { App } from './app';
 import { desktopNetwork, initialSettings } from './bridge';
 import { installNativeFileDrag } from './drag-drop/native-file-drag';
 import { installUnclaimedDropGuard } from './drag-drop/unclaimed-drop-guard';
+import { installLoads } from './install-loads';
 import { loadEverything } from './on-demand';
 import { installPerfProbe } from './perf-probe';
 import { markSoftwareRendering } from './rendering-mode';
@@ -16,6 +17,8 @@ installPerfProbe();
 markSoftwareRendering(document);
 installUnclaimedDropGuard(window);
 installNativeFileDrag(window);
+// The fake shell has no log.
+if (window.agentDeck) installLoads();
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');

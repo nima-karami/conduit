@@ -6,6 +6,7 @@ import { Segmented } from '../components/segmented';
 import { useFocusTargetRef } from '../editor/focus-targets';
 import { LoadingNotice } from '../editor/loading-notice';
 import { IconChevron, IconRotate, IconSearch, IconZoomIn, IconZoomOut } from '../icons';
+import { drawnLoad, fileLoad } from '../load-times';
 import { scrollBehavior } from '../motion/allowed';
 import { type OutlineNode, PdfDocument, PdfLoadException } from './pdf-document';
 import { PdfFindController, type PdfMatch } from './pdf-find';
@@ -75,6 +76,7 @@ export function PdfViewer({ doc, focusKey }: { doc: FileContentDTO; focusKey?: s
       })
       .catch((e: unknown) => {
         if (!alive) return;
+        drawnLoad(fileLoad(doc.path), true);
         setError(
           e instanceof PdfLoadException && e.kind === 'password'
             ? `“${name}” is password-protected (unsupported).`
@@ -85,24 +87,34 @@ export function PdfViewer({ doc, focusKey }: { doc: FileContentDTO; focusKey?: s
       alive = false;
       loaded?.destroy();
     };
-  }, [dataUrl, name]);
+  }, [dataUrl, name, doc.path]);
 
   if (doc.error) return <div className="viewer__notice">{doc.error}</div>;
   if (error) return <div className="viewer__notice">{error}</div>;
   if (!dataUrl) return <div className="viewer__notice">PDF could not be loaded.</div>;
   if (!pdf) return <LoadingNotice label="Loading PDF…" />;
 
-  return <PdfReady pdf={pdf} baseDims={baseDims} focusKey={focusKey} />;
+  return (
+    <PdfReady
+      pdf={pdf}
+      baseDims={baseDims}
+      focusKey={focusKey}
+      onDrawn={() => drawnLoad(fileLoad(doc.path))}
+    />
+  );
 }
 
 function PdfReady({
   pdf,
   baseDims,
   focusKey,
+  onDrawn,
 }: {
   pdf: PdfDocument;
   baseDims: PageSize[];
   focusKey?: string;
+  /** A page is on the screen. */
+  onDrawn: () => void;
 }) {
   const total = pdf.numPages;
   const [outline, setOutline] = useState<OutlineNode[]>([]);
@@ -450,6 +462,7 @@ function PdfReady({
               }}
               pdf={pdf}
               pageNumber={i + 1}
+              onDrawn={onDrawn}
               dims={dim}
               scale={scale}
               rotation={rotation}
@@ -785,7 +798,9 @@ const PdfPage = ({
   scale,
   rotation,
   highlight,
+  onDrawn,
 }: {
+  onDrawn: () => void;
   setPageEl: (el: HTMLDivElement | null) => void;
   pdf: PdfDocument;
   pageNumber: number;
@@ -801,6 +816,9 @@ const PdfPage = ({
   const holderRef = useRef<HTMLDivElement | null>(null);
   const [near, setNear] = useState(false);
   const [items, setItems] = useState<TextItemLayout[] | null>(null);
+  // Drawing again for another callback would blank the page.
+  const onDrawnRef = useRef(onDrawn);
+  onDrawnRef.current = onDrawn;
   const reactId = useId();
 
   // Windowing: only mount the canvas + text layer when the page is near the viewport.
@@ -840,6 +858,7 @@ const PdfPage = ({
       task = page.render({ canvas, canvasContext: ctx, viewport: vp });
       // Cancelling rejects too. A page that can't be drawn stays blank.
       await task.promise.catch(() => {});
+      if (!cancelled) onDrawnRef.current();
 
       const tc = await page.getTextContent();
       if (cancelled) return;
