@@ -2,7 +2,8 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    # A Preview is published by its own workflow.
+    tags: ['v*', '!v*-preview.*']
 
 # Each job that publishes asks for write itself.
 permissions:

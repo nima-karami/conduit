@@ -25,6 +25,7 @@ import type {
 import { AUTO_SAVE_MODES } from '@conduit/workspace/settings';
 import { themeById } from '@conduit/workspace/themes';
 import type { AgentDefinition, Session } from '@conduit/workspace/types';
+import { isPreview } from '@conduit/workspace/workbench/changelog';
 import type { FileManagerStatus } from '@conduit/workspace/workbench/os-integration/status';
 import {
   Fragment,
@@ -2033,11 +2034,14 @@ function UpdatesControl({
     const checking = s === 'checking';
     branch = (
       <>
-        {s === 'up-to-date' && (
+        {s === 'up-to-date' && !status?.notReady && (
           <span className="about__updatestatus about__updatestatus--ok">
             <IconCheck size={13} />
             Up to date
           </span>
+        )}
+        {s === 'no-preview' && (
+          <span className="about__updatestatus">{CHROME_STR.update.noPreview}</span>
         )}
         {s === 'refused' && (
           <>
@@ -2074,6 +2078,49 @@ function UpdatesControl({
       >
         {CHROME_STR.releaseNotes.tab}
       </button>
+    </div>
+  );
+}
+
+const GOING_BACK_URL = `${GITHUB_URL}/blob/main/docs/release/going-back.md`;
+
+/** Which versions this computer is offered. see docs/specs/2026-12-26-preview-and-stable.md §6 */
+function UpdateChannelControl({
+  status,
+  installed,
+}: {
+  status: UpdateStatus | null;
+  installed?: string;
+}) {
+  const { settings, update } = useSettings();
+  const t = CHROME_STR.update;
+  const channel = settings.updateChannel;
+  const kept =
+    channel === 'stable' && installed !== undefined && isPreview(installed) && !status?.willInstall;
+  // The mark for "Up to date" would be wrong beside it, so it says why there is nothing newer.
+  const notReady = channel === 'preview' ? status?.notReady : undefined;
+  return (
+    <div className="about__channel">
+      <Segmented
+        label={t.channel}
+        value={channel}
+        options={[
+          { id: 'stable', label: t.stable },
+          { id: 'preview', label: t.preview, name: `${t.preview}. ${t.previewHint}` },
+        ]}
+        onChange={(updateChannel) => update({ updateChannel })}
+        // Each value walked through would be saved, and the update on offer taken back.
+        selectOnArrow={false}
+      />
+      {channel === 'preview' && <p className="about__channelnote">{t.previewHint}</p>}
+      <div role="status">
+        {notReady && <p className="about__channelnote">{t.notReady(notReady)}</p>}
+        {status?.willInstall && (
+          <p className="about__channelnote">{t.willInstall(status.willInstall)}</p>
+        )}
+        {kept && <p className="about__channelnote">{t.previewKept}</p>}
+      </div>
+      {kept && <AboutLink href={GOING_BACK_URL}>{t.goingBack}</AboutLink>}
     </div>
   );
 }
@@ -2131,7 +2178,12 @@ function About({
         <img className="about__logo" src="./logo.png" alt="Conduit logo" />
         <div className="about__herotext">
           <span className="about__name">Conduit</span>
-          <span className="about__version">v{about?.version ?? '—'}</span>
+          <span className="about__version">
+            v{about?.version ?? '—'}
+            {about && isPreview(about.version) && (
+              <span className="about__previewlabel">{CHROME_STR.update.preview}</span>
+            )}
+          </span>
         </div>
       </div>
 
@@ -2164,6 +2216,13 @@ function About({
             releaseNotesBtnRef={releaseNotesBtnRef}
           />
         </div>
+        {/* A browser tab has the version of the computer it shows. */}
+        {isDesktop && (
+          <div className="about__row">
+            <span className="about__rowlabel">{CHROME_STR.update.channel}</span>
+            <UpdateChannelControl status={updateStatus} installed={about?.version} />
+          </div>
+        )}
       </div>
 
       <div className="about__runtimes">

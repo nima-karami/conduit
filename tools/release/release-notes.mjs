@@ -31,13 +31,19 @@ try {
     logLevel: 'silent',
   });
   const require = createRequire(import.meta.url);
-  const { changelogSection } = require(join(scratch, 'changelog.js'));
-  const section = changelogSection(readFileSync(resolve(changelogPath), 'utf8'), version);
+  const { changelogSection, isPreview } = require(join(scratch, 'changelog.js'));
+  const preview = isPreview(version);
+  const section =
+    changelogSection(readFileSync(resolve(changelogPath), 'utf8'), version) ??
+    // Every merge makes a Preview, also one that changes nothing for a person.
+    (preview ? 'Nothing noted since the last release.' : null);
   if (!section) throw new Error(`CHANGELOG.md has no non-empty section for ${version}`);
 
   const { runGitBin } = require(join(scratch, 'git-exec.js'));
   const tag = rawVersion.startsWith('v') ? rawVersion : `v${version}`;
-  const gitResult = await runGitBin('git', ['describe', '--tags', '--abbrev=0', `${tag}^`], {
+  // A Preview is built before its tag is made. A Stable is compared with the Stable before it.
+  const from = preview ? [`--exclude=${tag}`, 'HEAD'] : ['--exclude=*-preview.*', `${tag}^`];
+  const gitResult = await runGitBin('git', ['describe', '--tags', '--abbrev=0', ...from], {
     cwd: process.cwd(),
     timeoutMs: 5000,
   });

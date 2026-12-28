@@ -86,6 +86,9 @@ export function parseAutoSaveDelayInput(raw: string): number | null {
 export type { IconPack };
 export type ChangesViewMode = 'all' | 'active';
 
+export type UpdateChannel = 'stable' | 'preview';
+export const UPDATE_CHANNELS: UpdateChannel[] = ['stable', 'preview'];
+
 export interface AppSettings {
   /** See docs/specs/archive/2026-11-03-whats-new.md §2: the update acknowledgement is host-owned. */
   lastSeenVersion?: string;
@@ -174,6 +177,8 @@ export interface AppSettings {
   osAttention: boolean;
   /** macOS only: the status icon in the menu bar (mac-app spec §5). */
   menuBarIcon: boolean;
+  /** Which versions this computer is offered. see docs/specs/2026-12-26-preview-and-stable.md §6 */
+  updateChannel: UpdateChannel;
   // Auto-resume after a usage limit (see spec 2026-11-13-scheduler-auto-resume §3 "Settings").
   // 'on' arms a resume job; 'ask' proposes it; 'off' only tracks the limit for "needs you".
   autoResume: AutoResumeMode;
@@ -274,6 +279,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editorFontSize: 13,
   osAttention: true,
   menuBarIcon: true,
+  updateChannel: 'stable',
   autoResume: 'on',
   autoResumeMarginMs: 120_000,
   autoResumeMaxAttempts: 3,
@@ -627,6 +633,7 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     editorFontSize: clampNum(payload.editorFontSize, 8, 32, DEFAULT_SETTINGS.editorFontSize),
     osAttention: bool(payload.osAttention, DEFAULT_SETTINGS.osAttention),
     menuBarIcon: bool(payload.menuBarIcon, DEFAULT_SETTINGS.menuBarIcon),
+    updateChannel: oneOf(payload.updateChannel, UPDATE_CHANNELS, DEFAULT_SETTINGS.updateChannel),
     autoResume: oneOf(
       payload.autoResume,
       AUTO_RESUME_MODES,

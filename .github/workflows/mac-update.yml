@@ -22,6 +22,7 @@ on:
       - 'packages/runtime/runtime-pins.json'
       - 'apps/desktop/main/deb-install-failure.ts'
       - 'apps/desktop/main/shell/mac-lifecycle.ts'
+      - 'apps/desktop/main/preview-feed.ts'
       - 'apps/desktop/main/relaunch.ts'
       - 'apps/desktop/main/updater.ts'
       - 'package-lock.json'
@@ -36,6 +37,8 @@ on:
       - 'tools/release/mac-signing-cert.mjs'
       - 'tools/release/mac-test-build.mjs'
       - 'packages/client/release-notes/update-card.tsx'
+      - 'packages/workspace/contracts/version-order.ts'
+      - 'packages/workspace/workbench/changelog.ts'
 
 permissions:
   contents: read

@@ -10,6 +10,7 @@ on:
       - Build macOS (unsigned)
       - Mac linked machine
       - Network installation
+      - Preview for Mac
       - Release
       - Test plan
       - mac-e2e

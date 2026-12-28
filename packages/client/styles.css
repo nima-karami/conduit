@@ -8779,7 +8779,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .about__row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
@@ -8810,6 +8810,10 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   gap: 10px;
   min-width: 0;
 }
+/* The row lines up with their words; the status before them can begin with an icon. */
+.about__updatectl > .btn {
+  align-self: baseline;
+}
 .about__updatestatus {
   display: inline-flex;
   align-items: center;
@@ -8829,6 +8833,28 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .about__updatestatus--err {
   color: var(--red);
+}
+.about__previewlabel {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  font-family: var(--font-ui);
+}
+.about__channel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.about__channelnote {
+  max-width: 44ch;
+  margin: 0;
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.5;
+  color: var(--text-dim);
+  text-align: right;
 }
 .about__updatestatus--wrap {
   display: -webkit-box;

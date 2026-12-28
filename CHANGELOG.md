@@ -15,6 +15,9 @@ All notable user-facing changes to Conduit. Format follows
 
 - Conduit's log now records how long files, folders, diffs, the Changes list, terminals and agents take to open, on this machine and on others, and which step took the time. **Copy diagnostics** lists the ten slowest of the day. Names, paths and contents are left out, and the log stays on your computer.
 - **Reset all** in Settings now resets only your preferences, and says so. It no longer clears this computer's name, turns agent messaging back on, or brings back Conduit's permission rules that you removed from an agent's settings.
+### Added
+
+- Settings → About lets you choose the versions this computer is offered. **Stable** is as before. **Preview** brings every change soon after it is made, and something may break. A Preview shows its label at the version, and What's new shows its notes.
 
 ## [0.85.2] — 2026-12-28
 
