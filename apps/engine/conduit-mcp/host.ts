@@ -265,6 +265,7 @@ import { createRequestNotices } from './requests/request-notices';
 import { createRequestService, type RequestService } from './requests/request-service';
 import type { QuestionMessage, SessionNeedsYou } from './requests/request-sources';
 import { createScreenToolHandlers } from './screen-tools';
+import { createSelfCloses } from './self-close';
 import { assignHandle, createSessionRegistry } from './session-registry';
 import {
   clampWaitTimeout,
@@ -432,6 +433,8 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   onInstallChanged(): void;
   /** Input the host writes outside the PTY writer (the add-dir paste): it is a draft too. */
   noteHostInput(sessionId: string, data: string): void;
+  /** see LaunchPort.closeHeard */
+  closeHeard(sessionId: string): Promise<void> | null;
   onSessionDeleted(sessionId: string): Promise<void>;
   /** A closeWhenDone session's program exited on its own; closes it through close_session's routing. */
   closeWhenDone(sessionId: string): Promise<void>;
@@ -836,6 +839,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   /** Requests each connection is still answering, and the ones to close once that reaches 0. */
   const answering = new Map<number, number>();
   const draining = new Set<number>();
+  const selfCloses = createSelfCloses({ setTimer, clearTimer });
   /** The tool-name key each connection last listed; list_changed fires only when it moves. */
   const lastListed = new Map<number, string>();
   const launchDir = path.join(deps.dir, LAUNCH_DIR);
@@ -2110,6 +2114,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
 
   const controlDeps: ControlDeps = {
     ...deps.domain,
+    closesItself: (sessionId, going) =>
+      going ? selfCloses.begin(sessionId) : selfCloses.end(sessionId),
     selfName: () => deps.network?.selfName() ?? 'this machine',
     activateSession: (sessionId, raise) => {
       const chosen = deps.showWindow(wantedBy(sessionId));
@@ -4178,11 +4184,16 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       },
       call: (name, args, ctx) => {
         const sessionId = current();
-        return callTool(sessionId, name, args, {
+        const called = callTool(sessionId, name, args, {
           ...ctx,
           connId: conn.id,
           isCurrent: () =>
             sessionId !== null && current() === sessionId && conns.get(conn.id) === conn,
+        });
+        if (sessionId === null || name !== 'close_session') return called;
+        return called.finally(() => {
+          // The answer is written in the microtasks after this one, so the ping follows it.
+          setImmediate(() => selfCloses.ask(sessionId, (line) => conn.send(line)));
         });
       },
       cancelled: (requestId) => {
@@ -4194,6 +4205,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       },
     });
     conn.onLine((line) => {
+      if (selfCloses.take(line)) return;
       const initFor = current();
       const initName = initFor === null ? undefined : initializeClientName(line);
       const initializing = initName !== undefined;
@@ -4242,6 +4254,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           handle: handleOf(connectedAs),
         });
       }
+      if (resolved) selfCloses.end(resolved);
       flow.connectionClosed(conn.id);
       sessionWaits.cancel((w) => w.key.connId === conn.id);
       requestService.cancelCalls((w) => w.key.connId === conn.id);
@@ -5091,7 +5104,10 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       }
     },
 
+    closeHeard: (sessionId) => selfCloses.heard(sessionId),
+
     async onSessionDeleted(sessionId) {
+      selfCloses.end(sessionId);
       startupWatches.delete(sessionId);
       stuckFeed.delete(sessionId);
       deleting.add(sessionId);

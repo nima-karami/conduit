@@ -702,6 +702,7 @@ export function createServices(o: ServicesOptions) {
         m().launch.prepareNativeLaunch(sessionId, def, spec),
       prepareLaunch: (sessionId, def, spec, ids) =>
         m().launch.prepareLaunch(sessionId, def, spec, ids),
+      closeHeard: (sessionId) => m().launch.closeHeard(sessionId),
       async onSessionDeleted(sessionId) {
         await m().launch.onSessionDeleted(sessionId);
         sessionsRelay?.ended(sessionId);

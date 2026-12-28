@@ -893,6 +893,21 @@ describe('server domain: restart, retry, discard, close', () => {
     });
   });
 
+  it('stops the program of a session that closes itself only once it has its answer', async () => {
+    const answer = Promise.withResolvers<void>();
+    const h = harness({ closeHeard: () => answer.promise });
+    const id = await h.create();
+    await start(h, id);
+    // The window's close can come before its answer to the call does.
+    const closed = h.call('sessions.remove', { sessionId: id });
+    await new Promise((r) => setImmediate(r));
+    expect(h.calls).not.toContain(`kill:${id}`);
+    answer.resolve();
+    await closed;
+    expect(h.calls).toContain(`kill:${id}`);
+    expect(h.domain.sessions.get(id)).toBeUndefined();
+  });
+
   it('closing an unconfirmed session discards its launch instead of killing', async () => {
     const runtime = new FakeRuntime();
     runtime.nextSpawn = async (c) => ({

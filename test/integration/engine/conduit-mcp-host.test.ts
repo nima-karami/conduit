@@ -8355,6 +8355,79 @@ describe('app-control tools at the host (spec 2026-10-30-conduit-mcp-app-control
     expect(resultOf(c.lines.find((l) => l.id === 1))).toEqual({ closed: 's1' });
   });
 
+  const pingOf = (c: Awaited<ReturnType<typeof rawClient>>) =>
+    until(() => c.lines.find((l) => l.method === 'ping'));
+
+  it('self close: heard once the agent answers the ping that follows its answer', async () => {
+    const { h, c } = await twoSessions({ manualTimers: true });
+    await allow(h, 's1', { close_session: { access: 'on' } });
+    expect(h.host.closeHeard('s1')).toBeNull();
+    c.call(1, 'close_session', { session: 's1' });
+    const ui = await lastUi(h);
+    // The window's close came first.
+    let heard = false;
+    const waiting = h.host.closeHeard('s1')?.then(() => {
+      heard = true;
+    });
+    await uiResult(h, ui.requestId, { kind: 'closeSession', ok: true }, 1);
+    const ping = await pingOf(c);
+    expect(c.lines.slice(-2).map((l) => l.id)).toEqual([1, ping.id]);
+    expect(heard).toBe(false);
+    const before = c.lines.length;
+    c.send({ id: ping.id, result: {} });
+    await waiting;
+    expect(h.host.closeHeard('s1')).toBeNull();
+    // It was an answer, so none goes back.
+    await c.barrier(2);
+    expect(c.lines).toHaveLength(before + 1);
+  });
+
+  it('self close: an agent that answers no ping is waited for a second', async () => {
+    const { h, c } = await twoSessions({ manualTimers: true });
+    await allow(h, 's1', { close_session: { access: 'on' } });
+    c.call(1, 'close_session', { session: 's1' });
+    const ui = await lastUi(h);
+    await uiResult(h, ui.requestId, { kind: 'closeSession', ok: true }, 1);
+    await pingOf(c);
+    const waiting = h.host.closeHeard('s1');
+    expect(waiting).not.toBeNull();
+    h.advance(1_000);
+    await waiting;
+  });
+
+  it('self close: a refused one is not waited for, nor is another session', async () => {
+    const { h, c } = await twoSessions();
+    await allow(h, 's1', { close_session: { access: 'on', reach: 'any' } });
+    c.call(1, 'close_session', { session: 's1' });
+    const own = await lastUi(h);
+    await uiResult(h, own.requestId, { kind: 'closeSession', ok: false, unsaved: ['a.ts'] }, 1);
+    expect(c.errorOf(await c.reply(1))).toBe('unsaved_changes');
+    expect(h.host.closeHeard('s1')).toBeNull();
+    c.call(2, 'close_session', { session: h.sessions.get('s2')?.mcpHandle });
+    const other = await until(() => uiOf(h)[1]);
+    expect(h.host.closeHeard('s1')).toBeNull();
+    expect(h.host.closeHeard('s2')).toBeNull();
+    await uiResult(h, other.requestId, { kind: 'closeSession', ok: true }, 2);
+    expect(c.errorOf(await c.reply(2))).toBe('ok');
+    await c.barrier(3);
+    expect(c.lines.some((l) => l.method === 'ping')).toBe(false);
+  });
+
+  it('self close without a window: answered before the session goes', async () => {
+    let gone = () => {};
+    const { h, c } = await twoSessions({
+      beforeClose: () => new Promise<void>((r) => (gone = r)),
+    });
+    await allow(h, 's1', { close_session: { access: 'on' } });
+    h.owners.set('s1', null);
+    c.call(1, 'close_session', { session: 's1' });
+    expect(resultOf(await c.reply(1))).toEqual({ closed: 's1' });
+    await pingOf(c);
+    expect(h.closes).toEqual([]);
+    gone();
+    await until(() => h.closes.length === 1);
+  });
+
   it('uiResult from a different window is ignored', async () => {
     const { h, c } = await twoSessions({ manualTimers: true });
     await allow(h, 's1', { open_url: { access: 'on' } });

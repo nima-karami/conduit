@@ -1997,6 +1997,11 @@ export function createDomain(deps: DomainDeps): Domain {
   ): Promise<{ ok: true } | { ok: false; code: 'unknown_session'; message: string }> {
     if (!mgr.get(id))
       return { ok: false, code: 'unknown_session', message: 'session no longer exists' };
+    const heard = deps.launch.closeHeard(id);
+    if (heard) {
+      await heard;
+      if (!mgr.get(id)) return { ok: true };
+    }
     const f = factsOf(id);
     // A discarded launch that registers later matches no row and is killed on its created event.
     if (f.spawn === 'unconfirmed' && f.launchId) await runtime.discardLaunch(id, f.launchId);
