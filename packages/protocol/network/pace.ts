@@ -5,10 +5,6 @@ const MAY_QUEUE_MS = 30;
 /** How long the best speed counts at least. Longer, and a connection that became slower would queue for as long. */
 const REMEMBER_MS = 1000;
 
-/** Whatever was measured, a large one goes each second: that is the largest there is at some 350 KB/s. On a slower
- *  connection the places at the relay limit what queues. */
-const LONGEST_MS = 1000;
-
 /**
  * When the next large frame may go to the relay. Sent as soon as there is one, they would queue on a slow connection,
  * where a key can't pass them. So each goes when the connection has carried the one before: it stays busy, and a key
@@ -29,17 +25,13 @@ export function createPace(now: () => number = () => performance.now()) {
   let arrived = 0;
   /** The last time something arrived, or was sent while nothing was on its way. */
   let busySince = 0;
-  let largeAt = -Infinity;
 
   const best = () => Math.max(speed, speedBefore);
   // A little faster than seen while nothing queues, or a connection that became faster would never show it.
   const carries = (bytes: number) => bytes / (best() * (queued ? 1 : 1.25));
   return {
     /** Milliseconds until the next large one may go. */
-    wait(): number {
-      if (!onItsWay) return 0;
-      return Math.max(0, Math.min(free - MAY_QUEUE_MS, largeAt + LONGEST_MS) - now());
-    },
+    wait: () => (onItsWay ? Math.max(0, free - now() - MAY_QUEUE_MS) : 0),
     /** Returns what to call when the relay has it. */
     sent(bytes: number): () => void {
       const at = now();
@@ -50,7 +42,6 @@ export function createPace(now: () => number = () => performance.now()) {
       const had = arrived;
       const from = busySince;
       onItsWay += bytes;
-      if (bytes >= TELLS_SPEED_BYTES) largeAt = at;
       if (best()) free = Math.max(free, at) + carries(bytes);
       return () => {
         const time = now();

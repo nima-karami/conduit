@@ -57,12 +57,17 @@ it.each([
   [1000, 20, 80_000],
   [300, 200, 80_000],
   [5000, 100, 250_000],
+  // Full frames on the connection of a phone.
+  [100, 100, 100_000],
+  [100, 100, 350_000],
+  [200, 100, 350_000],
+  [350, 100, 350_000],
 ])(
   'keeps %d bytes a ms busy with a trip of %d ms, and a key waits for hardly more than one frame',
   (speed, trip, frame) => {
     const slow = line(speed, trip);
-    slow.run(frame, 3000);
-    const { used, key } = slow.run(frame, 25_000);
+    slow.run(frame, Math.max(3000, (10 * frame) / speed));
+    const { used, key } = slow.run(frame, Math.max(25_000, (40 * frame) / speed));
     // Six places of so little can't fill a long trip.
     if (trip * speed < 5 * frame) expect(used).toBeGreaterThan(0.85);
     expect(key).toBeLessThanOrEqual((2 * frame) / speed + 30);
@@ -155,7 +160,7 @@ it('knows the speed also when small frames are always on their way', () => {
   }
 });
 
-it('is free once everything has arrived, and never holds the next large one for longer than a second', () => {
+it('is free once everything has arrived, whatever came before', () => {
   for (let seed = 1; seed <= 500; seed++) {
     let a = seed;
     const pick = (below: number) => {
@@ -171,7 +176,6 @@ it('is free once everything has arrived, and never holds the next large one for 
       if (way.length < 8 && pick(2) && (!large || pace.wait() === 0))
         way.push(pace.sent(large ? 16_384 + pick(340_000) : 1 + pick(4000)));
       time += pick(20) ? pick(150) : pick(60_000);
-      expect(pace.wait(), name).toBeLessThanOrEqual(1000);
       if (pick(2)) way.shift()?.();
       if (!way.length) expect(pace.wait(), name).toBe(0);
     }
