@@ -95,6 +95,11 @@ export function createTurns() {
       if (first) line.firsts += 1;
       lines.set(frame.ch, line);
     },
+    /** The other side is done with this channel, so nobody there takes what waits. */
+    drop(ch: number) {
+      size -= lines.get(ch)?.frames.length ?? 0;
+      lines.delete(ch);
+    },
     next(): ChannelFrame | undefined {
       const small = confirmations.shift() ?? opens.shift();
       if (small) {

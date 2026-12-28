@@ -306,6 +306,8 @@ export function createChannels(options: {
   first: boolean;
   post: (frame: ChannelFrame, use: FrameUse) => void;
   accept: (channel: AcceptedChannel) => void;
+  /** The other side closed it: what still waits to be sent on it has no reader. */
+  closedThere?: (ch: number) => void;
   /** Only the engine applies request limits. Replies can carry larger snapshots. */
   acceptFrom?: 'client' | 'engine';
   budget?: { used: number };
@@ -376,6 +378,7 @@ export function createChannels(options: {
         options.accept(add(frame.ch, frame.kind, frame.name, opener, options.acceptFrom));
         return;
       }
+      if (frame.t === 'close') options.closedThere?.(frame.ch);
       const lane = lanes.get(frame.ch);
       if (!lane) {
         // Its `open` was lost, or it ended here. Without an answer the sender would wait forever.

@@ -128,3 +128,13 @@ it('asks when each frame leaves whether what waits before a close may still go',
   expect(all()).toEqual(['close 1']);
   expect(turns.size).toBe(0);
 });
+
+it('drops what waits on a channel the other side closed, and nothing else', () => {
+  const { turns, all, window } = setup();
+  window(1, 5, 2);
+  window(3, 2);
+  turns.drop(1);
+  turns.drop(9);
+  expect(turns.size).toBe(2);
+  expect(all()).toEqual(['data 3.1', 'data 3.2']);
+});

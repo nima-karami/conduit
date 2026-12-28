@@ -181,3 +181,44 @@ it('sends the last message of a terminal and its close, though more came from th
   await Promise.all(printed);
   expect(order).toContain('exit');
 });
+
+it('sends nothing more on a channel once the other side has closed it', async () => {
+  const { a, accepted } = await mixed();
+  const { channel } = accepted[0];
+  const ended = closed(channel);
+  const relay = cloud.stallRelay(engine.id);
+  const sent = numbers('late', 8).map((body) => say(channel, body));
+  await until(() => relay.waiting() === 6);
+  a.close();
+  await ended;
+  for (let i = 0; i < 6; i++) relay.next();
+  await settle(100);
+  expect(relay.waiting()).toBe(0);
+  relay.end();
+  await Promise.all(sent);
+});
+
+it('keeps all its places when asking what may still be sent fails', async () => {
+  const { accepted, order, reopen } = await mixed();
+  let next = await reopen();
+  // More often than there are places.
+  for (let i = 0; i < 9; i++) {
+    const channel = accepted.findLast((one) => one.channel.name === 'workbench')?.channel;
+    if (!channel) throw new Error('Nothing was opened');
+    const relay = cloud.stallRelay(engine.id);
+    const sent = numbers('last', 8).map((body) => say(channel, body));
+    await until(() => relay.waiting() === 6);
+    let asked = false;
+    channel.mayStillSend(() => {
+      asked = true;
+      throw new Error('the check failed');
+    });
+    channel.close();
+    relay.end();
+    await until(() => asked);
+    await Promise.all(sent);
+    next = await reopen();
+  }
+  expect(await say(next.a, 'works')).toBe('arrived');
+  expect(order).toContain('works');
+});

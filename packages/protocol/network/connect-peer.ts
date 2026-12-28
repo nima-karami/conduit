@@ -443,9 +443,14 @@ async function createConnection(
         }
         // Chosen only now: while it waited for its place, a key may have been pressed.
         const release = await place(link);
-        const next = link.round === round && !signal.aborted ? nextFor(link) : undefined;
-        if (next === undefined) release();
-        else await transmit(link, next, release);
+        let next: unknown;
+        try {
+          if (link.round === round && !signal.aborted) next = nextFor(link);
+        } finally {
+          // Also when asking whether it may go fails, or the place would be lost to every link.
+          if (next === undefined) release();
+        }
+        if (next !== undefined) await transmit(link, next, release);
       }
     } catch {
       // A frame that can't be sealed would leave a hole in its channel, so the channels end instead.
@@ -539,6 +544,7 @@ async function createConnection(
         epochs: { mine: epoch, theirs: selected },
         acceptFrom: own.kind === 'engine' ? certificate.value.kind : undefined,
         post: (frame, use) => post(link, frame, use),
+        closedThere: (ch) => link.waiting.drop(ch),
         accept: (channel) => {
           count(link, channel);
           try {
