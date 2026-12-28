@@ -1,5 +1,5 @@
 import {
-  type Channel,
+  type AcceptedChannel,
   ChannelClosed,
   type Channels,
   createChannels,
@@ -33,7 +33,7 @@ type Side = PairSide & {
   state: ReturnType<NetworkPeer['state']>;
   closed: boolean;
   change(state: Side['state']): void;
-  accept: ((from: DeviceCertificate, channel: Channel) => void) | null;
+  accept: ((from: DeviceCertificate, channel: AcceptedChannel) => void) | null;
   channels: Channels;
 };
 

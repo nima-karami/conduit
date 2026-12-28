@@ -398,6 +398,7 @@ it.each(['revision', 'cloud-loss', 'remote-off'] as const)(
           onMessage: (f) => {
             deliver = f;
           },
+          mayStillSend: () => {},
           send: async () => {},
           close,
         },

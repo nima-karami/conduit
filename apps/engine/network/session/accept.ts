@@ -6,6 +6,7 @@ import type {
   Resource,
 } from '@conduit/protocol/network/access';
 import {
+  type AcceptedChannel,
   type Channel,
   fileRequestBytes,
   fileRequestHeader as largeFile,
@@ -196,7 +197,7 @@ function terminalIds({ name, connectionId }: Channel) {
     connectionId: uuid.safeParse(connectionId).data,
   };
 }
-export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Channel) {
+export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: AcceptedChannel) {
   if (channel.kind === 'terminal')
     channel.onClose((error) =>
       deps.log?.[error ? 'warn' : 'info'](
@@ -282,9 +283,15 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
     }
     handler.restrict();
   });
+  /** What had to be allowed when it closed. */
+  let held: Guard[] = [];
+  channel.mayStillSend(
+    () => !deps.access.blocked(from.sub) && !lost() && held.every((guard) => check(guard) === null),
+  );
   channel.onClose((error) => {
     if (ended) return;
     ended = true;
+    held = [...running, ...streams.values()].flatMap(({ guards }) => guards);
     changed();
     streams.clear();
     running.clear();
@@ -334,7 +341,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
     }
     return channel.close(error);
   }
-  function send(text: string) {
+  function send(text: string, first?: boolean) {
     if (channel.kind !== 'rpc') return channel.send(text);
     const id = idOf(text);
     if (last !== undefined && id !== last) return Promise.resolve();
@@ -346,7 +353,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
       report(id, failed ? (failed[1] ?? 'failed') : 'ok', request);
     }
     if (request && deps.refusedAudit) audit(request, replyRefusal(text));
-    const sent = channel.send(text);
+    const sent = first ? channel.send(text, true) : channel.send(text);
     // It settles once the other side has the answer. Closing before that would throw it away.
     if (last !== undefined) void sent.catch(() => {}).then(() => channel.close('remote_off'));
     return sent;

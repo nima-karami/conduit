@@ -20,6 +20,7 @@ All notable user-facing changes to Conduit. Format follows
 - On a Mac, a file that changes just as Conduit opens or closes a project no longer stays out of date in the file tree or in Changes.
 - Code navigation no longer keeps an old view of a file when Conduit could have missed a change to it. Conduit then looks through the folder and tells the language server what is different.
 - A signed-in machine still learns of changes to spaces, machines and sessions while its disk is full. Before, it kept the old list until the change could be saved.
+- A file on another machine opens at once while agents work there. Before, it waited behind all other news from that machine, for seconds. Now a file you click goes first. The machine that has the file needs this version.
 
 ## [0.85.2] — 2026-12-28
 

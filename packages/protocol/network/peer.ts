@@ -1,4 +1,4 @@
-import type { Channel } from './channel';
+import type { AcceptedChannel, Channel } from './channel';
 import type { ChannelKind } from './channel-messages';
 import type { CloudCallerHooks } from './cloud-caller';
 import type { NetworkEvent } from './directory';
@@ -10,7 +10,7 @@ export interface NetworkPeer {
   /** Throws ChannelClosed when the device can't be reached or may not be. */
   open(to: string, kind: ChannelKind, name: string): Promise<Channel>;
   /** The certificate is already verified. Whether this person may do anything is the listener's to ask. */
-  accept(listener: (from: DeviceCertificate, channel: Channel) => void): void;
+  accept(listener: (from: DeviceCertificate, channel: AcceptedChannel) => void): void;
   onEvent(listener: (event: NetworkEvent) => void): () => void;
   state(): 'connecting' | 'online' | 'offline';
   onState(listener: () => void): () => void;

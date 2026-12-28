@@ -170,6 +170,7 @@ it("holds a machine's own calls, and lets the workbench hold its work", async ()
     onClose: (cb) => {
       closed = cb;
     },
+    mayStillSend: () => {},
     send,
     close,
   });
