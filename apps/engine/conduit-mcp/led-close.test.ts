@@ -64,7 +64,7 @@ it('asks the next machine as the session in between', async () => {
   expect(await led.close(A, way, signal)).toMatchObject({ ok: true });
   expect(ask).toHaveBeenCalledExactlyOnceWith(
     FAR,
-    { session: C, led: true, path: [at(THIRD, D)] },
+    { session: C, led: true, path: [at(THIRD, D)], via: [at(HERE, A)] },
     B,
     signal,
   );
@@ -86,7 +86,7 @@ it.each([
 ])('closes only for %s', (_who, machine, session, own, may) => {
   const { records, led } = setup();
   records.set(B, at(FAR, A));
-  const args = { session: B, led: true, path: [] };
+  const args = { session: B, led: true, path: [], via: [] };
   expect(led.received({ machine, session, own }, args).ok).toBe(may);
 });
 
@@ -95,7 +95,7 @@ it('stops when the session changes hands, not when it is gone', () => {
   records.set(B, at(FAR, A));
   const asked = led.received(
     { machine: FAR, session: A, own: true },
-    { session: B, led: true, path: [] },
+    { session: B, led: true, path: [], via: [] },
   );
   if (!asked.ok) throw Error('refused');
   expect(asked.still()).toBe(true);
@@ -108,7 +108,7 @@ it('stops when the session changes hands, not when it is gone', () => {
 it('passes a request on only below a session that the sender leads', async () => {
   const { records, led, ask } = setup();
   const from = { machine: FAR, session: A, own: true };
-  const args = { session: B, led: true, path: [at(THIRD, C)] };
+  const args = { session: B, led: true, path: [at(THIRD, C)], via: [] };
   records.set(B, here(D)).set(D, null);
   expect(led.received(from, args).ok).toBe(false);
   records.set(B, at(FAR, A));
@@ -121,7 +121,7 @@ it('passes a request on only below a session that the sender leads', async () =>
   await asked.forward(signal);
   expect(ask).toHaveBeenCalledExactlyOnceWith(
     THIRD,
-    { session: C, led: true, path: [] },
+    { session: C, led: true, path: [], via: [at(FAR, A)] },
     B,
     signal,
   );
@@ -129,9 +129,10 @@ it('passes a request on only below a session that the sender leads', async () =>
 
 it.each([
   [{ session: B }],
-  [{ session: B, led: false, path: [] }],
-  [{ session: B, led: true, path: [], extra: 1 }],
-  [{ session: B, led: true, path: Array(8).fill(at(HERE, C)) }],
+  [{ session: B, led: false, path: [], via: [] }],
+  [{ session: B, led: true, path: [] }],
+  [{ session: B, led: true, path: [], via: [], extra: 1 }],
+  [{ session: B, led: true, path: Array(8).fill(at(HERE, C)), via: [] }],
 ])('refuses a request it does not know: %o', (args) => {
   const { records, led } = setup();
   records.set(B, at(FAR, A));
@@ -164,4 +165,14 @@ it.each([
   const answer = await led.close(A, [at(FAR, C), ...rest], signal);
   expect(answer).toMatchObject({ ok: false, error: { message } });
   expect(mayTryWithoutLeading(answer)).toBe(again);
+});
+
+it('refuses a request that crossed a machine of someone else', () => {
+  const { records, own, led } = setup();
+  records.set(B, at(FAR, A));
+  const args = { session: B, led: true, path: [], via: [at(THIRD, D)] };
+  const from = { machine: FAR, session: A, own: true };
+  expect(led.received(from, args)).toMatchObject({ ok: true, first: at(THIRD, D) });
+  own.delete(THIRD);
+  expect(led.received(from, args).ok).toBe(false);
 });

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { enrollEngine, startLiveNetworkCloud, unwrap } from './live-network-cloud';
 import {
   agentOf,
+  connectAgent,
   type NetworkEngine,
   sessionsOf,
   soon,
@@ -20,6 +21,18 @@ const chose = (rule: Assignment['exceptions'][number]['rule']): Assignment => ({
   ...worker,
   exceptions: [{ tool: 'close_session', scope: { kind: 'anywhere' }, rule }],
 });
+const never = chose({ decision: 'deny' });
+const rulesFile = z.looseObject({ assignments: z.array(z.unknown()) });
+/** Saves these rules as a person would, and starts the machine again. */
+const ruled = (on: NetworkEngine, assignments: { point: object; assignment: Assignment }[]) =>
+  on.restart(() => {
+    const file = join(on.userData, 'conduit-mcp', 'policy.json');
+    const saved = rulesFile.parse(JSON.parse(readFileSync(file, 'utf8')));
+    writeFileSync(file, JSON.stringify({ ...saved, assignments }));
+  });
+const asked = (on: NetworkEngine) =>
+  readFileSync(join(on.userData, 'conduit-mcp', 'requests.json'), 'utf8');
+const everywhere = { point: { kind: 'default' }, assignment: worker };
 const answered = z.object({ structuredContent: z.looseObject({}) });
 const close = async (agent: Agent, args: object) =>
   answered.parse(await agent.call('close_session', args)).structuredContent;
@@ -161,6 +174,84 @@ it('goes through the machine in between, which has to be there', async () => {
     { timeout: 60_000, interval: 1000 },
   );
   expect(has(c, other.agent.session)).toBe(true);
+}, 120_000);
+
+it('a rule that lets one session close says nothing about another in the same list', async () => {
+  const { engines, add, address, under, knows } = await setup([worker, worker]);
+  const [a, b] = engines;
+  const lead = await add(a);
+  const [near, far, led] = [await add(a), await add(b), await add(b)];
+  await under(led, lead);
+  await under(near, lead);
+  const asks = chose({ decision: 'ask', when: 'always', reach: 'any' });
+  const scope = { kind: 'session', sessionId: near.agent.session } as const;
+  asks.exceptions.push({ tool: 'close_session', scope, rule: { decision: 'allow' } });
+  await ruled(a, [{ ...everywhere, assignment: asks }]);
+  await a.call('sessions.start', { sessionId: lead.agent.session });
+  lead.agent = await connectAgent(a, lead.agent.session);
+  await knows(a, far);
+  await knows(a, led);
+  // Each of them waits for the person.
+  const answered = vi.fn();
+  for (const args of [
+    { sessions: [near.agent.session, address(far)] },
+    { sessions: [near.agent.session, address(led)] },
+    { children: true },
+  ])
+    void close(lead.agent, args).then(answered, () => {});
+  await vi.waitFor(() => expect(asked(a).match(/"id":\s*"r_/g)).toHaveLength(3), soon);
+  expect(answered).not.toHaveBeenCalled();
+  for (const { on, agent } of [near, far, led]) expect(has(on, agent.session)).toBe(true);
+}, 120_000);
+
+it('a Never for the first machine holds behind the machine in between', async () => {
+  const { engines, add, address, under, knows } = await setup([worker, worker, worker]);
+  const [a, b, c] = engines;
+  const lead = await add(a);
+  const [middle, last] = [await add(b), await add(c)];
+  await under(middle, lead);
+  await under(last, middle);
+  const forFirst = { kind: 'peer', machineId: a.machine };
+  await ruled(c, [everywhere, { point: forFirst, assignment: { ...never, profileId: 'lead' } }]);
+  await knows(a, last);
+  await knows(b, last);
+  await vi.waitFor(
+    async () =>
+      expect(await close(lead.agent, { session: address(last) })).toMatchObject({
+        error: { code: 'tool_disabled' },
+      }),
+    soon,
+  );
+  expect(has(c, last.agent.session)).toBe(true);
+
+  // An Ask waits for the person at that machine.
+  const asks = { ...chose({ decision: 'ask' }), profileId: 'lead' } as const;
+  await ruled(c, [everywhere, { point: forFirst, assignment: asks }]);
+  await knows(b, last);
+  const answer = vi.fn();
+  void close(lead.agent, { session: address(last) }).then(answer, () => {});
+  await vi.waitFor(() => expect(asked(c)).toContain(lead.agent.session), soon);
+  expect(answer).not.toHaveBeenCalled();
+  expect(has(c, last.agent.session)).toBe(true);
+}, 120_000);
+
+it('closes a session here that the rules allow, though the machine of its lead is offline', async () => {
+  const allowed = chose({ decision: 'allow', when: 'always', reach: 'any' });
+  const { engines, add, under, knows } = await setup([{ ...allowed, profileId: 'lead' }, worker]);
+  const [a, b] = engines;
+  const lead = await add(a);
+  const [middle, near, other] = [await add(b), await add(a), await add(a)];
+  await under(middle, lead);
+  await under(near, middle);
+  await under(other, middle);
+  await knows(a, middle);
+  await b.stop();
+  expect(await close(lead.agent, { session: near.agent.session })).toEqual({
+    closed: near.agent.session,
+  });
+  expect(await close(lead.agent, { sessions: [other.agent.session] })).toMatchObject({
+    results: [{ closed: true }],
+  });
 }, 120_000);
 
 it('a parent that someone else chose may not close it, also after a restart', async () => {

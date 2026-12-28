@@ -116,12 +116,17 @@ on B, unless noted.
    request to the machine of the first session on it that is elsewhere, as the agent that leads that session. That machine
    checks its record and closes the session, or passes the rest of the way on. A claim by the caller decides nothing. The
    record is read again right before the close.
+   The request also names the agents it already crossed. Each machine on the way judges it by the strictest of its rules for
+   all of them, so a way through more machines never allows more than the direct one.
 4. A way has at most as many steps as a task chain. A loop, or a machine of another person, ends it.
 5. A parent that another person chose gives no right to close. The session keeps that mark until its owner moves it.
 6. A list closes the deepest session first and answers in the order asked. `children: true` means direct subagents only. A
-   result names the sessions below that stay open.
+   result names the sessions below that stay open. Machines are asked side by side. A session waits for the answers about
+   the ones below it in the list, and stays open when one of those never came. The whole call ends within the caller's time.
+   Each session on another machine gets its own verdict: a rule that allows one session says nothing about the next.
 7. When a machine doesn't confirm the lead, or is too old to know the request, a single close goes on under the normal rules.
    In a list that entry fails. An offline machine, or one that doesn't answer, is named, and nothing is tried another way.
+   A session on the caller's own machine that the normal rules already allow closes without asking the machine in between.
 8. For sessions the caller doesn't lead, nothing changes.
 9. Each machine logs who asked, for which session and with what result.
 
@@ -139,8 +144,8 @@ on B, unless noted.
 - **Move request.** Set: sessions, new parent or none, and `now`, `when finished` or no choice yet. Cancel: sessions. Both go
   to the subagent's own machine, whose engine decides; the renderer's checks are only for the drop cue. An older Conduit
   can't find a parent on another machine; the person is then told to update that machine.
-- **Close as a lead.** `close_session` between machines gains `led: true` and `path`, the sessions below `session` down to the
-  one to close. An older Conduit refuses the call as `invalid_args` before it does anything.
+- **Close as a lead.** `close_session` between machines gains `led: true`, `path`, the sessions below `session` down to the
+  one to close, and `via`, the agents it crossed, the first caller first. An older Conduit refuses the call as `invalid_args` before it does anything.
 - **Who may move.** Whoever the permission system lets. The person needs Control of the subagent and must be able to message
   the new parent. When the two agents belong to different people, the new parent's person must have access to the subagent that includes their agents (the share's "agents too"
   setting), or the parent could not direct it. Anyone's agent can be the parent of anyone's agent when the shares allow it, in both

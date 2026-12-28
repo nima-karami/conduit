@@ -1,5 +1,6 @@
 import type { Result } from '@conduit/workspace/conduit-mcp/types';
 import type { SessionParent } from '@conduit/workspace/session-parent';
+import { type Fail, fail } from './control-tools';
 import type { createLedClose } from './led-close';
 import type { StructuredOutput } from './tools';
 
@@ -9,8 +10,23 @@ export interface PlannedClose {
   name: string;
   /** Steps below the caller; 0 when the caller doesn't lead it. A list closes the deepest first. */
   depth: number;
-  /** Set when another machine has to close it, or to confirm the lead. */
-  away?: (signal: AbortSignal) => Promise<Result<StructuredOutput>>;
+  /** Set when another machine has to close it, or to confirm the lead. `at` is the one to ask. */
+  away?: { at: string; close: (signal: AbortSignal) => Promise<Result<StructuredOutput>> };
+  /** Set when another machine would have to confirm the lead, but the normal rules allow it too. */
+  allowed?: () => boolean;
+  /** Of the sessions in the same call, by name, those under this one. */
+  below: ReadonlySet<string>;
+}
+/** The policy for one session of the call, by itself: a verdict for all of them hides which it was for. */
+export interface CloseVerdicts {
+  /** The normal rules allow it, without a word about leading. */
+  plain(target: SessionParent): boolean;
+  /** It is let through only because the caller leads it, so each machine has to confirm that. */
+  prove(target: SessionParent): boolean;
+  /** Asked right before another machine is. */
+  refusal(target: SessionParent): Fail | null;
+  /** When the call has to have its answer, in the clock of `now`. */
+  until: number;
 }
 /** What close_session's handler needs to know of the machines around it. */
 export interface CloseHelp {
@@ -35,6 +51,8 @@ export interface ClosePlanDeps {
   seen(): SeenSession[];
   /** A handle, an id or an address. Null when it names nothing known. */
   find(ref: string): SessionParent | null;
+  machineName(machine: string): string;
+  now(): number;
   /** close_session on another machine as before, without a word about leading. */
   askPlain(
     target: SessionParent,
@@ -47,6 +65,35 @@ const MAX_NAMES = 8;
 const keyOf = ({ machine, session }: SessionParent) => `${machine ?? ''} ${session}`;
 const closedOf = (value: unknown) =>
   typeof value === 'object' && value !== null && 'closed' in value ? value : null;
+
+/** The answer by then, or that there was none. */
+async function inTime(
+  ask: (signal: AbortSignal) => Promise<Result<StructuredOutput>>,
+  ms: number,
+  signal: AbortSignal,
+  name: string,
+): Promise<Result<StructuredOutput>> {
+  if (ms <= 0)
+    return fail('timed_out', `There was no time left to ask ${name}. Nothing was closed there.`);
+  const over = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<Fail>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(
+        fail(
+          'timed_out',
+          `${name} did not answer in time. It may have closed. Check list_sessions.`,
+        ),
+      );
+      over.abort();
+    }, ms);
+  });
+  try {
+    return await Promise.race([ask(AbortSignal.any([signal, over.signal])), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export type ClosePlan = NonNullable<ReturnType<ReturnType<typeof createClosePlans>>>;
 
@@ -107,7 +154,7 @@ export function createClosePlans(d: ClosePlanDeps) {
     return {
       led: entries.length > 0 && entries.every(({ way }) => way),
       /** Of `session` alone: where the machines it needs are. */
-      crosses: only?.way && !isLocal(only) ? { targetAway: !!only.target?.machine } : null,
+      crosses: only?.way && only.target && !isLocal(only) ? only.target : null,
       /** What this machine can tell by itself. Another machine checks its own part as it closes. */
       still: () =>
         entries.every(
@@ -117,17 +164,42 @@ export function createClosePlans(d: ClosePlanDeps) {
             !d.exists(e.target.session) ||
             !!d.led.wayTo(caller, e.target),
         ),
-      /** `prove`: the policy let it through because the caller leads, so each machine has to confirm it. */
-      help(asLead: boolean, prove: boolean): CloseHelp {
+      help(asLead: boolean, verdicts: CloseVerdicts): CloseHelp {
         const planned = (e: (typeof entries)[number]): PlannedClose => {
           const { name, target, way } = e;
           const depth = way?.length ?? 0;
-          if (!target) return { name, depth };
-          if (asLead && way && !isLocal(e) && (prove || target.machine === null))
-            return { name, depth, away: (signal) => d.led.close(caller, way, signal) };
+          const under = new Set(below.get(name));
+          const base = {
+            name,
+            depth,
+            below: new Set(
+              entries.flatMap((o) => (o.target && under.has(keyOf(o.target)) ? [o.name] : [])),
+            ),
+          };
+          if (!target) return base;
+          const away = (
+            at: string,
+            ask: (signal: AbortSignal) => Promise<Result<StructuredOutput>>,
+          ) => ({
+            ...base,
+            away: {
+              at,
+              close: async (signal: AbortSignal) =>
+                verdicts.refusal(target) ??
+                inTime(ask, verdicts.until - d.now(), signal, d.machineName(at)),
+            },
+          });
+          const next = way?.find(({ machine }) => machine !== null)?.machine;
+          if (asLead && way && next) {
+            const plain = verdicts.plain(target);
+            if (plain && target.machine === null)
+              return { ...base, allowed: () => verdicts.plain(target) };
+            if (!plain && (target.machine === null || verdicts.prove(target)))
+              return away(next, (signal) => d.led.close(caller, way, signal));
+          }
           return target.machine === null
-            ? { name, depth }
-            : { name, depth, away: (signal) => d.askPlain(target, caller, signal) };
+            ? base
+            : away(target.machine, (signal) => d.askPlain(target, caller, signal));
         };
         const byRef = new Map(entries.map((e) => [e.ref, planned(e)]));
         return {

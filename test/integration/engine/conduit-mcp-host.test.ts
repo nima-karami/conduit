@@ -10658,6 +10658,50 @@ describe('routed session tools on this machine (CON-40 S3, plan decision 5)', ()
   });
 
   it.each([
+    ['side by side, and closes a session after the answers about those below it', true],
+    ['and leaves a session open when no answer came about one below it', false],
+  ])('asks machines %s', async (_what, answers) => {
+    const machines = ['m-0000000a', 'm-0000000b'];
+    const under = (session: string) => ({ machine: 'm-here', session });
+    const release = new Map<string, () => void>();
+    const net = routeNet({
+      machines: machines.map((machine_id, i) => ({ ...WIN, machine_id, machine: `box-${i}` })),
+    });
+    const h = harness({
+      network: {
+        ...net.network,
+        ownMachines: () => machines.map((machineId) => ({ machineId, name: machineId })),
+        tree: () => ({
+          here: 'm-here',
+          sessions: machines.map((machine) => ({ machine, session: 'far', parent: under('s2') })),
+        }),
+        call: async (machine) => {
+          await new Promise<void>((resolve) => release.set(machine, resolve));
+          return answers || machine === machines[1]
+            ? { ok: true, value: { closed: 'far' } }
+            : { ok: false, error: toolError('timed_out', 'no', undefined, { reason: 'timeout' }) };
+        },
+      },
+    });
+    await h.host.start();
+    h.sessions.set('s2', session('s2', { openedBy: { handle: 's1', sessionId: 's1' } }));
+    const a = await launch(h, 's1', CLAUDE);
+    await launch(h, 's2');
+    const c = await rawClient(h.ep, a.token);
+    c.call(1, 'close_session', { sessions: ['s2', 'far@box-0', 'far@box-1'] });
+    const closing = () => h.toWindow.filter(({ msg }) => msg.type === 'mcp:ui');
+    await until(() => release.size === 2);
+    release.get(machines[1])?.();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(closing()).toEqual([]);
+    release.get(machines[0])?.();
+    if (answers) return void (await until(() => closing().length === 1));
+    const reply = JSON.stringify(await c.reply(1));
+    expect(reply).toContain('There was no answer about far@box-0');
+    expect(closing()).toEqual([]);
+  });
+
+  it.each([
     ['it is older', 'invalid_args', undefined],
     ['it knows another lead', 'out_of_reach', 'not_led'],
   ] as const)(
@@ -10693,7 +10737,7 @@ describe('routed session tools on this machine (CON-40 S3, plan decision 5)', ()
       const ask = await until(() =>
         h.toOwner.map(({ msg }) => msg).find((msg) => msg.type === 'mcp:ask'),
       );
-      expect(sent).toEqual([{ session: 'far', led: true, path: [] }]);
+      expect(sent).toEqual([{ session: 'far', led: true, path: [], via: [] }]);
       await h.host.handleRenderer(
         { type: 'mcp:askAnswer', askId: ask.askId, answer: 'approve' },
         () => undefined,

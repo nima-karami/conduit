@@ -70,6 +70,7 @@ interface CloseEntry {
   name: string;
   target: TargetSession | Fail | { away: NonNullable<PlannedClose['away']> };
   depth: number;
+  plan?: PlannedClose;
 }
 /** The session that closed another: a live caller, never a null-sessionId human. */
 type CloseOpener = SessionOpener;
@@ -127,6 +128,8 @@ export interface AppControlHandlers {
     /** Whether whoever closes it may read the names of its files. */
     names?: boolean,
   ): Promise<Result<CloseSessionOutput>>;
+  /** The reach alone lets this session close that one, whoever leads it. */
+  mayClose(sessionId: string, target: string, reach: Reach | undefined): boolean;
   prepareCloseSession: Prepare<CloseSessionOutput | CloseSessionsOutput>;
   prepareFocusSession: Prepare<FocusSessionOutput>;
   prepareAttachFolder: Prepare<AttachFolderOutput>;
@@ -469,16 +472,16 @@ export function createAppControlHandlers(
       if (isFail(e.target)) return refused(e.target);
       const t = e.target;
       if ('away' in t) {
-        // Nothing here records it, so only a reach that a person kept to the caller is checked here.
-        if (ctx.reach === 'self') return refused(fail('out_of_reach', REACH_REFUSAL.self));
         const spent = who.spend();
         if (isFail(spent)) return refused(spent);
         charge = spent;
-        const r = await t.away(ctx.signal);
+        const r = await t.away.close(ctx.signal);
         if (r.ok) return { session: e.name, closed: true };
         charge.refund();
         return refused(r);
       }
+      if (e.plan?.allowed?.() === false)
+        return refused(fail('tool_disabled', 'Permissions changed after this action was prepared'));
       const again = recheckTarget('close_session', t.sessionId, who, ctx);
       if (again) return refused(again);
       const windowed = remoteWindowRefusal(who, t.sessionId);
@@ -508,15 +511,44 @@ export function createAppControlHandlers(
     }
   };
 
-  const childrenEntries = (who: CallWho): CloseEntry[] =>
+  const childrenEntries = (who: CallWho, ctx: ControlCallContext): CloseEntry[] =>
     isLocalWho(who)
       ? deps
           .targets()
           .filter((t) => t.parentSessionId === who.sessionId && t.sessionId !== who.sessionId)
-          .map((t) => ({ name: t.handle, target: t, depth: 1 }))
+          .map((t) => ({ name: t.handle, target: t, depth: 1, plan: ctx.close?.named(t.handle) }))
       : [];
-  const awayEntry = ({ name, depth, away }: PlannedClose): CloseEntry[] =>
-    away ? [{ name, depth, target: { away } }] : [];
+  const awayEntry = (plan: PlannedClose): CloseEntry[] =>
+    plan.away ? [{ name: plan.name, depth: plan.depth, target: { away: plan.away }, plan }] : [];
+
+  /** Machines are asked side by side, so a silent one holds up only what is on it or above it. */
+  async function closeInOrder(
+    entries: readonly CloseEntry[],
+    close: (e: CloseEntry) => Promise<CloseSessionEntry>,
+  ): Promise<CloseSessionEntry[]> {
+    const started = new Map<CloseEntry, Promise<CloseSessionEntry>>();
+    const last = new Map<string, Promise<CloseSessionEntry>>();
+    // Once a session in between is closed, nobody leads the ones under it.
+    for (const e of entries.toSorted((a, b) => b.depth - a.depth)) {
+      const at = 'away' in e.target ? e.target.away.at : '';
+      const under = [...started].filter(([o]) => e.plan?.below.has(o.name)).map(([, r]) => r);
+      const turn = async () => {
+        const [below] = await Promise.all([Promise.all(under), last.get(at)]);
+        const silent = below.find((r) => !r.closed && r.error.code === 'timed_out');
+        if (!silent) return close(e);
+        const message = `There was no answer about ${silent.session}, which is below it. Nothing was closed.`;
+        return {
+          session: e.name,
+          closed: false as const,
+          error: { code: 'timed_out' as const, message },
+        };
+      };
+      const result = turn();
+      started.set(e, result);
+      last.set(at, result);
+    }
+    return Promise.all(entries.flatMap((e) => started.get(e) ?? []));
+  }
 
   const closeMany = (
     caller: Caller,
@@ -531,13 +563,18 @@ export function createAppControlHandlers(
       });
     const listed: CloseEntry[] =
       form.form === 'children'
-        ? [...childrenEntries(who), ...(ctx.close?.childrenAway ?? []).flatMap(awayEntry)]
+        ? [...childrenEntries(who, ctx), ...(ctx.close?.childrenAway ?? []).flatMap(awayEntry)]
         : form.sessions.map((raw) => {
             const planned = ctx.close?.named(raw);
             const [away] = planned ? awayEntry(planned) : [];
             if (away) return away;
             const t = resolveTarget(raw, 'close_session', who, ctx.reach);
-            return { name: isFail(t) ? raw : t.handle, target: t, depth: planned?.depth ?? 0 };
+            return {
+              name: isFail(t) ? raw : t.handle,
+              target: t,
+              depth: planned?.depth ?? 0,
+              plan: planned,
+            };
           });
     // A session named twice (handle and id, say) closes once; unknown names have no session to match.
     const seen = new Set<string>();
@@ -563,17 +600,18 @@ export function createAppControlHandlers(
       exec: async (token) => {
         // The call's own token gives way to one per target attempted.
         token.refund();
-        const results = new Map<CloseEntry, CloseSessionEntry>();
-        // Once a session in between is closed, nobody leads the ones under it.
-        for (const e of entries.toSorted((a, b) => b.depth - a.depth))
-          results.set(e, await closeEntry(caller, who, e, ctx));
-        return { ok: true, value: { results: entries.flatMap((e) => results.get(e) ?? []) } };
+        const results = await closeInOrder(entries, (e) => closeEntry(caller, who, e, ctx));
+        return { ok: true, value: { results } };
       },
     };
   };
 
   return {
     closeRouted,
+    mayClose(sessionId, target, reach) {
+      const t = deps.targets().find((x) => x.sessionId === target);
+      return !!t && inReach('close_session', reach, { sessionId }, t) === null;
+    },
     prepareCloseSession: (caller, raw, ctx) =>
       prepared<CloseSessionOutput | CloseSessionsOutput>('close_session', caller, async (who) => {
         const form = closeFormOf(raw);

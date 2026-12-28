@@ -1,7 +1,7 @@
 // A lead closes the sessions it leads, on any machine. Each machine answers only from its own record of
 // who directs a session: docs/specs/2026-12-26-cross-machine-subagents.md §2.6.
 
-import { sessionAddress } from '@conduit/protocol/network/directory';
+import { type SessionAddress, sessionAddress } from '@conduit/protocol/network/directory';
 import { TASK_CHAIN_MAX } from '@conduit/protocol/network/tasks';
 import type { Result } from '@conduit/workspace/conduit-mcp/types';
 import type { SessionParent } from '@conduit/workspace/session-parent';
@@ -12,12 +12,18 @@ import type { StructuredOutput } from './tools';
 /** From the session right under the lead down to the one to close. */
 type Way = readonly SessionParent[];
 
+/** The agents a request already crossed, the first caller first, without the one that sends it now. */
+const crossed = z.array(sessionAddress).max(TASK_CHAIN_MAX);
 /** What one machine sends another beside `session`. A version without it refuses the call as invalid_args. */
 const ledArgs = z.strictObject({
   session: z.string(),
   led: z.literal(true),
   path: z.array(sessionAddress).max(TASK_CHAIN_MAX - 1),
+  via: crossed,
 });
+/** Read before the request is checked: a rule here against any of them holds, however it came. */
+export const crossedBefore = (args: unknown): SessionAddress[] =>
+  z.object({ via: crossed }).safeParse(args).data?.via ?? [];
 
 /** Why the way as a lead did not work, when the way without it still may. */
 type Fallback = 'not_led' | 'needs_update';
@@ -104,11 +110,17 @@ export function createLedClose(d: LedCloseDeps) {
   /** The other machine's answer, in words that name it. */
   async function forward(
     { from, to, rest }: Extract<End, { at: 'away' }>,
+    via: readonly SessionAddress[],
     signal: AbortSignal,
   ): Promise<Result<StructuredOutput>> {
     const here = d.here();
     const path = rest.map(({ machine, session }) => ({ machine: machine ?? here, session }));
-    const out = await d.ask(to.machine, { session: to.session, led: true, path }, from, signal);
+    const out = await d.ask(
+      to.machine,
+      { session: to.session, led: true, path, via },
+      from,
+      signal,
+    );
     if (out.ok) return out;
     const name = d.machineName(to.machine);
     if (out.error.code === 'invalid_args')
@@ -140,25 +152,31 @@ export function createLedClose(d: LedCloseDeps) {
     isLocal: (way: Way) => way.every(({ machine }) => machine === null),
     async close(lead: string, way: Way, signal: AbortSignal): Promise<Result<StructuredOutput>> {
       const end = follow({ machine: null, session: lead }, way);
-      return end?.at === 'away' ? forward(end, signal) : notLed();
+      const here = d.here();
+      if (end?.at !== 'away' || !here) return notLed();
+      return forward(end, end.from === lead ? [] : [{ machine: here, session: lead }], signal);
     },
     /** What an agent on another machine of the same owner asks as a lead. */
     received(from: { machine: string; session: string; own: boolean }, args: unknown) {
       const asked = ledArgs.safeParse(args);
       if (!asked.success) return fail('invalid_args', 'That is not a close as a lead.');
-      const { session, path } = asked.data;
+      const { session, path, via } = asked.data;
+      const known = via.every(({ machine }) => machine === d.here() || d.owns(machine));
       const way = [{ machine: null, session }, ...path];
-      const now = () => (from.own ? follow(from, way) : null);
+      const now = () => (from.own && known ? follow(from, way) : null);
       const end = now();
       if (!end) return notLed();
       return {
         ok: true as const,
         end,
+        /** Who asked first. */
+        first: via[0] ?? { machine: from.machine, session: from.session },
         /** A closed session has no lead any more, and it did not change hands. */
         still: () => (end.at === 'here' && !d.exists(end.session)) || now() !== null,
         forward: async (signal: AbortSignal) => {
           const next = now();
-          return next?.at === 'away' ? forward(next, signal) : notLed();
+          const sender = { machine: from.machine, session: from.session };
+          return next?.at === 'away' ? forward(next, [...via, sender], signal) : notLed();
         },
       };
     },

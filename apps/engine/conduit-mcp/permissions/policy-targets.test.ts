@@ -48,6 +48,16 @@ describe('resolveTargets', () => {
     expect(none.map((t) => t.sessionId)).toEqual(['s-alpha']);
   });
 
+  it('sessions on other machines beside local ones are a target that only general rules match', () => {
+    const elsewhere = { sessionId: null, path: null, folder: null, projectId: null };
+    const listed = { sessions: ['alpha', 'ghost@desk', 'other@desk'] };
+    expect(resolveTargets('close_session', listed, caller, deps).slice(1)).toEqual([elsewhere]);
+    const away = { ...deps, hasChildrenAway: () => true };
+    expect(resolveTargets('close_session', { children: true }, caller, away).slice(1)).toEqual([
+      elsewhere,
+    ]);
+  });
+
   it('a routed open names no folder target here: its path is on another machine (CON-40 S3)', () => {
     expect(resolveTargets('open_session', { machine: 'desk', path: '/w/a' }, caller, deps)).toEqual(
       [],
