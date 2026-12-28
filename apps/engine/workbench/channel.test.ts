@@ -628,9 +628,15 @@ it('stops telling about a file once its project is no longer shared', async () =
   const { hold, post, messages } = setup({ access });
   await post({ type: 'watchFiles', paths: [at('a.ts')] });
   await hold.mock.calls[0][0];
-  writeFileSync(at('a.ts'), 'one more');
   const change = { type: 'fileChanged', path: at('a.ts') };
-  await vi.waitFor(() => expect(messages()).toContainEqual(change), { timeout: 5000 });
+  // macOS can lose a change in the first milliseconds of a watch, so one write may not show that it is up.
+  await vi.waitFor(
+    () => {
+      writeFileSync(at('a.ts'), 'one more');
+      expect(messages()).toContainEqual(change);
+    },
+    { timeout: 5000, interval: 400 },
+  );
   await new Promise((r) => setTimeout(r, 500));
   const before = messages().length;
   shared = false;

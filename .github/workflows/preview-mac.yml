@@ -1,0 +1,157 @@
+name: Preview for Mac
+
+# Adds the Mac's files to a Preview that preview.yml has published. A run of its own, so waiting for a Mac
+# holds up nobody: docs/specs/2026-12-26-preview-and-stable.md §4. Nobody approves the use of the certificate
+# here. What protects it: only main can use the environment, and main takes only checked pull requests.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The published Preview, such as 0.86.0-preview.1
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: preview-mac
+  cancel-in-progress: false
+
+env:
+  # The version e2e.yml pins.
+  PLAYWRIGHT_VERSION: 1.63.0
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  check:
+    # GitHub creates a missing environment, unprotected, when a job that names it runs. So this job, which
+    # names none, finds out first whether it is there and protected, and whether main still is.
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.signing.outputs.ready }}
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - id: commit
+        name: Only a Preview made from main is signed
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::This works only from main"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]] || { echo "::error::Not a Preview's version"; exit 1; }
+          commit=$(git rev-parse --verify "refs/tags/v$VERSION^{commit}")
+          git merge-base --is-ancestor "$commit" HEAD || { echo "::error::v$VERSION is not on main"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - id: signing
+        run: node tools/release/mac-environment.mjs previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    needs: check
+    if: needs.check.outputs.ready == 'true'
+    environment: mac-preview-signing
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          HUSKY: '0'
+      # Before the build: the version is compiled into the app and its engine.
+      - run: npm version "$VERSION" --no-git-tag-version --ignore-scripts
+      - run: npm run build
+      - run: node tools/release/release-notes.mjs "v$VERSION"
+      - run: node apps/desktop/packaging/fetch-runtime.mjs
+
+      # From here on as build-mac in release.yml.
+      - name: Create the signing keychain
+        id: keychain
+        run: node tools/release/mac-keychain.mjs create "$RUNNER_TEMP/conduit-signing.keychain-db"
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      - name: Package and sign
+        run: npx electron-builder --mac --arm64 --publish never "--config.releaseInfo.releaseNotesFile=apps/desktop/packaging/release-notes.md"
+        env:
+          CONDUIT_MAC_KEYCHAIN: ${{ runner.temp }}/conduit-signing.keychain-db
+          CONDUIT_MAC_SHA256: ${{ steps.keychain.outputs.sha256 }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Delete the signing keychain
+        if: always()
+        run: node tools/release/mac-keychain.mjs delete "$RUNNER_TEMP/conduit-signing.keychain-db"
+
+      - name: Check the signatures
+        run: |
+          ditto -xk "dist/Conduit-$VERSION-mac-arm64.zip" "$RUNNER_TEMP/from-zip"
+          node apps/desktop/packaging/mac-signature.mjs dist/mac-arm64/Conduit.app "$RUNNER_TEMP/from-zip/Conduit.app"
+      # Deliberately not a dependency; see e2e.yml.
+      - run: npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
+      - run: node node_modules/electron/install.js
+      - name: Install and open the app
+        run: |
+          ditto "$RUNNER_TEMP/from-zip/Conduit.app" /Applications/Conduit.app
+          CONDUIT_E2E_PACKAGED_APP=/Applications/Conduit.app node test/e2e/packaged-opens.mjs "$VERSION"
+        env:
+          CONDUIT_E2E: '1'
+          E2E_ARTIFACT_DIR: opening
+
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-mac-opening
+          path: opening/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-mac
+          path: |
+            dist/Conduit-*.dmg
+            dist/Conduit-*.zip
+            dist/Conduit-*.blockmap
+            dist/latest-mac.yml
+            apps/desktop/packaging/release-notes.md
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Only here, where nothing is built and no package's own code runs.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: preview-mac
+          path: preview
+      - run: node tools/release/publish-preview.mjs "$VERSION" "$COMMIT" preview
+        env:
+          COMMIT: ${{ needs.check.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}

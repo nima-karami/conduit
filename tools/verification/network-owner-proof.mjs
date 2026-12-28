@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { checkWorker, observe, tool } from './network-orchestration-proof.mjs';
+import { agentRow, showAgents } from './network-view-proof.mjs';
 
 export async function proveOwnerFallback({
   page,
@@ -57,16 +58,9 @@ export async function proveOwnerFallback({
     assert.deepEqual(await read(), reports);
     log('The owner received one report after the lead ended');
   });
-  await page
-    .getByRole('group', { name: 'View', exact: true })
-    .getByRole('button', { name: 'Dashboard', exact: true })
-    .click();
-  await page
-    .getByRole('navigation', { name: 'Dashboard' })
-    .getByRole('button', { name: /^Agents\b/ })
-    .click();
+  await showAgents(page);
   for (const [target, label] of workers) {
-    await page.getByRole('treeitem').filter({ hasText: label }).click({ button: 'right' });
+    await agentRow(page, label).click({ button: 'right' });
     await page.getByRole('menuitem', { name: /^Stop/ }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: /^Stop/ }).click();
     // Stop removes the session. Only sessions kept after process exit have an ended row.

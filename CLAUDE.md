@@ -39,7 +39,8 @@ spec/ADR/test, not here.
 - Spawn git only via `runGitBin` (`packages/git/git-exec.ts`, sets `GIT_OPTIONAL_LOCKS=0`); otherwise our
   own `git status` rewrites the index and the watcher loops.
 - Watch directories only via `watchDir` (`packages/node-support/watch-dir.ts`): a deleted watched dir loops
-  ~80k events/s on Windows and pins the dir.
+  ~80k events/s on Windows and pins the dir. On a Mac each `fs.watch` that opens or closes makes all others of its
+  thread lose changes (`packages/node-support/mac-watch.ts`).
 - Terminal state spans the Electron app, Conduit server and `hc` (ADR 0007). The server owns
   the active terminal attach and writes, while Electron observes output directly from `hc`.
   Keep those roles when changing resize or input. Packaged builds use the `hc` pin in

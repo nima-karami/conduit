@@ -14,7 +14,7 @@ export function createCertificate(
   deps: CertDeps,
 ): Promise<void>;
 export function storeSecrets(
-  options: { backup: string; dryRun?: boolean },
+  options: { backup: string; dryRun?: boolean; previews?: boolean },
   deps: CertDeps,
 ): Promise<void>;
 export function createThrowaway(options: { out: string; dryRun?: boolean }, deps: CertDeps): void;

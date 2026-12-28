@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { showDashboard } from './network-view-proof.mjs';
 
 const note = 'Approved note for the relay test.';
 const notePath = 'notes/hello.md';
@@ -29,13 +30,15 @@ export async function proveNote({ api, page, account, shot, log }) {
   }, options);
   await api('passkeys', { name: 'Proof passkey', attestation });
   async function section(name) {
+    await showDashboard(page);
     await page
-      .getByRole('group', { name: 'View', exact: true })
-      .getByRole('button', { name: 'Dashboard', exact: true })
+      .getByRole('navigation', { name: 'Dashboard' })
+      .getByRole('button', { name: /^Library/ })
       .click();
-    const nav = page.getByRole('navigation', { name: 'Dashboard' });
-    await nav.getByRole('button', { name: /^Library/ }).click();
-    await nav.getByRole('button', { name }).click();
+    await page
+      .getByRole('region', { name: 'Library', exact: true })
+      .getByRole('tab', { name })
+      .click();
   }
   async function approve(change) {
     assert.equal(change.state, 'pending');

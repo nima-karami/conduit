@@ -3,14 +3,16 @@ import { isHtmlDocPath } from '@conduit/workspace/media-kind';
 import type { FileContentDTO, FileDiffDTO } from '@conduit/workspace/protocol';
 import type { Session } from '@conduit/workspace/types';
 import { planRootFromPath } from '@conduit/workspace/workbench/plan-path';
-import { type ReactNode, useCallback, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { post } from '../bridge';
 import { getHtmlView, type HtmlView, subscribeHtmlView } from '../html/html-view-store';
 import { HtmlViewer } from '../html/html-viewer';
+import { diffLoad, drawnLoad, fileLoad, leaveLoad } from '../load-times';
 import { MarkdownViewer } from '../markdown/markdown-viewer';
 import { BreadcrumbBar } from '../navigation/breadcrumb-bar';
 import { PdfViewer } from '../pdf/pdf-viewer';
 import { PlanView } from '../plans/plan-view';
+import { scopeDiffArgs } from '../review/review-scope';
 import { useSettings } from '../settings/settings';
 import {
   CONFLICTED_NOTICE,
@@ -65,6 +67,18 @@ export function DocView({
       [stateKey, settings.htmlDefaultView],
     ),
   );
+  const load =
+    doc.kind === 'diff'
+      ? diffLoad(doc.path, scopeDiffArgs(doc.diffScope ?? 'all'))
+      : fileLoad(doc.path);
+  const content = doc.kind === 'diff' ? diff : file;
+  // A picture and a PDF say themselves when they are drawn.
+  const later = doc.kind === 'file' && !file?.error && !!(file?.image || file?.pdf);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an agent that shows the same tab is opened anew.
+  useEffect(() => {
+    if (content && !later) drawnLoad(load);
+  }, [load, content, later, doc.sessionId]);
+  useEffect(() => () => leaveLoad(load), [load]);
   const dirtySet = useSyncExternalStore(subscribeDirty, getDirtySnapshot, getDirtySnapshot);
   // A rendered document sits on the panel's fill, breadcrumb included; source sits on the code
   // surface. Decided here because the breadcrumb is the panel's edge, not the viewer's.

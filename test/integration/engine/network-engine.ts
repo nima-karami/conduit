@@ -40,7 +40,13 @@ export async function startNetworkEngine(
     listen = false,
     form = 'full',
     includeCodex = false,
-  }: { listen?: boolean; form?: 'full' | 'lite'; includeCodex?: boolean } = {},
+    log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+  }: {
+    listen?: boolean;
+    form?: 'full' | 'lite';
+    includeCodex?: boolean;
+    log?: Parameters<typeof createServices>[0]['log'];
+  } = {},
 ) {
   const userData = mkdtempSync(join(tmpdir(), 'engine-services-'));
   const serverDir = join(userData, 'server');
@@ -103,7 +109,7 @@ export async function startNetworkEngine(
       emitTo,
       stopping: () => false,
       onHealth: () => {},
-      log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+      log,
       detectShells: () => [
         { ...claude, id: 'shell:sh', label: 'sh', command: 'sh', icon: 'terminal' },
       ],
@@ -147,16 +153,18 @@ export async function startEngine({
   listen = false,
   form = 'full',
   beside,
+  log,
 }: {
   listen?: boolean;
   form?: 'full' | 'lite';
   beside?: { cloud: Cloud; owner: ReturnType<Cloud['person']> };
+  log?: Parameters<typeof createServices>[0]['log'];
 } = {}) {
   const cloud = beside?.cloud ?? (await createTestCloud());
   if (!beside) onTestFinished(() => cloud.close());
   const { origin } = cloud;
   const owner = beside?.owner ?? cloud.person('Owner');
-  const runtime = await startNetworkEngine(origin, { listen, form });
+  const runtime = await startNetworkEngine(origin, { listen, form, log });
   const { call } = runtime;
   /** An app or browser of its own, another device each time. */
   async function signIn(person = owner.id) {

@@ -16,12 +16,13 @@
  *       reveals it (shell.showItemInFolder spy);
  *   (f) `readLogTail` returns recent lines;
  *   (g) real wheel turns over a terminal add no info record to the app's log;
- *   (h) a rejection nothing handles in the main process leaves a FATAL record, and the app lives.
+ *   (h) opening a file by a click leaves a record of how long it took, without its name;
+ *   (i) a rejection nothing handles in the main process leaves a FATAL record, and the app lives.
  *
  * Windows only (matches the rest of the suite).
  */
 
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -288,7 +289,29 @@ try {
   assert(added.length === 0, `scrolling added records: ${JSON.stringify(added)}`);
   log('PASS: real wheel turns add no info record ✓');
 
-  // (h) thrown from a timer, so that nothing of the test's own call is there to handle it.
+  // (h) a real click on a file in the tree. After (g): its tab covers the terminal.
+  const marker = 'load-marker';
+  writeFileSync(join(workDir, `${marker}.md`), '# Opened\n');
+  await page
+    .locator('.filerow', { hasText: `${marker}.md` })
+    .first()
+    .click({ timeout: 15000 });
+  const findOpened = () =>
+    readRecords().find((r) => r.event === 'load.opened' && r.attributes.kind === 'markdown');
+  await waitForHost(page, findOpened, 'the record of the opened file');
+  const opened = findOpened();
+  const { where, bytes, readMs, restMs, drawMs, durationMs } = opened.attributes;
+  assert(where === 'here' && bytes === 9, `wrong record: ${JSON.stringify(opened.attributes)}`);
+  for (const ms of [readMs, restMs, drawMs, durationMs])
+    assert(ms >= 0 && ms < 120_000, `not a duration: ${JSON.stringify(opened.attributes)}`);
+  assert(/^[0-9a-f]{32}$/.test(opened.trace_id), 'the record must have the trace id of the read');
+  const loadLines = [...readRecords(), ...readServerRecords(launched.userDataDir)].filter(
+    (r) => r.scope === 'load',
+  );
+  assert(!JSON.stringify(loadLines).includes(marker), 'a load record must not name the file');
+  log('PASS: opening a file is recorded, without its name ✓');
+
+  // (i) thrown from a timer, so that nothing of the test's own call is there to handle it.
   await evaluateMain(app, () => {
     setTimeout(() => Promise.reject(new TypeError('e2e-unhandled-text')), 0);
   });

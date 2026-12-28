@@ -138,6 +138,8 @@ type Options = {
   closeSession?(id: string, reason: string): void;
   terminal?(id: string, event: TerminalEvent): void;
   log?: TerminalLog;
+  /** A request, as that machine names things, went out on this connection. */
+  left?(machine: string, message: WebviewToHost, connection: string): void;
 };
 /** A restore follows the workbench connection until the saved tab or its access goes away. */
 export type AttachFor = 'person' | 'app' | 'restore';
@@ -173,6 +175,7 @@ export function createTransport({
   owner,
   closeSession,
   log,
+  left,
 }: Options) {
   const listeners = new Set<Listener>();
   const snapshots = new Map<string, Extract<HostToWebview, { type: 'state' }>>();
@@ -503,6 +506,7 @@ export function createTransport({
       let letIn = false;
       const made = createRemoteSession(machine, peer, {
         log,
+        left: (message, connection) => left?.(machine, message, connection),
         owner: () => owner?.(machine) ?? false,
         emit(event) {
           const shown = owner?.(machine) ? event : unobtrusive(event);
