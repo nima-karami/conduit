@@ -14,8 +14,12 @@ async function setup() {
     clientWidth: { value: 200 },
     clientHeight: { value: 100 },
   });
-  const rendered = { dispose: vi.fn() };
-  Object.assign(term, { element, textarea: null, onRender: () => rendered });
+  let render = () => {};
+  const onRender = (listener: () => void) => {
+    render = listener;
+    return { dispose: vi.fn() };
+  };
+  Object.assign(term, { element, textarea: null, onRender });
   let send: (event: TerminalEvent) => void = () => {};
   const off = vi.fn();
   const dispose = bindTypingOverlay(
@@ -26,12 +30,18 @@ async function setup() {
     },
     () => undefined,
   );
-  const write = (data: string) => new Promise<void>((done) => term.write(data, done));
+  const parse = (data: string) => new Promise<void>((done) => term.write(data, done));
+  const write = async (data: string) => {
+    await parse(data);
+    render();
+  };
   await write('$ ');
   let seq = 0;
   const canvas = screen.querySelector('canvas') as HTMLCanvasElement;
   return {
+    parse,
     write,
+    render: () => render(),
     dispose,
     off,
     canvas,
@@ -84,6 +94,40 @@ it('takes a wrong letter back although the program draws nothing', async () => {
   await t.prove();
   t.type('b');
   t.typed();
+  await vi.waitFor(() => expect(t.layer.hidden).toBe(true), 1000);
+  t.dispose();
+});
+
+it('changes with the picture, not with a text that is not on screen yet', async () => {
+  const t = await setup();
+  await t.prove();
+  t.type('b');
+  t.typed();
+  await t.parse('b');
+  expect(t.layer.hidden).toBe(false);
+  t.render();
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+it('stays on its row of the picture while the text already moves on', async () => {
+  const t = await setup();
+  await t.prove();
+  await t.parse('\r\n'.repeat(8));
+  t.type('b');
+  expect(t.layer.style.top).toBe('0px');
+  t.dispose();
+});
+
+it('takes a wrong letter back although the next key comes at that very moment', async () => {
+  const t = await setup();
+  await t.prove();
+  t.type('b');
+  t.typed();
+  // Nothing else runs in between, not even a timer that is due.
+  const late = performance.now() + 310;
+  while (performance.now() < late);
+  t.type('c');
   await vi.waitFor(() => expect(t.layer.hidden).toBe(true), 1000);
   t.dispose();
 });

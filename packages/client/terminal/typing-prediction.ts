@@ -10,19 +10,30 @@ export interface Line {
   col: number;
   /** Everything from the cursor on is a dim hint, which the first letter replaces. */
   hint: boolean;
+  /** The cursor is in an agent's own input box, which always echoes. */
+  agentBox: boolean;
 }
-export interface PredictedLine extends Omit<Line, 'hint'> {
+export interface PredictedLine extends Omit<Line, 'hint' | 'agentBox'> {
   /** The columns that differ from the terminal, cursor included: from, up to but not including to. */
   from: number;
   to: number;
 }
 
-/** The program has the key and shows something else: it doesn't echo, or is too busy to. */
+/** The program has the key and shows nothing: it doesn't echo, or is too busy to. Short, as it could ask for a password. */
 const ECHO_MS = 300;
+/**
+ * The same in an agent's own input box, which always echoes. Nothing tells a busy agent from one that ignored the key,
+ * and a right letter that jumps back is worse than a wrong one that stays a while.
+ */
+const BOX_ECHO_MS = 5000;
 /** A redraw can arrive in pieces. */
 const REDRAW_MS = 120;
 /** After a key nobody can foresee, the line counts once the program had this long to redraw it. */
 const QUIET_MS = 40;
+/** How many answers tell how late this program is. */
+const LAGS = 8;
+/** Keys that are followed after one nobody can foresee. */
+const FOLLOWED = 64;
 /** Programs wrap a line before its last column. */
 const EDGE = 4;
 
@@ -80,6 +91,47 @@ function same(a: Line, b: Line) {
   return true;
 }
 
+const whole = (a: Line, b: Line) => same(a, b) && a.cells.every((cell, i) => b.cells[i] === cell);
+/** Nothing is left of the cursor but the prompt. */
+const empty = (line: Line) => line.cells.slice(0, line.col).join('').trim().length <= 1;
+
+type Key = { key: string; seq: number };
+/** A key nobody could foresee, and what was typed after it. */
+interface Barrier {
+  seq: number;
+  handledAt: number | null;
+  /** More than one such key: the line can still show the work of the first. */
+  many: boolean;
+  /** Typed since, the key itself included when it is a letter: where it ends up is all that's unknown. */
+  after: Key[];
+  letter: boolean;
+  /** Letters from before that nobody has seen yet. Their echo proves nothing about the later ones. */
+  before: ReadonlySet<string>;
+  /** The line the program showed last since then, and when it did. */
+  line: Line | null;
+  since: number;
+}
+
+/** What the keys leave in front of the cursor, one entry for each; null when they reach further back. */
+function written(keys: readonly Key[]): string[][] | null {
+  const all: string[][] = [];
+  let text: string[] = [];
+  for (const { key } of keys) {
+    if (key === '\x7f' ? text.length === 0 : !NARROW.test(key)) return null;
+    text = key === '\x7f' ? text.slice(0, -1) : [...text, key];
+    all.push(text);
+  }
+  return all;
+}
+/** The line ends with this text, or with what a wrap left of it on this row: whole words. */
+function shownIn(line: Line, text: readonly string[], wrapped: boolean) {
+  const row = line.cells.slice(0, line.col).join('');
+  const all = text.join('');
+  if (all && row.endsWith(all)) return true;
+  const rest = row.trimStart();
+  return wrapped && rest !== '' && all.endsWith(` ${rest}`);
+}
+
 export function createTypingPrediction() {
   let base: Line | null = null;
   /** The person didn't type what is left of this column, so it can't be deleted or entered. */
@@ -88,95 +140,241 @@ export function createTypingPrediction() {
   let handled = 0;
   /** This program echoed a letter since the last key that could have changed that. */
   let proven = false;
-  /** In an agent's own input box, which always echoes; not after a guess there was wrong. */
-  let trusted = false;
+  /** A guess in an agent's box was wrong: there too, only an echo counts from now on. */
   let burned = false;
   let oddSince: number | null = null;
-  /** The last key nobody could foresee, and what was typed after it. */
-  let barrier: {
-    seq: number;
-    handledAt: number | null;
-    after: { key: string; seq: number }[];
-  } | null = null;
+  let barrier: Barrier | null = null;
+  /** What the terminal shows, which may be in the middle of a redraw. */
+  let seen: Line | null = null;
+  /** The agent asks something else where the person was typing. */
+  let elsewhere = false;
+  /** How long the last answers took once the program had the key. */
+  let lags: number[] = [];
 
-  function start(line: Line) {
+  /** The picture on screen has the cursor in an agent's box, and no guess there was wrong. */
+  const trusted = () => !!seen?.agentBox && !burned;
+  const shows = () => !elsewhere && (proven || (trusted() && steps.every(({ sure }) => sure)));
+  const settled = () => Math.max(QUIET_MS, 2 * Math.max(0, ...lags));
+  const patience = () => (seen?.agentBox ? BOX_ECHO_MS : ECHO_MS);
+
+  function start(line: Line, typed = 0) {
     base = line;
-    floor = line.col;
+    floor = line.col - typed;
   }
-  function block(seq: number) {
-    barrier = { seq, handledAt: null, after: [] };
+  function block(seq: number, letter?: string) {
+    const unseen = barrier ? [...barrier.before, ...barrier.after.map(({ key }) => key)] : [];
+    barrier = {
+      seq,
+      handledAt: null,
+      many: barrier !== null,
+      after: letter ? [{ key: letter, seq }] : [],
+      letter: !!letter,
+      before: new Set(unseen),
+      line: null,
+      since: 0,
+    };
   }
   function add(key: string | null, seq: number) {
     if (key === null) return block(seq);
     if (barrier) {
-      barrier.after.push({ key, seq });
+      const after = [...barrier.after, { key, seq }];
+      if (after.length > FOLLOWED || !written(after)) return block(seq);
+      barrier.after = after;
       return;
     }
     const before = steps.at(-1)?.line ?? base;
     const line = before && press(before, key, floor);
-    if (!line) return block(seq);
-    // A sign can be a command to the program, such as `!` or `?` in an empty input box.
-    const sure = key.length > 1 || key === '\x7f' || /[\p{L}\p{N}]/u.test(key);
+    if (!line) return block(seq, NARROW.test(key) ? key : undefined);
+    // A sign can be a command to the program, such as `!` or `?` in an empty input box; after a letter it's text.
+    const sure =
+      before.col > floor || key.length > 1 || key === '\x7f' || /[\p{L}\p{N}]/u.test(key);
     steps.push({ key, seq, line, sure, handledAt: null });
   }
-  function replay(line: Line, rest: readonly { key: string; seq: number }[], now: number) {
+  function replay(line: Line, rest: readonly (Key & { handledAt?: number | null })[], now: number) {
     base = line;
     steps = [];
     for (const { key, seq } of rest) add(key, seq);
-    for (const step of steps) if (step.seq <= handled) step.handledAt = now;
+    // Each key keeps its own age, or in a program that is always late the later ones would look ever older.
+    steps.forEach((step, i) => {
+      step.handledAt = rest[i].handledAt ?? (step.seq <= handled ? now : null);
+    });
   }
-  function wrong(now: number) {
-    const last = steps.at(-1)?.seq ?? handled;
+  function wrong(line: Line, now: number) {
+    const last = Math.max(handled, steps.at(-1)?.seq ?? 0);
+    const unseen = steps.map(({ key }) => key);
+    drop();
+    burned = true;
+    if (!barrier) block(last);
+    if (!barrier) return;
+    barrier.before = new Set([...barrier.before, ...unseen]);
+    if (barrier.seq <= handled) barrier.handledAt ??= now;
+    start(line);
+  }
+  function drop() {
     steps = [];
     oddSince = null;
-    burned = true;
+    elsewhere = false;
     proven = false;
-    block(last);
-    if (barrier && last <= handled) barrier.handledAt = now;
   }
 
-  function check(line: Line, now: number) {
-    if (barrier && barrier.handledAt !== null) {
-      if (now - barrier.handledAt < QUIET_MS) return;
-      const rest = barrier.after.filter(({ seq }) => seq > handled);
-      barrier = null;
-      proven = false;
-      oddSince = null;
-      start(line);
-      return replay(line, rest, now);
+  /** The program is past the key nobody could foresee. Which of the later ones has it drawn? */
+  function pass(open: Barrier, line: Line, now: number, moved: boolean): boolean {
+    const texts = written(open.after) ?? [];
+    const known = trusted();
+    const inFront = line.cells.slice(0, line.col).join('');
+    const earlier = open.line;
+    const unseen = (key: string) => open.before.has(key) || steps.some((step) => step.key === key);
+    /** What the program just put behind the line it showed before. */
+    const added =
+      moved && earlier && earlier.col < line.col && same(earlier, { ...line, col: earlier.col })
+        ? line.cells.slice(earlier.col, line.col)
+        : [];
+    const ends = (text: readonly string[]) =>
+      added.length > 0 && text.join('').endsWith(added.join(''));
+    let k = texts.length;
+    while (k > 0 && !shownIn(line, texts[k - 1], open.letter)) k--;
+    const all = k > 0;
+    // The program was faster than the word that it has the key.
+    const tooSoon = () => k > 0 && open.after[k - 1].seq > handled;
+    if (tooSoon()) return false;
+    if (all) k = 1 + texts.findIndex((text) => text.join('') === texts[k - 1].join(''));
+    // It took the first keys for something else, as an editor does with the one that starts to insert.
+    else k = 1 + texts.findIndex(ends);
+    if (tooSoon()) return false;
+    const echoed = k > 0 && ends(texts[k - 1]) && !added.every(unseen);
+    if (moved || !earlier || !same(earlier, line)) {
+      open.line = line;
+      open.since = now;
     }
-    if (steps.length === 0 || !base) return;
-    for (let k = steps.length - 1; k >= 0; k--) {
+    // At the edge a program moves whole words between two rows, until the next word has begun.
+    if (
+      open.letter &&
+      (line.col >= line.cells.length - EDGE || !/\S +\S/.test(inFront.replace(/^\s*\S\s/, '')))
+    )
+      return false;
+    if (k === 0) {
+      if (!known || open.letter || (open.many && !empty(line))) return false;
+      if (now < Math.max(open.since, open.handledAt ?? now) + QUIET_MS) return false;
+    } else if (!echoed && !(known && !texts[k - 1].every(unseen))) return false;
+    const rest = open.after.slice(k);
+    barrier = null;
+    drop();
+    if (echoed) {
+      proven = true;
+      burned = false;
+    }
+    const typed = all ? texts[k - 1].length : k > 0 ? added.length : 0;
+    start(line, Math.min(typed, inFront.trimStart().length));
+    replay(line, rest, now);
+    return true;
+  }
+
+  /**
+   * The step whose line this is, or -1. Letters typed and deleted again give the same line twice; the first is always
+   * safe, as the line ends up the same.
+   */
+  function reached(from: Line, line: Line) {
+    if (whole(from, line)) return -1;
+    const exact = steps.findIndex((step) => whole(step.line, line));
+    if (exact >= 0 || same(from, line)) return exact;
+    return steps.findIndex(
+      ({ key, line: then }) =>
+        same(then, line) &&
+        // Up to a cursor that only went left, an emptied line looks the same.
+        !(LEFT.has(key) && then.cells[line.col] !== line.cells[line.col]),
+    );
+  }
+  /** Some programs draw the text first and move the cursor after it. */
+  function cursorLags(from: Line, line: Line) {
+    if (blank(line.cells[line.col]) || whole(from, line)) return false;
+    if (steps.some((step) => whole(step.line, line))) return false;
+    return steps.some(
+      ({ line: later, seq }) =>
+        seq <= handled && later.col > line.col && same(later, { ...line, col: later.col }),
+    );
+  }
+
+  function see(line: Line) {
+    // Whatever was echoed in the box says nothing about what asks for keys now.
+    if (seen?.agentBox && !line.agentBox) proven = false;
+    seen = line;
+  }
+  function check(line: Line, now: number) {
+    see(line);
+    if (!base) return;
+    if (now < (steps[0]?.handledAt ?? now) + patience() && cursorLags(base, line)) return;
+    const k = reached(base, line);
+    if (k >= 0) {
       const step = steps[k];
-      if (step.seq > handled || !same(step.line, line)) continue;
+      // The program was faster than the word that it has the key.
+      if (step.seq > handled) return;
       if (steps.slice(0, k + 1).some(({ key }) => NARROW.test(key))) {
         proven = true;
         burned = false;
       }
+      if (step.handledAt !== null) lags = [...lags, now - step.handledAt].slice(-LAGS);
       oddSince = null;
+      elsewhere = false;
       const held = barrier;
       barrier = null;
-      const rest = steps.slice(k + 1);
-      const since = rest[0]?.handledAt;
-      replay(line, rest, since ?? now);
+      replay(line, steps.slice(k + 1), now);
       barrier ??= held;
       return;
     }
+    const passed = barrier && barrier.handledAt !== null ? barrier : null;
     if (same(base, line)) {
       base = { ...base, row: line.row };
       oddSince = null;
-      const since = steps[0].handledAt;
-      if (since !== null && now - since > ECHO_MS) wrong(now);
+      elsewhere = false;
+      // Enter can bring the empty line back, and nothing tells that from an answer that is late.
+      if (
+        passed &&
+        passed.handledAt !== null &&
+        !passed.letter &&
+        steps.length > 0 &&
+        empty(line)
+      ) {
+        if (now < passed.handledAt + settled()) return;
+        const unseen = steps.map(({ key }) => key);
+        drop();
+        if (trusted()) {
+          barrier = null;
+          start(line);
+          replay(line, passed.after, now);
+        } else passed.before = new Set([...passed.before, ...unseen]);
+        return;
+      }
+      if (passed) passed.line ??= line;
+      const since = steps[0]?.handledAt ?? null;
+      if (since === null || now < since + patience()) return;
+      // Everything typed was deleted again, so the line is as it should be.
+      const last = steps[steps.length - 1];
+      if (!barrier && last.seq <= handled && same(last.line, line)) replay(line, [], now);
+      else wrong(line, now);
       return;
     }
+    if (passed) {
+      const moved = !!passed.line && !same(passed.line, line);
+      if (pass(passed, line, now, moved)) return;
+      if (steps.length === 0) return;
+      if (now >= Math.max(passed.since, passed.handledAt ?? now) + QUIET_MS) {
+        // It has drawn what came before, too, wherever that is now.
+        passed.before = new Set([...passed.before, ...steps.map(({ key }) => key)]);
+        return drop();
+      }
+    } else if (steps.length === 0) return;
     oddSince ??= now;
-    if (now - oddSince > REDRAW_MS) wrong(now);
+    const prompt = Math.min(floor, line.cells.length);
+    elsewhere =
+      !!base.agentBox &&
+      !(line.agentBox && same({ ...base, col: prompt }, { ...line, col: prompt }));
+    if (now >= oddSince + REDRAW_MS) wrong(line, now);
   }
 
   return {
-    /** `seq` counts everything typed so far, this included. `inAgentBox`: the cursor is in an agent's input box. */
-    typed(data: string, seq: number, line: Line, inAgentBox: boolean) {
-      trusted = inAgentBox;
+    /** `seq` counts everything typed so far, this included. */
+    typed(data: string, seq: number, line: Line) {
+      see(line);
       if (!barrier && steps.length === 0) {
         if (!base || !same(base, line)) {
           if (base) proven = false;
@@ -197,30 +395,37 @@ export function createTypingPrediction() {
     /** The keys were not delivered, or the screen was replaced. */
     reset() {
       base = null;
-      steps = [];
       barrier = null;
-      proven = false;
-      oddSince = null;
+      lags = [];
+      drop();
     },
-    /** When time alone can settle something, so `check` must be called then. */
-    due(): number | null {
-      if (barrier && barrier.handledAt !== null) return barrier.handledAt + QUIET_MS;
-      if (steps.length === 0) return null;
-      if (oddSince !== null) return oddSince + REDRAW_MS;
-      return steps[0].handledAt === null ? null : steps[0].handledAt + ECHO_MS;
+    /** When time alone can settle something, so `check` must be called then. Ask right after a `check`. */
+    due(now: number): number | null {
+      const times: number[] = [];
+      if (barrier && barrier.handledAt !== null) {
+        if (steps.length > 0 && base && empty(base)) times.push(barrier.handledAt + settled());
+        if (barrier.line) times.push(Math.max(barrier.since, barrier.handledAt) + QUIET_MS);
+      }
+      if (steps.length > 0) {
+        if (oddSince !== null) times.push(oddSince + REDRAW_MS);
+        else if (steps[0].handledAt !== null) times.push(steps[0].handledAt + patience());
+      }
+      // What has passed without settling anything waits for the program.
+      const ahead = times.filter((time) => time > now);
+      return ahead.length > 0 ? Math.min(...ahead) : null;
     },
     /** Something is still open. */
     waiting: () => steps.length > 0 || barrier !== null,
     predicted(): PredictedLine | null {
       const last = steps.at(-1)?.line;
-      if (!last || !base) return null;
-      if (!proven && !(trusted && !burned && steps.every(({ sure }) => sure))) return null;
+      if (!last || !base || !shows()) return null;
+      const under = seen?.row === base.row ? seen : base;
       let from = 0;
-      const cursor = Math.min(base.col, last.col);
-      while (from < cursor && base.cells[from] === last.cells[from]) from++;
+      const cursor = Math.min(under.col, last.col);
+      while (from < cursor && under.cells[from] === last.cells[from]) from++;
       let to = last.cells.length;
-      const edge = Math.max(base.col, last.col) + 1;
-      while (to > edge && base.cells[to - 1] === last.cells[to - 1]) to--;
+      const edge = Math.max(under.col, last.col) + 1;
+      while (to > edge && under.cells[to - 1] === last.cells[to - 1]) to--;
       return { row: base.row, cells: last.cells, col: last.col, from, to };
     },
   };

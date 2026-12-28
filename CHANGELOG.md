@@ -6,6 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Text you type to an agent on another machine no longer jumps back and forth when that machine is busy or the connection stalls. Letters stay until the agent shows something else, or for 5 seconds if it shows nothing. Before, they disappeared after 0.3 seconds and came back later. In a plain shell on another machine this can still happen.
+- Letters typed on another machine no longer flicker or go missing for a moment while Claude Code or Codex redraws its screen.
+
 ## [0.85.2] — 2026-12-28
 
 ### Fixed

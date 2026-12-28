@@ -6,11 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { cursorLine, rowViews } from './terminal-line';
 import { createTypingPrediction, type Line } from './typing-prediction';
 
-const line = (text: string, col = text.length, hint = false): Line => ({
+const line = (text: string, col = text.length, agentBox = false): Line => ({
   row: 0,
   cells: [...text.padEnd(40)],
   col,
-  hint,
+  hint: false,
+  agentBox,
 });
 const shown = (p: ReturnType<typeof createTypingPrediction>) => {
   const now = p.predicted();
@@ -19,7 +20,7 @@ const shown = (p: ReturnType<typeof createTypingPrediction>) => {
 /** A shell that has echoed one letter. */
 function proven() {
   const p = createTypingPrediction();
-  p.typed('a', 1, line('$ '), false);
+  p.typed('a', 1, line('$ '));
   expect(p.predicted()).toBeNull();
   p.handled(1, line('$ '), 0);
   p.check(line('$ a'), 5);
@@ -37,7 +38,14 @@ async function play(name: string, delay: number) {
   const term = new Terminal({ cols, rows, allowProposedApi: true });
   const prompt = inputBoxPrompt(MCP_ADAPTERS.find((adapter) => adapter.id === name)?.screen);
   const p = createTypingPrediction();
-  const read = () => cursorLine(term) as Line;
+  const read = (): Line => {
+    const at = cursorLine(term);
+    if (!at) throw new Error('no line');
+    return {
+      ...at,
+      agentBox: inputBoxTop(rowViews(term), at.row, { cols, rows, prompt }) !== null,
+    };
+  };
   const write = (data: string) => new Promise<void>((done) => term.write(data, done));
   await write(events[0][1]);
   const keys = events.slice(1);
@@ -47,11 +55,9 @@ async function play(name: string, delay: number) {
   let now = 0;
   let sent = 0;
   for (const [key, output] of keys) {
-    const buf = term.buffer.active;
-    const at = buf.baseY + buf.cursorY;
     sent += key.length;
     const seq = sent;
-    p.typed(key, seq, read(), inputBoxTop(rowViews(term), at, { cols, rows, prompt }) !== null);
+    p.typed(key, seq, read());
     guesses.push(shown(p));
     late.push(async () => {
       p.handled(seq, read(), now);
@@ -93,12 +99,12 @@ describe('on recordings of real programs', () => {
 
 it('never shows a password', () => {
   const p = proven();
-  p.typed('\r', 2, line('$ a'), false);
+  p.typed('\r', 2, line('$ a'));
   p.handled(2, line('Password: '), 10);
   p.check(line('Password: '), 60);
   let now = 60;
   for (let seq = 3; seq < 12; seq++) {
-    p.typed('x', seq, line('Password: '), false);
+    p.typed('x', seq, line('Password: '));
     expect(p.predicted()).toBeNull();
     now += 100;
     p.handled(seq, line('Password: '), now);
@@ -109,34 +115,35 @@ it('never shows a password', () => {
 
 it('takes a wrong guess back and waits for proof again, also in an agent’s box', () => {
   const p = createTypingPrediction();
-  const box = line('> ', 2);
-  p.typed('h', 1, box, true);
+  const box = line('> ', 2, true);
+  p.typed('h', 1, box);
   expect(shown(p)).toEqual({ text: '> h', col: 3 });
   p.handled(1, box, 100);
-  p.check(box, 399);
+  // An agent can be busy for seconds.
+  p.check(box, 5099);
   expect(shown(p)).not.toBeNull();
-  p.check(box, 401);
+  p.check(box, 5101);
   expect(p.predicted()).toBeNull();
-  p.check(box, 500);
-  p.typed('j', 2, box, true);
+  p.check(box, 5200);
+  p.typed('j', 2, box);
   expect(p.predicted()).toBeNull();
-  p.handled(2, box, 600);
-  p.check(line('> j'), 610);
-  p.typed('k', 3, line('> j'), true);
+  p.handled(2, box, 5300);
+  p.check(line('> j', 3, true), 5310);
+  p.typed('k', 3, line('> j', 3, true));
   expect(shown(p)).toEqual({ text: '> jk', col: 4 });
 });
 
 it('does not take a sign for text in an empty input box', () => {
   const p = createTypingPrediction();
-  p.typed('?', 1, line('> ', 2), true);
+  p.typed('?', 1, line('> ', 2, true));
   expect(p.predicted()).toBeNull();
 });
 
 it('follows the letters typed after a key it cannot foresee', () => {
   const p = proven();
-  p.typed('\t', 2, line('$ a'), false);
-  p.typed('b', 3, line('$ a'), false);
-  p.typed('c', 4, line('$ a'), false);
+  p.typed('\t', 2, line('$ a'));
+  p.typed('b', 3, line('$ a'));
+  p.typed('c', 4, line('$ a'));
   expect(p.predicted()).toBeNull();
   p.handled(2, line('$ a'), 100);
   p.check(line('$ apple '), 150);
@@ -147,26 +154,26 @@ it('follows the letters typed after a key it cannot foresee', () => {
 
 it('will not delete or enter what the person did not type', () => {
   const p = proven();
-  p.typed('\x7f', 2, line('$ a'), false);
+  p.typed('\x7f', 2, line('$ a'));
   expect(shown(p)).toEqual({ text: '$', col: 2 });
-  p.typed('\x7f', 3, line('$ a'), false);
+  p.typed('\x7f', 3, line('$ a'));
   expect(shown(p)).toEqual({ text: '$', col: 2 });
 });
 
 it('leaves a border and the edge of the line alone', () => {
   const p = proven();
   const bordered = line(`$ a${' '.repeat(20)}|`, 3);
-  p.typed('b', 2, bordered, false);
+  p.typed('b', 2, bordered);
   expect(shown(p)?.text).toBe(`$ ab${' '.repeat(19)}|`);
   const full = proven();
   const long = line('$ a'.padEnd(37, 'x'));
-  full.typed('b', 2, long, false);
+  full.typed('b', 2, long);
   expect(full.predicted()).toBeNull();
 });
 
 it('keeps showing the line while a redraw arrives in pieces', () => {
   const p = proven();
-  p.typed('b', 2, line('$ a'), false);
+  p.typed('b', 2, line('$ a'));
   p.handled(2, line('$ a'), 100);
   p.check(line('$ ab', 0), 101);
   expect(shown(p)).toEqual({ text: '$ ab', col: 4 });
@@ -176,7 +183,7 @@ it('keeps showing the line while a redraw arrives in pieces', () => {
 
 it('follows a line that the program moves', () => {
   const p = proven();
-  p.typed('b', 2, line('$ a'), false);
+  p.typed('b', 2, line('$ a'));
   p.check({ ...line('$ a'), row: 4 }, 50);
   expect(p.predicted()?.row).toBe(4);
   expect(shown(p)).toEqual({ text: '$ ab', col: 4 });
@@ -184,12 +191,190 @@ it('follows a line that the program moves', () => {
 
 it('keeps the letters on their own row when Enter moves on', () => {
   const p = proven();
-  p.typed('b', 2, line('$ a'), false);
-  p.typed('\r', 3, line('$ a'), false);
+  p.typed('b', 2, line('$ a'));
+  p.typed('\r', 3, line('$ a'));
   p.check({ ...line(''), row: 1 }, 50);
   expect(p.predicted()?.row).toBe(0);
   p.handled(3, { ...line('$ '), row: 2 }, 60);
   p.check({ ...line('$ '), row: 2 }, 101);
   expect(p.predicted()).toBeNull();
-  expect(p.waiting()).toBe(false);
+});
+
+it('takes a guess made in an agent’s box back at once when something else asks there', () => {
+  const box = line('> ', 2, true);
+  const other: [string, Line][] = [
+    ['a question in place of the box', line('1. Yes')],
+    ['the same text outside of a box', line('> ')],
+    ['the very same line outside of a box', line('> h')],
+    ['another prompt in the box', line('Password: ', 10, true)],
+  ];
+  for (const [what, now] of other) {
+    const p = createTypingPrediction();
+    p.typed('h', 1, box);
+    p.handled(1, box, 100);
+    p.check(line('> h', 3, true), 110);
+    p.typed('i', 2, line('> h', 3, true));
+    expect(shown(p), what).toEqual({ text: '> hi', col: 4 });
+    p.check(now, 120);
+    expect(p.predicted(), what).toBeNull();
+    p.typed('x', 3, now);
+    expect(p.predicted(), what).toBeNull();
+  }
+});
+
+it('gives up on a letter in 300 ms outside of an agent’s box', () => {
+  const p = proven();
+  p.typed('b', 2, line('$ a'));
+  p.handled(2, line('$ a'), 100);
+  p.check(line('$ a'), 399);
+  expect(p.predicted()).not.toBeNull();
+  p.check(line('$ a'), 401);
+  expect(p.predicted()).toBeNull();
+});
+
+it('does not take the late echo of a command for that of a password', () => {
+  const p = proven();
+  p.typed('b', 2, line('$ a'));
+  p.typed('\r', 3, line('$ a'));
+  p.typed('b', 4, line('$ a'));
+  p.typed('c', 5, line('$ a'));
+  p.handled(5, line('$ a'), 100);
+  p.check(line('$ a'), 200);
+  // The b of the command, not that of the password.
+  p.check(line('$ ab'), 210);
+  p.check(line('Password: '), 220);
+  p.check(line('Password: '), 300);
+  p.typed('d', 6, line('Password: '));
+  expect(p.predicted()).toBeNull();
+});
+
+it('takes a space after a letter for text', () => {
+  const p = createTypingPrediction();
+  p.typed('a', 1, line('> ', 2, true));
+  p.typed(' ', 2, line('> ', 2, true));
+  expect(shown(p)).toEqual({ text: '> a', col: 4 });
+});
+
+it('asks for no call that could settle nothing', () => {
+  const p = createTypingPrediction();
+  const box = line('> old', 5, true);
+  p.typed('\x1b[A', 1, box);
+  p.typed('\x1b[A', 2, box);
+  p.handled(2, box, 0);
+  p.check(line('> older', 7, true), 10);
+  p.check(line('> older', 7, true), 60);
+  expect(p.due(60)).toBeNull();
+});
+
+it('drops what Enter sent when the answer is an empty box again', () => {
+  const p = createTypingPrediction();
+  const box = line('> ', 2, true);
+  p.typed('o', 1, box);
+  p.typed('\r', 2, box);
+  p.typed('k', 3, box);
+  p.handled(2, box, 100);
+  expect(shown(p)).toEqual({ text: '> o', col: 3 });
+  p.check(box, 141);
+  expect(shown(p)).toEqual({ text: '> k', col: 3 });
+});
+
+it('still trusts an agent’s box after letters that were typed and deleted again', () => {
+  const p = createTypingPrediction();
+  const box = line('> ', 2, true);
+  p.typed('a', 1, box);
+  p.typed('\x7f', 2, box);
+  p.handled(2, box, 0);
+  p.check(box, 6000);
+  p.typed('b', 3, box);
+  expect(shown(p)).toEqual({ text: '> b', col: 3 });
+});
+
+it('takes the first of two equal texts after a key it cannot foresee', () => {
+  const p = createTypingPrediction();
+  p.typed('\t', 1, line('> x', 3, true));
+  for (const [i, key] of ['a', 'b', '\x7f'].entries()) p.typed(key, i + 2, line('> x', 3, true));
+  p.handled(4, line('> x', 3, true), 0);
+  p.check(line('> xy a', 6, true), 10);
+  p.check(line('> xy ab', 7, true), 20);
+  p.check(line('> xy ab', 7, true), 200);
+  expect(shown(p)).toEqual({ text: '> xy a', col: 6 });
+});
+
+it('guesses nothing on a wrapped line that shows none of the letters', () => {
+  const p = createTypingPrediction();
+  const full = line('> '.padEnd(37, 'x'), 37, true);
+  p.typed('b', 1, full);
+  p.handled(1, full, 0);
+  p.check(line('  other words', 13, true), 10);
+  p.check(line('  other words', 13, true), 100);
+  p.typed('c', 2, line('  other words', 13, true));
+  expect(p.predicted()).toBeNull();
+});
+
+it('finds the echo again after many letters that were not echoed', () => {
+  const p = createTypingPrediction();
+  p.typed('\r', 1, line('$ '));
+  for (let seq = 2; seq < 70; seq++) p.typed('x', seq, line('$ '));
+  p.handled(69, line('$ '), 0);
+  p.check(line('$ '), 100);
+  p.typed('b', 70, line('$ '));
+  p.handled(70, line('$ '), 110);
+  p.check(line('$ xb'), 120);
+  p.typed('c', 71, line('$ xb'));
+  p.handled(71, line('$ xb'), 130);
+  p.check(line('$ xbc'), 140);
+  p.typed('d', 72, line('$ xbc'));
+  expect(shown(p)).toEqual({ text: '$ xbcd', col: 6 });
+});
+
+it('takes an echo as proof although the program used the first key for something else', () => {
+  const p = createTypingPrediction();
+  p.typed('\x1b', 1, line('text'));
+  for (const [i, key] of ['i', 'a', 'b'].entries()) p.typed(key, i + 2, line('text'));
+  p.handled(4, line('text'), 0);
+  p.check(line('text'), 50);
+  p.check(line('texta'), 60);
+  expect(shown(p)).toEqual({ text: 'textab', col: 6 });
+});
+
+it('takes no letter for an echo that the program printed before it had the key', () => {
+  const p = createTypingPrediction();
+  p.typed('\x1b', 1, line('text'));
+  p.typed('i', 2, line('text'));
+  p.typed('a', 3, line('text'));
+  p.typed('b', 4, line('text'));
+  p.handled(2, line('text'), 0);
+  p.check(line('text'), 50);
+  p.check(line('texta'), 60);
+  expect(p.predicted()).toBeNull();
+});
+
+it('keeps up with thousands of letters that a program never echoes', () => {
+  const p = createTypingPrediction();
+  p.typed('\r', 1, line('$ '));
+  for (let seq = 2; seq < 1500; seq++) p.typed('x', seq, line('$ '));
+  expect(p.predicted()).toBeNull();
+});
+
+it('settles at the very moment it asked to be called, whatever the clock rounds to', () => {
+  const box = line('> ', 2, true);
+  for (let i = 1; i < 500; i++) {
+    const start = i * 1234.567891;
+    const kept = proven();
+    kept.typed('b', 2, line('$ a'));
+    kept.handled(2, line('$ a'), start);
+    kept.check(line('$ a'), kept.due(start) ?? 0);
+    expect(kept.predicted(), `the echo at ${start}`).toBeNull();
+    const odd = proven();
+    odd.typed('b', 2, line('$ a'));
+    odd.check(line('other'), start);
+    odd.check(line('other'), odd.due(start) ?? 0);
+    expect(odd.predicted(), `the redraw at ${start}`).toBeNull();
+    const sent = createTypingPrediction();
+    sent.typed('o', 1, box);
+    sent.typed('\r', 2, box);
+    sent.handled(2, box, start);
+    sent.check(box, sent.due(start) ?? 0);
+    expect(sent.predicted(), `Enter at ${start}`).toBeNull();
+  }
 });
