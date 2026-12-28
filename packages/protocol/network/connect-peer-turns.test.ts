@@ -137,7 +137,8 @@ it('lets terminals that never stop hold back neither their own windows nor anoth
   const left = { a: 0, b: 0 };
   for (let step = 1; step <= 60; step++) {
     relay.next();
-    await settle(5);
+    // Counted in frames: a busy computer may need long to send the one that takes the free place.
+    await until(() => relay.waiting() === 8);
     if (order.includes('a')) left.a ||= step;
     if (there[0]?.got.includes('b')) left.b ||= step;
   }
@@ -148,4 +149,17 @@ it('lets terminals that never stop hold back neither their own windows nor anoth
   expect(left.a).toBeLessThanOrEqual(24);
   expect(left.b).toBeGreaterThan(0);
   expect(left.b).toBeLessThanOrEqual(24);
+});
+
+it('opens a window and a terminal on a busy link, and both work', async () => {
+  const { client, a, order } = await mixed();
+  const relay = cloud.stallRelay(laptop.id);
+  const busy = numbers('busy', 8).map((body) => say(a, body));
+  await until(() => relay.waiting() === 6);
+  const window = await client.open(engine.id, 'rpc', 'workbench');
+  const terminal = await client.open(engine.id, 'terminal', 'new');
+  const sent = [say(window, 'window'), say(terminal, 'terminal')];
+  relay.end();
+  expect(await Promise.all([...busy, ...sent])).toEqual(Array(10).fill('arrived'));
+  expect(order).toEqual(expect.arrayContaining(['window', 'terminal']));
 });

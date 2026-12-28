@@ -79,3 +79,30 @@ it('lets a quiet terminal pass a loud one', () => {
   turns.add(data(3, 1), { kind: 'terminal' });
   expect([name(turns.next()), name(turns.next())]).toContain('data 3.1');
 });
+
+it('opens channels in the order of their numbers, whatever else waits', () => {
+  const { turns, all } = setup();
+  const open = (ch: number, kind: 'rpc' | 'terminal') =>
+    turns.add({ t: 'open', ch, kind, name: 'x', protocol: 1 }, { kind });
+  turns.add(data(9, 1), { kind: 'terminal' });
+  open(1, 'rpc');
+  turns.add(data(1, 1), { kind: 'rpc' });
+  open(3, 'terminal');
+  turns.add(data(3, 1), { kind: 'terminal' });
+  open(5, 'rpc');
+  turns.add({ t: 'close', ch: 5, error: 'no_access' }, { kind: 'rpc' });
+  const names = all();
+  // The other side ignores an `open` with a lower number than one it has seen.
+  expect(names.slice(0, 3)).toEqual(['open 1', 'open 3', 'open 5']);
+  expect(names.slice(3).sort()).toEqual(['close 5', 'data 1.1', 'data 3.1', 'data 9.1']);
+});
+
+it('sends nothing that waits on a channel closed for a reason, and all of one just closed', () => {
+  const { turns, all, window } = setup();
+  window(1, 5, 2);
+  window(3, 2);
+  turns.add({ t: 'close', ch: 1, error: 'no_access' }, { kind: 'rpc' });
+  turns.add({ t: 'close', ch: 3, error: null }, { kind: 'rpc' });
+  expect(turns.size).toBe(4);
+  expect(all()).toEqual(['close 1', 'data 3.1', 'data 3.2', 'close 3']);
+});
