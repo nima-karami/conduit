@@ -14,6 +14,8 @@ All notable user-facing changes to Conduit. Format follows
 ### Changed
 
 - **Reset all** in Settings now resets only your preferences, and says so. It no longer clears this computer's name, turns agent messaging back on, or brings back Conduit's permission rules that you removed from an agent's settings.
+- An agent can close every session it leads, on any of your machines, whoever opened it and also while it is not on screen. If you set **Close session** to ask, to never, or to work only while on screen, that still counts. Unsaved files still stop a close.
+- When an agent closes a session that has others below it, the answer names the ones that are still open. A list closes the lowest ones first, and can name sessions on other machines.
 
 ### Fixed
 

@@ -95,6 +95,70 @@ const names = {
   cliName: (k: string) => k,
 };
 const worker = { default: assignment('worker') };
+
+describe('close_session of what the caller leads', () => {
+  const close = (assigned: Assignment, over: Partial<PolicyInput> = {}, more = {}) => {
+    const { decision, rule } = decide(
+      state({ default: assigned }, more),
+      input({ tool: 'close_session', targets: [target({ sessionId: 's2' })], led: true, ...over }),
+    );
+    return [decision, rule.when, rule.reach];
+  };
+  const chose = (rule: Exception['rule']): Exception => ({
+    tool: 'close_session',
+    scope: { kind: 'anywhere' },
+    rule,
+  });
+  const own = { ...WORKER_PROFILE, id: 'p-own', name: 'Own', builtIn: false } as const;
+
+  it('needs neither the built-in ask nor the screen', () => {
+    expect(close(assignment('worker'))).toEqual(['allow', 'always', 'window']);
+    expect(close(assignment('worker'), { led: false })).toEqual(['ask', 'viewing', 'window']);
+    expect(close(assignment('worker'), { tool: 'send_input' })[0]).toBe('ask');
+  });
+
+  it.each([
+    ['an ask', assignment('worker', [chose({ decision: 'ask' })]), ['ask', 'always', 'window']],
+    ['a never', assignment('worker', [chose({ decision: 'deny' })]), ['deny', 'always', 'window']],
+    ['a profile that says never', assignment('observer'), ['deny', 'always', 'window']],
+    [
+      'the screen',
+      assignment('worker', [chose({ when: 'viewing' })]),
+      ['allow', 'viewing', 'window'],
+    ],
+    ['the screen for all tools', assignment('worker', [], true), ['allow', 'viewing', 'window']],
+    [
+      'its own session only',
+      assignment('worker', [chose({ reach: 'self' })]),
+      ['allow', 'always', 'self'],
+    ],
+    [
+      'the built-in value on purpose',
+      { ...assignment('worker'), pinned: ['close_session.access', 'close_session.when'] },
+      ['ask', 'viewing', 'window'],
+    ],
+    ['a profile of their own', assignment(own.id), ['ask', 'viewing', 'window']],
+  ] as const)('keeps what a person chose: %s', (_what, assigned, expected) => {
+    expect(close(assigned, {}, { profiles: [own] })).toEqual(expected);
+  });
+
+  it('gives an agent on another machine nothing', () => {
+    const principal = {
+      kind: 'remote',
+      handle: 's1',
+      machineId: 'm1',
+      trust: 'own',
+      controller: true,
+      capabilities: { messaging: true, monitor: true, drive: true },
+    } as const;
+    const asks = { ...assignment('lead', [chose({ decision: 'ask' })]) };
+    const { decision } = decide(
+      state({ 'peer:m1': asks }),
+      input({ tool: 'close_session', principal, led: true }),
+    );
+    expect(decision).toBe('ask');
+  });
+});
 const except = (tool: ToolName, scope: Exception['scope'], rule: Exception['rule']): Exception => ({
   tool,
   scope,

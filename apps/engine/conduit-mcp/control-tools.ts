@@ -41,6 +41,7 @@ import type { Wanted } from '../mcp/viewers';
 import type { SessionOpResult } from '../sessions/session-ops';
 import { listAgentsOutput } from './agent-listing';
 import { isRefusedLeaf, resolveAgentArg } from './agent-resolve';
+import type { CloseHelp } from './close-plan';
 import type { GitCall } from './git-refs';
 import { isRemoteParentOf } from './permissions/policy-targets';
 import { ROUTED_TOOLS } from './remote-routing';
@@ -207,6 +208,8 @@ export interface ControlCallContext {
   signal: AbortSignal;
   /** Last safe time to spend observing startup, in host clock milliseconds. */
   deadlineMs?: number;
+  /** close_session from an agent here: what it leads, and what other machines have to do. */
+  close?: CloseHelp;
 }
 export interface ControlHandlers {
   prepareOpenSession(
