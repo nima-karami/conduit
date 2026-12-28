@@ -159,6 +159,19 @@ it.each<[string, HostToWebview | null]>([
   expect(d.labels()[9]).toBe('file /r/docs/a.md');
 });
 
+it.each<[string, HostToWebview]>([
+  ['a folder', folder('/r/docs')],
+  ['a diff', { type: 'fileDiff', doc: { path: '/r/a.md' } } as HostToWebview],
+  ['a check of a file on the side', { ...file('/r/a.md'), requestId: 1 } as HostToWebview],
+])('keeps %s behind a list that tells of other access or folders', async (_, read) => {
+  const d = device();
+  await full(d);
+  void d.queue.send(event(100), undefined, () => true);
+  void d.queue.send(read);
+  await d.all();
+  expect(d.sent.slice(8)).toEqual([event(100), read]);
+});
+
 it('keeps folders and diffs in order with what git says', async () => {
   const d = device();
   await full(d);
@@ -245,6 +258,22 @@ it('keeps a file a clicked one when the app reads it again meanwhile', async () 
   for (const one of done) one();
   await d.all();
   expect(d.labels().slice(8)).toEqual(['file /a.md', 'folder /x', 'file /a.md']);
+});
+
+it.each([
+  ['read by itself, then clicked', [false, true]],
+  ['clicked, then read by itself', [true, false]],
+])('sends a file once at least when the app also %s and the tab is closed', async (_, clicks) => {
+  const d = device();
+  await full(d);
+  d.queue.tabs(['/a.png']);
+  const done = clicks.map((click) => d.queue.reading('/a.png', click));
+  void d.queue.send(file('/a.png', 'one'));
+  d.queue.tabs([]);
+  void d.queue.send(file('/a.png', 'two'));
+  for (const one of done) one();
+  await d.all();
+  expect(d.labels().slice(8)).toContain('file /a.png');
 });
 
 it('sends what the app read by itself also when its agent is no longer on screen', async () => {
