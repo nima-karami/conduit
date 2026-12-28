@@ -212,6 +212,54 @@ it('takes a file out when its tab is closed, and one that is still being read', 
   expect(d.labels().slice(8)).toEqual(['file /a.md', 'file /c.md']);
 });
 
+it('keeps two reads of one file apart: opened, closed and opened again', async () => {
+  const d = device();
+  await full(d);
+  const news = [event(100), event(101)].map((m) => d.queue.send(m));
+  const show = (on: boolean) => d.queue.tabs(on ? ['/a.md'] : []);
+  show(true);
+  const first = d.queue.reading('/a.md', true);
+  show(false);
+  show(true);
+  const second = d.queue.reading('/a.md', true);
+  void d.queue.send(file('/a.md', 'one'));
+  await d.confirm();
+  // Somebody waits, so it goes, and the second is still a click.
+  expect(d.labels()[8]).toBe('file /a.md');
+  first();
+  show(false);
+  void d.queue.send(file('/a.md', 'two'));
+  second();
+  await d.all();
+  await Promise.all(news);
+  expect(d.labels().slice(8)).toEqual(['file /a.md', 'event 100', 'event 101']);
+});
+
+it('keeps a file a clicked one when the app reads it again meanwhile', async () => {
+  const d = device();
+  await full(d);
+  void d.queue.send(folder('/x'));
+  const done = [d.queue.reading('/a.md', true), d.queue.reading('/a.md', false)];
+  void d.queue.send(file('/a.md', 'one'));
+  void d.queue.send(file('/a.md', 'two'));
+  for (const one of done) one();
+  await d.all();
+  expect(d.labels().slice(8)).toEqual(['file /a.md', 'folder /x', 'file /a.md']);
+});
+
+it('sends what the app read by itself also when its agent is no longer on screen', async () => {
+  const d = device();
+  await full(d);
+  d.queue.tabs(['/a.png', '/b.png']);
+  d.queue.reading('/a.png', false);
+  void d.queue.send(file('/a.png'));
+  d.queue.reading('/b.png', false);
+  d.queue.tabs([]);
+  void d.queue.send(file('/b.png'));
+  await d.all();
+  expect(d.labels().slice(8)).toEqual(['file /a.png', 'file /b.png']);
+});
+
 it('answers a check on the side also when the tab is closed', async () => {
   const d = device();
   await full(d);
