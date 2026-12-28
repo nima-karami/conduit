@@ -113,7 +113,7 @@ function inTime(check: Promise<boolean>): Promise<boolean> {
  * takes too long loses its message, or it would hold up all others and the requests that wait for them. */
 export function sendInOrder(
   { hears, still }: Audience,
-  send: (message: Outgoing, about?: HostToWebview) => Promise<void>,
+  send: (message: Outgoing, about?: HostToWebview, moves?: () => boolean) => Promise<void>,
   ended: AbortSignal,
   /** One message was lost. The ones after it still go. */
   lost: (message: HostToWebview) => void,
@@ -143,9 +143,14 @@ export function sendInOrder(
         .catch(failed);
     },
     /** For what is made for this client only when it leaves, so that nobody has to check it. */
-    later(make: () => HostToWebview | null, failed: () => void, about?: HostToWebview): void {
+    later(
+      make: () => HostToWebview | null,
+      failed: () => void,
+      about?: HostToWebview,
+      moves?: () => boolean,
+    ): void {
       checked = checked.then(() => {
-        if (!ended.aborted) leaves(send(make, about), failed);
+        if (!ended.aborted) leaves(send(make, about, moves), failed);
       });
     },
     /** Settles once everything made so far has left. */

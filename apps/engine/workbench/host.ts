@@ -238,7 +238,7 @@ export function createHost(d: HostDeps) {
   /** `remembered`: folders this computer's Desktop opened before, beside those of the sessions. */
   function open(
     who: Principal | 'local',
-    send: (message: Outgoing, about?: HostToWebview) => Promise<void>,
+    send: (message: Outgoing, about?: HostToWebview, moves?: () => boolean) => Promise<void>,
     remembered: () => readonly string[] = () => [],
     desktop?: LocalProject,
   ): WorkbenchClient {
@@ -434,7 +434,7 @@ export function createHost(d: HostDeps) {
               who,
               asked: questions.again,
               project,
-              later: (make) => later(make, () => lost({ type: 'state' })),
+              later: (make, moves) => later(make, () => lost({ type: 'state' }), undefined, moves),
             }),
             questions.part,
           ]),

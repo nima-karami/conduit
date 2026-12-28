@@ -127,6 +127,48 @@ it('keeps the order of messages about the same file, folder or repository', asyn
   ]);
 });
 
+it('lets the text of a file pass what git says, and what happens in other folders', async () => {
+  const d = device();
+  await full(d);
+  const git = delta('s', false, { '/r': { step: 1 } });
+  void d.queue.send(git);
+  void d.queue.send(moved('/r', ['/r/other']));
+  void d.queue.send(changed('/r/b.md'));
+  void d.queue.send(moved('/q', ['/q']));
+  void d.queue.send(event(100), undefined, () => false);
+  void d.click('/r/a.md');
+  await d.all();
+  expect(d.labels()[8]).toBe('file /r/a.md');
+});
+
+it.each<[string, HostToWebview | null]>([
+  ['its folder was changed', moved('/r', ['/r/docs'])],
+  ['a folder above it was changed', moved('/r', ['/r'])],
+  ['nobody can say which folder changed', moved('/r')],
+  ['a folder above it was listed', folder('/r')],
+  ['the file itself changed', changed('/r/docs/a.md')],
+  ['its project is shared differently, or its session has other folders', null],
+])('keeps the text of a file behind older news: %s', async (_, news) => {
+  const d = device();
+  await full(d);
+  if (news) void d.queue.send(news);
+  else void d.queue.send(event(100), undefined, () => true);
+  void d.click('/r/docs/a.md');
+  await d.all();
+  expect(d.labels()[8]).toBe(news ? label(news) : 'event 100');
+  expect(d.labels()[9]).toBe('file /r/docs/a.md');
+});
+
+it('keeps folders and diffs in order with what git says', async () => {
+  const d = device();
+  await full(d);
+  const git = delta('s', false, { '/r': { step: 1 } });
+  void d.queue.send(git);
+  void d.queue.send(folder('/r/docs'));
+  await d.all();
+  expect(d.labels().slice(8)).toEqual(['repoDelta', 'folder /r/docs']);
+});
+
 it('lets an action keep its place behind the list that names what it made', async () => {
   const d = device();
   await full(d);

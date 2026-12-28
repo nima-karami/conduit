@@ -66,10 +66,33 @@ const within = (path: string, folder: string) =>
   path === folder ||
   (path.startsWith(folder) && (/[\\/]$/.test(folder) || /[\\/]/.test(path[folder.length])));
 
+/** Of those, what a file's text has to wait for: its own state, and a list of a folder above it, where it can be new,
+ * moved or gone. Nothing in the app makes a text from what git says. */
+function subjectsForText(message: HostToWebview): string[] {
+  switch (message.type) {
+    case 'fsChanged':
+      return message.dirs ?? subjects(message);
+    case 'fileContent':
+    case 'fileDiff':
+    case 'fileChanged':
+    case 'dirEntries':
+    case 'git:headBlobResult':
+    case 'git:blameResult':
+      return subjects(message);
+    default:
+      return [];
+  }
+}
+
 type Entry = {
   class: Class;
   key: string | null;
   paths: string[];
+  pathsForText: string[];
+  /** The file whose text it brings. */
+  text: string | null;
+  /** Whether it tells of other access or other folders, which change what any path means. */
+  moves: () => boolean;
   /** Each looks once more at who may have it, so news that became one message is still judged by its parts. */
   makes: Outgoing[];
   /** Of a file's content that a tab waits for. */
@@ -78,10 +101,16 @@ type Entry = {
 };
 const sameSubject = (a: Entry, b: Entry) =>
   a.paths.some((one) => b.paths.some((other) => within(one, other) || within(other, one)));
+function goesBefore(older: Entry, newer: Entry): boolean {
+  const { text } = newer;
+  if (text === null) return sameSubject(older, newer);
+  return older.moves() || older.pathsForText.some((path) => within(text, path));
+}
 
 /**
  * One window's messages to another device. A clicked file goes first, the newest click before older ones, then what
- * was read, then news. Two messages about the same file or folder keep their order.
+ * was read, then news. Two messages about the same file or folder keep their order, but a file's text may pass what
+ * git says about its repository.
  */
 export function createSendQueue(
   whole: (message: HostToWebview, text: string, click: boolean) => Promise<boolean>,
@@ -108,7 +137,7 @@ export function createSendQueue(
   function firstFor(entry: Entry): Entry {
     let first = entry;
     for (;;) {
-      const older = queue.slice(0, queue.indexOf(first)).find((one) => sameSubject(one, first));
+      const older = queue.slice(0, queue.indexOf(first)).find((one) => goesBefore(one, first));
       if (!older) return first;
       first = older;
     }
@@ -186,6 +215,7 @@ export function createSendQueue(
         if (one.key === entry.key) {
           one.makes.push(...entry.makes);
           one.paths = [...new Set([...one.paths, ...entry.paths])];
+          one.pathsForText = [...new Set([...one.pathsForText, ...entry.pathsForText])];
           one.settled.push(...entry.settled);
           return;
         }
@@ -196,8 +226,8 @@ export function createSendQueue(
   }
 
   return {
-    /** `about` says what it will be. Without it the message keeps its place among the news. */
-    send(message: Outgoing, about?: HostToWebview): Promise<void> {
+    /** `about` says what it will be. Without it the message keeps its place among the news. See `Entry` for `moves`. */
+    send(message: Outgoing, about?: HostToWebview, moves = () => false): Promise<void> {
       const of = about ?? (typeof message === 'function' ? undefined : message);
       let kind: Class = of && READS.has(of.type) ? 'read' : 'news';
       let file: string | null = null;
@@ -214,6 +244,9 @@ export function createSendQueue(
           class: kind,
           key: of ? newsKey(of) : null,
           paths: of ? subjects(of) : [],
+          pathsForText: of ? subjectsForText(of) : [],
+          text: of?.type === 'fileContent' ? of.doc.path : null,
+          moves,
           makes: [message],
           file,
           settled: [{ done, failed }],

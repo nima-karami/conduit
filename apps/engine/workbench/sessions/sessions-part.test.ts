@@ -15,6 +15,7 @@ import { createPreviewTokens } from '../preview/confine';
 import { localReach } from '../reach';
 import { createResources } from '../resources';
 import { createSessionEdits } from './session-edits';
+import { createSessionsPart } from './sessions-part';
 import type { Shown, State } from './shown-state';
 
 const session = (id: string, more: Partial<SessionView> = {}): SessionView => ({
@@ -708,4 +709,46 @@ it('says why an agent has no new name, to who waits for it and to who does not',
       message: 'The agent could not be changed from another device.',
     },
   ]);
+});
+
+it('says of a list that waits whether access or folders changed since the last', async () => {
+  const shown: Shown = { ...setup().shown, sessions: [session('s')] };
+  const sessionsTold = new Set<() => void>();
+  const accessTold = new Set<() => void>();
+  const listen = (to: Set<() => void>) => (listener: () => void) => {
+    to.add(listener);
+    return () => {};
+  };
+  const waiting: { make(): unknown; moves(): boolean }[] = [];
+  const part = createSessionsPart({
+    who: { person: 'p', device: 'd', via: 'client' },
+    machine: () => null,
+    sessions: { space: () => null },
+    access: { decide: () => ({ ok: false, error: 'no_access' }), onChanged: listen(accessTold) },
+    shown: { read: () => shown, onChanged: listen(sessionsTold) },
+    asked() {},
+    project: { withRepos: () => [], show: async () => {}, onChange: () => () => {} },
+    later(make, moves) {
+      waiting.push({ make, moves });
+    },
+  });
+  const tell = (listeners: Set<() => void>) => {
+    for (const listener of listeners) listener();
+  };
+  const moves = () => waiting[0]?.moves();
+  const leaves = () => void waiting.shift()?.make();
+  void part.post({ type: 'visible', ids: [] }, null as never);
+  leaves();
+  shown.sessions = [session('s', { name: 'Other', completions: 3 })];
+  tell(sessionsTold);
+  expect(moves()).toBe(false);
+  // While the list waits already.
+  shown.sessions = [session('s', { roots: ['/w/more'] })];
+  tell(sessionsTold);
+  expect(moves()).toBe(true);
+  leaves();
+  tell(sessionsTold);
+  expect(moves()).toBe(false);
+  tell(accessTold);
+  expect(moves()).toBe(true);
 });
