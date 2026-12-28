@@ -95,8 +95,6 @@ type Entry = {
   moves: () => boolean;
   /** Each looks once more at who may have it, so news that became one message is still judged by its parts. */
   makes: Outgoing[];
-  /** Of a file's content that a tab waits for. */
-  file: string | null;
   settled: { done(): void; failed(error: unknown): void }[];
 };
 const sameSubject = (a: Entry, b: Entry) =>
@@ -116,7 +114,8 @@ export function createSendQueue(
   whole: (message: HostToWebview, text: string, click: boolean) => Promise<boolean>,
 ) {
   let queue: Entry[] = [];
-  const reads = new Map<string, { click: boolean; closed: boolean }>();
+  /** Under way, the oldest first. Which answer belongs to which nobody can tell, as a later one can be done first. */
+  const reads = new Map<string, { click: boolean; closed: boolean }[]>();
   let shown: ReadonlySet<string> = new Set();
   let closed = false;
   let filling = false;
@@ -230,13 +229,13 @@ export function createSendQueue(
     send(message: Outgoing, about?: HostToWebview, moves = () => false): Promise<void> {
       const of = about ?? (typeof message === 'function' ? undefined : message);
       let kind: Class = of && READS.has(of.type) ? 'read' : 'news';
-      let file: string | null = null;
       if (of?.type === 'fileContent' && of.requestId === undefined) {
-        file = of.doc.path;
-        const read = reads.get(file);
-        reads.delete(file);
-        if (read?.closed) return Promise.resolve();
-        if (read?.click) kind = 'click';
+        const under = reads.get(of.doc.path) ?? [];
+        const wanted = under.filter((read) => !read.closed);
+        const unwanted = under.length > 0 && !wanted.length;
+        if (wanted.some((read) => read.click)) kind = 'click';
+        under.shift();
+        if (unwanted) return Promise.resolve();
       }
       if (closed) return Promise.resolve();
       return new Promise((done, failed) => {
@@ -248,7 +247,6 @@ export function createSendQueue(
           text: of?.type === 'fileContent' ? of.doc.path : null,
           moves,
           makes: [message],
-          file,
           settled: [{ done, failed }],
         });
         fill();
@@ -257,17 +255,26 @@ export function createSendQueue(
     /** A file is being read for a tab. Returns what to call once it was answered. */
     reading(file: string, click: boolean): () => void {
       const read = { click, closed: false };
-      reads.set(file, read);
+      const under = reads.get(file) ?? [];
+      under.push(read);
+      reads.set(file, under);
       return () => {
-        if (reads.get(file) === read) reads.delete(file);
+        if (under.includes(read)) under.splice(under.indexOf(read), 1);
+        if (!under.length && reads.get(file) === under) reads.delete(file);
       };
     },
-    /** The files with a tab. Nobody waits any more for one that had a tab and has none now. */
+    /**
+     * The files with a tab on screen. Nobody waits any more for one that was clicked and has none now: when its agent
+     * is shown again, the app asks again. What the app read by itself goes, or it would keep an old picture.
+     */
     tabs(files: readonly string[]) {
       const now = new Set(files);
       const gone = (file: string) => shown.has(file) && !now.has(file);
-      for (const [file, read] of reads) if (gone(file)) read.closed = true;
-      const dropped = queue.filter((one) => one.file !== null && gone(one.file));
+      for (const [file, under] of reads)
+        if (gone(file)) for (const read of under) if (read.click) read.closed = true;
+      const dropped = queue.filter(
+        (one) => one.class === 'click' && one.text !== null && gone(one.text),
+      );
       queue = queue.filter((one) => !dropped.includes(one));
       for (const { settled } of dropped) for (const { done } of settled) done();
       shown = now;
