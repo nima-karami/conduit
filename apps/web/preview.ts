@@ -128,6 +128,7 @@ export function createPreviewPort(channel: Channel, dev?: Development) {
   function abandon(id: string, status: number) {
     if (!pending.has(id)) return;
     cancelled.add(id);
+    // The channel is gone, and the request with it.
     if (dev) void channel.send(JSON.stringify({ t: 'http-cancel', id })).catch(() => {});
     finish(id, status);
   }

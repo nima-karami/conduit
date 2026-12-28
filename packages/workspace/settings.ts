@@ -1,3 +1,4 @@
+import type { LogLevel } from '@conduit/protocol/log-record';
 import { coerceInstallDismissals, type InstallDismissals } from './conduit-mcp/install-types';
 import {
   type CliPolicyLayers,
@@ -7,7 +8,6 @@ import {
 } from './conduit-mcp/tool-policy';
 import type { AutoResumeMode } from './contracts/scheduler';
 import { DEFAULT_LAYOUT, parseLayout, serializeLayout } from './layout';
-import type { LogLevel } from './logging';
 import { normalizeMessage } from './messages/message-text';
 import {
   type AgentsView,

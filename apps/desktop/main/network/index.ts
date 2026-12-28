@@ -1,5 +1,6 @@
 import { ChannelClosed } from '@conduit/protocol/network/channel';
 import {
+  type CloudCallerHooks,
   createCloudCaller,
   requestAdmission,
   signChallenge,
@@ -18,6 +19,7 @@ import { watchLibraryApprovals } from './library-approvals';
 import { createSignIn, IdentityStorageUnavailable, type PendingRemovalNotice } from './sign-in';
 
 type Options = {
+  cloudHooks?: CloudCallerHooks;
   onAccessRequests?(count: number): void;
   onLibraryApprovals?(count: number): void;
   agents?: Pick<ReturnType<typeof createDesktopAgentAlerts>, 'directory' | 'closed'>;
@@ -57,8 +59,13 @@ export function createDesktopNetwork(options: Options) {
   const notify = () => {
     for (const cb of listeners) cb();
   };
-  const publicCloud = createCloudCaller({ origin, token: async () => null });
+  const publicCloud = createCloudCaller({
+    origin,
+    token: async () => null,
+    ...options.cloudHooks,
+  });
   const cloud = createCloudCaller({
+    ...options.cloudHooks,
     origin,
     token: async () => {
       if (closed) throw new ChannelClosed('signed_out');
@@ -152,6 +159,7 @@ export function createDesktopNetwork(options: Options) {
     peer = options.connect({
       keys: identity,
       origin,
+      cloudHooks: options.cloudHooks,
       onConnectionLimit(resume) {
         if (closed || attempt !== generation) return;
         failure = 'limit';

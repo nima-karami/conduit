@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { reportFault } from '../fault';
 import type { Mailer } from '../identity/accounts';
 import { check, Failure, hash, routes, secret } from '../identity/sessions';
+import { cloudLog } from '../log';
 import type { CloudContext } from '../module';
 import { grants, resourceOwner, share, shareable } from './grants';
 import { below, lookup, rank } from './roles';
@@ -30,7 +31,7 @@ export function registerInvites(
     try {
       if (old) {
         renameSync(temp, path);
-        console.warn('Replaced a damaged invitation key. Renew existing links before retrying.');
+        cloudLog.event('invites.key_replaced');
       } else {
         try {
           linkSync(temp, path);
@@ -216,7 +217,7 @@ export function registerInvites(
             db.prepare('UPDATE invite_retries SET mailed=1 WHERE id=? AND nonce=?').run(id, nonce);
           return true;
         } catch (error) {
-          reportFault(error);
+          reportFault('invites', error);
           return false;
         }
       };

@@ -95,7 +95,7 @@ export function saveHostLog(sinceMs) {
     const file = join(HOST_LOG_DIR, name);
     if (statSync(file).mtimeMs < sinceMs) continue;
     for (const line of readFileSync(file, 'utf8').split('\n')) {
-      const ts = Number(/^\{"ts":(\d+)/.exec(line)?.[1]);
+      const ts = Date.parse(/^\{"time":"([^"]+)"/.exec(line)?.[1]);
       if (ts >= sinceMs) lines.push(line);
     }
   }
@@ -119,19 +119,28 @@ export function maskSecrets(text) {
     .replace(/([?&#](?:[\w-]*(?:token|secret|key|code))=)[^&\s"'\\]+/gi, '$1[masked]');
 }
 
-const ENGINE_LOGS = ['server.log', 'tray.log'];
+/** The active logs and the older files they roll into: `server-<time>-<process>.log` and `tray.log.1`. */
+const ENGINE_LOG = /^(?:(?:server|supervisor)(?:-\d{8}T\d{9}Z-\d+)?\.log|tray\.log(?:\.1)?)$/;
 
 /** The engine's and its supervisor's side of a failure. A clean-up deletes the profile, so it comes first. */
 export function saveEngineLogs(profiles) {
   const dir = attemptDir();
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
-  for (const profile of profiles)
-    for (const name of ENGINE_LOGS) {
+  for (const profile of profiles) {
+    let names;
+    try {
+      names = readdirSync(profile);
+    } catch (e) {
+      if (e?.code === 'ENOENT') continue;
+      throw e;
+    }
+    for (const name of names.filter((n) => ENGINE_LOG.test(n))) {
       let text;
       try {
         text = readFileSync(join(profile, name), 'utf8');
       } catch (e) {
+        // The engine can still run, and roll or delete a log meanwhile.
         if (e?.code === 'ENOENT') continue;
         throw e;
       }
@@ -139,4 +148,5 @@ export function saveEngineLogs(profiles) {
       const whose = `${basename(dirname(profile))}-${basename(profile)}`;
       writeFileSync(join(dir, `${whose}-${name}`), maskSecrets(text));
     }
+  }
 }

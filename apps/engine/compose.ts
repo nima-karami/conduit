@@ -1,3 +1,4 @@
+import type { LogLevel, LogRecord } from '@conduit/protocol/log-record';
 import { emptyPolicyUi } from '@conduit/workspace/conduit-mcp/ui-types';
 import {
   SERVER_PROTOCOL_GENERATION,
@@ -8,7 +9,7 @@ import {
   type ServerSnapshot,
 } from '@conduit/workspace/contracts/server-protocol';
 import { versionOrder } from '@conduit/workspace/contracts/version-order';
-import { formatRecord, type LogLevel, levelEnabled } from '@conduit/workspace/logging';
+import { levelEnabled } from '@conduit/workspace/logging';
 import { AUTH_REQUIRED_MESSAGE, secretMatches } from '@conduit/workspace/server-secret';
 import { DEFAULT_SETTINGS } from '@conduit/workspace/settings';
 import { ServerLifecycle, type ShellCore } from './lifecycle/shell';
@@ -21,7 +22,7 @@ import {
   RpcProtocolFault,
 } from './transport/pipe';
 
-/** Keyed by LogLevel so a level added to packages/workspace/logging.ts fails to compile here instead of being refused. */
+/** Keyed by LogLevel so a level added to packages/protocol/log-record.ts fails to compile here instead of being refused. */
 const LOG_LEVELS = {
   off: true,
   error: true,
@@ -79,7 +80,7 @@ export interface ComposeOptions {
   disconnected?: (peer: Peer) => void;
   /** A peer completed hello. */
   connected?: (peer: Peer) => void;
-  writeLog?: (line: string) => void;
+  writeLog?: (record: LogRecord) => void;
   /** The per-start secret every peer must present in `hello.auth` before any other method. */
   secret: string;
 }
@@ -90,24 +91,28 @@ export function compose(options: ComposeOptions) {
     logLevel: DEFAULT_SETTINGS.logLevel,
   };
   const record = (
-    level: Exclude<LogLevel, 'off'>,
+    level: LogRecord['level'],
     scope: string,
     msg: string,
     data?: Record<string, unknown>,
   ) => {
     if (logging.logging && levelEnabled(logging.logLevel, level)) {
-      options.writeLog?.(
-        formatRecord({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) }),
-      );
+      options.writeLog?.({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) });
     }
   };
-  const log = (level: Exclude<LogLevel, 'off'>, message: string) =>
-    record(level, 'server', message);
+  const log = (level: Exclude<LogLevel, 'off'>, message: string, data?: Record<string, unknown>) =>
+    record(level, 'server', message, data);
   const lifecycle = new ServerLifecycle({
     ...options,
     emit: options.transport.emit,
-    onError: (error) => log('error', String(error)),
+    onError: (error) => log('error', 'server lifecycle error', { error }),
   });
+  options.transport.onFailed = (method, error) =>
+    log('warn', 'request failed', {
+      // A peer chooses it, so only the shape of a method's name is written.
+      method: /^[A-Za-z][\w.]{0,63}$/.test(method) ? method : undefined,
+      error,
+    });
   options.transport.onConnect = () => lifecycle.connected();
   options.transport.onDisconnect = (peer) => {
     lifecycle.disconnected();
@@ -118,7 +123,7 @@ export function compose(options: ComposeOptions) {
     const stopped = await lifecycle.stop('stopAll', 'stopAll');
     if (stopped.kind === 'late') return stopped;
     if (stopped.kind === 'failed') {
-      log('error', `server.stopAll failed: ${String(stopped.error)}`);
+      log('error', 'server.stopAll failed', { error: stopped.error });
       return stopped;
     }
     return { kind: 'ok', killed: stopped.killed, afterReply: stopped.afterReply };
@@ -194,7 +199,7 @@ export function compose(options: ComposeOptions) {
       return lifecycle.stop('restart', p.reason).then((stopped): RpcAnswer => {
         if (stopped.kind === 'late') return { reply: false };
         if (stopped.kind === 'failed') {
-          log('error', `server.restart failed: ${String(stopped.error)}`);
+          log('error', 'server.restart failed', { error: stopped.error });
           return { error: stopped.error, afterReply: stopped.afterReply };
         }
         return { result: {}, afterReply: stopped.afterReply };

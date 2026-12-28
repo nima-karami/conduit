@@ -163,6 +163,7 @@ it("holds a machine's own calls, and lets the workbench hold its work", async ()
   accepted(certificate, {
     kind: 'rpc',
     name: 'workbench',
+    connectionId: '',
     onMessage: (cb) => {
       deliver = cb;
     },

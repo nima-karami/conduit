@@ -95,7 +95,6 @@ import {
   isHosted,
   localLibrary,
   localLibraryCopy,
-  logToHost,
   onAgentLink,
   openExternal,
   personAsks,
@@ -120,11 +119,11 @@ import { ToastStack, Toasts } from './components/toasts';
 import {
   getPinnedDiffs,
   pruneDiffs,
-  pruneFiles,
   readToShow,
   rereadsOnFocus,
   setNewest,
   subscribePinnedDiffs,
+  usePrunedFiles,
 } from './content-cache';
 import { AGENTS_STR } from './dashboard/agents/agents-strings';
 import { LibraryProvider } from './dashboard/library/provider';
@@ -823,7 +822,7 @@ export function App({ network = SIGNED_OUT }: { network?: NetworkStore }) {
         void clearBrowserDownloads();
         void browserDrops
           .load()
-          .catch((error: unknown) => log.error('renderer', `code failed to load: ${error}`));
+          .catch((error: unknown) => log.error('renderer', 'code failed to load', { error }));
       });
     });
     window.addEventListener('beforeunload', guardKeptText);
@@ -972,6 +971,7 @@ function Workbench() {
   const closeRetiredTabs = useCallback(() => dispatchDocs({ type: 'closeRetiredLinks' }), []);
   docsRef.current = docState.docs;
   const [files, setFiles] = useState<Map<string, FileContentDTO>>(new Map());
+  usePrunedFiles(files, setFiles, docState.docs);
   const [diffs, setDiffs] = useState<Map<string, FileDiffDTO>>(new Map());
   // Every re-read of an open diff tab goes through here (spec 2026-09-22-scoped-diff-tabs §3).
   const diffReadQueueRef = useRef<DiffReadQueue>(
@@ -994,11 +994,10 @@ function Workbench() {
   }, [docState.docs, diffs]);
   // Content outlives its tab only as a bounded cache; see content-cache.ts for what stays.
   const reviewDiffPins = useSyncExternalStore(subscribePinnedDiffs, getPinnedDiffs, getPinnedDiffs);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: files/diffs re-trigger it so a reply for a closed tab is pruned on arrival
+  // biome-ignore lint/correctness/useExhaustiveDependencies: diffs re-trigger it so a reply for a closed tab is pruned on arrival
   useEffect(() => {
-    setFiles((m) => pruneFiles(m, docState.docs));
     setDiffs((m) => pruneDiffs(m, docState.docs, reviewDiffPins));
-  }, [docState.docs, files, diffs, reviewDiffPins]);
+  }, [docState.docs, diffs, reviewDiffPins]);
   // After the close dispatch, so releaseFileTab has already dropped the path's dirty/save state.
   useEffect(() => code?.syncOpenFileTabs(docState.docs), [code, docState.docs]);
   const filesRef = useRef(files);
@@ -1341,7 +1340,7 @@ function Workbench() {
         focusDialog: focusOpenModal,
         setLocked: setQuitLocked,
         wait: (ms) => new Promise((r) => setTimeout(r, ms)),
-        log: (message) => logToHost(message, { level: 'warn', scope: 'quit' }),
+        log: (message) => log.warn('quit', 'quit delayed', { detail: message }),
       }),
     [slot, flushSettings],
   );
@@ -1434,7 +1433,8 @@ function Workbench() {
       } else if (msg.type === 'error') {
         // A host-side failure (e.g. a failed `.conduit/` save) must be VISIBLE, not
         // silently dropped (ADR §5), so the user never "thinks it saved and didn't."
-        logToHost(`host error: ${msg.message}`);
+        // Not the message: it can be an error's text.
+        log.info('renderer', 'host error');
         showConfirm({
           title: 'Something went wrong',
           message: msg.message,
@@ -4537,7 +4537,7 @@ function Workbench() {
         announceReopen('No closed tab to reopen');
       })
       .catch((error: unknown) => {
-        log.error('nav', 'reopen closed tab failed', { error: String(error) });
+        log.error('nav', 'reopen closed tab failed', { error });
         announceReopen('Could not reopen the closed tab');
       })
       // A stack drained without opening anything doesn't render, so the menu wouldn't hear of it.

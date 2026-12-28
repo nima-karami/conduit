@@ -99,6 +99,7 @@ it.each(['desktop', 'browser', 'engine'])(
       });
       const life = createSessionLifecycle({
         dir,
+        log: { debug() {}, info() {}, warn() {} },
         identity,
         settings,
         form: 'lite',
@@ -127,6 +128,7 @@ it.each(['desktop', 'browser', 'engine'])(
         sessions: () => [],
         warn: vi.fn(),
         notCleared: vi.fn(),
+        notOpened: vi.fn(),
         reportRefused: vi.fn(),
       });
       close = async () => {

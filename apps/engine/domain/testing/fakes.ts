@@ -162,6 +162,8 @@ export interface HarnessOptions {
   reconciled?: boolean;
   /** Args LaunchPort.prepareLaunch appends, as the MCP host does (e.g. Claude's `--settings`). */
   launchArgs?: (sessionId: string, userData: string) => string[];
+  /** LaunchPort.closeHeard: null unless given. */
+  closeHeard?: (sessionId: string) => Promise<void> | null;
   clis?: AgentDefinition[];
   firstMessageRefusal?: 'message-invalid' | 'messaging-off';
   firstMessageError?: string;
@@ -215,8 +217,8 @@ export function harness(opts: HarnessOptions = {}) {
   };
   const firstMessages: { sessionId: string; body: string }[] = [];
   const logs: string[] = [];
-  const log = (level: string) => (scope: string, msg: string) =>
-    logs.push(`${level} ${scope} ${msg}`);
+  const log = (level: string) => (scope: string, msg: string, data?: { file?: unknown }) =>
+    logs.push([level, scope, msg, data?.file].filter(Boolean).join(' '));
   const deps: DomainDeps = {
     userData,
     homeDir: home,
@@ -240,6 +242,7 @@ export function harness(opts: HarnessOptions = {}) {
           env: { ...spec.env, CONDUIT_SESSION_TOKEN: 't' },
         };
       },
+      closeHeard: (id) => opts.closeHeard?.(id) ?? null,
       onSessionDeleted: async (id) => {
         calls.push(`onSessionDeleted:${id}`);
       },

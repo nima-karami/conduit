@@ -85,6 +85,12 @@ function accountBrowser(cloud, owner) {
     approve,
     directory: () => request('directory', 'GET'),
     async join(server) {
+      // On a slow computer an engine may still be checking who can read its files.
+      const ready = await pollUntil(
+        async () => (await server.c2.call('network.state', {})).value?.state === 'signed_out',
+        wait,
+      );
+      assert(ready, 'The Engine could not read its sign-in');
       const { code } = checked(
         await server.c2.call('network.join', { origin: cloud.origin }),
         'join',

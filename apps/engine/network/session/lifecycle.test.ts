@@ -47,6 +47,7 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
   const warn = vi.fn();
   const life = createSessionLifecycle({
     dir,
+    log: { debug() {}, info() {}, warn() {} },
     identity,
     settings,
     form: 'lite',
@@ -88,6 +89,7 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
     ],
     warn,
     notCleared: vi.fn(),
+    notOpened: vi.fn(),
     reportRefused: vi.fn(),
   });
   onTestFinished(async () => {

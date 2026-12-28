@@ -412,7 +412,8 @@ export function createHost(d: HostDeps) {
                 emit,
               }),
         watch: watchOpenFiles,
-        done: (what, ok, code) => d.log.info('files', what, { ok, ...(code && { code }) }),
+        done: (op, ok, code) =>
+          d.log.info('files', 'file operation', { op, ok, ...(code && { code }) }),
       }),
       createFoldersPart(folders),
       terminals,

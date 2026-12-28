@@ -76,7 +76,9 @@ describe('compose stopAll', () => {
     await outcome.afterReply();
     expect(x.exit).toHaveBeenCalledWith(STOP_FAILED_EXIT);
     expect(await x.call('server.stopAll')).toMatchObject({ error: expect.any(Error) });
-    expect(x.writeLog).toHaveBeenCalledWith(expect.stringContaining('server.stopAll failed'));
+    expect(x.writeLog).toHaveBeenCalledWith(
+      expect.objectContaining({ msg: expect.stringContaining('server.stopAll failed') }),
+    );
   });
 
   it('answers late once a restart has frozen its mode, on both paths', async () => {

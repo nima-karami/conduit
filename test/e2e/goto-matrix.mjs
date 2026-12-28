@@ -242,8 +242,9 @@ export async function openDoc(app, page, sessionId, absPath) {
  *
  * Rows are matched on `data-path`, not on the row's label: the tree is virtualized and its
  * labels carry decoration, so a text selector is both fragile and ambiguous. The click itself
- * is a real mouse click at the row's own coordinates (a synthesized `el.click()` would skip
- * exactly the overlay bugs this suite exists to catch).
+ * is a real mouse click (a synthesized `el.click()` would skip exactly the overlay bugs this suite
+ * exists to catch), and on the row, never at a measured point: a deleted file's row can leave the
+ * tree in between, and the click then opens the file below.
  */
 export async function openViaTree(page, rootPath, relParts) {
   await showRightView(page, 'files');
@@ -267,7 +268,7 @@ export async function openViaTree(page, rootPath, relParts) {
     // A reveal can leave a directory expanded with the leaf still unmounted below the window;
     // clicking it then would collapse it.
     if (level !== leaf && at.expanded) continue;
-    await page.mouse.click(at.x, at.y);
+    await rowOf(page, at.path).click({ position: ROW_POINT });
     if (level !== leaf) {
       await page.waitForFunction(
         (want) =>
@@ -284,7 +285,7 @@ export async function openViaTree(page, rootPath, relParts) {
   if (!at) throw new Error(`openViaTree: leaf row ${leaf} never appeared`);
   // Double-click, i.e. PIN the tab. A single click opens a preview tab, which the next open
   // replaces in place — that alone would hide a duplicate-tab bug from row 42.
-  await page.mouse.dblclick(at.x, at.y);
+  await rowOf(page, at.path).dblclick({ position: ROW_POINT });
   await page.waitForFunction(
     (want) =>
       Array.from(document.querySelectorAll('.tabbar [role="tab"]')).some(
@@ -298,6 +299,11 @@ export async function openViaTree(page, rootPath, relParts) {
   );
   return leaf;
 }
+
+/** Left of the buttons a row shows under the pointer. */
+const ROW_POINT = { x: 24, y: 10 };
+
+const rowOf = (page, path) => page.locator(`.filerow[data-path=${JSON.stringify(path)}]`).first();
 
 /**
  * Locate one tree row by `data-path`, scanning the virtualized list: only rows intersecting the
@@ -315,8 +321,7 @@ async function findRow(page, wantPath, passes = 3) {
       const b = row.getBoundingClientRect();
       return b.height > 0
         ? {
-            x: b.left + 24,
-            y: b.top + b.height / 2,
+            path: row.dataset.path,
             expanded: row.getAttribute('aria-expanded') === 'true',
           }
         : null;

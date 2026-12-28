@@ -357,18 +357,24 @@ export function createAppControlHandlers(
    * on a program's own exit. A ready owner window runs the renderer's close, which keeps the
    * unsaved-changes guard; otherwise the domain closes it.
    */
-  const closeRouted = async (
+  const routeClose = async (
     sessionId: string,
     closedBy: CloseOpener | undefined,
     ctx: ControlCallContext,
-    names = true,
+    names: boolean,
   ): Promise<Result<CloseSessionOutput>> => {
     const before = staleCurrent(ctx);
     if (before) return before;
     const domainClose = async (): Promise<Result<CloseSessionOutput>> => {
       const current = staleCurrent(ctx);
       if (current) return current;
-      const result = await deps.closeSession(sessionId, closedBy ? { closedBy } : {});
+      const closing = deps.closeSession(sessionId, closedBy ? { closedBy } : {});
+      if (closedBy?.sessionId === sessionId) {
+        // It ends only after this call was answered, so the call can't wait for it.
+        closing.catch((error) => deps.warn('self close failed', { sessionId, error }));
+        return { ok: true, value: { closed: sessionId } };
+      }
+      const result = await closing;
       if (!result.ok) return fail(result.code, result.message);
       return { ok: true, value: { closed: sessionId } };
     };
@@ -406,6 +412,24 @@ export function createAppControlHandlers(
           : `unsaved changes in ${v.unsaved.length} of its files`,
       );
     return { ok: true, value: { closed: sessionId } };
+  };
+
+  const closeRouted = async (
+    sessionId: string,
+    closedBy: CloseOpener | undefined,
+    ctx: ControlCallContext,
+    names = true,
+  ): Promise<Result<CloseSessionOutput>> => {
+    if (closedBy?.sessionId !== sessionId) return routeClose(sessionId, closedBy, ctx, names);
+    deps.closesItself(sessionId, true);
+    let closed = false;
+    try {
+      const result = await routeClose(sessionId, closedBy, ctx, names);
+      closed = result.ok;
+      return result;
+    } finally {
+      if (!closed) deps.closesItself(sessionId, false);
+    }
   };
 
   const windowReadyOf = (sessionId: string): boolean => {

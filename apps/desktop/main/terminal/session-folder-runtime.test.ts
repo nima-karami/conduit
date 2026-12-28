@@ -107,8 +107,8 @@ describe('SessionFolderRuntime (core)', () => {
     h.rt.onFoldersChanged((id) => h.events.push(`hook:${id}`));
     h.rt.foldersChanged('a');
     expect(h.events).toEqual(['scan:a', 'hook:a']);
-    expect(h.logs).toHaveLength(1);
-    expect(h.logs[0]).toMatch(/^warn:.*boom/);
+    expect(h.logs).toEqual(['warn:onFoldersChanged listener failed']);
+    expect(h.logData).toEqual([{ sessionId: 'a', error: new Error('boom') }]);
   });
 
   it('created rescans', () => {

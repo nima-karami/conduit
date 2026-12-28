@@ -408,7 +408,8 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
       return { ok: true };
     } catch (error) {
       saveErrors.set(kind, `${kind} could not be saved`);
-      deps.warn(`${kind}.json could not be saved; retry explicitly`, error);
+      if (kind === 'policy') deps.warn('policy.json could not be saved; retry explicitly', error);
+      else deps.warn('grants.json could not be saved; retry explicitly', error);
       return { ok: false, error: 'save-failed' };
     }
   }
@@ -423,7 +424,7 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
       backupWarning = null;
     } catch (error) {
       backupWarning = 'Permissions were saved, but their backup could not be saved';
-      deps.warn(backupWarning, error);
+      deps.warn('Permissions were saved, but their backup could not be saved', error);
       if (notifyFailure) deps.onChanged();
     }
   }
@@ -602,11 +603,8 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     }
     if (parsed.kind === 'bad') {
       const reason = parsed.reason;
-      deps.warn(
-        reason === 'newer'
-          ? 'policy.last-good.json is from a newer version'
-          : 'policy.last-good.json is unreadable',
-      );
+      if (reason === 'newer') deps.warn('policy.last-good.json is from a newer version');
+      else deps.warn('policy.last-good.json is unreadable');
       return { kind: 'bad', reason: reason === 'newer' ? 'newer' : 'unreadable' };
     }
     return { kind: 'ok', policy: parsed.file };
@@ -615,9 +613,8 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
   // Fail closed: an unreadable file never means an empty or a widened policy. The last copy
   // this server read or wrote stays in force, read-only; with none, every session is Observer.
   // `lost` is set when policy.json is missing and the saved copy is the reason we failed closed.
-  function unreadablePolicy(why: string, e?: unknown, lost?: LastGoodFault): void {
+  function unreadablePolicy(why: string, lost?: LastGoodFault): void {
     policyWritable = false;
-    deps.warn(`${why}; policy is read-only and not saved`, e);
     const good = readLastGood();
     const usable = good.kind === 'ok' ? good.policy : null;
     saveErrors.set(
@@ -660,7 +657,8 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     try {
       text = deps.policyIo.read();
     } catch (e) {
-      unreadablePolicy('policy.json could not be read', e);
+      unreadablePolicy('policy.json could not be read');
+      deps.warn('policy.json could not be read; policy is read-only and not saved', e);
       return;
     }
     if (text === null) {
@@ -672,10 +670,9 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
         return;
       }
       if (good.kind === 'bad') {
-        unreadablePolicy(
-          'policy.json is missing and the saved copy is unusable',
-          undefined,
-          good.reason,
+        unreadablePolicy('policy.json is missing and the saved copy is unusable', good.reason);
+        deps.warn(
+          'policy.json is missing and the saved copy is unusable; policy is read-only and not saved',
         );
         return;
       }
@@ -710,6 +707,11 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
             ? 'policy.json is from a newer version'
             : 'policy.json is unreadable',
       );
+      if ('duplicateProfileId' in parsed)
+        deps.warn('policy.json has a duplicate profile ID; policy is read-only and not saved');
+      else if (parsed.reason === 'newer')
+        deps.warn('policy.json is from a newer version; policy is read-only and not saved');
+      else deps.warn('policy.json is unreadable; policy is read-only and not saved');
       return;
     }
     file = parsed.file;
@@ -729,11 +731,9 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     const parsed = parseGrantsFile(text);
     if (!parsed.ok) {
       grantsWritable = false;
-      deps.warn(
-        parsed.reason === 'newer'
-          ? 'grants.json is from a newer version; grants are read-only and not saved'
-          : 'grants.json is unreadable; grants are read-only and not saved',
-      );
+      if (parsed.reason === 'newer')
+        deps.warn('grants.json is from a newer version; grants are read-only and not saved');
+      else deps.warn('grants.json is unreadable; grants are read-only and not saved');
       return;
     }
     grants.load(parsed.file.grants);

@@ -33,7 +33,10 @@ function createDesktopCloud(bridge: DesktopNetwork): CloudCaller {
 }
 export function createDesktopHost(
   bridge: DesktopNetwork,
-  events: Pick<Parameters<typeof createTransport>[0], 'closeViews' | 'closeSession' | 'terminal'>,
+  events: Pick<
+    Parameters<typeof createTransport>[0],
+    'closeViews' | 'closeSession' | 'terminal' | 'log'
+  >,
   install: (transport: ReturnType<typeof createTransport>) => () => void,
 ) {
   const cloud = createDesktopCloud(bridge);

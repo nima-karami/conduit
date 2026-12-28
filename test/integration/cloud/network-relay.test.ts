@@ -5,12 +5,14 @@ import { Aedes } from 'aedes';
 import { connectAsync, type MqttClient } from 'mqtt';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
+import { captureCloudLog } from '../../helpers/cloud-log';
 import { createFixture } from './network-fixture';
 
 let f: Awaited<ReturnType<typeof createFixture>>;
 const clients: MqttClient[] = [];
 let broker: Aedes;
 let heartbeat: (() => void) | undefined;
+let summaries: (() => void)[];
 beforeEach(async () => {
   const intervals = vi.spyOn(globalThis, 'setInterval');
   const listening = vi.spyOn(Aedes.prototype, 'listen');
@@ -21,6 +23,9 @@ beforeEach(async () => {
     broker = instance;
   } finally {
     heartbeat = intervals.mock.calls.find(([, ms]) => ms === 7500)?.[0] as (() => void) | undefined;
+    summaries = intervals.mock.calls.flatMap(([run, ms]) =>
+      ms === 300_000 || ms === 3_600_000 ? [run as () => void] : [],
+    );
     intervals.mockRestore();
     listening.mockRestore();
   }
@@ -59,6 +64,19 @@ async function receive(client: MqttClient) {
   return JSON.parse(payload.toString());
 }
 const ciphertext = 'header..0123456789abcdef.ciphertext.0123456789abcdefghijkl';
+it('puts its live connections, its refusals and the bytes it sent in the summaries', async () => {
+  const { a } = f;
+  using log = captureCloudLog();
+  await connect(a.device, a.token);
+  await expect(connect(a.machine, 'x'.repeat(43))).rejects.toThrow();
+  for (const summary of summaries) summary();
+  expect(log.of('health.summary')[0].attributes).toMatchObject({
+    relayConnections: 1,
+    relayRefused: 1,
+  });
+  // The least that MQTT sends: the answers to a connection and a subscription.
+  expect(log.of('traffic.summary')[0].attributes?.relayBytes).toBeGreaterThanOrEqual(9);
+});
 it('refuses unknown paths, preserves the sender, rechecks grants and revokes a channel in under five seconds', async () => {
   const { a, b, invite, network } = f;
   await invite(b, 'Guest');
@@ -306,8 +324,8 @@ it('only notifies readers of affected machines and pushes offline presence', asy
   expect(events[1]).toEqual([]);
 });
 
-// The Cloud derives `online` from the clock, so a read made after the 45 s and before the tick
-// already says offline and becomes what the next change is compared with.
+// A read made after the 45 s and before the tick already says offline and becomes what the next
+// change is compared with.
 it('tells a reader its machine went offline even when the device read just before the tick', async () => {
   const { a } = f;
   const reader = await connect(a.device, a.token);
@@ -338,6 +356,40 @@ it('tells a reader its machine went offline even when the device read just befor
     { timeout: 3000 },
   );
 });
+
+it('tells a reader its machine went offline when the 45 s end while the device reads', async () => {
+  const { a } = f;
+  const reader = await connect(a.device, a.token);
+  const events: unknown[] = [];
+  await reader.c.subscribeAsync(relayTopics.notices(reader.id), { qos: 1 });
+  reader.c.on('message', (_, data) => events.push(JSON.parse(data.toString())));
+  await a.call('GET directory');
+  const hears = (online: boolean) =>
+    vi.waitFor(
+      () => expect(events).toContainEqual(expect.objectContaining({ t: 'presence', online })),
+      { timeout: 3000 },
+    );
+  const now = f.ctx.clock;
+  // Time passes with every look at the clock, so each round ends the 45 s at another step of the read.
+  for (let left = 1; left <= 8; left++) {
+    events.length = 0;
+    await a.engine('POST heartbeat', {
+      report: randomUUID(),
+      last: true,
+      sessions: [],
+      connections: [],
+      machine: { name: 'live', form: 'lite', agents: [], remoteAccess: true, version: '1' },
+    });
+    await hears(true);
+    f.elapse(45_000 - left);
+    let passed = 0;
+    f.ctx.clock = () => now() + passed++;
+    await a.call('GET directory');
+    f.ctx.clock = now;
+    f.advance(left);
+    await hears(false);
+  }
+}, 15_000);
 
 import { createNetworkRelay, createPacer, createPendingSockets } from '../../../apps/cloud/relay';
 

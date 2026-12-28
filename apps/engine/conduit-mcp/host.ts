@@ -95,6 +95,7 @@ import {
   isCloudTool,
   isLibraryTool,
   isMessagingTool,
+  isRecord,
   isRequestTool,
   isToolName,
   NOT_IN_SESSION_HINT,
@@ -264,6 +265,7 @@ import { createRequestNotices } from './requests/request-notices';
 import { createRequestService, type RequestService } from './requests/request-service';
 import type { QuestionMessage, SessionNeedsYou } from './requests/request-sources';
 import { createScreenToolHandlers } from './screen-tools';
+import { createSelfCloses } from './self-close';
 import { assignHandle, createSessionRegistry } from './session-registry';
 import {
   clampWaitTimeout,
@@ -431,6 +433,8 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   onInstallChanged(): void;
   /** Input the host writes outside the PTY writer (the add-dir paste): it is a draft too. */
   noteHostInput(sessionId: string, data: string): void;
+  /** see LaunchPort.closeHeard */
+  closeHeard(sessionId: string): Promise<void> | null;
   onSessionDeleted(sessionId: string): Promise<void>;
   /** A closeWhenDone session's program exited on its own; closes it through close_session's routing. */
   closeWhenDone(sessionId: string): Promise<void>;
@@ -730,6 +734,12 @@ function base32(bytes: Uint8Array): string {
   return out;
 }
 
+/** What a warning came with: its fields, or whatever was thrown. */
+const warningData = (value: unknown): Record<string, unknown> | undefined => {
+  if (value === undefined) return undefined;
+  return isRecord(value) && !(value instanceof Error) ? value : { error: value };
+};
+
 const handlePrefix = (h: Handle) => h.replace(/-\d+$/, '');
 
 /** What puts something in front of a person. */
@@ -829,6 +839,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   /** Requests each connection is still answering, and the ones to close once that reaches 0. */
   const answering = new Map<number, number>();
   const draining = new Set<number>();
+  const selfCloses = createSelfCloses({ setTimer, clearTimer });
   /** The tool-name key each connection last listed; list_changed fires only when it moves. */
   const lastListed = new Map<number, string>();
   const launchDir = path.join(deps.dir, LAUNCH_DIR);
@@ -1091,7 +1102,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       text = fs.readFileSync(handlesFile, 'utf8');
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        deps.log.warn('conduit-mcp', 'handles.json unreadable', { err: String(err) });
+        deps.log.warn('conduit-mcp', 'handles.json unreadable', { error: err });
       }
     }
     counters = parseHandleCounters(text);
@@ -1356,10 +1367,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     now,
     newId: () => `r_${base32(randomBytes(8))}`,
     ...requestTimers,
-    warn: (message, data) =>
-      deps.log.warn('conduit-mcp', message, {
-        detail: data instanceof Error ? String(data) : data,
-      }),
+    warn: (message, data) => deps.log.warn('conduit-mcp', message, warningData(data)),
     stampOf: (sessionId) => {
       const seen = new Set<string>([sessionId]);
       let lead = sessionId;
@@ -1673,7 +1681,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       return Promise.resolve(onFinal(outcome)).catch((err: unknown) => {
         deps.log.warn('conduit-mcp', 'notice late echo outcome callback failed', {
           sessionId,
-          err: String(err),
+          error: err,
         });
       });
     };
@@ -1744,7 +1752,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         await sleep(LATE_ECHO_POLL_MS);
       }
     })().catch((err: unknown) => {
-      deps.log.warn('conduit-mcp', 'notice late echo failed', { sessionId, err: String(err) });
+      deps.log.warn('conduit-mcp', 'notice late echo failed', { sessionId, error: err });
       void finish('withheld');
     });
   };
@@ -1817,7 +1825,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           r.lastNoticeAt = now();
           if (handle) dispatch({ t: 'notice-submitted', handle });
           confirmSubmit(sessionId, adapter, handle).catch((err: unknown) => {
-            deps.log.warn('conduit-mcp', 'notice confirm failed', { sessionId, err: String(err) });
+            deps.log.warn('conduit-mcp', 'notice confirm failed', { sessionId, error: err });
           });
         }
         return onOutcome?.(finalOutcome);
@@ -1827,7 +1835,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (outcome === 'submitted' && handle) dispatch({ t: 'notice-submitted', handle });
     if (outcome === 'submitted' && typedFor) {
       confirmSubmit(sessionId, typedFor, handle).catch((err: unknown) => {
-        deps.log.warn('conduit-mcp', 'notice confirm failed', { sessionId, err: String(err) });
+        deps.log.warn('conduit-mcp', 'notice confirm failed', { sessionId, error: err });
       });
     }
     await onOutcome?.(outcome);
@@ -1860,7 +1868,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       fs.mkdirSync(deps.dir, { recursive: true });
       atomicWriteFileSync(handlesFile, serializeHandleCounters(a.counters));
     } catch (err) {
-      deps.log.error('conduit-mcp', 'handles.json write failed', { err: String(err) });
+      deps.log.error('conduit-mcp', 'handles.json write failed', { error: err });
       rt(sessionId).unavailable = 'launch-io';
       scheduleBroadcast();
       return null;
@@ -2085,7 +2093,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           else if (!sent.ok || !sent.value.recipients.some((r) => r.status === 'queued'))
             w.retryAt = now() + 30_000;
         } catch (err) {
-          deps.log.warn('conduit-mcp', 'startup check failed', { sessionId, err: String(err) });
+          deps.log.warn('conduit-mcp', 'startup check failed', { sessionId, error: err });
         } finally {
           w.inFlight = false;
         }
@@ -2106,6 +2114,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
 
   const controlDeps: ControlDeps = {
     ...deps.domain,
+    closesItself: (sessionId, going) =>
+      going ? selfCloses.begin(sessionId) : selfCloses.end(sessionId),
     selfName: () => deps.network?.selfName() ?? 'this machine',
     activateSession: (sessionId, raise) => {
       const chosen = deps.showWindow(wantedBy(sessionId));
@@ -2252,7 +2262,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
                 : {}),
             };
           } catch (err) {
-            deps.log.warn('conduit-mcp', 'startup check failed', { sessionId, err: String(err) });
+            deps.log.warn('conduit-mcp', 'startup check failed', { sessionId, error: err });
             return { startup: 'starting' };
           }
         })(),
@@ -2334,7 +2344,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
   const permissionMachines = createPermissionMachines(
     createPolicyIo(path.join(deps.dir, 'machines.json')),
-    (error) => deps.log.warn('conduit-mcp', 'Machine names', { error: String(error) }),
+    (error) => deps.log.warn('conduit-mcp', 'machines.json not read or saved', { error }),
   );
   const knownMachineName = (machineId: string): string | undefined =>
     deps.network?.ownLinkName(machineId);
@@ -2358,7 +2368,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     monotonicNow: () => performance.now(),
     newId: () => randomBytes(12).toString('hex'),
     ...requestTimers,
-    warn: (message, error) => deps.log.warn('conduit-mcp', message, { error: String(error) }),
+    warn: (message, data) => deps.log.warn('conduit-mcp', message, warningData(data)),
     legacy: () => ({
       ...deps.domain.toolPolicy(),
       sessions: deps.sessions.list().map((s) => ({
@@ -3465,7 +3475,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             return { ok: true as const, value: { guide: fs.readFileSync(deps.guidePath, 'utf8') } };
           }
         } catch (err) {
-          deps.log.warn('conduit-mcp', 'guide read failed', { err: String(err) });
+          deps.log.warn('conduit-mcp', 'guide read failed', { error: err });
         }
         return {
           ok: false as const,
@@ -4151,7 +4161,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             timeout,
           ]);
         } catch (e) {
-          deps.log.debug('conduit-mcp', 'library index unavailable', { err: String(e) });
+          deps.log.debug('conduit-mcp', 'library index unavailable', { error: e });
         } finally {
           clearTimeout(timer);
         }
@@ -4174,11 +4184,16 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       },
       call: (name, args, ctx) => {
         const sessionId = current();
-        return callTool(sessionId, name, args, {
+        const called = callTool(sessionId, name, args, {
           ...ctx,
           connId: conn.id,
           isCurrent: () =>
             sessionId !== null && current() === sessionId && conns.get(conn.id) === conn,
+        });
+        if (sessionId === null || name !== 'close_session') return called;
+        return called.finally(() => {
+          // The answer is written in the microtasks after this one, so the ping follows it.
+          setImmediate(() => selfCloses.ask(sessionId, (line) => conn.send(line)));
         });
       },
       cancelled: (requestId) => {
@@ -4190,6 +4205,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       },
     });
     conn.onLine((line) => {
+      if (selfCloses.take(line)) return;
       const initFor = current();
       const initName = initFor === null ? undefined : initializeClientName(line);
       const initializing = initName !== undefined;
@@ -4220,7 +4236,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               scheduleBroadcast();
             }
           },
-          (err) => deps.log.error('conduit-mcp', 'request failed', { err: String(err) }),
+          (err) => deps.log.error('conduit-mcp', 'request failed', { error: err }),
         )
         .finally(() => {
           const n = answering.get(conn.id);
@@ -4238,6 +4254,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           handle: handleOf(connectedAs),
         });
       }
+      if (resolved) selfCloses.end(resolved);
       flow.connectionClosed(conn.id);
       sessionWaits.cancel((w) => w.key.connId === conn.id);
       requestService.cancelCalls((w) => w.key.connId === conn.id);
@@ -4474,7 +4491,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         fs.promises.rm(f, { force: true }).catch((err: unknown) => {
           deps.log.warn('conduit-mcp', 'launch config not removed', {
             sessionId,
-            err: String(err),
+            error: err,
           });
         }),
       ),
@@ -4544,7 +4561,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       const ret = await store.enforceRetention(new Date(now()));
       if (!ret.ok) deps.log.warn('conduit-mcp', 'retention failed', { code: ret.error.code });
     } else {
-      deps.log.warn('conduit-mcp', 'store load failed', { message: r.error.message });
+      deps.log.warn('conduit-mcp', 'store load failed', { code: r.error.code });
     }
     loading = false;
     scheduleBroadcast();
@@ -4619,7 +4636,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         // One unreadable screen must not skip the other sessions or the notifier this tick.
         deps.log.warn('conduit-mcp', 'stuck screen read failed', {
           sessionId: s.id,
-          err: String(err),
+          error: err,
         });
         continue;
       }
@@ -4740,7 +4757,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       }
       cancelLateEcho(sessionId);
       deps.tokens.revoke({ sessionId }).catch((err: unknown) => {
-        deps.log.warn('conduit-mcp', 'token not revoked', { sessionId, err: String(err) });
+        deps.log.warn('conduit-mcp', 'token not revoked', { sessionId, error: err });
       });
       closeConnectionsOf(sessionId);
       void removeConfig(sessionId);
@@ -4802,7 +4819,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           await fs.promises.rm(launchDir, { recursive: true, force: true });
           if (!stopped) await fs.promises.mkdir(launchDir, { recursive: true });
         } catch (err) {
-          deps.log.warn('conduit-mcp', 'launch dir sweep failed', { err: String(err) });
+          deps.log.warn('conduit-mcp', 'launch dir sweep failed', { error: err });
         }
       })();
       await startupSweep;
@@ -4825,7 +4842,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         } else endpointReady = true;
       } catch (err) {
         endpointReady = false;
-        deps.log.error('conduit-mcp', 'endpoint listen threw', { err: String(err) });
+        deps.log.error('conduit-mcp', 'endpoint listen threw', { error: err });
       } finally {
         settleEndpoint();
       }
@@ -4846,7 +4863,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         tickTimer = setInterval(() => {
           if (activeTick) return;
           tick().catch((err: unknown) => {
-            deps.log.error('conduit-mcp', 'notice tick failed', { err: String(err) });
+            deps.log.error('conduit-mcp', 'notice tick failed', { error: err });
           });
         }, tickMs);
         tickTimer.unref?.();
@@ -4932,7 +4949,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           atomicWriteFileSync(settings.file, settings.json);
         } catch (error) {
           deps.log.error('conduit-mcp', 'identity hook settings write failed', {
-            err: String(error),
+            error,
           });
           return unavailable('launch-io');
         }
@@ -4975,7 +4992,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           if (wiring.settingsJson !== null)
             atomicWriteFileSync(settingsFileOf(sessionId), wiring.settingsJson);
         } catch (err) {
-          deps.log.error('conduit-mcp', 'launch config write failed', { err: String(err) });
+          deps.log.error('conduit-mcp', 'launch config write failed', { error: err });
           return unavailable('launch-io');
         }
       }
@@ -5087,7 +5104,10 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       }
     },
 
+    closeHeard: (sessionId) => selfCloses.heard(sessionId),
+
     async onSessionDeleted(sessionId) {
+      selfCloses.end(sessionId);
       startupWatches.delete(sessionId);
       stuckFeed.delete(sessionId);
       deleting.add(sessionId);
@@ -5126,7 +5146,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         } catch (e) {
           deps.log.warn('conduit-mcp', 'library session cleanup failed', {
             sessionId,
-            err: String(e),
+            error: e,
           });
         }
         deleting.delete(sessionId);

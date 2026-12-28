@@ -8,7 +8,7 @@ import type { createTerminalService } from './terminal';
 
 type Deps = Pick<
   Parameters<typeof acceptChannel>[0],
-  'resolve' | 'open' | 'dropped' | 'refusedAudit'
+  'resolve' | 'open' | 'dropped' | 'refusedAudit' | 'log'
 > & {
   peer: NetworkPeer;
   access: ReturnType<typeof createAccessCheck>;
@@ -27,6 +27,7 @@ export function createSessionRelay(deps: Deps) {
     resolve: deps.resolve,
     dropped: deps.dropped,
     refusedAudit: deps.refusedAudit,
+    log: deps.log,
     open(channel, who, files) {
       switch (channel.kind) {
         case 'terminal':

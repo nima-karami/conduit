@@ -61,6 +61,7 @@ function world(over: Partial<ControlDeps> = {}) {
       calls.push(`openFile ${req.path}`);
       return { sessionId: req.callerSessionId ?? 'none' };
     },
+    closesItself: () => {},
     closeSession: async () => ({ ok: true }),
     claimHandle: () => null,
     now: () => 0,

@@ -187,7 +187,20 @@ function redactDiagnostic(message: unknown): string {
   );
 }
 
-/** electron-updater puts stacks, URLs and response headers in its messages; those go to the log. */
+function httpStatus(err: unknown): number {
+  if (!(err instanceof Error)) return Number.NaN;
+  return 'statusCode' in err
+    ? Number(err.statusCode)
+    : Number(/HttpError: (\d{3})\b/.exec(err.message)?.[1]);
+}
+
+/** What of a failed update is logged: the text quotes URLs and response headers. */
+function failureFacts(err: unknown) {
+  const net = err instanceof Error ? /net::ERR_[A-Z_]+/.exec(err.message)?.[0] : undefined;
+  return { error: err, status: httpStatus(err) || undefined, net };
+}
+
+/** electron-updater puts stacks, URLs and response headers in its messages. */
 function updateErrorMessage(err: unknown, installing: boolean): string {
   const message = err instanceof Error ? err.message : String(err);
   if (
@@ -197,10 +210,7 @@ function updateErrorMessage(err: unknown, installing: boolean): string {
   )
     return "Conduit couldn't reach the update server. Check your connection and try again.";
   const code = err instanceof Error && 'code' in err ? String(err.code) : '';
-  const status =
-    err instanceof Error && 'statusCode' in err
-      ? Number(err.statusCode)
-      : Number(/HttpError: (\d{3})\b/.exec(message)?.[1]);
+  const status = httpStatus(err);
   if (status === 404 || /^ERR_UPDATER_(?:CHANNEL_FILE|ZIP_FILE|ASSET)_NOT_FOUND$/.test(code))
     return "The update files aren't available yet. Try again later.";
   if (status >= 400) return 'The update server returned an error. Try again later.';
@@ -220,7 +230,7 @@ async function openSystemInstaller(
   if (handler.status !== 0) {
     onEvent('deb-installer-open-failed', {
       reason: 'handler-query-failed',
-      error: redactDiagnostic(handler.stderr),
+      stderr: redactDiagnostic(handler.stderr),
     });
     return null;
   }
@@ -235,7 +245,7 @@ async function openSystemInstaller(
   }
   const error = await shell.openPath(file);
   if (error) {
-    onEvent('deb-installer-open-failed', { reason: 'open-failed', error: redactDiagnostic(error) });
+    onEvent('deb-installer-open-failed', { reason: 'open-failed' });
     return null;
   }
   return name;
@@ -406,7 +416,7 @@ export function initUpdater(
     }
     if (kind === 'refused') {
       macInstallRequested = false;
-      onEvent('refused', { version: pendingVersion, message: redactDiagnostic(err.message) });
+      onEvent('refused', { version: pendingVersion, error: err });
       send({
         type: 'updateStatus',
         status: 'refused',
@@ -474,6 +484,7 @@ export function initUpdater(
     if (!result?.downloadPromise) return;
     const mine = {
       cancel: () => result.cancellationToken?.cancel(),
+      // The updater's `error` event reports it.
       done: result.downloadPromise.catch(() => {}),
     };
     download = mine;
@@ -503,7 +514,7 @@ export function initUpdater(
         send({ type: 'updateStatus', status: choice.none ? 'no-preview' : 'up-to-date' });
       }
     } catch (error) {
-      onEvent('error', { message: redactDiagnostic(error) });
+      onEvent('error', failureFacts(error));
       if (stopped || isReady()) return;
       send({ type: 'updateStatus', status: 'error', message: updateErrorMessage(error, false) });
     }
@@ -615,7 +626,7 @@ export async function handleUpdaterError(err: unknown, ctx: UpdaterErrorContext)
       } catch (error) {
         ctx.onEvent('deb-installer-open-failed', {
           reason: 'exception',
-          error: redactDiagnostic(error),
+          error,
         });
       }
     }
@@ -628,7 +639,7 @@ export async function handleUpdaterError(err: unknown, ctx: UpdaterErrorContext)
     });
     return;
   }
-  ctx.onEvent('error', { message: redactDiagnostic(err instanceof Error ? err.message : err) });
+  ctx.onEvent('error', failureFacts(err));
   ctx.send({
     type: 'updateStatus',
     status: 'error',

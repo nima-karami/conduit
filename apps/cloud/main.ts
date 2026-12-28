@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { networkTransaction } from '@conduit/node-support/database';
 import { isCloudOrigin } from '@conduit/protocol/network/cloud-caller';
 import { parseStrictJson } from '@conduit/protocol/strict-json';
-import fastify, { type FastifyRequest } from 'fastify';
+import fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { createDirectoryModule } from './directory/module';
 import { createRouting } from './directory/snapshots';
@@ -13,8 +13,17 @@ import { createContext, type Mailer } from './identity/accounts';
 import { createSigner } from './identity/devices';
 import { createIdentityModule } from './identity/module';
 import type { Providers } from './identity/providers';
-import { check, cookie, createLimiter, errors, hash, setCookie } from './identity/sessions';
+import {
+  check,
+  cookie,
+  createLimiter,
+  errors,
+  Failure,
+  hash,
+  setCookie,
+} from './identity/sessions';
 import { createLibraryModule } from './library/module';
+import { cloudLog, recordCrashes } from './log';
 import { createMailer } from './mail/email';
 import { createMailModule } from './mail/module';
 import type { CloudContext, CloudModule } from './module';
@@ -26,12 +35,14 @@ import { RecoveryDatabase, trackRemovals } from './operations/removals';
 import { createPeopleModule } from './people/module';
 import { createNetworkRelay } from './relay';
 import { type RequestLimits, requestSlots } from './request-slots';
+import { trackRequests } from './requests';
 
 export function startProductionCloud(options: Omit<Parameters<typeof startCloud>[0], 'modules'>) {
   return startCloud({ ...options, modules: [createLibraryModule] });
 }
 
 export async function runServer(args: string[]) {
+  recordCrashes();
   if (args.length !== 2 || args[0] !== '--config') throw Error('Expected --config <file>');
   const provider = z.strictObject({
     issuer: z.string().optional(),
@@ -62,7 +73,7 @@ export async function runServer(args: string[]) {
       throw error;
     }
   }
-  console.log(JSON.stringify({ status: 'ready', port: Number(new URL(server.url).port) }));
+  cloudLog.event('cloud.ready', { port: Number(new URL(server.url).port) });
   const stop = () => {
     if (stopping) return;
     stopping = true;
@@ -70,7 +81,7 @@ export async function runServer(args: string[]) {
     void server
       .close()
       .catch((error: unknown) => {
-        reportFault(error);
+        reportFault('stop', error);
         process.exitCode = 1;
       })
       .finally(() => {
@@ -116,6 +127,8 @@ export async function startCloud(options: {
     http: { headersTimeout: 10000, connectionsCheckingInterval: 1000 },
   });
   app.server.maxConnections = 2000;
+  // Ahead of every hook and route, so that no refusal goes uncounted.
+  const requests = trackRequests(app, cloudLog);
   // Browsers connect ahead of need. Node counts such a connection as busy, so a stop would wait for it.
   const unused = new Set<Socket>();
   let stopping = false;
@@ -135,16 +148,18 @@ export async function startCloud(options: {
   });
   const limit = createLimiter(options.clock ?? Date.now);
   let pinning = false;
-  const blocked = (req: FastifyRequest) =>
-    pinning &&
-    req.routeOptions.url !== '/v2/heartbeat' &&
-    (req.method !== 'GET' || req.url.startsWith('/v2/auth/'));
+  function refuseWhilePinned(req: FastifyRequest, reply: FastifyReply) {
+    if (!pinning || req.routeOptions.url === '/v2/heartbeat') return;
+    if (req.method === 'GET' && !req.url.startsWith('/v2/auth/')) return;
+    requests.deliberate(reply.raw);
+    throw new Failure('cloud_unreachable');
+  }
   let backingUp: Promise<void> | undefined;
   const running = new Set<Promise<unknown>>();
   app.addHook('onRoute', (route) => {
     const handler = route.handler;
     route.handler = async function (req, reply) {
-      check(!blocked(req), 'cloud_unreachable');
+      refuseWhilePinned(req, reply);
       const task = Promise.resolve().then(() => handler.call(this, req, reply));
       running.add(task);
       try {
@@ -154,8 +169,8 @@ export async function startCloud(options: {
       }
     };
   });
-  app.addHook('onRequest', async (req) => {
-    check(!blocked(req), 'cloud_unreachable');
+  app.addHook('onRequest', async (req, reply) => {
+    refuseWhilePinned(req, reply);
     limit(req);
   });
   requestSlots(app, options.requestLimits);
@@ -202,6 +217,7 @@ export async function startCloud(options: {
         journal?.close();
       } finally {
         db.close();
+        cloudLog.close();
       }
     }
   });
@@ -216,7 +232,15 @@ export async function startCloud(options: {
     modules.push(createIdentityModule(ctx, { ...options, signer, emit, mailer }));
     modules.push(createPeopleModule(ctx, { ...options, emit, mailer }));
     modules.push(createDirectoryModule(ctx, { signer, origin, canRoute, relay: () => relay }));
-    modules.push(createMailModule(ctx, createRouting(ctx, true)), createHealthModule(ctx));
+    modules.push(createMailModule(ctx, createRouting(ctx, true)));
+    modules.push(
+      createHealthModule(ctx, {
+        data,
+        log: cloudLog,
+        requests: requests.counted,
+        relay: () => relay,
+      }),
+    );
     for (const create of options.modules ?? []) modules.push(create(ctx));
     networkTransaction(db, () => {
       db.exec('CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)');
@@ -248,7 +272,7 @@ export async function startCloud(options: {
         try {
           m.tick?.(clock());
         } catch (error) {
-          reportFault(error);
+          reportFault('tick', error);
         }
     };
     tick();

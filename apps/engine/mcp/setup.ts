@@ -115,8 +115,7 @@ export function createAgentSetup(
       }
       return entries;
     } catch (error) {
-      if (setupError(error) !== 'ENOENT')
-        warn('Cannot read setup install record', { error: String(error) });
+      if (setupError(error) !== 'ENOENT') warn('Cannot read setup install record', { error });
       return new Map();
     }
   };
@@ -214,7 +213,7 @@ export function createAgentSetup(
                 backupPath: before ? rule.backupPath : undefined,
               });
           } catch (error) {
-            warn('Cannot read agent permissions', { path: rule.path, error: String(error) });
+            warn('Cannot read agent permissions', { path: rule.path, error });
             action = 'skip';
             reason = 'unreadable';
           }
@@ -325,7 +324,7 @@ export function createAgentSetup(
       } catch (error) {
         warn('Cannot refresh agent setup item', {
           path: hook.status.path,
-          error: String(error),
+          error,
         });
       }
     }

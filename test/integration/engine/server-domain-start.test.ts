@@ -129,7 +129,7 @@ describe('server domain: sessions.start', () => {
     await expect(start(h, id)).rejects.toSatisfy((e: unknown) => isFault(e, 'unavailable'));
     expect(h.runtime.spawns).toHaveLength(0);
     expect(h.domain.sessions.get(id)).not.toHaveProperty('lastGeneration');
-    expect(h.logs.some((line) => line.includes('sessions.json write failed'))).toBe(true);
+    expect(h.logs.some((line) => line.includes('write failed sessions.json'))).toBe(true);
   });
 
   it('waits for the launch seam and prepares the launch before spawning with the same ids', async () => {
@@ -891,6 +891,21 @@ describe('server domain: restart, retry, discard, close', () => {
       ok: false,
       code: 'unknown_session',
     });
+  });
+
+  it('stops the program of a session that closes itself only once it has its answer', async () => {
+    const answer = Promise.withResolvers<void>();
+    const h = harness({ closeHeard: () => answer.promise });
+    const id = await h.create();
+    await start(h, id);
+    // The window's close can come before its answer to the call does.
+    const closed = h.call('sessions.remove', { sessionId: id });
+    await new Promise((r) => setImmediate(r));
+    expect(h.calls).not.toContain(`kill:${id}`);
+    answer.resolve();
+    await closed;
+    expect(h.calls).toContain(`kill:${id}`);
+    expect(h.domain.sessions.get(id)).toBeUndefined();
   });
 
   it('closing an unconfirmed session discards its launch instead of killing', async () => {

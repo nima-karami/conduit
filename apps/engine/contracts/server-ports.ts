@@ -175,6 +175,11 @@ export interface LaunchPort {
     spec: SpawnSpec,
     ids: LaunchIds,
   ): SpawnSpec;
+  /**
+   * Resolves once a session that closes itself has the answer to that call, or is out of time for
+   * it. null for every other session. Awaited before its program is stopped.
+   */
+  closeHeard(sessionId: string): Promise<void> | null;
   onSessionDeleted(sessionId: string): Promise<void>;
 }
 

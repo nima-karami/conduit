@@ -129,6 +129,11 @@ async function connect() {
         });
         continue;
       }
+      // Every MCP client answers a ping.
+      if (msg.method === 'ping') {
+        server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} })}\n`);
+        continue;
+      }
       const w = waiting.get(msg.id);
       if (w) {
         waiting.delete(msg.id);

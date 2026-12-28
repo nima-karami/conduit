@@ -233,7 +233,7 @@ export function createWindowNetwork(
                 emit({ t: 'data', id, body: data });
               }),
           );
-          break;
+          return { ok: true, value: ch.connectionId };
         }
         case 'send': {
           const ch = channels.get(input.id);

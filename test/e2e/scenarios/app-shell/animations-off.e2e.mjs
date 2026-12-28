@@ -4,6 +4,7 @@
  */
 import { assert, openSession, runScenario, settingsGone, showRightView } from '../../harness.mjs';
 import { sampleProject } from '../../helpers/sample-project.mjs';
+import { systemMotion } from '../../helpers/still.mjs';
 
 const watch = () => {
   window.__ran = [];
@@ -27,7 +28,7 @@ const settled = (page) =>
   });
 
 await runScenario('animations-off', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await systemMotion(page, 'no-preference');
   await openSession(page, { path: sampleProject() });
   const openSettings = async () => {
     await page.locator('.account').click();

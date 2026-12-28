@@ -23,6 +23,7 @@ import {
   showRightView,
 } from '../../harness.mjs';
 import { commitBase, git } from '../../helpers/changes-fixture.mjs';
+import { systemMotion } from '../../helpers/still.mjs';
 
 const NAME = 'tree-chevrons';
 const log = makeLog(NAME);
@@ -250,7 +251,7 @@ async function runTheme(theme) {
 
     // AC8 (Changes): collapse ref, Files, back. AC4 reads settled transforms, and a hidden
     // window does not advance CSS transitions, so motion is off while it reads (AC5 covers it).
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await systemMotion(page, 'reduce');
     await page.click(toggleSel('ref', 'Changes'));
     assert((await expanded(page, 'ref')) === 'false', t('AC8 ref collapsed on Changes'));
     await sleep(300);
@@ -261,7 +262,7 @@ async function runTheme(theme) {
     await page.click(toggleSel('ref', 'Files'));
     await sleep(300);
     const filesChevs = await chevStates(page);
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await systemMotion(page, 'no-preference');
     for (const c of [...changesChevs, ...filesChevs]) {
       assert(near(c.width, 12), t(`AC4 chevron 12px: ${c.width}`));
       assert(
@@ -284,9 +285,9 @@ async function runTheme(theme) {
     await page.click(toggleSel('ref', 'Files'));
 
     // AC5
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await systemMotion(page, 'reduce');
     const reduced = await page.$eval('.treechev', (c) => getComputedStyle(c).transitionDuration);
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await systemMotion(page, 'no-preference');
     const normal = await page.$eval('.treechev', (c) => getComputedStyle(c).transitionDuration);
     assert(reduced === '0s' && normal === '0.1s', t(`AC5 durations ${reduced} / ${normal}`));
 

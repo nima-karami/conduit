@@ -54,6 +54,27 @@ it('says what Windows answered when the check itself could not run', () => {
   }
 });
 
+it('tells a refusal, a timeout and any other failure apart by a code', () => {
+  const cases = [
+    [{ status: 3, stderr: '' }, 'STORAGE_UNSAFE'],
+    [{ status: null, code: 'ETIMEDOUT', stderr: '' }, 'STORAGE_CHECK_TIMED_OUT'],
+    // The refusal came just as the time ran out, and stays a refusal.
+    [{ status: 3, code: 'ETIMEDOUT', stderr: '' }, 'STORAGE_UNSAFE'],
+    [{ status: 1, stderr: 'no Get-Acl here' }, 'STORAGE_CHECK_FAILED'],
+    [{ status: null, code: 'ENOENT' }, 'STORAGE_CHECK_FAILED'],
+  ] as const;
+  for (const [failure, code] of cases) {
+    vi.mocked(execFileSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error('Command failed'), failure);
+    });
+    onWindows(() =>
+      expect(() => checkWindowsStorage('C:/data', [], 'identity')).toThrow(
+        expect.objectContaining({ code }),
+      ),
+    );
+  }
+});
+
 /** Runs it as on Windows, and tells what each start of PowerShell was asked for. */
 function onWindows(run: () => void) {
   const system = Object.getOwnPropertyDescriptor(process, 'platform');

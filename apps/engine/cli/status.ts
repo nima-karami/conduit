@@ -16,6 +16,7 @@ export interface Engine {
 }
 export async function acknowledgeRemovalWarning(api: Engine, state: LocalNetworkState) {
   if (state.removalWarning)
+    // The warning shows again next time.
     await api.acknowledgeRemovalWarning?.(state.removalWarning).catch(() => {});
 }
 export function describe(state: LocalNetworkState) {

@@ -24,6 +24,7 @@ import {
   type RemotePeer,
   reason,
   type TerminalEvent,
+  type TerminalLog,
   UNKNOWN,
   type Unsure,
 } from './remote-session';
@@ -136,6 +137,7 @@ type Options = {
   owner?(machine: string): boolean;
   closeSession?(id: string, reason: string): void;
   terminal?(id: string, event: TerminalEvent): void;
+  log?: TerminalLog;
 };
 /** A restore follows the workbench connection until the saved tab or its access goes away. */
 export type AttachFor = 'person' | 'app' | 'restore';
@@ -170,6 +172,7 @@ export function createTransport({
   terminal,
   owner,
   closeSession,
+  log,
 }: Options) {
   const listeners = new Set<Listener>();
   const snapshots = new Map<string, Extract<HostToWebview, { type: 'state' }>>();
@@ -499,6 +502,7 @@ export function createTransport({
       let reported = false;
       let letIn = false;
       const made = createRemoteSession(machine, peer, {
+        log,
         owner: () => owner?.(machine) ?? false,
         emit(event) {
           const shown = owner?.(machine) ? event : unobtrusive(event);
@@ -657,6 +661,7 @@ export function createTransport({
     for (const message of documents.get(machine)?.values() ?? []) session.post(message);
     for (const [, { again }] of waitingAt(machine)) if (again) session.post(again);
     const paths = visibility.get(machine);
+    // It fails when the connection drops again, and the next one sends it again.
     if (paths) void session.invoke('lsp:visible', paths).catch(() => {});
   }
   type DirectoryView = {

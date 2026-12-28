@@ -186,6 +186,7 @@ export async function uploadDroppedItems(
       if (!d.signal?.aborted)
         d.failed(source.name, error instanceof Error ? error.message : String(error));
     } finally {
+      // The machine clears what is left when its server starts again.
       if (staged) await d.upload({ ...at, entry: 'cancel' }).catch(() => {});
     }
   }

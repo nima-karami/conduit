@@ -63,6 +63,7 @@ function setup() {
     tasksChanged: vi.fn(),
     warn: vi.fn(),
     notCleared: vi.fn(),
+    notOpened: vi.fn(),
   } satisfies Partial<Deps>;
   return {
     deps,
@@ -125,6 +126,7 @@ it('letters go with the membership, also when the Cloud never answered, and a st
   await vi.waitFor(() => expect(here()).toBe(false));
   expect(foreign()).toBe(true);
   expect(deps.warn).not.toHaveBeenCalled();
+  expect(deps.notOpened).not.toHaveBeenCalled();
 });
 
 it('what is written while the connection closes is cleared too', async () => {
@@ -198,7 +200,7 @@ it('a connection that could not be set up leaves nothing open, and the next one 
   });
   const closed = heard.closed;
   be(randomUUID(), true);
-  await vi.waitFor(() => expect(deps.warn).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(deps.notOpened).toHaveBeenCalledOnce());
   expect(sizes()).toEqual([0, 0, 0]);
   expect(heard.closed).toBe(closed + 1);
   heard.refuse = false;

@@ -31,6 +31,7 @@ async function send(body: object, allow: boolean) {
   const channel: Channel = {
     kind: 'rpc',
     name: 'workbench',
+    connectionId: '',
     onMessage(listener) {
       deliver = listener;
     },

@@ -1,5 +1,8 @@
 import { EventEmitter } from 'node:events';
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { SERVER_EXIT } from '../../packages/workspace/contracts/session-identity';
 import { runCliWith, supervise } from './supervise';
 import type { SuperviseOptions, TrayRelay } from './tray/contracts';
@@ -33,6 +36,9 @@ function trayRelay(): TrayRelay & { finish: ReturnType<typeof vi.fn> } {
 }
 
 describe('supervisor CLI tray wiring', () => {
+  const userData = mkdtempSync(path.join(tmpdir(), 'supervise-cli-'));
+  afterAll(() => rmSync(userData, { recursive: true, force: true }));
+
   it('creates a relay, attaches the server child, and finishes with the supervision result', async () => {
     const exit = { reason: 'done' } as const;
     const relay = trayRelay();
@@ -42,7 +48,7 @@ describe('supervisor CLI tray wiring', () => {
       return exit;
     });
     await runCliWith({
-      argv: ['--user-data', '/u', '--tray', '/tray.exe'],
+      argv: ['--user-data', userData, '--tray', '/tray.exe'],
       platform: 'win32',
       createRelay,
       supervise,
@@ -61,8 +67,8 @@ describe('supervisor CLI tray wiring', () => {
   });
 
   it.each([
-    { argv: ['--user-data', '/u'], platform: 'win32' as const },
-    { argv: ['--user-data', '/u', '--tray', '/tray.exe'], platform: 'linux' as const },
+    { argv: ['--user-data', userData], platform: 'win32' as const },
+    { argv: ['--user-data', userData, '--tray', '/tray.exe'], platform: 'linux' as const },
   ])('does not create a relay without a Windows tray', async ({ argv, platform }) => {
     const createRelay = vi.fn();
     const supervise = vi.fn(async (_options: SuperviseOptions) => ({ reason: 'done' }) as const);
@@ -82,7 +88,7 @@ describe('supervisor CLI tray wiring', () => {
       order.push('finish');
     });
     void runCliWith({
-      argv: ['--user-data', '/u', '--tray', '/tray.exe'],
+      argv: ['--user-data', userData, '--tray', '/tray.exe'],
       platform: 'win32',
       createRelay: () => relay,
       supervise: (options) =>
@@ -108,7 +114,7 @@ describe('supervisor CLI tray wiring', () => {
     const error = new Error('core stop failed');
     await expect(
       runCliWith({
-        argv: ['--user-data', '/u', '--tray', '/tray.exe'],
+        argv: ['--user-data', userData, '--tray', '/tray.exe'],
         platform: 'win32',
         createRelay: () => relay,
         supervise: async () => {

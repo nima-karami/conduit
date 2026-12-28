@@ -114,6 +114,7 @@ function harness(): Harness {
     openSession: async () => {
       throw new Error('not used');
     },
+    closesItself: () => {},
     closeSession: async (id) => {
       h.closes.push(id);
       return { ok: true };

@@ -73,7 +73,7 @@ export function createFontService(deps: FontServiceDeps) {
           cancel();
           results.forEach((r, i) => {
             if (r.status === 'rejected') {
-              deps.warn('font load failed', { font: specs[i], error: String(r.reason) });
+              deps.warn('font load failed', { font: specs[i], error: r.reason });
             } else if (r.value.length === 0) {
               deps.warn('font load found no face', { font: specs[i] });
             } else {

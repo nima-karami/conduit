@@ -2357,7 +2357,7 @@ describe('LspManager — residency (spec 2026-10-08-language-coverage §2.6)', (
     rust.emitExit(0);
     await flush();
     expect(started(t)).toEqual(['rust', 'cpp', 'csharp']);
-    expect(logged(t, 'warn', 'after eviction')).toBe(0);
+    expect(logged(t, 'warn', 'server still running after its stop wait')).toBe(0);
   });
 
   it('an evictee that never exits holds the launch for EVICT_EXIT_WAIT_MS, then logs once', async () => {
@@ -2369,7 +2369,12 @@ describe('LspManager — residency (spec 2026-10-08-language-coverage §2.6)', (
     expect(started(t)).toEqual(['rust', 'cpp']);
     await adv(1);
     expect(started(t)).toEqual(['rust', 'cpp', 'csharp']);
-    expect(logged(t, 'warn', 'after eviction')).toBe(1);
+    expect(logged(t, 'warn', 'server still running after its stop wait')).toBe(1);
+    expect(t.deps.log.warn).toHaveBeenCalledWith(
+      'lsp',
+      'server still running after its stop wait',
+      expect.objectContaining({ why: 'eviction' }),
+    );
   });
 
   it('an evictee shown while an earlier eviction is stopping is re-checked and kept', async () => {

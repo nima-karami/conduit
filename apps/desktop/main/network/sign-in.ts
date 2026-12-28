@@ -3,6 +3,7 @@ import { hostname } from 'node:os';
 import { ChannelClosed, CLOCK_SKEW_MS } from '@conduit/protocol/network/channel';
 import {
   type CloudCaller,
+  type CloudCallerHooks,
   createCloudCaller,
   requestAdmission,
 } from '@conduit/protocol/network/cloud-caller';
@@ -28,6 +29,7 @@ export type PendingRemovalNotice = (
 ) => void;
 export class IdentityStorageUnavailable extends Error {}
 type Options = {
+  cloudHooks?: CloudCallerHooks;
   onRemovalPending?: PendingRemovalNotice;
   onRemovalFailed?: () => void | Promise<void>;
   onSignOutRemainder?(remaining: readonly SignOutRemainder[]): void;
@@ -68,6 +70,7 @@ export function createSignIn({
   onRemovalFailed,
   onSignOutRemainder,
   report,
+  cloudHooks,
 }: Options) {
   let state: 'signed-out' | 'starting' | 'waiting' | 'finishing' | 'signed-in' | 'signing-out' =
     'signed-out';
@@ -88,6 +91,7 @@ export function createSignIn({
       .then(async () => {
         if (id) await engine['network.acknowledgeRemovalWarning']?.({ id });
       })
+      // The warning comes back if it wasn't acknowledged.
       .catch(() => {})
       .finally(() => {
         if (id) warnings.delete(id);
@@ -251,6 +255,7 @@ export function createSignIn({
           // Local persistence may have failed. Use the verified pending pair for cleanup only.
           const device = { ...current.pair, id: clientId };
           const cleanup = createCloudCaller({
+            ...cloudHooks,
             origin,
             token: async () => unwrap(await requestAdmission(cloud, origin, device)).token,
           });
@@ -290,6 +295,7 @@ export function createSignIn({
       if (controller.signal.aborted) return;
       cancelled = true;
       clearTimeout(retry);
+      // Whoever started that sign-out hears of its failure.
       await leaving?.catch(() => {});
       if (controller.signal.aborted) return;
       await tasks.save();
@@ -462,6 +468,7 @@ export function createSignIn({
     if (!remove && (notice || leaving)) cancelled = true;
     if (leaving) {
       if (remove) throw new ChannelClosed('conflict');
+      // Whoever started that sign-out hears of its failure.
       await leaving.catch(() => {});
     }
     leaving = runSignOut(remove, expected);

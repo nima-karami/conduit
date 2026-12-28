@@ -1,3 +1,4 @@
+import { describeError, type LogLevel } from '@conduit/protocol/log-record';
 import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { NetworkResult } from '@conduit/protocol/network/result';
 import {
@@ -38,7 +39,6 @@ import type {
 import { qualify, split } from '@conduit/workspace/contracts/machine-id';
 import { awaited, noAnswer } from '@conduit/workspace/contracts/no-answer';
 import { sentBy } from '@conduit/workspace/contracts/sent-by';
-import type { LogLevel } from '@conduit/workspace/logging';
 import type { LspCallType, LspMessage, LspResult } from '@conduit/workspace/lsp-protocol';
 import type { WriteOptions, WriteResult } from '@conduit/workspace/path-guard';
 import { parsePreviewUrl } from '@conduit/workspace/preview-url';
@@ -858,7 +858,10 @@ export function openExternal(url: string): boolean {
 // Surface uncaught webview errors into the host log instead of the (hidden) console.
 if (host) {
   window.addEventListener('error', (e) => {
-    logToHost(`window error: ${e.message} @ ${e.filename}:${e.lineno}`, { level: 'error' });
+    logToHost('window error', {
+      level: 'error',
+      data: { error: describeError(e.error), line: e.lineno, column: e.colno },
+    });
   });
   window.addEventListener('unhandledrejection', (e) => {
     const reason = (e as PromiseRejectionEvent).reason;
@@ -866,12 +869,19 @@ if (host) {
       e.preventDefault();
       return;
     }
-    logToHost(`unhandled rejection: ${String(reason)}`, { level: 'error' });
+    logToHost('unhandled rejection', { level: 'error', data: { error: describeError(reason) } });
   });
 }
 
+// Only Desktop has somewhere to write the transport's records; a plain browser drops them.
+function writes(level: LogLevel) {
+  return (scope: string, message: string, data: Record<string, unknown>) =>
+    logToHost(message, { level, scope, data });
+}
+const hostLog = { info: writes('info'), warn: writes('warn'), debug: writes('debug') };
+
 export const desktopAccount = host?.network
-  ? createDesktopHost(host.network, networkEvents, installTransport)
+  ? createDesktopHost(host.network, { ...networkEvents, log: hostLog }, installTransport)
   : undefined;
 export const desktopNetwork = desktopAccount?.network;
 if (host && desktopNetwork) {

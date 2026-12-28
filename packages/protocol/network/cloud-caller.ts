@@ -51,6 +51,16 @@ export interface CloudCaller {
     ...request: Argument<LibraryRequest<Route>>
   ): Promise<NetworkResult<z.output<LibraryTable[Route]['result']>>>;
 }
+/** How a Node program follows its calls. This package runs in the browser too, so it can't itself. */
+export interface CloudCallerHooks {
+  headers?: () => Record<string, string>;
+  /** `route` is the pattern, never the address. `signal` is the caller's own, if it gave one. */
+  around?: <T extends NetworkResult<unknown>>(
+    route: string,
+    call: () => Promise<T>,
+    signal?: AbortSignal,
+  ) => Promise<T>;
+}
 type Outgoing = {
   params?: Record<string, string>;
   query?: unknown;
@@ -88,6 +98,7 @@ async function readAnswer(response: Response, progress: () => void): Promise<unk
     }
     return parseStrictJson(text + decoder.decode(), ANSWER_BYTES);
   } finally {
+    // The answer is complete, or its error is on its way.
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
@@ -97,10 +108,9 @@ async function readAnswer(response: Response, progress: () => void): Promise<unk
  * `token` gives an admission token for engines and Desktop. A browser returns null: its cookie goes along
  * instead, and only to the page's own origin.
  */
-export function createCloudCaller(options: {
-  origin: string;
-  token: () => Promise<string | null>;
-}): CloudCaller {
+export function createCloudCaller(
+  options: { origin: string; token: () => Promise<string | null> } & CloudCallerHooks,
+): CloudCaller {
   if (!isCloudOrigin(options.origin)) throw new Error('Not a Conduit Cloud origin');
 
   async function send(
@@ -138,6 +148,7 @@ export function createCloudCaller(options: {
         cache: 'no-store',
         signal: signal ? AbortSignal.any([deadline.signal, signal]) : deadline.signal,
         headers: {
+          ...options.headers?.(),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
         },
@@ -159,16 +170,31 @@ export function createCloudCaller(options: {
     }
   }
 
+  const followed = (
+    route: string,
+    call: () => Promise<NetworkResult<unknown>>,
+    signal?: AbortSignal,
+  ) => (options.around ? options.around(route, call, signal) : call());
+
   return {
     call: (route, ...[request]) =>
-      send(route, '', cloudRoutes[route], cloudRoutes[route].by === 'anyone', request) as never,
-    library: (network, route, ...[request]) =>
-      send(
+      followed(
         route,
-        `library/${encodeURIComponent(network)}/`,
-        libraryRoutes[route],
-        false,
-        request,
+        () => send(route, '', cloudRoutes[route], cloudRoutes[route].by === 'anyone', request),
+        request?.signal,
+      ) as never,
+    library: (network, route, ...[request]) =>
+      followed(
+        route,
+        () =>
+          send(
+            route,
+            `library/${encodeURIComponent(network)}/`,
+            libraryRoutes[route],
+            false,
+            request,
+          ),
+        request?.signal,
       ) as never,
   };
 }

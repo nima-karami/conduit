@@ -725,6 +725,7 @@ export function createFolderConnections(
         if (person() === record.person)
           await cloud
             .library(network, 'POST changes/:id/withdraw', { params: { id } })
+            // At worst the change waits for the owner, who can decline it.
             .catch(() => undefined);
       throw e;
     }

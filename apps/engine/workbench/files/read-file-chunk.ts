@@ -67,6 +67,7 @@ export async function readFileChunk(
   } catch {
     return invalid('Could not read this file for download.');
   } finally {
+    // What was read is already checked.
     await file.close().catch(() => {});
   }
 }

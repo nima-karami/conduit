@@ -48,8 +48,8 @@ const step = (text) =>
 const builtApp = (dir) => join(dir, 'mac-arm64/Conduit Test.app');
 const signer = (app) => leafSha256(app, run);
 const updaterEvents = (since) =>
-  appLog().filter((record) => record.scope === 'updater' && record.ts >= since);
-const has = (events, msg) => events.some((event) => event.msg === msg);
+  appLog().filter((record) => record.scope === 'updater' && Date.parse(record.time) >= since);
+const has = (events, msg) => events.some((event) => event.message === msg);
 
 function checkInputs() {
   assert.ok(process.env.CI, 'This test installs an app into /Applications, so it runs only on CI');

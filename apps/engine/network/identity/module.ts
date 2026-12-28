@@ -1,5 +1,9 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { createCloudCaller, signChallenge } from '@conduit/protocol/network/cloud-caller';
+import {
+  type CloudCallerHooks,
+  createCloudCaller,
+  signChallenge,
+} from '@conduit/protocol/network/cloud-caller';
 import {
   CERTIFICATE_RENEW_AFTER_MS,
   type CloudKeys,
@@ -20,6 +24,7 @@ import type {
 } from '@conduit/workspace/contracts/local-network';
 import { z } from 'zod';
 import { notifyListeners } from '../faults';
+import { storageCheckTimedOut, windowsCheckReady } from '../private-storage';
 import { createEngineConnection } from './connection';
 import { pollJoin } from './join';
 import { createEngineKeyStore, DamagedDeviceKeys, UnreadableDeviceKeys } from './key-store';
@@ -34,6 +39,7 @@ type Options = Pick<z.infer<typeof engineRequest>, 'name' | 'form' | 'version' |
   leaving(person: string | undefined): LeaveData;
   /** A caller is told only `invalid`, so what threw has to be written down here. */
   failed?(method: string, error: unknown): void;
+  cloudHooks?: CloudCallerHooks;
 };
 const invalid = { ok: false, error: 'invalid' } as const;
 const refused = { ok: false, error: 'no_access' } as const;
@@ -93,10 +99,20 @@ export async function clearDisabledIdentity(
 export function createNetworkIdentity(options: Options) {
   const { origin, dir, name, system, form, version } = options;
   const store = createEngineKeyStore(dir);
-  const cloud = createCloudCaller({ origin, token: async () => null });
-  const removals = createRemovals(dir, origin, cloud);
+  const cloud = createCloudCaller({ origin, token: async () => null, ...options.cloudHooks });
+  const removals = createRemovals(dir, origin, cloud, options.cloudHooks, {
+    failed: (error) => options.failed?.('open removals', error),
+    opened: noteUnsafe,
+  });
   const warning = createRemovalWarning(dir);
-  if (removals.unsafe) warning.mark();
+  function noteUnsafe() {
+    if (removals.unsafe()) warning.mark();
+  }
+  noteUnsafe();
+  /** An unfinished sign-out may be in there, so without it nobody can say whose machine this is. */
+  function needRemovals() {
+    if (!removals.ready()) throw Error('The removal queue is not open');
+  }
   let state: LocalNetworkState = { state: 'signed_out' };
   let bound = false;
   let person: string | undefined;
@@ -145,6 +161,7 @@ export function createNetworkIdentity(options: Options) {
   function readBeforeStart() {
     if (known || stopped) return;
     try {
+      needRemovals();
       const stored = store.membership();
       // An unfinished sign-out is start()'s to finish: its membership is no longer the person's.
       const unfinished = !!stored?.id && removals.contains(stored.id);
@@ -341,12 +358,12 @@ export function createNetworkIdentity(options: Options) {
     'network.acknowledgeRemovalWarning': async (params) => warning.acknowledge(params),
     'network.leave': () => leave(true),
     'network.adopt': async (input) => {
-      if (input.origin !== origin || bound || going) return refused;
+      if (input.origin !== origin || bound || going || !removals.ready()) return refused;
       cancel();
       return install(input.certificate, operation.signal);
     },
     'network.join': async (input) => {
-      if (input.origin !== origin || bound || going) return refused;
+      if (input.origin !== origin || bound || going || !removals.ready()) return refused;
       cancel();
       const { signal } = operation;
       const body = await prepare();
@@ -384,6 +401,7 @@ export function createNetworkIdentity(options: Options) {
     return answer(method, params);
   }
   async function currentState() {
+    // Only its end matters here: the state says how it went.
     await going?.catch(() => {});
     return calls['network.state']({});
   }
@@ -470,6 +488,7 @@ export function createNetworkIdentity(options: Options) {
     let resumeRemoval = false;
     for (let attempt = 0; ; attempt++) {
       try {
+        needRemovals();
         stored = store.membership();
         if (stored) {
           bound = true;
@@ -488,7 +507,10 @@ export function createNetworkIdentity(options: Options) {
         if (!(state.state === 'refused' && state.reason === 'identity_storage'))
           update({ state: 'refused', reason: 'identity_storage' });
         answerable();
-        await wait(reconnectDelay(attempt), undefined, { signal, ref: false }).catch(() => {});
+        if (removals.ready()) options.failed?.('read identity', error);
+        if (storageCheckTimedOut(error)) await windowsCheckReady(signal);
+        // A stop ends the wait early.
+        else await wait(reconnectDelay(attempt), undefined, { signal, ref: false }).catch(() => {});
         if (signal.aborted) return;
       }
     }
@@ -499,7 +521,7 @@ export function createNetworkIdentity(options: Options) {
     }
     sending = removals.attempt();
     if (!stored?.certificate || !stored.id) {
-      if (removals.recovered) {
+      if (removals.recovered()) {
         await leave(true, true);
         return;
       }
@@ -529,6 +551,7 @@ export function createNetworkIdentity(options: Options) {
     state: () => warning.state(state),
     /** Undefined while storage cannot say, null when this machine is known to be in no network. */
     member() {
+      if (!removals.ready()) return undefined;
       if (state.state === 'refused' && state.reason === 'identity_storage') return undefined;
       const stored = store.membership();
       return (stored?.certificate && stored.id) || null;
@@ -566,6 +589,7 @@ export function createNetworkIdentity(options: Options) {
       cancel();
       active = undefined;
       listeners.clear();
+      // Only its end matters here: the state says how it went.
       await going?.catch(() => {});
       removals.close();
     },
