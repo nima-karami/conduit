@@ -1,5 +1,5 @@
 import type { Principal } from '@conduit/protocol/network/access';
-import { ChannelClosed } from '@conduit/protocol/network/channel';
+import { CHANNEL_WINDOW, ChannelClosed } from '@conduit/protocol/network/channel';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import { HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import type { HostToWebview } from '@conduit/workspace/protocol';
@@ -13,6 +13,8 @@ import { refusalFor } from './refusals';
 /** What one client may have going. Cancels aren't counted: they are what makes room. */
 const REQUESTS_AT_ONCE = 64;
 const CHARS_AT_ONCE = 64 * 1024 * 1024;
+/** On its way to one client before the next message is made. A larger one goes, and holds up those after it. */
+const UNDER_WAY_BYTES = 128 * 1024;
 const CANCELS = new Set<unknown>(['folders.cancelSearch', 'lsp:cancel']);
 
 const codes: Partial<Record<RpcFault['kind'], NetworkErrorCode>> = {
@@ -32,9 +34,9 @@ export function openWorkbenchChannel(
   who: Principal,
   log: HostDeps['log'],
 ): ChannelHandler {
-  const send = async (body: object): Promise<'sent' | 'too-large' | 'closed'> => {
+  const send = async (text: string): Promise<'sent' | 'too-large' | 'closed'> => {
     try {
-      await channel.send(JSON.stringify(body));
+      await channel.send(text);
       return 'sent';
     } catch (error) {
       if (!(error instanceof ChannelClosed)) throw error;
@@ -43,8 +45,8 @@ export function openWorkbenchChannel(
     }
   };
 
-  async function whole(message: HostToWebview): Promise<boolean> {
-    const result = await send({ message });
+  async function whole(message: HostToWebview, text: string): Promise<boolean> {
+    const result = await send(text);
     if (result !== 'too-large') return result === 'sent';
     let instead: HostToWebview;
     if (message.type === 'fileContent') {
@@ -54,11 +56,36 @@ export function openWorkbenchChannel(
       instead = { ...message, doc: { path, language, ...nothing, error: why } };
     } else
       instead = { type: 'error', message: 'An answer was too large to send to another device.' };
-    return (await send({ message: instead })) === 'sent';
+    return (await send(JSON.stringify({ message: instead }))) === 'sent';
   }
 
+  // More than the channel sends at once would wait in there, past the last look at who may have it.
+  let under = 0;
+  let bytes = 0;
+  let freed = () => {};
+  const full = () => under >= CHANNEL_WINDOW || bytes >= UNDER_WAY_BYTES;
   // The channel cuts messages up itself.
-  const outbox = createOutbox({ whole });
+  const outbox = createOutbox({
+    async whole(message) {
+      const text = JSON.stringify({ message });
+      const size = Buffer.byteLength(text);
+      under += 1;
+      bytes += size;
+      try {
+        return await whole(message, text);
+      } finally {
+        under -= 1;
+        bytes -= size;
+        freed();
+      }
+    },
+    async room() {
+      while (full())
+        await new Promise<void>((resolve) => {
+          freed = resolve;
+        });
+    },
+  });
   const client = host.open(who, outbox.send);
   let ended = false;
 
@@ -106,8 +133,8 @@ export function openWorkbenchChannel(
     } catch (error) {
       answer = { id, ok: false, error: codeOf(error) };
     }
-    if (!ended && (await send(answer)) === 'too-large')
-      await send({ id, ok: false, error: 'limit' satisfies NetworkErrorCode });
+    if (!ended && (await send(JSON.stringify(answer))) === 'too-large')
+      await send(JSON.stringify({ id, ok: false, error: 'limit' satisfies NetworkErrorCode }));
   }
 
   return {

@@ -443,15 +443,26 @@ it('tells its owner that there are no sessions', async () => {
   expect(states()).toMatchObject([{ sessions: [], sessionsLoaded: true }]);
 });
 
-it('sends no list that was true before access was lost, however slow the connection', async () => {
-  const { post, states, line, change, watching, access, shown, levels } = setup();
+it.each([
+  ['one large message', 128 * 1024, 1],
+  ['eight small ones', 1, 8],
+])('sends no list that was true before access was lost, behind %s', async (_what, size, room) => {
+  const { post, got, states, line, change, watching, access, shown, levels } = setup();
   levels.set('space-1', 'view');
   levels.set('mine', 'view');
   let free = () => {};
   line.busy = new Promise((resolve) => {
     free = resolve;
   });
+  const sent = (n: number) => `sent ${n} `.padEnd(size, 'x');
+  shown.sessions = [session('s', { projectId: 'p1' }), session('mine', { name: sent(0) })];
   await post({ type: 'visible', ids: [] });
+  for (let n = 1; n < 10; n++) {
+    shown.sessions = [session('s', { projectId: 'p1' }), session('mine', { name: sent(n) })];
+    await change(watching);
+  }
+  expect(got).toHaveLength(room);
+  const before = states().length;
   let built = 0;
   const { agents } = shown;
   Object.defineProperty(shown, 'agents', {
@@ -467,16 +478,17 @@ it('sends no list that was true before access was lost, however slow the connect
   levels.delete('mine');
   levels.delete('space-1');
   await change(access);
-  expect(states()).toHaveLength(1);
+  expect(got).toHaveLength(room);
   line.busy = null;
   free();
   // One for all these changes, and at most one more for the repositories that were found meanwhile.
-  await vi.waitFor(() => expect(states().length).toBeGreaterThan(1));
+  await vi.waitFor(() => expect(states().length).toBeGreaterThan(before));
   await new Promise((resolve) => setTimeout(resolve, 5));
-  expect(states().length).toBeLessThan(4);
-  expect(built).toBe(states().length - 1);
-  for (const state of states().slice(1)) expect(state.sessions.map(({ id }) => id)).toEqual(['s']);
-  expect(JSON.stringify(states().slice(1))).not.toMatch(/One|Two|Three|Shop/);
+  expect(states().length).toBeLessThan(before + 3);
+  expect(built).toBe(states().length - before);
+  for (const state of states().slice(before))
+    expect(state.sessions.map(({ id }) => id)).toEqual(['s']);
+  expect(JSON.stringify(states().slice(before))).not.toMatch(/sent|One|Two|Three|Shop/);
 });
 
 it('does not tell how many other spaces there are, and keeps the order of the shown ones', async () => {
