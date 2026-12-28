@@ -1,4 +1,5 @@
-import { base64url } from 'jose';
+// By its own path: see network/verify.ts.
+import * as base64url from 'jose/base64url';
 import * as z from 'zod';
 
 const publicPoint = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
