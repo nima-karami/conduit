@@ -1539,6 +1539,32 @@ it('says that a read takes too long, and shows it when it comes after all', asyn
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('forgets the read of a file whose tab was closed before it came', async () => {
+  vi.useFakeTimers();
+  const s = setup();
+  const path = qualify(machine, '/a.ts');
+  const show = (paths: string[]) => s.transport.post({ type: 'watchFiles', paths });
+  show([path]);
+  s.transport.post(at('readFile'));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(asked(s, 'readFile')).toBe(1);
+  show([]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  s.state(false);
+  s.state(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(s.emit).not.toHaveBeenCalled();
+  expect(asked(s, 'readFile')).toBe(1);
+  // Opened again, it is waited for as before.
+  show([path]);
+  s.transport.post(at('readFile'));
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(s.emit.mock.calls).toMatchObject([
+    [{ type: 'fileContent', doc: { error: 'The machine took too long to respond' } }, machine],
+  ]);
+  s.transport.close();
+});
+
 it('puts the number of a request before anything long', async () => {
   const s = setup();
   s.transport.post({ type: 'rename', id: sessionId, name: 'x'.repeat(500), requestId: 7 });
