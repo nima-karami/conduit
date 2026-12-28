@@ -8,6 +8,7 @@ import {
 } from '../reconnect';
 import { parseStrictJson } from '../strict-json';
 import {
+  type AcceptedChannel,
   type Channel,
   ChannelClosed,
   type ChannelFrame,
@@ -179,7 +180,7 @@ type Link = {
 };
 type Handlers = {
   refuse(error: unknown): boolean;
-  accept: (from: DeviceCertificate, channel: Channel) => void;
+  accept: (from: DeviceCertificate, channel: AcceptedChannel) => void;
   event: (event: NetworkEvent) => void;
 };
 type Connection = {
@@ -940,7 +941,7 @@ export const connectNetworkPeer: ConnectNetworkPeer = (options): NetworkPeer => 
   const replay = createReplayGuard();
   const events = new Set<(event: NetworkEvent) => void>();
   const states = new Set<() => void>();
-  let accept: ((from: DeviceCertificate, channel: Channel) => void) | null = null;
+  let accept: ((from: DeviceCertificate, channel: AcceptedChannel) => void) | null = null;
   let state: ReturnType<NetworkPeer['state']> = 'connecting';
   let connection: Connection | null = null;
   function become(next: typeof state) {

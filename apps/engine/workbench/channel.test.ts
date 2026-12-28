@@ -13,7 +13,11 @@ import { link, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { PlanWatcher } from '@conduit/node-support/workbench/plan-watcher';
 import type { Principal } from '@conduit/protocol/network/access';
-import { type Channel, ChannelClosed } from '@conduit/protocol/network/channel';
+import {
+  type AcceptedChannel,
+  type Channel,
+  ChannelClosed,
+} from '@conduit/protocol/network/channel';
 import { workbenchDown } from '@conduit/protocol/network/channel-messages';
 import { MAX_BYTES } from '@conduit/workspace/file-service';
 import type { HostToWebview } from '@conduit/workspace/protocol';
@@ -720,7 +724,7 @@ it.each([
   const slow = new Promise<void>((resolve) => {
     first = resolve;
   });
-  const channel: Channel = {
+  const channel: AcceptedChannel = {
     kind: 'rpc',
     name: 'workbench',
     connectionId: '',
@@ -728,6 +732,7 @@ it.each([
       deliver = listener;
     },
     onClose() {},
+    mayStillSend() {},
     send: async (text) => {
       if (close.mock.calls.length) throw new ChannelClosed('no_access');
       texts.push(text);

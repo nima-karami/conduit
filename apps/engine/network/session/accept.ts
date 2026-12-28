@@ -6,6 +6,7 @@ import type {
   Resource,
 } from '@conduit/protocol/network/access';
 import {
+  type AcceptedChannel,
   type Channel,
   fileRequestBytes,
   fileRequestHeader as largeFile,
@@ -196,7 +197,7 @@ function terminalIds({ name, connectionId }: Channel) {
     connectionId: uuid.safeParse(connectionId).data,
   };
 }
-export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Channel) {
+export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: AcceptedChannel) {
   if (channel.kind === 'terminal')
     channel.onClose((error) =>
       deps.log?.[error ? 'warn' : 'info'](
@@ -282,9 +283,15 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
     }
     handler.restrict();
   });
+  /** What had to be allowed when it closed. */
+  let held: Guard[] = [];
+  channel.mayStillSend(
+    () => !deps.access.blocked(from.sub) && !lost() && held.every((guard) => check(guard) === null),
+  );
   channel.onClose((error) => {
     if (ended) return;
     ended = true;
+    held = [...running, ...streams.values()].flatMap(({ guards }) => guards);
     changed();
     streams.clear();
     running.clear();

@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RemoteAction } from '@conduit/protocol/network/access';
-import { type Channel, createChannels } from '@conduit/protocol/network/channel';
+import {
+  type AcceptedChannel,
+  type Channel,
+  createChannels,
+} from '@conduit/protocol/network/channel';
 import { agentDown } from '@conduit/protocol/network/channel-messages';
 import type { DeviceCertificate } from '@conduit/protocol/network/identity';
 import { expect, it, onTestFinished, vi } from 'vitest';
@@ -32,7 +36,7 @@ function setup(kind: Channel['kind'], name: string, from = cert, refusedAudit?: 
   let ended: Parameters<Channel['onClose']>[0] | undefined;
   const send = vi.fn(async (_body: string) => {});
   const close = vi.fn<Channel['close']>((error) => ended?.(error ?? null));
-  const channel: Channel = {
+  const channel: AcceptedChannel = {
     kind,
     name,
     connectionId: '',
@@ -42,6 +46,7 @@ function setup(kind: Channel['kind'], name: string, from = cert, refusedAudit?: 
     onClose: (cb) => {
       ended = cb;
     },
+    mayStillSend: () => {},
     send,
     close,
   };
@@ -75,7 +80,7 @@ function setup(kind: Channel['kind'], name: string, from = cert, refusedAudit?: 
     return { handle, dispose, restrict };
   };
   acceptChannel({ machine, access, open, resolve, dropped, refusedAudit }, from, channel);
-  const accept = (lane: Channel) =>
+  const accept = (lane: AcceptedChannel) =>
     acceptChannel({ machine, access, open, resolve, dropped, refusedAudit }, from, lane);
   return {
     resolve,

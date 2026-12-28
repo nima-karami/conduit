@@ -190,6 +190,7 @@ function setup(files: 'owner' | 'filtered' = 'filtered') {
       onClose(listener) {
         closed = listener;
       },
+      mayStillSend() {},
       async send(text) {
         got.push(JSON.parse(text).message);
         await line.busy;

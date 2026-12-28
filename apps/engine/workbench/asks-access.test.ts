@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AccessCheck } from '@conduit/protocol/network/access';
-import type { Channel } from '@conduit/protocol/network/channel';
+import type { AcceptedChannel, Channel } from '@conduit/protocol/network/channel';
 import type { DeviceCertificate } from '@conduit/protocol/network/identity';
 import { CALL_RULES, HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import { expect, it, vi } from 'vitest';
@@ -28,7 +28,7 @@ async function send(body: object, allow: boolean) {
   const decide = vi.fn<AccessCheck['decide']>(() =>
     allow ? { ok: true, files: 'filtered' } : { ok: false, error: 'no_access' },
   );
-  const channel: Channel = {
+  const channel: AcceptedChannel = {
     kind: 'rpc',
     name: 'workbench',
     connectionId: '',
@@ -36,6 +36,7 @@ async function send(body: object, allow: boolean) {
       deliver = listener;
     },
     onClose() {},
+    mayStillSend() {},
     send: async () => {},
     close: vi.fn(),
   };

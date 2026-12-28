@@ -163,3 +163,21 @@ it('opens a window and a terminal on a busy link, and both work', async () => {
   expect(await Promise.all([...busy, ...sent])).toEqual(Array(10).fill('arrived'));
   expect(order).toEqual(expect.arrayContaining(['window', 'terminal']));
 });
+
+it('sends the last message of a terminal and its close, though more came from the other side', async () => {
+  const { loud, quiet, accepted, order } = await mixed();
+  const there = accepted.find(({ channel }) => channel.name === 'quiet');
+  const ended = there && closed(there.channel);
+  const relay = cloud.stallRelay(laptop.id);
+  // They take every place, so what follows waits here.
+  const printed = numbers('loud', 8).map((body) => say(loud, body));
+  await until(() => relay.waiting() === 8);
+  void say(quiet, 'exit');
+  quiet.close();
+  void there?.channel.send('late').catch(() => {});
+  await settle(100);
+  relay.end();
+  expect(await ended).toBeNull();
+  await Promise.all(printed);
+  expect(order).toContain('exit');
+});

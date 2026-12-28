@@ -73,3 +73,18 @@ it('sends nothing more on the link once access has ended, not even what waited t
   // These were with the relay already.
   expect(got).toEqual(['0', '1', '2', '3', '4', '5']);
 });
+
+it.each([
+  ['sends what waits before the end of its session', true, 8],
+  ['stops what waits before the end of its session once access is gone', false, 6],
+])('%s', async (_, may, frames) => {
+  const { access, relay, got, closed, channel } = await answering();
+  channel?.close('session_ended');
+  access.may = may;
+  access.changed();
+  relay.end();
+  await until(() => closed.mock.calls.length > 0);
+  await settle(100);
+  expect(closed).toHaveBeenCalledWith('session_ended');
+  expect(got).toHaveLength(frames);
+});

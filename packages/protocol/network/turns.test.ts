@@ -97,12 +97,34 @@ it('opens channels in the order of their numbers, whatever else waits', () => {
   expect(names.slice(3).sort()).toEqual(['close 5', 'data 1.1', 'data 3.1', 'data 9.1']);
 });
 
-it('sends nothing that waits on a channel closed for a reason, and all of one just closed', () => {
+it('sends nothing that waits on a channel whose access ended, and all of one just closed', () => {
   const { turns, all, window } = setup();
   window(1, 5, 2);
   window(3, 2);
   turns.add({ t: 'close', ch: 1, error: 'no_access' }, { kind: 'rpc' });
   turns.add({ t: 'close', ch: 3, error: null }, { kind: 'rpc' });
-  expect(turns.size).toBe(4);
   expect(all()).toEqual(['close 1', 'data 3.1', 'data 3.2', 'close 3']);
+  expect(turns.size).toBe(0);
+});
+
+it('takes only the first close of a channel, and lets what waits before it go', () => {
+  const { turns, all, window } = setup();
+  window(1, 2);
+  turns.add({ t: 'close', ch: 1, error: null }, { kind: 'terminal' });
+  // The answer to what the other side sent before it knew.
+  turns.add({ t: 'close', ch: 1, error: 'machine_offline' }, { kind: 'rpc' });
+  turns.add({ t: 'close', ch: 1, error: 'no_access' }, { kind: 'rpc' });
+  expect(turns.size).toBe(3);
+  expect(all()).toEqual(['data 1.1', 'data 1.2', 'close 1']);
+});
+
+it('asks when each frame leaves whether what waits before a close may still go', () => {
+  const { turns, all, window } = setup();
+  let may = true;
+  window(1, 4);
+  turns.add({ t: 'close', ch: 1, error: null }, { kind: 'rpc', mayGo: () => may });
+  expect(name(turns.next())).toBe('data 1.1');
+  may = false;
+  expect(all()).toEqual(['close 1']);
+  expect(turns.size).toBe(0);
 });

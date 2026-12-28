@@ -1,7 +1,20 @@
 import type { ChannelFrame } from './channel';
 import type { ChannelKind } from './channel-messages';
+import type { NetworkErrorCode } from './result';
 
-export type FrameUse = { kind: ChannelKind; first?: boolean };
+export type FrameUse = {
+  kind: ChannelKind;
+  first?: boolean;
+  /** Of a close: whether what waits before it may still go. Asked when each frame leaves. */
+  mayGo?: () => boolean;
+};
+/** Closed with one of these, a channel sends nothing more. With any other, such as a session that ended, it does. */
+const ENDS_ACCESS: ReadonlySet<NetworkErrorCode> = new Set([
+  'no_access',
+  'remote_off',
+  'signed_out',
+  'stale',
+]);
 
 /** Frames of a higher class that may go in a row while one of a lower class waits. */
 const TERMINALS_IN_A_ROW = 8;
@@ -11,6 +24,8 @@ type Line = {
   terminal: boolean;
   frames: { frame: ChannelFrame; first: boolean }[];
   firsts: number;
+  /** Set once its close waits, which is the last of it. */
+  mayGo?: () => boolean;
 };
 
 /**
@@ -57,24 +72,25 @@ export function createTurns() {
         confirmations.length + opens.length > 0 || [...lines.values()].some((line) => line.terminal)
       );
     },
-    add(frame: ChannelFrame, { kind, first = false }: FrameUse) {
-      size += 1;
+    add(frame: ChannelFrame, { kind, first = false, mayGo = () => true }: FrameUse) {
       if (frame.t === 'ack') {
+        size += 1;
         confirmations.push(frame);
         return;
       }
       if (frame.t === 'open') {
+        size += 1;
         const later = opens.findIndex((one) => one.ch > frame.ch);
         opens.splice(later < 0 ? opens.length : later, 0, frame);
         return;
       }
       const line = lines.get(frame.ch) ?? { terminal: kind === 'terminal', frames: [], firsts: 0 };
-      // Closed for a reason, such as access that ended: nothing more may leave. Its senders were told so.
-      if (frame.t === 'close' && frame.error) {
-        size -= line.frames.length;
-        line.frames = [];
-        line.firsts = 0;
+      if (frame.t === 'close') {
+        // The other side may answer what it sent before it knew. That is about a channel that is over.
+        if (line.mayGo) return;
+        line.mayGo = frame.error && ENDS_ACCESS.has(frame.error) ? () => false : mayGo;
       }
+      size += 1;
       line.frames.push({ frame, first });
       if (first) line.firsts += 1;
       lines.set(frame.ch, line);
@@ -86,9 +102,15 @@ export function createTurns() {
         return small;
       }
       const chosen = choose();
-      const next = chosen?.[1].frames.shift();
-      if (!chosen || !next) return;
+      if (!chosen) return;
       const [ch, line] = chosen;
+      if (line.mayGo && !line.mayGo()) {
+        size -= line.frames.length - 1;
+        line.frames = line.frames.slice(-1);
+        line.firsts = 0;
+      }
+      const next = line.frames.shift();
+      if (!next) return;
       size -= 1;
       if (next.first) line.firsts -= 1;
       // To the end: the others have their turn before it.
