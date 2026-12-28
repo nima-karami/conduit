@@ -25,6 +25,7 @@ import {
   useDirectory,
   useNetworkStore,
 } from '../../shell/seams';
+import type { LibraryChoice } from './browse';
 import { ErrorMessage, Icon, LibraryContext, type Model, State, useLoad } from './common';
 import { client, type Loaded, pending } from './data';
 import { type FolderMachine, useOtherMachines } from './folder-machines';
@@ -131,7 +132,11 @@ function useSource(reviewNetwork?: string) {
   const wanted = !listed && offline;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the copy is asked again, as it can expire
   useEffect(() => {
-    if (!wanted || !bridge.copy) return;
+    if (!wanted || !bridge.copy) {
+      // It names a person, and after a sign-out the next one can be another.
+      keep(undefined);
+      return;
+    }
     const { copy } = bridge;
     let live = true;
     void import('./saved')
@@ -238,6 +243,9 @@ function useView(place: Place) {
     setErase(undefined);
     setError('');
   }
+  // Kept here and by whose Library it is, as the list goes away for a moment whenever neither the Cloud nor the copy answers.
+  const [chosen, choose] = useState<{ of: string; choice: LibraryChoice }>();
+  const whose = JSON.stringify([network?.id, dir?.me]);
   const root = useRef<HTMLDivElement>(null),
     left = useRef<string>(undefined);
   useEffect(() => {
@@ -284,7 +292,11 @@ function useView(place: Place) {
     key,
   );
   // A copy that has since expired fails like any other answer, and is not kept on screen.
-  const data = result.error && result.data?.savedAt !== undefined ? undefined : result.data;
+  const lapsed = result.error && result.data?.savedAt !== undefined;
+  // What somebody is typing in a dialog is theirs: it stays, over an empty Library.
+  const bare =
+    dialogs && result.data ? { ...result.data, entries: [], collections: [] } : undefined;
+  const data = lapsed ? bare : result.data;
   const savedAt = data?.savedAt;
   const live = savedAt === undefined;
   const source = useMemo(() => {
@@ -556,6 +568,8 @@ function useView(place: Place) {
             <Friction adding={modal === 'friction'} close={close} open={open} />
           ) : (
             <Browse
+              choice={chosen?.of === whose ? chosen.choice : { path: '' }}
+              choose={(choice) => choose({ of: whose, choice })}
               open={open}
               erase={setErase}
               folder={(on, existing) => folder(on, { existing })}

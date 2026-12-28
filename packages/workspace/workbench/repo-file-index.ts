@@ -1,5 +1,6 @@
 import { mapWithConcurrency } from '@conduit/git/git-exec';
 import { folderKey } from '@conduit/workspace/folder-key';
+import { isOnItsWay } from '@conduit/workspace/on-its-way';
 import { isAncestorOf } from '@conduit/workspace/owning-session';
 import type { IndexedFile } from '@conduit/workspace/path-resolve';
 import type { SearchHit } from '@conduit/workspace/protocol';
@@ -170,7 +171,8 @@ export function createRepoFileIndex(deps: RepoFileIndexDeps): RepoFileIndex {
         const prefix = repo.key === rootKey ? '' : `${repoSlash.slice(rootSlash.length + 1)}/`;
         const rels = lists[i]?.rels ?? walked[i]?.map((h) => h.rel) ?? [];
         for (const rel of rels)
-          byRel.set(`${prefix}${rel}`, { rel: `${prefix}${rel}`, abs: `${repoSlash}/${rel}` });
+          if (!isOnItsWay(rel))
+            byRel.set(`${prefix}${rel}`, { rel: `${prefix}${rel}`, abs: `${repoSlash}/${rel}` });
       });
       for (const f of looseFiles?.files ?? []) if (!byRel.has(f.rel)) byRel.set(f.rel, f);
       const files = [...byRel.values()];

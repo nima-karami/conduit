@@ -10,10 +10,12 @@ import {
   phase,
   pollUntil,
   profileDir,
-  REPO,
   runScenario,
   tapBridge,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const agents = (page) =>
   page.evaluate(() => (window.__sessions || []).map(({ id, status }) => ({ id, status })));
@@ -37,12 +39,12 @@ await runScenario(
     for (const { id } of await agents(page))
       await page.evaluate((it) => window.agentDeck.post({ type: 'kill', id: it }), id);
     assert(await pollUntil(async () => (await agents(page)).length === 0, 10000), 'not cleared');
-    const first = await openSession(page, { path: REPO });
+    const first = await openSession(page, { path: project });
     const opened = app.waitForEvent('window', { timeout: 20000 });
     await page.evaluate(() => window.agentDeck.post({ type: 'win:new' }));
     const page2 = await opened;
     await ready(page2);
-    const second = await openSession(page2, { path: REPO });
+    const second = await openSession(page2, { path: project });
 
     // Inside the screen, whatever its size: a window outside it is moved back in on purpose.
     const placed = await evaluateMain(app, ({ BrowserWindow, screen }) => {
@@ -61,8 +63,7 @@ await runScenario(
     await closeApp(app, page);
 
     phase('both come back');
-    // No folder argument: a launch with one asks to start another agent beside the restored ones.
-    const again = await launchApp({ userDataDir, openFolder: false });
+    const again = await launchApp({ userDataDir });
     try {
       assert(
         await pollUntil(async () => (await allBounds(again.app)).length === 2, 15000),

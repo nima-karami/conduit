@@ -28,6 +28,9 @@ import {
   waitForShellPrompt,
   writeToTerminal,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const log = makeLog('scrollback-mode-neutralize');
 const require = createRequire(import.meta.url);
@@ -46,7 +49,7 @@ writeFileSync(
         id: SID,
         name: 'seed',
         agentId: defaultShellAgent(),
-        projectPath: REPO,
+        projectPath: project,
         status: 'running',
         createdAt: Date.now(),
         lastActiveAt: Date.now(),

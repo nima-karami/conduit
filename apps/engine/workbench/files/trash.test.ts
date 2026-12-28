@@ -11,7 +11,7 @@ import {
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../../test/helpers/temp-roots';
-import { createTrash, type TrashIo } from './trash';
+import { createTrash, type TrashIo, tellSlowTrash } from './trash';
 
 let root: string;
 let home: string;
@@ -143,6 +143,29 @@ describe.skipIf(process.platform === 'win32')('Linux', () => {
 
   it('says when there is nothing to delete', async () => {
     await expect(setup().trash(at('gone'))).rejects.toThrow(/no such file/i);
+  });
+});
+
+describe('a step that takes long', () => {
+  it('is told while it still runs, and again with its time', async () => {
+    vi.useFakeTimers();
+    try {
+      const tell = vi.fn();
+      const after = (ms: number) => () => new Promise<void>((done) => setTimeout(done, ms));
+      const quick = tellSlowTrash(after(2900), tell)('a');
+      await vi.advanceTimersByTimeAsync(9000);
+      await quick;
+      expect(tell).not.toHaveBeenCalled();
+
+      const slow = tellSlowTrash(after(4200), tell)('a');
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(tell.mock.calls).toEqual([['trash slow', 3000]]);
+      await vi.advanceTimersByTimeAsync(1200);
+      await slow;
+      expect(tell.mock.calls.slice(1)).toEqual([['slow trash ended', 4200]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

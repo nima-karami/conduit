@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
 import { stagedMove } from './staged-move';
 import { createUnfinishedMoves } from './unfinished-moves';
@@ -24,6 +24,7 @@ vi.mock('node:fs/promises', async (original) => {
     link: hooked('link', real.link),
     unlink: hooked('unlink', real.unlink),
     rm: hooked('rm', real.rm),
+    readFile: hooked('readFile', real.readFile),
   };
 });
 
@@ -44,6 +45,13 @@ afterEach(() => {
   after.clear();
 });
 const left = () => (fs.existsSync(records) ? fs.readdirSync(records) : []);
+/** The next read of a record fails, and those after it don't. */
+const failOneRead = (code: string) =>
+  before.set('readFile', (file) => {
+    if (path.dirname(file) !== records) return;
+    before.delete('readFile');
+    throw Object.assign(new Error(code), { code });
+  });
 const trash = async (item: string) => fs.rmSync(item, { recursive: true });
 const otherDrive = (from: string, to: string) => {
   if (path.dirname(from) !== path.dirname(to) && from.startsWith(root))
@@ -89,6 +97,173 @@ const inspecting = (cut: () => Promise<void>) => ({
     await cut();
     return null;
   },
+});
+
+describe('what an earlier version recorded by a name that is no place', () => {
+  const staged = `.conduit-moving-${'0'.repeat(8)}`;
+  /** `named` is the project as it was opened then: through a link, or in another case. */
+  function recordedBy(named: string, folder = 'Dir') {
+    put(at(folder, staged), 'mine');
+    const record = { from: at(named, 'item'), staged: at(named, staged), copy: false };
+    put(path.join(records, 'one.json'), JSON.stringify(record));
+  }
+  const link = (to: string, name: string) => fs.symlinkSync(at(to), at(name), 'junction');
+
+  it.each(['link', 'case'] as const)('goes back once its project is open: %s', async (how) => {
+    recordedBy(how === 'link' ? 'opened' : 'dir');
+    if (how === 'link') link('Dir', 'opened');
+    // Only a disk that takes both names for one has the second kind.
+    else if (!fs.existsSync(at('dir'))) return;
+    const moves = createUnfinishedMoves(records);
+    expect(await moves.recover()).toEqual({ restored: 0, left: 1 });
+    expect(fs.existsSync(at('Dir', 'item'))).toBe(false);
+    expect(await moves.settle(() => [at('Dir')])).toEqual([]);
+    expect(fs.readFileSync(at('Dir', 'item'), 'utf8')).toBe('mine');
+    expect(left()).toEqual([]);
+  });
+
+  it('stays where it is outside the open projects, which is told once', async () => {
+    recordedBy('opened', 'away');
+    link('away', 'opened');
+    put(at('Dir', 'x'), '');
+    const moves = createUnfinishedMoves(records);
+    await moves.recover();
+    const [first, second] = [moves.settle(() => [at('Dir')]), moves.settle(() => [at('Dir')])];
+    expect([await first, await second]).toEqual([[at('away', staged)], []]);
+    expect(fs.existsSync(at('away', 'item'))).toBe(false);
+    expect(left()).toEqual(['one.json']);
+    // Its project is opened after all.
+    expect(await moves.settle(() => [at('Dir'), at('opened')])).toEqual([]);
+    expect(fs.readFileSync(at('away', 'item'), 'utf8')).toBe('mine');
+  });
+
+  const write = (record: object) =>
+    put(path.join(records, 'one.json'), JSON.stringify({ copy: false, ...record }));
+
+  it.each(['from', 'staged', 'to'] as const)(
+    'stays when only its %s leads elsewhere',
+    async (one) => {
+      link('Dir', 'opened');
+      link('away', 'other');
+      const where = (name: string) => (name === one ? 'other' : 'opened');
+      put(at('Dir', 'x'), '');
+      put(at('away', 'x'), '');
+      put(at(where('staged'), staged), 'mine');
+      write({
+        from: at(where('from'), 'item'),
+        staged: at(where('staged'), staged),
+        to: at(where('to'), 'new'),
+      });
+      const moves = createUnfinishedMoves(records);
+      await moves.recover();
+      const real = one === 'staged' ? 'away' : 'Dir';
+      expect(await moves.settle(() => [at('Dir')])).toEqual([at(real, staged)]);
+      expect(fs.readdirSync(at('Dir')).concat(fs.readdirSync(at('away')))).not.toContain('item');
+      expect(left()).toEqual(['one.json']);
+    },
+  );
+
+  it('is asked about by one window at a time', async () => {
+    recordedBy('opened', 'away');
+    link('away', 'opened');
+    const moves = createUnfinishedMoves(records);
+    await moves.recover();
+    const steps: string[] = [];
+    const window = (name: string) =>
+      moves
+        .settle(() => {
+          steps.push(name);
+          return [];
+        })
+        .then(() => steps.push(`${name} done`));
+    await Promise.all([window('first'), window('second')]);
+    expect(steps).toEqual(['first', 'first done', 'second', 'second done']);
+  });
+
+  it('keeps its record when it waits somewhere else than its name leads by now', async () => {
+    recordedBy('opened');
+    put(at('other', 'item'), 'another');
+    link('other', 'opened');
+    const moves = createUnfinishedMoves(records);
+    await moves.recover();
+    expect(await moves.settle(() => [at('Dir'), at('other')])).toEqual([]);
+    expect(left()).toEqual(['one.json']);
+  });
+
+  it.each([
+    ['its own', 'Dir'],
+    ['another', 'other'],
+  ])('finishes a move without a hidden name only for its own file: %s', async (_, leadsTo) => {
+    for (const folder of ['Dir', 'other'])
+      for (const name of ['old', 'new']) put(at(folder, name), 'text');
+    link(leadsTo, 'opened');
+    const idOf = (name: string) => {
+      const { ino, dev } = fs.lstatSync(at('Dir', name), { bigint: true });
+      return { ino: `${ino}`, dev: `${dev}` };
+    };
+    write({
+      from: at('opened', 'old'),
+      to: at('opened', 'new'),
+      moving: true,
+      made: { ...idOf('new'), source: idOf('old') },
+    });
+    const moves = createUnfinishedMoves(records);
+    await moves.recover();
+    expect(await moves.settle(() => [at('Dir'), at('other')])).toEqual([]);
+    expect(fs.readdirSync(at('other'))).toEqual(['new', 'old']);
+    expect(fs.readdirSync(at('Dir'))).toEqual(leadsTo === 'Dir' ? ['new'] : ['new', 'old']);
+    expect(left()).toEqual(leadsTo === 'Dir' ? [] : ['one.json']);
+  });
+
+  it('goes back at a next try when its record could not be read after the first', async () => {
+    recordedBy('opened');
+    link('Dir', 'opened');
+    const moves = createUnfinishedMoves(records);
+    await moves.recover();
+    for (const step of ['link', 'rename'])
+      before.set(step, (from) => {
+        if (path.basename(from) === staged) throw new Error('EACCES');
+      });
+    failOneRead('EIO');
+    expect(await moves.settle(() => [at('Dir')])).toEqual([at('Dir', staged)]);
+    expect(before.has('readFile')).toBe(false);
+    failOneRead('EIO');
+    expect(await moves.settle(() => [at('Dir')])).toEqual([]);
+    expect(left()).toEqual(['one.json']);
+    before.clear();
+    expect(await moves.settle(() => [at('Dir')])).toEqual([]);
+    expect(fs.readFileSync(at('Dir', 'item'), 'utf8')).toBe('mine');
+    expect(left()).toEqual([]);
+  });
+
+  it.each([
+    ['', false],
+    [', also when its record could not be read for a moment', true],
+  ])('comes back in no part when it was cut off while it was deleted%s', async (_, unread) => {
+    put(at('Dir', 'a', 'x'), '');
+    for (const name of [staged, 'item']) {
+      put(at('Dir', 'b', name, 'one'), '1');
+      put(at('Dir', 'b', name, 'two'), '2');
+    }
+    link('Dir', 'opened');
+    const [from, to] = [at('opened', 'a', 'item'), at('opened', 'b', 'item')];
+    write({ from, staged: at('opened', 'b', staged), to, moving: true });
+    before.set('rm', async (item) => {
+      if (path.basename(item) !== staged) return;
+      fs.rmSync(path.join(item, 'one'));
+      throw new Error('EACCES');
+    });
+    const moves = createUnfinishedMoves(records);
+    await moves.recover();
+    if (unread) failOneRead('EMFILE');
+    for (let window = 0; window < 2; window++) await moves.settle(() => [at('Dir')]);
+    expect(fs.existsSync(at('Dir', 'a', 'item'))).toBe(false);
+    expect(left()).toEqual(['one.json']);
+    before.clear();
+    expect(await recover()).toMatchObject({ left: 0 });
+    expect(fs.existsSync(at('Dir', 'b', staged))).toBe(false);
+    expect(fs.readdirSync(at('Dir', 'b', 'item'))).toEqual(['one', 'two']);
+  });
 });
 
 it('puts an item back that was waiting for its new name', async () => {
@@ -470,6 +645,28 @@ it('believes no record that was only half replaced', async () => {
   write('1.json.tmp', true);
   expect(await recover()).toEqual({ restored: 1, left: 0 });
   expect(fs.readFileSync(at('a'), 'utf8')).toBe('x');
+  expect(left()).toEqual([]);
+});
+
+it.each(['EACCES', 'EMFILE', 'EIO'])(
+  'keeps a record that could not be read, and puts its item back at the next start: %s',
+  async (code) => {
+    put(at('a'), 'mine');
+    await cutOff({}, inspecting);
+    failOneRead(code);
+    expect(await recover()).toEqual({ restored: 0, left: 1 });
+    expect(left()).toHaveLength(1);
+    expect(await recover()).toEqual({ restored: 1, left: 0 });
+    expect(fs.readFileSync(at('a'), 'utf8')).toBe('mine');
+    expect(left()).toEqual([]);
+  },
+);
+
+it('has nothing to do for a record that is gone or makes no sense', async () => {
+  for (const [name, text] of Object.entries({ gone: '{}', half: '{"from":', other: '{}' }))
+    put(path.join(records, `${name}.json`), text);
+  failOneRead('ENOENT');
+  expect(await recover()).toEqual({ restored: 0, left: 0 });
   expect(left()).toEqual([]);
 });
 

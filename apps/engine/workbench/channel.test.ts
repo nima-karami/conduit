@@ -139,7 +139,6 @@ it('answers the first visible request with sessions before the MCP and timer sna
             lastActiveAt: 2,
             attentionReason: null,
             completions: 0,
-            lastLine: '',
             runtime: { generation: 1, spawn: 'live', reportedStatus: null, lastSize: null },
           },
         ],
@@ -718,6 +717,7 @@ it('gives no answer to who loses access while it is on its way', async () => {
   const channel: Channel = {
     kind: 'rpc',
     name: 'workbench',
+    connectionId: '',
     onMessage: (listener) => {
       deliver = listener;
     },

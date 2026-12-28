@@ -3,7 +3,12 @@ import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import type { RequestTemplateProps } from '../../../../../packages/client/requests/request-template';
 import { RequestTemplate } from '../../../../../packages/client/requests/request-template';
 import { LONG_TEXT } from '../../../fixtures/base';
-import { endedRequest, linkedRequest, messageClock } from '../../../fixtures/messages';
+import {
+  endedRequest,
+  linkedRequest,
+  maybeNotDelivered,
+  messageClock,
+} from '../../../fixtures/messages';
 import { orchardRequest } from '../../../fixtures/screens-work';
 
 const meta = {
@@ -58,6 +63,8 @@ export const PersonLeft: Story = {
     },
   },
 };
+
+export const MaybeNotDelivered: Story = { args: { request: maybeNotDelivered } };
 
 const reviewDraft = {
   ...orchardRequest,

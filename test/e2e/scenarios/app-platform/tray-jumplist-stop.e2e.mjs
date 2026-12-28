@@ -11,7 +11,10 @@ import {
   shutdownApp,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import { sessionTerminalGone, waitForMessage, waitUntil } from '../../helpers/tray-helpers.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('tray-jumplist-stop', 'Windows jump list and cmd.exe shell');
 
@@ -19,9 +22,9 @@ let launched;
 let headless;
 let code = 0;
 try {
-  launched = await launchApp({ openFolder: false });
+  launched = await launchApp();
   const { app, page, userDataDir } = launched;
-  const sid = await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  const sid = await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
   await waitForMessage(userDataDir, 'in', (m) => m.type === 'shown');
   await closeApp(app, page);
   assert(hcTerminalOf(userDataDir, sid), 'agent did not survive app quit');

@@ -1,5 +1,9 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { createCloudCaller, signChallenge } from '@conduit/protocol/network/cloud-caller';
+import {
+  type CloudCallerHooks,
+  createCloudCaller,
+  signChallenge,
+} from '@conduit/protocol/network/cloud-caller';
 import {
   CERTIFICATE_RENEW_AFTER_MS,
   type CloudKeys,
@@ -34,6 +38,7 @@ type Options = Pick<z.infer<typeof engineRequest>, 'name' | 'form' | 'version' |
   leaving(person: string | undefined): LeaveData;
   /** A caller is told only `invalid`, so what threw has to be written down here. */
   failed?(method: string, error: unknown): void;
+  cloudHooks?: CloudCallerHooks;
 };
 const invalid = { ok: false, error: 'invalid' } as const;
 const refused = { ok: false, error: 'no_access' } as const;
@@ -93,8 +98,8 @@ export async function clearDisabledIdentity(
 export function createNetworkIdentity(options: Options) {
   const { origin, dir, name, system, form, version } = options;
   const store = createEngineKeyStore(dir);
-  const cloud = createCloudCaller({ origin, token: async () => null });
-  const removals = createRemovals(dir, origin, cloud);
+  const cloud = createCloudCaller({ origin, token: async () => null, ...options.cloudHooks });
+  const removals = createRemovals(dir, origin, cloud, options.cloudHooks);
   const warning = createRemovalWarning(dir);
   if (removals.unsafe) warning.mark();
   let state: LocalNetworkState = { state: 'signed_out' };
@@ -384,6 +389,7 @@ export function createNetworkIdentity(options: Options) {
     return answer(method, params);
   }
   async function currentState() {
+    // Only its end matters here: the state says how it went.
     await going?.catch(() => {});
     return calls['network.state']({});
   }
@@ -488,6 +494,7 @@ export function createNetworkIdentity(options: Options) {
         if (!(state.state === 'refused' && state.reason === 'identity_storage'))
           update({ state: 'refused', reason: 'identity_storage' });
         answerable();
+        // A stop ends the wait early.
         await wait(reconnectDelay(attempt), undefined, { signal, ref: false }).catch(() => {});
         if (signal.aborted) return;
       }
@@ -566,6 +573,7 @@ export function createNetworkIdentity(options: Options) {
       cancel();
       active = undefined;
       listeners.clear();
+      // Only its end matters here: the state says how it went.
       await going?.catch(() => {});
       removals.close();
     },

@@ -65,14 +65,11 @@ describe('persistence', () => {
     const blob = serializeSessions([
       {
         ...s,
-        lastLine: 'Edit packages/client/styles.css',
         completedRun: true,
       },
     ]);
-    expect(blob).not.toContain('lastLine');
     expect(blob).not.toContain('completedRun');
     const restored = sessionsOf(blob);
-    expect(restored[0].lastLine).toBeUndefined();
     expect(restored[0].completedRun).toBeUndefined();
   });
 

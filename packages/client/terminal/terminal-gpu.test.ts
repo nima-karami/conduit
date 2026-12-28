@@ -157,7 +157,7 @@ describe('terminal GPU coordinator', () => {
     gpu.register('later');
     advance(GPU_REATTACH_DELAY_MS);
     expect(live()).toEqual([]);
-    expect(events.at(-1)).toBe('give-up');
+    expect(events.at(-1)).toBe('webgl give-up');
   });
 
   it('losses spread wider than the window never trip the cap', () => {
@@ -186,7 +186,7 @@ describe('terminal GPU coordinator', () => {
     gpu.register('a');
     gpu.reportLoss('a');
     advance(GPU_REATTACH_DELAY_MS);
-    expect(events).toEqual(['context-lost', 'reattach']);
+    expect(events).toEqual(['webgl context-lost', 'webgl reattach']);
   });
 
   describe('live WebGL cap', () => {
@@ -391,7 +391,7 @@ describe('terminal GPU coordinator', () => {
       gpu.reportLoss('a');
       advance(GPU_REATTACH_DELAY_MS);
       expect(live().map((h) => h.term)).toEqual(['a']);
-      expect(events).toEqual(['context-lost', 'reattach']);
+      expect(events).toEqual(['webgl context-lost', 'webgl reattach']);
       gpu.setVisible('b', true);
       expect(live('b')).toHaveLength(1);
     });
@@ -440,7 +440,7 @@ describe('terminal GPU coordinator', () => {
       failAttach.add('b');
       advance(GPU_REATTACH_DELAY_MS);
       expect(live().map((h) => h.term)).toEqual(['a']);
-      expect(events).toEqual(['context-lost', 'unavailable']);
+      expect(events).toEqual(['webgl context-lost', 'webgl unavailable']);
     });
 
     it('retries on the backoff schedule and regains WebGL once contexts are allowed again', () => {
@@ -456,7 +456,7 @@ describe('terminal GPU coordinator', () => {
       failAttach.delete('a');
       advance(1);
       expect(live().map((h) => h.term)).toEqual(['a']);
-      expect(events.at(-1)).toBe('reattach');
+      expect(events.at(-1)).toBe('webgl reattach');
     });
 
     it(`gives up on WebGL after ${GPU_UNAVAILABLE_RETRY_MS.length} failed retries`, () => {

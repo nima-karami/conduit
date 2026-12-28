@@ -593,7 +593,8 @@ describe('TerminalPane sizing wiring', () => {
       await announce(90, 30);
       expect(posts()).toEqual([]);
       await act(async () => {
-        for (const run of gpu.state.replayWrites.splice(0)) run();
+        // As xterm does: what a callback writes is drawn too.
+        while (gpu.state.replayWrites.length) gpu.state.replayWrites.shift()?.();
       });
       expect(posts()).toEqual([{ type: 'term:resize', sessionId: id, cols: 125, rows: 40 }]);
     } finally {

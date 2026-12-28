@@ -76,6 +76,7 @@ export async function createNetworkRelay(
     return sessions(device).find((session) => session.epoch === epoch);
   }
   const { inbox, notices, admission } = relayTopics;
+  let refusals = 0;
   const anonymous = createPendingSockets();
   // A person with ten devices at ten connections each, a tenth of all of them.
   const connected = createShares(100, 1000);
@@ -88,7 +89,7 @@ export async function createNetworkRelay(
     try {
       return valid.get(hash(token), device, ctx.clock());
     } catch (error) {
-      reportFault(error);
+      reportFault('relay', error);
       return undefined;
     }
   }
@@ -152,9 +153,15 @@ export async function createNetworkRelay(
     queueLimit: 64,
     concurrency: 0,
     preConnect(_client, packet, done) {
-      done(null, packet.protocolVersion === 4 && packet.clean === true && !packet.will);
+      const fits = packet.protocolVersion === 4 && packet.clean === true && !packet.will;
+      if (!fits) refusals++;
+      done(null, fits);
     },
-    authenticate(client, user, pass, done) {
+    authenticate(client, user, pass, answer) {
+      const done: typeof answer = (error, success) => {
+        if (!success) refusals++;
+        answer(error, success);
+      };
       const token = pass?.toString('utf8');
       const login = relayLogin(client.id, user);
       if (!login || !token) return done(null, false);
@@ -322,31 +329,36 @@ export async function createNetworkRelay(
   }
   broker.on('clientDisconnect', remove);
   await broker.listen();
+  function verify(req: IncomingMessage): boolean {
+    if (
+      req.headers.host !== new URL(origin).host ||
+      (req.headers.origin && req.headers.origin !== origin) ||
+      (req.headers.cookie && req.headers.origin !== origin)
+    )
+      return false;
+    const direct = req.socket.remoteAddress ?? 'unknown';
+    const header = req.headers['x-forwarded-for'];
+    const ip =
+      ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(direct) &&
+      typeof header === 'string' &&
+      isIP(header)
+        ? header
+        : direct;
+    const free = anonymous.reserve(networkPrefix(ip));
+    if (!free) return false;
+    release.set(req, free);
+    req.socket.once('close', free);
+    return true;
+  }
   const sockets = new WebSocketServer({
     server,
     path: '/v2/relay',
     perMessageDeflate: false,
     maxPayload: 1024 * 1024,
     verifyClient({ req }: { req: IncomingMessage }) {
-      if (
-        req.headers.host !== new URL(origin).host ||
-        (req.headers.origin && req.headers.origin !== origin) ||
-        (req.headers.cookie && req.headers.origin !== origin)
-      )
-        return false;
-      const direct = req.socket.remoteAddress ?? 'unknown';
-      const header = req.headers['x-forwarded-for'];
-      const ip =
-        ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(direct) &&
-        typeof header === 'string' &&
-        isIP(header)
-          ? header
-          : direct;
-      const free = anonymous.reserve(networkPrefix(ip));
-      if (!free) return false;
-      release.set(req, free);
-      req.socket.once('close', free);
-      return true;
+      const accepted = verify(req);
+      if (!accepted) refusals++;
+      return accepted;
     },
   });
   const output = createRelayOutput();
@@ -370,6 +382,14 @@ export async function createNetworkRelay(
   }, 7500);
   return {
     recheck,
+    connections: () => live.size,
+    takeSentBytes: output.takeSentBytes,
+    /** Connections refused since the last call. */
+    takeRefusals() {
+      const count = refusals;
+      refusals = 0;
+      return count;
+    },
     devices: () => addresses.keys(),
     epoch: (device: string) => sessions(device)[0]?.epoch ?? null,
     location(device: string) {

@@ -45,7 +45,6 @@ describe('parseArgs', () => {
     expect(parseArgs(['--full', '--no-wait'])).toMatchObject({
       full: true,
       wait: false,
-      verify: true,
     });
     expect(parseArgs(['b', 'a', 'a', '--shards', '4'])).toMatchObject({
       names: ['a', 'b'],
@@ -53,16 +52,17 @@ describe('parseArgs', () => {
     });
   });
 
+  it('a full run asks for end-to-end tests only', () => {
+    expect(parseArgs(['--full'])).toMatchObject({ verify: false });
+    expect(parseArgs(['--full', '--verify'])).toMatchObject({ verify: true });
+  });
+
   it('--affected is the default selection', () => {
     expect(parseArgs([])).toMatchObject({ affected: true, full: false, names: [] });
-    expect(parseArgs(['--affected', '--no-verify'])).toMatchObject({
-      affected: true,
-      verify: false,
-    });
+    expect(parseArgs(['--affected'])).toMatchObject({ affected: true, verify: false });
     expect(parseArgs(['--full'])).toMatchObject({ affected: false });
     expect(parseArgs(['cwd'])).toMatchObject({ affected: false, verify: false });
     expect(parseArgs(['cwd', '--verify'])).toMatchObject({ verify: true });
-    expect(parseArgs(['--full', '--no-verify'])).toMatchObject({ verify: false });
   });
 
   it('takes one kind of selection', () => {
@@ -108,8 +108,12 @@ describe('--rerun and --release', () => {
     }
   });
 
-  it('--release is an affected selection with verify', () => {
-    expect(parseArgs(['--release'])).toMatchObject({ release: true, affected: true, verify: true });
+  it('--release is an affected selection', () => {
+    expect(parseArgs(['--release'])).toMatchObject({
+      release: true,
+      affected: true,
+      verify: false,
+    });
     expect(parseArgs(['--release', '--full'])).toHaveProperty('error');
     expect(parseArgs(['--release', 'cwd'])).toHaveProperty('error');
   });

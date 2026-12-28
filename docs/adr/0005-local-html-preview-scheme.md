@@ -51,9 +51,9 @@ with confinement moved **into the main process**.
    on this registration.
 
 3. **Confinement is enforced only in the main process**, per request, against **the token's
-   own root** — `isInsideRoot(abs, root)` **and** `isInsideRoot(realPathLeaf(abs), root)`, with
+   own root** — `isInsideRoot(abs, root)` **and** `isInsideRoot(findPlace(abs), root)`, with
    that root still open. Both, because `isInsideRoot` is purely lexical: it catches `../..` and
-   does **not** catch a symlink escape, which is what `realPathLeaf` exists for. A known limit:
+   does **not** catch a symlink escape, which is what `findPlace` exists for. A known limit:
    a hard link inside a root to a file elsewhere has no other "real" path, so realpath cannot
    detect it — accepted, since page content has no way to create one.
 

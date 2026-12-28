@@ -47,8 +47,15 @@ import {
   type RequestWaits,
   requestWaitMs,
 } from './request-waits';
+import {
+  isUnconfirmedSend,
+  SEND_AGAIN,
+  type UnconfirmedSend,
+  unconfirmedKey,
+} from './unconfirmed-send';
 
 export const PERSIST_COALESCE_MS = 250;
+export const PERSIST_RETRY_MS = 30_000;
 export interface RemotePermissionFields {
   tool: ToolName;
   title: string;
@@ -96,6 +103,11 @@ export interface RequestService {
   departures(
     groups: readonly DepartureRequest[],
     decide: (id: string, choice: DepartureChoice) => boolean,
+  ): void;
+  /** `act`: sends it again, or lets it go. False when it could not be sent, so it is asked again. */
+  unconfirmedSends(
+    sends: readonly UnconfirmedSend[],
+    act: (id: string, again: boolean) => Promise<boolean>,
   ): void;
   onQuestions(unread: readonly QuestionMessage[]): void;
   tools: {
@@ -205,7 +217,7 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
   let dirty = false;
   let stopping = false;
   const activeWrites = new Set<Promise<void>>();
-  let persistTimer: Timer | null = null;
+  let persistTimer: (Timer & { wait: number }) | null = null;
   const inFlight = new Set<string>();
   const remoteWaits = new Map<string, (r: RequestRecord) => void>();
 
@@ -233,14 +245,24 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
   const markDirty = (): void => {
     if (!writable) return;
     dirty = true;
-    if (stopping || persistTimer !== null) return;
+    scheduleWrite(PERSIST_COALESCE_MS);
+  };
+
+  const scheduleWrite = (wait: number): void => {
+    if (stopping) return;
+    if (persistTimer !== null) {
+      // A change doesn't wait for the retry.
+      if (wait >= persistTimer.wait) return;
+      deps.clearTimer(persistTimer.handle);
+    }
     persistTimer = {
+      wait,
       handle: deps.setTimer(() => {
         persistTimer = null;
         const write = writeNow();
         activeWrites.add(write);
         void write.finally(() => activeWrites.delete(write));
-      }, PERSIST_COALESCE_MS),
+      }, wait),
     };
   };
 
@@ -251,8 +273,9 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     try {
       await deps.io.write(text);
     } catch (e) {
-      // Still dirty: the next change or stop() writes it again rather than losing it.
+      // Still dirty: a retry, the next change or stop() writes it again rather than losing it.
       dirty = true;
+      scheduleWrite(PERSIST_RETRY_MS);
       deps.warn('requests.json could not be saved', e);
     }
   };
@@ -547,6 +570,49 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
     }
   };
 
+  let unconfirmed: readonly UnconfirmedSend[] = [];
+  let actOnUnconfirmed: ((id: string, again: boolean) => Promise<boolean>) | undefined;
+  /** Answered, and not settled yet: asking again now would show the same message twice. */
+  const settling = new Set<string>();
+
+  const syncUnconfirmed = (): void => {
+    const keys = new Set(unconfirmed.map(({ id }) => unconfirmedKey(id)));
+    const open = queue.open().filter(isUnconfirmedSend);
+    for (const r of open) if (!keys.has(r.contentKey)) queue.resolve(r.id);
+    for (const { id, sessionId, name, message } of unconfirmed) {
+      const contentKey = unconfirmedKey(id);
+      if (settling.has(contentKey) || open.some((r) => r.contentKey === contentKey)) continue;
+      deps.onNew(
+        queue.createSystem(
+          { requester: 'conduit', ...deps.stampOf(sessionId) },
+          {
+            source: 'scheduler',
+            kind: 'choose',
+            title: `Maybe not delivered to ${name}`,
+            body: message,
+            options: [{ label: SEND_AGAIN }],
+            thread: null,
+            messageId: null,
+            blocked: null,
+            priority: 'normal',
+            contentKey,
+          },
+        ),
+      );
+    }
+  };
+
+  const settleUnconfirmed = (r: VisibleRequestRecord): void => {
+    const id = r.contentKey.slice(unconfirmedKey('').length);
+    settling.add(r.contentKey);
+    void Promise.resolve(actOnUnconfirmed?.(id, r.answer?.values?.[0] === SEND_AGAIN))
+      .catch((e: unknown) => deps.warn('a timed message could not be sent again', e))
+      .finally(() => {
+        settling.delete(r.contentKey);
+        syncUnconfirmed();
+      });
+  };
+
   let departures = new Map<string, DepartureRequest>();
   let decideDeparture: ((id: string, choice: DepartureChoice) => boolean) | undefined;
 
@@ -594,7 +660,8 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
         request: null,
       };
     }
-    if (answered.source === 'scheduler' && answered.session !== null) {
+    if (isUnconfirmedSend(answered)) settleUnconfirmed(answered);
+    else if (answered.source === 'scheduler' && answered.session !== null) {
       // Acting can re-enter onAttention synchronously while its issue persists.
       handledIssues.set(answered.session, answered.body);
       actOnScheduler(answered, answered.session);
@@ -671,11 +738,17 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
       });
       applyActions(
         reconcileAttention(
-          open.filter((r) => !isDepartureRequest(r)),
+          open.filter((r) => !isDepartureRequest(r) && !isUnconfirmedSend(r)),
           facts,
           handledIssues,
         ),
       );
+    },
+
+    unconfirmedSends(sends, act) {
+      unconfirmed = sends;
+      actOnUnconfirmed = act;
+      syncUnconfirmed();
     },
 
     departures(groups, decide) {
@@ -741,7 +814,7 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
         deps.warn('requests.json is unreadable; starting empty, and the next save replaces it');
       }
       if (parsed.dropped > 0) {
-        deps.warn(`dropped ${parsed.dropped} unreadable request(s) from requests.json`);
+        deps.warn('dropped unreadable requests from requests.json', { dropped: parsed.dropped });
       }
       queue.load(parsed.file.requests);
     },

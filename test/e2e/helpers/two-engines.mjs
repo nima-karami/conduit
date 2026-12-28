@@ -163,7 +163,6 @@ async function withEngines(
       prepareDesktop?.(userDataDir);
       launched = await launchApp({
         userDataDir,
-        openFolder: false,
         env: { ...env, ...common },
         appDirectory,
       });
@@ -194,7 +193,6 @@ async function withEngines(
       const launchGuest = async () => {
         guestApp = await launchApp({
           userDataDir: guest.userDataDir,
-          openFolder: false,
           env: { ...isolated.env, ...common },
         });
         guestApp.page.setDefaultTimeout(wait);
@@ -232,7 +230,6 @@ async function withEngines(
       await stopServer(launched.app);
       launched = await launchApp({
         userDataDir,
-        openFolder: false,
         env: { ...env, ...common },
         appDirectory,
       });

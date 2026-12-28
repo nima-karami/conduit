@@ -22,7 +22,6 @@ const LISTED: ListMachinesOutput = {
       agents: ['claude'],
       sessions: 2,
       last_seen: '2026-11-16T10:00:00.000Z',
-      survives_logout: true,
       ...NUMBERS,
     },
   ],

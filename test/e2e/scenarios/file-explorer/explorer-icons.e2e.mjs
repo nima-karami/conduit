@@ -8,10 +8,13 @@ import { fileRowByName } from '../../helpers/file-tree.mjs';
  * round-trip.
  */
 
-import { assert, openSession, REPO, runScenario, showRightView } from '../../harness.mjs';
+import { assert, openSession, runScenario, showRightView } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 runScenario('explorer-icons', async ({ page, log }) => {
-  await openSession(page, { path: REPO });
+  await openSession(page, { path: project });
 
   // Capture the live settings object so we can post a valid full updateSettings payload.
   await page.evaluate(() => {

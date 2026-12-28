@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { accessSnapshot } from '@conduit/protocol/network/access';
 import { createCloudCaller, requestAdmission } from '@conduit/protocol/network/cloud-caller';
 import { directory } from '@conduit/protocol/network/directory';
 import type { DeviceKeys } from '@conduit/protocol/network/identity';
 import { createTestCloud } from '@conduit/test-support/network/test-cloud';
+import { decodeJwt } from 'jose';
 import { expect, it, onTestFinished } from 'vitest';
 import { createFixture } from './network-fixture';
 
@@ -149,4 +151,31 @@ it('tells only its owner how many questions wait on a machine, and no viewer tho
   expect((await give('control')).ok).toBe(true);
   expect(await machineRow(b)).not.toHaveProperty('asks');
   expect(await sessionRow()).toMatchObject({ asks: 2 });
+});
+
+it("a machine's report reads only the shares that can concern it", async () => {
+  const { a, b, c, invite, network, ctx } = await createFixture();
+  await invite(b, 'Member');
+  await invite(c, 'Member');
+  const { value: space } = await c.call('POST spaces', { network, name: 'shop' });
+  await c.call(`PUT spaces/${space.id}/people`, { people: [a.id, b.id] });
+  const session = { machine: a.machine, session: sessionId };
+  await a.call(`PUT spaces/${space.id}/sessions`, { ...session, in: true, people: [b.id, c.id] });
+  await a.call(
+    'PUT grants',
+    grant(network, a.machine, b.id, { level: 'control', agentsToo: false }),
+  );
+  await b.call('PUT grants', grant(network, b.machine, c.id, { level: 'view', agentsToo: false }));
+  // Someone else's share that nobody can read must not stop this machine.
+  ctx.db.prepare("UPDATE grants SET level='unreadable' WHERE author=?").run(b.id);
+  const answer = await a.engine('POST heartbeat', heartbeat());
+  expect(answer.ok).toBe(true);
+  const { grants } = accessSnapshot.parse(decodeJwt(answer.value.snapshot));
+  expect(grants.map(({ by, to, on }) => [by, to, on.kind]).sort()).toEqual(
+    [
+      [a.id, b.id, 'session'],
+      [c.id, a.id, 'space'],
+      [c.id, b.id, 'space'],
+    ].sort(),
+  );
 });

@@ -183,7 +183,7 @@ export function startLanguageServer(opts: StartServerOptions): LspServerHandle {
   };
   child.on('exit', (code: number | null, signal: string | null) => onChildGone(code, signal));
   child.on('error', (err: Error) => {
-    log.warn(SCOPE, `${spec.binary} process error`, { error: String(err) });
+    log.warn(SCOPE, 'server process error', { binary: spec.binary, error: err });
     onChildGone(null, null);
   });
 
@@ -210,7 +210,9 @@ export function startLanguageServer(opts: StartServerOptions): LspServerHandle {
         progressTitles.set(p.token, p.value?.title ?? '');
       } else if (kind === 'end') openTokens.delete(p.token);
       else return;
-      log.info(SCOPE, `${spec.binary} progress ${kind}`, {
+      log.info(SCOPE, 'server progress', {
+        binary: spec.binary,
+        kind,
         root,
         token: p.token,
         title: p.value?.title ?? progressTitles.get(p.token),
@@ -233,20 +235,27 @@ export function startLanguageServer(opts: StartServerOptions): LspServerHandle {
           ...(typeof p.message === 'string' ? { message: p.message } : {}),
         };
         if (JSON.stringify(next) !== JSON.stringify(serverStatus))
-          log.info(SCOPE, `${spec.binary} server status`, { root, ...next });
+          // Not its `message`: that is the server's own error text.
+          log.info(SCOPE, 'server status', {
+            binary: spec.binary,
+            root,
+            health: next.health,
+            quiescent: next.quiescent,
+          });
         serverStatus = next;
       }
     },
   );
-  conn.onNotification('window/showMessage', (p: { message?: string }) =>
-    log.info(SCOPE, `${spec.binary}: ${p?.message ?? ''}`),
+  // The type only: the text is the server's own, errors included.
+  conn.onNotification('window/showMessage', (p: { type?: number }) =>
+    log.info(SCOPE, 'server message', { binary: spec.binary, type: p?.type }),
   );
-  conn.onNotification('window/logMessage', (p: { message?: string }) =>
-    log.info(SCOPE, `${spec.binary}: ${p?.message ?? ''}`),
+  conn.onNotification('window/logMessage', (p: { type?: number }) =>
+    log.info(SCOPE, 'server log line', { binary: spec.binary, type: p?.type }),
   );
   conn.onNotification('textDocument/publishDiagnostics', () => {});
   conn.onError(([err]) =>
-    log.warn(SCOPE, `${spec.binary} connection error`, { error: String(err) }),
+    log.warn(SCOPE, 'server connection error', { binary: spec.binary, error: err }),
   );
   conn.listen();
 
@@ -272,6 +281,7 @@ export function startLanguageServer(opts: StartServerOptions): LspServerHandle {
       clearTimeout(timer);
     }
   })();
+  // Whoever waits for it gets the failure, and nobody may be waiting yet.
   initialized.catch(() => {});
 
   const request = <R>(
@@ -342,12 +352,14 @@ export function startLanguageServer(opts: StartServerOptions): LspServerHandle {
     },
     notify: (method, params) => {
       if (exited) return;
+      // The server is gone, and `onExit` tells.
       conn.sendNotification(method, params).catch(() => {});
     },
     request,
     async stop() {
       if (exited) return;
       await Promise.race([
+        // The process is ended below either way.
         conn.sendRequest('shutdown').catch(() => {}),
         exitedP,
         new Promise((r) => setTimeout(r, SHUTDOWN_WAIT_MS)),

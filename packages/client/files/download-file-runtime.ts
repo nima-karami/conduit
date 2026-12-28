@@ -29,6 +29,7 @@ async function cleanup(directory: FileSystemDirectoryHandle) {
         `${STAGING_NAME}/${name}`,
         { ifAvailable: true },
         async (lock) => {
+          // The next start tries again.
           if (lock) await directory.removeEntry(name).catch(() => {});
         },
       );
@@ -38,6 +39,7 @@ async function cleanup(directory: FileSystemDirectoryHandle) {
         .then((h) => h.getFile())
         .catch(() => null);
       if (file && Date.now() - file.lastModified > HANDOFF_MS)
+        // The next start tries again.
         await directory.removeEntry(name).catch(() => {});
     }
   }
@@ -45,11 +47,14 @@ async function cleanup(directory: FileSystemDirectoryHandle) {
 
 export async function clearBrowserDownloads() {
   if (isDesktop) return;
+  // Private storage can be switched off. Then nothing is left over.
   const directory = await savedBrowserDirectory(false).catch(() => undefined);
   if (directory) {
+    // The next start tries again.
     await cleanup(directory).catch(() => {});
     if (!navigator.locks)
       setTimeout(() => {
+        // The next start tries again.
         void cleanup(directory).catch(() => {});
       }, HANDOFF_MS);
   }
@@ -125,6 +130,7 @@ async function browserSink(name: string, size: number): Promise<DownloadSink> {
   const stage = crypto.randomUUID();
   const release = await lease(stage);
   const remove = async () => {
+    // The next start removes it.
     await dir.removeEntry(stage).catch(() => {});
     release();
   };
@@ -143,6 +149,7 @@ async function browserSink(name: string, size: number): Promise<DownloadSink> {
         });
       },
       async cancel() {
+        // The error that ended the download is the one to report.
         await writer.abort().catch(() => {});
         await remove();
       },
@@ -179,6 +186,7 @@ async function desktopSink(name: string, size: number): Promise<DownloadSink | n
 
 export function downloadFile(path: string) {
   const work = pending.then(() => runDownload(path));
+  // The caller has the failure. The next download only waits for this one.
   pending = work.catch(() => {});
   return work;
 }

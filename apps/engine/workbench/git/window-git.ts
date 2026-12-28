@@ -26,7 +26,8 @@ import { fullyQualifiedRef, type RefEndpoint, rangeKey } from '@conduit/workspac
 import { createGitShow, gitShowBlob } from '@conduit/workspace/git-show';
 import { readHeadBlob } from '@conduit/workspace/head-blob';
 import { isEnginePathDenied } from '@conduit/workspace/network/fs-deny';
-import { isInsideAnyRealRoot, isInsideRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideAnyRealRoot, isInsideRoot } from '@conduit/workspace/path-guard';
+import { placeOf, samePlace } from '@conduit/workspace/place';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { resolveRangePreset } from '@conduit/workspace/range-preset';
 import { repoFilePath } from '@conduit/workspace/repo-file';
@@ -49,6 +50,7 @@ import { decideSwitch, isKnownRef } from '@conduit/workspace/workbench/git-switc
 import type { z } from 'zod';
 import { deniedBlobIds, deniedUnder, filterDiff } from '../../network/remote-operations/git-guard';
 import { gitArguments } from '../files/file-arguments';
+import { NO_ACCESS, openChecked } from '../reach';
 import type { Changes, ChangesDeps } from './changes';
 import type { gitMessages } from './messages';
 import { inOwnHistory, NO_COMMIT, ownBranch, ownCommit } from './own-history';
@@ -56,7 +58,7 @@ import { marksOfOwnBranch } from './own-marks';
 import { remoteAction, switchRefusal } from './remote-write';
 import { GitConfigError, repository, seesWhole, withRemoteGit } from './repository';
 import { createReview, type ReviewNotes } from './review';
-import { permitted, type WindowScope } from './scope';
+import { contained, gitPlace, permitted, type WindowScope } from './scope';
 
 export interface WindowGitDeps extends WindowScope, ChangesDeps {
   who?: Principal | 'local';
@@ -114,8 +116,7 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
         if (closed || !isInsideAnyRealRoot(req.root, d.roots())) return denied;
         const repo = await repository(d, req.root, undefined, action);
         if (repo.kind === 'config') return { ok: false, error: repo.message };
-        if (repo.kind !== 'repo' || closed || realPathLeaf(repo.top) !== realPathLeaf(req.root))
-          return denied;
+        if (repo.kind !== 'repo' || closed || !samePlace(repo.top, req.root)) return denied;
         const stash = req.op === 'stashPush' || req.op === 'stashPop';
         if (stash && !seesWhole(d, repo))
           return {
@@ -130,11 +131,13 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
           (!stash || seesWhole(d, repo)) &&
           targets.every((file) => {
             const abs = path.resolve(root, file);
+            const place = gitPlace(abs);
             return (
-              (d.owner || (!isEnginePathDenied(abs) && !isEnginePathDenied(realPathLeaf(abs)))) &&
+              place !== null &&
+              (d.owner || (!isEnginePathDenied(abs) && !isEnginePathDenied(place))) &&
               isInsideRoot(abs, root) &&
               isInsideAnyRealRoot(path.dirname(abs), [root]) &&
-              permitted(d, abs, undefined, action)
+              permitted(d, abs, undefined, action, gitPlace)
             );
           });
         if (!canApply([])) return denied;
@@ -340,14 +343,27 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
     if (closed) return;
     if (!d.owner && (m.type === 'git:headBlob' || m.type === 'git:blame')) {
       if (!permitted(d, m.path, id, action) || isEnginePathDenied(m.path)) return;
-      const real = realPathLeaf(m.path);
-      if (isEnginePathDenied(real) || (cwd && !isInsideRoot(real, realPathLeaf(cwd)))) return;
+      const place = placeOf(m.path);
+      if (!place || isEnginePathDenied(place) || (cwd && !contained(place, [cwd]))) return;
     }
     subject = cwd ?? undefined;
-    const allowed = (file: string) => !closed && permitted(d, file, id, action);
+    const allowed = (file: string) => !closed && permitted(d, file, id, action, gitPlace);
     const allowName = (file: string) => !closed && d.allow(action, file, id);
     const access = (root: string) =>
       d.owner ? undefined : (rel: string) => !deniedUnder(root, rel, allowed);
+    // Text comes from where a file leads, while Git names the link itself.
+    const readable = (file: string) =>
+      !closed && !isEnginePathDenied(file) && permitted(d, file, id, action);
+    const placeToRead = async (file: string) => {
+      const place = placeOf(file);
+      return place !== null && readable(file) && readable(place) ? place : null;
+    };
+    const openWorking = async (file: string) => {
+      const opened = await openChecked(() => placeToRead(file));
+      if (!opened) throw new Error(NO_ACCESS);
+      return opened;
+    };
+    const open = d.owner ? undefined : openWorking;
     async function run(m: WebviewToHost) {
       switch (m.type) {
         case 'review:loadNotes':
@@ -364,25 +380,25 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
             ...(m.base ? { base: m.base } : {}),
             ...(m.side ? { side: m.side } : {}),
           };
-          const readable = () => {
+          const mayRead = () => {
             if (!valid()) return false;
             if (d.owner) return true;
             if (!cwd || isEnginePathDenied(m.path)) return false;
-            const real = realPathLeaf(m.path);
-            return !isEnginePathDenied(real) && isInsideRoot(real, realPathLeaf(cwd));
+            const place = placeOf(m.path);
+            return place !== null && !isEnginePathDenied(place) && contained(place, [cwd]);
           };
           const read = async () => {
             const bytes = m.maxBytes && (await show.diffBytes(m.path, scope, cwd));
             return bytes && m.maxBytes && bytes > m.maxBytes
               ? { path: m.path, head: '', work: '', binary: false, oversize: { bytes } }
-              : readDiffReply(m.path, gitShow, gitShowBuffer, scope);
+              : readDiffReply(m.path, gitShow, gitShowBuffer, scope, open);
           };
-          const doc = readable() ? await read() : null;
+          const doc = mayRead() ? await read() : null;
           if (!closed)
             d.emit({
               type: 'fileDiff',
               doc:
-                doc && readable()
+                doc && mayRead()
                   ? doc
                   : { path: m.path, head: '', work: '', binary: false, error: 'Diff unavailable.' },
               ...(m.maxBytes && { maxBytes: m.maxBytes }),
@@ -582,7 +598,11 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
           }
           const shown = await getRangeDiff(cwd, base, head, {
             submodules: d.owner,
-            allowPath: access(cwd),
+            allowPath:
+              d.owner || head.kind !== 'working'
+                ? access(cwd)
+                : (rel) => !deniedUnder(cwd, rel, readable),
+            open,
           });
           const { truncated } = shown;
           const files = d.owner ? shown.files : await filterDiff(cwd, shown, allowName);

@@ -134,7 +134,12 @@ export function startMotion(host: HTMLElement): () => void {
   }
 
   function off(reason: unknown) {
-    log.warn('motion', `panels do not move: ${reason instanceof Error ? reason.message : reason}`);
+    // The one string here that is ours.
+    log.warn(
+      'motion',
+      'panels do not move',
+      reason === 'context lost' ? { reason } : { error: reason },
+    );
     const last = renderer;
     renderer = null;
     finish();

@@ -8,7 +8,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 /** `$E2E_ARTIFACT_DIR/<scenario>/attempt-<n>/`, or null unless the runner set all three. */
 export function attemptDir(env = process.env) {
@@ -95,10 +95,58 @@ export function saveHostLog(sinceMs) {
     const file = join(HOST_LOG_DIR, name);
     if (statSync(file).mtimeMs < sinceMs) continue;
     for (const line of readFileSync(file, 'utf8').split('\n')) {
-      const ts = Number(/^\{"ts":(\d+)/.exec(line)?.[1]);
+      const ts = Date.parse(/^\{"time":"([^"]+)"/.exec(line)?.[1]);
       if (ts >= sinceMs) lines.push(line);
     }
   }
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'host-log.jsonl'), lines.length ? `${lines.join('\n')}\n` : '');
+  writeFileSync(
+    join(dir, 'host-log.jsonl'),
+    maskSecrets(lines.length ? `${lines.join('\n')}\n` : ''),
+  );
+}
+
+/**
+ * The artifacts of a public repository are public. A record's own fields are masked by the engine, so this is for
+ * what an error's text or an address can carry: the server secret, a session's or an account's token, a private key.
+ * Shorter random names, such as session and launch ids, stay, and so do our own `conduit-…` folders.
+ */
+export function maskSecrets(text) {
+  return text
+    .replace(/\bM[CI][A-Za-z0-9+/]{38,}={0,2}/g, '[masked]')
+    .replace(/(?<![\w-])(?!conduit-)[\w-]{40,}/g, '[masked]')
+    .replace(/\b(Bearer\s+)[^\s"'\\]+/gi, '$1[masked]')
+    .replace(/([?&#](?:[\w-]*(?:token|secret|key|code))=)[^&\s"'\\]+/gi, '$1[masked]');
+}
+
+/** The active logs and the older files they roll into: `server-<time>-<process>.log` and `tray.log.1`. */
+const ENGINE_LOG = /^(?:(?:server|supervisor)(?:-\d{8}T\d{9}Z-\d+)?\.log|tray\.log(?:\.1)?)$/;
+
+/** The engine's and its supervisor's side of a failure. A clean-up deletes the profile, so it comes first. */
+export function saveEngineLogs(profiles) {
+  const dir = attemptDir();
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  for (const profile of profiles) {
+    let names;
+    try {
+      names = readdirSync(profile);
+    } catch (e) {
+      if (e?.code === 'ENOENT') continue;
+      throw e;
+    }
+    for (const name of names.filter((n) => ENGINE_LOG.test(n))) {
+      let text;
+      try {
+        text = readFileSync(join(profile, name), 'utf8');
+      } catch (e) {
+        // The engine can still run, and roll or delete a log meanwhile.
+        if (e?.code === 'ENOENT') continue;
+        throw e;
+      }
+      // Several machines of one scenario can each call theirs `user-data`.
+      const whose = `${basename(dirname(profile))}-${basename(profile)}`;
+      writeFileSync(join(dir, `${whose}-${name}`), maskSecrets(text));
+    }
+  }
 }

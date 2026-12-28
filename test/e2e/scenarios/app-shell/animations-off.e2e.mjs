@@ -11,6 +11,7 @@ import {
   showRightView,
 } from '../../harness.mjs';
 import { holdReplies } from '../../helpers/hold-replies.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 
 const watch = () => {
   window.__ran = [];
@@ -47,7 +48,7 @@ const drawn = (page) =>
 
 await runScenario('animations-off', async ({ app, page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await openSession(page, { path: process.cwd() });
+  await openSession(page, { path: sampleProject() });
   const openSettings = async () => {
     await page.locator('.account').click();
     await page.getByRole('menuitem', { name: 'Settings' }).click();

@@ -20,7 +20,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, evaluateMain, openSession, REPO, runScenario } from '../../harness.mjs';
+import { assert, evaluateMain, openSession, runScenario } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const SESSIONS = 3;
 const TEXT = `node -e "console.log(('glyphs to measure '.repeat(4)+String.fromCharCode(10)).repeat(20)+'all-'+'printed')"\r`;
@@ -33,10 +36,10 @@ const RECOVERY_MS = 8000;
 const CAPTURES = 6;
 
 const LOGS_DIR = join(tmpdir(), 'conduit-e2e-logs');
-// Every log file, filtered by record time: the active file can rotate or roll over at midnight.
+// Every log file, filtered by record time: the active file can roll.
 const webglRecordsSince = (since) =>
   readdirSync(LOGS_DIR)
-    .filter((f) => f.startsWith('conduit-') && f.endsWith('.log'))
+    .filter((f) => f.startsWith('conduit') && f.endsWith('.log'))
     .flatMap((f) => readFileSync(join(LOGS_DIR, f), 'utf8').split('\n'))
     .flatMap((line) => {
       try {
@@ -45,7 +48,7 @@ const webglRecordsSince = (since) =>
         return [];
       }
     })
-    .filter((r) => r.ts >= since && typeof r.msg === 'string' && r.msg.startsWith('webgl '));
+    .filter((r) => Date.parse(r.time) >= since && r.message?.startsWith('webgl '));
 
 // A point in the window gutter, outside every panel.
 const GUTTER = { x: 2, y: 440 };
@@ -141,7 +144,7 @@ await runScenario('terminal-gpu-reset', async ({ app, page, log }) => {
 
   const sids = [];
   for (let i = 0; i < SESSIONS; i++) {
-    const sid = await openSession(page, { path: REPO });
+    const sid = await openSession(page, { path: project });
     sids.push(sid);
     await page.waitForFunction((id) => !!window.__terms?.[id], sid, { timeout: 15000 });
     await page.evaluate(
@@ -214,7 +217,7 @@ await runScenario('terminal-gpu-reset', async ({ app, page, log }) => {
     `the window painted white after the second reset: ${JSON.stringify(white)}`,
   );
   assert(
-    webglRecords.some((r) => r.msg === 'webgl reattach' || r.msg === 'webgl unavailable'),
+    webglRecords.some((r) => r.message === 'webgl reattach' || r.message === 'webgl unavailable'),
     'no re-attach or WebGL-unavailable record after the second reset',
   );
 });

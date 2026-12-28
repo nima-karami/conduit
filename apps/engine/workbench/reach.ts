@@ -3,7 +3,8 @@ import { basename, dirname, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { createPathCheck, gitWriteDenied } from '@conduit/workspace/network/fs-deny';
 import { openRegular, openResolved } from '@conduit/workspace/open-regular';
-import { isInsideAnyRoot, realLeaf } from '@conduit/workspace/path-guard';
+import { isInsideAnyRoot } from '@conduit/workspace/path-guard';
+import { findEntryPlace, findPlace, findPlaces, type Place } from '@conduit/workspace/place';
 
 /** Which files one request may touch. */
 export interface Reach {
@@ -64,7 +65,9 @@ async function lookThrough(
 ): Promise<'yes' | 'no' | 'too-large'> {
   const info = await lstat(top).catch(() => null);
   if (!info?.isDirectory()) return 'yes';
-  const waiting = [{ at: top, real: await realLeaf(named) }];
+  const place = await findPlace(named);
+  if (place === null) return 'no';
+  const waiting = [{ at: top, real: place }];
   let seen = 0;
   for (let next = waiting.pop(); next; next = waiting.pop())
     for await (const entry of await opendir(next.at)) {
@@ -73,22 +76,26 @@ async function lookThrough(
       if (project && entry.name === '.git' && !entry.isSymbolicLink()) continue;
       const real = join(next.real, entry.name);
       if (!allowed(real, entry.isDirectory(), entry.isSymbolicLink())) return 'no';
-      if (entry.isSymbolicLink() && !allowed(await realLeaf(at), false, true)) return 'no';
+      if (entry.isSymbolicLink()) {
+        // Without a place it leads nobody anywhere, also under its new name: only the link goes along.
+        const leads = await findPlace(at);
+        if (leads !== null && !allowed(leads, false, true)) return 'no';
+      }
       if (entry.isDirectory()) waiting.push({ at, real });
     }
   return 'yes';
 }
 
 /** Where these files of one folder really are. The folder is asked once; only a link or a name it doesn't list is asked for itself. */
-async function realFiles(folder: string, files: string[]): Promise<[string, string][]> {
+async function realFiles(folder: string, files: string[]): Promise<[string, Place][]> {
   const alone = files.length === 1;
   const listed = alone ? [] : await readdir(folder, { withFileTypes: true }).catch(() => []);
   const plain = new Set(listed.flatMap((e) => (e.isSymbolicLink() ? [] : [e.name])));
-  const real = alone ? '' : await realLeaf(folder);
-  const found: [string, string][] = [];
+  const real = alone ? null : await findPlace(folder);
+  const found: [string, Place][] = [];
   for (const file of files) {
     const name = basename(file);
-    found.push([file, plain.has(name) ? join(real, name) : await realLeaf(file)]);
+    found.push([file, real && plain.has(name) ? join(real, name) : await findPlace(file)]);
   }
   return found;
 }
@@ -113,18 +120,25 @@ export function remoteReach(d: {
   isSecret(path: string): boolean;
 }): Reach {
   const secret = (path: string) => d.files === 'filtered' && d.isSecret(path);
-  const realRoots = () => Promise.all(d.roots().map(realLeaf));
+  const realRoots = () => findPlaces(d.roots());
   const staysInside = async (real: string) => isInsideAnyRoot(real, await realRoots());
 
   /** The real file behind a path this client may have, or null. */
   async function allowed(path: string, asked: 'person' | 'document'): Promise<string | null> {
     if (secret(path) || !isInsideAnyRoot(path, d.roots())) return null;
     // The name can be harmless and the file it leads to not.
-    const real = await realLeaf(path);
-    if (d.files === 'owner' && asked === 'person') return real;
+    const real = await findPlace(path);
+    if (real === null || (d.files === 'owner' && asked === 'person')) return real;
     return !secret(real) && (await staysInside(real)) ? real : null;
   }
   const opens = async (path: string) => (await allowed(path, 'person')) !== null;
+  /** A link that leads nowhere can't be opened, and is still an entry that can be moved or deleted. */
+  async function holds(path: string): Promise<boolean> {
+    if ((await findPlace(path)) !== null) return opens(path);
+    if (secret(path) || !isInsideAnyRoot(path, d.roots())) return false;
+    const entry = await findEntryPlace(path);
+    return entry !== null && !secret(entry) && (await staysInside(entry));
+  }
   async function opensAll(paths: string[]): Promise<string[]> {
     const near = d.roots();
     const named = paths.filter((path) => !secret(path) && isInsideAnyRoot(path, near));
@@ -135,7 +149,7 @@ export function remoteReach(d: {
     let looked = 0;
     for (const [folder, files] of folders)
       for (const [path, real] of await realFiles(folder, files)) {
-        if (!secret(real) && isInsideAnyRoot(real, roots)) may.add(path);
+        if (real !== null && !secret(real) && isInsideAnyRoot(real, roots)) may.add(path);
         // Terminals and other clients are served in between.
         if (++looked % 200 === 0) await setImmediate();
       }
@@ -149,10 +163,10 @@ export function remoteReach(d: {
       const real = await allowed(folder, 'person');
       if (!real) return null;
       const found = await read(real);
-      return (await realLeaf(real)) === real ? found : null;
+      return (await findPlace(real)) === real ? found : null;
     },
     async takes(path, limit, staged = path, project = false) {
-      if (!(await opens(path))) return 'no';
+      if (!(await holds(path))) return 'no';
       const denies = await gitWriteDenied(() => {});
       if (denies(path)) return 'no';
       const roots = await realRoots();

@@ -18,15 +18,7 @@
  */
 import { join } from 'node:path';
 import { closeAllDocs, openDoc } from '../../goto-matrix.mjs';
-import {
-  assert,
-  openSession,
-  phase,
-  REPO,
-  runScenario,
-  tapBridge,
-  typeLine,
-} from '../../harness.mjs';
+import { assert, openSession, phase, runScenario, tapBridge, typeLine } from '../../harness.mjs';
 import {
   assertRowStays,
   bell,
@@ -48,7 +40,10 @@ import {
   waitCompletions,
   waitRowState,
 } from '../../helpers/attention-footer-helpers.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import { groupByStatus } from '../../helpers/sidebar-tree-helpers.mjs';
+
+const project = sampleProject();
 
 const rowsOf = (page, sid) =>
   page.locator(`[data-agent-tree] .session[data-sessionid="${sid}"]`).count();
@@ -58,7 +53,7 @@ await runScenario('sidebar-done-seen', async ({ app, page, userDataDir, log }) =
   log('document looking at launch:', JSON.stringify(await documentLooking(page)));
 
   phase('setup');
-  const repo = REPO.replace(/\\/g, '/');
+  const repo = project.replace(/\\/g, '/');
   // H: heuristic runs; S: the split; R: reports OSC 7501 (heuristics off for it from then on);
   // B: rings a bell; P: opened last, so it is the active one the others hide behind.
   const H = await openSession(page, { path: repo });
@@ -163,7 +158,7 @@ await runScenario('sidebar-done-seen', async ({ app, page, userDataDir, log }) =
   log('viewed run counts, no Done ✓');
 
   phase('an editor doc keeps Done');
-  await openDoc(app, page, H, join(REPO, 'package.json'));
+  await openDoc(app, page, H, join(project, 'package.json'));
   await burst(page, H, 'e1');
   await waitCompletions(page, H, h0 + 4, 'a run behind an editor doc');
   await waitRowState(page, H, 'Done', 'active behind an editor doc');

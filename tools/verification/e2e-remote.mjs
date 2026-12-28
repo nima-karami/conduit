@@ -1,5 +1,5 @@
 /**
- * `npm run e2e:remote -- [--affected | --release | --full | --rerun <runId> | <name>…] [--repeat N] [--shards N] [--no-wait] [--verify | --no-verify]
+ * `npm run e2e:remote -- [--affected | --release | --full | --rerun <runId> | <name>…] [--repeat N] [--shards N] [--no-wait] [--verify]
  * [--out <dir>] [--timeout <min>]` — run e2e scenarios on GitHub-hosted Windows runners at the committed HEAD
  * and print run-smoke-style results. Spec: docs/specs/archive/2026-09-29-remote-e2e-lean-loop.md §A, §3.
  *

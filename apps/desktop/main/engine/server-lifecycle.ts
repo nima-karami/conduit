@@ -121,7 +121,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       try {
         cb(s);
       } catch (error) {
-        d.log('error', 'server-lifecycle: state listener threw', { err: String(error) });
+        d.log('error', 'server-lifecycle: state listener threw', { error });
       }
     }
   };
@@ -129,7 +129,9 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
     reason: Extract<ServerLifecycleState, { state: 'unavailable' }>['reason'],
     detail?: string,
   ) => {
-    d.log('warn', 'server unavailable', { reason, detail });
+    // Other details can be an error's text.
+    const ours = detail === d.names.hcEndpointError ? detail : undefined;
+    d.log('warn', 'server unavailable', { reason, detail: ours });
     set({ state: 'unavailable', reason, logPath, ...(detail ? { detail } : {}) });
   };
 
@@ -214,7 +216,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
         } catch (error) {
           if (error instanceof HcRpcError && error.kind === 'not_found') finish(true);
           // Anything else: the event or the timeout decides.
-          else d.log('info', 'server-lifecycle: terminal.get failed', { err: String(error) });
+          else d.log('info', 'server-lifecycle: terminal.get failed', { error });
         }
       });
     });
@@ -253,7 +255,10 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
     const reply =
       method === 'server.restart' ? c.call(method, { reason: 'update' }) : c.call(method, {});
     void reply.catch((error: unknown) => {
-      d.log('info', `${method} reply lost; waiting for exit`, { err: String(error) });
+      d.log('info', 'reply lost; waiting for exit', {
+        method,
+        error,
+      });
     });
     const finished = await exited;
     if (!live(e)) return false;
@@ -290,9 +295,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       if (!live(e)) return;
       // name_taken: a supervisor of this name is live after all (D21's rule for any hc name).
       if (!run.ok && !/name_taken|already named/i.test(run.reason)) {
-        d.log('warn', 'starting the supervisor in hc failed; spawning it directly', {
-          reason: run.reason,
-        });
+        d.log('warn', 'starting the supervisor in hc failed; spawning it directly');
         d.spawnDetachedSupervisor(
           supervisorArgs(d.cli.hcExe, {
             superviseJs: d.layout.superviseJs,
@@ -370,7 +373,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       try {
         cb(c);
       } catch (error) {
-        d.log('error', 'server-lifecycle: onConnected listener threw', { err: String(error) });
+        d.log('error', 'server-lifecycle: onConnected listener threw', { error });
       }
     }
   };
@@ -562,7 +565,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       if (d.names.hcEndpointError) return startRule(e);
       set({ state: 'connecting' });
       const killed = await killSupervisor(d.cli, d.names);
-      if (!killed.ok) d.log('warn', 'hc kill of the supervisor failed', { reason: killed.reason });
+      if (!killed.ok) d.log('warn', 'hc kill of the supervisor failed');
       if (live(e)) await startRule(e);
     },
     async stopAllAndContinue() {
@@ -601,7 +604,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
         restoreAfterFailedStop(e, c, hello, closed);
         return { ok: false, reason: 'Timed out waiting for the agents to stop.' };
       } catch (error) {
-        d.log('warn', 'server.stopAll failed', { err: String(error) });
+        d.log('warn', 'server.stopAll failed', { error });
         restoreAfterFailedStop(e, c, hello, closed);
         return { ok: false, reason: error instanceof Error ? error.message : String(error) };
       } finally {

@@ -26,8 +26,8 @@ export class ErrorBoundary extends Component<
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // Funnel through the leveled host logger (persisted to disk in a packaged build, where
     // there's no console) rather than rethrow — the fallback is the recovery path.
-    log.error('renderer', `center pane error boundary: ${error.message}`, {
-      stack: error.stack,
+    log.error('renderer', 'center pane error boundary', {
+      error,
       componentStack: info.componentStack,
     });
   }

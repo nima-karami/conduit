@@ -41,7 +41,6 @@ try {
   launched = await launchApp({
     userDataDir,
     env: { ...env, CONDUIT_E2E: '1', CONDUIT_CLOUD_ORIGIN: 'http://127.0.0.1:1' },
-    openFolder: false,
   });
   const { page } = launched;
   const status = () => page.evaluate(() => window.agentDeck.network.invoke({ op: 'status' }));

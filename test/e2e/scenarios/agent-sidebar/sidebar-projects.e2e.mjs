@@ -107,16 +107,6 @@ async function escapeDialog(page) {
   await page.locator('.modal.ns').first().waitFor({ state: 'detached', timeout: 5000 });
 }
 
-/** Kill every session and wait for the rail to be empty (the argv folder opens one at launch). */
-async function killAll(page) {
-  const ids = await page.evaluate(() => (window.__sessions || []).map((s) => s.id));
-  for (const id of ids)
-    await page.evaluate((sid) => window.agentDeck.post({ type: 'kill', id: sid }), id);
-  await page.waitForFunction(() => (window.__sessions || []).length === 0, null, {
-    timeout: 15000,
-  });
-}
-
 const userDataDir = profileDir('projects');
 const work = mkdtempSync(join(tmpdir(), 'conduit-projects-'));
 let launched = null;
@@ -130,11 +120,9 @@ try {
   launched = await launchApp({ userDataDir });
   let { page } = launched;
   await tapBridge(page);
-  await page.waitForFunction(() => (window.__sessions || []).length > 0, null, { timeout: 25000 });
 
   // ── Empty states (AC 12) ─────────────────────────────────────────────────
-  await killAll(page);
-  await page.locator('.sidebar .emptystate__title').first().waitFor({ timeout: 5000 });
+  await page.locator('.sidebar .emptystate__title').first().waitFor({ timeout: 25000 });
   assert(
     (await page.textContent('.sidebar .emptystate__title')) === 'No agents yet',
     'first-run title',
@@ -258,15 +246,9 @@ try {
   );
   await spaceOf(page, 'Alpha2').waitFor({ state: 'attached', timeout: 10000 });
   log('Alpha2 survives a relaunch ✓');
-  // Restored sessions come back stale and the argv folder opens another; relaunch ours so the
-  // delete below proves "keeps running" against a live process, and drop the extra.
+  // Restored sessions come back stale; relaunch them so the delete below proves "keeps running"
+  // against a live process.
   const ours = [sAlpha, sBeta, sLone];
-  const extra = await page.evaluate(
-    (keep) => (window.__sessions || []).map((s) => s.id).filter((id) => !keep.includes(id)),
-    ours,
-  );
-  for (const id of extra)
-    await page.evaluate((sid) => window.agentDeck.post({ type: 'kill', id: sid }), id);
   for (const id of ours) {
     const s = await sessionById(page, id);
     if (s?.status !== 'running')

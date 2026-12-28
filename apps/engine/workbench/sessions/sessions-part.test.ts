@@ -28,7 +28,6 @@ const session = (id: string, more: Partial<SessionView> = {}): SessionView => ({
   lastActiveAt: 2,
   attentionReason: null,
   completions: 0,
-  lastLine: 'ready',
   runtime: {
     generation: 1,
     spawn: 'live',
@@ -183,6 +182,7 @@ function setup(files: 'owner' | 'filtered' = 'filtered') {
     {
       kind: 'rpc',
       name: 'workbench',
+      connectionId: '',
       onMessage(listener) {
         deliver = listener;
       },

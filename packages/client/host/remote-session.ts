@@ -22,6 +22,7 @@ import {
   type NetworkErrorCode,
   type NetworkResult,
   networkFailure,
+  sessionId,
 } from '@conduit/protocol/network/result';
 import { isCountedInput } from '@conduit/workspace/conduit-mcp/draft-input';
 import type { HostCallName, HostCalls } from '@conduit/workspace/contracts/client-host';
@@ -82,6 +83,8 @@ type Typed = { data: string; seq: number; sent: boolean };
 /** Of the channel's window, so a key held down leaves room for a resize or for giving up control. */
 const KEYS_IN_FLIGHT = 4;
 let keystrokes = 0;
+/** Terminals whose failure is written already: retries against a machine that stays away add nothing. */
+const failedTerminals = new Map<string, NetworkErrorCode>();
 /**
  * Keys that mean the same in one message as in several. Enter is not one: agents take text that
  * arrives together with it for a paste, and don't send it.
@@ -95,7 +98,13 @@ function joins(before: string, data: string) {
     JOINED.some((kind) => kind.test(before) && kind.test(data))
   );
 }
+/** The shape of `log` in `../log`, which can't be imported here: it imports the bridge. */
+export type TerminalLog = Record<
+  'info' | 'warn' | 'debug',
+  (scope: string, message: string, data: Record<string, unknown>) => void
+>;
 type Sink = {
+  log?: TerminalLog;
   emit(message: HostToWebview): void;
   owner(): boolean;
   workbench(ready: boolean, code?: NetworkErrorCode, unsure?: Unsure): void;
@@ -105,6 +114,21 @@ type Sink = {
 };
 function failure(error: unknown) {
   return error instanceof ChannelClosed ? (error.code ?? 'machine_offline') : 'invalid';
+}
+
+function terminalEnded(
+  log: TerminalLog | undefined,
+  machine: string,
+  id: string,
+  code: NetworkErrorCode | null,
+  connectionId?: string,
+) {
+  const data = { sessionId: sessionId.safeParse(id).data, connectionId, result: code ?? 'done' };
+  if (!code) return log?.info('network', 'A terminal on another machine closed', data);
+  const key = `${machine}/${id}`;
+  const level = failedTerminals.get(key) === code ? 'debug' : 'warn';
+  failedTerminals.set(key, code);
+  log?.[level]('network', 'A terminal on another machine failed', data);
 }
 
 export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sink) {
@@ -398,6 +422,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
           attached.set(id, ch);
           sink.terminal(id, { t: 'submit-ready', ready: supportsSubmit !== undefined });
           ch.onClose((code) => {
+            terminalEnded(sink.log, machine, id, code, ch.connectionId);
             lostSubmits(ch);
             if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
             if (attached.get(id) === ch) attached.delete(id);
@@ -433,6 +458,13 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
                 break;
               case 'snapshot':
               case 'size':
+                if (event.t === 'snapshot') {
+                  failedTerminals.delete(`${machine}/${id}`);
+                  sink.log?.info('network', 'A terminal on another machine attached', {
+                    sessionId: sessionId.safeParse(id).data,
+                    connectionId: ch.connectionId,
+                  });
+                }
                 size = { cols: event.cols, rows: event.rows };
                 emitSize();
                 if (event.t === 'snapshot')
@@ -461,7 +493,10 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
           return ch.send(JSON.stringify(terminalUp.parse({ t: 'attach', cols, rows })));
         })
         .catch((error) => {
-          if (terminals.get(id) === opening) refuse(id, failure(error));
+          if (terminals.get(id) !== opening) return;
+          // With a channel, its close says what became of it.
+          if (!attached.has(id)) terminalEnded(sink.log, machine, id, failure(error));
+          refuse(id, failure(error));
         });
     } else if (message.type === 'term:submit') {
       const { requestId, data } = message;

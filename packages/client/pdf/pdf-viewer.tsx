@@ -734,6 +734,7 @@ function Thumb({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       task = page.render({ canvas, canvasContext: ctx, viewport: vp });
+      // Cancelling rejects too. A page that can't be drawn stays blank.
       await task.promise.catch(() => {});
     })();
     return () => {
@@ -839,6 +840,7 @@ const PdfPage = ({
       if (!ctx) return;
       ctx.scale(dpr, dpr);
       task = page.render({ canvas, canvasContext: ctx, viewport: vp });
+      // Cancelling rejects too. A page that can't be drawn stays blank.
       await task.promise.catch(() => {});
 
       const tc = await page.getTextContent();

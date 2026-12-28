@@ -615,7 +615,7 @@ const rowCantStart = (page, id) =>
   }, id);
 
 async function phaseCantStart({ page, sid }) {
-  const nope = await openSession(page, { path: S, agentId: 'nope-agent' });
+  const nope = await openSession(page, { path: S, agentId: 'nope-agent', silent: true });
   await page.waitForFunction(
     (id) => window.__sessions?.some((s) => s.id === id && s.status !== 'running'),
     nope,
@@ -709,7 +709,7 @@ const logRecordsSince = (t0, sid) => {
         return [];
       }
     })
-    .filter((r) => r.ts >= t0 && r.data?.sessionId === sid);
+    .filter((r) => Date.parse(r.time) >= t0 && r.attributes?.sessionId === sid);
 };
 
 async function phaseMissingHome({ app, page, sid, t0 }) {
@@ -751,8 +751,7 @@ async function phaseMissingHome({ app, page, sid, t0 }) {
     (id) => window.agentDeck.post({ type: 'term:start', sessionId: id, cols: 80, rows: 24 }),
     sid,
   );
-  const isRefusal = (r) =>
-    r.scope === 'pty' && r.msg === 'refused' && r.data?.reason === 'home-missing';
+  const isRefusal = (r) => r.event === 'pty.refused' && r.attributes?.reason === 'home-missing';
   await until(async () => logRecordsSince(t0, sid).some(isRefusal), 5000);
   // term:start replays the persisted scrollback before it refuses, and that history carries the
   // previous app's LAUNCH lines: E6 counts launches from after the refusal line.
@@ -761,7 +760,7 @@ async function phaseMissingHome({ app, page, sid, t0 }) {
   const records0 = logRecordsSince(t0, sid);
   const refused = records0.filter(isRefusal);
   assert(refused.length > 0, 'E5: the log window sees the start refusal (positive control)');
-  const spawned = records0.filter((r) => r.scope === 'pty' && r.msg === 'spawn');
+  const spawned = records0.filter((r) => r.event === 'pty.spawn');
   assert(
     spawned.length === 0,
     `E5: no pty spawn in the server log (got ${JSON.stringify(spawned)})`,

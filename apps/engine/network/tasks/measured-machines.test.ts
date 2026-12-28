@@ -203,7 +203,7 @@ it('keeps the first numbers when the second answer is lost, and waits 2 seconds 
     .mockReturnValueOnce(new Promise(() => {}));
   const { freest, took } = await t.list();
   expect([freest, took]).toEqual(['Tower', 2000]);
-  expect(t.call.mock.calls[1][1].signal.aborted).toBe(true);
+  expect(t.call.mock.calls[1][1].signal.reason.name).toBe('TimeoutError');
 });
 
 it('stops waiting when the caller cancels', async () => {

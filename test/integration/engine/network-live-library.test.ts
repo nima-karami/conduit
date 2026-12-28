@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { libraryChange, libraryVersion, treeEntry } from '@conduit/protocol/network/library';
 import { expect, it, onTestFinished, vi } from 'vitest';
@@ -711,4 +712,93 @@ it('refreshes a connected approver if an edit to the same role removes Library a
     },
     { timeout: 3500, interval: 25 },
   );
+}, 60_000);
+
+it('brings a new version and a removed collection by announcement, and what an announcement missed on reconnect', async () => {
+  const connections = new Set<Socket>();
+  let announcing = true;
+  const live = await startLiveNetworkCloud({
+    modules: [
+      (ctx) => {
+        const { notify } = ctx;
+        ctx.notify = (device, event) => {
+          if (announcing || event.t !== 'library') notify(device, event);
+        };
+        return {
+          migrations: [],
+          async close() {},
+          register(app) {
+            app.server.on('connection', (socket) => {
+              connections.add(socket);
+              socket.once('close', () => connections.delete(socket));
+            });
+          },
+        };
+      },
+    ],
+  });
+  const { origin } = live;
+  const alice = await live.user('Alice');
+  const sam = await live.user('Sam');
+  const { network } = alice;
+  await inviteMember(alice, sam);
+  const key = await enrollTestPasskey(origin, alice.cookie);
+  const owner = async (route: string, body?: unknown) => {
+    const [method, path] = route.split(' ');
+    const response = await fetch(`${origin}/v2/library/${network}/${path}`, {
+      method,
+      headers: { cookie: alice.cookie, origin, 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return result.parse(await response.json()).value;
+  };
+  const publish = async (base: number, text: string, previous: string | null) => {
+    const id = randomUUID();
+    const files = [proposedFile(publicPath, text, previous)];
+    await owner('POST changes', { id, base, files, reason: 'Edit' });
+    const { options } = z
+      .object({ options: z.unknown() })
+      .parse(await owner(`POST changes/${id}/approve-options`, {}));
+    const assertion = key.assertion(options);
+    const { n } = libraryVersion.parse(await owner(`POST changes/${id}/approve`, { assertion }));
+    const [entry] = z.array(treeEntry).parse(await owner(`GET versions/${n}/tree`));
+    return { n, oid: entry.oid };
+  };
+  const collection = randomUUID();
+  const share = (people: object[]) =>
+    owner(`PUT collections/${collection}`, {
+      id: collection,
+      name: 'Team notes',
+      paths: ['notes/team'],
+      agentRoles: ['lead'],
+      spaces: [],
+      people,
+    });
+  const samReads = [{ id: sam.id, level: 'read', agentsToo: true }];
+  await share(samReads);
+  const first = await publish(0, 'One', null);
+
+  const b = await startNetworkEngine(origin, { listen: true });
+  live.beforeClose(b.stop);
+  await enrollEngine(b, origin, sam.api);
+  const agent = await agentOf(b);
+  const read = async () =>
+    structure.parse(await agent.call('read_library', { network, path: publicPath }))
+      .structuredContent;
+  // Far below the minute after which a machine asks by itself.
+  const promptly = { timeout: 10_000, interval: 100 };
+  await vi.waitFor(async () => expect(await read()).toMatchObject({ text: 'One' }), soon);
+
+  const second = await publish(first.n, 'Two', first.oid);
+  await vi.waitFor(async () => expect(await read()).toMatchObject({ text: 'Two' }), promptly);
+  await share([]);
+  await vi.waitFor(async () => expect(await read()).toHaveProperty('error'), promptly);
+  await share(samReads);
+  await vi.waitFor(async () => expect(await read()).toMatchObject({ text: 'Two' }), promptly);
+
+  announcing = false;
+  await publish(second.n, 'Three', second.oid);
+  expect(await read()).toMatchObject({ text: 'Two' });
+  for (const socket of connections) socket.destroy();
+  await vi.waitFor(async () => expect(await read()).toMatchObject({ text: 'Three' }), promptly);
 }, 60_000);

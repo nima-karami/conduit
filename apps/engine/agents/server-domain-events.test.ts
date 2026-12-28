@@ -1,9 +1,11 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SessionView } from '../../../packages/workspace/contracts/server-protocol';
+import type { ReportedStatus } from '../../../packages/workspace/contracts/terminal-runtime';
 import type { TimedMessage } from '../../../packages/workspace/messages/timed-messages';
 import type { HookPost } from '../contracts/hook-protocol';
 import { FEED_GAP_SETTLE_MS } from '../domain/claude-feed-gap';
@@ -22,8 +24,7 @@ async function live(h: ReturnType<typeof harness>, extra: Record<string, unknown
   return id;
 }
 
-const data = (h: ReturnType<typeof harness>, sessionId: string, chunk: string, tail?: string[]) => {
-  if (tail) h.runtime.tails.set(sessionId, tail);
+const data = (h: ReturnType<typeof harness>, sessionId: string, chunk: string) => {
   h.runtime.fire({ type: 'data', sessionId, generation: 1, data: chunk });
 };
 
@@ -89,25 +90,24 @@ describe('server domain: event order', () => {
   });
 });
 
-describe('server domain: internal subscribers on C1 data', () => {
-  it('derives lastLine from tailLines', async () => {
-    const h = harness();
-    const id = await live(h);
-    data(h, id, 'hello\r\n', ['first', 'hello'.repeat(40)]);
-    const line = viewOf(h, id)?.lastLine ?? '';
-    expect(line.startsWith('hellohello')).toBe(true);
-    expect(line.length).toBe(120);
-  });
+/** Two hours ahead: with a fixed time, the tests failed in that one minute of each day. */
+function limitNotice() {
+  const at = new Date(Date.now() + 2 * 60 * 60 * 1000)
+    .toLocaleTimeString('en-US', {
+      timeZone: 'America/Toronto',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    .replace(/\s/g, '')
+    .toLowerCase();
+  return `You've hit your session limit · resets ${at} (America/Toronto)`;
+}
 
+describe('server domain: internal subscribers on C1 data', () => {
   // see spec 2026-11-13-scheduler-auto-resume R6: rules read the rendered screen, not the tail.
   it('arms one resume job from a limit notice on the rendered screen, per autoResume', async () => {
     const h = harness();
-    const notice = [
-      "You've hit your session limit · resets 11:10pm (America/Toronto)",
-      'line under it',
-      'another',
-      'and a third',
-    ];
+    const notice = [limitNotice(), 'line under it', 'another', 'and a third'];
     const id = await live(h, { agentId: 'claude' });
     h.runtime.screens.set(id, notice);
     data(h, id, 'x');
@@ -265,12 +265,7 @@ describe('server domain: internal subscribers on C1 data', () => {
   });
 
   it('a Claude launch with injected hooks is structured from the start (R13)', async () => {
-    const notice = [
-      "You've hit your session limit · resets 11:10pm (America/Toronto)",
-      'a',
-      'b',
-      'c',
-    ];
+    const notice = [limitNotice(), 'a', 'b', 'c'];
     // Without hooks: rules open the episode, and a sustained busy edge resumes it.
     const plain = harness();
     const p = await live(plain, { agentId: 'claude' });
@@ -433,6 +428,23 @@ describe('server domain: internal subscribers on C1 data', () => {
     });
     h.runtime.fire({ type: 'exit', sessionId: id, generation: 1, code: 0, reason: 'exited' });
     expect(viewOf(h, id)).toMatchObject({ status: 'exited', runtime: { spawn: 'none' } });
+  });
+
+  it('announces another state, and not how far a program got', async () => {
+    const h = harness();
+    const id = await live(h);
+    const report = (status: ReportedStatus) =>
+      h.runtime.fire({ type: 'status', sessionId: id, status });
+    const lists = () => h.types().filter((type) => type === 'sessions.changed').length;
+    report({ state: 'working', progress: 1 });
+    // Whatever the start still had to say is out by then.
+    await wait(400);
+    const before = lists();
+    for (let progress = 2; progress < 10; progress++) report({ state: 'working', progress });
+    await wait(400);
+    expect(lists()).toBe(before);
+    report({ state: 'done' });
+    await vi.waitFor(() => expect(lists()).toBeGreaterThan(before));
   });
 
   it('marks spawn unconfirmed on a C1 unconfirmed event and live on a late registration', async () => {

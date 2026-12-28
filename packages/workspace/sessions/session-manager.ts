@@ -432,6 +432,16 @@ export class SessionManager {
     this.emit();
   }
 
+  setLocalOpener(id: string, openerId: string) {
+    const s = this.sessions.get(id);
+    if (!s) return;
+    s.openedBy = {
+      handle: this.sessions.get(openerId)?.mcpHandle ?? openerId,
+      sessionId: openerId,
+    };
+    this.emit();
+  }
+
   setPendingParent(ids: readonly string[], pending: PendingParent | undefined) {
     let changed = false;
     for (const id of ids) {

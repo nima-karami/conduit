@@ -2,7 +2,8 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { gitIgnoredNames } from '@conduit/git/git-listing';
 import { IgnoreCache } from '@conduit/git/ignore-cache';
-import { isInsideAnyRoot, realLeaf } from '@conduit/workspace/path-guard';
+import { isInsideAnyRoot } from '@conduit/workspace/path-guard';
+import { findPlace, findPlaces } from '@conduit/workspace/place';
 
 import { repository, withRemoteGit } from '../git/repository';
 import { permitted, type WindowScope } from '../git/scope';
@@ -20,8 +21,9 @@ export function createIgnoredNames(remote?: WindowScope): IgnoredNames {
       if (names.length === 0) return new Set();
       // Most folders are outside Git. Don't do synchronous repository resolution
       // or start a process on a slow mount just to learn that.
-      const roots = await Promise.all(remote.roots().map(realLeaf));
-      let dir = await realLeaf(folder);
+      const roots = await findPlaces(remote.roots());
+      let dir = await findPlace(folder);
+      if (dir === null) return new Set();
       for (;;) {
         if (!isInsideAnyRoot(dir, roots)) return new Set();
         if (await stat(path.join(dir, '.git')).catch(() => null)) break;

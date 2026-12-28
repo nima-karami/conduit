@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs, { mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
+import { cloudTrace } from '@conduit/node-support/trace';
 import { watchDir } from '@conduit/node-support/watch-dir';
 import {
   TERMINAL_INPUT_CHARS,
@@ -39,6 +40,7 @@ import type {
   SessionView,
   WindowPresence,
 } from '@conduit/workspace/contracts/server-protocol';
+import { TIMER_SETTLE_ON_STOP_MS } from '@conduit/workspace/contracts/server-protocol';
 import type { InstanceNames } from '@conduit/workspace/contracts/session-identity';
 import type { ControlCommand } from '@conduit/workspace/contracts/terminal-control';
 import {
@@ -115,7 +117,7 @@ import {
 } from './sessions/shells';
 import { type RpcAnswer, RpcFault, type RpcHandler, RpcProtocolFault } from './transport/pipe';
 import type { ConfigDeps } from './workbench/config/config-service';
-import { createTrash, systemTrashIo } from './workbench/files/trash';
+import { createTrash, systemTrashIo, tellSlowTrash } from './workbench/files/trash';
 import { createWorkbenchModule, type WorkbenchModule } from './workbench/module';
 
 /** C2 `sessions.changed` is coalesced to at most one per this (server-protocol.ts). */
@@ -365,6 +367,9 @@ export function createServices(o: ServicesOptions) {
   function settleMoves() {
     if (started) domain.settleMoves();
   }
+  function showUnconfirmed() {
+    server.configPort().unconfirmedSends(domain.unconfirmedSends(), domain.settleUnconfirmed);
+  }
   function agentsChanged() {
     sessionsRelay?.changed();
     invalidateSessions();
@@ -428,7 +433,10 @@ export function createServices(o: ServicesOptions) {
       remoteQuestions = Math.min(data.message.state.remoteAsks?.length ?? 0, 1000);
       questionsChanged();
     }
-    if (type === 'timers.changed') workbench?.timersChanged();
+    if (type === 'timers.changed') {
+      workbench?.timersChanged();
+      if (started) showUnconfirmed();
+    }
     if (type === 'timers.fired')
       workbench?.timerFired({ type: 'timer:fired', ...data } as {
         type: 'timer:fired';
@@ -449,7 +457,13 @@ export function createServices(o: ServicesOptions) {
     userData: o.userData,
     recording: () => domain.settings().scrollbackPersistence,
     sessionName: (id): string | undefined => domain.sessions.get(id)?.name,
-    log: (message) => log.info('runtime', message),
+    log: (message) =>
+      log.info('runtime', 'runtime notice', {
+        // The strings end in the error's text, when there is one.
+        detail: message.match(
+          /^(?:runtime|scrollback): (?:kill .*|.*?(?= failed: | threw: ))/,
+        )?.[0],
+      }),
   });
   const { runtime, attention, scrollback } = rt;
   statusOf = (id) => attention.statusOf(id);
@@ -473,7 +487,7 @@ export function createServices(o: ServicesOptions) {
     path.join(o.userData, 'profile-version'),
     JSON.stringify({ form, version: o.appVersion }),
     fs,
-    { mode: 0o600, syncData: true },
+    { mode: 0o600, syncData: true, retryLockedRename: true },
   );
   const desktopStartup =
     form === 'full' ? createDesktopStartup((on) => emit('desktop.setStartup', { on })) : null;
@@ -570,22 +584,17 @@ export function createServices(o: ServicesOptions) {
             form,
             version: o.appVersion,
             leaving: clearMembershipData,
-            // The place, not the message: a message can hold a folder's name or an address.
+            cloudHooks: cloudTrace((level, data) =>
+              log[level]('network', 'A call to Conduit Cloud failed', data),
+            ),
             failed: (method, error) =>
-              log.error('network', `${method} failed`, {
-                kind: error instanceof Error ? error.name : typeof error,
-                code: (error as NodeJS.ErrnoException | undefined)?.code,
-                at:
-                  error instanceof Error
-                    ? error.stack?.match(/[\w-]+\.[jt]s:\d+/g)?.slice(0, 4)
-                    : [],
-              }),
+              log.error('network', 'network call failed', { method, error }),
           })
         : undefined;
     } catch (error) {
       if (!(error instanceof RemovalStorageError)) throw error;
       removalUnavailable = true;
-      log.error('network', error.message);
+      log.error('network', 'Could not remove the network data', { error });
       return undefined;
     }
   })();
@@ -1159,7 +1168,7 @@ export function createServices(o: ServicesOptions) {
     },
     async start() {
       if (o.names.hcEndpointError) {
-        log.warn('hc', o.names.hcEndpointError);
+        log.warn('hc', 'hc endpoint unavailable', { detail: o.names.hcEndpointError });
         return { state: 'unavailable', reason: o.names.hcEndpointError, logPath: o.logPath };
       }
       if (!installStarted) {
@@ -1183,7 +1192,7 @@ export function createServices(o: ServicesOptions) {
           if (error instanceof HcDisconnectedError)
             await o
               .startCore()
-              .catch((e: unknown) => log.warn('hc', `core start failed: ${String(e)}`));
+              .catch((e: unknown) => log.warn('hc', 'core start failed', { error: e }));
           throw error;
         }
         let adopted: AdoptedTerminal[] = [];
@@ -1191,7 +1200,7 @@ export function createServices(o: ServicesOptions) {
           adopted = await runtime.reconcile();
         } catch (error) {
           // Cold starts wait on the first adopted() with no timeout, so a failed reconcile still ends it.
-          log.error('runtime', `reconcile failed: ${String(error)}`);
+          log.error('runtime', 'reconcile failed', { error });
         }
         domain.adopted(adopted);
         server.resumeAdopted(adopted);
@@ -1218,9 +1227,20 @@ export function createServices(o: ServicesOptions) {
       }
       started = true;
       settleMoves();
+      showUnconfirmed();
       return runtime.health();
     },
-    beginStopping: (mode) => runtime.beginStopping(mode),
+    async beginStopping(mode) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise((resolve) => {
+        timer = setTimeout(resolve, TIMER_SETTLE_ON_STOP_MS);
+      });
+      try {
+        await Promise.all([runtime.beginStopping(mode), domain.settleTimers(deadline)]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     killSessions: () => runtime.killSessions(),
     async persist() {
       await runtime.detachStreams();
@@ -1252,6 +1272,7 @@ export function createServices(o: ServicesOptions) {
 
   if (identity) {
     sessionsRelay = createSessionLifecycle({
+      log,
       tasksChanged: settleMoves,
       agentWork: {
         start: (who, args, request, confirmed) =>
@@ -1361,14 +1382,11 @@ export function createServices(o: ServicesOptions) {
       dropped: (type) =>
         log.info('network', 'A message from another device was not allowed', { type }),
       warn: () => log.error('network', 'Could not activate the session relay'),
-      reportRefused: (reason) =>
-        log.error(
-          'network',
-          reason === 'read_failed'
-            ? 'Could not prepare this machine’s report'
-            : 'The Cloud refused what this machine reported',
-          { reason },
-        ),
+      reportRefused: (reason) => {
+        if (reason === 'read_failed')
+          log.error('network', 'Could not prepare this machine’s report', { reason });
+        else log.error('network', 'The Cloud refused what this machine reported', { reason });
+      },
       notCleared: () =>
         log.error('network', 'Could not clear what an earlier network membership had to send'),
     });
@@ -1444,7 +1462,7 @@ export function createServices(o: ServicesOptions) {
       const peer = peers.get(connection);
       return peer ? o.emitTo(peer, ...event) : Promise.resolve(false);
     },
-    trash: createTrash(systemTrashIo()),
+    trash: tellSlowTrash(createTrash(systemTrashIo()), (msg, ms) => log.warn('files', msg, { ms })),
     terminalFacts: applyFacts,
     suspect(sessionId, folder) {
       const params = { sessionId, path: folder };
@@ -1885,14 +1903,14 @@ export function createServices(o: ServicesOptions) {
         try {
           await identity?.close();
         } catch (error) {
-          log.error('network', `stop failed: ${String(error)}`);
+          log.error('network', 'stop failed', { error });
         } finally {
           releaseProfile();
         }
         try {
           await server.stop();
         } catch (error) {
-          log.error('mcp', `stop failed: ${String(error)}`);
+          log.error('mcp', 'stop failed', { error });
         }
         offLibrary();
         library.stop();

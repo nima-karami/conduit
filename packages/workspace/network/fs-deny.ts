@@ -4,6 +4,7 @@ import path from 'node:path';
 import { runGit, withGitEnv } from '@conduit/git/git-exec';
 import { GIT_TIMEOUT } from '@conduit/protocol/git';
 import { privatePath } from '@conduit/protocol/network/library-policy';
+import { STAGED_PREFIX } from '@conduit/workspace/on-its-way';
 
 // The credential and agent-config stores B never serves, even inside a session's own folders
 // (spec 5.3, plan decision 3). Matched on segments, not substrings, so `.sshd_config` or
@@ -13,8 +14,6 @@ import { privatePath } from '@conduit/protocol/network/library-policy';
 // `.git` too: a peer that could read or write it could point the served git reads anywhere, or
 // craft objects that show denied content under a harmless name (CON-45 G1 re-review).
 const SEGMENT_DENY = new Set(['.ssh', '.gnupg', '.codex', '.cursor', '.git']);
-/** An item on its way to a new name. Until it was looked through again, nobody else may read it there. */
-export const STAGED_PREFIX = '.conduit-moving-';
 const SEGMENT_PREFIX_DENY = ['.claude', STAGED_PREFIX];
 /** Windows spellings are case-insensitive and can use backslashes. */
 const isWindowsStyle = (p: string): boolean => /^[a-zA-Z]:/.test(p) || p.includes('\\');
@@ -292,6 +291,7 @@ function settingsNow() {
         return { policy, problem };
       }
     })();
+    // The caller has the failure. The next read only waits for this one.
     reading = read.catch(() => {});
     return read;
   });

@@ -41,7 +41,6 @@ import {
 import { fontZoomTarget } from '../appearance/font-zoom';
 import {
   isHosted,
-  logToHost,
   openLink,
   pathForDroppedFile,
   post,
@@ -61,6 +60,7 @@ import {
   IconSearch,
   IconTerminal,
 } from '../icons';
+import { log } from '../log';
 import { serveTerminalEditMenu } from '../menu-bridge';
 import { isMiddleButton, terminalLinkMiddleAction } from '../middle-click';
 import { PathCandidatePicker, type PickerMode } from '../navigation/path-candidate-picker';
@@ -144,9 +144,9 @@ import {
   normalizeDisplayColor,
   registerTerminalQuerySwallowHandlers,
 } from './terminal-query-replies';
+import { createTerminalWriter } from './terminal-rejoin';
 import { keepScrollbarInStep } from './terminal-resize-off-screen';
 import { isViewportAtBottom, shouldHandleWheelLocally, wheelScrollLines } from './terminal-scroll';
-import { attachScrollDiagnostics } from './terminal-scroll-diagnostics';
 import { createPtySizeSync, terminalFaceLoaded } from './terminal-size';
 import { shouldFocusOnTerminalStart } from './terminal-start-focus';
 import { createTerminalTokenCache } from './terminal-token-cache';
@@ -753,7 +753,7 @@ export function TerminalPane({
         onFontRefresh: () => refitAfterFonts(),
       });
     } catch (e) {
-      logToHost(`xterm init failed: ${e instanceof Error ? e.message : String(e)}`);
+      log.info('renderer', 'xterm init failed', { error: e });
       return;
     }
 
@@ -773,11 +773,6 @@ export function TerminalPane({
     // The picker is anchored to a buffer cell: any terminal scroll leaves it pointing elsewhere.
     // (A wheel scroll never fires onScroll; the viewport's scroll event closes it via Popover.)
     const onScrollPicker = term.onScroll(() => setPicker(null));
-    // TEMPORARY (scroll-lock investigation): records every user scroll attempt and each
-    // hidden/shown transition to the host log. Remove with terminal-scroll-diagnostics.ts.
-    const detachScrollDiag = ref.current
-      ? attachScrollDiagnostics(sessionId, term as never, ref.current)
-      : () => {};
     // xterm reports a wheel/scrollbar scroll with suppressScrollEvent, so onScroll fires for
     // new output and for scrollLines() but NEVER for the wheel — watching only onScroll left
     // the control invisible on an idle terminal, the exact moment it is wanted. The viewport's
@@ -1220,21 +1215,33 @@ export function TerminalPane({
       const stick = isViewportAtBottom(buf.viewportY, buf.baseY);
       term.write(data, stick ? () => term.scrollToBottom() : undefined);
     };
+    const writer = createTerminalWriter(term, split(sessionId).machine !== null);
     const unsub = subscribe((msg) => {
       if (msg.type === 'term:data' && msg.sessionId === sessionId) {
-        if (msg.replay) {
+        const { data, replay } = msg;
+        if (replay) {
           replayRef.current.active = true;
-          writeReplay(term, msg.data, msg.replay, fitIfVisible, () => {
-            const r = replayRef.current;
-            finishTerminalReplay(r, serverGrid, sync);
-            term.scrollToBottom();
+          writer.paint(data, replay.at(-1)?.geometry, (joined) => {
+            const buf = term.buffer.active;
+            const stay = joined.kept && !isViewportAtBottom(buf.viewportY, buf.baseY);
+            const added = joined.data.length - data.length;
+            const runs = replay.map((run, i) =>
+              i === replay.length - 1 ? { ...run, length: run.length + added } : run,
+            );
+            writeReplay(term, joined.data, runs, fitIfVisible, () => {
+              finishTerminalReplay(replayRef.current, serverGrid, sync);
+              if (!stay) term.scrollToBottom();
+            });
           });
-        } else writeAndStick(msg.data);
+        } else writer.inOrder(() => writeAndStick(data));
       } else if (msg.type === 'term:size' && msg.sessionId === sessionId) {
         applyTerminalGrid(replayRef.current, msg, serverGrid);
         scheduleFactsAfterFit();
       } else if (msg.type === 'term:exit' && msg.sessionId === sessionId) {
-        writeAndStick(`\r\n\x1b[2m[process exited with code ${msg.code}]\x1b[0m\r\n`);
+        const { code } = msg;
+        writer.exit(() =>
+          writeAndStick(`\r\n\x1b[2m[process exited with code ${code}]\x1b[0m\r\n`),
+        );
       }
     });
 
@@ -1273,12 +1280,12 @@ export function TerminalPane({
       try {
         onScrollFollow.dispose();
         onScrollPicker.dispose();
-        detachScrollDiag();
         viewportEl?.removeEventListener('scroll', syncFollow);
       } catch {
         /* listener may already be gone */
       }
       try {
+        writer.dispose();
         unsub();
       } catch {
         /* no-op */

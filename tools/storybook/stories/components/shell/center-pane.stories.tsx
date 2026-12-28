@@ -127,6 +127,10 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 export const Empty: Story = {};
+export const ChooseAgent: Story = {
+  args: { hasDiscoverableAgents: true },
+  play: async ({ canvas }) => expect(await canvas.findByText('Choose an agent')).toBeVisible(),
+};
 export const Terminal: Story = {
   args: { sessions: [session], activeId: session.id, home: session.home },
   play: async ({ canvasElement }) => {

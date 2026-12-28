@@ -1,10 +1,11 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptySnapshot } from '../../../apps/engine/compose';
 import type { ShellCore } from '../../../apps/engine/lifecycle/shell';
 import { runServer } from '../../../apps/engine/main';
+import { SERVER_SECRET_FILE } from '../../../packages/workspace/runtime/server-secret';
 
 const directories: string[] = [];
 const closes: (() => Promise<void>)[] = [];
@@ -84,6 +85,59 @@ describe('server entry wiring', () => {
       await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(3));
     } finally {
       exit.mockRestore();
+    }
+  });
+
+  it('gives up its pipe and says why when its start fails, so the next start can succeed', async () => {
+    const dir = await profile();
+    // Nothing can be moved over a folder that holds something, on every system.
+    const secret = path.join(dir, SERVER_SECRET_FILE);
+    await mkdir(secret);
+    await writeFile(path.join(secret, 'x'), '');
+    await expect(runServer(['--user-data', dir], { core: core() })).rejects.toThrow();
+    const log = await readFile(path.join(dir, 'server.log'), 'utf8');
+    expect(JSON.parse(log.trim())).toMatchObject({
+      severity: 'ERROR',
+      event: 'server.start_failed',
+      error: { type: 'Error', code: expect.stringMatching(/^E[A-Z]+$/) },
+    });
+    // An error's text can hold a path.
+    expect(log).not.toContain(dir);
+
+    await rm(secret, { recursive: true });
+    const next = await runServer(['--user-data', dir], { core: core() });
+    closes.push(() => next.close?.() ?? Promise.resolve());
+    expect(next.transport).toBeDefined();
+  });
+
+  it('goes on while its log cannot be written, says so once, and logs again when it can', async () => {
+    const dir = await profile();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { transport, close } = await runServer(['--user-data', dir], { core: core() });
+      if (!transport) throw new Error('missing transport');
+      closes.push(() => close?.() ?? Promise.resolve());
+      // Fails like a full disk does, on every system.
+      const log = path.join(dir, 'server.log');
+      await rm(log);
+      await mkdir(log);
+      transport.onError(new Error('one'));
+      transport.onError(new Error('two'));
+      expect(said).toHaveBeenCalledTimes(1);
+      await rm(log, { recursive: true });
+      // The log waits a minute before it tries again.
+      vi.setSystemTime(Date.now() + 61_000);
+      transport.onError(new TypeError('three'));
+      const records = (await readFile(log, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l));
+      expect(records[0]).toMatchObject({ event: 'log.lines_lost' });
+      expect(records.at(-1)).toMatchObject({ error: { type: 'TypeError' } });
+    } finally {
+      vi.useRealTimers();
+      said.mockRestore();
     }
   });
 

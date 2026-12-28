@@ -68,19 +68,17 @@ describe('a profile in a linked temp folder', () => {
   it.skipIf(process.platform === 'win32')(
     "is swept by the runner under the app's instance name",
     () => {
+      // The runner starts only a mac-* scenario on a Mac.
+      const scenario = process.platform === 'darwin' ? 'mac-menu' : 'adopt-on-relaunch';
       const calls = join(root, 'hc-calls');
       const hc = join(root, 'hc');
       writeFileSync(hc, `#!/bin/sh\necho "$@" >> '${calls}'\n`);
       chmodSync(hc, 0o755);
-      const result = spawnSync(
-        process.execPath,
-        [join(E2E, 'run-smoke.mjs'), 'adopt-on-relaunch'],
-        {
-          encoding: 'utf8',
-          timeout: 60_000,
-          env: env({ CONDUIT_HC_BINARY: hc }),
-        },
-      );
+      const result = spawnSync(process.execPath, [join(E2E, 'run-smoke.mjs'), scenario], {
+        encoding: 'utf8',
+        timeout: 60_000,
+        env: env({ CONDUIT_HC_BINARY: hc }),
+      });
       const profile = /\[smoke\] (conduit-\S+): teardown/.exec(result.stdout)?.[1];
       expect(profile, result.stdout + result.stderr).toBeDefined();
       const app = instanceNames(join(real, profile ?? ''), process.platform, linked);

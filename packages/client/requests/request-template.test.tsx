@@ -500,3 +500,18 @@ describe('the question about a person who left, which nobody asked', () => {
     );
   });
 });
+
+it('heads the question about a timed message by its title, takes no words, and can be skipped', async () => {
+  await mount({
+    source: 'scheduler',
+    requester: 'conduit',
+    title: 'Maybe not delivered to Reader',
+    body: 'Run the tests',
+    options: [{ label: 'Send again' }],
+    contentKey: 'timed-message:tm-1',
+  });
+  expect(host.querySelector('h2')?.textContent).toBe('Maybe not delivered to Reader');
+  expect(host.textContent?.match(/Maybe not delivered to Reader/g)).toHaveLength(1);
+  expect(host.querySelector('textarea')).toBeNull();
+  expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toContain(REQ_STR.skip);
+});

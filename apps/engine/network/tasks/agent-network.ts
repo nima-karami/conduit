@@ -7,7 +7,7 @@ import { sessionId } from '@conduit/protocol/network/result';
 import { type AgentCall, agentCall, type CallOutcome } from '@conduit/protocol/network/tasks';
 import { verifyDeviceCertificate } from '@conduit/protocol/network/verify';
 import { createMailbox } from '../mail/mailbox';
-import type { ChannelHandler } from '../session/accept';
+import type { ChannelHandler, NetworkLog } from '../session/accept';
 import { type Resolver, route } from '../session/dispatch';
 import { createAgentPeers } from './agent-peers';
 import { createAttachmentStore } from './attachment-store';
@@ -32,6 +32,7 @@ interface Deps
   access: AccessCheck & Pick<Mail, 'blocked'>;
   changed(): void;
   warn(): void;
+  log?: NetworkLog;
 }
 /** Agents here and on other machines, for as long as this engine is signed in. */
 export function createAgentNetwork(d: Deps) {
@@ -39,7 +40,7 @@ export function createAgentNetwork(d: Deps) {
   const machine = peer.device;
   let closed = false;
   const stop = new AbortController();
-  const remote = createAgentPeers(peer);
+  const remote = createAgentPeers(peer, d.log);
   const onMachine = { kind: 'machine', id: machine } as const;
 
   async function authorizeReport(call: AgentCall, to: string, certificate?: string) {

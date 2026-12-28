@@ -212,7 +212,7 @@ describe('release command guards', () => {
     },
   );
 
-  it('rejects dirty releases, wrong tag branches and preparation away from origin/main', () => {
+  it('rejects dirty releases, wrong tag branches, preparation away from origin/main and a main that is not pushed', () => {
     const fixture = mkdtempSync(join(tmpdir(), 'conduit-release-guard-'));
     const remote = join(fixture, 'origin.git');
     const repo = join(fixture, 'repo');
@@ -247,6 +247,14 @@ describe('release command guards', () => {
       git('commit', '-qm', 'feature');
       expect(release('patch').stderr).toContain('Prepare from origin/main');
       expect(git('branch', '--show-current')).toBe('feature');
+
+      // Merged here and not pushed: a tag would start a release of commits that GitHub's main doesn't have.
+      git('switch', '-q', 'main');
+      git('merge', '-q', '--ff-only', 'feature');
+      git('branch', 'release/v0.70.0');
+      expect(release('tag').stderr).toContain('Push main before tagging');
+      git('push', '-q', 'origin', 'main');
+      expect(release('tag').stderr).not.toContain('Push main');
       expect(git('tag', '--list')).toBe('');
     } finally {
       rmSync(fixture, { recursive: true, force: true });

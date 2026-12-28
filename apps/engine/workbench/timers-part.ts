@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { RpcFault } from '../transport/pipe';
 import { allowed } from './config/config-part';
 import { type ClientPart, parsed, typeOf } from './part';
+import type { SessionEditsDeps } from './sessions/session-edits';
 
 const id = z.string().min(1).max(128);
 const trigger = z.union([
@@ -27,6 +28,18 @@ const timer = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('timer:sendNow'), id }),
   z.strictObject({ type: z.literal('timer:renew'), id }),
   z.strictObject({ type: z.literal('timer:cancel'), id }),
+]);
+const resume = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('timer:setSessionAutoResume'),
+    sessionId: id,
+    mode: z.enum(['on', 'off']),
+  }),
+  z.strictObject({
+    type: z.literal('timer:offer'),
+    sessionId: id,
+    action: z.enum(['arm', 'dismiss']),
+  }),
 ]);
 type Edit = z.infer<typeof timer>;
 type State = Extract<HostToWebview, { type: 'timer:state' }>;
@@ -60,13 +73,14 @@ export function timerResources(
 }
 
 export function createTimersPart(
-  d: TimersDeps & {
-    who: Principal;
-    access: Pick<AccessCheck, 'decide'> | null;
-    machine(): string | null;
-    later(make: () => HostToWebview | null): void;
-    emit(message: HostToWebview): void;
-  },
+  d: TimersDeps &
+    Pick<SessionEditsDeps, 'run'> & {
+      who: Principal;
+      access: Pick<AccessCheck, 'decide'> | null;
+      machine(): string | null;
+      later(make: () => HostToWebview | null): void;
+      emit(message: HostToWebview): void;
+    },
 ) {
   function allows(action: 'view' | 'type', session: string) {
     const machine = d.machine();
@@ -92,7 +106,7 @@ export function createTimersPart(
         .map(({ setter: _setter, ...job }) =>
           controls(job.sessionId) ? job : { ...job, action: { kind: 'send', message: '' } },
         ),
-      offer: view.offer && controls(view.offer.sessionId) ? view.offer : null,
+      offer: view.offer && allowed(d) ? view.offer : null,
       episodes: view.episodes?.filter(sees),
     };
   }
@@ -112,6 +126,16 @@ export function createTimersPart(
       d.emit({ type: 'timer:error', message: error.message });
     }
   }
+  /** Owner only: nobody is recorded as having armed a resume, so a guest's would outlast their access. */
+  async function setResume(raw: unknown) {
+    const message = parsed(resume, raw);
+    if (!allowed(d)) throw new RpcFault('refused', 'access-ended');
+    if (!d.run) throw new RpcFault('unavailable', 'The agent is unavailable');
+    const { sessionId } = message;
+    await (message.type === 'timer:offer'
+      ? d.run('timers.offer', { sessionId, action: message.action })
+      : d.run('scheduler.setSessionAutoResume', { sessionId, mode: message.mode }));
+  }
   const supported = new Set([
     'timer:set',
     'timer:sendOnce',
@@ -122,6 +146,8 @@ export function createTimersPart(
   const part: ClientPart = {
     post(message) {
       const type = typeOf(message);
+      if (type === 'timer:setSessionAutoResume' || type === 'timer:offer')
+        return setResume(message);
       return typeof type === 'string' && supported.has(type) ? edit(message) : null;
     },
     call: () => null,

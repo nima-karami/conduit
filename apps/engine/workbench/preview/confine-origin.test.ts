@@ -319,7 +319,7 @@ describe('a root that is itself a link', () => {
       try {
         for (const root of [at('root'), at('one')]) {
           const verdict = await ask(await req(root, 'out', 'page.html'), [root]);
-          expect(verdict).toMatchObject({ ok: false, reason: 'unreadable', status: 500 });
+          expect(verdict).toMatchObject(refused);
         }
       } finally {
         spy.mockRestore();

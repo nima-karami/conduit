@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { CloudCallerHooks } from '@conduit/protocol/network/cloud-caller';
 import { connectNetworkPeer } from '@conduit/protocol/network/connect-peer';
 import type { NetworkResult } from '@conduit/protocol/network/result';
 import { cloudOrigin } from '@conduit/workspace/cloud-origin';
@@ -33,6 +34,8 @@ import { createDesktopNetwork } from './index';
 import { createWindowNetwork } from './window-network';
 
 type Options = {
+  /** Required, since `main.ts` has no unit test: leaving it out must not compile. */
+  cloudHooks: CloudCallerHooks;
   onAccessRequests?(count: number): void;
   onLibraryApprovals?(count: number): void;
   agents?: Parameters<typeof createDesktopNetwork>[0]['agents'];
@@ -45,8 +48,10 @@ type Options = {
   focus: () => BrowserWindow | undefined;
   previews: ReturnType<typeof createDesktopRemotePreviews>;
   localhost: ReturnType<typeof createDesktopLocalhost>;
+  downloadFailed: (error: unknown) => void;
 };
 export function installDesktopNetwork({
+  cloudHooks,
   onAccessRequests,
   onLibraryApprovals,
   agents,
@@ -59,6 +64,7 @@ export function installDesktopNetwork({
   focus,
   previews,
   localhost,
+  downloadFailed,
 }: Options) {
   const origin = cloudOrigin(process.env);
   const clients = new Map<WebContents, ReturnType<typeof createWindowNetwork>>();
@@ -71,6 +77,7 @@ export function installDesktopNetwork({
           ...(onLibraryApprovals ? { onLibraryApprovals } : {}),
           ...(agents ? { agents } : {}),
           origin,
+          cloudHooks,
           version: app.getVersion(),
           system,
           removalFile: path.join(userData, 'network-removal'),
@@ -168,7 +175,7 @@ export function installDesktopNetwork({
     if (wc.isDestroyed() || e.senderFrame !== wc.mainFrame) return;
     return windowShowing(wc);
   }
-  installFileDownloads(appWindow);
+  installFileDownloads(appWindow, downloadFailed);
   ipcMain.handle(
     'desktop-library',
     async (e, method: keyof LibraryMachineCalls | keyof LibraryCopyCalls, input: unknown) => {

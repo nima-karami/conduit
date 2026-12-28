@@ -1,12 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import {
-  isInsideAnyRealRoot,
-  isInsideAnyRoot,
-  isInsideRoot,
-  realPathLeaf,
-} from '@conduit/workspace/path-guard';
-import { isTaken } from './place-new';
+import { confined, isInsideRoot } from '@conduit/workspace/path-guard';
+import { checkEntries, entryPlaceOf, placeOf } from '@conduit/workspace/place';
+import { isTaken, textOf } from './place-new';
 import { type MoveIo, stagedMove } from './staged-move';
 
 /**
@@ -19,8 +16,7 @@ import { type MoveIo, stagedMove } from './staged-move';
  * Two halves, both small and testable (mirroring `git-actions.ts`):
  *  - PURE validation (`planMutation`): turns a request into a typed plan or a typed
  *    rejection. No IO — unit-tested without Electron. Containment is enforced here via
- *    `isInsideAnyRoot` + `isInsideAnyRealRoot` from path-guard (case-insensitive on win32,
- *    symlink-resolved), so a `..`/absolute/symlink escape can never reach `fs`.
+ *    `confined` from path-guard (case-insensitive on win32, symlink-resolved), so a `..`/absolute/symlink escape can never reach `fs`.
  *  - Thin executors (`createFile`, `createDir`, `rename`, `remove`, `removePermanent`):
  *    run a validated plan against the real filesystem. `remove` takes an INJECTED
  *    `trash` function (Electron `shell.trashItem` in the app) so this module has no hard
@@ -33,13 +29,10 @@ export type FsMutationRequest =
   | { op: 'createFile' | 'createDir' | 'remove' | 'removePermanent'; path: string }
   | { op: 'rename'; from: string; to: string };
 
-/** A validated plan an executor can run without further checks. */
+/** A validated plan an executor can run without further checks: `path` as it was asked for, and the place to act on. */
 export type MutationPlan =
-  | { kind: 'createFile'; path: string }
-  | { kind: 'createDir'; path: string }
-  | { kind: 'rename'; from: string; to: string }
-  | { kind: 'remove'; path: string }
-  | { kind: 'removePermanent'; path: string }
+  | { kind: 'createFile' | 'createDir' | 'remove' | 'removePermanent'; path: string; place: string }
+  | { kind: 'rename'; path: string; from: string; to: string }
   | { kind: 'reject'; error: string };
 
 /** Resolve + strip a trailing separator, for exact root-equality comparison. */
@@ -78,22 +71,10 @@ function isWorkspaceRoot(target: string, roots: readonly string[]): boolean {
 /** Moving, replacing or deleting it would take a workspace root along. A link itself is only a link, so its parent decides. */
 export function takesRoot(target: string, roots: readonly string[]): boolean {
   if (isWorkspaceRoot(target, roots)) return true;
-  const abs = path.resolve(target);
-  const real = path.join(realPathLeaf(path.dirname(abs)), path.basename(abs));
-  return roots.some((root) => isInsideRoot(realPathLeaf(root), real));
-}
-
-/**
- * Containment check for a mutation target. A path is allowed when its lexically
- * resolved form AND its symlink-resolved real path both stay inside some root — the
- * same two-stage defence the write-file guard uses. (We don't reject directories here
- * the way `validateWrite` does, because create-dir / rename / remove legitimately act
- * on directories; the per-op rules below handle existence/collision/root cases.)
- */
-function contained(target: string, roots: readonly string[]): boolean {
-  const abs = path.resolve(target);
-  if (!isInsideAnyRoot(abs, roots)) return false;
-  return isInsideAnyRealRoot(abs, roots);
+  const isLink = fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink();
+  const place = isLink ? entryPlaceOf(target) : placeOf(target);
+  if (place === null) return true;
+  return roots.some((root) => isInsideRoot(placeOf(root) ?? path.resolve(root), place));
 }
 
 /**
@@ -117,51 +98,50 @@ export function planMutation(req: FsMutationRequest, roots: readonly string[]): 
   if (req.op === 'rename') {
     const { from, to } = req;
     if (!from || !to) return { kind: 'reject', error: 'Both source and target are required.' };
-    if (!contained(from, roots)) {
-      return { kind: 'reject', error: `Refusing to act outside the workspace: ${from}` };
-    }
-    if (!contained(to, roots)) {
-      return { kind: 'reject', error: `Refusing to act outside the workspace: ${to}` };
+    const source = confined(from, roots, entryPlaceOf);
+    if (!source.ok) return { kind: 'reject', error: source.error };
+    const dest = confined(to, roots, entryPlaceOf);
+    if (!dest.ok) return { kind: 'reject', error: dest.error };
+    if (!isTaken(source.place)) {
+      return { kind: 'reject', error: 'Source no longer exists.' };
     }
     if (takesRoot(from, roots)) {
       return { kind: 'reject', error: 'Refusing to rename a workspace root.' };
     }
-    if (!isTaken(path.resolve(from))) {
-      return { kind: 'reject', error: 'Source no longer exists.' };
-    }
     // Collision: reject unless `to` is just a case-rename of `from` on a
     // case-insensitive filesystem (renaming `Foo`→`foo` is legitimate there).
-    if (isTaken(path.resolve(to)) && !samePathEntry(from, to)) {
+    if (isTaken(dest.place) && !samePathEntry(source.place, dest.place)) {
       return { kind: 'reject', error: 'A file or folder with that name already exists.' };
     }
-    return { kind: 'rename', from: path.resolve(from), to: path.resolve(to) };
+    return { kind: 'rename', path: path.resolve(to), from: source.place, to: dest.place };
   }
 
   const { op, path: target } = req;
   if (!target) return { kind: 'reject', error: 'No path provided.' };
-  if (!contained(target, roots)) {
-    return { kind: 'reject', error: `Refusing to act outside the workspace: ${target}` };
-  }
+  // An existing folder is made again as itself, wherever a link leads to it. All else is about the entry.
+  const found = confined(target, roots, op === 'createDir' ? placeOf : entryPlaceOf);
+  if (!found.ok) return { kind: 'reject', error: found.error };
+  const { place } = found;
   const abs = path.resolve(target);
 
   switch (op) {
     case 'createFile':
-      if (isTaken(abs)) {
+      if (isTaken(place)) {
         return { kind: 'reject', error: 'A file or folder with that name already exists.' };
       }
-      return { kind: 'createFile', path: abs };
+      return { kind: 'createFile', path: abs, place };
     case 'createDir':
-      return { kind: 'createDir', path: abs };
+      return { kind: 'createDir', path: abs, place };
     case 'remove':
       if (takesRoot(target, roots)) {
         return { kind: 'reject', error: 'Refusing to delete a workspace root.' };
       }
-      return { kind: 'remove', path: abs };
+      return { kind: 'remove', path: abs, place };
     case 'removePermanent':
       if (takesRoot(target, roots)) {
         return { kind: 'reject', error: 'Refusing to delete a workspace root.' };
       }
-      return { kind: 'removePermanent', path: abs };
+      return { kind: 'removePermanent', path: abs, place };
     default:
       return { kind: 'reject', error: `Unknown op: ${String(op)}` };
   }
@@ -175,10 +155,11 @@ export async function createFile(
   const plan = planMutation({ op: 'createFile', path: target }, roots);
   if (plan.kind !== 'createFile') return planError(plan, 'create file');
   try {
-    await fs.promises.mkdir(path.dirname(plan.path), { recursive: true });
+    await fs.promises.mkdir(path.dirname(plan.place), { recursive: true });
+    checkEntries(plan.place);
     // `wx` fails if the file already exists, closing the TOCTOU window between the
     // planMutation existence check and the write.
-    const fh = await fs.promises.open(plan.path, 'wx');
+    const fh = await fs.promises.open(plan.place, 'wx');
     await fh.close();
     return { ok: true, path: plan.path };
   } catch (e: unknown) {
@@ -191,7 +172,7 @@ export async function createDir(target: string, roots: readonly string[]): Promi
   const plan = planMutation({ op: 'createDir', path: target }, roots);
   if (plan.kind !== 'createDir') return planError(plan, 'create folder');
   try {
-    await fs.promises.mkdir(plan.path, { recursive: true });
+    await fs.promises.mkdir(plan.place, { recursive: true });
     return { ok: true, path: plan.path };
   } catch (e: unknown) {
     return fail(e);
@@ -209,13 +190,14 @@ export async function rename(
   if (plan.kind !== 'rename') return planError(plan, 'rename');
   try {
     await stagedMove({
-      ...plan,
+      from: plan.from,
+      to: plan.to,
       keepSource: false,
       replace: false,
       inspect: io.inspect,
       direct: io.direct,
     });
-    return { ok: true, path: plan.to };
+    return { ok: true, path: plan.path };
   } catch (e: unknown) {
     return fail(e);
   }
@@ -235,7 +217,7 @@ export async function remove(
   const plan = planMutation({ op: 'remove', path: target }, roots);
   if (plan.kind !== 'remove') return planError(plan, 'delete');
   try {
-    await trash(plan.path);
+    await trash(plan.place);
     return { ok: true, path: plan.path };
   } catch (e: unknown) {
     return fail(e);
@@ -246,18 +228,47 @@ export async function remove(
  * Permanently delete a file or folder (recursive). Separate from `remove` and only
  * ever reached after the renderer's explicit second confirm; still fully
  * containment-checked + root-protected by planMutation.
+ *
+ * Deleting takes as long as the item is large, and the project can change meanwhile. So the item goes
+ * to `own` first, a folder outside every project.
  */
 export async function removePermanent(
   target: string,
   roots: readonly string[],
+  own?: string,
 ): Promise<MutationResult> {
   const plan = planMutation({ op: 'removePermanent', path: target }, roots);
   if (plan.kind !== 'removePermanent') return planError(plan, 'delete');
   try {
-    await fs.promises.rm(plan.path, { recursive: true, force: true });
+    await deleteFrom(plan.place, own);
     return { ok: true, path: plan.path };
   } catch (e: unknown) {
     return fail(e);
+  }
+}
+
+/** Where items are deleted for good. What a power cut left there goes at the next start. */
+export const deletingIn = (userData: string) => path.join(userData, 'deleting');
+
+async function deleteFrom(place: string, own?: string): Promise<void> {
+  const waiting = own && path.join(own, randomUUID());
+  if (waiting) {
+    try {
+      await fs.promises.mkdir(own, { recursive: true, mode: 0o700 });
+      checkEntries(place);
+      await fs.promises.rename(place, waiting);
+    } catch {
+      // Another drive, or a folder that only its contents can be deleted from.
+      return deleteFrom(place);
+    }
+  } else checkEntries(place);
+  try {
+    await fs.promises.rm(waiting || place, { recursive: true, force: true });
+  } catch (error) {
+    if (!waiting) throw error;
+    throw new Error(
+      `${textOf(error)} What could not be deleted is at ${waiting}, until Conduit tries again at its next start.`,
+    );
   }
 }
 

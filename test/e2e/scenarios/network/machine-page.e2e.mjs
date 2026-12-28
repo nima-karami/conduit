@@ -108,9 +108,10 @@ try {
     const terminal = page.locator(`.termhost[data-sessionid="${session}"] .xterm`);
     await visibleBox(page, terminal, 'setup terminal');
     // It takes this window's colours and cell size, which its programs ask for.
-    assert(
-      !readFileSync(join(peer.userData, 'server.log'), 'utf8').includes('"type":"term:facts"'),
-    );
+    const peerLog = readFileSync(join(peer.userData, 'server.log'), 'utf8');
+    // A record that is there, written the same way, so that the absence below means something.
+    assert(peerLog.includes(`"sessionId":"${sessionId}"`), 'no record of the agent in its log');
+    assert(!peerLog.includes('"type":"term:facts"'));
     assert(!(await directory()).sessions.some((entry) => session.endsWith(entry.session)));
     assert.deepEqual(await page.getByRole('dialog').allInnerTexts(), []);
     await showMachines(page);

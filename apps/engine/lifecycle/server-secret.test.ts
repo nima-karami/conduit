@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -46,8 +47,26 @@ describe('server secret file', () => {
     mkdirSync(path.join(dir, SERVER_SECRET_FILE));
     writeFileSync(path.join(dir, SERVER_SECRET_FILE, 'occupied'), 'x');
     expect(() => writeServerSecret(dir)).toThrow();
-    expect(readdirSync(dir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    expect(readdirSync(dir)).toEqual([SERVER_SECRET_FILE]);
   });
+
+  it.each(['EPERM', 'EBUSY', 'EACCES'])(
+    'waits a moment for a program that reads the old one: %s',
+    async (code) => {
+      const dir = await userData();
+      writeServerSecret(dir);
+      let refusals = 2;
+      const secret = writeServerSecret(dir, {
+        ...fs,
+        renameSync(from, to) {
+          if (refusals-- > 0) throw Object.assign(new Error(code), { code });
+          fs.renameSync(from, to);
+        },
+      });
+      expect(readServerSecret(dir)).toBe(secret);
+      expect(readdirSync(dir)).toEqual([SERVER_SECRET_FILE]);
+    },
+  );
 
   it('readServerSecret is null when no file exists', async () => {
     expect(readServerSecret(await userData())).toBeNull();

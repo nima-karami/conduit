@@ -45,6 +45,13 @@ const suspended = (person: string, personName: string) => ({
   role: ROLES.member,
 });
 export const Everybody: Story = { render: stage() };
+/** A phone lists the invites under the people; wider windows have a table. */
+export const EverybodyPhone: Story = {
+  render: stage(),
+  beforeEach: atWindowSize('phone'),
+  play: async ({ canvas }) =>
+    void (await canvas.findByRole('button', { name: 'Cancel the invite for lee@example.com' })),
+};
 export const TabsNarrow: Story = { render: stage('roles'), beforeEach: atWindowSize('narrow') };
 export const TabsPhone: Story = {
   render: stage('activity'),

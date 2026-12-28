@@ -46,7 +46,7 @@ function setup(over: Partial<DragOutHostDeps> = {}) {
     log,
     windowFolders: () => ({ present: [HOME], missing: [] }),
     isDirectory: () => false,
-    realpath: (p) => p,
+    placeOf: (p) => p,
     now: () => clock,
     ...over,
   };
@@ -299,7 +299,7 @@ describe('DragOutHost drag-download gate', () => {
 
   it('compares realpaths: a link swapped in after arming is refused', () => {
     let target = A;
-    const t = setup({ realpath: (p) => (p === A ? target : p) });
+    const t = setup({ placeOf: (p) => (p === A ? target : p) });
     t.host.armDragDownload(arm(A), APP_CONTENTS);
     target = path.join(tmpdir(), 'elsewhere', 'secret.txt');
     expect(t.host.allowDownload(urlOf(A), APP_CONTENTS)).toBe(false);

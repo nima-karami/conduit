@@ -27,12 +27,14 @@ import {
   makeLog,
   openSession,
   probeProfile,
-  REPO,
   selectSpace,
   shutdownApp,
   tapBridge,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
 import { groupByStatus, groupOf, waitFact } from '../../helpers/sidebar-tree-helpers.mjs';
+
+const project = sampleProject();
 
 if (!e2ePlatformSupported()) {
   console.log('[sidebar-dnd] SKIP — suite does not run on this platform (macOS)');
@@ -108,16 +110,16 @@ const shutdownAll = async () => {
   app2 = null;
 };
 try {
-  const launch1 = await launchApp({ userDataDir, openFolder: false });
+  const launch1 = await launchApp({ userDataDir });
   app1 = launch1.app;
   const { page } = launch1;
   page1 = page;
   await tapBridge(page);
   await groupByStatus(page);
 
-  const sid2 = await openSession(page, { path: REPO, agentId: QUIET });
-  const sid1 = await openSession(page, { path: REPO, agentId: QUIET });
-  const stopped = await openSession(page, { path: REPO, agentId: EXITING });
+  const sid2 = await openSession(page, { path: project, agentId: QUIET });
+  const sid1 = await openSession(page, { path: project, agentId: QUIET });
+  const stopped = await openSession(page, { path: project, agentId: EXITING });
   await page.waitForFunction(
     (ids) => ids.every((id) => window.__capBy?.[id]?.includes('DND-READY')),
     [sid1, sid2],

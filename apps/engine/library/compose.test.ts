@@ -23,6 +23,34 @@ vi.mock('node:fs/promises', async (original) => {
   return { ...fs, rm: vi.fn(fs.rm) };
 });
 
+it('replaces a mirror key whose first write was cut off', async () => {
+  const person = randomUUID();
+  const directory = testTempDir('library-key-');
+  const deps = {
+    directory,
+    cloud: { library: vi.fn() },
+    network: {
+      self: () => ({ person, device: randomUUID() }),
+      networks: () => [],
+      onEvent: () => () => {},
+    },
+    sessions: {
+      running: () => [],
+      all: () => [],
+      roots: () => [],
+      role: () => '',
+      space: () => null,
+    },
+  };
+  const own = join(directory, 'library', createHash('sha256').update(person).digest('hex'));
+  await composeLibrary(deps).module.close();
+  for (const length of [0, 7]) {
+    writeFileSync(join(own, 'mirror.key'), Buffer.alloc(length));
+    await composeLibrary(deps).module.close();
+    expect(readFileSync(join(own, 'mirror.key'))).toHaveLength(32);
+  }
+});
+
 it('binds the picker and pending preview to just one local connection and keeps the mirror key on restart', async () => {
   const network = randomUUID(),
     person = randomUUID(),

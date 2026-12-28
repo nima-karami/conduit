@@ -21,6 +21,8 @@ describe('reusing the signed Mac update test', () => {
     expect(provesMacUpdate(run, scope)).toBe(true);
     const nightly = { ...run, event: 'schedule', head_branch: 'main' };
     expect(provesMacUpdate(nightly, scope)).toBe(true);
+    // Restarted because no machine took it. A failure in the first attempt blocks the tree before this.
+    expect(provesMacUpdate({ ...run, run_attempt: 2 }, scope)).toBe(true);
   });
 
   it.each([
@@ -31,7 +33,6 @@ describe('reusing the signed Mac update test', () => {
     { conclusion: 'failure' },
     { conclusion: 'cancelled' },
     { conclusion: null },
-    { run_attempt: 2 },
     { event: 'pull_request' },
     { event: 'schedule', head_branch: 'feature' },
     { created_at: '2026-12-01T00:00:00Z' },
@@ -41,7 +42,7 @@ describe('reusing the signed Mac update test', () => {
 
   it('finds the matching run among others, or nothing', () => {
     const gh = (runs: object[]) => () => JSON.stringify({ workflow_runs: runs });
-    const other = { ...run, id: 8, run_attempt: 2 };
+    const other = { ...run, id: 8, event: 'pull_request' };
     expect(findMacUpdateProof(scope.repo, scope.tree, gh([other, run]), scope.now)?.id).toBe(7);
     expect(findMacUpdateProof(scope.repo, scope.tree, gh([other]), scope.now)).toBeNull();
   });
@@ -100,6 +101,19 @@ describe('a failed signed Mac update test on the tree', () => {
     expect(gate('after')).toMatchObject({ refused: false });
     const none = { 'actions/workflows/mac-update.yml/runs?status=success': { workflow_runs: [] } };
     expect(gate('before', none)).toMatchObject({ refused: false, reused: false });
+  });
+
+  it('reuses a pass after a restart only when the attempt before it got no machine', () => {
+    const restarted = { ...passed, run_attempt: 2 };
+    const second = (shape: object) => ({
+      [`actions/workflows/mac-update.yml/runs?${since}`]: [{ workflow_runs: [restarted] }],
+      'actions/workflows/mac-update.yml/runs?status=success': { workflow_runs: [restarted] },
+      'actions/runs/7/attempts/1/jobs': [{ jobs: [{ ...shape, name: 'mac-update' }] }],
+      'actions/runs/7/attempts/2/jobs': [{ jobs: [job('mac-update', 'success')] }],
+    });
+    expect(gate('before', second(neverTaken))).toMatchObject({ refused: false, reused: true });
+    expect(gate('before', second(cancelledOnRunner))).toMatchObject({ refused: true });
+    expect(gate('before', second(job('mac-update', 'failure')))).toMatchObject({ refused: true });
   });
 
   it.each([

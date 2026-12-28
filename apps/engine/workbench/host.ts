@@ -4,9 +4,11 @@ import { OpenFileWatcher } from '@conduit/node-support/open-file-watcher';
 import type { AccessCheck, Principal, RemoteAction } from '@conduit/protocol/network/access';
 import type { FolderCalls } from '@conduit/protocol/network/folders';
 import type { McpUiState } from '@conduit/workspace/conduit-mcp/ui-types';
-import { isInsideAnyRealRoot, isInsideAnyRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideAnyRealRoot, isInsideAnyRoot } from '@conduit/workspace/path-guard';
+import { placeOf, placesOf } from '@conduit/workspace/place';
 import type { HostToWebview } from '@conduit/workspace/protocol';
 import type { createTerminalAttachmentStore } from '@conduit/workspace/terminal-attachments';
+import { deletingIn } from '@conduit/workspace/workbench/fs-mutations';
 import type { UnfinishedMoves } from '@conduit/workspace/workbench/unfinished-moves';
 import { z } from 'zod';
 import type { SessionReader } from '../compose/module';
@@ -174,7 +176,7 @@ export function createHost(d: HostDeps) {
           return answer.ok && (answer.files === 'owner' || !isSecret(file));
         });
       // Also asked about a file's real place, which a project opened through a link has elsewhere.
-      return mayIn(sessions.roots) || mayIn((id) => sessions.roots(id).map(realPathLeaf));
+      return mayIn(sessions.roots) || mayIn((id) => placesOf(sessions.roots(id)));
     };
   }
 
@@ -195,8 +197,10 @@ export function createHost(d: HostDeps) {
     if (!allowed({ ...d, who }) && !access.decide(who, 'type', on).ok) return false;
     const home = d.sessions.roots(session)[0];
     // By name and by where it really is, as the read would be: a link can lead out.
-    const opens = (file: string) =>
-      allow('files.read', file) && allow('files.read', realPathLeaf(file));
+    const opens = (file: string) => {
+      const place = placeOf(file);
+      return place !== null && allow('files.read', file) && allow('files.read', place);
+    };
     return paths.every((file) => !!home && opens(path.resolve(home, file)));
   }
 
@@ -397,6 +401,7 @@ export function createHost(d: HostDeps) {
         emit,
         trash: d.trash,
         moves: d.moves,
+        deleting: deletingIn(d.userData),
         ignored:
           who === 'local'
             ? ignored
@@ -407,7 +412,8 @@ export function createHost(d: HostDeps) {
                 emit,
               }),
         watch: watchOpenFiles,
-        done: (what, ok, code) => d.log.info('files', what, { ok, ...(code && { code }) }),
+        done: (op, ok, code) =>
+          d.log.info('files', 'file operation', { op, ok, ...(code && { code }) }),
       }),
       createFoldersPart(folders),
       terminals,

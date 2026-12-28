@@ -39,6 +39,7 @@ export function downloadBytes(base64: string): Uint8Array<ArrayBuffer> {
 
 async function interrupted<T>(response: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
+    // The abort is the answer.
     void response.catch(() => {});
     throw signal.reason;
   }
@@ -124,6 +125,7 @@ export async function streamSavedFile(d: {
     finished = true;
   } finally {
     over.abort();
+    // The error that ended the download is the one to report.
     if (!finished) await sink.cancel().catch(() => {});
   }
 }

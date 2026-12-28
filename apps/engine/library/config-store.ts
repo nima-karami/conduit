@@ -6,7 +6,8 @@ import type {
   LibrarySource,
   SaveResult,
 } from '@conduit/workspace/contracts/library';
-import { isInsideRoot, realPathLeaf } from '@conduit/workspace/path-guard';
+import { isInsideRoot } from '@conduit/workspace/path-guard';
+import { placeOf } from '@conduit/workspace/place';
 import { validateName } from './names';
 import { neverServedReason } from './never-served';
 
@@ -112,7 +113,7 @@ export class LibraryConfigStore {
   readonly privateRoot: string;
 
   constructor(userData: string) {
-    this.privateRoot = realPathLeaf(userData);
+    this.privateRoot = placeOf(userData) ?? path.resolve(userData);
     this.#file = path.join(this.privateRoot, 'library', 'library.json');
     try {
       const config: LibraryConfig = JSON.parse(fs.readFileSync(this.#file, 'utf8'));
@@ -153,7 +154,10 @@ export class LibraryConfigStore {
                 id === source.id && previous === source.path && kind === source.kind,
             );
           if (existing) continue;
-          const real = realPathLeaf(source.path);
+          const real = placeOf(source.path);
+          // Without the place of the private folder nobody can say whether this source holds it.
+          if (real === null || placeOf(this.privateRoot) === null)
+            return invalid('This source is unreadable.');
           if (isInsideRoot(real, this.privateRoot))
             return invalid('Conduit never shares its private data folder.');
           if (neverServedReason(real, real))

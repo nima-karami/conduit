@@ -16,8 +16,11 @@
  *
  * Run: node test/e2e/run-smoke.mjs editor-first-paint   (needs `npm run build` first)
  */
-import { assert, openSession, REPO, runScenario, showRightView } from '../../harness.mjs';
+import { assert, openSession, runScenario, showRightView } from '../../harness.mjs';
 import { rendererSourceRow } from '../../helpers/file-tree.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 /** Distinct token types monaco reports for a snippet — [''] when nothing is registered. */
 const tokenTypes = (page, lang) =>
@@ -33,7 +36,7 @@ const tokenTypes = (page, lang) =>
   );
 
 runScenario('editor-first-paint', async ({ page, log }) => {
-  await openSession(page, { path: REPO });
+  await openSession(page, { path: project });
   await showRightView(page, 'files');
   await page.locator('.filerow__name').first().waitFor({ timeout: 20000 });
 

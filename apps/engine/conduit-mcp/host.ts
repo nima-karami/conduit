@@ -95,6 +95,7 @@ import {
   isCloudTool,
   isLibraryTool,
   isMessagingTool,
+  isRecord,
   isRequestTool,
   isToolName,
   NOT_IN_SESSION_HINT,
@@ -150,6 +151,7 @@ import { batchGuarded, firstCmdMetachar } from '@conduit/workspace/launch-args';
 import type { HostPlatform } from '@conduit/workspace/lsp-binary';
 import { formatAddress, parseAddress } from '@conduit/workspace/network/addresses';
 import { readRegularSync } from '@conduit/workspace/open-regular';
+import { findPlace, placeOf } from '@conduit/workspace/place';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { COMMAND_AGENT_ID } from '@conduit/workspace/session-command';
 import { parentOf, type SessionParent } from '@conduit/workspace/session-parent';
@@ -482,6 +484,7 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   };
   configPort(): {
     departures: RequestService['departures'];
+    unconfirmedSends: RequestService['unconfirmedSends'];
     answerRequest: RequestService['answerFromDevice'];
     permissions: PermissionPort;
     sessionRules(): Pick<
@@ -727,6 +730,12 @@ function base32(bytes: Uint8Array): string {
   }
   return out;
 }
+
+/** What a warning came with: its fields, or whatever was thrown. */
+const warningData = (value: unknown): Record<string, unknown> | undefined => {
+  if (value === undefined) return undefined;
+  return isRecord(value) && !(value instanceof Error) ? value : { error: value };
+};
 
 const handlePrefix = (h: Handle) => h.replace(/-\d+$/, '');
 
@@ -1089,7 +1098,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       text = fs.readFileSync(handlesFile, 'utf8');
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        deps.log.warn('conduit-mcp', 'handles.json unreadable', { err: String(err) });
+        deps.log.warn('conduit-mcp', 'handles.json unreadable', { error: err });
       }
     }
     counters = parseHandleCounters(text);
@@ -1140,6 +1149,19 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     target.includes('@')
       ? { kind: 'unknown', hint: 'no other machines' }
       : { kind: 'local', handle: target };
+  /** The network names a session here by its id; every local lookup goes by handle. */
+  const resolveTarget = (target: string): RemoteResolution => {
+    const found = deps.network?.resolve(target) ?? localResolve(target);
+    return found.kind === 'local'
+      ? { kind: 'local', handle: handleOf(found.handle) ?? found.handle }
+      : found;
+  };
+  /** An agent the network says is speaking: by its handle when it is here, or by its full address. */
+  const agentSender = (machine: string, sessionId: string): { from: string; local: boolean } => {
+    const address = formatAddress(sessionId, machine);
+    const handle = resolveTarget(address).kind === 'local' ? handleOf(sessionId) : undefined;
+    return handle === undefined ? { from: address, local: false } : { from: handle, local: true };
+  };
   const storedFollowUp = (msg: MessageRecord) => {
     if (msg.from === HUMAN_HANDLE && resetsThread(msg))
       dispatch({ t: 'thread-reset', threadId: msg.threadId });
@@ -1154,7 +1176,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   const inboundSends = new Map<string, number[]>();
   const inboundInFlight = new Map<string, Promise<Inbound>>();
   const storeInbound = async (
-    msg: MessageRecord & { origin: string },
+    msg: MessageRecord,
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
     mayDeliver?: () => boolean,
@@ -1207,7 +1229,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       sentAt: msg.sentAt,
       body: msg.body,
       attachments: written.attachments,
-      origin: msg.origin,
+      ...(msg.origin === undefined ? {} : { origin: msg.origin }),
       ...(msg.originPerson ? { originPerson: msg.originPerson } : {}),
     };
     if (framedAsHuman) record.originHuman = true;
@@ -1227,7 +1249,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     return refused;
   };
   const deliverInbound = (
-    msg: MessageRecord & { origin: string },
+    msg: MessageRecord,
     blobs: { name: string; mime: string; bytes: Buffer }[],
     framedAsHuman: boolean,
     mayDeliver?: () => boolean,
@@ -1252,10 +1274,14 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     const { kind, subject, lead } = DELIVERED[message.kind];
     const handle = to === null ? HUMAN_HANDLE : handleOf(to);
     if (!handle) return 'session_ended';
+    // A task between two agents here also comes this way.
+    const sender = message.author
+      ? { from: formatAddress(from.session, origin), local: false }
+      : agentSender(origin, from.session);
     const record = {
       messageId: inboundMessageId(origin, message.id),
       threadId: inboundThreadId(origin, message.id, () => false),
-      from: message.author?.owner ? HUMAN_HANDLE : formatAddress(from.session, origin),
+      from: message.author?.owner ? HUMAN_HANDLE : sender.from,
       to: [handle],
       subject: message.author?.subject ?? subject,
       kind: message.author?.kind ?? kind,
@@ -1263,7 +1289,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       sentAt: new Date(now()).toISOString(),
       body: lead + message.text,
       attachments: [],
-      origin,
+      ...(sender.local ? {} : { origin }),
       ...(message.author && !message.author.owner ? { originPerson: message.author.name } : {}),
     } satisfies MessageRecord;
     if (to === null) {
@@ -1286,7 +1312,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     store,
     directory,
     remote: () => deps.network?.remoteEntries() ?? [],
-    resolve: (t) => deps.network?.resolve(t) ?? localResolve(t),
+    resolve: resolveTarget,
     taskMessage: deps.network?.taskMessage,
     enqueueRemote: (msg, entries, files) =>
       deps.network?.enqueue(msg, entries, files) ??
@@ -1337,10 +1363,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     now,
     newId: () => `r_${base32(randomBytes(8))}`,
     ...requestTimers,
-    warn: (message, data) =>
-      deps.log.warn('conduit-mcp', message, {
-        detail: data instanceof Error ? String(data) : data,
-      }),
+    warn: (message, data) => deps.log.warn('conduit-mcp', message, warningData(data)),
     stampOf: (sessionId) => {
       const seen = new Set<string>([sessionId]);
       let lead = sessionId;
@@ -1654,7 +1677,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       return Promise.resolve(onFinal(outcome)).catch((err: unknown) => {
         deps.log.warn('conduit-mcp', 'notice late echo outcome callback failed', {
           sessionId,
-          err: String(err),
+          error: err,
         });
       });
     };
@@ -1725,7 +1748,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         await sleep(LATE_ECHO_POLL_MS);
       }
     })().catch((err: unknown) => {
-      deps.log.warn('conduit-mcp', 'notice late echo failed', { sessionId, err: String(err) });
+      deps.log.warn('conduit-mcp', 'notice late echo failed', { sessionId, error: err });
       void finish('withheld');
     });
   };
@@ -1798,7 +1821,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           r.lastNoticeAt = now();
           if (handle) dispatch({ t: 'notice-submitted', handle });
           confirmSubmit(sessionId, adapter, handle).catch((err: unknown) => {
-            deps.log.warn('conduit-mcp', 'notice confirm failed', { sessionId, err: String(err) });
+            deps.log.warn('conduit-mcp', 'notice confirm failed', { sessionId, error: err });
           });
         }
         return onOutcome?.(finalOutcome);
@@ -1808,7 +1831,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (outcome === 'submitted' && handle) dispatch({ t: 'notice-submitted', handle });
     if (outcome === 'submitted' && typedFor) {
       confirmSubmit(sessionId, typedFor, handle).catch((err: unknown) => {
-        deps.log.warn('conduit-mcp', 'notice confirm failed', { sessionId, err: String(err) });
+        deps.log.warn('conduit-mcp', 'notice confirm failed', { sessionId, error: err });
       });
     }
     await onOutcome?.(outcome);
@@ -1841,7 +1864,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       fs.mkdirSync(deps.dir, { recursive: true });
       atomicWriteFileSync(handlesFile, serializeHandleCounters(a.counters));
     } catch (err) {
-      deps.log.error('conduit-mcp', 'handles.json write failed', { err: String(err) });
+      deps.log.error('conduit-mcp', 'handles.json write failed', { error: err });
       rt(sessionId).unavailable = 'launch-io';
       scheduleBroadcast();
       return null;
@@ -2066,7 +2089,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           else if (!sent.ok || !sent.value.recipients.some((r) => r.status === 'queued'))
             w.retryAt = now() + 30_000;
         } catch (err) {
-          deps.log.warn('conduit-mcp', 'startup check failed', { sessionId, err: String(err) });
+          deps.log.warn('conduit-mcp', 'startup check failed', { sessionId, error: err });
         } finally {
           w.inFlight = false;
         }
@@ -2150,7 +2173,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     warn: (message, data) => deps.log.warn('conduit-mcp', message, data),
     realPath: async (absPath) => {
       try {
-        return await fs.promises.realpath(absPath);
+        await fs.promises.stat(absPath);
+        return await findPlace(absPath);
       } catch {
         return null;
       }
@@ -2232,7 +2256,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
                 : {}),
             };
           } catch (err) {
-            deps.log.warn('conduit-mcp', 'startup check failed', { sessionId, err: String(err) });
+            deps.log.warn('conduit-mcp', 'startup check failed', { sessionId, error: err });
             return { startup: 'starting' };
           }
         })(),
@@ -2314,7 +2338,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   };
   const permissionMachines = createPermissionMachines(
     createPolicyIo(path.join(deps.dir, 'machines.json')),
-    (error) => deps.log.warn('conduit-mcp', 'Machine names', { error: String(error) }),
+    (error) => deps.log.warn('conduit-mcp', 'machines.json not read or saved', { error }),
   );
   const knownMachineName = (machineId: string): string | undefined =>
     deps.network?.ownLinkName(machineId);
@@ -2338,7 +2362,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     monotonicNow: () => performance.now(),
     newId: () => randomBytes(12).toString('hex'),
     ...requestTimers,
-    warn: (message, error) => deps.log.warn('conduit-mcp', message, { error: String(error) }),
+    warn: (message, data) => deps.log.warn('conduit-mcp', message, warningData(data)),
     legacy: () => ({
       ...deps.domain.toolPolicy(),
       sessions: deps.sessions.list().map((s) => ({
@@ -2702,16 +2726,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         .filter((s) => parentFacts(s).parentSessionId === id)
         .map(targetSession),
     realPath: (p: string) => {
-      try {
-        return fs.realpathSync(p);
-      } catch (error) {
-        deps.log.warn('conduit-mcp', 'policy target realpath failed', {
-          path: p,
-          error: String(error),
-        });
-        return null;
-      }
+      const real = fs.existsSync(p) ? placeOf(p) : null;
+      if (real === null)
+        deps.log.warn('conduit-mcp', 'policy target has no real path', { path: p });
+      return real;
     },
+    placeOf,
   });
   const ownerPermissions = createOwnerPermissions({
     policy: policyService,
@@ -3353,21 +3373,22 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       };
     const listed = listedSessions();
     const targets: WaitTarget[] = [];
-    for (const v of parsed.value.sessions) {
-      if (v.includes('@')) {
-        const resolved = deps.network?.resolve(v);
-        if (resolved?.kind !== 'remote')
-          return {
-            ok: false,
-            error: toolError('unknown_session', `no session "${v}" in list_sessions`, undefined, {
-              hint: resolved?.kind === 'unknown' ? resolved.hint : 'no other machines',
-            }),
-          };
+    for (const asked of parsed.value.sessions) {
+      const resolved = resolveTarget(asked);
+      if (resolved.kind === 'unknown')
+        return {
+          ok: false,
+          error: toolError('unknown_session', `no session "${asked}" in list_sessions`, undefined, {
+            hint: resolved.hint,
+          }),
+        };
+      if (resolved.kind === 'remote') {
         const entry = resolved.entry;
         if (!targets.some((t) => t.sessionId === entry.address))
           targets.push({ sessionId: entry.address, handle: entry.address });
         continue;
       }
+      const v = resolved.handle;
       const hit = listed.find((x) => x.handle === v) ?? listed.find((x) => x.session.id === v);
       if (!hit)
         return {
@@ -3448,7 +3469,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             return { ok: true as const, value: { guide: fs.readFileSync(deps.guidePath, 'utf8') } };
           }
         } catch (err) {
-          deps.log.warn('conduit-mcp', 'guide read failed', { err: String(err) });
+          deps.log.warn('conduit-mcp', 'guide read failed', { error: err });
         }
         return {
           ok: false as const,
@@ -3989,6 +4010,12 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   ): Promise<Result<Prepared<StructuredOutput>>> => {
     const pathError = (path: string) =>
       toolError('open_failed', `Path changed after policy evaluation: ${path}`);
+    const unplaced = snapshot.unplacedPath();
+    if (unplaced !== null)
+      return {
+        ok: false,
+        error: toolError('open_failed', `Conduit can't tell where ${unplaced} really is`),
+      };
     const before = snapshot.changedPath();
     if (before !== null) return { ok: false, error: pathError(before) };
     const prepared = await prepareControl(caller, name, args, {
@@ -4128,7 +4155,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             timeout,
           ]);
         } catch (e) {
-          deps.log.debug('conduit-mcp', 'library index unavailable', { err: String(e) });
+          deps.log.debug('conduit-mcp', 'library index unavailable', { error: e });
         } finally {
           clearTimeout(timer);
         }
@@ -4197,7 +4224,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               scheduleBroadcast();
             }
           },
-          (err) => deps.log.error('conduit-mcp', 'request failed', { err: String(err) }),
+          (err) => deps.log.error('conduit-mcp', 'request failed', { error: err }),
         )
         .finally(() => {
           const n = answering.get(conn.id);
@@ -4451,7 +4478,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         fs.promises.rm(f, { force: true }).catch((err: unknown) => {
           deps.log.warn('conduit-mcp', 'launch config not removed', {
             sessionId,
-            err: String(err),
+            error: err,
           });
         }),
       ),
@@ -4521,7 +4548,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       const ret = await store.enforceRetention(new Date(now()));
       if (!ret.ok) deps.log.warn('conduit-mcp', 'retention failed', { code: ret.error.code });
     } else {
-      deps.log.warn('conduit-mcp', 'store load failed', { message: r.error.message });
+      deps.log.warn('conduit-mcp', 'store load failed', { code: r.error.code });
     }
     loading = false;
     scheduleBroadcast();
@@ -4596,7 +4623,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         // One unreadable screen must not skip the other sessions or the notifier this tick.
         deps.log.warn('conduit-mcp', 'stuck screen read failed', {
           sessionId: s.id,
-          err: String(err),
+          error: err,
         });
         continue;
       }
@@ -4717,7 +4744,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       }
       cancelLateEcho(sessionId);
       deps.tokens.revoke({ sessionId }).catch((err: unknown) => {
-        deps.log.warn('conduit-mcp', 'token not revoked', { sessionId, err: String(err) });
+        deps.log.warn('conduit-mcp', 'token not revoked', { sessionId, error: err });
       });
       closeConnectionsOf(sessionId);
       void removeConfig(sessionId);
@@ -4779,7 +4806,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           await fs.promises.rm(launchDir, { recursive: true, force: true });
           if (!stopped) await fs.promises.mkdir(launchDir, { recursive: true });
         } catch (err) {
-          deps.log.warn('conduit-mcp', 'launch dir sweep failed', { err: String(err) });
+          deps.log.warn('conduit-mcp', 'launch dir sweep failed', { error: err });
         }
       })();
       await startupSweep;
@@ -4802,7 +4829,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         } else endpointReady = true;
       } catch (err) {
         endpointReady = false;
-        deps.log.error('conduit-mcp', 'endpoint listen threw', { err: String(err) });
+        deps.log.error('conduit-mcp', 'endpoint listen threw', { error: err });
       } finally {
         settleEndpoint();
       }
@@ -4823,7 +4850,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         tickTimer = setInterval(() => {
           if (activeTick) return;
           tick().catch((err: unknown) => {
-            deps.log.error('conduit-mcp', 'notice tick failed', { err: String(err) });
+            deps.log.error('conduit-mcp', 'notice tick failed', { error: err });
           });
         }, tickMs);
         tickTimer.unref?.();
@@ -4909,7 +4936,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           atomicWriteFileSync(settings.file, settings.json);
         } catch (error) {
           deps.log.error('conduit-mcp', 'identity hook settings write failed', {
-            err: String(error),
+            error,
           });
           return unavailable('launch-io');
         }
@@ -4952,7 +4979,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           if (wiring.settingsJson !== null)
             atomicWriteFileSync(settingsFileOf(sessionId), wiring.settingsJson);
         } catch (err) {
-          deps.log.error('conduit-mcp', 'launch config write failed', { err: String(err) });
+          deps.log.error('conduit-mcp', 'launch config write failed', { error: err });
           return unavailable('launch-io');
         }
       }
@@ -5017,7 +5044,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           ? HUMAN_HANDLE
           : who.via === 'client'
             ? formatAddress(`person-${who.person}`, who.device)
-            : formatAddress(who.session, who.device);
+            : agentSender(who.device, who.session).from;
         const sent = await tools.sendMessage(
           { handle: sender, sessionId: null },
           { to: [handle], body },
@@ -5103,7 +5130,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         } catch (e) {
           deps.log.warn('conduit-mcp', 'library session cleanup failed', {
             sessionId,
-            err: String(e),
+            error: e,
           });
         }
         deleting.delete(sessionId);
@@ -5723,6 +5750,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
 
     configPort: () => ({
       departures: requestService.departures,
+      unconfirmedSends: requestService.unconfirmedSends,
       answerRequest: requestService.answerFromDevice,
       permissions: permissions.port,
       policy: policyPort,

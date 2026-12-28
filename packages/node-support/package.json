@@ -5,7 +5,11 @@
   "exports": {
     "./database": "./database.ts",
     "./disk-space": "./disk-space.ts",
+    "./home-folder": "./home-folder.ts",
     "./linux-recursive-watch": "./linux-recursive-watch.ts",
+    "./log-file": "./log-file.ts",
+    "./record-crashes": "./record-crashes.ts",
+    "./trace": "./trace.ts",
     "./open-file-watcher": "./open-file-watcher.ts",
     "./workbench/session-folder-runtime": "./workbench/session-folder-runtime.ts",
     "./workbench/project-watcher": "./workbench/project-watcher.ts",
@@ -29,6 +33,7 @@
     "./workbench/conduit-fs": "./workbench/conduit-fs.ts"
   },
   "dependencies": {
+    "@conduit/protocol": "0.0.0",
     "@conduit/workspace": "0.0.0",
     "vscode-jsonrpc": "^9.0.2",
     "vscode-languageserver-protocol": "^3.18.3"

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
-import { link, lstat, open, readlink, realpath, rename, symlink, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { STAGED_PREFIX } from '@conduit/workspace/network/fs-deny';
+import { link, lstat, open, readlink, rename, symlink, unlink } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { arrived, STAGED_PREFIX, setOut } from '@conduit/workspace/on-its-way';
+import { UNPLACED_FOLDER } from '@conduit/workspace/path-guard';
+import { findPlace } from '@conduit/workspace/place';
 
 export class TakenError extends Error {
   constructor() {
@@ -27,8 +29,14 @@ const NO_LINK = ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK', 'EACCES']
 const infoOf = (path: string) => lstat(path, { bigint: true });
 type Info = Awaited<ReturnType<typeof infoOf>>;
 
-/** A name beside others that nobody else uses: hidden from other people, visible to the owner. */
-export const waitingIn = (folder: string) => join(folder, `${STAGED_PREFIX}${randomUUID()}`);
+/** A name beside others that nobody else uses. No list shows it until `endWait`. */
+export function waitingIn(folder: string): string {
+  const name = `${STAGED_PREFIX}${randomUUID()}`;
+  setOut(name);
+  return join(folder, name);
+}
+/** The move is over. What is still there now is left over, and its owner has to see it. */
+export const endWait = (waiting: string) => arrived(basename(waiting));
 
 export interface FileId {
   ino: string;
@@ -121,6 +129,19 @@ export async function removeIf(
   copying?: Copying,
 ): Promise<boolean> {
   const aside = waitingIn(dirname(path));
+  try {
+    return await removeAside(path, aside, isMeant, copying);
+  } finally {
+    endWait(aside);
+  }
+}
+
+async function removeAside(
+  path: string,
+  aside: string,
+  isMeant: (now: Info) => boolean,
+  copying?: Copying,
+): Promise<boolean> {
   await rename(path, aside);
   let fault: unknown;
   try {
@@ -154,7 +175,10 @@ export async function moveNew(
   { hidden = false, copying }: NewName = {},
 ): Promise<void> {
   const item = await infoOf(from);
-  const linksToo = process.platform !== 'win32';
+  // A Mac has links whose text can't be read, so nobody can make a second one.
+  const linksToo =
+    process.platform !== 'win32' &&
+    (!item.isSymbolicLink() || (await readlink(from).then(Boolean, () => false)));
   let second: Awaited<ReturnType<typeof secondName>>;
   try {
     if (item.isDirectory() || (item.isSymbolicLink() && !linksToo)) {
@@ -193,8 +217,10 @@ export async function moveNew(
 const tails = new Map<string, Promise<unknown>>();
 /** One at a time for each folder: between looking for a free name and taking it, no other move of this process comes. */
 export async function inTurn<T>(folder: string, run: () => Promise<T>): Promise<T> {
-  const key = await realpath(folder);
+  const key = await findPlace(folder);
+  if (key === null) throw new Error(UNPLACED_FOLDER);
   const mine = (tails.get(key) ?? Promise.resolve()).then(run);
+  // Only for the order: the caller gets the error from `mine`.
   const tail = mine.catch(() => {});
   tails.set(key, tail);
   try {

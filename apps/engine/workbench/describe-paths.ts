@@ -16,7 +16,9 @@ async function nearestRepo(file: string): Promise<string | undefined> {
     try {
       await access(path.join(folder, '.git'));
       return folder;
-    } catch {}
+    } catch {
+      // Not here: look one folder up.
+    }
     const parent = path.dirname(folder);
     if (folder === parent) return;
     folder = parent;

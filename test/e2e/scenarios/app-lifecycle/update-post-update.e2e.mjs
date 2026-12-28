@@ -1,12 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assert, evaluateMain, profileDir, runScenario } from '../../harness.mjs';
+import { releaseText } from '../../release-text.mjs';
 
-const packageJson = JSON.parse(
-  readFileSync(new URL('../../../../package.json', import.meta.url), 'utf8'),
-);
-const currentVersion = packageJson.version;
-const changelog = readFileSync(new URL('../../../../CHANGELOG.md', import.meta.url), 'utf8');
+const { changelog, version: currentVersion } = releaseText();
 const section = changelog
   .match(
     new RegExp(`^## \\[${currentVersion.replaceAll('.', '\\.')}\\].*?\\r?\\n([\\s\\S]*)`, 'm'),

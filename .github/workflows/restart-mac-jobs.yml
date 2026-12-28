@@ -1,0 +1,42 @@
+name: Restart Mac jobs
+
+# When GitHub has no Mac for a job, it gives up after about 15 minutes. This starts such a job again, up to
+# eight times (test/e2e/ci/ci-mac-restart.mjs). A job that got a machine is final. A run can't restart
+# itself while it runs, so this waits for its end. GitHub reads this file from main only.
+# A release that waits for the mac-signing approval has not ended: its other Mac job restarts after that.
+on:
+  workflow_run:
+    workflows:
+      - Build macOS (unsigned)
+      - Mac linked machine
+      - Network installation
+      - Release
+      - Test plan
+      - mac-e2e
+      - mac-update
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  restart:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To restart a job. It can't approve one: that takes a reviewer of the environment.
+      actions: write
+    steps:
+      # main's copy, never the code of the run that ended.
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: node test/e2e/ci/ci-mac-restart.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}

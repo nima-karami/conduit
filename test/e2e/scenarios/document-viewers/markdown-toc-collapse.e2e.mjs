@@ -8,10 +8,13 @@
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, closeApp, openSession, REPO, runScenario, showRightView } from '../../harness.mjs';
+import { assert, closeApp, openSession, runScenario, showRightView } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 runScenario('markdown-toc-collapse', async ({ app, page, log }) => {
-  await openSession(page, { path: REPO });
+  await openSession(page, { path: project });
   await showRightView(page, 'files');
 
   const row = page.locator('.filerow', {

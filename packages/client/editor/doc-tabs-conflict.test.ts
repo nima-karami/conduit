@@ -68,7 +68,7 @@ async function render(saveStatuses: ReadonlyMap<string, FileSaveStatus>) {
         activeId: null,
         previewIds: new Set<string>(),
         terminalLabel: 'Terminal',
-        terminalIcon: { kind: 'terminal' } as never,
+        terminalIcon: 'terminal',
         onSelect: () => {},
         onClose: () => {},
         saveStatuses,

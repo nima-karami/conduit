@@ -26,10 +26,12 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('terminal-links', 'cmd.exe shell sessions');
 
@@ -82,12 +84,12 @@ try {
   const { page } = launched;
 
   await tapBridge(page);
-  await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
 
   // Use well-known paths that exist in the repo.
-  const KNOWN_FILE = join(REPO, 'package.json').replace(/\\/g, '/');
-  const KNOWN_DIR = REPO.replace(/\\/g, '/');
-  const MISSING_PATH = join(REPO, 'this-file-does-not-exist-d11.ts').replace(/\\/g, '/');
+  const KNOWN_FILE = join(project, 'package.json').replace(/\\/g, '/');
+  const KNOWN_DIR = project.replace(/\\/g, '/');
+  const MISSING_PATH = join(project, 'this-file-does-not-exist-d11.ts').replace(/\\/g, '/');
 
   // ── Test 1: pathExists for a real file ──────────────────────────────────────
   log('Test 1: pathExists for a real file');

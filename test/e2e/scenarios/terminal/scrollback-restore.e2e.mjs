@@ -29,6 +29,9 @@ import {
   typeLine,
   waitForShellPrompt,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const log = makeLog('scrollback-restore');
 const require = createRequire(import.meta.url);
@@ -49,7 +52,7 @@ writeFileSync(
         id: SID,
         name: 'seed',
         agentId: defaultShellAgent(),
-        projectPath: REPO,
+        projectPath: project,
         status: 'running',
         createdAt: Date.now(),
         lastActiveAt: Date.now(),
@@ -96,8 +99,7 @@ try {
   await page.click(`[data-sessionid="${SID}"]`);
   await page.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), SID);
 
-  // This session's own prompt arrives after the ConPTY clear that used to wipe the replay. The
-  // launch's folder-arg session prints one too, so output pooled across sessions can't show it.
+  // This session's own prompt arrives after the ConPTY clear that used to wipe the replay.
   await waitForShellPrompt(page, SID);
   await typeLine(page, SID, 'echo __SBR_SYNC__');
   await page.waitForFunction((id) => {

@@ -161,5 +161,5 @@ await runScenario(
     );
     log('Esc ladder: drawer, then Settings');
   },
-  { userDataDir, env, openFolder: false },
+  { userDataDir, env },
 );

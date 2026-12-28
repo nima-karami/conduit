@@ -3,19 +3,25 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MESSAGE_TOO_LONG } from '../../workspace/messages/message-text';
+import type { TimedMessage } from '../../workspace/messages/timed-messages';
 import type { Session } from '../../workspace/types';
 import { TimedMessageDialog } from './timed-message-dialog';
-import { armTimedMessage } from './timer-store';
+import * as store from './timer-store';
+
+const { armTimedMessage, sendTimedMessageNow } = store;
+const { rows } = store as unknown as { rows: TimedMessage[] };
 
 vi.mock('./timer-store', () => {
   const snapshot = { schedules: [], loaded: true, offer: null };
+  const rows: TimedMessage[] = [];
   return {
     armTimedMessage: vi.fn(),
     cancelTimedMessage: vi.fn(),
     getTimerSnapshot: () => snapshot,
     renewTimedMessage: vi.fn(),
     resolveLimitOffer: vi.fn(),
-    schedulesFor: () => [],
+    schedulesFor: () => rows,
+    rows,
     sendMessageOnce: vi.fn(),
     sendTimedMessageNow: vi.fn(),
     subscribeTimers: () => () => {},
@@ -83,6 +89,32 @@ function q<T extends Element>(sel: string): T {
   if (!el) throw new Error(`no ${sel}`);
   return el;
 }
+
+it('says a message may not have arrived, and sends it again when asked', async () => {
+  rows.push({
+    id: 'tm-1',
+    sessionId: 's1',
+    message: 'Run the tests',
+    kind: 'once',
+    nextAt: 1,
+    maxRepeats: 1,
+    firedCount: 0,
+    state: 'done',
+    origin: 'manual',
+    createdAt: 0,
+    lastFire: { at: 1, late: false, delivered: false, reason: 'unconfirmed' },
+  });
+  try {
+    await render();
+    const row = q<HTMLElement>('.tmdlg__row');
+    expect(row.textContent).toContain('Maybe not delivered');
+    const again = [...row.querySelectorAll('button')].find((b) => b.textContent === 'Send again');
+    await act(async () => again?.click());
+    expect(sendTimedMessageNow).toHaveBeenCalledExactlyOnceWith('tm-1');
+  } finally {
+    rows.length = 0;
+  }
+});
 
 async function typeInto(el: HTMLTextAreaElement | HTMLInputElement, value: string) {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;

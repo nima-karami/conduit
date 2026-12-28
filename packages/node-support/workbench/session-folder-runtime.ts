@@ -226,7 +226,7 @@ export class SessionFolderRuntime {
       try {
         l(sessionId);
       } catch (e) {
-        this.deps.log('warn', `onFoldersChanged listener failed: ${String(e)}`, { sessionId });
+        this.deps.log('warn', 'onFoldersChanged listener failed', { sessionId, error: e });
       }
     }
   }

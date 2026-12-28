@@ -225,6 +225,7 @@ export function createLibraryMachine(
             for (const id of parts)
               await client
                 .library(network, 'POST changes/:id/withdraw', { params: { id } })
+                // The error that led here is the one to report.
                 .catch(() => undefined);
           }),
         );

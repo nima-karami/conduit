@@ -13,8 +13,8 @@ The GUI scenarios run separately from `npm run verify`.
   scenarios, `--shards N` to set shard count, or `--no-wait` to dispatch and return exit code 3.
   The wait timeout defaults to 60 minutes. Set it with `--timeout <min>`. The timer starts
   when the run starts.
-  `--full` and `--affected` request the verify job by default. Named runs opt in with `--verify`.
-  `--no-verify` turns the job off.
+  A run is end-to-end tests only; `verify.yml` runs by itself on pull requests, `main` and releases.
+  `--verify` adds that gate to the run and its verdict.
 - **`--affected`** diffs HEAD against its merge-base with `origin/main`. Changes to host
   entry points, network code and link contracts, the build script, package manifests or the
   E2E workflow run the full suite. A docs-only diff can exit 0 without pushing. Changes under
@@ -45,11 +45,14 @@ The GUI scenarios run separately from `npm run verify`.
     When the releases can't be read, everything counts.
 - **Mac files** wait for `mac-update.yml` to pass on the release tree, earlier or in the tag run itself.
   An attempt of it on that tree in the last 90 days, in any run, that failed, timed out or was cancelled
-  after it began holds them back as a failed scenario does. A job no runner took doesn't count.
+  after it began holds them back as a failed scenario does. A job no runner took doesn't count, and
+  `restart-mac-jobs.yml` starts it again, up to eight times.
   Windows and Linux files don't wait.
 - **The Linux checks** (`verify.yml`) are skipped when the same tree already passed them on `main`, in a
   dispatched run or in the nightly, on the same Node and Ubuntu version within 14 days. Pull requests
-  always run them. The dependency audit, Semgrep and secret scan run every time. On a tag, the earlier
+  always run them. Semgrep and the secret scan run every time. A pull request or a push to `main` scans its own
+  commits and audits dependencies only when it changes them; the nightly, a release and a run started by
+  hand check the full history and all advisories. On a tag, the earlier
   run must also have rendered every story affected since the previous release, or all of them.
 - **Stories** are rendered on up to four runners: those a change affects on pull requests, pushes and
   tags, and all of them in `verify.yml`'s nightly run. The Storybook build lists what each story imports,
@@ -70,6 +73,10 @@ The GUI scenarios run separately from `npm run verify`.
 - **Scenarios launch only through `launchElectron` and exit only through `finishScenario`**
   (harness.mjs); `test/e2e/e2e-harness-guards.test.ts` enforces both. A profile dir a scenario
   keeps across relaunches comes from `profileDir()`: `launchElectron` refuses any other.
+- **A scenario starts with no folder open.** One that needs a folder opens `sampleProject()`
+  (`helpers/sample-project.mjs`) or its own temporary one. `checkoutFolder()` and `releaseText()` tie a scenario
+  to every file in the repository, so use them only when nothing smaller shows the behaviour. `openSession` fails
+  when the agent never starts or prints; an agent that prints nothing passes `silent: true`.
 - **`remote-exclusions.json`** lists scenarios the hosted runner can't run (no OS focus, small
   display). They are skipped remotely, reported EXCLUDED with the reason, and run locally.
 
@@ -80,6 +87,11 @@ same commands: `npm run build`, `node apps/desktop/packaging/fetch-runtime.mjs`,
 `.github/workflows/mac-e2e.yml` runs all of them on `macos-latest`, every night, by hand, and for a pull
 request that touches the Mac files. `linux-native.yml` does the same on Ubuntu for the scenarios that
 only Linux can run. In both jobs a SKIP is a failure (`platform-results.mjs`).
+
+GitHub often has no Mac free, and gives up on a job after about 15 minutes. So the Mac jobs of one branch or
+pull request wait for each other (`mac-machine-…`), and `restart-mac-jobs.yml` restarts a job that never got a
+machine. It never restarts one that did. In a release that waits for the `mac-signing` approval, another lost
+Mac job restarts only after the decision, and a restarted signed build asks for approval again.
 
 The nightly suite runs on Windows. If you add a check that only Linux makes to a shared scenario, add the
 scenario to `SCENARIOS` in `linux-native.yml` and to `LINUX_HALVES` in `test/repository/platform-jobs.test.ts`.

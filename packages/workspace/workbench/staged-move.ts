@@ -1,8 +1,10 @@
 import { cp, lstat, mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
+import { checkEntries } from '@conduit/workspace/place';
 import { flush, flushFolder } from './item-content';
 import {
   type Copying,
+  endWait,
   inTurn,
   isCode,
   isTaken,
@@ -24,6 +26,7 @@ export interface MoveIo {
 }
 interface Job extends Partial<MoveIo> {
   beforePlace?(): void;
+  /** Both are places: see files/place.ts. They are asked for again right before each step. */
   from: string;
   to: string;
   keepSource: boolean;
@@ -87,10 +90,25 @@ export async function removeCopied(
   isCopied: (aside: string) => Promise<boolean>,
   record?: MoveRecord,
 ): Promise<void> {
-  // Out of the way first: whoever saves to the old name from here on makes a file that is not deleted.
   const aside = waitingIn(path.dirname(from));
   try {
+    await removeAside(from, to, aside, isCopied, record);
+  } finally {
+    endWait(aside);
+  }
+}
+
+async function removeAside(
+  from: string,
+  to: string,
+  aside: string,
+  isCopied: (aside: string) => Promise<boolean>,
+  record?: MoveRecord,
+): Promise<void> {
+  // Out of the way first: whoever saves to the old name from here on makes a file that is not deleted.
+  try {
     await record?.set({ from, staged: aside, to, copy: false, moving: true });
+    checkEntries(from);
     await rename(from, aside);
   } catch (error) {
     await record?.clear();
@@ -100,6 +118,7 @@ export async function removeCopied(
   try {
     if (await isCopied(aside)) {
       await record?.set({ from, staged: aside, to, copy: true });
+      checkEntries(aside);
       await rm(aside, { recursive: true, force: true });
       return await record?.clear();
     }
@@ -109,6 +128,7 @@ export async function removeCopied(
   try {
     const copying: Copying = async (made) =>
       record?.set({ from, staged: aside, to: from, copy: false, made });
+    checkEntries(aside, from);
     await moveNew(aside, from, { hidden: true, copying });
     await record?.clear();
   } catch {
@@ -123,11 +143,24 @@ export async function removeCopied(
  * place-new.ts. Rejects with what the person should read.
  */
 export async function stagedMove(job: Job): Promise<string> {
-  const { from } = job;
-  let { to } = job;
-  const folder = path.dirname(to);
+  const folder = path.dirname(job.to);
   const made = await mkdir(folder, { recursive: true });
   const staged = waitingIn(folder);
+  try {
+    return await moveBy(staged, folder, made, job);
+  } finally {
+    endWait(staged);
+  }
+}
+
+async function moveBy(
+  staged: string,
+  folder: string,
+  made: string | undefined,
+  job: Job,
+): Promise<string> {
+  const { from } = job;
+  let { to } = job;
   const record = job.moves?.begin();
   let entry: Unfinished = { from, copy: false };
   const tell = async (more: Partial<Unfinished>) => {
@@ -142,6 +175,7 @@ export async function stagedMove(job: Job): Promise<string> {
     if (job.direct && !job.keepSource) {
       const done = await inTurn(folder, async () => {
         // A name that differs only in its letters' case is taken by the item itself.
+        checkEntries(from, to);
         return !isTaken(to) && (await sameDrive(() => moveNew(from, to, { copying })));
       });
       if (done) {
@@ -150,6 +184,7 @@ export async function stagedMove(job: Job): Promise<string> {
       }
     }
     await tell({ staged, to, copy: job.keepSource });
+    checkEntries(from, staged);
     moved = !job.keepSource && (await sameDrive(() => rename(from, staged)));
     if (!moved) {
       if (!job.keepSource) {
@@ -165,12 +200,14 @@ export async function stagedMove(job: Job): Promise<string> {
     await inTurn(folder, async () => {
       if (job.replace && job.trash && isTaken(to)) {
         job.beforePlace?.();
+        checkEntries(to);
         await job.trash(to);
         trashed = true;
       }
       for (;;)
         try {
           job.beforePlace?.();
+          checkEntries(staged, to);
           return await moveNew(staged, to, { hidden: true, copying });
         } catch (error) {
           if (!(error instanceof TakenError) || !job.next) throw error;
@@ -183,6 +220,7 @@ export async function stagedMove(job: Job): Promise<string> {
     if (trashed) why += ' The item it should replace is in the trash.';
     if (moved)
       try {
+        checkEntries(staged, from);
         await moveNew(staged, from, { hidden: true, copying });
         await record?.clear();
       } catch {
@@ -190,6 +228,7 @@ export async function stagedMove(job: Job): Promise<string> {
       }
     else
       try {
+        checkEntries(staged);
         await rm(staged, { recursive: true, force: true });
         await record?.clear();
       } catch {

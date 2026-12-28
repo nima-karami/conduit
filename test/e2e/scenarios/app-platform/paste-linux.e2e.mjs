@@ -48,8 +48,6 @@ await runScenario('paste-linux', async ({ app, page, log }) => {
   await tapBridge(page);
   const sid = await openSession(page, { path: work, agentId: defaultShellAgent() });
   await waitForShellPrompt(page, sid);
-  // The app may auto-open a sibling session; make this scenario's own session the active one so
-  // the paste cannot land in it.
   await page.locator(`.session[data-sessionid="${sid}"]`).click();
   await page
     .locator(`.session--active[data-sessionid="${sid}"]`)

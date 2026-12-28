@@ -95,7 +95,6 @@ import {
   isHosted,
   localLibrary,
   localLibraryCopy,
-  logToHost,
   onAgentLink,
   openExternal,
   personAsks,
@@ -820,7 +819,7 @@ export function App({ network = SIGNED_OUT }: { network?: NetworkStore }) {
         void clearBrowserDownloads();
         void browserDrops
           .load()
-          .catch((error: unknown) => log.error('renderer', `code failed to load: ${error}`));
+          .catch((error: unknown) => log.error('renderer', 'code failed to load', { error }));
       });
     });
     window.addEventListener('beforeunload', guardKeptText);
@@ -864,6 +863,14 @@ function Workbench() {
   const [signInOpen, setSignInOpen] = useState(false);
   const closeSignIn = useCallback(() => setSignInOpen(false), []);
   const remoteOf = useMemo(() => remoteSessionLookup(directory), [directory]);
+  /** The engine takes a resume from the machine's owner only. */
+  const mayArmResume = (sessionId: string) => {
+    const { machine } = split(sessionId);
+    return (
+      machine === null ||
+      directory?.machines.some(({ id, access }) => id === machine && access === 'owner') === true
+    );
+  };
   const code = useOnDemand(editing, false);
   const editorHere = useOnDemand(editorCode, false) !== null;
   const [state, setState] = useState<StateMsg | null>(null);
@@ -1329,7 +1336,7 @@ function Workbench() {
         focusDialog: focusOpenModal,
         setLocked: setQuitLocked,
         wait: (ms) => new Promise((r) => setTimeout(r, ms)),
-        log: (message) => logToHost(message, { level: 'warn', scope: 'quit' }),
+        log: (message) => log.warn('quit', 'quit delayed', { detail: message }),
       }),
     [slot, flushSettings],
   );
@@ -1422,7 +1429,8 @@ function Workbench() {
       } else if (msg.type === 'error') {
         // A host-side failure (e.g. a failed `.conduit/` save) must be VISIBLE, not
         // silently dropped (ADR §5), so the user never "thinks it saved and didn't."
-        logToHost(`host error: ${msg.message}`);
+        // Not the message: it can be an error's text.
+        log.info('renderer', 'host error');
         showConfirm({
           title: 'Something went wrong',
           message: msg.message,
@@ -4525,7 +4533,7 @@ function Workbench() {
         announceReopen('No closed tab to reopen');
       })
       .catch((error: unknown) => {
-        log.error('nav', 'reopen closed tab failed', { error: String(error) });
+        log.error('nav', 'reopen closed tab failed', { error });
         announceReopen('Could not reopen the closed tab');
       })
       // A stack drained without opening anything doesn't render, so the menu wouldn't hear of it.
@@ -6937,7 +6945,7 @@ function Workbench() {
                       />
                     }
                     autoResume={
-                      isAgent
+                      isAgent && mayArmResume(session.id)
                         ? {
                             on: (session.autoResume ?? settings.autoResume) !== 'off',
                             set: (on) =>

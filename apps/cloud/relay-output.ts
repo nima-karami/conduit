@@ -5,6 +5,7 @@ const MiB = 1024 * 1024;
 export function createRelayOutput(perSocket = 16 * MiB, capacity = 128 * MiB) {
   const queues = new Map<WebSocket, number>();
   let total = 0;
+  let sentBytes = 0;
   function forget(socket: WebSocket) {
     total -= queues.get(socket) ?? 0;
     queues.delete(socket);
@@ -30,7 +31,7 @@ export function createRelayOutput(perSocket = 16 * MiB, capacity = 128 * MiB) {
     }
     return queues.has(socket);
   }
-  return (socket: WebSocket, progress?: () => void, sent?: (chunk: Buffer) => void) => {
+  const attach = (socket: WebSocket, progress?: () => void, sent?: (chunk: Buffer) => void) => {
     queues.set(socket, 0);
     // Release the broker as soon as the bounded queue accepts a write. Only the
     // transport callback releases the bytes, including writes still waiting in Node.
@@ -44,6 +45,7 @@ export function createRelayOutput(perSocket = 16 * MiB, capacity = 128 * MiB) {
           socket.send(chunk, (error) => {
             if (error) stream.destroy(error);
             else {
+              sentBytes += chunk.length;
               progress?.();
               sent?.(chunk);
             }
@@ -68,4 +70,12 @@ export function createRelayOutput(perSocket = 16 * MiB, capacity = 128 * MiB) {
     socket.once('close', () => stream.destroy());
     return stream;
   };
+  return Object.assign(attach, {
+    /** What was really sent since the last call. */
+    takeSentBytes() {
+      const bytes = sentBytes;
+      sentBytes = 0;
+      return bytes;
+    },
+  });
 }

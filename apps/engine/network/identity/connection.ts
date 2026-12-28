@@ -1,6 +1,7 @@
 import { networkInterfaces } from 'node:os';
 import {
   type CloudCaller,
+  type CloudCallerHooks,
   createCloudCaller,
   requestAdmission,
 } from '@conduit/protocol/network/cloud-caller';
@@ -56,6 +57,7 @@ export function createEngineConnection(
   owner: string,
   signal: AbortSignal,
   read: () => { signed: string; certificate: DeviceCertificate; keys: CloudKeys } | undefined,
+  cloudHooks?: CloudCallerHooks,
 ) {
   let admission: Admission | undefined;
   let inFlight: Promise<string> | undefined;
@@ -77,7 +79,10 @@ export function createEngineConnection(
   async function renew() {
     const attempt = new AbortController();
     pending = attempt;
-    const timer = setTimeout(() => attempt.abort(), RECOVERY_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => attempt.abort(new DOMException('No answer in time', 'TimeoutError')),
+      RECOVERY_TIMEOUT_MS,
+    );
     try {
       const response = await requestAdmission(
         publicCloud,
@@ -103,6 +108,7 @@ export function createEngineConnection(
     }
   }
   const cloud = createCloudCaller({
+    ...cloudHooks,
     origin,
     token: async () => {
       current();
@@ -125,6 +131,7 @@ export function createEngineConnection(
     keys,
     signal,
     cloud,
+    cloudHooks,
     onNetworkChange,
     onRelayOnline(fresh: Admission) {
       if (

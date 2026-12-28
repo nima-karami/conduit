@@ -430,6 +430,7 @@ export function createMessageStore(io: StoreIo, opts?: { maxAgeMs?: number }): M
 
     inThread(threadId, action) {
       const previous = threadWrites.get(threadId) ?? Promise.resolve();
+      // Its own caller has the failure. This one only waits for its turn.
       const run = previous.catch(() => undefined).then(action);
       threadWrites.set(threadId, run);
       return run.finally(() => {

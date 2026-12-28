@@ -195,7 +195,15 @@ it('keeps an open draft tied to its original file when the remote object changes
   library
     .mockResolvedValueOnce({ ok: true, value: { text: 'original' } })
     .mockResolvedValueOnce({ ok: true, value: { text: 'replacement' } });
-  const page = <Browse open={vi.fn()} erase={vi.fn()} folder={vi.fn()} />;
+  const page = (
+    <Browse
+      choice={{ path: '' }}
+      choose={vi.fn()}
+      open={vi.fn()}
+      erase={vi.fn()}
+      folder={vi.fn()}
+    />
+  );
   const host = await render(page);
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Edit"]')?.click());
   const draft = () => document.querySelector<HTMLTextAreaElement>('[aria-label="Content"]');
@@ -263,10 +271,19 @@ it.each(['Rename', 'Move', 'Delete'])(
       }),
     );
     const open = vi.fn();
-    const host = await view()(<Browse open={open} erase={vi.fn()} folder={vi.fn()} />, {
-      ...model,
-      api: { ...api, submit },
-    });
+    const host = await view()(
+      <Browse
+        choice={{ path: '' }}
+        choose={vi.fn()}
+        open={open}
+        erase={vi.fn()}
+        folder={vi.fn()}
+      />,
+      {
+        ...model,
+        api: { ...api, submit },
+      },
+    );
     await act(async () =>
       host.querySelector<HTMLButtonElement>('[aria-label="File details"]')?.click(),
     );

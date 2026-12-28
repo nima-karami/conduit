@@ -52,7 +52,7 @@ async function handle(
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (answered) {
-      log.error('mcp-ui', `${action.kind} failed after answering`, { error: message });
+      log.error('mcp-ui', 'failed after answering', { kind: action.kind, error: e });
       return;
     }
     answer({

@@ -135,7 +135,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
         },
       });
     } catch (error) {
-      d.log('warn', 'terminal attach failed', { sessionId, err: String(error) });
+      d.log('warn', 'terminal attach failed', { sessionId, error });
       return;
     }
     if (!current(sessionId, pane) || pane.retired) {
@@ -180,11 +180,11 @@ export function createTerminalHost(d: TerminalHostDeps) {
             ? await c.call(method, view ? { sessionId, mode: 'view' } : { sessionId })
             : await c.call('sessions.resolveConversationResume', method);
       } catch (error) {
-        d.log(
-          'warn',
-          `${typeof method === 'string' ? method : 'sessions.resolveConversationResume'} failed`,
-          { sessionId, err: String(error) },
-        );
+        d.log('warn', 'terminal call failed', {
+          sessionId,
+          method: typeof method === 'string' ? method : 'sessions.resolveConversationResume',
+          error,
+        });
         return;
       }
       if (!current(sessionId, pane)) return;
@@ -270,7 +270,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
       try {
         await c.call('sessions.retryLaunch', { sessionId });
       } catch (error) {
-        d.log('warn', 'sessions.retryLaunch failed', { sessionId, err: String(error) });
+        d.log('warn', 'sessions.retryLaunch failed', { sessionId, error });
       }
     },
 
@@ -285,7 +285,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
       } catch (error) {
         d.log('warn', 'sessions.resolveConversationResume failed', {
           sessionId: input.sessionId,
-          err: String(error),
+          error,
         });
       }
     },
@@ -342,9 +342,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
       void d
         .client()
         ?.call('term.control', { sessionId, command })
-        .catch((error: unknown) =>
-          d.log('warn', 'term.control failed', { sessionId, err: String(error) }),
-        );
+        .catch((error: unknown) => d.log('warn', 'term.control failed', { sessionId, error }));
     },
 
     /** Without a server nobody is in control, and the next one may be too old to ever say so. */

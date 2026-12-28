@@ -76,6 +76,43 @@ it('remembers that it told a lead before restarting, then tells it once when its
   presence.close();
 });
 
+it('tells the lead later when the notice could not be saved at first', async () => {
+  using db = new DatabaseSync(':memory:');
+  const from = { machine: 'lead-machine', session: 'lead' };
+  const to = { machine: 'worker-machine', session: 'worker' };
+  const link = { kind: 'leads', from, to, state: 'active', lastActivity: 1 } as const;
+  const worker = {
+    id: to.machine,
+    owner: 'owner',
+    name: 'Worker',
+    system: 'linux',
+    form: 'lite',
+    version: '1',
+    lastSeen: 1,
+    remoteAccess: true,
+    access: 'owner',
+    agents: [],
+    online: false,
+  } as const;
+  const tell = vi.fn(async () => null);
+  const warn = vi.fn();
+  const presence = createWorkerPresence(db, from.machine, tell, warn);
+  // Refuses like a full disk does.
+  db.exec(
+    "CREATE TRIGGER full BEFORE INSERT ON worker_offline BEGIN SELECT RAISE(ABORT, 'full'); END",
+  );
+  presence.update([{ ...worker, agents: [] }], [link]);
+  await settle();
+  expect(warn).toHaveBeenCalledOnce();
+  expect(tell).not.toHaveBeenCalled();
+  // Other news meanwhile, which fails too, doesn't cancel the next try.
+  expect(() => presence.update([{ ...worker, agents: [] }], [link])).toThrow('full');
+  db.exec('DROP TRIGGER full');
+  await settle();
+  expect(tell).toHaveBeenCalledOnce();
+  presence.close();
+});
+
 it('sends a notice queued mid-delivery and stops retrying once the lead has ended', async () => {
   using db = new DatabaseSync(':memory:');
   const from = { machine: 'lead-machine', session: 'lead' };

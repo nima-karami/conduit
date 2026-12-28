@@ -73,6 +73,7 @@ vi.mock('./workbench/module', async (original) => {
 it("tells the owner's other devices about a change to the spaces to the agents and to what they ask", async () => {
   const userData = testTempDir('workbench-wiring-');
   const fake = new FakeHc();
+  const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const services = createServices({
     userData,
     names: instanceNames(userData, process.platform === 'win32' ? 'win32' : 'posix', tmpdir(), {
@@ -94,7 +95,7 @@ it("tells the owner's other devices about a change to the spaces to the agents a
     emitTo: async () => true,
     stopping: () => false,
     onHealth: () => {},
-    log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+    log,
     detectShells: () => [],
     detectClis: () => [],
     host: { listen: false },
@@ -107,6 +108,13 @@ it("tells the owner's other devices about a change to the spaces to the agents a
       ['workbench', { resolve: expect.any(Function), open: expect.any(Function) }],
       ['preview', { resolve: expect.any(Function), open: expect.any(Function) }],
     ]);
+    expect(relay.d?.log).toBe(log);
+    await dispatch('network.join', { origin: 'http://127.0.0.1:9' });
+    expect(log.warn).toHaveBeenCalledWith('network', 'A call to Conduit Cloud failed', {
+      route: expect.stringMatching(/^(GET|POST) /),
+      result: 'cloud_unreachable',
+      durationMs: expect.any(Number),
+    });
     told.mockClear();
     await dispatch('projects.create', { name: 'Shop', requestId: 1 });
     expect(told).toHaveBeenLastCalledWith(

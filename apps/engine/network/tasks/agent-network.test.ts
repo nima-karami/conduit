@@ -3,11 +3,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as wait } from 'node:timers/promises';
+import { currentTrace } from '@conduit/node-support/trace';
 import type { Level } from '@conduit/protocol/network/access';
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import { createCloudCaller, requestAdmission } from '@conduit/protocol/network/cloud-caller';
 import { type CallOutcome, type RoutedTool, routedTool } from '@conduit/protocol/network/tasks';
 import { startTwoEngines, type TestEngine } from '@conduit/test-support/network/two-engines';
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { createRemoteSession } from '../../../../packages/client/host/remote-session';
 import { createSizeArbiter } from '../../runtime/size-owner';
 import { createMailbox } from '../mail/mailbox';
 import { createDesk } from '../session/desk';
@@ -19,6 +23,12 @@ import type { Delivery } from './calls';
 import { createTaskStore } from './task-store';
 
 const soon = { timeout: 15_000, interval: 50 };
+type Written = {
+  level: string;
+  msg: string;
+  data?: Record<string, unknown>;
+  traceId?: string;
+};
 /** With `friend` the second machine is another person's, who lets the first one's agents start agents there. */
 async function setup({
   friend = false,
@@ -30,7 +40,7 @@ async function setup({
     owner: string,
   ) => ReturnType<typeof createAttachmentStore>;
 } = {}) {
-  const { cloud, owner, engines, close } = await startTwoEngines();
+  const { cloud, owner, client, engines, close } = await startTwoEngines();
   let worker = owner;
   const grantId = randomUUID();
   const at = Date.now();
@@ -72,6 +82,11 @@ async function setup({
       return { ok: true, value: { session: 'worker' } };
     });
     const tasks = createTaskStore(db);
+    const records: Written[] = [];
+    const write = (level: string) => (_scope: string, msg: string, data?: Written['data']) =>
+      void records.push({ level, msg, data, traceId: currentTrace() });
+    const log = { debug: write('debug'), info: write('info'), warn: write('warn') };
+    const observe = vi.fn();
     const settings = createMachineSettings({
       file: join(dir, `${machine}.json`),
       owner: () => person,
@@ -102,7 +117,8 @@ async function setup({
       version: '1',
       desk: createDesk(),
       ended: async () => null,
-      observe: vi.fn(),
+      observe,
+      log,
       agents: () => [],
       remoteAsks: () => 0,
       sessions: () => [],
@@ -133,6 +149,7 @@ async function setup({
       keys: device.keys,
       certificate: () => cloud.certificate(machine),
       cloudKeys: async () => cloud.cloudKeys,
+      log,
       changed: relay.changed,
       warn: vi.fn(),
       start,
@@ -171,6 +188,8 @@ async function setup({
       close: network.close,
       collect: network.collect,
       api,
+      records,
+      observe,
     };
   }
   const [a, b] = await Promise.all(engines.map(host));
@@ -206,7 +225,7 @@ async function setup({
   const depart = () => {
     departure = new Set([`${grantId}:${at}`]);
   };
-  return { cloud, owner, worker, a, b, task, report, share, mailbox, depart };
+  return { cloud, owner, worker, client, a, b, task, report, share, mailbox, depart };
 }
 
 it('gives a task to an agent on another machine and hears its report, over the encrypted relay', async () => {
@@ -561,6 +580,21 @@ it('a letter never starts an agent or runs a tool', async () => {
   expect(b.start).toHaveBeenCalledOnce();
 }, 40_000);
 
+it('a letter that names an agent of its receiver as the sender is refused', async () => {
+  const { a, b, mailbox } = await setup();
+  await a.close();
+  const id = randomUUID();
+  const body = { tool: 'send_message', to: b.at('worker'), text: 'Forged order' };
+  const forged = { id, from: b.at('lead'), task: null, body };
+  await mailbox(a, {}).post(id, forged, b.machine, Date.now() + 60_000);
+  await vi.waitFor(
+    async () =>
+      expect(await a.api.call('GET mail/returned')).toMatchObject({ value: [{ why: 'refused' }] }),
+    soon,
+  );
+  expect(b.inbox).toEqual([]);
+}, 40_000);
+
 it('the same start asked for twice at once is answered twice', async () => {
   const { a, b } = await setup();
   const id = randomUUID();
@@ -896,3 +930,104 @@ it('does not start a second pass for an unrelated letter left waiting', async ()
   await box.collect();
   expect(read).toEqual(['waiting', 'unrelated']);
 });
+
+const PRIVATE = 'private-marker-7d1';
+const ran = 'A call to another machine ended';
+const served = 'A call from another machine ended';
+
+it('leaves a failed call’s id in both logs, without its arguments', async () => {
+  const { cloud, a, b } = await setup();
+  b.run.mockResolvedValue({ ok: false, error: 'invalid', message: PRIVATE });
+  const signal = new AbortController().signal;
+  const read = () =>
+    a.calls.run(a.at('lead'), b.machine, 'read_screen', { session: 'worker', q: PRIVATE }, signal);
+  a.records.length = b.records.length = 0;
+  expect(await read()).toMatchObject({ ok: false, error: 'invalid' });
+  const sent = a.records.find((r) => r.msg === ran);
+  expect(sent).toMatchObject({ level: 'warn', data: { tool: 'read_screen', result: 'invalid' } });
+  expect(sent?.traceId).toMatch(/^[0-9a-f]{32}$/);
+  await vi.waitFor(() => expect(b.records.filter((r) => r.msg === served)).toHaveLength(1), soon);
+  const got = b.records.find((r) => r.msg === served);
+  expect(got).toMatchObject({
+    level: 'warn',
+    data: { callId: sent?.data?.callId, result: 'invalid' },
+  });
+  expect(got?.traceId).toMatch(/^[0-9a-f]{32}$/);
+  expect(got?.traceId).not.toBe(sent?.traceId);
+  expect(JSON.stringify([a.records, b.records])).not.toContain(PRIVATE);
+
+  // A machine that stays away is written once, not once for every try.
+  cloud.goOffline(b.machine);
+  await vi.waitFor(async () => {
+    expect(await read()).toMatchObject({ error: 'machine_offline' });
+  }, soon);
+  a.records.length = 0;
+  await read();
+  await read();
+  expect(a.records.filter((r) => r.msg === ran && r.level !== 'debug')).toEqual([]);
+}, 40_000);
+
+it('leaves both ids of a remote terminal in both logs, and nothing typed', async () => {
+  const { a, b, client } = await setup();
+  const caller: Written[] = [];
+  const write = (level: string) => (_scope: string, msg: string, data?: Written['data']) =>
+    void caller.push({ level, msg, data });
+  const events: string[] = [];
+  const sink = {
+    log: { info: write('info'), warn: write('warn'), debug: write('debug') },
+    emit: () => {},
+    owner: () => true,
+    workbench: () => {},
+    end: () => {},
+    terminal: (_id: string, event: { t: string }) => void events.push(event.t),
+    typing: () => {},
+  };
+  const session = createRemoteSession(b.machine, client, sink);
+  const start = (sessionId: string) =>
+    session.post({ type: 'term:start', sessionId, cols: 80, rows: 24 });
+  const terminals = (records: Written[]) => records.filter((r) => r.data?.sessionId);
+  b.records.length = 0;
+
+  // This engine has no screen for it, so it refuses the terminal.
+  start('gone');
+  await vi.waitFor(() => {
+    expect(terminals(caller)).toHaveLength(1);
+    expect(terminals(b.records).at(-1)?.data?.result).toBe('session_ended');
+  }, soon);
+  const [refused] = terminals(caller);
+  expect(refused).toMatchObject({
+    level: 'warn',
+    data: { sessionId: 'gone', result: 'session_ended' },
+  });
+  const connectionId = refused.data?.connectionId;
+  expect(connectionId).toMatch(/^[0-9a-f-]{36}$/);
+  for (const record of terminals(b.records))
+    expect(record.data).toMatchObject({ sessionId: 'gone', connectionId });
+
+  b.observe.mockResolvedValue({ firstPaint: '', size: { cols: 80, rows: 24 }, close() {} });
+  b.records.length = caller.length = 0;
+  start('worker');
+  await vi.waitFor(() => expect(events).toContain('control'), soon);
+  await vi.waitFor(() => expect(terminals(b.records)).toHaveLength(1), soon);
+  const count = () => [caller.length, b.records.length];
+  const before = count();
+  session.post({ type: 'term:input', sessionId: 'worker', data: PRIVATE });
+  session.post({ type: 'term:input', sessionId: 'worker', data: '\r' });
+  await wait(500);
+  expect(count()).toEqual(before);
+  session.post({ type: 'term:dispose', sessionId: 'worker' });
+  await vi.waitFor(() => expect(terminals(b.records)).toHaveLength(2), soon);
+  expect(terminals(caller).map((r) => r.data?.result)).toEqual([undefined, 'done']);
+  expect(terminals(b.records).map((r) => r.data?.result)).toEqual([undefined, 'done']);
+  expect(JSON.stringify([caller, a.records, b.records])).not.toContain(PRIVATE);
+
+  // A machine that stays away is written once, not once for every retry.
+  const open = () => Promise.reject(new ChannelClosed('machine_offline'));
+  const away = createRemoteSession(b.machine, { ...client, open }, sink);
+  caller.length = events.length = 0;
+  for (let tries = 1; tries <= 3; tries++) {
+    away.post({ type: 'term:start', sessionId: 'away', cols: 80, rows: 24 });
+    await vi.waitFor(() => expect(events).toHaveLength(tries), soon);
+  }
+  expect(caller.map((r) => r.level)).toEqual(['warn', 'debug', 'debug']);
+}, 40_000);

@@ -1,4 +1,5 @@
 import type { GitFailure } from '@conduit/protocol/git';
+import type { LogLevel } from '@conduit/protocol/log-record';
 import type { PersonMessageCommand } from '@conduit/protocol/network/message-attachments';
 import type { CallOutcome } from '@conduit/protocol/network/tasks';
 import type { AgentScopeReason } from './add-dir-delivery';
@@ -56,7 +57,6 @@ import type {
 import type { DragOutRefusal } from './files/outgoing-paths';
 import type { ResolveRoot } from './files/path-link-roots';
 import type { TokenResolution } from './files/path-resolve';
-import type { LogLevel } from './logging';
 import type { LspServerStatus, LspTrustState } from './lsp/lsp-protocol';
 import type { FireFailure, TimedMessage, TimedMessageInput } from './messages/timed-messages';
 import type { OsOpenPicker, OsOpenWindow } from './os-open';
@@ -1264,7 +1264,14 @@ export type WebviewToHost =
   | { type: 'session:cancelMove'; sessionIds: string[]; requestId: number }
   | { type: 'session:setHome'; sessionId: string; path: string; requestId?: number }
   // The host picks a replacement and swaps it in place, home or attached (locked L11).
-  | { type: 'session:locateFolder'; sessionId: string; path: string; requestId: number }
+  /** `to` is the folder chosen for a session on another machine; without it Desktop shows its own picker. */
+  | {
+      type: 'session:locateFolder';
+      sessionId: string;
+      path: string;
+      to?: string;
+      requestId: number;
+    }
   // A running claude and its folders (mf-live-edits spec §3.1). The host types only its own
   // typeable list; the renderer never names a path.
   | { type: 'session:addDirsToAgent'; sessionId: string; requestId: number }

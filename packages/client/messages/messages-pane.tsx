@@ -184,7 +184,7 @@ function SetupEmptyState({ onOpenSettings }: { onOpenSettings(): void }) {
           if (active && mine === latest) setSetup(needsSetup(status));
         },
         (error: unknown) => {
-          log.warn('mcp-install', 'status read failed', { error: String(error) });
+          log.warn('mcp-install', 'status read failed', { error });
           if (active && mine === latest) setSetup(false);
         },
       );

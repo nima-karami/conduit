@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createSigner } from '../../../apps/cloud/identity/devices';
 import { startCloud } from '../../../apps/cloud/main';
 import { startMailSink } from '../../../packages/test-support/network/mail-sink';
+import { captureCloudLog } from '../../helpers/cloud-log';
 import { createFixture } from './network-fixture';
 
 let f: Awaited<ReturnType<typeof createFixture>>;
@@ -223,27 +224,24 @@ it('emails invitations through local SMTP and health reports readiness', async (
   expect((await f.a.call('GET health')).value).toEqual({ ok: true });
 });
 it('logs only structured fields when a request fails', async () => {
-  const output = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    f.ctx.db.exec('DROP TABLE activity');
-    const result = await f.a.call(`POST ${f.net}/roles`, {
-      name: 'private-content',
-      permissions: [],
-      maxLevel: 'view',
-    });
-    expect(result.error).toBe('cloud_unreachable');
-    expect(output).toHaveBeenCalled();
-    expect(JSON.stringify(output.mock.calls)).not.toContain('private-content');
-    expect(Object.keys(JSON.parse(output.mock.calls[0][0])).sort()).toEqual(['class', 'code']);
-  } finally {
-    output.mockRestore();
-  }
+  using output = captureCloudLog();
+  f.ctx.db.exec('DROP TABLE activity');
+  const result = await f.a.call(`POST ${f.net}/roles`, {
+    name: 'private-content',
+    permissions: [],
+    maxLevel: 'view',
+  });
+  expect(result.error).toBe('cloud_unreachable');
+  const [fault] = output.of('handler.fault');
+  expect(output.text()).not.toContain('private-content');
+  expect(fault.attributes).toBeUndefined();
+  expect(Object.keys(fault.error ?? {}).sort()).toEqual(['code', 'frames', 'group', 'type']);
 });
 it('does not block a sign-in when the SMTP service is down', async () => {
   const provider = await startTestProvider();
   const unavailable = await startMailSink();
   await unavailable.close();
-  const output = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const output = captureCloudLog();
   const server = await startCloud({
     origin: 'https://localhost',
     port: 0,
@@ -269,12 +267,12 @@ it('does not block a sign-in when the SMTP service is down', async () => {
     });
     expect(result.headers.location).toBe('/');
     expect(result.cookies[0].name).toBe('__Host-session');
-    await vi.waitFor(() => expect(output).toHaveBeenCalled(), { timeout: 3000 });
-    expect(JSON.stringify(output.mock.calls)).not.toContain('alice@example.org');
+    await vi.waitFor(() => expect(output.of('mail.fault')).not.toEqual([]), { timeout: 3000 });
+    expect(output.text()).not.toContain('alice@example.org');
   } finally {
     await server.close();
     await provider.close();
-    output.mockRestore();
+    output.restore();
   }
 });
 
@@ -501,7 +499,7 @@ it('replaces an incomplete invitation key privately on restart', async () => {
   if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
   await f.app.close();
   writeFileSync(path, 'short');
-  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const warning = captureCloudLog();
   try {
     const server = await startCloud({
       data: f.data,
@@ -511,14 +509,14 @@ it('replaces an incomplete invitation key privately on restart', async () => {
       clock: f.ctx.clock,
     });
     try {
-      expect(warning).toHaveBeenCalled();
+      expect(warning.of('invites.key_replaced')).toHaveLength(1);
       expect(readFileSync(path)).toHaveLength(32);
       if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
     } finally {
       await server.close();
     }
   } finally {
-    warning.mockRestore();
+    warning.restore();
   }
 });
 

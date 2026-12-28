@@ -3,10 +3,13 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { createEngineKeyStore, DamagedDeviceKeys } from './identity/key-store';
 import {
   checkWindowsStorage,
   openPrivateDatabase,
   openReplaceableDatabase,
+  repairPrivateStorage,
+  UnsafePrivateStorage,
 } from './private-storage';
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
@@ -51,27 +54,66 @@ it('says what Windows answered when the check itself could not run', () => {
   }
 });
 
-it('makes a database folder private on Windows before it checks what is inside', () => {
-  const dir = join(folder(), 'starts');
+/** Runs it as on Windows, and tells what each start of PowerShell was asked for. */
+function onWindows(run: () => void) {
   const system = Object.getOwnPropertyDescriptor(process, 'platform');
   if (!system) throw new Error('No platform');
   vi.stubEnv('SystemRoot', 'C:/Windows');
   vi.mocked(execFileSync).mockClear();
   Object.defineProperty(process, 'platform', { ...system, value: 'win32' });
   try {
-    openPrivateDatabase(dir, 'a.sqlite', 'test').close();
+    run();
   } finally {
     Object.defineProperty(process, 'platform', system);
     vi.unstubAllEnvs();
   }
-  const asked = vi.mocked(execFileSync).mock.calls.map(([, , options]) => {
+  return vi.mocked(execFileSync).mock.calls.map(([, , options]) => {
     const env = (options as { env: NodeJS.ProcessEnv }).env;
     return [env.CONDUIT_PRIVATE_FILES, env.CONDUIT_REPAIR_PRIVATE_STORAGE];
   });
+}
+function refuse(): never {
+  throw Object.assign(new Error('Command failed'), { status: 3, stderr: '' });
+}
+it('starts PowerShell once to make a database folder private and check what is inside', () => {
+  const dir = join(folder(), 'starts');
+  const asked = onWindows(() => openPrivateDatabase(dir, 'a.sqlite', 'test').close());
   expect(asked).toEqual([
-    ['[]', '1'],
-    [JSON.stringify(['a.sqlite', 'a.sqlite-wal', 'a.sqlite-shm', 'a.sqlite-journal']), '0'],
+    [JSON.stringify(['a.sqlite', 'a.sqlite-wal', 'a.sqlite-shm', 'a.sqlite-journal']), 'folder'],
   ]);
+});
+it('makes no database on Windows where the check refuses', () => {
+  const dir = folder();
+  vi.mocked(execFileSync).mockImplementationOnce(refuse);
+  onWindows(() =>
+    expect(() => openPrivateDatabase(dir, 'a.sqlite', 'test')).toThrow(UnsafePrivateStorage),
+  );
+  expect(readdirSync(dir)).toEqual([]);
+});
+it('repairs a file on Windows only where that is asked', () => {
+  const dir = folder();
+  writeFileSync(join(dir, 'a.sqlite'), '');
+  expect(onWindows(() => repairPrivateStorage(dir, true, 'test'))).toEqual([['[]', 'folder']]);
+  expect(onWindows(() => repairPrivateStorage(join(dir, 'a.sqlite'), false, 'test'))).toEqual([
+    ['["a.sqlite"]', 'all'],
+  ]);
+  expect(onWindows(() => checkWindowsStorage(dir, ['a.sqlite'], 'test'))).toEqual([
+    ['["a.sqlite"]', 'none'],
+  ]);
+});
+it('starts PowerShell once to read the device keys, and tells a loose file from a loose folder', () => {
+  const keys = createEngineKeyStore(folder());
+  const check = ['["device.json"]', 'folder'];
+  expect(onWindows(() => expect(keys.membership()).toBeNull())).toEqual([check]);
+
+  vi.mocked(execFileSync).mockImplementationOnce(refuse);
+  expect(onWindows(() => expect(() => keys.membership()).toThrow(DamagedDeviceKeys))).toEqual([
+    check,
+    ['[]', 'folder'],
+  ]);
+
+  vi.mocked(execFileSync).mockImplementationOnce(refuse).mockImplementationOnce(refuse);
+  onWindows(() => expect(() => keys.membership()).toThrow(UnsafePrivateStorage));
 });
 
 function folder() {

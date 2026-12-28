@@ -44,7 +44,10 @@ export function createNetworkView({ read, peer, changed }: Deps) {
     try {
       while (wanted) {
         wanted = false;
-        const deadline = setTimeout(() => turn.abort(), RECOVERY_TIMEOUT_MS);
+        const deadline = setTimeout(
+          () => turn.abort(new DOMException('No answer in time', 'TimeoutError')),
+          RECOVERY_TIMEOUT_MS,
+        );
         const clear = () => clearTimeout(deadline);
         turn.signal.addEventListener('abort', clear, { once: true });
         let answer: NetworkResult<Directory>;

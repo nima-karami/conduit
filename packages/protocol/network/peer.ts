@@ -1,5 +1,6 @@
 import type { Channel } from './channel';
 import type { ChannelKind } from './channel-messages';
+import type { CloudCallerHooks } from './cloud-caller';
 import type { NetworkEvent } from './directory';
 import type { Admission, CloudKeys, DeviceCertificate, DeviceKeys } from './identity';
 
@@ -37,5 +38,6 @@ export type NetworkPeerOptions = {
   /** The engine can use the same admission for its first directory read and heartbeat. */
   onRelayOnline?: (admission: Admission) => void;
   signal?: AbortSignal;
+  cloudHooks?: CloudCallerHooks;
 };
 export type ConnectNetworkPeer = (options: NetworkPeerOptions) => NetworkPeer;

@@ -101,7 +101,10 @@ async function connectInspector(pid, startedAfter) {
   // Until Node handles it, SIGUSR1 ends the process instead.
   await waitFor(
     `${pid} to log that it is ready`,
-    () => appLog().some((r) => r.scope === 'app' && r.msg === 'ready' && r.ts >= startedAfter),
+    () =>
+      appLog().some(
+        (r) => r.scope === 'app' && r.message === 'ready' && Date.parse(r.time) >= startedAfter,
+      ),
     60_000,
   );
   process.kill(pid, 'SIGUSR1');

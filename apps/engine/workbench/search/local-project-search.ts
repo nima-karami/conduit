@@ -75,6 +75,7 @@ export function createLocalProjectSearch(listGit = gitListedFiles, walk = walkFi
             // A read that predates this event cannot answer it. Let it finish before another
             // window starts the replacement, which every request already waiting can reuse.
             if (current?.running) {
+              // The scan's own callers have the failure.
               await current.result.catch(() => {});
               continue;
             }

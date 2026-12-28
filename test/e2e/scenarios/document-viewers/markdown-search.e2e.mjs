@@ -20,11 +20,13 @@ import {
   assert,
   closeApp,
   openSession,
-  REPO,
   runScenario,
   showRightView,
   writeToTerminal,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const mdBar = '.term-find--md';
 const mdCount = '.term-find--md .term-find__count';
@@ -33,7 +35,7 @@ runScenario('markdown-search', async ({ app, page, log }) => {
   await page.evaluate(() => {
     window.__terms = {};
   });
-  const sid = await openSession(page, { path: REPO });
+  const sid = await openSession(page, { path: project });
   await showRightView(page, 'files');
 
   const row = page.locator('.filerow', {

@@ -30,9 +30,9 @@ function sessionPolicyOf(policy: unknown, legacy: unknown): PolicyLayer | undefi
 }
 
 export function serializeSessions(sessions: Session[]): string {
-  // `repoGit`, `lastLine`, `completedRun`, the repo-* fields and the missing-folder marks are
+  // `repoGit`, `completedRun`, the repo-* fields and the missing-folder marks are
   // runtime-derived (the host re-interrogates/re-scans on every cwd change and re-checks folders
-  // on restore, and the PTY tail dies with the process); persisting them would write a stale
+  // on restore); persisting them would write a stale
   // snapshot that lies until the first refresh. Strip them all.
   const persisted = sessions.map(
     ({
@@ -42,7 +42,6 @@ export function serializeSessions(sessions: Session[]): string {
       repoPinned: _repoPinned,
       pinnedRepoRoot: _pinnedRepoRoot,
       autoRepoRoot: _autoRepoRoot,
-      lastLine: _lastLine,
       completedRun: _completedRun,
       attentionReason: _attentionReason,
       stuckReason: _stuckReason,

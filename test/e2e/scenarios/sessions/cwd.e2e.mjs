@@ -22,20 +22,22 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
   showRightView,
   tapBridge,
   typeLine,
   waitForShellPrompt,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('cwd', 'PowerShell cwd tracking over ConPTY');
 
 const log = makeLog('cwd');
 
 // A real subfolder inside the repo to cd into.
-const SUB_PATH = join(REPO, 'apps', 'engine');
+const SUB_PATH = join(project, 'apps', 'engine');
 
 let launched;
 try {
@@ -125,7 +127,7 @@ try {
   await page.waitForFunction(() => window.__settings?.trackCwd === true, null, { timeout: 10000 });
 
   const sid = await openSession(page, {
-    path: REPO.replace(/\\/g, '/'),
+    path: project.replace(/\\/g, '/'),
     agentId: psAgent,
   });
   log('opened session:', sid);
@@ -182,7 +184,7 @@ try {
     const s = (window.__sessions || []).find((x) => x.id === id);
     return s ? s.home : null;
   }, sid);
-  const expectedProject = REPO.replace(/\\/g, '/');
+  const expectedProject = project.replace(/\\/g, '/');
   assert(
     home && (home === expectedProject || home.toLowerCase() === expectedProject.toLowerCase()),
     `home should remain at repo root "${expectedProject}", got "${home}"`,
@@ -191,7 +193,7 @@ try {
 
   // mf-files D1: the Files tab shows the session's folders; it no longer follows the cd.
   await showRightView(page, 'files');
-  const homeName = basename(REPO);
+  const homeName = basename(project);
   const sectionsAfterCd = await page
     .waitForFunction(
       (name) => {
@@ -266,7 +268,7 @@ try {
 
   // Open a new session with trackCwd OFF.
   const sid2 = await openSession(page, {
-    path: REPO.replace(/\\/g, '/'),
+    path: project.replace(/\\/g, '/'),
     agentId: psAgent,
   });
   log('opened second session:', sid2);
@@ -281,7 +283,7 @@ try {
   log('session2.cwd before cd (trackCwd off):', cwdBefore);
 
   // cd into a different subfolder.
-  const sub2 = join(REPO, 'apps/desktop/main');
+  const sub2 = join(project, 'apps/desktop/main');
   await page.evaluate(
     ({ s, sub }) => {
       window.__capBy[s] = '';

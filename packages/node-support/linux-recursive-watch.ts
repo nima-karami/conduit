@@ -21,6 +21,8 @@ export interface RecursiveWatchOpts {
    * reported once per directory (default: a console warning). The rest of the watch stays alive.
    */
   onSkip?: (rel: string, error: Error) => void;
+  /** The first walk is over. A change made during it, in a folder not reached yet, was not reported. */
+  onReady?: () => void;
   /** Tests only: the directory listing, so an unreadable folder can be simulated anywhere. */
   readdir?: (dir: string) => Promise<fs.Dirent[]>;
 }
@@ -217,7 +219,11 @@ export function createRecursiveWatch(
 
   // The root opens synchronously so a root that cannot be watched throws to the caller.
   if (!open('')) throw new Error(`could not watch ${root}`);
-  void walk('').catch(fail);
+  void walk('')
+    .then(() => {
+      if (!closed) opts.onReady?.();
+    })
+    .catch(fail);
 
   return {
     close() {

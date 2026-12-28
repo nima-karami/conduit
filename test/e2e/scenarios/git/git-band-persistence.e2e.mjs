@@ -16,10 +16,12 @@ import {
   openChangesTab,
   openReview,
   openSession,
-  REPO,
   runScenario,
   showRightView,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 /** What the git entry points look like right now. */
 const survey = (page) =>
@@ -61,8 +63,8 @@ async function assertChipOpens(page, where) {
 }
 
 runScenario('git-band-persistence', async ({ page, log }) => {
-  // Conduit's own checkout: a real repo, so the chip resolves a branch.
-  const sid = await openSession(page, { path: REPO.replace(/\\/g, '/') });
+  // A real repo, so the chip resolves a branch.
+  const sid = await openSession(page, { path: project.replace(/\\/g, '/') });
   log('session running:', sid);
   await page.locator('.termpane').first().waitFor({ state: 'attached', timeout: 25000 });
   await openChangesTab(page);

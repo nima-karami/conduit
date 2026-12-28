@@ -7,11 +7,13 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
   setWindowFocus,
   spyMain,
   tapBridge,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 const log = makeLog('attention');
 
@@ -44,8 +46,8 @@ try {
   // Two sessions: a session the user can SEE never needs attention, so the run is driven
   // in the BACKGROUND sidA while sidB is the one on screen. (A single visible session can
   // never raise its own attention.)
-  const sidA = await openSession(page, { path: REPO.replace(/\\/g, '/') });
-  const sidB = await openSession(page, { path: REPO.replace(/\\/g, '/') });
+  const sidA = await openSession(page, { path: project.replace(/\\/g, '/') });
+  const sidB = await openSession(page, { path: project.replace(/\\/g, '/') });
 
   /** Bounded window for a negative: a second qualifying run must not re-flash. */
   const observeNothingFor = async (ms, check) => {

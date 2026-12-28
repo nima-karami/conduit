@@ -33,6 +33,9 @@ import {
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('scrollback', 'ConPTY spawn clear and cmd.exe shell');
 
@@ -161,7 +164,7 @@ try {
   // ── Launch 1: feature-presence check ────────────────────────────────────────
   firstApp = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   page1 = await firstApp.firstWindow();
@@ -183,9 +186,7 @@ try {
   const LINE_COUNT = 80;
   const lastScreen = Array.from({ length: 10 }, (_, i) => `sb-line-${LINE_COUNT - 9 + i}`);
 
-  // The REPO launch arg already opened a session of its own (os-open), so "the first running
-  // session" is that one, not ours — the echo went to a pane that was never shown.
-  const sid = await openSession(page1, { path: REPO, agentId: 'shell:cmd' });
+  const sid = await openSession(page1, { path: project, agentId: 'shell:cmd' });
   assert(sid, 'No running session after openRepo');
 
   // More than a screenful, so the dead session's LAST screen is distinct from its scrollback —
@@ -235,7 +236,7 @@ try {
   // ── Launch 2: assert scrollback survives restart ─────────────────────────────
   secondApp = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   page2 = await secondApp.firstWindow();
@@ -257,7 +258,7 @@ try {
   await page2.evaluate(() => {
     window.__terms = {};
   });
-  // The REPO launch arg restores its own session too; a pane only starts once it is on screen.
+  // A pane only starts once it is on screen.
   await revealSessionRow(page2, sid);
   await page2.click(`[data-sessionid="${sid}"]`);
   await page2.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), sid);
@@ -357,7 +358,7 @@ try {
 
   thirdApp = await launchElectron({
     executablePath: electronPath,
-    args: [`--user-data-dir=${userDataDir}`, REPO],
+    args: [`--user-data-dir=${userDataDir}`, '.'],
     cwd: REPO,
   });
   page3 = await thirdApp.firstWindow();

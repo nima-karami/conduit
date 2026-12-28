@@ -9,6 +9,7 @@
  * never crash the renderer).
  */
 
+import { describeError } from '@conduit/protocol/log-record';
 import { isHosted, logToHost } from './bridge';
 
 type Level = 'error' | 'warn' | 'info' | 'debug' | 'trace';
@@ -16,7 +17,9 @@ type Level = 'error' | 'warn' | 'info' | 'debug' | 'trace';
 function emit(level: Level, scope: string, message: string, data?: Record<string, unknown>): void {
   try {
     if (isHosted) {
-      logToHost(message, { level, scope, data });
+      // An `Error` can't cross to the app, so it is described here, once for every caller.
+      const sent = data && 'error' in data ? { ...data, error: describeError(data.error) } : data;
+      logToHost(message, { level, scope, data: sent });
       return;
     }
     const fn = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;

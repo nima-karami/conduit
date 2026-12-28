@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tempRoots } from '../../../test/helpers/temp-roots';
-import { isInsideAnyRoot, isInsideRoot, realPathLeaf, validateWrite } from './path-guard';
+import { isInsideAnyRoot, isInsideRoot, validateWrite } from './path-guard';
 
 const { root, cleanup } = tempRoots('guard-');
 afterEach(cleanup);
@@ -134,20 +134,5 @@ describe('validateWrite — the trust boundary', () => {
     } finally {
       resolve.mockRestore();
     }
-  });
-});
-
-describe('realPathLeaf — resolves through symlinks even for missing files', () => {
-  it('resolves a not-yet-existing file under a symlinked parent to the real target', () => {
-    const r = root('guard-rp-');
-    const realDir = root('guard-rp2-');
-    const linkedDir = path.join(r, 'link');
-    try {
-      fs.symlinkSync(realDir, linkedDir, 'dir');
-    } catch {
-      return;
-    }
-    const resolved = realPathLeaf(path.join(linkedDir, 'created-later.ts'));
-    expect(resolved).toBe(path.join(realDir, 'created-later.ts'));
   });
 });

@@ -19,10 +19,12 @@ import {
   launchApp,
   makeLog,
   openSession,
-  REPO,
   tapBridge,
   windowsOnlyScenario,
 } from '../../harness.mjs';
+import { sampleProject } from '../../helpers/sample-project.mjs';
+
+const project = sampleProject();
 
 await windowsOnlyScenario('web-view', 'cmd.exe shell sessions');
 
@@ -43,7 +45,7 @@ try {
   launched = await launchApp();
   const { page } = launched;
   await tapBridge(page);
-  await openSession(page, { path: REPO.replace(/\\/g, '/'), agentId: 'shell:cmd' });
+  await openSession(page, { path: project.replace(/\\/g, '/'), agentId: 'shell:cmd' });
 
   // Open the command palette in command mode and run "Open web page…".
   await page.click('.omnibar');

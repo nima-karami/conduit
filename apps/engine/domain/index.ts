@@ -114,6 +114,7 @@ import { LauncherHost } from '../agents/launcher-host';
 import { briefKeepIds, createRoleBriefHost, parseBriefRequest } from '../agents/role-brief-host';
 import { registeredIdFor } from '../conduit-mcp/agent-resolve';
 import type { McpOpenRequest } from '../conduit-mcp/control-tools';
+import type { UnconfirmedSend } from '../conduit-mcp/requests/unconfirmed-send';
 import type { HookPost } from '../contracts/hook-protocol';
 import type {
   AttentionStatusRead,
@@ -131,7 +132,6 @@ import type {
 import type { AgentOpsPort } from '../network/remote-operations/agent-serve';
 import { createCwdReportGate } from '../sessions/cwd-report-gate';
 import { cwdReportingAugmentation } from '../sessions/cwd-reporting';
-import { lastNonEmptyLine } from '../sessions/last-line';
 import { CwdScanner } from '../sessions/osc-cwd';
 import { createParentMoves, type ParentMoveDeps } from '../sessions/parent-moves';
 import {
@@ -320,6 +320,11 @@ export interface Domain {
     settings: Pick<ServerSettingsStore, 'remoteView' | 'setChecked'>;
     launchers: LaunchersPort;
   };
+  /** Timed messages that were being typed when Conduit stopped. */
+  unconfirmedSends(): UnconfirmedSend[];
+  settleUnconfirmed(id: string, again: boolean): Promise<boolean>;
+  /** Starts no other timed message, and waits for the one being typed, at most until `deadline`. */
+  settleTimers(deadline: Promise<unknown>): Promise<void>;
   pendingTimers(): boolean;
   /** A Claude Code hook post the MCP endpoint authenticated (spec §3 "Claude Code adapter"). */
   hookPost(sessionId: string, post: HookPost): void;
@@ -353,6 +358,8 @@ type Handlers = {
 };
 
 const PERSIST_COALESCE_MS = 150;
+/** A full disk gets space again, and nothing else may change until then. */
+const PERSIST_RETRY_MS = 30_000;
 
 /** list_agents' source for each launcher kind (flexible-agent-contracts §4.2). */
 const SOURCE_OF_LAUNCHER: Record<LauncherKind, AgentSource> = {
@@ -464,7 +471,7 @@ export function createDomain(deps: DomainDeps): Domain {
 
   const settingsStore = new ServerSettingsStore(
     userData,
-    (m) => log.error('persist', m),
+    (message, data) => log.error('persist', message, data),
     (id) => registry.list().some((agent) => agent.id === id),
   );
   const settings = () => settingsStore.get();
@@ -506,7 +513,7 @@ export function createDomain(deps: DomainDeps): Domain {
       try {
         copyFileSync(file('launchers.json'), file('launchers.corrupt.json'));
       } catch (e) {
-        log.error('persist', `launchers.json backup failed: ${String(e)}`);
+        log.error('persist', 'launchers.json backup failed', { error: e });
       }
     },
     resolveCommand,
@@ -532,7 +539,7 @@ export function createDomain(deps: DomainDeps): Domain {
     machineId: projectOptions.machineId(),
     newSharedId: projectOptions.newSharedId,
   });
-  for (const warning of startup.warnings) log.warn('persist', warning);
+  for (const { message, data } of startup.warnings) log.warn('persist', message, data);
   const backupFile = (from: string, destination: string, overwrite: boolean): boolean => {
     const to = file(destination);
     if (!overwrite && existsSync(to)) return true;
@@ -540,7 +547,7 @@ export function createDomain(deps: DomainDeps): Domain {
       atomicWriteFileSync(to, readFileSync(file(from)));
       return true;
     } catch (err) {
-      log.warn('persist', `backup to ${destination} failed`, { err: String(err) });
+      log.warn('persist', 'backup failed', { file: destination, error: err });
       return false;
     }
   };
@@ -588,7 +595,6 @@ export function createDomain(deps: DomainDeps): Domain {
   const restoredSessions = new Set(startup.sessions.map((s) => s.id));
   const starts = new Map<string, Promise<SessionStartResult>>();
   /** Reserved sessions whose launch is known to have failed, although it had a generation. */
-  const lastLines = new Map<string, string>();
   /** The last run's exit code, from its transition to exited until the next run starts. */
   const exitCodes = new Map<string, number | null>();
   const pasteModes = new Map<string, PasteModeState>();
@@ -606,14 +612,17 @@ export function createDomain(deps: DomainDeps): Domain {
       atomicWriteFileSync(file(name), text);
       return true;
     } catch (e) {
-      log.error('persist', `${name} write failed: ${String(e)}`);
+      log.error('persist', 'write failed', { file: name, error: e });
       return false;
     }
   }
-  function writeAsync(name: string, text: string) {
+  function writeAsync(name: string, text: string, failed?: () => void) {
     const pending = new Promise<void>((resolve) => {
       atomicWriteFile(file(name), text, (err) => {
-        if (err) log.error('persist', `${name} write failed: ${String(err)}`);
+        if (err) {
+          failed?.();
+          log.error('persist', 'write failed', { file: name, error: err });
+        }
         resolve();
       });
     });
@@ -677,18 +686,32 @@ export function createDomain(deps: DomainDeps): Domain {
     timers: 'scheduler.json',
     projects: 'projects.json',
   };
-  const schedulePersist = (what: keyof typeof writers) => {
-    if (persistTimers.has(what)) return;
+  let disposed = false;
+  const retrying = new Set<keyof typeof writers>();
+  const schedulePersist = (what: keyof typeof writers, retry = false) => {
+    if (disposed) return;
+    if (persistTimers.has(what)) {
+      // A change doesn't wait for the retry.
+      if (retry || !retrying.has(what)) return;
+      clearTimeout(persistTimers.get(what));
+    }
+    if (retry) retrying.add(what);
+    else retrying.delete(what);
     persistTimers.set(
       what,
-      setTimeout(() => {
-        persistTimers.delete(what);
-        const text = writers[what]();
-        if (text === null) return;
-        // An older write cannot replace a synchronously committed space deletion.
-        if (what === 'projects') writeSync(fileOf[what], text);
-        else writeAsync(fileOf[what], text);
-      }, PERSIST_COALESCE_MS),
+      setTimeout(
+        () => {
+          persistTimers.delete(what);
+          retrying.delete(what);
+          const text = writers[what]();
+          if (text === null) return;
+          const again = () => schedulePersist(what, true);
+          // An older write cannot replace a synchronously committed space deletion.
+          if (what !== 'projects') writeAsync(fileOf[what], text, again);
+          else if (!writeSync(fileOf[what], text)) again();
+        },
+        retry ? PERSIST_RETRY_MS : PERSIST_COALESCE_MS,
+      ),
     );
   };
 
@@ -788,7 +811,6 @@ export function createDomain(deps: DomainDeps): Domain {
         // Neutral until services decorates with ServerAttention's authoritative facts.
         attentionReason: null,
         completions: 0,
-        lastLine: lastLines.get(s.id) ?? '',
         ...(exitCodes.has(s.id) ? { exitCode: exitCodes.get(s.id) ?? null } : {}),
         ...(agentScope ? { agentScope } : {}),
         ...(seq === undefined ? {} : { restartSeq: seq }),
@@ -932,6 +954,10 @@ export function createDomain(deps: DomainDeps): Domain {
         return { ok: false, reason };
       }
       return outcome === 'submitted' ? { ok: true, joined } : { ok: false, reason: outcome };
+    },
+    saveNow: () => {
+      flush('timers');
+      timersChanged();
     },
     onChange: () => {
       schedulePersist('timers');
@@ -1128,12 +1154,6 @@ export function createDomain(deps: DomainDeps): Domain {
 
   const onData = (id: string, chunk: string) => {
     if (!mgr.get(id)) return;
-    const tail = runtime.tailLines(id, 1);
-    const line = lastNonEmptyLine(tail.at(-1) ?? '');
-    if (lastLines.get(id) !== line) {
-      lastLines.set(id, line);
-      changed(false);
-    }
     // see spec R2: every session, so a scheduled paste knows whether to bracket.
     pasteModes.set(id, trackBracketedPaste(pasteModes.get(id) ?? PASTE_MODE_OFF, chunk));
     if (scopes.tracks(id)) scopes.output(id, chunk);
@@ -1216,7 +1236,7 @@ export function createDomain(deps: DomainDeps): Domain {
           deps.closeWhenDone(e.sessionId).catch((err: unknown) =>
             log.warn('session', 'closeWhenDone close failed', {
               sessionId: e.sessionId,
-              err: String(err),
+              error: err,
             }),
           );
         }
@@ -1225,12 +1245,12 @@ export function createDomain(deps: DomainDeps): Domain {
       case 'status': {
         const before = factsOf(e.sessionId).reportedStatus;
         const after = e.status;
-        // Attention publishes text on its own cadence, so a raw report cannot force an extra resend.
+        // Attention publishes text on its own cadence, and nothing shows progress.
         const stateChanged =
           before?.state !== after?.state ||
           before?.app !== after?.app ||
-          (before?.state === 'blocked' ? before.kind : before?.progress) !==
-            (after?.state === 'blocked' ? after.kind : after?.progress);
+          (before?.state === 'blocked' && before.kind) !==
+            (after?.state === 'blocked' && after.kind);
         setFacts(e.sessionId, { reportedStatus: after }, stateChanged);
         return;
       }
@@ -1273,7 +1293,7 @@ export function createDomain(deps: DomainDeps): Domain {
       else persisted.lastGeneration = previous;
       if (previousNative === undefined) delete persisted.nativeLaunch;
       else persisted.nativeLaunch = previousNative;
-      log.error('persist', `sessions.json write failed: ${String(e)}`);
+      log.error('persist', 'write failed', { file: 'sessions.json', error: e });
       throw new RpcFault('unavailable', 'sessions-unavailable');
     }
     return ids;
@@ -1338,6 +1358,7 @@ export function createDomain(deps: DomainDeps): Domain {
   async function view(id: string): Promise<SessionStartResult> {
     // Before the first reconcile, or under a start in flight, a live terminal isn't known yet.
     await reconciledReady;
+    // Whoever asked for that start gets its error; here only its end counts.
     await starts.get(id)?.catch(() => undefined);
     if (!mgr.get(id)) throw new RpcFault('not_found', 'Session no longer exists');
     const live = attachResult(id);
@@ -1541,7 +1562,7 @@ export function createDomain(deps: DomainDeps): Domain {
       } catch (error) {
         log.warn('session', 'agent launch preparation failed', {
           sessionId: id,
-          error: String(error),
+          error,
         });
         if (ref) {
           brief?.commit(false);
@@ -1579,7 +1600,6 @@ export function createDomain(deps: DomainDeps): Domain {
     // first bytes may arrive before the spawn resolves.
     setFacts(id, { generation: ids.generation, launchId: ids.launchId });
     endEpisode(id);
-    lastLines.delete(id);
     exitCodes.delete(id);
     // Claude's visible scope is read off the final args, so a user's own --add-dir counts.
     if (plan.addDir) scopes.captured(id, scopeFromSpawnArgs(spec.cwd, scopeArgs, resolve, s));
@@ -1631,7 +1651,6 @@ export function createDomain(deps: DomainDeps): Domain {
         log.warn('pty', 'refused', {
           sessionId: id,
           reason: 'spawn_failed',
-          message: refusal.message,
         });
         // The marker is already in the ring, so the pane is shown it too.
         return refused({ reason: 'unresolvable', command: spec.command }, prelude);
@@ -1807,6 +1826,13 @@ export function createDomain(deps: DomainDeps): Domain {
     return { guests: value.guests, rules: value.rules };
   }
 
+  /** An agent here can start one through the network too; it is still a local parent. */
+  function agentOpener({ device, session }: Extract<Principal, { via: 'agent' }>): SessionOpener {
+    return device === deps.parents.here()
+      ? { handle: mgr.get(session)?.mcpHandle ?? session, sessionId: session }
+      : { handle: session, machineId: device };
+  }
+
   async function createFromApp(
     p: Record<string, unknown>,
     /** Over this computer's pipe. Anyone else's message must name them, or the agent takes it for its owner's. */
@@ -1876,7 +1902,7 @@ export function createDomain(deps: DomainDeps): Domain {
         ...optional(
           'openedBy',
           reserved?.sender?.via === 'agent'
-            ? { handle: reserved.sender.session, machineId: reserved.sender.device }
+            ? agentOpener(reserved.sender)
             : reserved?.remote
               ? undefined
               : coerceLocalOpenedBy(p.openedBy),
@@ -1940,7 +1966,7 @@ export function createDomain(deps: DomainDeps): Domain {
     if (caller?.projectId) deps.openedBeside(r.sessionId, caller.id, caller.projectId);
     // Windowless spawn (F3): hc's default size until an app asks for one.
     const started = await start(r.sessionId, false).catch((e: unknown) => {
-      log.warn('session', 'MCP open start failed', { sessionId: r.sessionId, err: String(e) });
+      log.warn('session', 'MCP open start failed', { sessionId: r.sessionId, error: e });
       return undefined;
     });
     if (started && !started.ok) {
@@ -1981,8 +2007,7 @@ export function createDomain(deps: DomainDeps): Domain {
     mgr.remove(id);
     scopes.ended(id);
     endEpisode(id);
-    for (const m of [facts, restartSeq, startRefusals, lastLines, requestedSizes, exitCodes])
-      m.delete(id);
+    for (const m of [facts, restartSeq, startRefusals, requestedSizes, exitCodes]) m.delete(id);
     pendingRelaunchMarker.delete(id);
     restoredSessions.delete(id);
     freshReplacements.delete(id);
@@ -2005,7 +2030,7 @@ export function createDomain(deps: DomainDeps): Domain {
     const s = mgr.get(id);
     if (!s || s.homeMissing) {
       const reason = s ? 'homeMissing' : 'noSession';
-      log.info('agentScope', `restart refused: ${reason}`, { sessionId: id });
+      log.info('agentScope', 'restart refused', { sessionId: id, reason });
       return { sessionId: id, ok: false, reason };
     }
     if (
@@ -2093,7 +2118,7 @@ export function createDomain(deps: DomainDeps): Domain {
         if (result.status === 'fulfilled') return result.value;
         log.warn('session', 'bulk relaunch start failed', {
           sessionId: id,
-          error: String(result.reason),
+          error: result.reason,
         });
         return false;
       });
@@ -2133,7 +2158,8 @@ export function createDomain(deps: DomainDeps): Domain {
       },
       onPasted: (p) => scopes.pasted(id, p),
     });
-    log.info('agentScope', r.ok ? 'add-dir pasted' : r.reason, { sessionId: id });
+    if (r.ok) log.info('agentScope', 'add-dir pasted', { sessionId: id });
+    else log.info('agentScope', 'add-dir not pasted', { sessionId: id, reason: r.reason });
     return r.ok ? { sessionId: id, ok: true } : { sessionId: id, ok: false, reason: r.reason };
   }
 
@@ -2163,6 +2189,18 @@ export function createDomain(deps: DomainDeps): Domain {
         if (typeof m.from !== 'string' || typeof m.to !== 'string')
           throw new RpcFault('invalid', 'Expected from/to');
         return op(await sessionOps.replaceRoot(id, m.from, m.to));
+      case 'locate': {
+        const { home, roots } = mgr.get(id) ?? { home: '', roots: [] };
+        const has = (folder: string) =>
+          [home, ...roots].some((one) => folderKey(one) === folderKey(folder));
+        // Asked again after its answer was lost.
+        if (!has(m.from) && has(m.to)) return { ok: true };
+        return op(
+          folderKey(m.from) === folderKey(home)
+            ? await sessionOps.setHome(id, m.to, false)
+            : await sessionOps.replaceRoot(id, m.from, m.to),
+        );
+      }
       case 'setProject': {
         const { projectId, confirmedGains, confirmedRules } = m;
         const confirmed = placementConfirmation({
@@ -2258,8 +2296,8 @@ export function createDomain(deps: DomainDeps): Domain {
       p.mode === 'view'
         ? view(str(p, 'sessionId'))
         : start(str(p, 'sessionId'), false, false, guard),
-    'sessions.retryLaunch': (p) => start(str(p, 'sessionId'), true),
-    'sessions.resolveConversationResume': (p) => {
+    'sessions.retryLaunch': (p, guard) => start(str(p, 'sessionId'), true, false, guard),
+    'sessions.resolveConversationResume': (p, guard) => {
       const id = str(p, 'sessionId');
       const refusal = startRefusals.get(id);
       if (p.action !== 'retry' && p.action !== 'start-new')
@@ -2270,7 +2308,7 @@ export function createDomain(deps: DomainDeps): Domain {
         starts.has(id)
       )
         throw new RpcFault('refused', 'The conversation recovery request is no longer current');
-      return start(id, true, p.action === 'start-new');
+      return start(id, true, p.action === 'start-new', guard);
     },
     'sessions.discardLaunch': async (p) => {
       const id = str(p, 'sessionId');
@@ -2601,7 +2639,7 @@ export function createDomain(deps: DomainDeps): Domain {
     removeProject(id) {
       void deleteProject(id).catch((error: unknown) =>
         log.warn('persist', 'Deleting the project of a deleted space failed', {
-          error: String(error),
+          error,
         }),
       );
     },
@@ -2650,7 +2688,7 @@ export function createDomain(deps: DomainDeps): Domain {
       } catch (error) {
         if (isLive(id)) return 'started';
         if (!(error instanceof RpcFault && error.kind === 'refused'))
-          log.error('session', 'reserved start failed', { sessionId: id, error: String(error) });
+          log.error('session', 'reserved start failed', { sessionId: id, error });
         // A launch is written into the facts right before the terminal core is asked for it.
         const { generation, launchId } = factsOf(id);
         if (generation === null || !launchId || !mgr.get(id)) return refused();
@@ -2742,6 +2780,16 @@ export function createDomain(deps: DomainDeps): Domain {
       }
     },
     settleMoves: parentMoves.settle,
+    unconfirmedSends: () =>
+      timers.unconfirmed().map(({ id, sessionId, action }) => ({
+        id,
+        sessionId,
+        name: mgr.get(sessionId)?.name ?? 'an agent',
+        message: action.message,
+      })),
+    settleUnconfirmed: async (id: string, again: boolean) =>
+      again ? timers.sendNow(id) : timers.dismissUnconfirmed(id),
+    settleTimers: (deadline: Promise<unknown>) => timers.settleForStop(deadline),
     pendingTimers: () =>
       timers
         .list()
@@ -2764,6 +2812,7 @@ export function createDomain(deps: DomainDeps): Domain {
       if (launchers !== null) writeSync('launchers.json', launchers);
     },
     dispose: async () => {
+      disposed = true;
       unsubscribe();
       identity.dispose();
       timers.stop();

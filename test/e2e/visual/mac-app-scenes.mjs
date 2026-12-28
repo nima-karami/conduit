@@ -166,7 +166,6 @@ export async function runMacAppScenes({ theme, scenes, prepare, capture }) {
     // cmd.exe's own prompt is the folder, which is under the user's home there.
     env: { CONDUIT_E2E: '1', ...env, PROMPT: '$G ', BASH_SILENCE_DEPRECATION_WARNING: '1' },
     userDataDir,
-    openFolder: false,
   });
   const { app, page, cleanup } = launched;
   try {

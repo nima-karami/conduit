@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
-import { writeFile } from './file-service';
+import { readDir, writeFile } from './file-service';
 
 // Windows refuses a rename over a file that a watcher or a scanner holds open for a moment.
 const held = vi.hoisted(() => ({ meanwhile: () => {} }));
@@ -52,10 +52,31 @@ afterEach(() => {
 
 it('saves a file that was held open for a moment', async () => {
   const { root, file } = kept();
-  const rename = vi.spyOn(fs.promises, 'rename').mockRejectedValueOnce(refused());
+  const rename = vi
+    .mocked(fs.renameSync)
+    .mockClear()
+    .mockImplementationOnce(() => {
+      throw refused();
+    });
   expect(await writeFile(file, 'second', [root])).toMatchObject({ ok: true });
   expect(fs.readFileSync(file, 'utf8')).toBe('second');
   expect(rename).toHaveBeenCalledTimes(2);
+});
+
+it('puts nothing in a folder that became a link while it waited', async () => {
+  const { root, file } = kept();
+  const away = testTempDir('held-away-');
+  fs.writeFileSync(join(away, 'kept.txt'), 'theirs');
+  vi.mocked(fs.renameSync).mockImplementationOnce(() => {
+    throw refused();
+  });
+  held.meanwhile = () => {
+    fs.rmSync(root, { recursive: true });
+    fs.symlinkSync(away, root, 'junction');
+  };
+  expect(await writeFile(file, 'second', [root])).toMatchObject({ ok: false });
+  expect(fs.readdirSync(away)).toEqual(['kept.txt']);
+  expect(fs.readFileSync(join(away, 'kept.txt'), 'utf8')).toBe('theirs');
 });
 
 it('saves from another computer over a file that was held open for a moment', async () => {
@@ -77,4 +98,12 @@ it('does not save once the permission was removed while it waited', async () => 
   expect(await run.save).toEqual({ ok: false, error: 'You can no longer save this file.' });
   expect(fs.readFileSync(run.file, 'utf8')).toBe('first');
   expect(run.left()).toEqual(['kept.txt']);
+});
+
+it('lists what a save from elsewhere could not clean up', async () => {
+  const { file, left, save, removePermission } = fromElsewhere(() => removePermission());
+  vi.spyOn(fs.promises, 'rm').mockRejectedValueOnce(refused());
+  expect(await save).toMatchObject({ ok: false });
+  expect(left()).toHaveLength(2);
+  expect((await readDir(dirname(file)))?.map((e) => e.name).sort()).toEqual(left().sort());
 });

@@ -83,7 +83,6 @@
         "facts",
         "get",
         "screen",
-        "tailLines",
         "kill",
         "retire",
         "close",

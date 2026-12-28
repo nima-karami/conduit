@@ -7051,6 +7051,11 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
       if (candidate === '/usr/bin/kiro') return candidate;
       throw new Error(`unexpected realpath in this fixture: ${candidate}`);
     });
+    const stat = fs.promises.stat;
+    const there = vi
+      .spyOn(fs.promises, 'stat')
+      .mockImplementation(((file: string) =>
+        stat(file === '/usr/bin/kiro' ? process.execPath : file)) as typeof stat);
     const { h, c } = await asking({ kinds: { '/w': 'dir', '/usr/bin/kiro': 'file' } });
     try {
       await setPolicy(h, { open_session: { access: 'on' } });
@@ -7062,6 +7067,7 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
       });
       expect(h.opens).toEqual([]);
     } finally {
+      there.mockRestore();
       realpath.mockRestore();
     }
   });
@@ -8731,6 +8737,21 @@ describe('app-control tools at the host (spec 2026-10-30-conduit-mcp-app-control
     });
     expect(uiOf(h)).toEqual([]);
   });
+
+  it('attaches no folder whose place the system does not name', async () => {
+    const { h, c } = await twoSessions();
+    await allow(h, 's1', { attach_folder: { access: 'on' } });
+    const link = path.join(h.dir, 'link');
+    fs.symlinkSync(
+      path.join(h.dir, 'gone'),
+      link,
+      process.platform === 'win32' ? 'junction' : null,
+    );
+    c.call(1, 'attach_folder', { path: link });
+    const reply = await c.reply(1);
+    expect(c.errorOf(reply)).toBe('open_failed');
+    expect(JSON.stringify(reply)).toContain(`Conduit can't tell where ${link} really is`);
+  });
 });
 
 describe('createConduitMcpHost — wait_sessions', () => {
@@ -10369,7 +10390,6 @@ describe('routed session tools on this machine (CON-40 S3, plan decision 5)', ()
     agents: ['claude'],
     sessions: 1,
     last_seen: null,
-    survives_logout: true,
   };
   const REMOTE_CLAUDE: RemoteEntry = {
     handle: 'claude-1',

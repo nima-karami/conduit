@@ -1,6 +1,8 @@
+import { basename } from 'node:path';
 import type { GitListing } from '@conduit/git/git-listing';
 import { describe, expect, it } from 'vitest';
 import { FILE_INDEX_TTL_MS } from '../../../../packages/workspace/workbench/file-index-ttl';
+import { waitingIn } from '../../../../packages/workspace/workbench/place-new';
 import { createProjectFileIndex } from './project-file-index';
 
 function harness(listing: GitListing) {
@@ -35,6 +37,13 @@ function harness(listing: GitListing) {
     },
   };
 }
+
+it('leaves out what is on its way to a new name, with all it holds', async () => {
+  const name = () => basename(waitingIn('/w'));
+  const staged = [name(), `src/${name()}`, `${name()}/b.ts`];
+  const h = harness({ kind: 'listed', rels: ['a.ts', ...staged, 'src/c.ts'] });
+  expect((await h.meta('/w')).files.map((f) => f.rel)).toEqual(['a.ts', 'src/c.ts']);
+});
 
 describe('createProjectFileIndex: a listing git could not give', () => {
   for (const kind of ['truncated', 'failed'] as const) {

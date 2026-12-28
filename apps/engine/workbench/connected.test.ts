@@ -225,6 +225,8 @@ it('says on another device what a language server is doing, only to who reads th
 
 const ask = (askId: string, callerSessionId: string): PendingAsk =>
   ({ askId, callerSessionId, tool: 'close_session', args: {} }) as unknown as PendingAsk;
+/** As someone who isn't the owner gets it. */
+const once = (asked: PendingAsk): PendingAsk => ({ ...asked, grantable: false });
 it('says on another device that an agent asks and how it ended, only about their sessions', async () => {
   const { open, grant } = setup();
   const [phone, desktop] = [open(ben), open('local')];
@@ -232,7 +234,7 @@ it('says on another device that an agent asks and how it ended, only about their
   host.asks.changed([a, b]);
   await phone.post({ type: 'visible', ids: [] });
   await vi.waitFor(() =>
-    expect(phone.of('mcp:asksSnapshot')).toEqual([{ type: 'mcp:asksSnapshot', asks: [a] }]),
+    expect(phone.of('mcp:asksSnapshot')).toEqual([{ type: 'mcp:asksSnapshot', asks: [once(a)] }]),
   );
   host.asks.changed([a, b, c]);
   await vi.waitFor(() =>
@@ -265,7 +267,7 @@ it('says on another device that an agent asks and how it ended, only about their
   grant('view');
   await settle();
   const lists = phone.of('mcp:asksSnapshot').flatMap((m) => ('asks' in m ? [m.asks] : []));
-  expect(lists.slice(-2)).toEqual([[a], []]);
+  expect(lists.slice(-2)).toEqual([[once(a)], []]);
 });
 
 it('takes a question off another device once access is gone, however it came there', async () => {
@@ -377,50 +379,36 @@ describe('a question about what is not shared', () => {
     const phone = open(ben);
     host.asks.changed([{ ...typing, grantable: true }]);
     await vi.waitFor(() =>
-      expect(phone.of('mcp:ask')).toEqual([{ type: 'mcp:ask', ...typing, grantable: true }]),
+      expect(phone.of('mcp:ask')).toEqual([{ type: 'mcp:ask', ...once(typing) }]),
     );
     // A link in the project to a file outside it.
     writeFileSync(path.join(base, 'outside.ts'), '');
     symlinkSync(path.join(base, 'outside.ts'), path.join(shared, 'way-out.ts'));
     askTargets.mockReturnValue([on(null, path.join(link, 'way-out.ts'))]);
     host.asks.changed([{ ...typing, askId: 'b', grantable: true }]);
-    await vi.waitFor(() =>
-      expect(phone.of('mcp:ask').at(-1)).toMatchObject({ askId: 'b', grantable: false }),
-    );
+    await vi.waitFor(() => expect(phone.of('mcp:ask').at(-1)).toMatchObject({ askId: 'b' }));
+    expect(phone.of('mcp:ask').at(-1)).toHaveProperty('args', {});
   });
 
-  it('can be allowed once only by who sees it without its names, and always by its owner', async () => {
+  it.each([
+    ['another agent', 'private'],
+    ['an agent they see', 'shared'],
+  ])('about %s gets a lasting permission only from the owner', async (_, session) => {
     const { open, askTargets, answerAsk } = setup();
-    askTargets.mockReturnValue([on('private', null)]);
+    askTargets.mockReturnValue([on(session, null)]);
     const [phone, mine] = [open(ben), open(own)];
     host.asks.changed([{ ...typing, grantable: true }]);
     await vi.waitFor(() => expect(phone.of('mcp:ask')).toMatchObject([{ grantable: false }]));
     await vi.waitFor(() => expect(mine.of('mcp:ask')).toMatchObject([{ grantable: true }]));
-    const answer = { type: 'mcp:askAnswer', askId: 'a' };
-    await phone.post({ ...answer, answer: 'always' });
-    await phone.sent();
-    expect(answerAsk).not.toHaveBeenCalled();
-    expect(phone.of('error')).toEqual([{ type: 'error', message: expect.stringMatching(/once/) }]);
-    // The card went away with that answer, so it comes again.
-    const shown = expect.objectContaining({ askId: 'a', grantable: false });
-    expect(phone.of('mcp:ask')).toEqual([shown, shown]);
-    expect(mine.of('mcp:ask')).toHaveLength(1);
-    await phone.post({ ...answer, answer: 'approve' });
-    await mine.post({ ...answer, answer: 'always' });
+    // An older app still offers it. It counts as once.
+    const always = { type: 'mcp:askAnswer', askId: 'a', answer: 'always' };
+    await phone.post(always);
+    await mine.post(always);
     expect(answerAsk.mock.calls).toEqual([
       ['a', 'approve', ben],
       ['a', 'always', own],
     ]);
-  });
-
-  it('can be allowed always by a guest who sees all of it', async () => {
-    const { open, askTargets, answerAsk } = setup();
-    askTargets.mockReturnValue([on('shared', null)]);
-    const phone = open(ben);
-    host.asks.changed([{ ...typing, grantable: true }]);
-    await vi.waitFor(() => expect(phone.of('mcp:ask')).toMatchObject([{ grantable: true }]));
-    await phone.post({ type: 'mcp:askAnswer', askId: 'a', answer: 'always' });
-    expect(answerAsk).toHaveBeenCalledExactlyOnceWith('a', 'always', ben);
+    expect(phone.of('error')).toEqual([]);
   });
 
   it('comes whole when everything it names is shared', async () => {
@@ -428,7 +416,9 @@ describe('a question about what is not shared', () => {
     askTargets.mockReturnValue([on('shared', null), on(null, path.join(shared, 'a.txt'))]);
     const phone = open(ben);
     host.asks.changed([typing]);
-    await vi.waitFor(() => expect(phone.of('mcp:ask')).toEqual([{ type: 'mcp:ask', ...typing }]));
+    await vi.waitFor(() =>
+      expect(phone.of('mcp:ask')).toEqual([{ type: 'mcp:ask', ...once(typing) }]),
+    );
   });
 });
 

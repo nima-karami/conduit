@@ -11,6 +11,7 @@ function previewChannel(respond: boolean) {
   const channel: Channel = {
     kind: 'preview',
     name: 'root',
+    connectionId: '',
     async send(body) {
       if (!respond) return;
       const { id } = JSON.parse(body);

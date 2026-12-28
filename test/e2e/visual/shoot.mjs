@@ -810,7 +810,7 @@ async function runTheme(theme, sceneNames, repo) {
       ...(libraryHome ? { HOME: libraryHome, USERPROFILE: libraryHome } : {}),
     },
     userDataDir,
-    openFolder: repo !== undefined,
+    openFolder: repo !== undefined && checkoutFolder(),
   });
 
   let shots = 0;
@@ -1019,6 +1019,7 @@ const [{ isolatedHome }, harness] = await Promise.all([
 const {
   assert,
   captureHiddenWindow,
+  checkoutFolder,
   closeApp,
   finishScenario,
   launchApp,

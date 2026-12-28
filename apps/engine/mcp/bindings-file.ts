@@ -64,7 +64,7 @@ export function createBindingStore(opts: {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
       writable = false;
-      opts.warn?.('bindings.json unreadable', { err: String(err) });
+      opts.warn?.('bindings.json unreadable', { error: err });
     }
   }
 
@@ -76,7 +76,7 @@ export function createBindingStore(opts: {
       atomicWriteFileSync(opts.file, `${JSON.stringify(data)}\n`);
     } catch (err) {
       // A lost binding only costs a typed CLI its notices after a restart.
-      opts.warn?.('bindings.json write failed', { err: String(err) });
+      opts.warn?.('bindings.json write failed', { error: err });
     }
   };
 

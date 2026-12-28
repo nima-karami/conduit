@@ -285,7 +285,11 @@ describe('createPathLinkResolver', () => {
       expect.arrayContaining(['/w/repoA/src/index.ts', '/w/repoB/src/index.ts']),
     );
     expect(warns).toEqual([
-      { scope: 'links', msg: 'index-failed', data: { root: '/w', error: 'Error: index failed' } },
+      {
+        scope: 'links',
+        msg: 'index-failed',
+        data: { root: '/w', error: new Error('index failed') },
+      },
     ]);
   });
 

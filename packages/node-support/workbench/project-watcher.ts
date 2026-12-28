@@ -47,6 +47,7 @@ export class ProjectWatcher {
   private readonly watchFn?: WatchFn;
   private readonly onPath?: (absKey: string) => void;
   private readonly onLost?: (folders: readonly string[]) => void;
+  private readonly onReady?: (root: string, unread: readonly string[]) => void;
   private readonly onLive?: (roots: readonly string[]) => void;
   private readonly onWatchLimit?: () => void;
   private readonly platform?: NodeJS.Platform;
@@ -60,6 +61,8 @@ export class ProjectWatcher {
       watch?: WatchFn;
       onPath?: (absKey: string) => void;
       onLost?: (folders: readonly string[]) => void;
+      /** All of this root is watched from here on. `unread`: folders that can have changed before that. */
+      onReady?: (root: string, unread: readonly string[]) => void;
       onLive?: (roots: readonly string[]) => void;
       /** The inotify/fd limit was hit: some folders are no longer watched (the rest still are). */
       onWatchLimit?: () => void;
@@ -74,6 +77,7 @@ export class ProjectWatcher {
     this.watchFn = opts.watch;
     this.onPath = opts.onPath;
     this.onLost = opts.onLost;
+    this.onReady = opts.onReady;
     this.onLive = opts.onLive;
     this.onWatchLimit = opts.onWatchLimit;
     this.platform = opts.platform;
@@ -131,6 +135,7 @@ export class ProjectWatcher {
   }
 
   private open(key: string, dir: string): void {
+    let opening = true;
     try {
       const watch = watchDir(
         dir,
@@ -144,6 +149,15 @@ export class ProjectWatcher {
             this.onWatchLimit?.();
           },
           onSkip: (rel, err) => this.log?.(`skipped unreadable folder ${dir}/${rel}: ${err}`),
+          // A folder that took a while to watch can have changed meanwhile, without an event.
+          onReady: () => {
+            const unread = opening ? [] : this.foldersUnder(key);
+            this.onReady?.(
+              key,
+              unread.map((i) => this.folders[i]),
+            );
+            if (unread.length) this.listAgain(unread);
+          },
         },
         (event, filename) => this.onEvent(key, filename ?? '', event),
         (err) => {
@@ -153,6 +167,7 @@ export class ProjectWatcher {
           this.live();
         },
       );
+      opening = false;
       this.watches.set(key, watch);
       this.lostKeys.delete(key);
     } catch (e) {
@@ -161,6 +176,17 @@ export class ProjectWatcher {
       this.log?.(`failed to watch ${dir}: ${e}`);
       this.lost(key);
     }
+  }
+
+  private missed(key: string): void {
+    const hit = this.foldersUnder(key);
+    this.onLost?.(hit.map((i) => this.folders[i]));
+    this.listAgain(hit);
+  }
+
+  private listAgain(folders: number[]): void {
+    this.dirs = null;
+    this.mark(folders);
   }
 
   private lost(key: string): void {
@@ -189,11 +215,8 @@ export class ProjectWatcher {
     if (this.isBroad(watchKey) && isBroadRootDotfileEvent(filename)) return;
     if (!filename) {
       const hit = this.foldersUnder(watchKey);
-      const lost = hit.map((i) => this.folders[i]);
-      this.onSuspect?.(lost);
-      this.onLost?.(lost);
-      this.dirs = null;
-      this.mark(hit);
+      this.onSuspect?.(hit.map((i) => this.folders[i]));
+      this.missed(watchKey);
       return;
     }
     const segs = filename.split(/[\\/]/).filter(Boolean);

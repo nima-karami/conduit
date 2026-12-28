@@ -99,6 +99,7 @@ it.each(['desktop', 'browser', 'engine'])(
       });
       const life = createSessionLifecycle({
         dir,
+        log: { debug() {}, info() {}, warn() {} },
         identity,
         settings,
         form: 'lite',

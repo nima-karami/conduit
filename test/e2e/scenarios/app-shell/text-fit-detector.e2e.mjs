@@ -101,7 +101,6 @@ try {
   const { app, cleanup } = await launchApp({
     env: { ...isolatedHome(profile).env, CONDUIT_E2E: '1' },
     userDataDir: profile,
-    openFolder: false,
   });
   try {
     const [page] = await Promise.all([

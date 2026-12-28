@@ -31,8 +31,23 @@ const folder = z.strictObject({
   requestId: z.number().optional(),
 });
 
+const locate = z.strictObject({
+  type: z.literal('session:locateFolder'),
+  sessionId: z.string(),
+  path: z.string(),
+  to: z.string(),
+  requestId: z.number(),
+});
+
 type OpResult = Extract<HostToWebview, { type: 'session:opResult' }>;
 type SessionCommand =
+  | 'scheduler.setSessionAutoResume'
+  | 'timers.offer'
+  | 'sessions.addDirs'
+  | 'sessions.dismissScope'
+  | 'sessions.retryLaunch'
+  | 'sessions.discardLaunch'
+  | 'sessions.resolveConversationResume'
   | 'sessions.restart'
   | 'sessions.reparent'
   | 'sessions.cancelMove'
@@ -68,6 +83,27 @@ const restart = z.strictObject({
   sessionId: session,
   requestId: request,
   expectedGeneration: z.number().int().positive().nullable().optional(),
+});
+
+const addDirs = z.strictObject({
+  type: z.literal('session:addDirsToAgent'),
+  sessionId: session,
+  requestId: request,
+});
+
+const launch = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('session:retryLaunch'), sessionId: session }),
+  z.strictObject({ type: z.literal('session:discardLaunch'), sessionId: session }),
+  z.strictObject({
+    type: z.literal('session:resolveConversationResume'),
+    sessionId: session,
+    refusalId: z.string(),
+    action: z.enum(['retry', 'start-new']),
+  }),
+]);
+const dismiss = z.strictObject({
+  type: z.literal('session:dismissAgentScope'),
+  sessionId: session,
 });
 
 export interface SessionEditsDeps {
@@ -153,6 +189,18 @@ export function createSessionEdits(
       requestId,
     );
   }
+  async function locateFolder(message: unknown) {
+    const { sessionId, path, to, requestId } = parsed(locate, message);
+    if (!isOwner()) throw new RpcFault('refused', 'access-ended');
+    const { ok, reason } = await d.editSession(sessionId, { op: 'locate', from: path, to });
+    d.emit({
+      type: 'session:locateResult',
+      requestId,
+      ok,
+      path: to,
+      ...(reason ? { reason } : {}),
+    });
+  }
   function run<M extends SessionCommand>(
     method: M,
     params: ServerMethods[M]['params'],
@@ -220,6 +268,27 @@ export function createSessionEdits(
     d.emit({ type: 'agentScope:result', requestId, ...result });
   }
 
+  async function addDirsToAgent(message: unknown) {
+    const { requestId, ...asked } = parsed(addDirs, message);
+    d.emit({
+      type: 'agentScope:result',
+      requestId,
+      ...(await run('sessions.addDirs', asked)),
+    });
+  }
+
+  async function settleLaunch(message: unknown) {
+    const { type, ...asked } = parsed(launch, message);
+    const ids = [asked.sessionId];
+    requireStart(ids);
+    if (type === 'session:discardLaunch') return void (await run('sessions.discardLaunch', asked));
+    const result =
+      'refusalId' in asked
+        ? await run('sessions.resolveConversationResume', asked, ids)
+        : await run('sessions.retryLaunch', asked, ids);
+    if (!result.ok) throw new RpcFault('refused', 'The agent could not start');
+  }
+
   async function moveUnder(message: unknown) {
     const { sessionIds, parentId, when, requestId } = parsed(reparent, message);
     const asked = { sessionIds, parentId, ...(when && { when }) };
@@ -239,10 +308,22 @@ export function createSessionEdits(
           answer(result, requestId),
         );
       }
+      if (type === 'session:dismissAgentScope') {
+        const { sessionId } = parsed(dismiss, message);
+        return run('sessions.dismissScope', { sessionId }).then(() => {});
+      }
+      if (
+        type === 'session:retryLaunch' ||
+        type === 'session:discardLaunch' ||
+        type === 'session:resolveConversationResume'
+      )
+        return settleLaunch(message);
+      if (type === 'session:addDirsToAgent') return addDirsToAgent(message);
       if (type === 'session:restart') return restartSession(message);
       if (type === 'session:setProject') return setProject(message);
       if (type === 'session:addRoot' || type === 'session:removeRoot' || type === 'session:setHome')
         return setFolders(message);
+      if (type === 'session:locateFolder') return locateFolder(message);
       return type === 'rename' ? setName(message) : null;
     },
     call: () => null,
