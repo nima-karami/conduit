@@ -235,7 +235,7 @@ Enforced in several ways, so that one mistake is not enough to leak:
 | Logging on computers | On, `info` | Yes, as today | A first bug report needs a trail |
 | Size and age limits | §3 | No | Nobody should need to tune them |
 | Logs leave a computer | Only when its person sends them | No setting; an action | The owner's decision |
-| Copy diagnostics | Errors by group first, then the last 24 hours of the app, server and supervisor logs, and the time, level and source of each tray line, up to 5 MB. `tray.log` is free text, which can hold an error's text and full paths, so its words stay out | No | 200 lines is too few to explain a problem |
+| Copy diagnostics | Errors by group first, then the ten slowest opens (§12), then the last 24 hours of the app, server and supervisor logs, and the time, level and source of each tray line, up to 5 MB. `tray.log` is free text, which can hold an error's text and full paths, so its words stay out | No | 200 lines is too few to explain a problem |
 
 ## 8. Slices
 
@@ -249,7 +249,8 @@ Each slice is useful alone and is released alone.
 | 4 | **Conduit Cloud speaks** ([plan](../plans/2026-12-26-logging-slice-4.plan.md)) | Every Cloud writer uses the shared shape, with route, result and time; declared fields; `health.summary`; journal limit; marker test | 2 |
 | 5 | **Google Cloud Logging** ([plan](../plans/2026-12-26-logging-slice-5.plan.md)) | Agent memory measured; logs and Error Reporting on; alerts for errors, restarts, disk and memory. The lead or owner makes the cloud changes | 4, owner's yes |
 | 6 | **Silent errors** | The 139 silent places reviewed one area at a time, network and cloud first; a check that stops new ones | 2 |
-| 7 | **Later** | One trace id across machines; browser client records kept; an action to send logs, which shows what will go | 3 |
+| 7 | **Later** | One trace id across machines (opens have one since slice 8); browser client records kept; an action to send logs, which shows what will go | 3 |
+| 8 | **How long things take to load** | §12: a record of each open, with its steps, on this machine and another | 3 |
 
 **Producers and consumers**
 
@@ -308,7 +309,48 @@ Scenario: Nothing private reaches a log
 
 When the owner agrees, the choice becomes an ADR and the slices get a plan.
 
-## 12. Sources
+## 12. How long things take to load
+
+The app measures what a person waits for, from the click or key to the content on screen: a file, a folder, a diff, the Changes list, a
+terminal, and an agent. Each side measures only with its own clock; no time of one machine is subtracted from another's.
+
+**Records** (scope `load`, written by the app)
+
+| Record | When |
+|---|---|
+| `opened` | A line for each file, diff, Changes list and agent; for anything on another machine; for anything slow or failed. Slow and failed ones are `warn` |
+| `opens summed up` | Every 10 minutes: fast folders and terminals of this machine, as count, median and longest |
+| `abandoned` | It never got on screen. `why`: `left` (closed, or went elsewhere), `paused` (the machine slept, so no duration), `no-answer` (2 minutes) |
+
+The server of the machine that has the file writes `answered slowly` when its own part was slow, and else sums up every 10 minutes
+(`answers summed up`). `kind`, size, place and durations are all a record holds: never a name, a path or a content.
+
+**Steps.** They add up to `durationMs`, apart from rounding.
+
+| Step | Measures |
+|---|---|
+| `arriveMs` | Agent only: until this window has the agent |
+| `connectMs` | Another machine only: until the request left. After a reconnect it is the request that was answered, so the lost time is in here |
+| `accessMs` | On the answering machine: checks whether the reader may see it. For diffs most checks run inside `readMs` |
+| `readMs` | On the answering machine: the read, from its disk or git |
+| `restMs` | What is left between request and answer. **Not only the network:** also any wait on the other machine before it starts and after it is done. Never below 0 |
+| `waitMs` | In place of these three when the answer has no `times` |
+| `attachMs` | Terminals: from the request to the first output |
+| `drawMs` | From the answer to the content on screen |
+
+**`times` on an answer.** `fileContent`, `dirEntries`, `fileDiff` and `repoDelta` may carry `times: { trace?, accessMs, readMs }`. The
+record takes that trace id, so both machines' lines can be joined; a terminal is joined by its `connectionId`. It is optional both ways:
+0.84.0 and 0.85.2 ignore it, and an answer without it gives `waitMs`. The receiver checks it like any input; bad `times` are dropped and
+the file opens as ever. A refused or failed answer carries none, since its duration could tell a guest whether a file exists.
+
+**Slow** is one table, `SLOW_MS` in `packages/workspace/contracts/load-times.ts`. The limits are first guesses, to be set again from
+real records: half a second is where waiting for a small file is noticed, git and media get a second, and another machine gets more for
+the way there and back.
+
+**Not counted:** what the app reads ahead by itself; anything while the window is hidden; plans; the diffs inside Review and of commits.
+A browser keeps no log, so opens there are not recorded. On this machine the wait for the local server is in `restMs` or `waitMs`.
+
+## 13. Sources
 
 Read on 2026-12-26: [OpenTelemetry log data model][otel-model], [JavaScript SDK 3.0][otel3], [JavaScript status][otel-js],
 [file exporter][otel-file], [W3C Trace Context][w3c], [Electron releases][electron], [Google Cloud Observability prices][gcp-price],

@@ -12,6 +12,7 @@ import { FilesView, type FilesViewHandle } from '../files/files-view';
 import type { FsOp } from '../files/fs-undo';
 import type { HtmlView } from '../html/html-view-store';
 import { IconSearch } from '../icons';
+import { changesLoad, useLoad } from '../load-times';
 import { networkComposeTargets } from '../messages/conduit-mcp-view-model';
 import { MessagesPane } from '../messages/messages-pane';
 import type { MessagesFilter } from '../messages/messages-scope';
@@ -49,6 +50,13 @@ interface MessagesNav {
   threadId: string | null;
   seq: number;
   to?: Handle;
+}
+
+/** Records how long the list took from the click that asked for it. */
+function ChangesLoad({ sessionId, model }: { sessionId: string; model: ChangesModel }) {
+  const ready = model.kind === 'no-repos' || (model.kind === 'ready' && !model.loading);
+  useLoad(changesLoad(sessionId), 'changes', sessionId, ready);
+  return null;
 }
 
 export function RightPane({
@@ -316,13 +324,16 @@ export function RightPane({
             onReviewScope={onReviewScope}
           />
         ) : (
-          <ChangesView
-            bareRepo={!phone}
-            model={changesModel}
-            collapsedRepos={changesCollapsedRef.current}
-            activeTarget={activeTarget}
-            {...changesProps}
-          />
+          <>
+            <ChangesLoad sessionId={sessionId} model={changesModel} />
+            <ChangesView
+              bareRepo={!phone}
+              model={changesModel}
+              collapsedRepos={changesCollapsedRef.current}
+              activeTarget={activeTarget}
+              {...changesProps}
+            />
+          </>
         )
       ) : sessionId === undefined ? null : (
         <FilesView

@@ -8,6 +8,7 @@ const SINCE_MS = 24 * 60 * 60 * 1000;
 export const MB = 1_000_000;
 const MAX_GROUPS = 50;
 const MAX_SAMPLE_CHARS = 2000;
+const MAX_OPENS = 10;
 
 export type DiagnosticsLog = {
   name: string;
@@ -29,7 +30,7 @@ type Fields = {
   level?: unknown;
   scope?: unknown;
   msg?: unknown;
-  attributes?: { repeats?: unknown };
+  attributes?: Record<string, unknown>;
   error?: { type?: unknown; code?: unknown; group?: unknown };
 };
 type Line = { at: number; text: string; fields?: Fields };
@@ -144,7 +145,46 @@ function errorGroups(lines: Line[]): string {
   return [...shown, ...(more ? [`and ${more} more groups`] : [])].join('\n');
 }
 
-/** Errors by group, then each log's last 24 hours. */
+// Named one by one, so that nothing else of a record can come along.
+const STEPS = [
+  'arriveMs',
+  'connectMs',
+  'attachMs',
+  'waitMs',
+  'accessMs',
+  'readMs',
+  'restMs',
+  'drawMs',
+  'bytes',
+];
+const word = (value: unknown) =>
+  typeof value === 'string' && /^[a-z-]{1,20}$/.test(value) ? value : 'unknown';
+
+/** see docs/specs/2026-12-26-observability.md §12 */
+function slowestOpens(lines: Line[]): string {
+  const opens = lines.flatMap(({ at, fields }) => {
+    const data = fields?.event === 'load.opened' ? fields.attributes : undefined;
+    return typeof data?.durationMs === 'number' ? [{ at, ms: data.durationMs, data }] : [];
+  });
+  if (!opens.length) return '(none)';
+  const shown = opens
+    .sort((a, b) => b.ms - a.ms || b.at - a.at)
+    .slice(0, MAX_OPENS)
+    .map(({ at, ms, data }) => {
+      const steps = STEPS.flatMap((name) =>
+        typeof data[name] === 'number' ? [`${name} ${data[name]}`] : [],
+      );
+      const where = data.where === 'other' ? 'another machine' : 'this machine';
+      const failed = data.result === 'failed' ? ', failed' : '';
+      return `${ms} ms  ${word(data.kind)}, ${where}${failed} (${steps.join(', ')}) ${new Date(at).toISOString()}`;
+    });
+  return [
+    ...shown,
+    'restMs is what is left of the wait: the network, and any wait on the other machine before it starts and after it is done.',
+  ].join('\n');
+}
+
+/** Errors by group and the slowest opens, then each log's last 24 hours. */
 export function diagnosticsBody(logs: DiagnosticsLog[], now: number): string {
   const all: Line[] = [];
   const sections = logs.map((log): [string, string] => {
@@ -155,7 +195,11 @@ export function diagnosticsBody(logs: DiagnosticsLog[], now: number): string {
     const there = fs.existsSync(log.path);
     return [log.name, there ? '(nothing in the last 24 hours)' : '(missing)'];
   });
-  return [['errors, last 24 hours', errorGroups(all)], ...sections]
+  return [
+    ['errors, last 24 hours', errorGroups(all)],
+    ['slowest opens, last 24 hours', slowestOpens(all)],
+    ...sections,
+  ]
     .map(([name, text]) => `\n=== ${name} ===\n${text}\n`)
     .join('');
 }

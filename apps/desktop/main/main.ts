@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { recordCrashes } from '@conduit/node-support/record-crashes';
-import { cloudTrace } from '@conduit/node-support/trace';
+import { cloudTrace, withTrace } from '@conduit/node-support/trace';
 import { hostPlatformOf } from '@conduit/node-support/workbench/lsp-search-context';
 
 import type { FolderCalls } from '@conduit/protocol/network/folders';
@@ -2160,7 +2160,7 @@ app.whenReady().then(() => {
         case 'log': {
           // Back-compatible: a bare {type:'log', message} defaults to info / scope 'renderer'.
           const level = m.level && m.level !== 'off' ? m.level : 'info';
-          log[level](m.scope ?? 'renderer', m.message, m.data);
+          withTrace(m.traceId, () => log[level](m.scope ?? 'renderer', m.message, m.data));
           break;
         }
         case 'revealLogs':
