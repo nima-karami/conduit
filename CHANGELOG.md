@@ -6,6 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- An agent can close every session it leads, on any of your machines, whoever opened it and also while it is not on screen. If you set **Close session** to ask, to never, or to work only while on screen, that still counts. Unsaved files still stop a close.
+- When an agent closes a session that has others below it, the answer names the ones that are still open. A list closes the lowest ones first, and can name sessions on other machines.
+
 ## [0.85.2] — 2026-12-28
 
 ### Fixed

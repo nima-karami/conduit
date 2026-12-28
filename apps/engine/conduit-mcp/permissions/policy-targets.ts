@@ -4,6 +4,7 @@ import type { PolicyTarget } from '@conduit/workspace/conduit-mcp/policy-types';
 import type { ToolName } from '@conduit/workspace/conduit-mcp/tool-policy';
 import { HUMAN_HANDLE } from '@conduit/workspace/conduit-mcp/types';
 import type { SessionOpener } from '@conduit/workspace/types';
+import { z } from 'zod';
 
 export interface PolicyTargetSession {
   id: string;
@@ -163,7 +164,13 @@ export function resolveTargets(
           ? deps.childrenOf(caller.sessionId)
           : [];
       const explicit = handleRefs([...oneString(args.session), ...strings(args.sessions)], deps);
-      return sessionTargets([...children, ...explicit]);
+      // As a lead on another machine asks: the way down may go on to sessions here. See led-close.ts.
+      const path = z.array(z.object({ session: z.string() })).safeParse(args.path).data ?? [];
+      const further = handleRefs(
+        path.map(({ session }) => session),
+        deps,
+      );
+      return sessionTargets([...children, ...explicit, ...further]);
     }
     case 'send_input':
     case 'read_screen':

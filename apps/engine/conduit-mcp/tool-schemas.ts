@@ -386,13 +386,18 @@ const APP_CONTROL_SCHEMAS: readonly ToolSchema[] = [
   {
     name: 'close_session',
     description:
-      'Close a Conduit session from list_sessions (handle or id), including your own. Refuses with unsaved_changes when it has unsaved files; nothing is closed then. Pass sessions (1–30 handles or ids) to close several, each reported on its own; children: true closes all your subagents.',
+      'Close a Conduit session from list_sessions (handle or id), including your own. Refuses with unsaved_changes when it has unsaved files; nothing is closed then. Pass sessions (1–30) to close several, the lowest in the tree first, each reported on its own; children: true closes your direct subagents. You can close every session below you, on any machine of your owner.',
     inputSchema: {
       ...OBJECT,
       properties: {
         session: SESSION_ADDRESS,
-        sessions: { type: 'array', items: SESSION, minItems: 1, maxItems: MAX_CLOSE_SESSIONS },
-        children: { type: 'boolean', description: 'true: all your subagents, not you.' },
+        sessions: {
+          type: 'array',
+          items: SESSION_ADDRESS,
+          minItems: 1,
+          maxItems: MAX_CLOSE_SESSIONS,
+        },
+        children: { type: 'boolean', description: 'true: your direct subagents, not you.' },
       },
     },
   },

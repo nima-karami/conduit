@@ -1,6 +1,7 @@
 // Node-free. The MCP host reads remote sessions through NetworkPort; the directory implementation
 // lives in apps/engine/network/tasks/network-port.ts.
 
+import type { SessionAddress } from '@conduit/protocol/network/directory';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import type { AttachmentSnapshot } from '@conduit/workspace/conduit-mcp/attachments';
 import type { Capabilities } from '@conduit/workspace/conduit-mcp/remote-principal';
@@ -108,6 +109,11 @@ export interface NetworkPort {
   }): Promise<Result<SendTaskMessageOutput>>;
   localTaskTarget?(handle: string, args: unknown): RoutedTarget | null;
   sessionTarget?(machine: string, session: string): RoutedTarget | null;
+  /** Every session in the directory that agents may see, ended ones too, and this machine's own id in it. */
+  tree?(): {
+    here: string;
+    sessions: (SessionAddress & { parent: SessionAddress | null })[];
+  } | null;
   hasPeer(machineId: string): boolean | null;
   remoteEntries(): RemoteEntry[];
   /**
@@ -248,6 +254,8 @@ export function routedIntentOf(tool: string, rawArgs: unknown): Result<RoutedInt
           { hint: 'pass session alone for a session on another machine' },
         ),
       };
+    if (tool === 'close_session' && asksAsLead(args))
+      return { ok: false, error: toolError('invalid_args', 'pass session alone') };
     return {
       ok: true,
       value: {
@@ -417,6 +425,10 @@ export function routedAskSummary(
     }
   }
 }
+
+/** What a machine adds to close_session for a lead (led-close.ts). An agent can't pass it itself. */
+export const asksAsLead = (args: unknown): boolean =>
+  typeof args === 'object' && args !== null && ('led' in args || 'path' in args);
 
 /** A control tool target naming another machine: orchestrate is v1 (NET §4.1), so say so plainly. */
 export function remoteTargetRefusal(target: string): ToolError | null {

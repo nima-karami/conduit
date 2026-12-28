@@ -154,7 +154,7 @@ import { readRegularSync } from '@conduit/workspace/open-regular';
 import { findPlace, placeOf } from '@conduit/workspace/place';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { COMMAND_AGENT_ID } from '@conduit/workspace/session-command';
-import { parentOf, type SessionParent } from '@conduit/workspace/session-parent';
+import { leadOf, parentOf, type SessionParent } from '@conduit/workspace/session-parent';
 import { PTY_SETTLE_MS } from '@conduit/workspace/timed-messages';
 import type { AgentDefinition, Session, SpawnSpec } from '@conduit/workspace/types';
 import { z } from 'zod';
@@ -205,6 +205,7 @@ import {
   NO_OWNER_WINDOW,
   SCOPE_UNAVAILABLE,
 } from './call-flow';
+import { type ClosePlan, createClosePlans } from './close-plan';
 import {
   type ControlCallContext,
   type ControlDeps,
@@ -221,6 +222,7 @@ import {
   type ToolCallContext,
   type ToolCallResult,
 } from './json-rpc';
+import { createLedClose, mayTryWithoutLeading } from './led-close';
 import { createMachineTools } from './machine-tools';
 import {
   awaitEnterVerdict,
@@ -245,6 +247,8 @@ import { captureTargets, resolveTargets, type TargetDeps } from './permissions/p
 import { createMessageStore, resetsThread, type StoreIo } from './permissions/store';
 import { createFsStoreIo } from './permissions/store-fs';
 import {
+  addressableName,
+  asksAsLead,
   isRoutedCall,
   type McpNetworkPort,
   machineTarget,
@@ -2739,6 +2743,80 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     },
     placeOf,
   });
+  const sameNetwork = (parent: SessionParent, here: string | null): SessionParent =>
+    parent.machine === here ? { machine: null, session: parent.session } : parent;
+  const ledClose = createLedClose({
+    here: () => deps.network?.tree?.()?.here ?? null,
+    exists: (id) => deps.sessions.get(id) !== undefined,
+    leadOf(id) {
+      const s = deps.sessions.get(id);
+      return s ? leadOf(s) : null;
+    },
+    leadElsewhere: ({ machine, session }) =>
+      deps.network?.tree?.()?.sessions.find((s) => s.machine === machine && s.session === session)
+        ?.parent ?? null,
+    owns: (machine) =>
+      deps.network?.ownMachines().some(({ machineId }) => machineId === machine) ?? false,
+    machineName: (machine) => deps.network?.ownLinkName(machine) ?? machine,
+    async ask(machine, args, from, signal) {
+      const handle = handleOf(from);
+      if (!deps.network || !handle)
+        return {
+          ok: false,
+          error: networkToolError('signed_out', 'Sign in to use other machines.'),
+        };
+      return deps.network.call(machine, 'close_session', args, handle, signal);
+    },
+  });
+  const planClose = createClosePlans({
+    led: ledClose,
+    exists: (id) => deps.sessions.get(id) !== undefined,
+    seen() {
+      const here = listedSessions().map(({ session: s, handle }) => ({
+        machine: null,
+        session: s.id,
+        name: handle,
+        parent: parentOf(s),
+      }));
+      const tree = deps.network?.tree?.();
+      if (!tree) return here;
+      const machines = deps.network?.listMachines() ?? [];
+      const away = tree.sessions
+        .filter(({ machine }) => machine !== tree.here)
+        .map(({ machine, session, parent }) => {
+          const known = machines.find((m) => m.machine_id === machine);
+          return {
+            machine,
+            session,
+            name: routedName(session, known ? addressableName(machines, known) : machine),
+            parent,
+          };
+        });
+      return [...here, ...away].map((s) => ({
+        ...s,
+        parent: s.parent && sameNetwork(s.parent, tree.here),
+      }));
+    },
+    find(ref) {
+      const local = listedSessions().find(
+        ({ session: s, handle }) => handle === ref || s.id === ref,
+      );
+      if (local) return { machine: null, session: local.session.id };
+      const asked = parseAddress(ref);
+      if (!asked?.machine || !deps.network) return null;
+      const machine = machineTarget(deps.network, asked.machine);
+      return machine.ok ? { machine: machine.value.machineId, session: asked.handle } : null;
+    },
+    async askPlain({ machine, session }, from, signal) {
+      const handle = handleOf(from);
+      if (!deps.network || !machine || !handle)
+        return {
+          ok: false,
+          error: networkToolError('signed_out', 'Sign in to use other machines.'),
+        };
+      return deps.network.call(machine, 'close_session', { session }, handle, signal);
+    },
+  });
   const ownerPermissions = createOwnerPermissions({
     policy: policyService,
     requests: requestService,
@@ -2783,6 +2861,22 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     args: unknown,
     ctx: CallContext,
   ): Promise<ToolCallResult | null> => {
+    let refused = false;
+    const first = await callOnce(sessionId, name, args, ctx, () => {
+      refused = true;
+    });
+    // The other machine is older, or doesn't know the caller as its lead: then as any other agent.
+    return refused && first ? callOnce(sessionId, name, args, ctx) : first;
+  };
+
+  const callOnce = async (
+    sessionId: string | null,
+    name: string,
+    args: unknown,
+    ctx: CallContext,
+    /** Without it, close_session doesn't try as a lead. */
+    leadRefused?: () => void,
+  ): Promise<ToolCallResult | null> => {
     // Before the first await: a notifications/cancelled read right after this line must find it.
     const inflight = flow.begin({ connId: ctx.connId, requestId: ctx.requestId });
     const startedAt = now();
@@ -2794,9 +2888,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       committed: SealedPolicyTrace | null;
       terminal: SealedPolicyTrace | null;
     } = { current: null, spent: false, immediateTrace: null, committed: null, terminal: null };
+    let closing: ClosePlan | null = null;
+    let asLead = false;
     try {
       const handle = sessionId ? handleOf(sessionId) : undefined;
-      const result = await (async (): Promise<Result<StructuredOutput> | null> => {
+      const answered = await (async (): Promise<Result<StructuredOutput> | null> => {
         // The core refused names outside the catalog already; this only narrows the type.
         if (!isToolName(name)) {
           return { ok: false, error: toolError('invalid_args', `unknown tool: ${name}`) };
@@ -2831,7 +2927,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         );
         const { targets } = pathSnapshot;
         const traceable = traceableSingle(name, rawArgs, targets);
-        const policyInput = {
+        const unled = {
           principal,
           tool: name,
           targets,
@@ -2843,13 +2939,30 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               rawArgs.to.length > 0 &&
               rawArgs.to.every((recipient) => recipient === HUMAN_HANDLE)),
         };
+        const windowId = judgedWindow(sessionId, name);
+        const plan = name === 'close_session' ? planClose(sessionId, rawArgs) : null;
+        closing = plan;
+        let stricter = false;
+        if (plan?.led && leadRefused) {
+          const without = policyService.decide(unled);
+          const { decision, rule } = policyService.decide({ ...unled, led: true });
+          stricter = without.decision !== decision || without.rule.when !== rule.when;
+          // A call that names another machine skips the screen condition and the reach, so where a person
+          // set one of these, it goes the way it went before.
+          const seen = windowId !== null && deps.onScreen(windowId, sessionId);
+          const asBefore =
+            (plan.crosses?.targetAway && without.decision === 'allow') ||
+            rule.reach === 'self' ||
+            (rule.when === 'viewing' && !seen);
+          asLead = !(plan.crosses && asBefore);
+        }
+        const policyInput = asLead ? { ...unled, led: true } : unled;
         const captured = policyService.decideWithTrace(
           policyInput,
           deps.runtime.get(sessionId)?.generation ?? null,
         );
         const resolved = captured.decision;
         evaluated.current = { input: policyInput, decision: resolved };
-        const windowId = judgedWindow(sessionId, name);
         const gateMaster = deps.domain.messagingOn();
         const refused = gateToolCall({
           sessionId,
@@ -3065,6 +3178,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             principal: current,
             masterOn: deps.domain.messagingOn(),
             heldOverrides: held,
+            ...(asLead ? { led: plan?.still() } : {}),
           };
           const fresh = policyService.decideWithTrace(
             input,
@@ -3148,6 +3262,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
             inflight.startedAt +
             askBudgetMs(cliKindOfHandle(handle), wiredAtLaunch(sessionId)) -
             5_000,
+          ...(plan ? { close: plan.help(asLead, stricter) } : {}),
         };
         return flow.runControl<StructuredOutput>({
           inflight,
@@ -3243,6 +3358,15 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           },
         });
       })();
+      const result = closing && answered ? (closing as ClosePlan).withBelow(answered) : answered;
+      if (
+        asLead &&
+        closing &&
+        (closing as ClosePlan).crosses &&
+        result &&
+        mayTryWithoutLeading(result)
+      )
+        leadRefused?.();
       // spec 2026-10-30-conduit-mcp-tool-policy §2.4: no reply after notifications/cancelled.
       const cancelled = result === null || inflight.cancelled;
       deps.log.info('conduit-mcp', 'tool call', {
@@ -3912,6 +4036,69 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     };
   };
 
+  /** An agent on another machine closes what it leads: here, or through this machine on the next one. */
+  const prepareLedClose = async (
+    caller: Caller,
+    remote: RemoteCaller,
+    args: unknown,
+    ctx: ControlCallContext,
+  ): Promise<Result<Prepared<StructuredOutput>>> => {
+    const from = {
+      machine: remote.machineId,
+      session: remote.handle,
+      own: remote.trust === 'own',
+    };
+    const asked = ledClose.received(from, args);
+    const record = (result: Result<unknown>) =>
+      deps.log.info('conduit-mcp', 'close as a lead', {
+        caller: caller.handle,
+        ...(asked.ok
+          ? { target: asked.end.at === 'here' ? asked.end.session : asked.end.to.session }
+          : {}),
+        ...(asked.ok && asked.end.at === 'away'
+          ? { through: asked.end.from, next: asked.end.to.machine }
+          : {}),
+        result: result.ok ? 'closed' : result.error.code,
+      });
+    if (!asked.ok) {
+      record(asked);
+      return asked;
+    }
+    const { end } = asked;
+    const prepared: Result<Prepared<StructuredOutput>> =
+      end.at === 'here'
+        ? await app.prepareCloseSession(
+            caller,
+            { session: end.session },
+            { ...ctx, stillCurrent: () => ctx.stillCurrent() && asked.still() },
+          )
+        : ctx.reach === 'self'
+          ? { ok: false, error: toolError('out_of_reach', 'this tool may not act on that session') }
+          : {
+              ok: true,
+              value: {
+                summary: { tool: 'close_session', target: end.to.session },
+                routesUi: false,
+                release: () => undefined,
+                run: () => asked.forward(ctx.signal),
+              },
+            };
+    if (!prepared.ok) record(prepared);
+    if (!prepared.ok || 'done' in prepared.value) return prepared;
+    const call = prepared.value;
+    return {
+      ok: true,
+      value: {
+        ...call,
+        run: async () => {
+          const result = await call.run();
+          record(result);
+          return result;
+        },
+      },
+    };
+  };
+
   /** A tool for an agent on another machine of the signed-in network. */
   const runForAgent = async (
     from: SessionAddress & { own: boolean },
@@ -3949,6 +4136,21 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     args: unknown,
     ctx: ControlCallContext,
   ): Promise<Result<Prepared<StructuredOutput>>> => {
+    if (name === 'close_session' && caller.remote && asksAsLead(args))
+      return prepareLedClose(caller, caller.remote, args, ctx);
+    const single = name === 'close_session' ? ctx.close?.single : undefined;
+    if (single?.away) {
+      const { away } = single;
+      return Promise.resolve({
+        ok: true,
+        value: {
+          summary: { tool: 'close_session', target: single.name },
+          routesUi: false,
+          release: () => undefined,
+          run: () => away(ctx.signal),
+        },
+      });
+    }
     const routed = routedIntentOf(name, args);
     if (!routed.ok) return Promise.resolve(routed);
     if (routed.value !== null) return Promise.resolve(prepareRouted(caller, routed.value, ctx));

@@ -23,7 +23,7 @@ Your parent is the agent that directs your session: the one that opened it, unti
 - `wait_sessions` takes 1–20 `sessions` (handles, IDs, or `handle@machine` addresses) and one or more `until` conditions (`turn_end`, `exited`, `needs_you`, `message`). It returns when any condition matches. `timeout_s` defaults to 120; Conduit lowers it to fit your client's tool-call budget and reports the value it used in `clamped_to`.
 - `open_terminal` takes `path`, `command`, and optional `args` as argv. Both open tools default to `focus: true`, which can move the human away from your session and end on-screen access. `close_when_done: true` closes on process exit and removes its terminal output.
 - `read_screen` reads visible terminal text (60 lines by default, up to 200). A parent can see its subagent's raw screen. `send_input` types `text` or `keys` and asks the human by default. Set `submit: true` to send Enter after the input.
-- `close_session` takes one `session`, a batch via `sessions` (up to 30), or `children: true` for all your subagents. A session with unsaved files returns `unsaved_changes`. `focus_session` switches the human's view. `attach_folder` adds `path` to a session's roots (your session by default).
+- `close_session` takes one `session`, a batch via `sessions` (up to 30), or `children: true` for your direct subagents. You can close every session below you, on any machine of your owner, unless the human set a rule against it. A batch closes the lowest first. `note` in a result names sessions below it that are still open. A session with unsaved files returns `unsaved_changes`. `focus_session` switches the human's view. `attach_folder` adds `path` to a session's roots (your session by default).
 
 ## Files and views
 
@@ -34,7 +34,7 @@ Your parent is the agent that directs your session: the one that opened it, unti
 ## Other machines and permissions
 
 - `list_machines` shows this machine and the others of your network: their state, processors, memory and load, and the `freest` one that can start an agent. It ignores which machine has your repository or the right system. Call it again between starts.
-- Pass `machine` to `list_agents`, `open_session`, or `open_terminal` to run there. Use another machine's session address in `session` for `read_screen`, `send_input`, a single `close_session`, or `attach_folder`. Include such an address in `wait_sessions` to observe it.
+- Pass `machine` to `list_agents`, `open_session`, or `open_terminal` to run there. Use another machine's session address in `session` for `read_screen`, `send_input`, `close_session` (also in `sessions`), or `attach_folder`. Include such an address in `wait_sessions` to observe it.
 - To delegate, pass `parentTask` to `open_session` or to `send_message` for one agent. Use the task you received or `none` to start an independent task. Reuse `requestId` to retry. To ask your parent something, send a plain message without `parentTask`.
 - Actions on another machine also depend on your access there and that machine's rules. Respect approval and refusal results. Read the error's `hint` when present.
 
