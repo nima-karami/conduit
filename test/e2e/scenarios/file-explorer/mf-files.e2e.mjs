@@ -835,7 +835,8 @@ async function phaseTrust({ page, log }) {
   }
   writeFileSync(join(ciImage, 'go.mod'), 'module example.com/ci\n\ngo 1.21\n');
   writeFileSync(join(ciImage, 'main.go'), 'package main\n\nfunc main() {}\n');
-  await section(page, 'ci-image').locator('button[aria-label="Refresh ci-image"]').click();
+  await section(page, 'ci-image').locator('.files__bar-more').click();
+  await page.getByRole('menuitem', { name: 'Refresh ci-image', exact: true }).click();
   await rowIn(page, 'ci-image', 'main.go').first().waitFor({ state: 'attached', timeout: 10000 });
   await rowIn(page, 'ci-image', 'main.go').first().dblclick();
   const prompt = page.locator('.trust-prompt');

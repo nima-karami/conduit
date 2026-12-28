@@ -55,6 +55,7 @@ export const CHROME_STR = {
   },
   panelGroup: 'Side panel',
   searchInFiles: 'Search in files',
+  filesMenu: 'More for Files',
   statusBar: 'Session status',
   blockedStatus: (name: string, text: string) => `${name}: "\u2068${text}\u2069"`,
   agentSays: (text: string) => `Agent says: \u2068${text}\u2069`,

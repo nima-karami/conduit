@@ -160,8 +160,9 @@ try {
       );
       assert(await pollUntil(async () => row(await directory(), second)?.space === other, wait));
       const dashboard = await showAgents(page);
-      await dashboard.content.getByRole('button', { name: 'Group', exact: true }).click();
-      await page.getByRole('menuitemradio', { name: 'Space', exact: true }).click();
+      await dashboard.content.getByRole('button', { name: 'Sort and group', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Space', exact: true }).last().click();
+      await page.keyboard.press('Escape');
       const heading = (name) => dashboard.content.getByRole('row', { name, exact: true });
       await heading(title).waitFor();
       await heading(secondTitle).waitFor();

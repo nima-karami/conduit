@@ -155,14 +155,16 @@ describe('right pane Changes tab', () => {
 });
 
 describe('right pane Files tab', () => {
-  it('keeps the search field away until its title button asks, and puts it back on Escape', async () => {
+  it('keeps the search field away until its title’s menu asks, and puts it back on Escape', async () => {
     await render('files', 's1');
-    const button = host?.querySelector<HTMLButtonElement>('[aria-label="Search in files"]');
+    const button = host?.querySelector<HTMLButtonElement>('[aria-label="More for Files"]');
     const field = () => host?.querySelector<HTMLElement>('.search');
     expect(field()?.hidden).toBe(true);
     await act(async () => button?.click());
+    const row = document.querySelector<HTMLElement>('.ctxmenu__item');
+    expect(row?.textContent).toBe('Search in files');
+    await act(async () => row?.click());
     expect(field()?.hidden).toBe(false);
-    expect(button?.getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement?.tagName).toBe('TEXTAREA');
     await act(async () => {
       document.activeElement?.dispatchEvent(

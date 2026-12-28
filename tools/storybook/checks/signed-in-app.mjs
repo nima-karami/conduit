@@ -293,9 +293,9 @@ async function aClickLeavesNoRing(page, origin) {
 
 async function aSpaceHasItsMenu(page, origin) {
   await open(page, origin, `${dashboard}agents`);
-  await button(page, 'Group').click();
-  await page.getByRole('menuitemradio', { name: 'Space' }).click();
-  await page.getByRole('row', { name: 'shop', exact: true }).hover();
+  await button(page, 'Sort and group').click();
+  await page.getByRole('menuitemradio', { name: 'Space' }).last().click();
+  await page.keyboard.press('Escape');
   const more = button(page, 'More for shop');
   const menu = page.getByRole('menu');
   await more.click();

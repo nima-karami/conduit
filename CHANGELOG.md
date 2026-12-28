@@ -11,6 +11,10 @@ All notable user-facing changes to Conduit. Format follows
 - Conduit starts out of its logo: the logo runs into the top bar and the panels follow one after another, in 1.7 seconds. You can click and type from the first moment. A reload, a second window and reduced motion get a short fade.
 - Everything that loads looks the same: a soft outline of what is coming, under still water, that your content then rises through. A quick load shows nothing at all, and any click or key ends the effect at once.
 - A button that is busy keeps its words and shows a moving drop.
+- The buttons in a heading are always in sight, and only what you use often has one. The rest is in its **⋯** menu:
+  - **Agents**, **Machines** and **People** in Dashboard have a Search button, and one **Sort and group** menu. **Share** for a space is in the space's menu.
+  - **Search agents** is in the menu of the Agents panel, and **Search in files** in the one of Files.
+  - A folder in Files has **+** for a new file. **New folder** and **Refresh** are in its menu.
 - A terminal that connects for the first time shows Conduit's logo instead of saying "Reconnecting".
 
 ### Removed

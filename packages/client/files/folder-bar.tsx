@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import type { MenuState } from '../components/context-menu';
+import type { MenuItem, MenuState } from '../components/context-menu';
 import { hangOn } from '../components/menu-button';
-import { IconFolder, IconMore, IconPlus, IconRefresh } from '../icons';
+import { IconFolder, IconMore, IconPlus } from '../icons';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { RepoTagPill } from '../source-control/repo-picker-menu';
 import { fileNameOf } from './file-tree';
@@ -23,7 +23,8 @@ export interface FolderBarProps {
   /** The button whose menu is open, this bar's "…" or any other. */
   openOn: Element | null;
   onCloseMenu: () => void;
-  onMenu: (at: FolderMenuPlace) => void;
+  /** `first`: the bar's own actions, ahead of the folder's. */
+  onMenu: (at: FolderMenuPlace, first: MenuItem[]) => void;
 }
 
 export function FolderBar({
@@ -51,6 +52,11 @@ export function FolderBar({
     ? `New folder at root of ${label}`
     : `New folder in ${fileNameOf(createTarget)}`;
   const toggleLabel = `${collapsed ? 'Expand' : 'Collapse'} ${label}`;
+  const openMenu = (at: FolderMenuPlace) =>
+    onMenu(at, [
+      { label: newFolder, onClick: onNewFolder },
+      { label: `Refresh ${label}`, onClick: onRefresh },
+    ]);
   // Shift+F10 / the Menu key on any bar button opens the folder menu (spec §9).
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
@@ -58,7 +64,7 @@ export function FolderBar({
     if (!btn) return;
     e.preventDefault();
     const r = btn.getBoundingClientRect();
-    onMenu({ x: r.left, y: r.bottom, keyboard: true });
+    openMenu({ x: r.left, y: r.bottom, keyboard: true });
   };
   return (
     <div
@@ -67,7 +73,7 @@ export function FolderBar({
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        onMenu({ x: e.clientX, y: e.clientY, keyboard: false });
+        openMenu({ x: e.clientX, y: e.clientY, keyboard: false });
       }}
     >
       <button
@@ -94,30 +100,12 @@ export function FolderBar({
       </span>
       <button
         type="button"
-        className="iconbtn iconbtn--sm files__bar-extra"
-        title={`Refresh ${label}`}
-        aria-label={`Refresh ${label}`}
-        onClick={onRefresh}
-      >
-        <IconRefresh size={14} />
-      </button>
-      <button
-        type="button"
-        className="iconbtn iconbtn--sm files__bar-extra"
+        className="iconbtn iconbtn--sm"
         title={newFile}
         aria-label={newFile}
         onClick={onNewFile}
       >
         <IconPlus size={15} />
-      </button>
-      <button
-        type="button"
-        className="iconbtn iconbtn--sm files__bar-extra"
-        title={newFolder}
-        aria-label={newFolder}
-        onClick={onNewFolder}
-      >
-        <IconFolder size={15} />
       </button>
       <button
         ref={setMore}
@@ -132,7 +120,7 @@ export function FolderBar({
           e.stopPropagation();
           if (menuOpen) return onCloseMenu();
           // detail 0 = keyboard activation (Enter/Space) → start the menu highlighted.
-          onMenu({ ...hangOn(e.currentTarget), keyboard: e.detail === 0 });
+          openMenu({ ...hangOn(e.currentTarget), keyboard: e.detail === 0 });
         }}
       >
         <IconMore size={14} />

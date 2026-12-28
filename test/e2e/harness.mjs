@@ -1114,7 +1114,8 @@ export async function openFileSearch(page) {
   const box = page.locator('.search__inputbox textarea').first();
   await box.waitFor({ state: 'attached', timeout: 15000 });
   if (!(await box.isVisible())) {
-    await page.locator('#right-pane button[aria-label="Search in files"]').click();
+    await page.locator('#right-pane button[aria-label="More for Files"]').click();
+    await page.getByRole('menuitem', { name: 'Search in files', exact: true }).click();
   }
   await box.waitFor({ state: 'visible', timeout: 5000 });
   return box;
@@ -1146,14 +1147,24 @@ export async function selectSpace(page, key) {
   );
 }
 
-/** Reveal the sidebar's Filter sessions input through Search agents and fill it. */
-export async function filterAgents(page, text) {
+/** The ⋯ of the sidebar's Agents heading; its name says when the view was changed. */
+export const agentsMenuButton = (page) =>
+  page.locator('.sidebar button[aria-label^="Agents view options"]');
+
+/** Bring out the sidebar's Filter sessions input through the Agents heading's ⋯ menu. */
+export async function searchAgents(page) {
   const input = page.locator('input.sessbar__filter');
   if (!(await input.isVisible())) {
-    await page.getByRole('button', { name: 'Search agents', exact: true }).click();
+    await agentsMenuButton(page).click();
+    await page.getByRole('menuitem', { name: 'Search agents', exact: true }).click();
     await input.waitFor({ state: 'visible', timeout: 5000 });
   }
-  await input.fill(text);
+  return input;
+}
+
+/** Bring out the sidebar's Filter sessions input and fill it. */
+export async function filterAgents(page, text) {
+  await (await searchAgents(page)).fill(text);
 }
 
 /** The parent chain of a session, outermost first, from the renderer's own state. */

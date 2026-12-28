@@ -189,9 +189,8 @@ await runScenario('liquid-dropdown', async ({ app, page }) => {
   assert(await more.evaluate((element) => element === document.activeElement), 'focus is back');
   await motionAtRest(page, 'Escape in the menu');
 
-  // A row's "…" shows only under the pointer, and it and its row stay while the menu is open.
+  // A row's "…" and its row stay as they are while the menu is open.
   const bar = page.locator('.files__bar').first();
-  await bar.hover();
   const kebab = bar.locator('.files__bar-more');
   const corner = await kebab.boundingBox();
   const on = [corner.x + corner.width / 2, corner.y + corner.height / 2];

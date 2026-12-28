@@ -3,7 +3,15 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { evaluateMain, finishScenario, fixtureMkdtemp, phase, pollUntil } from '../../harness.mjs';
+import {
+  agentsMenuButton,
+  evaluateMain,
+  finishScenario,
+  fixtureMkdtemp,
+  phase,
+  pollUntil,
+  searchAgents,
+} from '../../harness.mjs';
 import {
   agentRow,
   button,
@@ -101,10 +109,8 @@ async function agentList(page, local, remote) {
       (await sidebar.locator('button[data-space-id="all"] .space__count').innerText()) === '2',
     'the All count does not say 2',
   );
-  const search = button(sidebar, 'Search agents');
-  await visibleControl(page, search, 'Search agents');
-  await search.click();
-  const filter = sidebar.getByRole('textbox', { name: 'Filter sessions', exact: true });
+  await visibleControl(page, agentsMenuButton(page), 'Agents menu');
+  const filter = await searchAgents(page);
   await filter.fill(remote.name);
   await agentRow(page, local.id).waitFor({ state: 'detached' });
   await agentRow(page, remote.id).waitFor();

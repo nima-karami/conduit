@@ -612,25 +612,27 @@ export function FilesView({
     scrollTo,
     menuButton,
     closeMenu: () => setMenu(null),
-    openFolderMenu(section, at) {
+    openFolderMenu(section, at, first) {
+      const items = buildFolderMenuItems(
+        section,
+        {
+          makeHome: mayAdd ? () => void actions.makeHome(section) : undefined,
+          reveal: canUseLocalFileManager(section.path) ? () => revealPath(section.path) : undefined,
+          copyPath: () => {
+            copyToClipboard(clipboardPathText(section.path));
+            announce(STR.copiedPath);
+          },
+          remove: () => void removeFolder(section),
+          addFolder: mayAdd ? addFolder : undefined,
+        },
+        rendererPlatform,
+      );
       setMenu({
         ...at,
-        items: buildFolderMenuItems(
-          section,
-          {
-            makeHome: mayAdd ? () => void actions.makeHome(section) : undefined,
-            reveal: canUseLocalFileManager(section.path)
-              ? () => revealPath(section.path)
-              : undefined,
-            copyPath: () => {
-              copyToClipboard(clipboardPathText(section.path));
-              announce(STR.copiedPath);
-            },
-            remove: () => void removeFolder(section),
-            addFolder: mayAdd ? addFolder : undefined,
-          },
-          rendererPlatform,
-        ),
+        items: [
+          ...first,
+          ...items.map((it, n) => (n === 0 ? { ...it, separatorBefore: true } : it)),
+        ],
       });
     },
   };

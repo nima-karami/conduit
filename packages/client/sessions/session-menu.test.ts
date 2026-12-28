@@ -282,7 +282,7 @@ describe('buildSessionMenu — entries, order and separators', () => {
       (i): i is MenuItem => !i.disabled && i.onClick !== undefined,
     );
     const rect = { left: 1, top: 2, right: 3, bottom: 4, width: 2, height: 2 };
-    for (const item of items) item.onClick({ rect });
+    for (const item of items) item.onClick({ rect, byMouse: true });
     expect(calls.map((c) => c.action)).toEqual([
       'select',
       'pin',
@@ -307,7 +307,7 @@ describe('buildSessionMenu — entries, order and separators', () => {
     ]);
     // Every SessionMenuAction has an entry, so nothing the card carried is unreachable.
     expect([...new Set(calls.map((c) => c.action))].sort()).toEqual([...ACTIONS].sort());
-    expect(calls.find((c) => c.action === 'moveSpace')?.arg).toEqual({ rect });
+    expect(calls.find((c) => c.action === 'moveSpace')?.arg).toEqual({ rect, byMouse: true });
     expect(items.map((i) => i.icon)).toEqual(calls.map((c) => `icon:${c.action}`));
   });
 

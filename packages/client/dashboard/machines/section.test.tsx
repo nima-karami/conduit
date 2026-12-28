@@ -297,8 +297,10 @@ describe('the list', () => {
 
   it('groups by person', async () => {
     await show();
-    await click(named('Group'));
-    await click(named('Person', menu()));
+    await click(named('Sort and group'));
+    const group = [...menu().querySelectorAll('.viewmenu__section')][1] as HTMLElement;
+    expect(group.querySelector('.viewmenu__label')?.textContent).toBe('Group');
+    await click(named('Person', group));
     expect([...document.querySelectorAll('.dtable__group h2')].map(text)).toEqual(['Sam', 'You']);
     expect(cell('Mac', 'person')).toBeNull();
   });
@@ -773,8 +775,7 @@ describe('the list', () => {
 
   it('nothing matches, and Clear filters brings them back', async () => {
     await show();
-    await click(named('More', main()));
-    await click(named('Search', menu()));
+    await click(named('Search', main()));
     await type(document.querySelector('.dash input') as HTMLElement, 'zzz');
     expect(text(main())).toContain('Nothing matches');
     await click(named('Clear filters'));

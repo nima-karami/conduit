@@ -1,10 +1,10 @@
 import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
 import { formatStateAge } from '@conduit/workspace/sidebar-state';
-import { Monitor, Server, UserPlus } from 'lucide-react';
+import { Monitor, Server } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ProgramMark } from '../../agent-marks/live-mark';
 import { PersonMark } from '../../components/person-mark';
-import { useDialogs, useDirectory, useNavigation } from '../../shell/seams';
+import { useDirectory, useNavigation } from '../../shell/seams';
 import type { Column } from '../table/columns';
 import { DataTable, type TableGroup } from '../table/data-table';
 import type { TableSort } from '../table/table-view';
@@ -50,33 +50,19 @@ function useNow(): number {
 }
 
 function SpaceTools({ space, actions }: { space: Space; actions: AgentActions }) {
-  const { share } = useDialogs();
-  const me = useDirectory()?.me;
   const known = useDirectory()?.people ?? [];
   const people = [...new Set([space.owner, ...space.people])];
   return (
     <>
-      {/* Ahead of the people, so that nothing moves when they show. */}
-      <span className="agents-page__tools">
-        {space.owner === me && (
-          <button
-            type="button"
-            className="iconbtn"
-            title={AGENTS_STR.shareSpace(space.name)}
-            aria-label={AGENTS_STR.shareSpace(space.name)}
-            onClick={() => share({ kind: 'space', id: space.id })}
-          >
-            <UserPlus size={16} aria-hidden />
-          </button>
-        )}
-        <NewAgentIn space={space} />
-        <SpaceMenu space={space} actions={actions} />
-      </span>
       <span className="agents-page__people">
         {people.map((id) => {
           const person = known.find((entry) => entry.id === id);
           return person && <PersonMark key={id} person={person} />;
         })}
+      </span>
+      <span className="agents-page__tools">
+        <NewAgentIn space={space} />
+        <SpaceMenu space={space} actions={actions} />
       </span>
     </>
   );

@@ -237,14 +237,9 @@ describe('agent row CSS', () => {
     expect(rule('.session--active')).toContain('background: var(--state-sel-bg)');
   });
 
-  it('the row actions and the head menu are reachable by keyboard focus, not only hover', () => {
-    for (const selector of [
-      '.session:focus-within .session__acts',
-      '.sidebar:focus-within .sidebar__more',
-    ])
-      expect(rule(selector), selector).toBeTruthy();
+  it('the row actions are reachable by keyboard focus, not only hover', () => {
+    expect(rule('.session:focus-within .session__acts')).toBeTruthy();
     expect(rule('.session:focus-within .session__kill')).toContain('opacity: 1');
-    expect(rule('.sidebar:focus-within .sidebar__more')).toContain('opacity: 1');
   });
 
   it('the old card surfaces are gone', () => {

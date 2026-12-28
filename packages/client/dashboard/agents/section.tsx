@@ -15,7 +15,7 @@ import { useWindowSize } from '../../shell/window-size';
 import { PasskeyOffer } from '../../sign-in/passkey-offer';
 import { CloudPage } from '../cloud-page';
 import { TABLE_STR } from '../table/table-strings';
-import { columnChoices } from '../table/table-view';
+import { columnChoices, sortChoice } from '../table/table-view';
 import { useAgentActions } from './agent-actions';
 import { AgentBlocks, AgentGroups } from './agent-groups';
 import { AgentTable } from './agent-table';
@@ -25,7 +25,7 @@ import { agentFilter, viewChoices } from './filters';
 import { NewSpaceDialog } from './new-space';
 import { readSpaceLibrary, type SpaceItem } from './space-library';
 import { type SpaceLibrary, SpacePage } from './space-page';
-import { COLUMNS, GROUPINGS, type GroupId, tableGroups } from './table-model';
+import { COLUMNS, type ColumnId, GROUPINGS, type GroupId, tableGroups } from './table-model';
 import { usePageView } from './table-view-store';
 import './agents.css';
 import { Loading } from '../../loading/loading';
@@ -268,6 +268,9 @@ const useView: Section['useView'] = (place) => {
         ? viewChoices(pageView.list, (list) => setPageView({ ...pageView, list }))
         : {
             table: {
+              sort: sortChoice<ColumnId>(['name', ...columns], AGENTS_STR.columns, sort, (next) =>
+                setPageView({ ...pageView, sort: next }),
+              ),
               group: {
                 value: grouped,
                 options: GROUPINGS.filter((value) => !(onSpace && value === 'space')).map(

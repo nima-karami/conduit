@@ -944,25 +944,6 @@ body.resizing .panel__resize::after {
   align-items: center;
   margin-inline: auto 1px;
 }
-/* A head's ⋯ waits for the pane to be used; a changed view or an open menu keeps it in sight. It
-   keeps its box, so showing it moves nothing. */
-.sidebar__more {
-  display: flex;
-  opacity: 0;
-  pointer-events: none;
-}
-.sidebar:hover .sidebar__more,
-.sidebar:focus-within .sidebar__more,
-.sidebar__more:has(> [data-on], > [aria-expanded="true"]) {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: none) {
-  .sidebar__more {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
 /* Shared muted panel title label (Sessions, Explorer, etc.). Case and tracking come from the
    label tokens. */
 .panel-title {
@@ -3571,12 +3552,6 @@ body.gh-resizing {
   background: var(--panel);
   font-size: calc(13px * var(--font-scale));
 }
-@media (hover: hover) {
-  .session-bar:not(:hover, :focus-within) .session-bar__session:not([aria-expanded="true"]) {
-    opacity: 0;
-    pointer-events: none;
-  }
-}
 .session-bar button:where(:not(.btn)) {
   display: inline-flex;
   align-items: center;
@@ -6085,13 +6060,6 @@ body.gh-resizing {
 .files__bar:has(> .files__bar-more[aria-expanded="true"]) {
   background-color: var(--state-hover-bg);
 }
-/* The folder's actions are drawn on the row in use. Opacity, so Tab still reaches them. */
-@media (hover: hover) {
-  .files__bar:not(:hover, :focus-within) > :is(.files__bar-extra, .files__bar-more) {
-    opacity: 0;
-    pointer-events: none;
-  }
-}
 .files-section + .files-section {
   margin-top: 12px;
 }
@@ -6105,16 +6073,8 @@ body.gh-resizing {
   color: var(--text-faint);
   font-weight: 400;
 }
-/* The folder name is what tells two bars apart, so on a narrow bar it wins over the controls:
-   as in VS Code's section headers, Refresh / New file / New folder only show while the bar is
-   hovered or holds focus (the collapse chevron, always shown and first in tab order, is how the
-   keyboard gets in). Narrower still, the tag goes too — its word stays as accessible text, and
-   the home folder is always the first bar. */
-@container files-bar (max-width: 280px) {
-  .files__bar:not(:hover, :focus-within) > .files__bar-extra {
-    display: none;
-  }
-}
+/* The folder name is what tells two bars apart, so on a narrow bar the tag goes: its word stays as
+   accessible text, and the home folder is always the first bar. */
 @container files-bar (max-width: 200px) {
   .files__root > .repo-head__tag {
     position: absolute;

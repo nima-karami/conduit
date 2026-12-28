@@ -16,7 +16,7 @@ import {
 } from '../../shell/seams';
 import { useWindowSize } from '../../shell/window-size';
 import { TABLE_STR } from '../table/table-strings';
-import { columnChoices, type TableView } from '../table/table-view';
+import { columnChoices, sortChoice, type TableView } from '../table/table-view';
 import { ACTIVITY_GROUPS, activityRows } from './activity-model';
 import { type ActivityKind, describe, kindOf } from './activity-text';
 import { Everyone } from './everyone';
@@ -112,6 +112,7 @@ const drawn = <C extends string>(
 function tableTools<C extends string, G extends string>({
   view,
   change,
+  fixed,
   columns,
   labels,
   groups,
@@ -121,6 +122,8 @@ function tableTools<C extends string, G extends string>({
 }: {
   view: TableView<C, G>;
   change(view: TableView<C, G>): void;
+  /** The columns that are always drawn. */
+  fixed: readonly C[];
   /** Those that can be hidden. */
   columns: readonly C[];
   labels: Record<C, string>;
@@ -131,6 +134,12 @@ function tableTools<C extends string, G extends string>({
 }): Pick<SectionHeader, 'table' | 'menu'> {
   return {
     table: {
+      sort: sortChoice(
+        [...fixed, ...drawn(columns, view.hidden, view.group)],
+        labels,
+        view.sort,
+        (sort) => change({ ...view, sort }),
+      ),
       group: {
         value: view.group,
         options: groups.map((value) => ({ value, label: groupLabels[value] })),
@@ -246,6 +255,7 @@ const useView: Section['useView'] = (place) => {
               ...tableTools({
                 view: rolesView,
                 change: setRolesView,
+                fixed: ['role'],
                 columns: hideable,
                 labels: ROLES_STR.columns,
                 groups: ROLE_GROUPS,
@@ -307,6 +317,7 @@ const useView: Section['useView'] = (place) => {
           : tableTools({
               view: activityView,
               change: setActivityView,
+              fixed: ['person', 'what'],
               columns: hideable,
               labels: ACTIVITY_STR.columns,
               groups: ACTIVITY_GROUPS,
@@ -411,6 +422,7 @@ const useView: Section['useView'] = (place) => {
         : tableTools({
             view: peopleView,
             change: setPeopleView,
+            fixed: ['name'],
             columns: hideable,
             labels: STR.columns,
             groups: PEOPLE_GROUPS,

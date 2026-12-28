@@ -15,7 +15,7 @@ import {
 } from 'react';
 import type { ActiveTarget } from '../active-target';
 import { fsMutate, post, subscribe } from '../bridge';
-import type { MenuState } from '../components/context-menu';
+import type { MenuItem, MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
 import { useRemovable } from '../components/row-removal';
 import type { OpenMode } from '../editor/docs';
@@ -126,7 +126,7 @@ export interface FilesPaneApi {
   announce(msg: string): void;
   /** Brings the row at this absolute content offset of the shared scroller into view. */
   scrollTo(top: number): void;
-  openFolderMenu(section: FolderSectionModel, at: FolderMenuPlace): void;
+  openFolderMenu(section: FolderSectionModel, at: FolderMenuPlace, first: MenuItem[]): void;
   /** The button whose menu is open. */
   menuButton: Element | null;
   closeMenu(): void;
@@ -979,7 +979,7 @@ export function FolderSection({
         onNewFolder={() => startCreate(createTarget, 'dir')}
         openOn={pane.menuButton}
         onCloseMenu={pane.closeMenu}
-        onMenu={(at) => pane.openFolderMenu(section, at)}
+        onMenu={(at, first) => pane.openFolderMenu(section, at, first)}
       />
       {!collapsed && (
         <div

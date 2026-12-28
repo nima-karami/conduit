@@ -19,7 +19,7 @@ import { useWindowSize } from '../../shell/window-size';
 import { useAgentActions } from '../agents/agent-actions';
 import { CloudPage } from '../cloud-page';
 import { TABLE_STR } from '../table/table-strings';
-import { columnChoices } from '../table/table-view';
+import { columnChoices, sortChoice } from '../table/table-view';
 import { AddMachine } from './add-machine';
 import { LockedMachine } from './locked-machine';
 import { isOpen, type OpenMachine, runningAgents } from './machine-list';
@@ -249,6 +249,9 @@ const useView: Section['useView'] = (place) => {
         }
       : {
           table: {
+            sort: sortChoice<ColumnId>(['name', ...columns], MACHINES_STR.columns, sort, (next) =>
+              setView({ ...view, sort: next }),
+            ),
             group: grouping,
             columns: columnChoices(
               TABLE_STR.columns,
