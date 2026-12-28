@@ -6,18 +6,20 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Conduit's log now records how long files, folders, diffs, the Changes list, terminals and agents take to open, on this machine and on others, and which step took the time. **Copy diagnostics** lists the ten slowest of the day. Names, paths and contents are left out, and the log stays on your computer.
+- Settings → About lets you choose the versions this computer is offered. **Stable** is as before. **Preview** brings every change soon after it is made, and something may break. A Preview shows its label at the version, and What's new shows its notes.
+
+### Changed
+
+- **Reset all** in Settings now resets only your preferences, and says so. It no longer clears this computer's name, turns agent messaging back on, or brings back Conduit's permission rules that you removed from an agent's settings.
+
 ### Fixed
 
 - On a Mac, a file that changes just as Conduit opens or closes a project no longer stays out of date in the file tree or in Changes.
 - Code navigation no longer keeps an old view of a file when Conduit could have missed a change to it. Conduit then looks through the folder and tells the language server what is different.
 - A signed-in machine still learns of changes to spaces, machines and sessions while its disk is full. Before, it kept the old list until the change could be saved.
-### Added
-
-- Conduit's log now records how long files, folders, diffs, the Changes list, terminals and agents take to open, on this machine and on others, and which step took the time. **Copy diagnostics** lists the ten slowest of the day. Names, paths and contents are left out, and the log stays on your computer.
-- **Reset all** in Settings now resets only your preferences, and says so. It no longer clears this computer's name, turns agent messaging back on, or brings back Conduit's permission rules that you removed from an agent's settings.
-### Added
-
-- Settings → About lets you choose the versions this computer is offered. **Stable** is as before. **Preview** brings every change soon after it is made, and something may break. A Preview shows its label at the version, and What's new shows its notes.
 
 ## [0.85.2] — 2026-12-28
 
