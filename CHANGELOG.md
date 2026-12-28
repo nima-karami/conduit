@@ -10,6 +10,7 @@ All notable user-facing changes to Conduit. Format follows
 
 - **Copy diagnostics** now starts with what went wrong, grouped and counted, and holds the last 24 hours of the app's, server's and supervisor's logs, and when the tray had a warning or an error.
 - Leaving Settings while `agents.json` or `limit-rules.json` is still being saved no longer leaves the question **Discard unsaved changes?** open. Once the file is saved, Conduit goes where you were going.
+- Going back from Settings no longer sometimes leaves a panel slowly sliding out of its place. It went on, and kept the graphics card busy, until the next change of page.
 - A crash of Conduit or its server now leaves a record in its log, and errors are recorded by type and place, without their text. One error that keeps repeating no longer fills the log.
 - Conduit's logs no longer grow without limit, and scrolling a terminal no longer fills the app's log. Each log keeps at most 25 MB and 30 days. Older ones are deleted the first time you start this version.
 - Passwords, tokens and keys are now hidden in the background service's log as well as the app's, including ones inside a message or a folder name. Your home folder is written as `~`, so its path no longer shows your user name.

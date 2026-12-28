@@ -162,6 +162,27 @@ describe('interrupted', () => {
     expectPage(sections, THREE);
   });
 
+  it('comes to rest whenever Settings is left', () => {
+    const settings = TWO;
+    const editor = [
+      THREE[0],
+      at('main', 287, 117, 1032, 845),
+      at('bottom', 287, 856, 1032, 888),
+      THREE[2],
+    ];
+    const moving: number[] = [];
+    for (let frames = 1; frames <= 70; frames++) {
+      const sections = standing(editor);
+      sections.turn(settings);
+      for (let i = 0; i < frames; i++) sections.step(1 / 60);
+      sections.turn(editor);
+      run(sections, 2.5);
+      if (sections.moving) moving.push(frames);
+      else expectPage(sections, editor);
+    }
+    expect(moving).toEqual([]);
+  });
+
   it('goes on from the shapes there are, at any moment and more than once', () => {
     for (const wait of [0.03, 0.14, 0.2, 0.3, 0.5])
       for (const [a, b, c] of [
