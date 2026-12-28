@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DirWatch, watchDir } from './watch-dir';
 
 vi.mock('node:worker_threads', { spy: true });
+vi.mock('node:fs', async (original) => {
+  const real = await original<typeof import('node:fs')>();
+  return { ...real, watch: vi.fn(real.watch) };
+});
 
 // A process of its own, so that it writes also while this one is busy with its watches.
 const WRITER = `
@@ -109,6 +113,72 @@ describe.skipIf(process.platform !== 'darwin')('watchDir on a Mac', () => {
     expect(gone).not.toHaveBeenCalled();
     warn.mockRestore();
   }, 20_000);
+
+  it('watches also when the program was moved or deleted while it runs', async () => {
+    const dir = folder('work');
+    const program = process.execPath;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.execPath = path.join(base, 'deleted', 'node');
+    vi.resetModules();
+    try {
+      const fresh = await import('./watch-dir');
+      const seen = new Set<string | null>();
+      open.push(fresh.watchDir(dir, { recursive: true }, (_, name) => seen.add(name), vi.fn()));
+      await wait(700);
+      fs.writeFileSync(path.join(dir, 'x'), 'x');
+      await vi.waitFor(() => expect(seen).toContain('x'), { timeout: 5000 });
+      expect(seen).not.toContain(null);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      process.execPath = program;
+      warn.mockRestore();
+    }
+  }, 10_000);
+
+  it('leaves no watch open that it could not finish opening, and has the folder read again', async () => {
+    const { watch: real } = await vi.importActual<typeof import('node:fs')>('node:fs');
+    const dir = folder('work');
+    const closed = vi.fn();
+    vi.mocked(fs.watch)
+      .mockImplementationOnce(((...args: Parameters<typeof real>) =>
+        real(...args).on('close', closed)) as typeof fs.watch)
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error('too many open files'), { code: 'EMFILE' });
+      });
+    const { seen } = watch(dir);
+    await vi.waitFor(() => expect(seen).toContain(null), { timeout: 5000 });
+    expect(closed).toHaveBeenCalledOnce();
+    fs.writeFileSync(path.join(dir, 'x'), 'x');
+    await vi.waitFor(() => expect(seen).toContain('x'), { timeout: 5000 });
+  }, 10_000);
+
+  it('tells of a change in a linked folder inside a watched one, or that one was missed', async () => {
+    const project = folder('project');
+    folder('elsewhere/deep');
+    fs.symlinkSync(path.join(base, 'elsewhere'), path.join(project, 'link'));
+    watch(project);
+    await wait(500);
+    for (const dir of [path.join(project, 'link', 'deep'), path.join(project, 'link')]) {
+      const { seen } = watch(dir);
+      fs.writeFileSync(path.join(dir, 'x'), 'x');
+      await vi.waitFor(() => expect(seen.has('x') || seen.has(null)).toBe(true), { timeout: 3000 });
+      await wait(500);
+      fs.writeFileSync(path.join(dir, 'y'), 'x');
+      await vi.waitFor(() => expect(seen).toContain('y'), { timeout: 3000 });
+    }
+  }, 10_000);
+
+  it('names what changes in a folder opened through a link as seen from that folder', async () => {
+    const src = folder('project/src');
+    fs.symlinkSync(src, path.join(base, 'link'));
+    watch(folder('project'));
+    await wait(500);
+    const { seen } = watch(path.join(base, 'link'));
+    fs.mkdirSync(path.join(src, 'a'));
+    fs.writeFileSync(path.join(src, 'a', 'x'), 'x');
+    await vi.waitFor(() => expect(seen).toContain('a/x'), { timeout: 5000 });
+    expect([...seen].filter((name) => name !== 'a' && name !== 'a/x')).toEqual([]);
+  }, 10_000);
 
   it('throws at once for a folder that is not there', () => {
     expect(() => watch(path.join(base, 'missing'))).toThrow('ENOENT');

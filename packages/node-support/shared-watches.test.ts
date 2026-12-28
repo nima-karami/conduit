@@ -10,7 +10,7 @@ import {
 
 interface Started {
   dirs: string[];
-  on: HelperEvents;
+  on: Omit<HelperEvents, 'live'> & { live(reals?: readonly string[]): void };
   finish: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
 }
@@ -26,7 +26,12 @@ function setup() {
   const watches = createSharedWatches(
     (places, on) => {
       const helper = { finish: vi.fn(), stop: vi.fn() };
-      started.push({ dirs: places.map((place) => place.dir), on, ...helper });
+      const dirs = places.map((place) => place.dir);
+      started.push({
+        dirs,
+        on: { ...on, live: (reals = dirs) => on.live(reals) },
+        ...helper,
+      });
       return helper;
     },
     ({ dir }, event) => {
@@ -200,6 +205,39 @@ it('tells a folder that has its own watch of a change once', () => {
     [1, 'change', 'index'],
   ]);
   expect(git.event.mock.calls).toEqual([['change', 'index']]);
+});
+
+it('has a folder read again that only seemed to be a part of a watched one', () => {
+  const { started, add, settle, goLive } = setup();
+  add('/work');
+  goLive();
+  const [linked, plain] = [add('/work/link/deep'), add('/work/src')];
+  settle();
+  started[1].on.live(['/work', '/elsewhere/deep', '/work/src']);
+  expect(linked.missed).toHaveBeenCalledOnce();
+  expect(plain.missed).not.toHaveBeenCalled();
+});
+
+it('has nothing read again in a project that was opened through a link', () => {
+  const { started, add, settle } = setup();
+  add('/link');
+  settle();
+  started[0].on.live(['/real']);
+  const inside = add('/link/src');
+  settle();
+  started[1].on.live(['/real', '/real/src']);
+  expect(inside.missed).not.toHaveBeenCalled();
+});
+
+it('has a linked folder read again that was asked for while a helper started', () => {
+  const { started, add, settle } = setup();
+  add('/work');
+  settle();
+  const linked = add('/work/link');
+  started[0].on.live(['/work']);
+  settle();
+  started[1].on.live(['/work', '/elsewhere']);
+  expect(linked.missed).toHaveBeenCalledOnce();
 });
 
 it('does not take a folder for a part of one with a longer or shorter name', () => {

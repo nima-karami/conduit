@@ -1,5 +1,4 @@
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import {
   type Bridge,
@@ -18,7 +17,8 @@ import {
  * Closing waits until the new stream runs, opening doesn't: closing one more tells that all are live.
  * Source text, because a file of its own would have to be shipped beside every program that watches.
  */
-const PROBE = path.dirname(process.execPath);
+/** Always there, unlike the program's own folder, which an update can move or delete. */
+const PROBE = '/';
 const HELPER = `
 const { parentPort, workerData } = require('node:worker_threads');
 const fs = require('node:fs');
@@ -38,12 +38,19 @@ workerData.places.forEach(({ dir, recursive }, place) => {
   }
 });
 fs.watch(workerData.probe).close();
-parentPort.postMessage({ live: true });
+const real = ({ dir }) => {
+  try {
+    return fs.realpathSync.native(dir);
+  } catch {
+    return ''; // Gone, which its watch tells.
+  }
+};
+parentPort.postMessage({ live: workerData.places.map(real) });
 parentPort.once('message', () => setTimeout(() => process.exit(), ${DRAIN_MS}));
 `;
 
 type Message =
-  | { live: true }
+  | { live: string[] }
   | { events: PlaceEvent[] }
   | { failed: number; code?: string; message: string };
 
@@ -57,7 +64,7 @@ function startHelper(places: readonly Place[], on: HelperEvents) {
   // A listener for messages holds the process, so this comes after it.
   worker.on('message', (message: Message) => {
     if ('events' in message) on.events(message.events);
-    else if ('live' in message) on.live();
+    else if ('live' in message) on.live(message.live);
     else
       on.failed(message.failed, Object.assign(new Error(message.message), { code: message.code }));
   });
@@ -78,7 +85,12 @@ const bridge: Bridge = ({ dir, recursive }, event, failed) => {
     watch.close();
     failed();
   });
-  fs.watch(PROBE).close();
+  try {
+    fs.watch(PROBE).close();
+  } catch (error) {
+    watch.close();
+    throw error;
+  }
   return watch;
 };
 

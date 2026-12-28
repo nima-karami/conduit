@@ -12,7 +12,8 @@ export interface Helper {
   stop(): void;
 }
 export interface HelperEvents {
-  live(): void;
+  /** With the real path of each place, which only a helper may look up: a slow disk holds up its thread. */
+  live(reals: readonly string[]): void;
   events(batch: PlaceEvent[]): void;
   /** This place can't be watched (any more). The others still are. */
   failed(place: number, error: NodeJS.ErrnoException): void;
@@ -37,10 +38,13 @@ export interface PlaceListener {
 interface Watcher extends Place, PlaceListener {
   key: string;
   bridge?: { close(): void; turn: number; torn: boolean };
+  /** It saw this one only through a place around it, as far as the names of the two tell. */
+  borrowed?: Run;
 }
 interface Run {
   places: readonly Place[];
   keys: Set<string>;
+  reals: readonly string[];
   helper?: Helper;
 }
 
@@ -88,6 +92,18 @@ export function createSharedWatches(
     !!run &&
     (run.keys.has(watcher.key) ||
       run.places.some((place) => run.keys.has(keyOf(place)) && contains(place, watcher)));
+
+  /** A watch tells nothing of what lies behind a link inside its folder. */
+  function behindLink(run: Run, watcher: Watcher) {
+    const { borrowed } = watcher;
+    const index = run.places.findIndex((place) => keyOf(place) === watcher.key);
+    if (!borrowed || index < 0) return false;
+    return !borrowed.places.some(
+      (place, i) =>
+        contains(place, watcher) &&
+        path.join(borrowed.reals[i], path.relative(place.dir, watcher.dir)) === run.reals[index],
+    );
+  }
 
   /** The bridges share one stream, which one more of them starts anew (see mac-watch.ts). */
   function bridge(watcher: Watcher) {
@@ -161,11 +177,11 @@ export function createSharedWatches(
       current = undefined;
       return;
     }
-    const run: Run = { places: [...places.values()], keys: new Set(places.keys()) };
+    const run: Run = { places: [...places.values()], keys: new Set(places.keys()), reals: [] };
     next = run;
     try {
       run.helper = start(run.places, {
-        live: () => becameLive(run),
+        live: (reals) => becameLive(run, reals),
         events: (batch) => deliver(run, batch),
         failed: (place, error) => fail(run, run.places[place], error),
         ended: (error) => ended(run, error),
@@ -175,8 +191,9 @@ export function createSharedWatches(
     }
   }
 
-  function becameLive(run: Run) {
+  function becameLive(run: Run, reals: readonly string[]) {
     if (run !== next) return;
+    run.reals = reals;
     next = undefined;
     finishing = current;
     current = run;
@@ -187,9 +204,10 @@ export function createSharedWatches(
         bridge(watcher);
         continue;
       }
-      const torn = watcher.bridge?.torn;
+      const unseen = watcher.bridge?.torn || behindLink(run, watcher);
       retire(watcher);
-      if (torn && watchers.has(watcher)) watcher.missed();
+      watcher.borrowed = run.keys.has(watcher.key) ? undefined : run;
+      if (unseen && watchers.has(watcher)) watcher.missed();
     }
     finishing?.helper?.finish();
     change();
@@ -255,6 +273,7 @@ export function createSharedWatches(
     add(place: Place, listener: PlaceListener): { close(): void } {
       const watcher: Watcher = { ...place, ...listener, key: keyOf(place) };
       if (!covers(current, watcher)) bridge(watcher);
+      else if (!current?.keys.has(watcher.key)) watcher.borrowed = current;
       watchers.add(watcher);
       change();
       return {
