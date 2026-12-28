@@ -5,6 +5,8 @@ import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
 const LATENCY_MS = 400;
+// Conduit takes an echo that comes later than this after the machine had the key for no proof.
+const PROOF_MS = 300;
 // Echoes each key as a shell does, and nothing at all while it asks for a password.
 const PROGRAM = String.raw`process.stdin.setRawMode(true);let line='',hidden=false;const out=s=>process.stdout.write(s);out('$ ');process.stdin.on('data',d=>{for(const c of d.toString()){if(c==='\r'){if(line==='login'){hidden=true;out('\r\nPassword: ')}else{out('\r\nGOT:'+(hidden?line.length:line)+'\r\n$ ');hidden=false}line=''}else if(c==='\x7f'){if(line){line=line.slice(0,-1);if(!hidden)out('\b \b')}}else if(c>=' '){line+=c;if(!hidden)out(c)}}})`;
 const LINE_EDITOR = {
@@ -34,14 +36,21 @@ function watchLine(id) {
   const layer = term.element.querySelector('.typing-overlay');
   const screen = term.element.querySelector('.xterm-screen');
   const seen = [];
-  window.__line = { seen, picture: '' };
+  const line = { seen, picture: '', received: '' };
+  window.__line = line;
+  const write = term.write.bind(term);
+  const decoder = new TextDecoder();
+  term.write = (data, done) => {
+    line.received += typeof data === 'string' ? data : decoder.decode(data, { stream: true });
+    write(data, done);
+  };
   let rows = [];
   term.onRender(() => {
     const { active } = term.buffer;
     rows = Array.from({ length: term.rows }, (_, y) =>
       active.getLine(active.viewportY + y).translateToString(),
     );
-    window.__line.picture = rows.join('\n');
+    line.picture = rows.join('\n');
   });
   const port = new MessageChannel();
   // After the frame's own callbacks, xterm's among them.
@@ -98,8 +107,23 @@ try {
 
       phase('the first letter proves that the program echoes');
       cloud.delayRelay(LATENCY_MS);
-      await page.keyboard.type('h');
-      assert(await shows('$ h'), 'The first letter never came back');
+      // A busy machine can echo too late, so the proof is the first letter that came back in time.
+      let line = '$ ';
+      let late = [];
+      for (const letter of 'hijkmn') {
+        const at = performance.now();
+        await page.keyboard.type(letter);
+        line += letter;
+        assert(await shows(line), 'A letter never came back');
+        const echoMs = performance.now() - at - 2 * LATENCY_MS;
+        if (echoMs < PROOF_MS) {
+          late = [];
+          break;
+        }
+        late.push(Math.round(echoMs));
+      }
+      assert.deepEqual(late, [], `This machine echoes no letter within ${PROOF_MS} ms`);
+      const text = `${line.slice(2)}ello`;
 
       phase('later letters show before the other computer has them');
       // Timed in the page: the test driver's own round trips are not part of what a person sees.
@@ -128,8 +152,8 @@ try {
       );
       assert.equal(shown.length, 4, 'A letter was not on screen in the frame after its key');
       assert(Math.max(...shown) < LATENCY_MS / 2, `Letters took ${shown} ms`);
-      assert(!early.some((l) => l.includes('$ hello')), 'The relay was not slow enough to tell');
-      assert(await shows('$ hello'), 'The other computer never echoed the text');
+      assert(!early.some((l) => l.includes(`$ ${text}`)), 'The relay was not slow enough to tell');
+      assert(await shows(`$ ${text}`), 'The other computer never echoed the text');
       const gone = () =>
         pollUntil(
           () =>
@@ -145,7 +169,7 @@ try {
       phase('a held key arrives whole, and Enter still sends the line');
       await page.keyboard.type('x'.repeat(40));
       await page.keyboard.press('Enter');
-      assert(await shows(`GOT:hello${'x'.repeat(40)}`), 'Joined keys were lost or changed');
+      assert(await shows(`GOT:${text}${'x'.repeat(40)}`), 'Joined keys were lost or changed');
 
       phase('a password is never drawn');
       await page.keyboard.type('login');
@@ -160,15 +184,15 @@ try {
       assert(await shows('GOT:6'), 'The password did not arrive');
       assert.doesNotMatch(await page.evaluate(() => window.__typing.seen), /[zq]/);
 
-      const open = async (program) => {
+      const open = async (program, name = program.id) => {
         await showMachines(page);
         const { sessionId } = await peer.c2.call('sessions.create', {
           agentId: program.id,
           home: peer.work,
-          name: program.id,
+          name,
         });
         assert((await peer.c2.call('sessions.start', { sessionId })).ok);
-        await openAgentOnMachine(content, bName, program.id);
+        await openAgentOnMachine(content, bName, name);
         const id = `machine:${remote}:${sessionId}`;
         const ready = () =>
           pollUntil(
@@ -197,34 +221,59 @@ try {
       };
       cloud.delayRelay(100);
 
-      phase('nothing goes back in an agent that redraws all the time');
-      await open(BUSY);
-      const busy = await typeAndCount();
-      assert(
-        busy.some(({ drawn }) => drawn),
-        'No letter was shown before the other computer had it',
-      );
+      const failures = [];
+      /** Each case has its own agent, so one that fails says nothing about the others. */
+      const attempt = async (label, run) => {
+        phase(label);
+        try {
+          await page.evaluate(() => {
+            window.__line = undefined;
+          });
+          await run();
+        } catch (error) {
+          console.error(`${label}:`, error);
+          failures.push(label);
+          const received = await page.evaluate(() => window.__line?.received ?? '');
+          const marks = received.split('\x1b[?2026h').length - 1;
+          console.error(
+            `The terminal received ${received.length} characters, ${marks} redraw marks`,
+          );
+          console.error(JSON.stringify(received.slice(0, 6000)));
+        }
+      };
 
-      phase('nothing goes back when the agent answers a second late');
-      await open(LATE);
-      const late = await typeAndCount();
-      assert(
-        late.some(({ drawn, text }) => drawn && text.length >= 10),
-        'The letters waited for the late agent',
-      );
+      await attempt('nothing goes back in an agent that redraws all the time', async () => {
+        await open(BUSY);
+        const busy = await typeAndCount();
+        assert(
+          busy.some(({ drawn }) => drawn),
+          'No letter was shown before the other computer had it',
+        );
+      });
 
-      phase('letters go with the picture when an agent never ends its redraw');
-      await page.keyboard.press('Enter');
-      await page.keyboard.type('hang', { delay: 60 });
-      await page.keyboard.press('Enter');
-      const asked = () => page.evaluate(() => window.__line.picture.includes('Allow this?'));
-      assert(await pollUntil(asked, 15_000, 20), 'The question never came on screen');
-      await page.keyboard.type('yes');
-      await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))),
-      );
-      const { drawn } = await page.evaluate(() => window.__line.seen.at(-1));
-      assert.equal(drawn, false, 'Letters were drawn over a question');
+      await attempt('nothing goes back when the agent answers a second late', async () => {
+        await open(LATE);
+        const late = await typeAndCount();
+        assert(
+          late.some(({ drawn, text }) => drawn && text.length >= 10),
+          'The letters waited for the late agent',
+        );
+      });
+
+      await attempt('letters go with the picture when an agent never ends its redraw', async () => {
+        await open(LATE, 'e2e-hanging-agent');
+        await page.keyboard.type('hang', { delay: 60 });
+        await page.keyboard.press('Enter');
+        const asked = () => page.evaluate(() => window.__line.picture.includes('Allow this?'));
+        assert(await pollUntil(asked, 15_000, 20), 'The question never came on screen');
+        await page.keyboard.type('yes');
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))),
+        );
+        const { drawn } = await page.evaluate(() => window.__line.seen.at(-1));
+        assert.equal(drawn, false, 'Letters were drawn over a question');
+      });
+      assert.deepEqual(failures, [], 'Cases failed; each is reported above');
     },
     { peerAgents: [LINE_EDITOR, BUSY, LATE] },
   );

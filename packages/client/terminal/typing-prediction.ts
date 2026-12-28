@@ -12,8 +12,10 @@ export interface Line {
   hint: boolean;
   /** The cursor is in an agent's own input box, which always echoes. */
   agentBox: boolean;
+  /** The cursor is elsewhere, perhaps for the length of a redraw: this is the input line as it was. */
+  away?: boolean;
 }
-export interface PredictedLine extends Omit<Line, 'hint' | 'agentBox'> {
+export interface PredictedLine extends Omit<Line, 'hint' | 'agentBox' | 'away'> {
   /** The columns that differ from the terminal, cursor included: from, up to but not including to. */
   from: number;
   to: number;
@@ -37,7 +39,14 @@ const FOLLOWED = 64;
 /** Programs wrap a line before its last column. */
 const EDGE = 4;
 
-type Step = { key: string; seq: number; line: Line; sure: boolean; handledAt: number | null };
+type Step = {
+  key: string;
+  seq: number;
+  line: Line;
+  sure: boolean;
+  handledAt: number | null;
+  unsafe: boolean;
+};
 
 const LEFT = new Set(['\x1b[D', '\x1bOD']);
 const RIGHT = new Set(['\x1b[C', '\x1bOC']);
@@ -95,7 +104,7 @@ const whole = (a: Line, b: Line) => same(a, b) && a.cells.every((cell, i) => b.c
 /** Nothing is left of the cursor but the prompt. */
 const empty = (line: Line) => line.cells.slice(0, line.col).join('').trim().length <= 1;
 
-type Key = { key: string; seq: number };
+type Key = { key: string; seq: number; unsafe: boolean };
 /** A key nobody could foresee, and what was typed after it. */
 interface Barrier {
   seq: number;
@@ -153,7 +162,9 @@ export function createTypingPrediction() {
 
   /** The picture on screen has the cursor in an agent's box, and no guess there was wrong. */
   const trusted = () => !!seen?.agentBox && !burned;
-  const shows = () => !elsewhere && (proven || (trusted() && steps.every(({ sure }) => sure)));
+  /** The first letter can have been typed while the cursor only passed another row. */
+  const shows = () =>
+    !elsewhere && (proven || (trusted() && !!base?.agentBox && steps.every(({ sure }) => sure)));
   const settled = () => Math.max(QUIET_MS, 2 * Math.max(0, ...lags));
   const patience = () => (seen?.agentBox ? BOX_ECHO_MS : ECHO_MS);
 
@@ -161,43 +172,50 @@ export function createTypingPrediction() {
     base = line;
     floor = line.col - typed;
   }
-  function block(seq: number, letter?: string) {
+  function block(seq: number, letter?: string, unsafe = false) {
     const unseen = barrier ? [...barrier.before, ...barrier.after.map(({ key }) => key)] : [];
     barrier = {
       seq,
       handledAt: null,
       many: barrier !== null,
-      after: letter ? [{ key: letter, seq }] : [],
+      after: letter ? [{ key: letter, seq, unsafe }] : [],
       letter: !!letter,
       before: new Set(unseen),
       line: null,
       since: 0,
     };
   }
-  function add(key: string | null, seq: number) {
+  function add(key: string | null, seq: number, unsafe: boolean) {
     if (key === null) return block(seq);
     if (barrier) {
-      const after = [...barrier.after, { key, seq }];
+      const after = [...barrier.after, { key, seq, unsafe }];
       if (after.length > FOLLOWED || !written(after)) return block(seq);
       barrier.after = after;
       return;
     }
     const before = steps.at(-1)?.line ?? base;
     const line = before && press(before, key, floor);
-    if (!line) return block(seq, NARROW.test(key) ? key : undefined);
+    if (!line) return block(seq, NARROW.test(key) ? key : undefined, unsafe);
     // A sign can be a command to the program, such as `!` or `?` in an empty input box; after a letter it's text.
     const sure =
       before.col > floor || key.length > 1 || key === '\x7f' || /[\p{L}\p{N}]/u.test(key);
-    steps.push({ key, seq, line, sure, handledAt: null });
+    steps.push({ key, seq, line, sure, handledAt: null, unsafe });
   }
   function replay(line: Line, rest: readonly (Key & { handledAt?: number | null })[], now: number) {
     base = line;
     steps = [];
-    for (const { key, seq } of rest) add(key, seq);
+    for (const { key, seq, unsafe } of rest) add(key, seq, unsafe);
     // Each key keeps its own age, or in a program that is always late the later ones would look ever older.
     steps.forEach((step, i) => {
       step.handledAt = rest[i].handledAt ?? (step.seq <= handled ? now : null);
     });
+  }
+  /** What follows the steps stays as it is. */
+  function rebase(line: Line, rest: readonly Step[], now: number) {
+    const held = barrier;
+    barrier = null;
+    replay(line, rest, now);
+    barrier ??= held;
   }
   function wrong(line: Line, now: number) {
     const last = Math.max(handled, steps.at(-1)?.seq ?? 0);
@@ -298,6 +316,7 @@ export function createTypingPrediction() {
     // Whatever was echoed in the box says nothing about what asks for keys now.
     if (seen?.agentBox && !line.agentBox) proven = false;
     seen = line;
+    if (!line.away) for (const key of [...steps, ...(barrier?.after ?? [])]) key.unsafe = false;
   }
   function check(line: Line, now: number) {
     see(line);
@@ -315,15 +334,13 @@ export function createTypingPrediction() {
       if (step.handledAt !== null) lags = [...lags, now - step.handledAt].slice(-LAGS);
       oddSince = null;
       elsewhere = false;
-      const held = barrier;
-      barrier = null;
-      replay(line, steps.slice(k + 1), now);
-      barrier ??= held;
+      rebase(line, steps.slice(k + 1), now);
       return;
     }
     const passed = barrier && barrier.handledAt !== null ? barrier : null;
     if (same(base, line)) {
-      base = { ...base, row: line.row };
+      if (steps.length > 0 && !whole(base, line)) rebase(line, steps, now);
+      else base = { ...base, row: line.row };
       oddSince = null;
       elsewhere = false;
       // Enter can bring the empty line back, and nothing tells that from an answer that is late.
@@ -365,7 +382,8 @@ export function createTypingPrediction() {
     } else if (steps.length === 0) return;
     oddSince ??= now;
     const prompt = Math.min(floor, line.cells.length);
-    elsewhere =
+    // Once taken back, the letters wait for a line that fits, or they would come and go with each redraw.
+    elsewhere ||=
       !!base.agentBox &&
       !(line.agentBox && same({ ...base, col: prompt }, { ...line, col: prompt }));
     if (now >= oddSince + REDRAW_MS) wrong(line, now);
@@ -381,7 +399,7 @@ export function createTypingPrediction() {
           start(line);
         } else base = line;
       }
-      for (const key of keysOf(data)) add(key, seq);
+      for (const key of keysOf(data)) add(key, seq, !!line.away);
     },
     /** The machine has given the program everything up to `seq`. */
     handled(seq: number, line: Line, now: number) {
@@ -414,10 +432,28 @@ export function createTypingPrediction() {
       const ahead = times.filter((time) => time > now);
       return ahead.length > 0 ? Math.min(...ahead) : null;
     },
+    /**
+     * The input line that still stands in the picture although the cursor is at `now`: `last`, or while keys wait, the
+     * line they were typed in or what they make of it. The program may only be on its way through a redraw.
+     */
+    stands(last: Line, now: Line, cellsOf: (row: number) => readonly string[] | null): Line | null {
+      const from = steps.length > 0 && base ? base : last;
+      const cells = from.agentBox ? cellsOf(from.row) : null;
+      if (!cells) return null;
+      const sameRow = now.row === from.row;
+      // On its own row the cursor may as well be where a key has taken it.
+      if (sameRow && steps.length === 0 && barrier) return null;
+      const found = [from, ...steps.map(({ line }) => line)].filter((line) =>
+        line.cells.every((cell, i) => cell === cells[i]),
+      );
+      if (sameRow && found.some(({ col }) => col === now.col)) return null;
+      return found[0] ? { ...found[0], row: from.row } : null;
+    },
     /** Something is still open. */
     waiting: () => steps.length > 0 || barrier !== null,
     predicted(): PredictedLine | null {
-      const last = steps.at(-1)?.line;
+      // Something else may be asking where the cursor went, so what is typed meanwhile waits.
+      const last = steps.findLast((step) => !step.unsafe)?.line;
       if (!last || !base || !shows()) return null;
       const under = seen?.row === base.row ? seen : base;
       let from = 0;
@@ -427,6 +463,37 @@ export function createTypingPrediction() {
       const edge = Math.max(under.col, last.col) + 1;
       while (to > edge && under.cells[to - 1] === last.cells[to - 1]) to--;
       return { row: base.row, cells: last.cells, col: last.col, from, to };
+    },
+  };
+}
+
+/**
+ * The line that counts in the picture on screen. Where nothing marks the start and end of a redraw, a picture can show
+ * the cursor on its way through one, while the input line still stands as it was. See the spec, rule 5.
+ */
+export function createPicture(typing: ReturnType<typeof createTypingPrediction>) {
+  let line: Line | null = null;
+  let standing: Line | null = null;
+  let awaySince = 0;
+  const until = () => (standing ? awaySince + REDRAW_MS : null);
+  return {
+    /** `boxCells` reads a row of the picture, or null when it is in no agent's input box. */
+    look(cursor: Line | null, boxCells: (row: number) => readonly string[] | null, now: number) {
+      const last = standing ?? line;
+      const still = last && cursor && typing.stands(last, cursor, boxCells);
+      // A program that goes on drawing what was typed asks nothing elsewhere.
+      if (still && !(standing && whole(standing, still))) awaySince = now;
+      line = cursor;
+      standing = still ? { ...still, away: true } : null;
+    },
+    line(now: number): Line | null {
+      const end = until();
+      return end !== null && now < end ? standing : line;
+    },
+    /** When time alone changes the line. */
+    due(now: number): number | null {
+      const end = until();
+      return end !== null && now < end ? end : null;
     },
   };
 }

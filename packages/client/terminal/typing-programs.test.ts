@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createTypingPrediction, type Line } from './typing-prediction';
+import { createPicture, createTypingPrediction, type Line } from './typing-prediction';
 
 const COLS = 60;
 const FRAME = 16;
@@ -15,6 +15,8 @@ interface State {
 const FIRST = {
   shell: { row: 0, prompt: '$ ', text: '', col: 0 },
   agent: { row: 0, prompt: '> ', text: '', col: 0 },
+  /** Asks for a password below its input box, which stays. */
+  asking: { row: 0, prompt: '> ', text: '', col: 0 },
 };
 type Kind = keyof typeof FIRST;
 const secret = ({ prompt }: State) => prompt === 'Password: ';
@@ -25,6 +27,7 @@ function press(kind: Kind, now: State, key: string): State {
   if (key === '\r') {
     if (kind === 'agent') return FIRST.agent;
     const asks = !secret(now) && text.startsWith('su');
+    if (kind === 'asking' && !asks) return FIRST.asking;
     return { row: row + 1, prompt: asks ? 'Password: ' : '$ ', text: '', col: 0 };
   }
   if (secret(now)) return now;
@@ -54,16 +57,34 @@ function random(seed: number) {
   return next;
 }
 
-/** Six lines typed by a person at a random pace over a random link. With `stalls`, some output is up to 1.5 s late. */
-function session(kind: Kind, seed: number, stalls: boolean) {
+const ELSEWHERE: Line = {
+  row: 40,
+  cells: [...'step 1'.padEnd(COLS)],
+  col: 6,
+  hint: false,
+  agentBox: false,
+};
+
+/**
+ * Six lines typed by a person at a random pace over a random link. With `stalls`, some output is up to 1.5 s late.
+ * With `unmarked`, many frames show the cursor on its way through a redraw.
+ */
+function session(kind: Kind, seed: number, stalls: boolean, unmarked = false) {
   const rnd = random(seed);
   const pick = (words: string[]) => words[Math.floor(rnd() * words.length)];
   const typing = createTypingPrediction();
+  const picture = createPicture(typing);
+  const away = random(seed + 1);
   const way = 10 + rnd() * 100;
   const states = [{ at: -1, state: FIRST[kind] as State }];
   const plan: { at: number; run: () => void }[] = [];
   let screen: State = FIRST[kind];
-  let line = lineOf(screen);
+  const boxCells = (row: number) => {
+    if (row !== 0 || kind === 'shell') return null;
+    return lineOf(secret(screen) ? FIRST[kind] : screen).cells;
+  };
+  picture.look(lineOf(screen), boxCells, 0);
+  const at = () => picture.line(now) ?? lineOf(screen);
   let now = 0;
   let clock = 0;
   let seq = 0;
@@ -73,9 +94,9 @@ function session(kind: Kind, seed: number, stalls: boolean) {
     const mine = ++seq;
     const state = press(kind, states[states.length - 1].state, key);
     states.push({ at: clock, state });
-    plan.push({ at: clock, run: () => typing.typed(key, mine, line) });
+    plan.push({ at: clock, run: () => typing.typed(key, mine, at()) });
     taken = Math.max(taken, clock + 2 * way + rnd() * 30);
-    plan.push({ at: taken, run: () => typing.handled(mine, line, now) });
+    plan.push({ at: taken, run: () => typing.handled(mine, at(), now) });
     const late = stalls && rnd() < 0.15 ? rnd() * 1500 : 5 + rnd() * 15;
     drawn = Math.max(drawn, clock + 2 * way + late);
     plan.push({
@@ -88,6 +109,8 @@ function session(kind: Kind, seed: number, stalls: boolean) {
   }
   for (let i = 0; i < 6; i++) {
     const asked = secret(states[states.length - 1].state);
+    // The person sees the question first: an agent's box has every reason to show what is typed before.
+    if (asked && kind === 'asking') clock = Math.max(clock, drawn + way + 200);
     for (const key of pick(asked ? PASSWORDS : WORDS)) type(key);
     if (!asked && rnd() < 0.4) {
       for (let n = rnd() * 3; n > 0; n--) type(rnd() < 0.5 ? '\x7f' : '\x1b[D');
@@ -100,23 +123,23 @@ function session(kind: Kind, seed: number, stalls: boolean) {
   const back: string[] = [];
   const never: string[] = [];
   const secrets: string[] = [];
-  let at = 0;
+  let reached = 0;
   for (let frame = 0; frame < clock + 3000; frame += FRAME) {
     while (plan.length > 0 && plan[0].at <= frame) {
       now = plan[0].at;
       plan.shift()?.run();
     }
     now = frame;
-    line = lineOf(screen);
-    typing.check(line, now);
+    picture.look(unmarked && away() < 0.4 ? ELSEWHERE : lineOf(screen), boxCells, now);
+    typing.check(at(), now);
     const guess = typing.predicted();
-    const shown = view(guess ?? line);
+    const shown = view(guess ?? lineOf(screen));
     const fits = (k: number) => view(lineOf(states[k].state)) === shown;
-    let k = at;
+    let k = reached;
     while (k < states.length && states[k].at <= now && !fits(k)) k++;
-    if (k < states.length && states[k].at <= now) at = k;
+    if (k < states.length && states[k].at <= now) reached = k;
     else {
-      k = at - 1;
+      k = reached - 1;
       while (k >= 0 && !fits(k)) k--;
       if (k < 0) {
         never.push(shown);
@@ -124,8 +147,8 @@ function session(kind: Kind, seed: number, stalls: boolean) {
         if (guess && states.some(({ at, state }) => at <= now && secret(state)))
           secrets.push(shown);
       } else {
-        back.push(`${view(lineOf(states[at].state))} -> ${shown}`);
-        at = k;
+        back.push(`${view(lineOf(states[reached].state))} -> ${shown}`);
+        reached = k;
       }
     }
   }
@@ -147,9 +170,27 @@ it.each(['shell', 'agent'] as const)('nothing typed into %s goes back on a stead
   }
 });
 
-it('never draws a letter of a password, however late the output is', () => {
-  for (const seed of SEEDS)
-    expect(session('shell', seed, true).secrets, `seed ${seed}`).toEqual([]);
+it.each([
+  ['shell', false],
+  ['shell', true],
+  ['asking', false],
+  ['asking', true],
+] as const)(
+  'never draws a letter of a password: %s, without redraw marks: %s',
+  (kind, unmarked) => {
+    for (const seed of SEEDS)
+      expect(session(kind, seed, true, unmarked).secrets, `seed ${seed}`).toEqual([]);
+  },
+);
+
+it('nothing typed into an agent goes back while its redraws show', () => {
+  for (const seed of SEEDS) {
+    expect(session('agent', seed, false, true), `seed ${seed}`).toEqual({
+      back: [],
+      never: [],
+      secrets: [],
+    });
+  }
 });
 
 // Each of these needs another part of the rules. Not every session is clean: see the known limits in the spec.

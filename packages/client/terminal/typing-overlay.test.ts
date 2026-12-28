@@ -131,3 +131,46 @@ it('takes a wrong letter back although the next key comes at that very moment', 
   await vi.waitFor(() => expect(t.layer.hidden).toBe(true), 1000);
   t.dispose();
 });
+
+const RULE = '─'.repeat(20);
+/** An agent's box with `a` echoed in it, and a second letter on its way. */
+async function inBox() {
+  const t = await setup();
+  await t.write(`\x1b[H\x1b[2Jstep\r\n${RULE}\r\n❯ \r\n${RULE}\x1b[3;3H`);
+  t.type('a');
+  t.typed();
+  await t.write('a');
+  t.type('b');
+  expect(t.layer.textContent).toBe('b ');
+  return t;
+}
+
+it('keeps the letters while a redraw has the cursor elsewhere, but only for a moment', async () => {
+  const t = await inBox();
+  await t.write('\x1b[1;5H');
+  expect(t.layer.hidden).toBe(false);
+  expect(t.layer.textContent).toBe('b ');
+  await vi.waitFor(() => expect(t.layer.hidden).toBe(true), 1000);
+  t.dispose();
+});
+
+it('draws nothing that is typed while the cursor is elsewhere, until it is back', async () => {
+  const t = await inBox();
+  await t.write('\x1b[1;5H');
+  t.type('c');
+  expect(t.layer.textContent).toBe('b ');
+  await t.write('\x1b[3;4H');
+  expect(t.layer.textContent).toBe('bc ');
+  t.dispose();
+});
+
+it.each([
+  ['its line is gone', '\x1b[3;1H\x1b[K\x1b[1;5H'],
+  ['its line has another text', '\x1b[3;1H❯ x\x1b[1;5H'],
+  ['its box is gone', '\x1b[2;1H\x1b[K\x1b[1;5H'],
+])('takes the letters back at once when the cursor leaves and %s', async (_what, data) => {
+  const t = await inBox();
+  await t.write(data);
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});

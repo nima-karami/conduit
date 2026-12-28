@@ -314,16 +314,17 @@ it('guesses nothing on a wrapped line that shows none of the letters', () => {
 it('finds the echo again after many letters that were not echoed', () => {
   const p = createTypingPrediction();
   p.typed('\r', 1, line('$ '));
-  for (let seq = 2; seq < 70; seq++) p.typed('x', seq, line('$ '));
-  p.handled(69, line('$ '), 0);
+  // Following every one of them would take most of a minute.
+  for (let seq = 2; seq < 3000; seq++) p.typed('x', seq, line('$ '));
+  p.handled(2999, line('$ '), 0);
   p.check(line('$ '), 100);
-  p.typed('b', 70, line('$ '));
-  p.handled(70, line('$ '), 110);
+  p.typed('b', 3000, line('$ '));
+  p.handled(3000, line('$ '), 110);
   p.check(line('$ xb'), 120);
-  p.typed('c', 71, line('$ xb'));
-  p.handled(71, line('$ xb'), 130);
+  p.typed('c', 3001, line('$ xb'));
+  p.handled(3001, line('$ xb'), 130);
   p.check(line('$ xbc'), 140);
-  p.typed('d', 72, line('$ xbc'));
+  p.typed('d', 3002, line('$ xbc'));
   expect(shown(p)).toEqual({ text: '$ xbcd', col: 6 });
 });
 

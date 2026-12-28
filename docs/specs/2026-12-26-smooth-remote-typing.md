@@ -32,7 +32,9 @@ above other traffic between two machines.
    keys work as before, a round trip later.
 5. **What was typed never goes back while the program is only late.** Letters go when the program shows something else:
    - at once when the cursor is no longer in the agent's input box, or another prompt stands there (a permission question, a
-     menu, a request for a password);
+     menu, a request for a password). While the input line still stands in the picture as it was, or with letters typed
+     since, the cursor may only be on its way through a redraw: then what was typed before stays for up to 120 ms, and what
+     is typed meanwhile isn't drawn until the cursor is back;
    - within 120 ms when the line has another text;
    - when the line doesn't change at all, 5 s after the machine took the key in an agent's input box, and 300 ms after it
      everywhere else, where a program could be asking for a password.
@@ -41,7 +43,8 @@ above other traffic between two machines.
    terminal's output tells a busy agent from one that ignored the key. The limit was 300 ms everywhere until 0.85.2, and a
    busy agent made right letters jump back (section 6).
 6. The letters change together with the terminal's picture. While a program holds its redraw back (terminal mode 2026), both
-   stay as they are. xterm shows what there is after one second if the program never ends the redraw.
+   stay as they are. xterm shows what there is after one second if the program never ends the redraw. Not every terminal
+   passes these marks on, so rule 5 can't rely on them.
 7. After a key nobody can foresee, or where a line wraps, Conduit guesses again once the line shows letters typed since then.
 8. Lost connection, lost control, a new snapshot and a resize take all guesses back. Keys the machine never took become unsent
    text, as before, and are never sent again by themselves.
@@ -77,7 +80,9 @@ The drawn letters are hidden from screen readers, which read the terminal itself
   arrives whole, and a password is never drawn.
 
 - `typing-replay.test.ts` replays the recordings of working agents over slow, uneven and stalling links and looks at every
-  frame: no letter goes back, and no frame shows a line nobody typed.
+  frame: no letter goes back, and no frame shows a line nobody typed. It does so without the redraw marks, too, with the
+  output in pieces that end between two rows.
+- `typing-programs.test.ts` types passwords in random sessions, with and without the marks: no letter of one is drawn.
 
 ## 6. Measured
 
