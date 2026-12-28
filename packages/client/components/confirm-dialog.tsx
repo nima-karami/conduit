@@ -40,7 +40,16 @@ export interface ConfirmState {
   onShown?: () => void;
 }
 
-export function ConfirmDialog({ state, onClose }: { state: ConfirmState; onClose: () => void }) {
+export function ConfirmDialog({
+  state,
+  moot = false,
+  onClose,
+}: {
+  state: ConfirmState;
+  /** The reason to ask is gone: it goes on as if confirmed. */
+  moot?: boolean;
+  onClose: () => void;
+}) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const { restoreFocus } = useFocusTrap(dialogRef);
   const titleId = useId();
@@ -65,6 +74,17 @@ export function ConfirmDialog({ state, onClose }: { state: ConfirmState; onClose
     restoreFocus();
     onClose();
   };
+
+  const confirm = () => {
+    restoreFocus();
+    state.onConfirm();
+    onClose();
+  };
+  const confirmRef = useRef(confirm);
+  confirmRef.current = confirm;
+  useEffect(() => {
+    if (moot) confirmRef.current();
+  }, [moot]);
 
   const showCancel = !state.hideCancel;
   const focusClose = !!state.focusClose;
@@ -149,11 +169,7 @@ export function ConfirmDialog({ state, onClose }: { state: ConfirmState; onClose
             className={`btn ${state.danger ? 'btn--danger' : 'btn--primary'}`}
             autoFocus={focusPrimary}
             data-modal-default={focusPrimary || undefined}
-            onClick={() => {
-              restoreFocus();
-              state.onConfirm();
-              onClose();
-            }}
+            onClick={confirm}
           >
             {state.confirmLabel ?? 'Confirm'}
           </button>
