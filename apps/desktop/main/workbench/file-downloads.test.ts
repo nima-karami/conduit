@@ -19,8 +19,10 @@ it('keeps file bytes staged until finish, and cancel leaves the old bytes in pla
     isDestroyed: () => false,
     webContents: Object.assign(new EventEmitter(), { isDestroyed: () => false }),
   });
-  installFileDownloads((event) =>
-    event.sender === win.webContents ? (win as unknown as BrowserWindow) : undefined,
+  const failed = vi.fn();
+  installFileDownloads(
+    (event) => (event.sender === win.webContents ? (win as unknown as BrowserWindow) : undefined),
+    failed,
   );
   const run = handle.mock.calls[0][1];
   const invoke = (op: object) => run({ sender: win.webContents }, op);
@@ -49,4 +51,13 @@ it('keeps file bytes staged until finish, and cancel leaves the old bytes in pla
   win.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
   await vi.waitFor(() => expect(readdirSync(folder)).toEqual(['Résumé.txt']));
   expect(readFileSync(target, 'utf8')).toBe('new');
+  expect(failed).not.toHaveBeenCalled();
+
+  const short = await invoke({ op: 'start', name: 'Résumé.txt', size: 6 });
+  expect(await invoke({ op: 'finish', id: short.id })).toMatchObject({ ok: false });
+  expect(failed).toHaveBeenLastCalledWith(new Error('The download is incomplete.'));
+  save.mockResolvedValue({ canceled: false, filePath: path.join(folder, 'gone', 'a.txt') });
+  expect(await invoke({ op: 'start', name: 'a.txt', size: 1 })).toMatchObject({ ok: false });
+  expect(failed).toHaveBeenLastCalledWith(expect.objectContaining({ code: 'ENOENT' }));
+  expect(failed).toHaveBeenCalledTimes(2);
 });

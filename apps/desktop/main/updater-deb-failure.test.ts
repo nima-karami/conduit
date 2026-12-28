@@ -42,7 +42,11 @@ describe('handleUpdaterError', () => {
       status: 'error',
       message: "Conduit couldn't reach the update server. Check your connection and try again.",
     });
-    expect(onEvent).toHaveBeenCalledWith('error', { message: 'net::ERR_CONNECTION_RESET' });
+    expect(onEvent).toHaveBeenCalledWith('error', {
+      error: new Error('net::ERR_CONNECTION_RESET'),
+      status: undefined,
+      net: 'net::ERR_CONNECTION_RESET',
+    });
   });
 });
 

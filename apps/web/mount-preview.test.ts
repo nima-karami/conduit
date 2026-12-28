@@ -16,6 +16,7 @@ it('restricts the frame and handoff to the expected source and origin, with a ti
   const channel: Channel = {
     kind: 'preview',
     name: 'a',
+    connectionId: '',
     send: vi.fn(),
     close: vi.fn(),
     onClose: vi.fn(),

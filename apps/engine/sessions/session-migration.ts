@@ -21,7 +21,7 @@ export interface StartupModel {
   backups: StartupBackup[];
   writeProjects: boolean;
   writeSessions: boolean;
-  warnings: string[];
+  warnings: { message: string; data?: Record<string, unknown> }[];
 }
 
 const projectIdForKey = (key: string) =>
@@ -69,17 +69,20 @@ export function buildStartupModel(input: {
   });
 
   const backups: StartupBackup[] = [];
-  const warnings: string[] = [];
+  const warnings: StartupModel['warnings'] = [];
+  const warn = (message: string, data?: Record<string, unknown>) =>
+    warnings.push({ message, data });
   if (legacy.size > 0)
     backups.push({ from: 'sessions.json', to: 'sessions.pre-mf.bak.json', overwrite: false });
   if (load.kind === 'corrupt') {
     backups.push({ from: 'projects.json', to: 'projects.corrupt.json', overwrite: true });
-    warnings.push('projects.json is corrupt: backed up to projects.corrupt.json, loaded empty');
+    warn('projects.json is corrupt: backed up to projects.corrupt.json, loaded empty');
   } else if (load.kind === 'unreadable') {
-    warnings.push(`projects.json unreadable (${load.code}): project writes blocked this run`);
+    warn('projects.json unreadable: project writes blocked this run', { code: load.code });
   } else if (load.kind === 'future') {
-    warnings.push(
-      `projects.json version ${load.version} is newer than this build: left untouched, project writes blocked this run`,
+    warn(
+      'projects.json is newer than this build: left untouched, project writes blocked this run',
+      { fileVersion: load.version },
     );
   }
 

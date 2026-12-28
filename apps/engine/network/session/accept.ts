@@ -1,3 +1,4 @@
+import { ensureTrace, withTrace } from '@conduit/node-support/trace';
 import type {
   AccessCheck,
   Principal,
@@ -15,6 +16,8 @@ import type { DeviceCertificate } from '@conduit/protocol/network/identity';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import { JsonComplexityLimit, parseStrictJson } from '@conduit/protocol/strict-json';
 import { machineChange } from '@conduit/workspace/contracts/machine-settings';
+import * as z from 'zod';
+import type { DomainLog } from '../../domain';
 import { refusalFor } from '../../workbench/refusals';
 import { type Frame, knownPost, postType, type Resolver, route, UnreadableCall } from './dispatch';
 import { type AuditedRefusal, isAuditedRefusal, type RefusedAudit } from './refused-audit';
@@ -50,7 +53,12 @@ export interface SessionStream extends Pick<ChannelHandler, 'restrict' | 'dispos
 export const CALL_MS = 60_000;
 /** How long the answer to turning remote access off may take to arrive. */
 export const ANSWERING_MS = 5000;
+export type NetworkLog = Pick<DomainLog, 'debug' | 'info' | 'warn'>;
+/** An id that a peer chose is written only when it has this shape. */
+const uuid = z.uuid();
+const failedReply = /^\{"id":"[^"]{36}","ok":false(?:,"error":"([a-z_]{1,40})")?/;
 interface Deps {
+  log?: NetworkLog;
   machine: string;
   access: AccessCheck & {
     blocked(device: string): NetworkErrorCode | null;
@@ -145,6 +153,7 @@ type Request = {
   who: Principal;
   action: RemoteAction;
   target?: Resource;
+  since?: number;
 };
 
 function replyRefusal(text: string): AuditedRefusal | undefined {
@@ -180,7 +189,22 @@ function subscription(frame: Frame): string | null {
       return null;
   }
 }
+/** What joins this terminal's records on the two machines. */
+function terminalIds({ name, connectionId }: Channel) {
+  return {
+    sessionId: channelName.terminal.safeParse(name).data,
+    connectionId: uuid.safeParse(connectionId).data,
+  };
+}
 export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Channel) {
+  if (channel.kind === 'terminal')
+    channel.onClose((error) =>
+      deps.log?.[error ? 'warn' : 'info'](
+        'network',
+        'A terminal channel from another machine closed',
+        { ...terminalIds(channel), result: error ?? 'done' },
+      ),
+    );
   const blocked = deps.access.blocked(from.sub);
   if (blocked) return channel.close(blocked);
   if (!channelName[channel.kind].safeParse(channel.name).success) return channel.close('invalid');
@@ -203,6 +227,17 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
   const running = new Set<Request>();
   /** Those of an rpc channel that have no answer yet. */
   const unanswered = new Map<string, Request>();
+  /** One record for each call, at its end. */
+  function report(id: string, result: string, request?: Partial<Request>, error?: unknown) {
+    if (channel.kind !== 'rpc' || !uuid.safeParse(id).success) return;
+    deps.log?.[result === 'ok' ? 'debug' : 'warn']('network', 'A call from another machine ended', {
+      callId: id,
+      action: request?.action,
+      result,
+      durationMs: request?.since === undefined ? undefined : Date.now() - request.since,
+      ...(error === undefined ? {} : { error }),
+    });
+  }
   function audit(request: Pick<Request, 'who' | 'action' | 'target'>, reason: unknown) {
     if (isAuditedRefusal(reason))
       deps.refusedAudit?.(request.who, request.action, reason, request.target);
@@ -253,19 +288,22 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
     changed();
     streams.clear();
     running.clear();
+    for (const [id, request] of unanswered) report(id, error ?? 'closed', request);
     unanswered.clear();
     handler?.dispose(error);
   });
   const refusal = (id: string, error: NetworkErrorCode) =>
     JSON.stringify({ id, ok: false, error, message: refusals[error] ?? error });
   /** One agent's call must not end the others', which share this channel. It is cancelled, and no longer answered. */
-  function stop(request: Request, error: NetworkErrorCode) {
+  function stop(request: Request, error: NetworkErrorCode, failure?: unknown) {
     request.guards = [];
     const { frame } = request;
     if (frame.kind !== 'agent') return;
     handler?.cancel?.(frame.body.id);
     if (!unanswered.delete(frame.body.id)) return;
+    report(frame.body.id, error, request, failure);
     audit(request, error);
+    // The channel is gone, and the caller with it.
     void channel.send(refusal(frame.body.id, error)).catch(() => {});
   }
   /**
@@ -287,6 +325,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
     const alone = workbench && error === 'limit';
     const id = agents || alone ? idOf(body) : undefined;
     if (id !== undefined && unanswered.has(id)) return;
+    if (id !== undefined) report(id, error);
     if (id !== undefined)
       return channel.send(agents ? refusal(id, error) : JSON.stringify({ id, ok: false, error }));
     if (alone && body.startsWith('{"post":{') && !lost()) {
@@ -302,13 +341,18 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
     const request = id === undefined ? undefined : unanswered.get(id);
     const late = id === undefined ? agents : !unanswered.delete(id);
     if (late) return Promise.resolve();
+    if (request && id !== undefined) {
+      const failed = failedReply.exec(text.slice(0, 128));
+      report(id, failed ? (failed[1] ?? 'failed') : 'ok', request);
+    }
     if (request && deps.refusedAudit) audit(request, replyRefusal(text));
     const sent = channel.send(text);
     // It settles once the other side has the answer. Closing before that would throw it away.
     if (last !== undefined) void sent.catch(() => {}).then(() => channel.close('remote_off'));
     return sent;
   }
-  function answer({ kind, body }: Frame, error: NetworkErrorCode) {
+  function answer({ kind, body }: Frame, error: NetworkErrorCode, request?: Partial<Request>) {
+    if ('id' in body) report(String(body.id), error, request);
     if (kind === 'terminal' && body.t === 'submit' && attached) {
       return channel.send(
         JSON.stringify({
@@ -347,34 +391,55 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
     const key = subscription(frame);
     const turn = ++order;
     const held: Promise<unknown>[] = [];
-    const request: Request = { frame, guards, who, action, target: primary };
+    const request: Request = {
+      frame,
+      guards,
+      who,
+      action,
+      target: primary,
+      since: Date.now(),
+    };
     const id = channel.kind === 'rpc' && 'id' in frame.body ? frame.body.id : undefined;
     running.add(request);
     if (id !== undefined) unanswered.set(id, request);
-    const handled = target.handle(frame, who, files, (work) => {
-      // It is awaited only after `handle` returns, and may fail before that.
-      work.catch(() => {});
-      if (ended) return;
-      if (!running.has(request)) throw Error('Work must be held before the request ends');
-      held.push(work);
-    });
-    const finished = (async () => {
-      try {
-        const refusal = await handled;
-        if (refusal) audit(request, refusal);
-        let refused = false;
-        while (held.length) if ((await Promise.all(held.splice(0))).includes(false)) refused = true;
-        // A slow request must not put back what a later one replaced.
-        if (!ended && key && !refused && (streams.get(key)?.order ?? 0) < turn)
-          streams.set(key, { guards, order: turn });
-      } catch (error) {
-        if (!agents) throw error;
-        stop(request, 'invalid');
-      } finally {
-        running.delete(request);
-        if (id !== undefined && unanswered.get(id) === request) unanswered.delete(id);
-      }
-    })();
+    let handled!: Handled;
+    let finished!: Promise<void>;
+    function start() {
+      handled = target.handle(frame, who, files, (work) => {
+        // It is awaited only after `handle` returns, and may fail before that.
+        work.catch(() => {});
+        if (ended) return;
+        if (!running.has(request)) throw Error('Work must be held before the request ends');
+        held.push(work);
+      });
+      finished = (async () => {
+        try {
+          const refusal = await handled;
+          if (refusal) audit(request, refusal);
+          let refused = false;
+          while (held.length)
+            if ((await Promise.all(held.splice(0))).includes(false)) refused = true;
+          // A slow request must not put back what a later one replaced.
+          if (!ended && key && !refused && (streams.get(key)?.order ?? 0) < turn)
+            streams.set(key, { guards, order: turn });
+        } catch (error) {
+          if (!agents) {
+            if (id !== undefined && unanswered.get(id) === request)
+              report(id, 'failed', request, error);
+            throw error;
+          }
+          stop(request, 'invalid', error);
+        } finally {
+          running.delete(request);
+          if (id !== undefined && unanswered.get(id) === request) unanswered.delete(id);
+        }
+      })();
+      // The person's own calls have reported it above.
+      return finished.catch(() => {});
+    }
+    // Each call gets its own trace, which lasts as long as its work does.
+    if (channel.kind === 'rpc') void withTrace(undefined, () => ensureTrace(start));
+    else void start();
     if (channel.kind !== 'rpc') return finished;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<void>((resolve) => {
@@ -382,7 +447,8 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
         resolve();
         if (id !== undefined && unanswered.get(id) === request) {
           unanswered.delete(id);
-          void answer(frame, 'timeout')?.catch(() => {});
+          // The channel is gone, and the caller with it.
+          void answer(frame, 'timeout', request)?.catch(() => {});
         }
       }, CALL_MS);
     });
@@ -411,7 +477,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
       if (channel.kind === 'rpc' && 'id' in frame.body && unanswered.has(frame.body.id)) return;
       if (!resources) {
         audit({ who, action }, 'no_access');
-        return await answer(frame, 'no_access');
+        return await answer(frame, 'no_access', { action });
       }
       if (frame.kind === 'terminal' && attached === (frame.body.t === 'attach'))
         return channel.close('invalid');
@@ -424,14 +490,14 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
         const result = deps.access.decide(who, permission, resource);
         if (!result.ok) {
           audit({ who, action, target: resource }, result.error);
-          return await answer(frame, result.error);
+          return await answer(frame, result.error, { action });
         }
         if (result.files === 'filtered') files = 'filtered';
         // An open terminal retains View, never an old permission to type.
         const required = frame.kind === 'terminal' ? 'view' : permission;
         const key = JSON.stringify([who, required, resource]);
         additions.set(key, { who, action: required, resource, files: result.files });
-        if (additions.size > GUARDS_MAX) return await answer(frame, 'limit');
+        if (additions.size > GUARDS_MAX) return await answer(frame, 'limit', { action });
       }
       const key = subscription(frame);
       const guards = [...additions.values()];
@@ -451,7 +517,14 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
         who,
         files,
       );
-      if (frame.kind === 'terminal') attached = true;
+      if (frame.kind === 'terminal' && !attached) {
+        attached = true;
+        deps.log?.info(
+          'network',
+          'A terminal channel from another machine attached',
+          terminalIds(channel),
+        );
+      }
       if (frame.kind === 'workbench' && 'post' in frame.body && action === 'type') typedIn = null;
       await run(
         handler,
@@ -468,6 +541,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
         const { id } = error;
         // Its answer would be taken for that of the call that is running under this id.
         if (unanswered.has(id)) return;
+        report(id, 'invalid');
         return await channel.send(JSON.stringify({ id, ok: false, error: 'invalid' }));
       }
       await reject(body, error instanceof JsonComplexityLimit ? 'limit' : 'invalid');

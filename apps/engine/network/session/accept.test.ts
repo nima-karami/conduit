@@ -35,6 +35,7 @@ function setup(kind: Channel['kind'], name: string, from = cert, refusedAudit?: 
   const channel: Channel = {
     kind,
     name,
+    connectionId: '',
     onMessage: (cb) => {
       listener = cb;
     },

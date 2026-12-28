@@ -17,6 +17,7 @@ export function createUpdateOffer(
     const run = async () => {
       await send(version);
     };
+    // The next connection reports the version again.
     pending = pending.then(run).catch(() => {});
   }
   return {

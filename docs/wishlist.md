@@ -36,6 +36,9 @@ Goal lens: [[conduit-daily-driver-goal]] — make Conduit usable enough to live 
   keystroke forcing a repaint fits. Discriminator is already shipped — if "Jump to latest" is
   visible the buffer really is scrolled up; if it is absent and the screen still looks frozen,
   it is the renderer. Needs a real-session observation before any fix.
+  Temporary scroll logging ran for this and was removed (2026-12-26) without ever catching it:
+  47 days of real use held 31,478 wheel turns with room to move, and never did 15 in a row on one
+  terminal fail to move it. It could not see pixels, so the stale-pixel theory stays untested.
 
 - **`readBlob` swallows non-ENOENT read errors for most persisted-state files.**
   `readBlob` (`packages/workspace/config.ts`) treats "unreadable" and "absent" identically, and

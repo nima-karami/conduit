@@ -263,12 +263,14 @@ export function createUnfinishedMoves(folder: string): UnfinishedMoves {
     },
     recover() {
       const count = recover();
+      // Only for the order: the caller gets the error from `count`.
       recovered = count.catch(() => {});
       return count;
     },
     settle(projects) {
       // One at a time: two windows can open at once.
       const waiting = recovered.then(() => settle(projects));
+      // Only for the order, as above.
       recovered = waiting.catch(() => {});
       return waiting;
     },

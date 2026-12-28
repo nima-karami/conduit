@@ -5,12 +5,14 @@ import { Aedes } from 'aedes';
 import { connectAsync, type MqttClient } from 'mqtt';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
+import { captureCloudLog } from '../../helpers/cloud-log';
 import { createFixture } from './network-fixture';
 
 let f: Awaited<ReturnType<typeof createFixture>>;
 const clients: MqttClient[] = [];
 let broker: Aedes;
 let heartbeat: (() => void) | undefined;
+let summaries: (() => void)[];
 beforeEach(async () => {
   const intervals = vi.spyOn(globalThis, 'setInterval');
   const listening = vi.spyOn(Aedes.prototype, 'listen');
@@ -21,6 +23,9 @@ beforeEach(async () => {
     broker = instance;
   } finally {
     heartbeat = intervals.mock.calls.find(([, ms]) => ms === 7500)?.[0] as (() => void) | undefined;
+    summaries = intervals.mock.calls.flatMap(([run, ms]) =>
+      ms === 300_000 || ms === 3_600_000 ? [run as () => void] : [],
+    );
     intervals.mockRestore();
     listening.mockRestore();
   }
@@ -59,6 +64,19 @@ async function receive(client: MqttClient) {
   return JSON.parse(payload.toString());
 }
 const ciphertext = 'header..0123456789abcdef.ciphertext.0123456789abcdefghijkl';
+it('puts its live connections, its refusals and the bytes it sent in the summaries', async () => {
+  const { a } = f;
+  using log = captureCloudLog();
+  await connect(a.device, a.token);
+  await expect(connect(a.machine, 'x'.repeat(43))).rejects.toThrow();
+  for (const summary of summaries) summary();
+  expect(log.of('health.summary')[0].attributes).toMatchObject({
+    relayConnections: 1,
+    relayRefused: 1,
+  });
+  // The least that MQTT sends: the answers to a connection and a subscription.
+  expect(log.of('traffic.summary')[0].attributes?.relayBytes).toBeGreaterThanOrEqual(9);
+});
 it('refuses unknown paths, preserves the sender, rechecks grants and revokes a channel in under five seconds', async () => {
   const { a, b, invite, network } = f;
   await invite(b, 'Guest');

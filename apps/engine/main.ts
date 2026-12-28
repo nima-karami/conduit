@@ -1,6 +1,10 @@
-import { appendFileSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { createLogFile, type LogFile } from '@conduit/node-support/log-file';
+import { recordCrashes } from '@conduit/node-support/record-crashes';
+import type { LogRecord } from '@conduit/protocol/log-record';
 import {
   directStopAll,
   hcBinaryOf,
@@ -13,7 +17,7 @@ import { stopAll } from '@conduit/runtime/lifecycle/stop-all';
 import { SHIM_LEAF } from '@conduit/workspace/conduit-mcp/install-entries';
 import type { InstanceNames } from '@conduit/workspace/contracts/session-identity';
 import { instanceNames } from '@conduit/workspace/instance-names';
-import { formatRecord } from '@conduit/workspace/logging';
+import { hcDetail } from '@conduit/workspace/logging';
 import { runtimeBinaryName } from '@conduit/workspace/runtime-binary';
 import { readServerSecret } from '@conduit/workspace/server-secret';
 import { version } from '../../package.json';
@@ -39,22 +43,6 @@ export interface MainDependencies {
   exit?: (code: number) => Promise<void> | void;
   /** The supervisor's IPC. Defaults to this process when it runs the real services (spec C8a). */
   trayProc?: TrayProc | null;
-}
-
-/** Never throws: most lines are written where nothing catches, so a full disk would end the engine. */
-function createLogFile(file: string, onFailure: (error: unknown) => void) {
-  let failing = false;
-  return {
-    write(line: string) {
-      try {
-        appendFileSync(file, `${line}\n`);
-        failing = false;
-      } catch (error) {
-        if (!failing) onFailure(error);
-        failing = true;
-      }
-    },
-  };
 }
 
 export async function runServer(
@@ -133,7 +121,19 @@ export async function runServer(
   };
   if (!(await transport.listen((request, peer) => handle(request, peer)))) return { code: 0 };
   const logPath = path.join(userData, 'server.log');
-  const logFile = createLogFile(logPath, (error) => console.error('server.log failed', error));
+  // Made by the winner only: making it rolls and deletes files.
+  const logFile = createLogFile({
+    path: logPath,
+    source: { service: 'conduit-server', version: serverVersion, instance: randomUUID() },
+    onFailure: (error) => console.error('server.log failed', error),
+  });
+  let composed: ReturnType<typeof compose> | undefined;
+  // Until compose has the settings, records are written at the default, which is on.
+  const record = (r: LogRecord) => {
+    if (composed) composed.record(r.level, r.scope, r.msg, r.data);
+    else logFile.write(r);
+  };
+  const stopRecording = recordCrashes(record);
   try {
     // Only the winner writes: a second start that loses the bind must not replace the live secret.
     // Before compose, so no hello is answered until the secret is on disk.
@@ -148,7 +148,6 @@ export async function runServer(
     const tapped = trayProc ? createEventTap(transport.emit) : null;
     if (tapped) transport.emit = tapped.emit;
     let services: Services | undefined;
-    let composed: ReturnType<typeof compose> | undefined;
     if (!dependencies.core) {
       const previousExe = argValue(args, '--previous-exe');
       const previousShim = argValue(args, '--previous-shim');
@@ -173,6 +172,11 @@ export async function runServer(
     }
     const core = dependencies.core ?? services?.core;
     if (!core) throw new Error('Server core composition failed');
+    // At a normal stop, so that counts of repeated errors aren't lost.
+    const closeLog = () => {
+      stopRecording();
+      if (shell.logging.logging && shell.logging.logLevel !== 'off') logFile.close();
+    };
     const shell = compose({
       transport,
       core,
@@ -199,6 +203,7 @@ export async function runServer(
         } catch (error) {
           logError(error);
         } finally {
+          closeLog();
           // A handle a service left open must not keep a stopped server alive; the supervisor waits on it.
           if (dependencies.exit) await dependencies.exit(code);
           else process.exit(code);
@@ -207,7 +212,7 @@ export async function runServer(
     });
     composed = shell;
     handle = shell.handle;
-    logError = (error) => shell.log('error', String(error));
+    logError = (error) => shell.log('error', 'server error', { error });
     shell.log('info', 'server listening');
     shell.lifecycle.start();
     const channel =
@@ -228,7 +233,7 @@ export async function runServer(
               };
             },
             stopAll: shell.stopAll,
-            log: (message) => shell.log('warn', message),
+            log: () => shell.log('warn', 'tray channel send failed'),
           })
         : null;
     channel?.ready();
@@ -239,18 +244,18 @@ export async function runServer(
         shell.lifecycle.dispose();
         await services?.close();
         await transport.close();
+        closeLog();
       },
     };
   } catch (error) {
-    logFile.write(
-      formatRecord({
-        ts: Date.now(),
-        level: 'error',
-        scope: 'server',
-        msg: 'start failed',
-        data: { error: String(error) },
-      }),
-    );
+    record({
+      ts: Date.now(),
+      level: 'error',
+      scope: 'server',
+      msg: 'start failed',
+      data: { error },
+    });
+    stopRecording();
     // The open pipe would keep this process alive, refusing every call, and nothing would start another.
     await transport.close();
     throw error;
@@ -263,7 +268,7 @@ function createServerServices(o: {
   userData: string;
   names: InstanceNames;
   logPath: string;
-  logFile: { write(line: string): void };
+  logFile: LogFile;
   appVersion: string;
   e2e: boolean;
   form: 'full' | 'lite';
@@ -282,10 +287,7 @@ function createServerServices(o: {
       const shell = o.shell();
       // Load-time warnings come before compose and its logging settings: written at the default.
       if (shell) shell.record(level, scope, msg, data);
-      else
-        o.logFile.write(
-          formatRecord({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) }),
-        );
+      else o.logFile.write({ ts: Date.now(), level, scope, msg, ...(data ? { data } : {}) });
     };
   const log = { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') };
   const runtimeDir = o.platform === 'win32' ? undefined : process.env.XDG_RUNTIME_DIR;
@@ -298,7 +300,7 @@ function createServerServices(o: {
     identityAdapters: (feed) => [
       createClaudeIdentityAdapter({
         subscribeHooks: feed.subscribe,
-        onError: (error) => log.warn('claude-identity', String(error)),
+        onError: (error) => log.warn('claude-identity', 'identity adapter error', { error }),
       }),
       createCodexIdentityAdapter({ rendezvousDir }),
     ],
@@ -310,7 +312,7 @@ function createServerServices(o: {
     logPath: o.logPath,
     env: process.env,
     homeDir: homedir(),
-    hc: hcClient(o.names, o.hcEnv, (m) => log.warn('hc', m)),
+    hc: hcClient(o.names, o.hcEnv, (m) => log.warn('hc', 'hc warning', hcDetail(m))),
     startCore: () => startCore(o.hcBin, o.names, o.hcEnv),
     packaged: o.shimDir !== undefined,
     serverDir: __dirname,

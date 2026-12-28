@@ -134,12 +134,12 @@ export function createRepoTrackerHost(deps: RepoTrackerHostDeps): RepoTrackerHos
           recursive: true,
           ignore: gitDirWatchIgnore,
           log: (message, error) =>
-            log.warn('repo-tracker', `git dir ${message}`, { commonDir, error: String(error) }),
+            log.warn('repo-tracker', 'git dir watch failed', { commonDir, detail: message, error }),
           onSkip: (rel, error) =>
             log.warn('repo-tracker', 'git dir skipped an unreadable folder', {
               commonDir,
               rel,
-              error: String(error),
+              error,
             }),
           onLimit: (error) =>
             log.warn(
@@ -147,7 +147,7 @@ export function createRepoTrackerHost(deps: RepoTrackerHostDeps): RepoTrackerHos
               'git dir watch limit reached; some refs may not refresh live',
               {
                 commonDir,
-                error: String(error),
+                error,
               },
             ),
         },
@@ -165,7 +165,7 @@ export function createRepoTrackerHost(deps: RepoTrackerHostDeps): RepoTrackerHos
       indexMtime(root).catch((error: unknown) => {
         log.debug('repo-tracker', 'index mtime unreadable; ranked last', {
           root,
-          error: String(error),
+          error,
         });
         return 0;
       }),

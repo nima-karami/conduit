@@ -159,10 +159,10 @@ describe('a step that takes long', () => {
 
       const slow = tellSlowTrash(after(4200), tell)('a');
       await vi.advanceTimersByTimeAsync(3000);
-      expect(tell.mock.calls).toEqual([['the trash takes long', 3000]]);
+      expect(tell.mock.calls).toEqual([['trash slow', 3000]]);
       await vi.advanceTimersByTimeAsync(1200);
       await slow;
-      expect(tell.mock.calls.slice(1)).toEqual([['the trash is done', 4200]]);
+      expect(tell.mock.calls.slice(1)).toEqual([['slow trash ended', 4200]]);
     } finally {
       vi.useRealTimers();
     }

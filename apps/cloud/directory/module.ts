@@ -225,7 +225,7 @@ export function createDirectoryModule(
     try {
       if (access !== revision(ctx) || directory !== directoryRevision(ctx)) refresh();
     } catch (error) {
-      reportFault(error);
+      reportFault('directory', error);
     }
   }
   return {

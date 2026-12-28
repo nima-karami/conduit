@@ -36,6 +36,7 @@ export function createDesktopPeer(bridge: DesktopNetwork, initial: DesktopStatus
   async function invoke(request: DesktopRequest) {
     const answer = await bridge.invoke(request);
     if (!answer.ok) throw new ChannelClosed(answer.error);
+    return answer.value;
   }
   const open: RemotePeer['open'] = async (to, kind, name) => {
     const id = crypto.randomUUID();
@@ -67,8 +68,9 @@ export function createDesktopPeer(bridge: DesktopNetwork, initial: DesktopStatus
       }
     }
     channels.set(id, { data, end });
+    let connection: unknown;
     try {
-      await invoke({ op: 'open', id, to, kind, name });
+      connection = await invoke({ op: 'open', id, to, kind, name });
     } catch (error) {
       channels.delete(id);
       throw error;
@@ -76,6 +78,7 @@ export function createDesktopPeer(bridge: DesktopNetwork, initial: DesktopStatus
     return {
       kind,
       name,
+      connectionId: String(connection),
       onMessage(cb) {
         receive = cb;
         if (waiting !== undefined) {

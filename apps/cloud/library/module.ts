@@ -1,5 +1,6 @@
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { withTrace } from '@conduit/node-support/trace';
 import type { Caller } from '@conduit/protocol/network/cloud-api';
 import { LIBRARY_CHANGE_BYTES, libraryRoutes } from '@conduit/protocol/network/library';
 import { httpStatus, id, type NetworkResult } from '@conduit/protocol/network/result';
@@ -8,6 +9,7 @@ import { z } from 'zod';
 import { reportFault } from '../fault';
 import { Failure } from '../identity/sessions';
 import type { CloudContext, CloudModule } from '../module';
+import { callerTrace } from '../requests';
 import { approve, pendingApprovals } from './approval';
 import { author, getChange, resolveChange, restore, submit } from './changes';
 import { access, collectionForFolder, setCollection } from './collections';
@@ -212,14 +214,13 @@ export function createLibraryModule(ctx: CloudContext): CloudModule {
     repos.set(network, git);
     return git;
   }
-  function fault(route: string, error: unknown) {
-    const diagnostic =
-      error instanceof Error && 'diagnostic' in error ? error.diagnostic : undefined;
-    const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    console.error(
-      JSON.stringify({ route, git: diagnostic, exit: typeof code === 'number' ? code : undefined }),
-    );
-    return reportFault(error);
+  function fault(where: { route: string } | { task: string }, error: unknown) {
+    // Only a failed git step has these, and its exit code.
+    const { code, operation, diagnostic } = (error ?? {}) as Record<string, unknown>;
+    const git = operation
+      ? { exit: typeof code === 'number' ? code : undefined, step: operation, reason: diagnostic }
+      : {};
+    return reportFault('library', error, { ...where, ...git });
   }
   async function sweep(startup = false) {
     const ids = new Set(
@@ -235,7 +236,7 @@ export function createLibraryModule(ctx: CloudContext): CloudModule {
         for (const name of await readdir(ctx.libraryRoot))
           if (id.safeParse(name).success) ids.add(name);
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') fault('startup', e);
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') fault({ task: 'startup' }, e);
       }
     }
     for (const network of ids) {
@@ -256,7 +257,7 @@ export function createLibraryModule(ctx: CloudContext): CloudModule {
           await publish({ ctx, db, git });
         });
       } catch (e) {
-        fault('maintenance', e);
+        fault({ task: 'maintenance' }, e);
       }
     }
   }
@@ -267,7 +268,7 @@ export function createLibraryModule(ctx: CloudContext): CloudModule {
       app.addHook('onReady', async () => {
         cleanup = sweep(true)
           .catch((e) => {
-            fault('startup', e);
+            fault({ task: 'startup' }, e);
           })
           .finally(() => {
             cleanup = undefined;
@@ -320,7 +321,8 @@ export function createLibraryModule(ctx: CloudContext): CloudModule {
               if (e instanceof Failure) throw e;
               if (e instanceof Refusal)
                 return answer({ ok: false, error: e.code, current: e.current });
-              return answer(fault(key, e));
+              const where = { route: `${method} library/:network/${path}` };
+              return answer(withTrace(callerTrace(req), () => fault(where, e)));
             }
           },
         });
@@ -329,7 +331,7 @@ export function createLibraryModule(ctx: CloudContext): CloudModule {
     tick() {
       cleanup ??= sweep()
         .catch((e) => {
-          fault('maintenance', e);
+          fault({ task: 'maintenance' }, e);
         })
         .finally(() => {
           cleanup = undefined;

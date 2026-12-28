@@ -153,7 +153,7 @@ export function onDemandDialog<P extends { onClose?(): void }>(
           if (id && own instanceof HTMLElement) whenOnTop(id, () => own.focus());
         },
         (error) => {
-          log.error('renderer', `code failed to load: ${error}`);
+          log.error('renderer', 'code failed to load', { error });
           setFailed(true);
         },
       );

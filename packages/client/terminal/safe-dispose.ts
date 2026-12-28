@@ -19,9 +19,7 @@ export function safeDispose(d: Disposable | null | undefined, label = 'disposabl
     d.dispose();
     return true;
   } catch (e) {
-    log.warn('renderer', `${label} dispose threw (ignored)`, {
-      message: e instanceof Error ? e.message : String(e),
-    });
+    log.warn('renderer', 'dispose threw (ignored)', { label, error: e });
     return false;
   }
 }

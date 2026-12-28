@@ -36,10 +36,10 @@ const RECOVERY_MS = 8000;
 const CAPTURES = 6;
 
 const LOGS_DIR = join(tmpdir(), 'conduit-e2e-logs');
-// Every log file, filtered by record time: the active file can rotate or roll over at midnight.
+// Every log file, filtered by record time: the active file can roll.
 const webglRecordsSince = (since) =>
   readdirSync(LOGS_DIR)
-    .filter((f) => f.startsWith('conduit-') && f.endsWith('.log'))
+    .filter((f) => f.startsWith('conduit') && f.endsWith('.log'))
     .flatMap((f) => readFileSync(join(LOGS_DIR, f), 'utf8').split('\n'))
     .flatMap((line) => {
       try {
@@ -48,7 +48,7 @@ const webglRecordsSince = (since) =>
         return [];
       }
     })
-    .filter((r) => r.ts >= since && typeof r.msg === 'string' && r.msg.startsWith('webgl '));
+    .filter((r) => Date.parse(r.time) >= since && r.message?.startsWith('webgl '));
 
 // A point in the window gutter, outside every panel.
 const GUTTER = { x: 2, y: 440 };
@@ -217,7 +217,7 @@ await runScenario('terminal-gpu-reset', async ({ app, page, log }) => {
     `the window painted white after the second reset: ${JSON.stringify(white)}`,
   );
   assert(
-    webglRecords.some((r) => r.msg === 'webgl reattach' || r.msg === 'webgl unavailable'),
+    webglRecords.some((r) => r.message === 'webgl reattach' || r.message === 'webgl unavailable'),
     'no re-attach or WebGL-unavailable record after the second reset',
   );
 });

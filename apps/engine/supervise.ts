@@ -4,6 +4,7 @@ import { constants as fsConstants } from 'node:fs';
 import { access, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createLogFile } from '@conduit/node-support/log-file';
 import {
   directStopSessions,
   hcBinaryOf,
@@ -27,6 +28,7 @@ import {
 import type { ServerToSupervisor } from '@conduit/workspace/contracts/tray-protocol';
 import { instanceNames } from '@conduit/workspace/instance-names';
 import { profileLabelOf, trayView } from '@conduit/workspace/tray-view';
+import { version } from '../../package.json';
 import { argValue, requireUserData } from './lifecycle/cli-args';
 import { seamEnabled, splitSupervisorArgs } from './tray/args';
 import type { SuperviseExit, SuperviseOptions, TrayRelay, TrayRelayDeps } from './tray/contracts';
@@ -228,6 +230,7 @@ export function spawnServerChild(
   cwd: string,
   log: (line: string) => void = logToStderr,
   onSpawn?: (child: ChildProcess) => void,
+  onExit?: (code: number | null, signal: NodeJS.Signals | null) => void,
 ): Promise<number | null> {
   return new Promise<number | null>((resolve) => {
     const child = spawn(command, argv, {
@@ -240,9 +243,35 @@ export function spawnServerChild(
       log(`server spawn error: ${message(error)}`);
       resolve(null);
     });
-    child.once('close', (code) => resolve(code));
+    child.once('close', (code, signal) => {
+      // A spawn that failed closes too, but no server exited.
+      if (child.pid !== undefined) onExit?.(code, signal);
+      resolve(code);
+    });
     onSpawn?.(child);
   });
+}
+
+/**
+ * supervisor.log: each server exit by its time and code or signal, and nothing else. The supervisor
+ * isn't told the logging setting, so it must not write more.
+ */
+function createExitLog(userData: string) {
+  const file = createLogFile({
+    path: path.join(userData, 'supervisor.log'),
+    source: { service: 'conduit-supervisor', version, instance: randomUUID() },
+    onFailure: (error) => logToStderr(`supervisor.log failed: ${message(error)}`),
+  });
+  return (code: number | null, signal: NodeJS.Signals | null) => {
+    const clean = code === SERVER_EXIT.done || code === SERVER_EXIT.doneCoreIdle;
+    file.write({
+      ts: Date.now(),
+      level: clean ? 'info' : 'error',
+      scope: 'supervisor',
+      msg: 'server exit',
+      data: signal ? { signal } : { code },
+    });
+  };
 }
 
 async function runCli(): Promise<void> {
@@ -270,6 +299,7 @@ export async function runCliWith(deps: {
     return () => clearTimeout(timer);
   };
   const trayLog = createTrayLog(path.join(userData, 'tray.log'));
+  const noteExit = createExitLog(userData);
   const relay =
     deps.platform === 'win32' && tray
       ? (deps.createRelay ?? createTrayRelay)({
@@ -336,6 +366,7 @@ export async function runCliWith(deps: {
                   }),
                 })
             : undefined,
+          noteExit,
         ),
       ...(relay
         ? {

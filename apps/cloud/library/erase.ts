@@ -167,6 +167,7 @@ export async function erase(
   });
   notify(s);
   cleanPayloads(s);
+  // The erasure is saved. The next sweep publishes it, and records a failure.
   await publish(s).catch(() => undefined);
   return marker;
 }

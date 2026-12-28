@@ -115,7 +115,7 @@ export function trackRemovals(db: RecoveryDatabase, path: string) {
         return;
       }
     } catch (error) {
-      reportFault(error);
+      reportFault('recovery', error);
     }
     setTimeout(retrySettlement, 500).unref();
   }

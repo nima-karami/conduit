@@ -209,7 +209,8 @@ describe('when the machine reports', () => {
     await vi.advanceTimersByTimeAsync(9999);
     expect(call.mock.calls[0][1].signal.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect(call.mock.calls[0][1].signal.aborted).toBe(true);
+    // By that name the log tells it from a stop.
+    expect(call.mock.calls[0][1].signal.reason.name).toBe('TimeoutError');
     await vi.advanceTimersByTimeAsync(1000);
     expect(call).toHaveBeenCalledTimes(2);
   });

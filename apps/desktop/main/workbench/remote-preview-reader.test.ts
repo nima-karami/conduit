@@ -12,6 +12,7 @@ function fixture(reply?: (request: Read) => void) {
   const channel: Channel = {
     kind: 'preview',
     name: 'abcdef123456',
+    connectionId: '',
     send: vi.fn(async (body) => {
       const request: Read = JSON.parse(body);
       sent.push(request);

@@ -14,8 +14,8 @@ if (!out || flag !== '--out' || !['client', 'server'].includes(component))
 // `npm run dev:web` serves the app itself from source and takes only the files around it.
 const app = only !== '--without-app';
 await mkdir(out, { recursive: true });
+const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 if (component === 'client') {
-  const { version } = JSON.parse(await readFile('package.json', 'utf8'));
   for (const { path, contents } of app ? (await buildBrowserClient({ version, out })).files : []) {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, contents);
@@ -91,11 +91,13 @@ if (component === 'client') {
 } else
   await build({
     stdin: {
-      contents: `import { runServer } from './apps/cloud/main';
- runServer(process.argv.slice(2)).catch(()=>{ console.error("Server startup failed. Check configuration, enrollment and data directory.");process.exitCode=1; });`,
+      contents: `import { cloudLog } from './apps/cloud/log';
+ import { runServer } from './apps/cloud/main';
+ runServer(process.argv.slice(2)).catch((error)=>{ cloudLog.event('cloud.start_failed', {}, error); process.exitCode=1; });`,
       resolveDir: process.cwd(),
     },
     outfile: join(out, 'server.mjs'),
+    define: { CLOUD_VERSION: JSON.stringify(version) },
     bundle: true,
     platform: 'node',
     plugins: [bundleBoundaries('cloud')],

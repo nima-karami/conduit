@@ -141,7 +141,7 @@ export function createHeartbeat(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        slow.abort();
+        slow.abort(new DOMException('No answer in time', 'TimeoutError'));
         reject(new Error('No answer to the report'));
       }, ANSWER_MS);
       timer.unref();

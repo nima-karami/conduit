@@ -57,7 +57,10 @@ export async function measuredMachines(
 ): Promise<ListMachinesOutput> {
   const late = new AbortController();
   const end = AbortSignal.any([signal, late.signal]);
-  const timer = setTimeout(() => late.abort(), WAIT_MS);
+  const timer = setTimeout(
+    () => late.abort(new DOMException('No answer in time', 'TimeoutError')),
+    WAIT_MS,
+  );
   timer.unref();
   /** The Cloud caller may wait for its sign-in without looking at the signal. */
   const over = new Promise<null>((done) => {

@@ -24,7 +24,7 @@ export interface ClaudeFeedGap {
 
 // A stat outcome that never rejects, so a stat that fails before check() attaches is not an
 // unhandled rejection.
-type Sized = { ok: true; size: number } | { ok: false; error: string };
+type Sized = { ok: true; size: number } | { ok: false; error: unknown };
 
 interface Pending<T> {
   path: string;
@@ -109,7 +109,7 @@ export function createClaudeFeedGap<T>(deps: FeedGapDeps<T>): ClaudeFeedGap {
       } catch (err) {
         deps.warn('transcript unreadable; feed gap not checked', {
           sessionId,
-          error: String(err),
+          error: err,
         });
         return;
       }
@@ -132,7 +132,7 @@ export function createClaudeFeedGap<T>(deps: FeedGapDeps<T>): ClaudeFeedGap {
         s.fingerprint = null;
       }
     } catch (err) {
-      deps.warn('feed gap check failed; feed gap not checked', { sessionId, error: String(err) });
+      deps.warn('feed gap check failed; feed gap not checked', { sessionId, error: err });
     }
   };
 
@@ -169,7 +169,7 @@ export function createClaudeFeedGap<T>(deps: FeedGapDeps<T>): ClaudeFeedGap {
       .catch((err: unknown) => {
         deps.warn('feed gap check rejected; later checks continue', {
           sessionId,
-          error: String(err),
+          error: err,
         });
       });
   };
@@ -190,7 +190,7 @@ export function createClaudeFeedGap<T>(deps: FeedGapDeps<T>): ClaudeFeedGap {
       if (s.pending !== null) deps.clearTimer(s.pending.timer);
       const sized = deps.sizeOf(transcriptPath).then(
         (size): Sized => ({ ok: true, size }),
-        (err: unknown): Sized => ({ ok: false, error: String(err) }),
+        (err: unknown): Sized => ({ ok: false, error: err }),
       );
       const timer = deps.setTimer(() => fire(sessionId, s), FEED_GAP_SETTLE_MS);
       s.pending = { path: transcriptPath, size: sized, timer };

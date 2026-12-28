@@ -40,7 +40,7 @@ export interface GpuCoordinatorDeps<T> {
   /** Load a fresh WebGL renderer onto `term`; null leaves it on the DOM renderer. */
   attach(term: T): WebglHandle | null;
   log(
-    event: 'context-lost' | 'reattach' | 'unavailable' | 'give-up',
+    message: `webgl ${'context-lost' | 'reattach' | 'unavailable' | 'give-up'}`,
     data: Record<string, unknown>,
   ): void;
   /** Re-measure the cell in the faces now loaded (see remeasureFont). */
@@ -100,11 +100,15 @@ export function createGpuCoordinator<T>(deps: GpuCoordinatorDeps<T>): GpuCoordin
     }
     if (live >= Math.min(entries.size - hidden.size, MAX_WEBGL_TERMINALS)) {
       retriesUsed = 0;
-      deps.log('reattach', { terminals: entries.size, attached: live });
+      deps.log('webgl reattach', { terminals: entries.size, attached: live });
       return;
     }
     const retryMs = GPU_UNAVAILABLE_RETRY_MS[retriesUsed];
-    deps.log('unavailable', { terminals: entries.size, attached: live, retryMs: retryMs ?? null });
+    deps.log('webgl unavailable', {
+      terminals: entries.size,
+      attached: live,
+      retryMs: retryMs ?? null,
+    });
     if (retryMs === undefined) return;
     retriesUsed++;
     const scheduled = generation;
@@ -210,11 +214,11 @@ export function createGpuCoordinator<T>(deps: GpuCoordinatorDeps<T>): GpuCoordin
       live = 0;
       if (noted.exhausted) {
         mode = 'dom';
-        deps.log('give-up', { losses: losses.length, windowMs: GPU_LOSS_WINDOW_MS });
+        deps.log('webgl give-up', { losses: losses.length, windowMs: GPU_LOSS_WINDOW_MS });
         return;
       }
       mode = 'fallback';
-      deps.log('context-lost', { terminals: entries.size, lossesInWindow: losses.length });
+      deps.log('webgl context-lost', { terminals: entries.size, lossesInWindow: losses.length });
       deps.setTimer(reattach, GPU_REATTACH_DELAY_MS);
     },
     refreshFonts() {
@@ -263,7 +267,7 @@ export const terminalGpu: GpuCoordinator<Terminal> = createGpuCoordinator<Termin
       return null;
     }
   },
-  log: (event, data) => log.warn('terminal', `webgl ${event}`, data),
+  log: (message, data) => log.warn('terminal', message, data),
   remeasureFont,
   clearFontAtlas: (term) => term.clearTextureAtlas(),
   refreshTerminal: (term) => term.refresh(0, term.rows - 1),

@@ -61,6 +61,7 @@ export function pendingLibraryChanges(source: Source) {
     const { signal } = request;
     const result = await source.cloud
       .library(network, 'GET pending-approvals', { signal })
+      // Without an answer the last page stays.
       .catch(() => undefined);
     if (signal.aborted) return;
     requests.delete(network);

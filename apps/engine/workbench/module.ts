@@ -69,7 +69,7 @@ export interface WorkbenchDeps {
   serverDir: string;
   log: {
     info(scope: string, message: string, data: Record<string, unknown>): void;
-    warn(scope: string, message: string): void;
+    warn(scope: string, message: string, data?: Record<string, unknown>): void;
   };
   /** To one connection. True once it has left, false when that connection is gone. */
   emit<E extends 'workbench.message' | 'workbench.part' | 'workbench.repos'>(
@@ -169,7 +169,7 @@ export function createWorkbenchModule(d: WorkbenchDeps): WorkbenchModule {
   const runner =
     d.runner ?? createFolderRunner({ entry: path.join(d.serverDir, 'folder-process.js') });
   const recent = createRecentFolders(path.join(d.userData, 'recent-folders.json'), (code) =>
-    d.log.warn('folders', `recent folders: ${code}`),
+    d.log.warn('folders', 'recent folders failed', { code }),
   );
   const folders = createFolderService({
     profile: d.userData,

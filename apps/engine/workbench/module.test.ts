@@ -342,8 +342,8 @@ it('logs what was done to files and how it ended, never which file', async () =>
   await change('createFile', path.join(dir, 'secret.txt'));
   await change('createFile', '/elsewhere/secret.txt');
   expect(log.info.mock.calls).toEqual([
-    ['files', 'fsMutate createFile', { ok: true }],
-    ['files', 'fsMutate createFile', { ok: false }],
+    ['files', 'file operation', { op: 'fsMutate createFile', ok: true }],
+    ['files', 'file operation', { op: 'fsMutate createFile', ok: false }],
   ]);
 });
 
@@ -352,7 +352,9 @@ it('logs why a part of a download was refused, never which file', async () => {
   await call('open', { client: 'w1', folders: [dir] });
   const args = [{ path: '/elsewhere/secret.txt', offset: 0 }];
   await call('call', { client: 'w1', call: 'readFileChunk', args });
-  expect(log.info.mock.calls).toEqual([['files', 'readFileChunk', { ok: false, code: 'invalid' }]]);
+  expect(log.info.mock.calls).toEqual([
+    ['files', 'file operation', { op: 'readFileChunk', ok: false, code: 'invalid' }],
+  ]);
 });
 
 describe('previews', () => {

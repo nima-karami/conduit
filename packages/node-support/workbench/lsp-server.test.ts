@@ -327,7 +327,9 @@ describe('startLanguageServer', () => {
     });
     await h.peer.sendNotification('window/showMessage', { type: 1, message: 'hello there' });
     await until(() => h.log.info.mock.calls.length > 0);
-    expect(h.log.info.mock.calls.map((c) => c[1])).toEqual(['gopls: hello there']);
+    expect(h.log.info.mock.calls.map((c) => c.slice(1))).toEqual([
+      ['server message', { binary: 'gopls', type: 1 }],
+    ]);
   });
 
   it('timeout rejects LspRequestError("timeout") and sends $/cancelRequest', async () => {

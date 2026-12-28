@@ -171,6 +171,7 @@ function createProxy(network: Network) {
     const method = req.method ?? 'GET';
     if (method === 'CONNECT' || method === 'TRACE') return refuse(res, 405);
     if (!validPath(path)) return refuse(res, 400);
+    // The page gets a 502.
     const link = await linkFor(port).catch(() => undefined);
     if (!link) return refuse(res, link === null ? 503 : 502);
     if (link.open.size >= MAX_OPEN) return refuse(res, 503);
@@ -199,6 +200,7 @@ function createProxy(network: Network) {
     res.once('close', () => {
       if (ended || !done()) return;
       cancelled = true;
+      // The channel is gone, and the request with it.
       void link.channel.send(JSON.stringify({ t: 'http-cancel', id })).catch(() => {});
     });
     link.open.set(id, (message) => {
@@ -317,6 +319,7 @@ function createProxy(network: Network) {
     if (port === undefined || req.headers.upgrade?.toLowerCase() !== 'websocket')
       return reject(socket, 400);
     if (!validPath(path)) return reject(socket, 400);
+    // The page gets a 502.
     const link = await linkFor(port).catch(() => undefined);
     if (!link) return reject(socket, link === null ? 503 : 502);
     if (link.open.size >= MAX_OPEN) return reject(socket, 503);
@@ -367,6 +370,7 @@ function createProxy(network: Network) {
     });
     socket.once('close', () => {
       if (client || !link.open.has(id)) return;
+      // The channel is gone, and the socket with it.
       void link.channel.send(JSON.stringify({ t: 'ws-close', id, code: 1000 })).catch(() => {});
     });
     await link.channel.send(JSON.stringify(open.data)).catch(() => socket.destroy());

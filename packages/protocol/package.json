@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "exports": {
     "./git": "./git.ts",
+    "./log-record": "./log-record.ts",
     "./reconnect": "./reconnect.ts",
     "./strict-json": "./strict-json.ts",
     "./public-key": "./public-key.ts",

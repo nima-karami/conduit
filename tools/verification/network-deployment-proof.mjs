@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { on, once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join, resolve } from 'node:path';
@@ -120,14 +120,21 @@ async function boot(check, restore = false) {
   const info = json(child.stdio[3]);
   const stdout = createInterface({ input: child.stdout });
   try {
-    const [line] = await Promise.race([
-      once(stdout, 'line', { signal: AbortSignal.timeout(30000) }),
+    // Every line is a log record, and others can come before this one.
+    const ready = async () => {
+      for await (const [line] of on(stdout, 'line', { signal: AbortSignal.timeout(30000) })) {
+        const record = JSON.parse(line);
+        if (record.event === 'cloud.ready') return record;
+      }
+    };
+    const {
+      attributes: { port },
+    } = await Promise.race([
+      ready(),
       exit.then(() => {
         throw Error('Image exited before ready');
       }),
     ]);
-    const { port, status } = JSON.parse(line);
-    assert.equal(status, 'ready');
     let cookie = '';
     async function call(path, body, site = origin) {
       const req = request({

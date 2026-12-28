@@ -1,4 +1,5 @@
 import type { GitFailure } from '@conduit/protocol/git';
+import type { LogLevel } from '@conduit/protocol/log-record';
 import type { PersonMessageCommand } from '@conduit/protocol/network/message-attachments';
 import type { CallOutcome } from '@conduit/protocol/network/tasks';
 import type { AgentScopeReason } from './add-dir-delivery';
@@ -56,7 +57,6 @@ import type {
 import type { DragOutRefusal } from './files/outgoing-paths';
 import type { ResolveRoot } from './files/path-link-roots';
 import type { TokenResolution } from './files/path-resolve';
-import type { LogLevel } from './logging';
 import type { LspServerStatus, LspTrustState } from './lsp/lsp-protocol';
 import type { FireFailure, TimedMessage, TimedMessageInput } from './messages/timed-messages';
 import type { OsOpenPicker, OsOpenWindow } from './os-open';

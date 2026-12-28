@@ -77,6 +77,7 @@ export function createAttachmentStore(
     });
     diskTurns.set(
       db,
+      // The caller has the failure. The next turn only waits for this one.
       result.catch(() => {}),
     );
     return result;

@@ -221,8 +221,9 @@ describe('useMcpUi', () => {
     send({ kind: 'closeSession', target: 'B' });
     await act(async () => {});
     expect(results()).toStrictEqual([['r1', { kind: 'closeSession', ok: true }]]);
-    expect(logged).toHaveBeenCalledWith('[mcp-ui] closeSession failed after answering', {
-      error: 'pty gone',
+    expect(logged).toHaveBeenCalledWith('[mcp-ui] failed after answering', {
+      kind: 'closeSession',
+      error: new Error('pty gone'),
     });
     logged.mockRestore();
   });

@@ -90,16 +90,24 @@ describe('server domain: event order', () => {
   });
 });
 
+/** Two hours ahead: with a fixed time, the tests failed in that one minute of each day. */
+function limitNotice() {
+  const at = new Date(Date.now() + 2 * 60 * 60 * 1000)
+    .toLocaleTimeString('en-US', {
+      timeZone: 'America/Toronto',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    .replace(/\s/g, '')
+    .toLowerCase();
+  return `You've hit your session limit · resets ${at} (America/Toronto)`;
+}
+
 describe('server domain: internal subscribers on C1 data', () => {
   // see spec 2026-11-13-scheduler-auto-resume R6: rules read the rendered screen, not the tail.
   it('arms one resume job from a limit notice on the rendered screen, per autoResume', async () => {
     const h = harness();
-    const notice = [
-      "You've hit your session limit · resets 11:10pm (America/Toronto)",
-      'line under it',
-      'another',
-      'and a third',
-    ];
+    const notice = [limitNotice(), 'line under it', 'another', 'and a third'];
     const id = await live(h, { agentId: 'claude' });
     h.runtime.screens.set(id, notice);
     data(h, id, 'x');
@@ -257,12 +265,7 @@ describe('server domain: internal subscribers on C1 data', () => {
   });
 
   it('a Claude launch with injected hooks is structured from the start (R13)', async () => {
-    const notice = [
-      "You've hit your session limit · resets 11:10pm (America/Toronto)",
-      'a',
-      'b',
-      'c',
-    ];
+    const notice = [limitNotice(), 'a', 'b', 'c'];
     // Without hooks: rules open the episode, and a sustained busy edge resumes it.
     const plain = harness();
     const p = await live(plain, { agentId: 'claude' });

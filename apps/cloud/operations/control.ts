@@ -28,7 +28,7 @@ export async function listenForBackup(
       else await backup(decodeURIComponent(path));
       res.writeHead(204).end();
     } catch (error) {
-      reportFault(error);
+      reportFault('control', error);
       res.writeHead(500).end();
     }
   });

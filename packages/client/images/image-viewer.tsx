@@ -28,7 +28,7 @@ function reportImageCopy(outcome: ImageCopyOutcome, cause?: unknown): void {
   if (outcome !== 'copied') {
     log.warn('ipc', 'Image copy did not confirm success', {
       outcome,
-      ...(cause === undefined ? {} : { cause: String(cause) }),
+      ...(cause === undefined ? {} : { error: cause }),
     });
   }
   pushToast(imageCopyFeedback(outcome));
@@ -73,7 +73,7 @@ async function copyText(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
   } catch (error) {
-    log.warn('ipc', 'Could not copy image reference', { error: String(error) });
+    log.warn('ipc', 'Could not copy image reference', { error });
     pushToast({ message: 'Could not copy text to the clipboard.', variant: 'error' });
   }
 }

@@ -220,6 +220,7 @@ export async function inTurn<T>(folder: string, run: () => Promise<T>): Promise<
   const key = await findPlace(folder);
   if (key === null) throw new Error(UNPLACED_FOLDER);
   const mine = (tails.get(key) ?? Promise.resolve()).then(run);
+  // Only for the order: the caller gets the error from `mine`.
   const tail = mine.catch(() => {});
   tails.set(key, tail);
   try {

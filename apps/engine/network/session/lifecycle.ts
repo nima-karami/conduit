@@ -22,6 +22,7 @@ import { type AgentPort, createAgentNetwork } from '../tasks/agent-network';
 import { forgetUnsent } from '../tasks/calls';
 import type { AgentView } from '../tasks/network-port';
 import { createTaskStore } from '../tasks/task-store';
+import type { NetworkLog } from './accept';
 import { createAgreements, type SpacePerson } from './agreements';
 import { createWorkerPresence } from './attention';
 import {
@@ -88,6 +89,8 @@ type Deps = Pick<
   /** Letters of an earlier membership may still be readable here. */
   notCleared(): void;
   reportRefused: Parameters<typeof createSessionHost>[0]['reportRefused'];
+  /** What other machines ask of this one, for its log. */
+  log: NetworkLog;
 };
 const STORE = 'activity.sqlite';
 const PURPOSE = 'network sessions';
@@ -488,6 +491,7 @@ export function createSessionLifecycle(d: Deps) {
       const { peer } = host;
       agents = createAgentNetwork({
         ...d.agentWork,
+        log: d.log,
         named(session, space) {
           const source = d.sessions().find(({ id }) => id === session);
           return source?.project && own.id(source.project) === space

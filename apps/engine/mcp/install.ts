@@ -48,8 +48,8 @@ export function createServerInstall(
 
   const logRows = (what: string, rows: readonly GateRow[]) => {
     for (const r of rows) {
-      if (r.errorCode) deps.log.warn('mcp-install', `${what} failed`, r);
-      else deps.log.info('mcp-install', what, r);
+      if (r.errorCode) deps.log.warn('mcp-install', 'row failed', { step: what, ...r });
+      else deps.log.info('mcp-install', 'row', { step: what, ...r });
     }
   };
 

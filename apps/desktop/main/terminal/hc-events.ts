@@ -39,7 +39,7 @@ export function createHcEvents(
       try {
         cb(e);
       } catch (error) {
-        log('error', 'hc-events: listener threw', { type: e.type, err: String(error) });
+        log('error', 'hc-events: listener threw', { type: e.type, error });
       }
     }
   };
@@ -68,7 +68,7 @@ export function createHcEvents(
           try {
             cb(sub.snapshot);
           } catch (error) {
-            log('error', 'hc-events: snapshot listener threw', { err: String(error) });
+            log('error', 'hc-events: snapshot listener threw', { error });
           }
         }
         markReady();
@@ -77,7 +77,7 @@ export function createHcEvents(
         if (mine !== attempt) return;
         inFlight = false;
         // The next connection event subscribes again.
-        if (!closed) log('warn', 'hc-events: subscribe failed', { err: String(error) });
+        if (!closed) log('warn', 'hc-events: subscribe failed', { error });
       },
     );
   };

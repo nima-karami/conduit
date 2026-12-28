@@ -717,6 +717,7 @@ it('gives no answer to who loses access while it is on its way', async () => {
   const channel: Channel = {
     kind: 'rpc',
     name: 'workbench',
+    connectionId: '',
     onMessage: (listener) => {
       deliver = listener;
     },

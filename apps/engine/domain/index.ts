@@ -471,7 +471,7 @@ export function createDomain(deps: DomainDeps): Domain {
 
   const settingsStore = new ServerSettingsStore(
     userData,
-    (m) => log.error('persist', m),
+    (message, data) => log.error('persist', message, data),
     (id) => registry.list().some((agent) => agent.id === id),
   );
   const settings = () => settingsStore.get();
@@ -513,7 +513,7 @@ export function createDomain(deps: DomainDeps): Domain {
       try {
         copyFileSync(file('launchers.json'), file('launchers.corrupt.json'));
       } catch (e) {
-        log.error('persist', `launchers.json backup failed: ${String(e)}`);
+        log.error('persist', 'launchers.json backup failed', { error: e });
       }
     },
     resolveCommand,
@@ -539,7 +539,7 @@ export function createDomain(deps: DomainDeps): Domain {
     machineId: projectOptions.machineId(),
     newSharedId: projectOptions.newSharedId,
   });
-  for (const warning of startup.warnings) log.warn('persist', warning);
+  for (const { message, data } of startup.warnings) log.warn('persist', message, data);
   const backupFile = (from: string, destination: string, overwrite: boolean): boolean => {
     const to = file(destination);
     if (!overwrite && existsSync(to)) return true;
@@ -547,7 +547,7 @@ export function createDomain(deps: DomainDeps): Domain {
       atomicWriteFileSync(to, readFileSync(file(from)));
       return true;
     } catch (err) {
-      log.warn('persist', `backup to ${destination} failed`, { err: String(err) });
+      log.warn('persist', 'backup failed', { file: destination, error: err });
       return false;
     }
   };
@@ -612,7 +612,7 @@ export function createDomain(deps: DomainDeps): Domain {
       atomicWriteFileSync(file(name), text);
       return true;
     } catch (e) {
-      log.error('persist', `${name} write failed: ${String(e)}`);
+      log.error('persist', 'write failed', { file: name, error: e });
       return false;
     }
   }
@@ -621,7 +621,7 @@ export function createDomain(deps: DomainDeps): Domain {
       atomicWriteFile(file(name), text, (err) => {
         if (err) {
           failed?.();
-          log.error('persist', `${name} write failed: ${String(err)}`);
+          log.error('persist', 'write failed', { file: name, error: err });
         }
         resolve();
       });
@@ -1236,7 +1236,7 @@ export function createDomain(deps: DomainDeps): Domain {
           deps.closeWhenDone(e.sessionId).catch((err: unknown) =>
             log.warn('session', 'closeWhenDone close failed', {
               sessionId: e.sessionId,
-              err: String(err),
+              error: err,
             }),
           );
         }
@@ -1293,7 +1293,7 @@ export function createDomain(deps: DomainDeps): Domain {
       else persisted.lastGeneration = previous;
       if (previousNative === undefined) delete persisted.nativeLaunch;
       else persisted.nativeLaunch = previousNative;
-      log.error('persist', `sessions.json write failed: ${String(e)}`);
+      log.error('persist', 'write failed', { file: 'sessions.json', error: e });
       throw new RpcFault('unavailable', 'sessions-unavailable');
     }
     return ids;
@@ -1358,6 +1358,7 @@ export function createDomain(deps: DomainDeps): Domain {
   async function view(id: string): Promise<SessionStartResult> {
     // Before the first reconcile, or under a start in flight, a live terminal isn't known yet.
     await reconciledReady;
+    // Whoever asked for that start gets its error; here only its end counts.
     await starts.get(id)?.catch(() => undefined);
     if (!mgr.get(id)) throw new RpcFault('not_found', 'Session no longer exists');
     const live = attachResult(id);
@@ -1561,7 +1562,7 @@ export function createDomain(deps: DomainDeps): Domain {
       } catch (error) {
         log.warn('session', 'agent launch preparation failed', {
           sessionId: id,
-          error: String(error),
+          error,
         });
         if (ref) {
           brief?.commit(false);
@@ -1650,7 +1651,6 @@ export function createDomain(deps: DomainDeps): Domain {
         log.warn('pty', 'refused', {
           sessionId: id,
           reason: 'spawn_failed',
-          message: refusal.message,
         });
         // The marker is already in the ring, so the pane is shown it too.
         return refused({ reason: 'unresolvable', command: spec.command }, prelude);
@@ -1966,7 +1966,7 @@ export function createDomain(deps: DomainDeps): Domain {
     if (caller?.projectId) deps.openedBeside(r.sessionId, caller.id, caller.projectId);
     // Windowless spawn (F3): hc's default size until an app asks for one.
     const started = await start(r.sessionId, false).catch((e: unknown) => {
-      log.warn('session', 'MCP open start failed', { sessionId: r.sessionId, err: String(e) });
+      log.warn('session', 'MCP open start failed', { sessionId: r.sessionId, error: e });
       return undefined;
     });
     if (started && !started.ok) {
@@ -2030,7 +2030,7 @@ export function createDomain(deps: DomainDeps): Domain {
     const s = mgr.get(id);
     if (!s || s.homeMissing) {
       const reason = s ? 'homeMissing' : 'noSession';
-      log.info('agentScope', `restart refused: ${reason}`, { sessionId: id });
+      log.info('agentScope', 'restart refused', { sessionId: id, reason });
       return { sessionId: id, ok: false, reason };
     }
     if (
@@ -2118,7 +2118,7 @@ export function createDomain(deps: DomainDeps): Domain {
         if (result.status === 'fulfilled') return result.value;
         log.warn('session', 'bulk relaunch start failed', {
           sessionId: id,
-          error: String(result.reason),
+          error: result.reason,
         });
         return false;
       });
@@ -2158,7 +2158,8 @@ export function createDomain(deps: DomainDeps): Domain {
       },
       onPasted: (p) => scopes.pasted(id, p),
     });
-    log.info('agentScope', r.ok ? 'add-dir pasted' : r.reason, { sessionId: id });
+    if (r.ok) log.info('agentScope', 'add-dir pasted', { sessionId: id });
+    else log.info('agentScope', 'add-dir not pasted', { sessionId: id, reason: r.reason });
     return r.ok ? { sessionId: id, ok: true } : { sessionId: id, ok: false, reason: r.reason };
   }
 
@@ -2641,7 +2642,7 @@ export function createDomain(deps: DomainDeps): Domain {
     removeProject(id) {
       void deleteProject(id).catch((error: unknown) =>
         log.warn('persist', 'Deleting the project of a deleted space failed', {
-          error: String(error),
+          error,
         }),
       );
     },
@@ -2690,7 +2691,7 @@ export function createDomain(deps: DomainDeps): Domain {
       } catch (error) {
         if (isLive(id)) return 'started';
         if (!(error instanceof RpcFault && error.kind === 'refused'))
-          log.error('session', 'reserved start failed', { sessionId: id, error: String(error) });
+          log.error('session', 'reserved start failed', { sessionId: id, error });
         // A launch is written into the facts right before the terminal core is asked for it.
         const { generation, launchId } = factsOf(id);
         if (generation === null || !launchId || !mgr.get(id)) return refused();

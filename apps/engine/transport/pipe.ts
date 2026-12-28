@@ -1,6 +1,7 @@
 import { chmodSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
+import { withTrace } from '@conduit/node-support/trace';
 import {
   APP_HELLO_TIMEOUT_MS,
   SERVER_ERROR_RPC_CODE,
@@ -82,6 +83,8 @@ export class PipeTransport {
   private server?: Server;
   onConnect: () => void = () => {};
   onDisconnect: (peer: Peer) => void = () => {};
+  /** A request was answered with an error. */
+  onFailed: (method: string, error: unknown) => void = () => {};
   constructor(
     readonly endpoint: string,
     readonly platform: 'win32' | 'posix',
@@ -215,6 +218,17 @@ export class PipeTransport {
     }
     const request: RpcRequest = { method: value.method, params: value.params ?? {} };
     if ('id' in value) request.id = value.id as string | number | null;
+    const traceId = typeof value.trace_id === 'string' ? value.trace_id : undefined;
+    await withTrace(traceId, () => this.answer(socket, peer, request, handler, helloDone));
+  }
+
+  private async answer(
+    socket: Socket,
+    peer: Peer,
+    request: RpcRequest,
+    handler: RpcHandler,
+    helloDone: () => void,
+  ) {
     let answer: RpcAnswer;
     try {
       const pending = handler(request, peer);
@@ -229,6 +243,7 @@ export class PipeTransport {
       // A notification has nobody to answer, so only an expected refusal may go unreported.
       if ('error' in answer && !expectedRefusal(answer.error)) this.onError(answer.error);
     } else if ('error' in answer) {
+      this.onFailed(request.method, answer.error);
       await this.send(socket, { jsonrpc: '2.0', id: request.id, error: rpcError(answer.error) });
     } else {
       await this.send(socket, { jsonrpc: '2.0', id: request.id, result: answer.result });

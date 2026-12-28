@@ -98,17 +98,17 @@ const SLOW_MS = 3000;
 /** Tells of a step that takes long while it still runs: one that hangs can end with the engine. */
 export function tellSlowTrash(
   trash: (target: string) => Promise<void>,
-  tell: (what: string, ms: number) => void,
+  tell: (msg: string, ms: number) => void,
 ): typeof trash {
   return async (target) => {
     const from = performance.now();
-    const timer = setTimeout(() => tell('the trash takes long', SLOW_MS), SLOW_MS);
+    const timer = setTimeout(() => tell('trash slow', SLOW_MS), SLOW_MS);
     try {
       await trash(target);
     } finally {
       clearTimeout(timer);
       const ms = Math.round(performance.now() - from);
-      if (ms >= SLOW_MS) tell('the trash is done', ms);
+      if (ms >= SLOW_MS) tell('slow trash ended', ms);
     }
   };
 }

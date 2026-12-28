@@ -43,6 +43,23 @@ const caller = (token: string | null = 'secret') =>
   createCloudCaller({ origin, token: async () => token });
 
 describe('createCloudCaller', () => {
+  it('gives its follower the signal of each kind of call', async () => {
+    const signals: unknown[] = [];
+    const cloud = createCloudCaller({
+      origin,
+      token: async () => 'secret',
+      around: (_route, call, signal) => {
+        signals.push(signal);
+        return call();
+      },
+    });
+    const { signal } = new AbortController();
+    await cloud.call('GET directory', { signal });
+    await cloud.library(id(1), 'GET current', { signal });
+    await cloud.call('GET directory');
+    expect(signals).toEqual([signal, signal, undefined]);
+  });
+
   it('fills the path, sends the body and returns the checked value', async () => {
     const space = { id: id(1), network: id(2), name: 'Site', owner: id(3), people: [] };
     answer = (_, res) => json(res, { ok: true, value: space });

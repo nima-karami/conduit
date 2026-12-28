@@ -1,24 +1,16 @@
 /**
  * Pure logging core (no I/O). Mirrors packages/workspace/settings.ts / packages/workspace/source-control/git-info.ts: testable
- * primitives the host logger (apps/desktop/main/logger.ts) composes around a file sink. The
- * host is the sole disk writer; nothing here touches the filesystem or process.env.
+ * primitives that packages/node-support/log-file.ts composes around a file. Nothing here touches
+ * the filesystem or process.env.
  */
 
-/** Ordered from least to most verbose; `off` silences everything. */
-export type LogLevel = 'off' | 'error' | 'warn' | 'info' | 'debug' | 'trace';
-
-export type LogRecord = {
-  ts: number;
-  level: Exclude<LogLevel, 'off'>;
-  scope: string;
-  msg: string;
-  data?: Record<string, unknown>;
-};
+import type { LogLevel, LogRecord } from '@conduit/protocol/log-record';
 
 // Rank by verbosity. A message passes the gate when its rank ≤ the current level's
 // rank (and the current level isn't `off`). `off` is rank 0 so it never admits anything.
-const RANK: Record<LogLevel, number> = {
+const RANK: Record<LogLevel | 'fatal', number> = {
   off: 0,
+  fatal: 1,
   error: 1,
   warn: 2,
   info: 3,
@@ -31,68 +23,49 @@ const RANK: Record<LogLevel, number> = {
  * `trace` costs ~nothing). `off` admits nothing; otherwise admit `msg` iff it is no
  * more verbose than `current`.
  */
-export function levelEnabled(current: LogLevel, msg: Exclude<LogLevel, 'off'>): boolean {
+export function levelEnabled(current: LogLevel, msg: LogRecord['level']): boolean {
   if (current === 'off') return false;
   return RANK[msg] <= RANK[current];
 }
 
-/** One JSONL record per line — no trailing newline (the sink owns line termination). */
-export function formatRecord(r: LogRecord): string {
-  return JSON.stringify(r);
+/** An hc warning can end in the error's text: what stands before it, or nothing. */
+export const hcDetail = (line: string) => ({
+  detail: line.match(
+    /^hc (?:(?:endpoint unavailable|socket): .*|.*?(?: failed| threw| notification)(?=: ))/,
+  )?.[0],
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The active file rolls at this size or age, whichever comes first. */
+export const LOG_ROLL_BYTES = 5 * 1024 * 1024;
+export const LOG_ROLL_AGE_MS = 7 * DAY_MS;
+/** With the two above, a log stays within 25 MB and 30 days. */
+export const LOG_KEEP_BYTES = 20 * 1024 * 1024;
+export const LOG_KEEP_MS = 23 * DAY_MS;
+
+/** `firstTs` is the first record's time, null when it can't be read. */
+export function shouldRoll(size: number, firstTs: number | null, now: number): boolean {
+  if (size === 0) return false;
+  return size >= LOG_ROLL_BYTES || firstTs === null || now - firstTs >= LOG_ROLL_AGE_MS;
 }
 
-// Substring patterns (case-insensitive) that mark a value as sensitive. `key` catches
-// api_key / apikey / *_KEY; `env` catches a wholesale env dump (never serialized).
-const SENSITIVE = [
-  'token',
-  'secret',
-  'password',
-  'authorization',
-  'cookie',
-  'apikey',
-  'api_key',
-  'key',
-  'env',
-];
+export type LogFileInfo = { name: string; size: number; mtimeMs: number };
 
-const REDACTED = '[redacted]';
-
-function isSensitiveKey(key: string): boolean {
-  const k = key.toLowerCase();
-  return SENSITIVE.some((p) => k.includes(p));
-}
-
-function redactValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redactValue);
-  if (value && typeof value === 'object') {
-    return redactObject(value as Record<string, unknown>);
-  }
-  return value;
-}
-
-function redactObject(obj: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(obj)) {
-    out[key] = isSensitiveKey(key) ? REDACTED : redactValue(value);
-  }
-  return out;
-}
-
-/**
- * Deep-mask values whose key matches a known-sensitive pattern, to `'[redacted]'`.
- * Recurses through nested objects and arrays. Non-mutating: returns a fresh structure
- * (paths/repo data pass through untouched). Always runs before a record reaches a sink.
- */
-export function redact(
-  data: Record<string, unknown> | undefined,
-): Record<string, unknown> | undefined {
-  if (data === undefined) return undefined;
-  return redactObject(data);
-}
-
-/** True once the active file's byte count reaches the cap → the sink should roll. */
-export function shouldRotate(bytesWritten: number, cap: number): boolean {
-  return bytesWritten >= cap;
+/** Which rolled files to delete: the ones past their age, then the oldest ones over the total. */
+export function logsToDelete(rolled: LogFileInfo[], now: number): string[] {
+  const newestFirst = [...rolled].sort(
+    (a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name),
+  );
+  let total = 0;
+  return newestFirst
+    .filter((file, index) => {
+      if (now - file.mtimeMs > LOG_KEEP_MS) return true;
+      total += file.size;
+      // The newest goes only for its age: after an update it can be larger than the total allows,
+      // and it holds today's lines.
+      return index > 0 && total > LOG_KEEP_BYTES;
+    })
+    .map((file) => file.name);
 }
 
 /** Version/env facts for a diagnostics bundle header. Caller supplies them (no I/O here). */
@@ -136,17 +109,4 @@ export function tailLines(text: string, n: number): string {
   if (n <= 0) return '';
   const lines = text.replace(/\n$/, '').split('\n');
   return lines.slice(-n).join('\n');
-}
-
-/**
- * Given a set of log filenames, return the ones to DELETE so only the `keep` newest
- * remain. Ordering contract: lexicographic ascending = oldest→newest (filenames are
- * `conduit-YYYYMMDD[-N].log`, so lexicographic order matches chronological order).
- * Sorts defensively, so an unsorted input is fine. Pure — the caller does the unlink.
- */
-export function pruneOldLogs(files: string[], keep: number): string[] {
-  if (keep <= 0) return [...files].sort();
-  const sorted = [...files].sort();
-  const excess = sorted.length - keep;
-  return excess > 0 ? sorted.slice(0, excess) : [];
 }

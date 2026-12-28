@@ -4,7 +4,8 @@ import { createDesktopLocalhost } from '../workbench/remote-localhost';
 import { createDesktopRemotePreviews } from '../workbench/remote-preview';
 import { installDesktopNetwork } from './electron-network';
 
-const { handle, source } = vi.hoisted(() => ({
+const { create, handle, source } = vi.hoisted(() => ({
+  create: vi.fn(),
   handle: vi.fn(),
   source: {
     peer: () => null,
@@ -12,7 +13,12 @@ const { handle, source } = vi.hoisted(() => ({
     subscribe: vi.fn((_listener: () => void) => () => {}),
   },
 }));
-vi.mock('./index', () => ({ createDesktopNetwork: () => source }));
+vi.mock('./index', () => ({
+  createDesktopNetwork(options: object) {
+    create(options);
+    return source;
+  },
+}));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getVersion: () => '1', on: vi.fn(), once: vi.fn() },
   ipcMain: { handle },
@@ -31,6 +37,8 @@ it('only accepts the main frame of a registered app window, including a lowercas
   const call = vi.fn().mockResolvedValue({ ok: true, value: { session: 's' } });
   const workbench = { call: vi.fn().mockResolvedValue({ ok: true, value: null }) };
   installDesktopNetwork({
+    cloudHooks: {},
+    downloadFailed: vi.fn(),
     windows,
     call,
     workbench,
@@ -94,13 +102,16 @@ it('keeps telling a window that reloads, although its old page asked once more o
     off: vi.fn(),
     send: vi.fn(),
   };
+  const cloudHooks = { headers: () => ({}) };
   installDesktopNetwork({
+    cloudHooks,
     windows: new Map([[1, { id: 1, isDestroyed: () => false, webContents: sender }]]),
     userData: 'unused',
     indexUrl: 'file:///app/index.html',
     previews: createDesktopRemotePreviews(),
     localhost: createDesktopLocalhost(),
   } as unknown as Parameters<typeof installDesktopNetwork>[0]);
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ cloudHooks }));
   const invoke = handle.mock.calls.find(([name]) => name === 'desktop-network')?.[1];
   // Electron forgets the sending frame of a request once that document is gone.
   let gone = false;

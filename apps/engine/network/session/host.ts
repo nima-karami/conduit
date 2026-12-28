@@ -27,7 +27,7 @@ type Deps = Pick<
   > &
   Pick<
     Parameters<typeof createSessionRelay>[0],
-    'resolve' | 'open' | 'signedOut' | 'ownPort' | 'dropped'
+    'resolve' | 'open' | 'signedOut' | 'ownPort' | 'dropped' | 'log'
   > & {
     departureCandidates?(): readonly { session: string; people: readonly string[] }[];
     db: DatabaseSync;
@@ -170,6 +170,7 @@ export function createSessionHost(d: Deps) {
     resolve: d.resolve,
     open: d.open,
     dropped: d.dropped,
+    log: d.log,
     refusedAudit:
       d.audit &&
       createRefusedAudit(d.audit, owner, (who, on) => {

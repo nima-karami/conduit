@@ -1,8 +1,10 @@
+import { ensureTrace } from '@conduit/node-support/trace';
 import { type Channel, ChannelClosed } from '@conduit/protocol/network/channel';
 import { agentDown } from '@conduit/protocol/network/channel-messages';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import type { AgentCall, CallOutcome } from '@conduit/protocol/network/tasks';
+import type { NetworkLog } from '../session/accept';
 import { refuse } from './calls';
 
 type Answer = CallOutcome | 'offline' | 'lost';
@@ -19,7 +21,9 @@ const refusals: readonly NetworkErrorCode[] = [
 ];
 
 /** Calls to agents on other machines, over one channel for each machine. */
-export function createAgentPeers(peer: Pick<NetworkPeer, 'open'>) {
+export function createAgentPeers(peer: Pick<NetworkPeer, 'open'>, log?: NetworkLog) {
+  /** Machines already written down as away: a try after that is not news. */
+  const away = new Set<string>();
   type Line = { channel: Channel; waiting: Map<string, (answer: Answer) => void> };
   const lines = new Map<string, Promise<Line>>();
   const rooms = new Map<string, { used: number; queue: Set<() => void> }>();
@@ -138,17 +142,34 @@ export function createAgentPeers(peer: Pick<NetworkPeer, 'open'>) {
       channel.close();
     });
   }
+  async function carry(machine: string, call: AgentCall, signal?: AbortSignal): Promise<Answer> {
+    const until = Date.now() + SILENT_MS;
+    if (!signal) return speak(() => line(machine), call, until);
+    if (!(await enter(machine, signal))) return refuse('limit');
+    try {
+      return await speak(() => connect(machine, () => {}), call, until, signal);
+    } finally {
+      leave(machine);
+    }
+  }
   return {
     /** With `signal` it has a channel to itself. Closing that is how the other machine learns to stop. */
-    async ask(machine: string, call: AgentCall, signal?: AbortSignal): Promise<Answer> {
-      const until = Date.now() + SILENT_MS;
-      if (!signal) return speak(() => line(machine), call, until);
-      if (!(await enter(machine, signal))) return refuse('limit');
-      try {
-        return await speak(() => connect(machine, () => {}), call, until, signal);
-      } finally {
-        leave(machine);
-      }
+    ask(machine: string, call: AgentCall, signal?: AbortSignal): Promise<Answer> {
+      return ensureTrace(async () => {
+        const since = Date.now();
+        const answer = await carry(machine, call, signal);
+        const result = typeof answer === 'string' ? answer : answer.ok ? 'ok' : answer.error;
+        const quiet = result === 'ok' || (result === 'offline' && away.has(machine));
+        if (result === 'offline') away.add(machine);
+        else away.delete(machine);
+        log?.[quiet ? 'debug' : 'warn']('network', 'A call to another machine ended', {
+          callId: call.id,
+          tool: call.body.tool === 'run' ? call.body.name : call.body.tool,
+          result,
+          durationMs: Date.now() - since,
+        });
+        return answer;
+      });
     },
   };
 }

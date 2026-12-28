@@ -14,5 +14,5 @@ export function createMailer(smtpUrl: string, from: string): Mailer {
 export function sendEmail(mailer: Mailer, to: string, subject: string, text: string) {
   void Promise.resolve()
     .then(() => mailer(to, subject, text))
-    .catch(reportFault);
+    .catch((error) => reportFault('mail', error));
 }

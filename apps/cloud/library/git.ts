@@ -86,7 +86,8 @@ async function createRepository(directory: string, gitBin = 'git') {
           : 'git operation failed';
       throw Object.assign(new Error(diagnostic), {
         code: outcome.code,
-        operation: args[0],
+        // A commit sets its author with `-c` before the command's name.
+        operation: args[0] === '-c' ? 'commit-tree' : args[0],
         diagnostic,
       });
     }

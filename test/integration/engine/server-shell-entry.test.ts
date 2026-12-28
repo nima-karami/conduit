@@ -95,7 +95,14 @@ describe('server entry wiring', () => {
     await mkdir(secret);
     await writeFile(path.join(secret, 'x'), '');
     await expect(runServer(['--user-data', dir], { core: core() })).rejects.toThrow();
-    expect(await readFile(path.join(dir, 'server.log'), 'utf8')).toContain('start failed');
+    const log = await readFile(path.join(dir, 'server.log'), 'utf8');
+    expect(JSON.parse(log.trim())).toMatchObject({
+      severity: 'ERROR',
+      event: 'server.start_failed',
+      error: { type: 'Error', code: expect.stringMatching(/^E[A-Z]+$/) },
+    });
+    // An error's text can hold a path.
+    expect(log).not.toContain(dir);
 
     await rm(secret, { recursive: true });
     const next = await runServer(['--user-data', dir], { core: core() });
@@ -106,6 +113,7 @@ describe('server entry wiring', () => {
   it('goes on while its log cannot be written, says so once, and logs again when it can', async () => {
     const dir = await profile();
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const { transport, close } = await runServer(['--user-data', dir], { core: core() });
       if (!transport) throw new Error('missing transport');
@@ -118,9 +126,17 @@ describe('server entry wiring', () => {
       transport.onError(new Error('two'));
       expect(said).toHaveBeenCalledTimes(1);
       await rm(log, { recursive: true });
-      transport.onError(new Error('three'));
-      expect(await readFile(log, 'utf8')).toContain('three');
+      // The log waits a minute before it tries again.
+      vi.setSystemTime(Date.now() + 61_000);
+      transport.onError(new TypeError('three'));
+      const records = (await readFile(log, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l));
+      expect(records[0]).toMatchObject({ event: 'log.lines_lost' });
+      expect(records.at(-1)).toMatchObject({ error: { type: 'TypeError' } });
     } finally {
+      vi.useRealTimers();
       said.mockRestore();
     }
   });
