@@ -374,6 +374,8 @@ const ON_RESET: { readonly [K in keyof Required<AppSettings>]: 'reset' | 'kept' 
   networkSelfName: 'kept',
   logging: 'reset',
   logLevel: 'reset',
+  // Which versions this computer installs is no matter of taste.
+  updateChannel: 'kept',
   // Off takes agents' tools away. Only the person gives them back.
   conduitMcp: 'kept',
   mcpToolPolicy: 'kept',

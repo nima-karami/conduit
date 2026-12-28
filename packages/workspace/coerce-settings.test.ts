@@ -685,6 +685,7 @@ it('Reset all changes every preference and nothing that protects or identifies t
     'networkBindHost',
     'networkPort',
     'networkSelfName',
+    'updateChannel',
   ];
   expect(kept.filter((key) => key in patch)).toEqual([]);
   expect(Object.keys(patch)).toHaveLength(Object.keys(DEFAULT_SETTINGS).length - kept.length + 1);
