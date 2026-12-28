@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { type ChannelKind, channelKind, channelName } from './channel-messages';
 import type { NetworkErrorCode } from './result';
 import { networkErrorCode } from './result';
+import type { FrameUse } from './turns';
 
 /** Of the serialized frame, so escaping can't push one over the relay's payload cap. */
 export const CHANNEL_CHUNK_BYTES = 256 * 1024;
@@ -56,8 +57,11 @@ export interface Channel {
   readonly name: string;
   /** The opener's connection epoch, the same on both sides. */
   readonly connectionId: string;
-  /** Settles when the other side has handled the message. Rejects with ChannelClosed. */
-  send(body: string): Promise<void>;
+  /**
+   * Settles when the other side has handled the message. Rejects with ChannelClosed. `first`: a person waits for it,
+   * so the channel goes before others of its device. Within the channel the order stays.
+   */
+  send(body: string, first?: boolean): Promise<void>;
   /** One listener. The next message waits until it settles, which is what slows a fast sender down. */
   onMessage(listener: (body: string, tooLarge?: true) => void | Promise<void>): void;
   onClose(listener: (error: NetworkErrorCode | null) => void): void;
@@ -85,7 +89,7 @@ function* chunks(body: string): Generator<string> {
   } while (at < body.length);
 }
 
-type Outgoing = { frame: ChannelFrame & { t: 'data' }; done?: () => void };
+type Outgoing = { frame: ChannelFrame & { t: 'data' }; first: boolean; done?: () => void };
 
 class Lane implements Channel {
   readonly #queue: Outgoing[] = [];
@@ -112,7 +116,7 @@ class Lane implements Channel {
     readonly id: number,
     readonly kind: ChannelKind,
     readonly name: string,
-    private readonly post: (frame: ChannelFrame) => void,
+    private readonly post: (frame: ChannelFrame, use: FrameUse) => void,
     private readonly forget: () => void,
     /** Takes room shared with the other channels, or gives it back. False: the connection is refused. */
     private readonly hold: (cost: number) => boolean,
@@ -121,7 +125,7 @@ class Lane implements Channel {
     private readonly acceptFrom?: 'client' | 'engine',
   ) {}
 
-  send(body: string): Promise<void> {
+  send(body: string, first = false): Promise<void> {
     if (this.#closed) return Promise.reject(new ChannelClosed(this.#closed.error));
     if (body.length > CHANNEL_MESSAGE_CHARS) return Promise.reject(new ChannelClosed('limit'));
     if (halfCharacter.test(body)) return Promise.reject(new ChannelClosed('invalid'));
@@ -132,6 +136,7 @@ class Lane implements Channel {
         const more = i < parts.length - 1;
         this.#queue.push({
           frame: { t: 'data', ch: this.id, seq: ++this.#sent, more, body: part },
+          first,
           done: more
             ? undefined
             : () => {
@@ -149,7 +154,7 @@ class Lane implements Channel {
       const next = this.#queue.shift();
       if (!next) return;
       this.#flight.push(next);
-      this.post(next.frame);
+      this.post(next.frame, { kind: this.kind, first: next.first });
     }
   }
 
@@ -212,7 +217,7 @@ class Lane implements Channel {
 
   #acknowledge(seq: number) {
     this.#acknowledged = seq;
-    this.post({ t: 'ack', ch: this.id, seq });
+    this.post({ t: 'ack', ch: this.id, seq }, this);
   }
 
   async #deliver() {
@@ -248,7 +253,7 @@ class Lane implements Channel {
 
   close(error?: NetworkErrorCode) {
     if (this.#closed) return;
-    this.post({ t: 'close', ch: this.id, error: error ?? null });
+    this.post({ t: 'close', ch: this.id, error: error ?? null }, this);
     this.end(error ?? null);
   }
 
@@ -288,7 +293,7 @@ export interface Channels {
  */
 export function createChannels(options: {
   first: boolean;
-  post: (frame: ChannelFrame) => void;
+  post: (frame: ChannelFrame, use: FrameUse) => void;
   accept: (channel: Channel) => void;
   /** Only the engine applies request limits. Replies can carry larger snapshots. */
   acceptFrom?: 'client' | 'engine';
@@ -338,7 +343,7 @@ export function createChannels(options: {
       channelName[kind].parse(name);
       const id = next;
       next += 2;
-      options.post({ t: 'open', ch: id, kind, name, protocol: 1 });
+      options.post({ t: 'open', ch: id, kind, name, protocol: 1 }, { kind });
       return add(id, kind, name, options.epochs?.mine ?? '');
     },
     receive(input) {
@@ -348,7 +353,7 @@ export function createChannels(options: {
       if (frame.t === 'open') {
         const theirs = (frame.ch % 2 === 1) !== options.first;
         const refuse = (error: NetworkErrorCode) =>
-          options.post({ t: 'close', ch: frame.ch, error });
+          options.post({ t: 'close', ch: frame.ch, error }, frame);
         if (!theirs || frame.ch <= highest) return;
         highest = frame.ch;
         // Both sides can fill the last places at once, but neither may open more than the limit alone.
@@ -364,7 +369,7 @@ export function createChannels(options: {
       if (!lane) {
         // Its `open` was lost, or it ended here. Without an answer the sender would wait forever.
         if (frame.t === 'data' && !refused)
-          options.post({ t: 'close', ch: frame.ch, error: 'machine_offline' });
+          options.post({ t: 'close', ch: frame.ch, error: 'machine_offline' }, { kind: 'rpc' });
         return;
       }
       if (frame.t === 'data') lane.received(frame);

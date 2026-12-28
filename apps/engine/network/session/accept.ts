@@ -334,7 +334,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
     }
     return channel.close(error);
   }
-  function send(text: string) {
+  function send(text: string, first?: boolean) {
     if (channel.kind !== 'rpc') return channel.send(text);
     const id = idOf(text);
     if (last !== undefined && id !== last) return Promise.resolve();
@@ -346,7 +346,7 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Chan
       report(id, failed ? (failed[1] ?? 'failed') : 'ok', request);
     }
     if (request && deps.refusedAudit) audit(request, replyRefusal(text));
-    const sent = channel.send(text);
+    const sent = first ? channel.send(text, true) : channel.send(text);
     // It settles once the other side has the answer. Closing before that would throw it away.
     if (last !== undefined) void sent.catch(() => {}).then(() => channel.close('remote_off'));
     return sent;

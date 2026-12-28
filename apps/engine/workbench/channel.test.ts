@@ -9,7 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { link } from 'node:fs/promises';
+import { link, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { PlanWatcher } from '@conduit/node-support/workbench/plan-watcher';
 import type { Principal } from '@conduit/protocol/network/access';
@@ -704,12 +704,18 @@ it('reads, lists, watches and previews without holding up the engine on a slow d
   }
 });
 
-it('gives no answer to who loses access while it is on its way', async () => {
+/** Nothing is confirmed, so what may be under way at once is, and the rest waits. */
+it.each([
+  ['one large answer', 1, 256 * 1024],
+  ['eight small ones', 8, 10],
+])('gives no answer to who loses access while %s on the way', async (_what, room, size) => {
+  for (let i = 0; i <= room; i++) writeFileSync(at(`${i}.md`), `${i}:`.padEnd(size, 'x'));
   const { host } = setup();
-  let shared = true;
+  let mayUse = true;
   let changed = () => {};
   let deliver: Parameters<Channel['onMessage']>[0] = () => {};
   const texts: string[] = [];
+  const allowed: boolean[] = [];
   let first = () => {};
   const slow = new Promise<void>((resolve) => {
     first = resolve;
@@ -725,6 +731,7 @@ it('gives no answer to who loses access while it is on its way', async () => {
     send: async (text) => {
       if (close.mock.calls.length) throw new ChannelClosed('no_access');
       texts.push(text);
+      allowed.push(mayUse);
       await slow;
     },
     close: vi.fn(),
@@ -739,9 +746,9 @@ it('gives no answer to who loses access while it is on its way', async () => {
       dropped: () => {},
       access: {
         blocked: () => null,
-        reaches: () => shared,
+        reaches: () => mayUse,
         decide: () =>
-          shared ? { ok: true, files: 'filtered' } : { ok: false, error: 'no_access' },
+          mayUse ? { ok: true, files: 'filtered' } : { ok: false, error: 'no_access' },
         apply: async () => ({ ok: true, value: undefined }),
         onChanged: (listener) => {
           changed = listener;
@@ -754,18 +761,135 @@ it('gives no answer to who loses access while it is on its way', async () => {
     { iss: 'https://cloud.test', sub, person, kind: 'client', sign: key, encrypt: key, ...dates },
     channel,
   );
-  for (const file of ['a.ts', 'gone.ts'])
-    await deliver(JSON.stringify({ post: { type: 'readFile', path: at(file) } }));
-  // The first answer is leaving and the second waits behind it: both reads ended long ago.
-  await vi.waitFor(() => expect(texts).toHaveLength(1));
+  for (let i = 0; i <= room; i++)
+    await deliver(JSON.stringify({ post: { type: 'readFile', path: at(`${i}.md`) } }));
+  // The last answer waits behind the others: all reads ended long ago.
+  await vi.waitFor(() => expect(texts).toHaveLength(room));
+  // Of every kind, so that each class has something waiting.
+  for (const post of [
+    { type: 'readFile', path: at('a.ts'), auto: true },
+    { type: 'readDir', path: shared },
+    { type: 'readFile', path: at('0.md'), auto: true, requestId: 1 },
+  ])
+    await deliver(JSON.stringify({ post }));
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(close).not.toHaveBeenCalled();
-  shared = false;
+  mayUse = false;
   changed();
   expect(close).toHaveBeenCalledWith('no_access');
   first();
   await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(texts).toHaveLength(1);
+  expect(texts).toHaveLength(room);
+  expect(allowed).not.toContain(false);
+});
+
+/** Another device that confirms a message only when told to. */
+function slowClient(over: Partial<HostDeps> = {}) {
+  const s = setup(over);
+  const waiting: (() => void)[] = [];
+  const take = s.send.getMockImplementation();
+  s.send.mockImplementation(async (text) => {
+    await take?.(text);
+    await new Promise<void>((resolve) => waiting.push(resolve));
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  return { ...s, waiting, settle };
+}
+
+it('sends a file without a round trip for each message before it', async () => {
+  const { post, messages, waiting } = slowClient();
+  for (let i = 0; i < 6; i++) {
+    writeFileSync(at(`${i}.md`), `text ${i}`);
+    await post({ type: 'readFile', path: at(`${i}.md`) });
+  }
+  // None of them was confirmed.
+  await vi.waitFor(() => expect(messages()).toHaveLength(6));
+  expect(waiting).toHaveLength(6);
+});
+
+it('has one large picture under way at a time, and at most eight messages', async () => {
+  const { post, messages, waiting, settle } = slowClient();
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(1024 * 1024)]);
+  for (const name of ['1.png', '2.png', '3.png']) {
+    writeFileSync(at(name), png);
+    await post({ type: 'readFile', path: at(name) });
+  }
+  for (let under = 1; under <= 3; under++) {
+    await vi.waitFor(() => expect(messages()).toHaveLength(under));
+    await settle();
+    expect(messages()).toHaveLength(under);
+    expect(waiting).toHaveLength(1);
+    waiting.shift()?.();
+  }
+  for (let i = 0; i < 12; i++) {
+    writeFileSync(at(`${i}.md`), 'small');
+    await post({ type: 'readFile', path: at(`${i}.md`) });
+  }
+  await vi.waitFor(() => expect(waiting).toHaveLength(8));
+  await settle();
+  expect(waiting).toHaveLength(8);
+  waiting.shift()?.();
+  await vi.waitFor(() => expect(messages()).toHaveLength(3 + 9));
+});
+
+it('sends a clicked file before what the app read again by itself, and none whose tab is closed', async () => {
+  const { post, messages, waiting } = slowClient();
+  const paths = Array.from({ length: 12 }, (_, i) => at(`${i}.md`));
+  for (const path of paths) writeFileSync(path, 'text');
+  await post({ type: 'watchFiles', paths });
+  const read = vi.mocked(stat).mock.calls.length;
+  for (const path of paths.slice(0, 10)) await post({ type: 'readFile', path, auto: true });
+  await vi.waitFor(() => expect(waiting).toHaveLength(7));
+  await vi.waitFor(() => expect(vi.mocked(stat).mock.calls.length).toBeGreaterThan(read + 9));
+  await post({ type: 'readFile', path: paths[10] });
+  await vi.waitFor(() => expect(messages()).toHaveLength(8));
+  const sent = () => messages().map((m) => (m as { doc: { path: string } }).doc.path);
+  expect(sent()[7]).toBe(paths[10]);
+  // Waits, as the place for a clicked file is taken.
+  await post({ type: 'readFile', path: paths[11] });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await post({ type: 'watchFiles', paths: paths.slice(0, 11) });
+  await vi.waitFor(() => {
+    waiting.shift()?.();
+    expect(new Set(sent())).toEqual(new Set(paths.slice(0, 11)));
+  });
+});
+
+it('never swaps the answers about one file, whatever their size', async () => {
+  const { post, messages, waiting } = slowClient();
+  const sizes = [10, 90_000, 20, 30, 70_000, 40, 50, 60, 70, 80, 90, 100];
+  const texts = sizes.map((size, i) => `${i}:`.padEnd(size, 'x'));
+  for (const text of texts) {
+    writeFileSync(at('a.ts'), text);
+    // The read has ended before the file changes again, and its answer waits its turn.
+    const reads = vi.mocked(stat).mock.calls.length;
+    await post({ type: 'readFile', path: at('a.ts') });
+    await vi.waitFor(() => expect(vi.mocked(stat).mock.calls.length).toBeGreaterThan(reads));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const contents = () => messages().map((m) => (m as { doc: { content: string } }).doc.content);
+  await vi.waitFor(() => {
+    waiting.shift()?.();
+    expect(contents()).toHaveLength(texts.length);
+  });
+  expect(contents()).toEqual(texts);
+});
+
+it('sends nothing of a lost connection on the next one', async () => {
+  const lost = slowClient();
+  for (let i = 0; i < 12; i++) {
+    writeFileSync(at(`${i}.md`), `old ${i}`);
+    await lost.post({ type: 'readFile', path: at(`${i}.md`) });
+  }
+  await vi.waitFor(() => expect(lost.waiting).toHaveLength(8));
+  lost.channel.dispose('machine_offline');
+  writeFileSync(at('a.ts'), 'new');
+  const next = setup();
+  await next.post({ type: 'readFile', path: at('a.ts') });
+  for (const confirm of lost.waiting) confirm();
+  await lost.settle();
+  expect(lost.messages()).toHaveLength(8);
+  expect(next.messages()).toMatchObject([{ doc: { content: 'new' } }]);
 });
 
 it('says that a refused watch replaced nothing', async () => {

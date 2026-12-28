@@ -10,6 +10,7 @@ import { parseStrictJson } from '../strict-json';
 import {
   type Channel,
   ChannelClosed,
+  type ChannelFrame,
   type Channels,
   CLOCK_SKEW_MS,
   createChannels,
@@ -23,6 +24,7 @@ import {
   type CloudKeys,
   type DeviceCertificate,
 } from './identity';
+import { createPace } from './pace';
 import type { ConnectNetworkPeer, NetworkPeer, NetworkPeerOptions } from './peer';
 import { PAGE_HISTORY, relayFrame, relayRefusal, relayTopics } from './relay';
 import type { NetworkErrorCode, NetworkResult } from './result';
@@ -34,6 +36,7 @@ import {
   type ReplayGuard,
   sealFrame,
 } from './seal';
+import { createTurns, type FrameUse, type Turns } from './turns';
 import { createConnectionKey, verifyConnectionKey, verifyDeviceCertificate } from './verify';
 
 const HANDSHAKE_MS = 15_000;
@@ -46,6 +49,8 @@ const RENEW_RETRY_MS = 5_000;
 /** Judged by progress, not by one frame, so a slow uplink is slow instead of broken. */
 const RELAY_STALL_MS = 30_000;
 const PUBLISHES_AT_ONCE = 8;
+/** The rest is for terminals, confirmations and what keeps the link, so a key needn't wait behind files. */
+const BULK_AT_ONCE = 6;
 /** Waiting to be opened, from one device. Only one that ignores `LINK_WINDOW_BYTES` gets this far. */
 const UNREAD_BYTES = 16 * 1024 * 1024;
 /** Sent to one device and not yet reported as opened. Half of the above, as a lost link starts over. */
@@ -159,7 +164,7 @@ type Link = {
   current: boolean;
   /** Raised by a refusal, so frames still waiting for it are not sent afterwards. */
   round: number;
-  waiting: unknown[];
+  waiting: Turns;
   /** Goes before `waiting` and past the window, or two full sides would wait for each other. */
   urgent: LinkMessage[];
   sending: boolean;
@@ -284,7 +289,7 @@ async function createConnection(
     link.round++;
     link.current = false;
     link.shown = null;
-    link.waiting = [];
+    link.waiting = createTurns();
     link.urgent = [];
     link.unopened = [];
     link.unanswered = null;
@@ -294,48 +299,90 @@ async function createConnection(
   // Outgoing
 
   let publishing = 0;
-  const turns: (() => void)[] = [];
+  let bulk = 0;
+  const pace = createPace();
+  /** At most one of each link, so they take turns. */
+  const waiters: { link: Link; go: (giveBack: () => void) => void }[] = [];
   let stall: ReturnType<typeof setTimeout> | undefined;
+  let paced: ReturnType<typeof setTimeout> | undefined;
   signal.addEventListener('abort', () => {
     clearTimeout(stall);
-    for (const turn of turns.splice(0)) turn();
+    clearTimeout(paced);
+    for (const { go } of waiters.splice(0)) go(() => {});
   });
   const watch = () => {
     clearTimeout(stall);
     if (publishing && !signal.aborted) stall = setTimeout(end, RELAY_STALL_MS);
   };
-  async function turn(): Promise<void> {
-    if (publishing >= PUBLISHES_AT_ONCE)
-      await new Promise<void>((resolve) => {
-        turns.push(resolve);
+  const urgent = (link: Link) =>
+    link.restart !== null || link.urgent.length > 0 || (fits(link) && link.waiting.urgent);
+  const fits = (link: Link) =>
+    link.unopened.reduce((sum, frame) => sum + frame.bytes, 0) < windowBytes;
+  const hasNext = (link: Link) => link.urgent.length > 0 || (link.waiting.size > 0 && fits(link));
+  function admit() {
+    clearTimeout(paced);
+    while (publishing < PUBLISHES_AT_ONCE) {
+      const wait = pace.wait();
+      const at = waiters.findIndex(({ link }) => (bulk < BULK_AT_ONCE && !wait) || urgent(link));
+      const [next] = at < 0 ? [] : waiters.splice(at, 1);
+      if (!next) {
+        if (wait && waiters.length && !signal.aborted) paced = setTimeout(admit, wait);
+        return;
+      }
+      const large = !urgent(next.link);
+      publishing++;
+      if (large) bulk++;
+      if (publishing === 1) watch();
+      next.go(() => {
+        publishing--;
+        if (large) bulk--;
+        watch();
+        admit();
       });
-    publishing++;
-    if (publishing === 1) watch();
+    }
   }
-  function release() {
-    publishing--;
-    watch();
-    turns.shift()?.();
+  /** Answers what gives the place back. */
+  function place(link: Link): Promise<() => void> {
+    return new Promise((go) => {
+      waiters.push({ link, go });
+      admit();
+    });
   }
 
-  async function transmit(link: Link, payload: unknown): Promise<void> {
+  /** False when nothing can be sent to it any more. */
+  async function ready(link: Link): Promise<boolean> {
     const { round } = link;
     const dead = () =>
       signal.aborted || links.get(key(link.device, link.epoch)) !== link || link.round !== round;
-    if (dead()) return;
+    if (dead()) return false;
     // Nobody would accept the frame, and nobody would say so. Connecting again asks for a new certificate.
-    if (own.exp <= Date.now()) return end();
-    if (options.revoked?.(link.device)) return drop(link);
+    if (own.exp <= Date.now()) {
+      end();
+      return false;
+    }
+    if (options.revoked?.(link.device)) {
+      drop(link);
+      return false;
+    }
     if (link.keyExpiresAt <= Date.now() || link.certificate.exp <= Date.now() + FRAME_LIFETIME_MS) {
       await lookup(link.device, link.epoch);
-      if (dead()) return;
-      if (link.keyExpiresAt <= Date.now() || link.certificate.exp <= Date.now()) return drop(link);
+      if (dead()) return false;
+      if (link.keyExpiresAt <= Date.now() || link.certificate.exp <= Date.now()) {
+        drop(link);
+        return false;
+      }
     }
-    await turn();
+    return true;
+  }
+  /** In a place of its own, which it gives back once the relay has the frame. */
+  async function transmit(link: Link, payload: unknown, release: () => void): Promise<void> {
+    const { round } = link;
+    const dead = () =>
+      signal.aborted || links.get(key(link.device, link.epoch)) !== link || link.round !== round;
     let sent = false;
     try {
       if (dead()) return;
-      if (link.keyExpiresAt <= Date.now()) return drop(link);
+      if (options.revoked?.(link.device) || link.keyExpiresAt <= Date.now()) return drop(link);
       const issuedAt = frameClock();
       if (issuedAt >= own.exp) return end();
       const shown = own.jws;
@@ -361,40 +408,43 @@ async function createConnection(
       link.shown = shown;
       link.unopened.push({ sequence, bytes: ciphertext.length });
       sent = true;
+      const frame = JSON.stringify({ from: me, epoch: link.epoch, ciphertext });
+      const arrived = pace.sent(frame.length);
       const taken = () => {
+        arrived();
         release();
         if (!dead() && linkMessage.safeParse(payload).data?.t === 'ping')
           link.unanswered = Date.now();
       };
       // Not awaited: the next frame of this link may be sealed while the relay takes this one.
-      client
-        .publishAsync(
-          relayTopics.inbox(link.device),
-          JSON.stringify({ from: me, epoch: link.epoch, ciphertext }),
-          { qos: 1 },
-        )
-        .then(taken, end);
+      client.publishAsync(relayTopics.inbox(link.device), frame, { qos: 1 }).then(taken, end);
     } finally {
       if (!sent) release();
     }
+  }
+  function nextFor(link: Link): unknown {
+    if (link.restart !== null && hasNext(link)) {
+      const highest = link.restart;
+      link.restart = null;
+      return { t: 'restart', highest } satisfies LinkMessage;
+    }
+    return link.urgent.shift() ?? (fits(link) ? link.waiting.next() : undefined);
   }
   async function send(link: Link) {
     if (link.sending) return;
     link.sending = true;
     try {
-      for (;;) {
-        const unopened = link.unopened.reduce((sum, frame) => sum + frame.bytes, 0);
-        const next =
-          link.urgent.shift() ?? (unopened < windowBytes ? link.waiting.shift() : undefined);
-        if (next === undefined) return;
-        if (link.restart !== null) {
-          const highest = link.restart;
-          link.restart = null;
-          const { round } = link;
-          await transmit(link, { t: 'restart', highest } satisfies LinkMessage);
-          if (link.round !== round) continue;
+      while (hasNext(link)) {
+        const { round } = link;
+        if (!(await ready(link))) {
+          if (link.round === round) return;
+          continue;
         }
-        await transmit(link, next);
+        // Chosen only now: while it waited for its place, a key may have been pressed.
+        const release = await place(link);
+        const next = link.round === round && !signal.aborted ? nextFor(link) : undefined;
+        if (next === undefined) release();
+        else await transmit(link, next, release);
       }
     } catch {
       // A frame that can't be sealed would leave a hole in its channel, so the channels end instead.
@@ -403,15 +453,17 @@ async function createConnection(
       link.sending = false;
     }
   }
-  function post(link: Link, payload: unknown) {
-    if (link.waiting.length >= WAITING_FRAMES) return drop(link);
-    link.waiting.push(payload);
+  function post(link: Link, frame: ChannelFrame, use: FrameUse) {
+    if (link.waiting.size >= WAITING_FRAMES) return drop(link);
+    link.waiting.add(frame, use);
     void send(link);
+    admit();
   }
   function tell(link: Link, message: LinkMessage) {
     if (link.urgent.length >= WAITING_FRAMES) return drop(link);
     link.urgent.push(message);
     void send(link);
+    admit();
   }
 
   // Links
@@ -485,7 +537,7 @@ async function createConnection(
         budget,
         epochs: { mine: epoch, theirs: selected },
         acceptFrom: own.kind === 'engine' ? certificate.value.kind : undefined,
-        post: (frame) => post(link, frame),
+        post: (frame, use) => post(link, frame, use),
         accept: (channel) => {
           count(link, channel);
           try {
@@ -503,7 +555,7 @@ async function createConnection(
       shown: null,
       current: true,
       round: 0,
-      waiting: [],
+      waiting: createTurns(),
       urgent: [],
       sending: false,
       restart: null,
