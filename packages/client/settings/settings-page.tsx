@@ -1911,7 +1911,10 @@ function ResetSection({ serverConnected }: { serverConnected: boolean }) {
       <Section title="Reset layout" hint="Panel positions, widths and sidebar">
         <ConfirmButton label="Reset layout" onConfirm={resetLayout} />
       </Section>
-      <Section title="Reset all settings" hint="Theme, fonts, shortcuts, layout and the rest">
+      <Section
+        title="Reset all settings"
+        hint="Theme, fonts, shortcuts, layout and the rest. Keeps agent permissions and this computer’s name"
+      >
         <ConfirmButton label="Reset all" danger disabled={!serverConnected} onConfirm={resetAll} />
       </Section>
       {!serverConnected && (
