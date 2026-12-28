@@ -175,10 +175,7 @@ export async function playEntrance(screen: HTMLElement, end: () => void): Promis
     try {
       return frame();
     } catch (error) {
-      log.warn(
-        'renderer',
-        `start: entrance ended (${error instanceof Error ? error.name : typeof error})`,
-      );
+      log.warn('renderer', 'the start entrance ended early', { error });
       return false;
     }
   };

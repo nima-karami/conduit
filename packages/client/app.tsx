@@ -305,8 +305,8 @@ import {
   refuseMenuKeys,
   runHistoryCommand,
 } from './menu-bridge';
-import { MCP_STR } from './messages/conduit-mcp-strings';
 import { displayHandle } from './messages/display-handle';
+import { MCP_FIRST } from './messages/mcp-first-strings';
 import { formatMention } from './messages/mention';
 import { setMentionSink } from './messages/mention-bus';
 import { pickedFilter, unreadNotListed } from './messages/messages-scope';
@@ -2411,7 +2411,7 @@ function Workbench() {
   const landToolOpen = useCallback(
     (
       sessionId: string,
-      what: Parameters<typeof MCP_STR.opened>[1],
+      what: Parameters<typeof MCP_FIRST.opened>[1],
       opened: (d: OpenDoc) => boolean,
       open: (group: GroupIndex) => void,
     ) => {
@@ -2425,7 +2425,7 @@ function Workbench() {
       const handle =
         mcpSessionsRef.current?.[sessionId]?.handle ??
         sessionsRef.current.find((s) => s.id === sessionId)?.name;
-      announceToolOpen(MCP_STR.opened(handle, what));
+      announceToolOpen(MCP_FIRST.opened(handle, what));
     },
     [announceToolOpen],
   );
@@ -6623,7 +6623,7 @@ function Workbench() {
       },
       {
         id: 'set:mcp',
-        title: MCP_STR.install.setupCommand,
+        title: MCP_FIRST.setupCommand,
         keywords: ['mcp', 'claude', 'codex', 'opencode', 'cursor'],
         group: 'Settings',
         icon: <IconSettings size={14} />,

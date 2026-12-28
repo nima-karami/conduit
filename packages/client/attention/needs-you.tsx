@@ -11,7 +11,7 @@ import { callsOn, isBrowserShell, personAsks, subscribe } from '../bridge';
 import { Popover } from '../components/popover';
 import { pressedAfresh } from '../components/pressed-afresh';
 import { mapShape } from '../host/qualify-message';
-import { MCP_STR } from '../messages/conduit-mcp-strings';
+import { MCP_FIRST } from '../messages/mcp-first-strings';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { useSurface } from '../motion/surfaces';
 import { useSwing } from '../motion/swing';
@@ -39,7 +39,10 @@ const NeedsYouList = onDemandView(loadList, () => (
 function useListAhead(open: boolean): void {
   useEffect(() => {
     if (hasEverything()) return;
-    const load = () => void loadList().catch(() => {});
+    const load = () =>
+      void loadList().catch(() => {
+        // The list says so itself once it is opened.
+      });
     if (!open) return whenIdle(load);
     load();
   }, [open]);
@@ -272,7 +275,7 @@ function permissionView(r: OwnerPermissionView): RequestView {
     space: r.space,
     lead: r.lead,
     machine: r.machine,
-    title: MCP_STR.ask.wants[r.tool],
+    title: MCP_FIRST.wants[r.tool],
     body: '',
     options: [],
     multi: false,

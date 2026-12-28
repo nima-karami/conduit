@@ -21,15 +21,7 @@ import type {
 import type { AskSummary, McpGateState } from '@conduit/workspace/conduit-mcp/ui-types';
 import { countNoun } from '@conduit/workspace/menu-selection';
 import { formatComboInline } from '../shortcuts';
-
-const UNAVAILABLE_CAUSE: Record<McpUnavailableReason, string> = {
-  'cmd-metachar': 'its launch command can’t carry the server safely',
-  'unquotable-path': 'a server path can’t be quoted for this shell',
-  'messaging-off': 'messaging is turned off',
-  'endpoint-down': 'the message server isn’t running',
-  'launch-io': 'its launch files couldn’t be written',
-  'cursor-not-connected': 'Install Conduit for Cursor in Settings → MCP',
-};
+import { MCP_FIRST } from './mcp-first-strings';
 
 const SETTINGS_TOGGLE = 'Let agents message each other and you';
 
@@ -78,7 +70,7 @@ export const MCP_STR = {
       roleFor: (title: string) => `Role for ${title}`,
       changes: (n: number) => (n > 0 ? plural(n, 'change') : 'Follows role'),
       role: 'Role',
-      changesFrom: (n: number, role: string) => `${plural(n, 'change')} from ${role}`,
+      changesFrom: MCP_FIRST.changesFrom,
       resetAll: 'Reset all to role',
       thisAgent: 'this agent',
       agentsFrom: (machine: string) => `agents from ${machine}`,
@@ -94,14 +86,7 @@ export const MCP_STR = {
       back: 'Back',
       confirm: 'Confirm and save',
       subtitle: (id: string, cli: string | null) => (cli ? `${id} · ${cli}` : id),
-      menu: {
-        permissions: 'Permissions',
-        detail: (role: string, changes: number) =>
-          changes > 0 ? `${role} · ${plural(changes, 'change')}` : role,
-        roleFor: (name: string) => `Role for ${name}`,
-        resetToRole: 'Reset to role',
-        customize: 'Customize…',
-      },
+      menu: MCP_FIRST.permissionsMenu,
       canDo: (who: string) => `What ${who} can do`,
       closeDrawer: 'Close',
       closeGlyph: '✕',
@@ -163,9 +148,7 @@ export const MCP_STR = {
     question: 'Question',
     done: 'Done',
   } satisfies Record<MessageKind, string>,
-  unavailable: Object.fromEntries(
-    Object.entries(UNAVAILABLE_CAUSE).map(([k, cause]) => [k, `Messaging unavailable: ${cause}`]),
-  ) as Record<McpUnavailableReason, string>,
+  unavailable: MCP_FIRST.unavailable,
   // Plan ruling 4: the card names why notices are held.
   gate: {
     open: 'Notices on',
@@ -191,12 +174,12 @@ export const MCP_STR = {
     'unread-after-renotice': (h: string) => `${h} hasn’t read a message`,
     'unsent-notice': (h: string) => `a notice was left unsent in ${h}`,
   } satisfies Record<McpAttentionReason, (handle: string) => string>,
-  pauseNotices: (h: string) => `Pause notices for ${h}`,
-  resumeNotices: (h: string) => `Resume notices for ${h}`,
+  pauseNotices: MCP_FIRST.pauseNotices,
+  resumeNotices: MCP_FIRST.resumeNotices,
   noticesPaused: 'Notices paused',
   // The card's subtitle carries the handle that chips and threads name (e.g. "Claude · claude-1").
   cardMeta: (subtitle: string, handle: string) => (subtitle ? `${subtitle} · ${handle}` : handle),
-  openMessages: 'Open messages',
+  openMessages: MCP_FIRST.openMessages,
   newMessages: (n: number) => countNoun(n, 'new message', 'new messages'),
   copyBody: 'Copy body',
   copyId: 'Copy message id',
@@ -272,41 +255,7 @@ export const MCP_STR = {
       list_machines: () => 'List your machines',
     } satisfies { [K in AskSummary['tool']]: (s: Extract<AskSummary, { tool: K }>) => string },
     /** A permission as a list names it, where its arguments aren't known. */
-    wants: {
-      list_sessions: 'List the sessions',
-      read_guide: 'Read the Conduit guide',
-      wait_sessions: 'Wait for sessions',
-      send_message: 'Send a message',
-      read_inbox: 'Read its messages',
-      read_attachment: 'Open an attachment',
-      request_input: 'Ask you a question',
-      wait_request: 'Wait for your answer',
-      withdraw_request: 'Withdraw a question',
-      list_requests: 'List its questions',
-      list_agents: 'List the agents it can open',
-      open_session: 'Start a session',
-      open_terminal: 'Run a program',
-      read_screen: 'Read a screen',
-      send_input: 'Type into a session',
-      close_session: 'Close a session',
-      focus_session: 'Switch your view',
-      attach_folder: 'Attach a folder',
-      open_file: 'Open a file',
-      close_files: 'Close tabs',
-      open_review: 'Open Review',
-      open_diff: 'Show a diff',
-      open_git_history: 'Open the commit history',
-      open_url: 'Open a web page',
-      list_machines: 'List your machines',
-      browse_library: 'Browse the Library',
-      search_library: 'Search the Library',
-      read_library: 'Read from the Library',
-      submit_library_proposal: 'Propose a Library change',
-      record_friction: 'Record an incident',
-      read_friction: 'Read the friction log',
-      submit_worker_report: 'Send a report',
-      cancel_task: 'Cancel a task',
-    } satisfies Record<ToolName, string>,
+    wants: MCP_FIRST.wants,
     inputText: (s: Extract<AskSummary, { tool: 'send_input' }>) => s.text,
     inputKeys: (s: Extract<AskSummary, { tool: 'send_input' }>) => s.keys.join(', '),
     ctrlCWarning: 'May stop the program',
@@ -325,14 +274,13 @@ export const MCP_STR = {
       `${name}: ${wants}, ${i} of ${n}`,
     prev: 'Previous request',
     next: 'Next request',
-    expired: (handle: string) => `Request from ${handle} expired`,
-    cancelled: (handle: string) => `Request from ${handle} was cancelled`,
+    expired: MCP_FIRST.askExpired,
+    cancelled: MCP_FIRST.askCancelled,
     waiting: 'Waiting for your approval',
     chipReason: (handle: string) => `${handle} is waiting for your approval`,
   },
   // A tool's open that took the keyboard's place (app-control spec §2.1 "Focus").
-  opened: (handle: string | undefined, what: 'Review' | 'History' | 'web page' | 'file') =>
-    `${handle || 'An agent'} opened ${what}`,
+  opened: MCP_FIRST.opened,
   // Settings → MCP, the card indicator, the setup banner and the Messages empty state
   // (spec 2026-10-27-conduit-mcp-install §2.3–§2.6, §8).
   install: {
@@ -406,11 +354,9 @@ export const MCP_STR = {
     replaceConfirm: 'Replace',
     replaceBody: (path: string, backup: string) =>
       `${path} already has a “conduit” server that isn’t Conduit. Replacing it backs the file up first, to ${backup}.`,
-    connectedTip: (handle: string) => `Connected to Conduit as ${handle}`,
-    notConnectedTip: (cli: AgentCli) =>
-      `Not connected: install Conduit for ${CLI_DISPLAY_NAME[cli]} in Settings → MCP`,
-    notConnectedInstalledTip: (cli: AgentCli) =>
-      `${CLI_DISPLAY_NAME[cli]} didn’t connect to Conduit. Restart it in this terminal.`,
+    connectedTip: MCP_FIRST.connectedTip,
+    notConnectedTip: MCP_FIRST.notConnectedTip,
+    notConnectedInstalledTip: MCP_FIRST.notConnectedInstalledTip,
     bannerBody: (cli: AgentCli) =>
       `${CLI_DISPLAY_NAME[cli]} isn’t connected to Conduit. Install Conduit for ${CLI_DISPLAY_NAME[cli]} so agents you start in any terminal can message each other and you.`,
     bannerInstall: (cli: AgentCli) => `Set up ${CLI_DISPLAY_NAME[cli]}`,
@@ -425,7 +371,7 @@ export const MCP_STR = {
     bannerOpenSettings: 'Open MCP settings',
     bannerAnnounce: (cli: AgentCli) => `Conduit setup suggestion for ${CLI_DISPLAY_NAME[cli]}`,
     bannerRegion: 'Conduit setup',
-    setupCommand: 'Set up Conduit MCP…',
+    setupCommand: MCP_FIRST.setupCommand,
     setupTitle: 'Agents can message each other and you.',
     setupBody: 'Install Conduit for your agent CLIs so ones started in any terminal can join.',
     setupButton: 'Set up agent CLIs',

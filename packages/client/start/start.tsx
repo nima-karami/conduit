@@ -19,7 +19,7 @@ export function onStarted(listener: () => void): () => void {
 }
 
 const failed = (what: string) => (error: unknown) =>
-  log.warn('renderer', `start: ${what} (${error instanceof Error ? error.name : typeof error})`);
+  log.warn('renderer', 'part of the start failed', { what, error });
 
 /** Begins the entrance, or the fade, and sees to it that the start screen goes. Once. */
 function leave(): void {
