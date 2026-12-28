@@ -803,6 +803,7 @@ it('offers a copy when the person closed the file before it could be read', asyn
   await start();
   await agentHere();
   await showAgent();
+  await vi.waitFor(() => expect(fake.visibleDocs).toEqual([PATH]));
   await fileHere('', 'The machine is offline');
   await act(async () => fake.closeDoc(`file:${PATH}`, 1));
   await fileHere('old');
