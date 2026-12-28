@@ -140,6 +140,12 @@ export interface AppControlHandlers {
   prepareOpenUrl: Prepare<OpenUrlOutput>;
 }
 
+/** After these a session may have closed or not. */
+const UNKNOWN_OUTCOME: ReadonlySet<ToolErrorCode> = new Set([
+  'timed_out',
+  'ui_timeout',
+  'window_not_ready',
+]);
 const MAX_SESSION_CHARS = 128;
 const MAX_PATH_CHARS = 4096;
 const validSessionArg = (v: unknown): v is string =>
@@ -534,7 +540,7 @@ export function createAppControlHandlers(
       const under = [...started].filter(([o]) => e.plan?.below.has(o.name)).map(([, r]) => r);
       const turn = async () => {
         const [below] = await Promise.all([Promise.all(under), last.get(at)]);
-        const silent = below.find((r) => !r.closed && r.error.code === 'timed_out');
+        const silent = below.find((r) => !r.closed && UNKNOWN_OUTCOME.has(r.error.code));
         if (!silent) return close(e);
         const message = `There was no answer about ${silent.session}, which is below it. Nothing was closed.`;
         return {

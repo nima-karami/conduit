@@ -146,6 +146,8 @@ on B, unless noted.
   can't find a parent on another machine; the person is then told to update that machine.
 - **Close as a lead.** `close_session` between machines gains `led: true`, `path`, the sessions below `session` down to the
   one to close, and `via`, the agents it crossed, the first caller first. An older Conduit refuses the call as `invalid_args` before it does anything.
+  Only an agent of the same owner can pass these. From anyone else they are unknown arguments, and no rule of a named
+  machine is looked up.
 - **Who may move.** Whoever the permission system lets. The person needs Control of the subagent and must be able to message
   the new parent. When the two agents belong to different people, the new parent's person must have access to the subagent that includes their agents (the share's "agents too"
   setting), or the parent could not direct it. Anyone's agent can be the parent of anyone's agent when the shares allow it, in both

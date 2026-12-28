@@ -21,9 +21,9 @@ const ledArgs = z.strictObject({
   path: z.array(sessionAddress).max(TASK_CHAIN_MAX - 1),
   via: crossed,
 });
-/** Read before the request is checked: a rule here against any of them holds, however it came. */
+/** Read before the request is checked, so only for an agent of the same owner. */
 export const crossedBefore = (args: unknown): SessionAddress[] =>
-  z.object({ via: crossed }).safeParse(args).data?.via ?? [];
+  z.object({ led: z.literal(true), via: crossed }).safeParse(args).data?.via ?? [];
 
 /** Why the way as a lead did not work, when the way without it still may. */
 type Fallback = 'not_led' | 'needs_update';
@@ -161,9 +161,9 @@ export function createLedClose(d: LedCloseDeps) {
       const asked = ledArgs.safeParse(args);
       if (!asked.success) return fail('invalid_args', 'That is not a close as a lead.');
       const { session, path, via } = asked.data;
-      const known = via.every(({ machine }) => machine === d.here() || d.owns(machine));
+      const known = () => via.every(({ machine }) => machine === d.here() || d.owns(machine));
       const way = [{ machine: null, session }, ...path];
-      const now = () => (from.own && known ? follow(from, way) : null);
+      const now = () => (from.own && known() ? follow(from, way) : null);
       const end = now();
       if (!end) return notLed();
       return {

@@ -5890,8 +5890,8 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
 
   describe('a lead whose session is not on screen', () => {
     /** s1 leads s2, which leads s3. s4 has no lead. s2 to s4 are open in window 2. */
-    async function family(over: Partial<Session> = {}) {
-      const { h, c } = await asking();
+    async function family(over: Partial<Session> = {}, manualTimers = false) {
+      const { h, c } = await asking({ manualTimers });
       const under = (id: string) => ({ openedBy: { handle: id, sessionId: id } });
       h.sessions.set('s2', session('s2', { ...under('s1'), ...over }));
       h.sessions.set('s3', session('s3', under('s2')));
@@ -5928,6 +5928,20 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
       await unsaved(h, await until(() => runningUi(h)[0]));
       expect(c.errorOf(await c.reply(1))).toBe('unsaved_changes');
     });
+
+    it.each(['silent', 'gone'])(
+      'leaves a session open when the window of one below it is %s',
+      async (window) => {
+        const { h, c } = await family({}, true);
+        c.call(1, 'close_session', { sessions: ['s2', 's3'] });
+        await until(() => runningUi(h)[0]);
+        if (window === 'silent') h.advance(5001);
+        else h.host.onWindowReset(2);
+        const result = JSON.stringify(runningOutput(await c.reply(1)));
+        expect(result).toContain('There was no answer about');
+        expect(runningUi(h)).toHaveLength(1);
+      },
+    );
 
     it('closes the deepest of a list first and answers in the order it was asked', async () => {
       const { h, c } = await family();
@@ -10454,6 +10468,83 @@ describe('createConduitMcpHost — an agent on another machine of the network', 
       await h.host.stop();
     },
   );
+
+  describe('the agents a close came through', () => {
+    const [sender, ruled, free] = ['1111', '9999', '8888'].map(
+      (part) => `0198f0a2-${part}-7222-8333-444455556666`,
+    );
+    async function setup() {
+      const rows: { principal: object; summary: string | null; action: string }[] = [];
+      const h = await withLocal({
+        activityIo: {
+          append: (_day, line) => void rows.push(JSON.parse(line)),
+          read: () => '',
+          list: () => [],
+          remove: () => undefined,
+          readArgs: () => null,
+          writeArgs: () => undefined,
+        },
+      });
+      await setProfile(h, { kind: 'peer', machineId: ruled }, 'observer');
+      const run = (own: boolean, args: object, signal = LIVE) =>
+        h.host.agentPort.run(
+          { machine: sender, session: 'sender', own },
+          'close_session',
+          { session: 's1', ...args },
+          signal,
+        );
+      return { h, rows, run };
+    }
+    const through = (machine: string) => ({ via: [{ machine, session: 'innocent' }] });
+
+    it('mean nothing from an agent of someone else', async () => {
+      const { h, rows, run } = await setup();
+      const answers: unknown[] = [];
+      for (const args of [
+        { extra: 1 },
+        through(ruled),
+        through(free),
+        { led: true, path: [], ...through(ruled) },
+        { led: true, path: [], ...through(free) },
+      ])
+        answers.push(await run(false, args));
+      expect(answers).toMatchObject(Array(5).fill({ error: { code: 'invalid_args' } }));
+      expect(answers[1]).toEqual(answers[2]);
+      expect(answers[3]).toEqual(answers[4]);
+      expect(rows.map(({ principal }) => principal)).toEqual(
+        Array(5).fill({ handle: 'sender', sessionId: null, machineId: sender }),
+      );
+      await h.host.stop();
+    });
+
+    it('count from the owner’s own agent only for a close as a lead, and the sender is kept', async () => {
+      const { h, rows, run } = await setup();
+      expect(await run(true, through(ruled))).toMatchObject({ error: { code: 'invalid_args' } });
+      expect(await run(true, { led: true, path: [], ...through(ruled) })).toMatchObject({
+        error: { code: 'tool_disabled' },
+      });
+      expect(rows).toMatchObject([
+        { principal: { machineId: sender }, summary: null },
+        {
+          principal: { machineId: ruled, handle: 'innocent' },
+          summary: expect.stringContaining('sent by sender@'),
+        },
+      ]);
+      await h.host.stop();
+    });
+
+    it('a call that ends while its window is asked closes nothing more', async () => {
+      const { h, run } = await setup();
+      const call = new AbortController();
+      const before = h.toWindow.length;
+      const answer = run(true, {}, call.signal);
+      await vi.waitFor(() => expect(h.toWindow.length).toBeGreaterThan(before));
+      call.abort();
+      expect(await answer).toMatchObject({ ok: false });
+      expect(h.sessions.get('s1')).toBeDefined();
+      await h.host.stop();
+    });
+  });
 
   it('agents of one other machine share 120 reads a minute, and an error names no session here', async () => {
     const h = await withLocal();

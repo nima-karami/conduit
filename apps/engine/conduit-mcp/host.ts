@@ -1359,6 +1359,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     targets: readonly PolicyTarget[];
     args: Record<string, unknown>;
     conditions: PreparedPolicyConditions;
+    /** Who sent it, when the rule that decides is another agent's. */
+    summary: string | null;
     /** Someone the request came through has a stricter rule than this one now. */
     overruled(decision: PolicyDecision): boolean;
     deadline: number;
@@ -3771,7 +3773,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       cli: null,
       action: name,
       target: targets[0]?.path ?? targets[0]?.sessionId ?? null,
-      summary: null,
+      summary: pending.summary,
       decision: 'ask',
       decidedBy: reasonOf(decision),
       outcome: 'asked',
@@ -3821,15 +3823,17 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       typeof args === 'object' && args !== null && !Array.isArray(args)
         ? (args as Record<string, unknown>)
         : {};
+    // Only the owner's own machines close as a lead. From anyone else these arguments mean nothing.
+    const led = name === 'close_session' && remote.trust === 'own' && asksAsLead(args);
     const pathSnapshot = captureTargets(
       name,
-      rawArgs,
+      name === 'close_session' && !led ? { ...rawArgs, path: undefined } : rawArgs,
       { sessionId: null, home: null },
       targetDepsOf(),
     );
     const { targets } = pathSnapshot;
     // see docs/specs/2026-12-26-cross-machine-subagents.md §2.6
-    const crossed = name === 'close_session' ? crossedBefore(args) : [];
+    const crossed = led ? crossedBefore(args) : [];
     const here = deps.network?.tree?.()?.here;
     const senders = [
       remote,
@@ -3859,6 +3863,10 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     const judged = senders.reduce((strictest, one) =>
       strictness(rulingFor(one)) > strictness(rulingFor(strictest)) ? one : strictest,
     );
+    const summary =
+      judged === remote
+        ? null
+        : `sent by ${formatAddress(remote.handle, answerMachineName(remote.machineId))}`;
     const policyInput = {
       principal: judged,
       tool: name,
@@ -3872,6 +3880,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       principal: judged,
       machineId: judged.machineId,
       handle: judged.handle,
+      summary,
       tool: name,
       targets,
       args: rawArgs,
@@ -4024,7 +4033,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       cli: null,
       action: name,
       target: targets[0]?.path ?? targets[0]?.sessionId ?? null,
-      summary: null,
+      summary,
       decision: finalDecision.decision,
       decidedBy: (() => {
         const initial =
@@ -4237,7 +4246,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     args: unknown,
     ctx: ControlCallContext,
   ): Promise<Result<Prepared<StructuredOutput>>> => {
-    if (name === 'close_session' && caller.remote && asksAsLead(args))
+    if (name === 'close_session' && caller.remote?.trust === 'own' && asksAsLead(args))
       return prepareLedClose(caller, caller.remote, args, ctx);
     const single = name === 'close_session' ? ctx.close?.single : undefined;
     if (single?.away) {

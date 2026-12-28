@@ -172,7 +172,11 @@ it('refuses a request that crossed a machine of someone else', () => {
   records.set(B, at(FAR, A));
   const args = { session: B, led: true, path: [], via: [at(THIRD, D)] };
   const from = { machine: FAR, session: A, own: true };
-  expect(led.received(from, args)).toMatchObject({ ok: true, first: at(THIRD, D) });
+  const asked = led.received(from, args);
+  if (!asked.ok) throw Error('refused');
+  expect(asked.first).toEqual(at(THIRD, D));
+  expect(asked.still()).toBe(true);
   own.delete(THIRD);
+  expect(asked.still()).toBe(false);
   expect(led.received(from, args).ok).toBe(false);
 });

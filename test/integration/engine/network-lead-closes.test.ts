@@ -81,7 +81,9 @@ async function setup(policies: Assignment[]) {
     readers.set(e, reader);
     return JSON.stringify(await reader.call('list_sessions', {})).includes(session);
   }
-  return { engines, add, address, under, knows };
+  const remove = async (e: (typeof engines)[number]) =>
+    unwrap(await owner.api.call('DELETE devices/:id', { params: { id: e.machine } }));
+  return { engines, add, address, under, knows, remove };
 }
 
 it('a lead off screen closes what it leads, here and on another machine', async () => {
@@ -232,6 +234,30 @@ it('a Never for the first machine holds behind the machine in between', async ()
   void close(lead.agent, { session: address(last) }).then(answer, () => {});
   await vi.waitFor(() => expect(asked(c)).toContain(lead.agent.session), soon);
   expect(answer).not.toHaveBeenCalled();
+  expect(has(c, last.agent.session)).toBe(true);
+}, 120_000);
+
+it('a close that waits ends when the machine it came from is removed', async () => {
+  const { engines, add, address, under, knows, remove } = await setup([worker, worker, worker]);
+  const [a, b, c] = engines;
+  const lead = await add(a);
+  const [middle, last] = [await add(b), await add(c)];
+  await under(middle, lead);
+  await under(last, middle);
+  const forFirst = { kind: 'peer', machineId: a.machine };
+  const asks = { ...chose({ decision: 'ask' }), profileId: 'lead' } as const;
+  await ruled(c, [everywhere, { point: forFirst, assignment: asks }]);
+  await knows(a, last);
+  await knows(b, last);
+  const states = () =>
+    z
+      .object({ requests: z.array(z.looseObject({ state: z.string() })) })
+      .parse(JSON.parse(asked(c)))
+      .requests.map(({ state }) => state);
+  void close(lead.agent, { session: address(last) }).catch(() => {});
+  await vi.waitFor(() => expect(states()).toEqual(['open']), soon);
+  await remove(a);
+  await vi.waitFor(() => expect(states()).not.toContain('open'), soon);
   expect(has(c, last.agent.session)).toBe(true);
 }, 120_000);
 

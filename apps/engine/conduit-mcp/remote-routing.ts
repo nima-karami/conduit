@@ -428,7 +428,7 @@ export function routedAskSummary(
 
 /** What a machine adds to close_session for a lead (led-close.ts). An agent can't pass it itself. */
 export const asksAsLead = (args: unknown): boolean =>
-  typeof args === 'object' && args !== null && ('led' in args || 'path' in args);
+  typeof args === 'object' && args !== null && ['led', 'path', 'via'].some((key) => key in args);
 
 /** A control tool target naming another machine: orchestrate is v1 (NET §4.1), so say so plainly. */
 export function remoteTargetRefusal(target: string): ToolError | null {
