@@ -13,7 +13,9 @@ import { reconnectDelay } from '@conduit/protocol/reconnect';
 import {
   openReplaceableDatabase,
   repairPrivateStorage,
+  storageCheckTimedOut,
   UnsafePrivateStorage,
+  windowsCheckReady,
 } from '../private-storage';
 
 export class RemovalStorageError extends Error {}
@@ -55,15 +57,45 @@ export function createRemovals(
   dir: string,
   origin: string,
   cloud: CloudCaller,
-  hooks?: CloudCallerHooks,
+  hooks: CloudCallerHooks | undefined,
+  late: { failed(error: unknown): void; opened(): void },
 ) {
   let recovered = false;
   let unsafe = false;
-  const db = openQueue(dir, (unsafeStorage) => {
-    recovered = true;
-    unsafe ||= unsafeStorage === true;
-  });
+  let opened: ReturnType<typeof openQueue> | undefined;
   const stop = new AbortController();
+  function open() {
+    opened = openQueue(dir, (unsafeStorage) => {
+      recovered = true;
+      unsafe ||= unsafeStorage === true;
+    });
+  }
+  function queue() {
+    if (!opened) throw new RemovalStorageError('removals.sqlite is not open yet');
+    return opened;
+  }
+  /** Only a check that ran out of time is tried again. Any other answer keeps the queue closed. */
+  async function openLater(error: unknown) {
+    for (let last = error; !opened; ) {
+      late.failed(last);
+      if (!storageCheckTimedOut(last)) return;
+      await windowsCheckReady(stop.signal);
+      if (stop.signal.aborted) return;
+      try {
+        open();
+      } catch (next) {
+        last = next;
+      }
+    }
+    late.opened();
+    schedule();
+  }
+  try {
+    open();
+  } catch (error) {
+    if (!storageCheckTimedOut(error)) throw error;
+    void openLater(error);
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   let flight: Promise<void> | undefined;
   let attempts = 0;
@@ -82,10 +114,11 @@ export function createRemovals(
   let blocked: string | undefined;
   let cursor = 0;
   function pending() {
+    if (!opened) return false;
     if (blocked || preparing.size) return true;
     let queued = true;
     tryStorage(() => {
-      queued = !!db
+      queued = !!queue()
         .prepare('SELECT 1 FROM removals WHERE origin=? AND proof IS NOT NULL')
         .get(origin);
     });
@@ -93,10 +126,10 @@ export function createRemovals(
   }
   function done(device: string) {
     if (!stop.signal.aborted)
-      db.prepare('DELETE FROM removals WHERE origin=? AND device=?').run(origin, device);
+      queue().prepare('DELETE FROM removals WHERE origin=? AND device=?').run(origin, device);
   }
   async function retry() {
-    const row = db
+    const row = queue()
       .prepare(
         'SELECT rowid,device,proof FROM removals WHERE origin=? AND proof IS NOT NULL AND device<>? ORDER BY rowid<=?,rowid LIMIT 1',
       )
@@ -115,11 +148,11 @@ export function createRemovals(
     } else attempts++;
   }
   function canRetry() {
-    if (stop.signal.aborted || flight || preparing.size) return false;
+    if (!opened || stop.signal.aborted || flight || preparing.size) return false;
     // A locked read should back off just like a failed delivery.
     let retryable = true;
     tryStorage(() => {
-      retryable = !!db
+      retryable = !!queue()
         .prepare('SELECT 1 FROM removals WHERE origin=? AND proof IS NOT NULL AND device<>?')
         .get(origin, blocked ?? '');
     });
@@ -146,24 +179,27 @@ export function createRemovals(
     timer.unref();
   }
   return {
-    recovered,
-    unsafe,
+    ready: () => !!opened,
+    recovered: () => recovered,
+    unsafe: () => unsafe,
     pending,
     keepingAlive: () => Date.now() < deadline && pending(),
     attempt,
     contains(device: string) {
-      return !!db.prepare('SELECT 1 FROM removals WHERE origin=? AND device=?').get(origin, device);
+      return !!queue()
+        .prepare('SELECT 1 FROM removals WHERE origin=? AND device=?')
+        .get(origin, device);
     },
     // Record intent before local cleanup. On restart a matching membership must
     // finish signing and erasing its keys before it can ever reconnect.
     begin(device: string) {
       if (
+        !opened ||
         !tryStorage(() => {
           if (!pending()) deadline = Date.now() + day;
-          db.prepare('INSERT OR IGNORE INTO removals(origin,device) VALUES(?,?)').run(
-            origin,
-            device,
-          );
+          queue()
+            .prepare('INSERT OR IGNORE INTO removals(origin,device) VALUES(?,?)')
+            .run(origin, device);
         })
       )
         return false;
@@ -174,8 +210,9 @@ export function createRemovals(
     discardUnsigned(device?: string) {
       if (device) preparing.delete(device);
       blocked = undefined;
+      if (!opened) return;
       tryStorage(() =>
-        db.prepare('DELETE FROM removals WHERE origin=? AND proof IS NULL').run(origin),
+        queue().prepare('DELETE FROM removals WHERE origin=? AND proof IS NULL').run(origin),
       );
       schedule();
     },
@@ -187,7 +224,7 @@ export function createRemovals(
     async prepare(keys: DeviceKeys) {
       const proof = await signEngineRemoval(origin, keys.id, keys.signKey);
       return tryStorage(() =>
-        db
+        queue()
           .prepare('UPDATE removals SET proof=? WHERE origin=? AND device=?')
           .run(proof, origin, keys.id),
       );
@@ -210,7 +247,7 @@ export function createRemovals(
     close() {
       stop.abort();
       clearTimeout(timer);
-      db.close();
+      opened?.close();
     },
   };
 }

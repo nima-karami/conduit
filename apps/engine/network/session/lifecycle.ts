@@ -16,7 +16,9 @@ import {
   damagedDatabase,
   openPrivateDatabase,
   repairPrivateStorage,
+  storageCheckTimedOut,
   UnsafePrivateStorage,
+  windowsCheckReady,
 } from '../private-storage';
 import { type AgentPort, createAgentNetwork } from '../tasks/agent-network';
 import { forgetUnsent } from '../tasks/calls';
@@ -86,6 +88,8 @@ type Deps = Pick<
   identity: Identity;
   dir: string;
   warn(): void;
+  /** The sessions stay closed to other machines, until the next try if there is one. */
+  notOpened(error: unknown): void;
   /** Letters of an earlier membership may still be readable here. */
   notCleared(): void;
   reportRefused: Parameters<typeof createSessionHost>[0]['reportRefused'];
@@ -607,7 +611,13 @@ export function createSessionLifecycle(d: Deps) {
     }
   }
   const update = () => {
-    void sync().catch(d.warn);
+    void sync().catch(async (error: unknown) => {
+      d.notOpened(error);
+      const signal = identity.connection()?.signal;
+      if (!signal || !storageCheckTimedOut(error)) return;
+      await windowsCheckReady(signal);
+      if (!signal.aborted) update();
+    });
   };
   const unsubscribe = identity.onChange(update);
   update();

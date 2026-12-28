@@ -142,6 +142,9 @@ export class Body {
           string[low] + (string[low + 1] - string[low]) * (x - low);
         part.at[edge][i] = part.goal[edge][i] = part.next[edge][i] = along(mother.at);
         part.speed[edge][i] = along(mother.speed);
+        // Where it is in its place already, `to` leaves the pull as it is: without one it drifts off.
+        part.stiffness[edge][i] = along(mother.stiffness);
+        part.damping[edge][i] = along(mother.damping);
       }
     }
     part.measure();

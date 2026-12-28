@@ -79,6 +79,7 @@ function harness(over: Partial<ControlDeps> = {}): Harness {
       const o = await h.outcome(req);
       return o.ok ? { ...o, sessionId: `${o.sessionId}-${n++}` } : o;
     },
+    closesItself: () => {},
     closeSession: async () => ({ ok: true }),
     openFile: async (req) => {
       h.files.push(req);

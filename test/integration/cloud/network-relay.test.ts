@@ -324,8 +324,8 @@ it('only notifies readers of affected machines and pushes offline presence', asy
   expect(events[1]).toEqual([]);
 });
 
-// The Cloud derives `online` from the clock, so a read made after the 45 s and before the tick
-// already says offline and becomes what the next change is compared with.
+// A read made after the 45 s and before the tick already says offline and becomes what the next
+// change is compared with.
 it('tells a reader its machine went offline even when the device read just before the tick', async () => {
   const { a } = f;
   const reader = await connect(a.device, a.token);
@@ -356,6 +356,40 @@ it('tells a reader its machine went offline even when the device read just befor
     { timeout: 3000 },
   );
 });
+
+it('tells a reader its machine went offline when the 45 s end while the device reads', async () => {
+  const { a } = f;
+  const reader = await connect(a.device, a.token);
+  const events: unknown[] = [];
+  await reader.c.subscribeAsync(relayTopics.notices(reader.id), { qos: 1 });
+  reader.c.on('message', (_, data) => events.push(JSON.parse(data.toString())));
+  await a.call('GET directory');
+  const hears = (online: boolean) =>
+    vi.waitFor(
+      () => expect(events).toContainEqual(expect.objectContaining({ t: 'presence', online })),
+      { timeout: 3000 },
+    );
+  const now = f.ctx.clock;
+  // Time passes with every look at the clock, so each round ends the 45 s at another step of the read.
+  for (let left = 1; left <= 8; left++) {
+    events.length = 0;
+    await a.engine('POST heartbeat', {
+      report: randomUUID(),
+      last: true,
+      sessions: [],
+      connections: [],
+      machine: { name: 'live', form: 'lite', agents: [], remoteAccess: true, version: '1' },
+    });
+    await hears(true);
+    f.elapse(45_000 - left);
+    let passed = 0;
+    f.ctx.clock = () => now() + passed++;
+    await a.call('GET directory');
+    f.ctx.clock = now;
+    f.advance(left);
+    await hears(false);
+  }
+}, 15_000);
 
 import { createNetworkRelay, createPacer, createPendingSockets } from '../../../apps/cloud/relay';
 

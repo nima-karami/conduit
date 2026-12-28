@@ -1,4 +1,5 @@
 import type { FileContentDTO, WebviewToHost } from '@conduit/workspace/protocol';
+import { type Dispatch, type SetStateAction, useEffect } from 'react';
 import type { OpenDoc } from './editor/docs';
 import { diffTabKey } from './source-control/diff-tab-scope';
 
@@ -10,17 +11,31 @@ import { diffTabKey } from './source-control/diff-tab-scope';
 const REVIEW_DIFF_CACHE_MAX = 64;
 
 /** `files` holds a file's text, or an image/PDF as a base64 data URL (up to ~67 MB): only a path
- *  an open file tab shows is worth keeping. Returns `files` itself when nothing goes. */
-export function pruneFiles<T>(files: Map<string, T>, docs: readonly OpenDoc[]): Map<string, T> {
+ *  an open file tab shows is worth keeping. `drawn` and `docs` are from one drawing; what came into
+ *  `files` after it belongs to tabs `docs` does not know yet. Returns `files` itself when nothing goes. */
+export function pruneFiles<T>(
+  files: Map<string, T>,
+  drawn: ReadonlyMap<string, T>,
+  docs: readonly OpenDoc[],
+): Map<string, T> {
   const open = new Set<string>();
   for (const d of docs) if (d.kind === 'file') open.add(d.path);
   let next: Map<string, T> | null = null;
-  for (const path of files.keys()) {
-    if (open.has(path)) continue;
+  for (const [path, content] of files) {
+    if (open.has(path) || drawn.get(path) !== content) continue;
     next ??= new Map(files);
     next.delete(path);
   }
   return next ?? files;
+}
+
+/** Runs for new `files` too, so a reply for a closed tab goes once it has come. */
+export function usePrunedFiles<T>(
+  files: Map<string, T>,
+  setFiles: Dispatch<SetStateAction<Map<string, T>>>,
+  docs: readonly OpenDoc[],
+): void {
+  useEffect(() => setFiles((now) => pruneFiles(now, files, docs)), [docs, files, setFiles]);
 }
 
 const NO_PINS: ReadonlySet<string> = new Set();
