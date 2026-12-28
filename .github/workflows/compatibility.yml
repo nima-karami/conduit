@@ -59,3 +59,15 @@ jobs:
           npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
           node node_modules/playwright/cli.js install --with-deps --only-shell chromium
       - run: npm run test:compatibility:builds -- "$RUNNER_TEMP/stable/out"
+      # Only these: the folder also holds the data of the engines it started.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: compatibility
+          path: |
+            .autoloop/compatibility/run-*/manifest.json
+            .autoloop/compatibility/run-*/web*/*.png
+            .autoloop/compatibility/run-*/web*/proof.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

@@ -57,6 +57,7 @@ check('@biomejs/biome', 'bin/biome', [
         'tools/verification/network-library-proof.mjs',
         'tools/verification/network-orchestration-proof.mjs',
         'tools/verification/network-temporary-proof.mjs',
+        'tools/verification/network-view-proof.mjs',
       ]
     : []),
   ...tests,

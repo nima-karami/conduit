@@ -18,3 +18,17 @@ it('can be started alone, and can neither read a secret nor publish', () => {
   }
   expect(text).not.toMatch(/secrets[.[]|github\.token|GITHUB_TOKEN|gh release|git push/);
 });
+
+it('keeps only pictures, logs and results, never the data of the engines it started', () => {
+  const steps: { uses?: string; with?: { path?: string } }[] = Object.values<{ steps: [] }>(
+    parse(text).jobs,
+  ).flatMap((job) => job.steps);
+  const kept = steps
+    .filter((step) => step.uses?.startsWith('actions/upload-artifact@'))
+    .flatMap((step) => step.with?.path?.trim().split('\n') ?? []);
+  expect(kept.map((path) => path.trim())).toEqual([
+    '.autoloop/compatibility/run-*/manifest.json',
+    '.autoloop/compatibility/run-*/web*/*.png',
+    '.autoloop/compatibility/run-*/web*/proof.log',
+  ]);
+});
