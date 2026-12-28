@@ -16,6 +16,7 @@ import {
   watchStatus,
   writeFixtureRepo,
 } from '../../helpers/middle-click-fixture.mjs';
+import { systemMotion } from '../../helpers/still.mjs';
 
 const files = { 'dir1/inner.ts': 'export const inner = 1;\n' };
 for (const n of ['a', 'b', 'ba', 'bb', 'bc', 'c', 'd', 'e', 'f'])
@@ -217,14 +218,15 @@ runScenario('middle-click-explorer', async ({ app, page, log }) => {
   await page.evaluate(() => {
     document.documentElement.dataset.motion = 'full';
   });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await systemMotion(page, 'reduce');
   await row('f01.txt').first().click({ button: 'middle' });
   st = await (await flashStyle()).jsonValue();
   assert(
     st.animation === 'none',
     `AC-15: prefers-reduced-motion must stop the animation (${st.animation})`,
   );
-  await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'active' });
+  await systemMotion(page, 'no-preference');
+  await page.emulateMedia({ forcedColors: 'active' });
   // Already open and in view: another tab would be past the strip's edge, where the cue is the
   // overflow chevron's.
   await row('f00.txt').first().click({ button: 'middle' });

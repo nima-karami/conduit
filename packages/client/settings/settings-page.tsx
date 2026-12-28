@@ -243,8 +243,10 @@ export function SettingsPage({
   // The picker changes what these sections show; the others belong to the person or this window.
   const remote = picked && MACHINE_TABS.some(({ id }) => id === tab) ? picked : null;
   const dirtyDraft = useRef(false);
+  const [nothingToLose, setNothingToLose] = useState(true);
   const draftEdited = useCallback((dirty: boolean) => {
     dirtyDraft.current = dirty;
+    setNothingToLose(!dirty);
   }, []);
   const [leaveDialog, setLeaveDialog] = useState<ConfirmState | null>(null);
   const navigate = useCallback((action: () => void) => {
@@ -603,7 +605,14 @@ export function SettingsPage({
           </div>
         </div>
       </div>
-      {leaveDialog && <ConfirmDialog state={leaveDialog} onClose={() => setLeaveDialog(null)} />}
+      {leaveDialog && (
+        // A draft can still be on its way to the disk when the person leaves.
+        <ConfirmDialog
+          state={leaveDialog}
+          moot={nothingToLose}
+          onClose={() => setLeaveDialog(null)}
+        />
+      )}
     </div>
   );
 }
