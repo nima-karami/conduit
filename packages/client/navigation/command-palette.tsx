@@ -1,3 +1,4 @@
+import { fuzzyScore } from '@conduit/workspace/workbench/fuzzy';
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModalLayer } from '../components/modal-layer';
@@ -7,7 +8,6 @@ import { glide } from '../motion/gliding-field';
 import { useSurface } from '../motion/surfaces';
 import { BarOutline, barMenuSurface } from '../shell/bar-menu';
 import { matchCombo } from '../shortcuts';
-import { fuzzyScore } from '../workbench/fuzzy';
 import type { PaletteBadgeTone } from './palette-state';
 
 export interface PaletteEntry {

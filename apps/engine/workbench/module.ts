@@ -31,6 +31,7 @@ import { openWorkbenchChannel } from './channel';
 import { type ConfigDeps, createConfigService } from './config/config-service';
 import { createLinksReplaced } from './config/links-replaced';
 import { describePaths } from './describe-paths';
+import { createTerminalSearch, type TerminalHistory } from './find/find-terminals';
 import { createFolderRunner, type FolderRunner } from './folders/folder-runner';
 import { createFolderService, OWNER } from './folders/folder-service';
 import { createRecentFolders } from './folders/recent-folders';
@@ -80,6 +81,7 @@ export interface WorkbenchDeps {
   trash(path: string): Promise<void>;
   suspect(session: string, folder: string): void;
   terminalFacts?: HostDeps['terminalFacts'];
+  terminalHistory?: TerminalHistory;
   run?: SessionEditsDeps['run'];
   timers?: TimersDeps;
   editSession: SessionEditsDeps['editSession'];
@@ -217,7 +219,26 @@ export function createWorkbenchModule(d: WorkbenchDeps): WorkbenchModule {
       terminalAttachmentRoot(path.join(d.userData, 'workbench'), true),
       () => d.log.warn('terminal', 'Could not remove a staged image'),
     );
-  const host = createHost({ ...d, moves, folders, tokens, config, links, shown, attachments });
+  const history = d.terminalHistory;
+  const terminals = history && {
+    history,
+    search: createTerminalSearch({
+      entry: path.join(d.serverDir, 'terminal-lines-worker.js'),
+      failed: () => d.log.warn('find', 'The search of terminals stopped'),
+    }),
+  };
+  history?.onForgotten((session) => terminals?.search.forget(session));
+  const host = createHost({
+    ...d,
+    moves,
+    folders,
+    tokens,
+    config,
+    links,
+    shown,
+    attachments,
+    terminals,
+  });
   const previewRoot = (token: string) => tokens.rootOf(token, host.sessionRoots());
   const resolve = createResources({
     ...d,

@@ -534,6 +534,8 @@ export type HostToWebview =
       terminalSubmit?: true;
       /** The remote Engine answers `readTree`, and `readDiff` with `maxBytes`. */
       readsAhead?: true;
+      /** The remote Engine answers the call `find`. */
+      finds?: true;
       /** The pseudoconsole of a remote Engine's terminals, null where it has none. An older one says nothing. */
       windowsPty?: WindowsPtyInfo | null;
       /** The remote Engine shows an agent's work in this window once it has sent `window:focus`. */

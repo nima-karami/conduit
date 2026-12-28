@@ -610,6 +610,8 @@ export const CALL_RULES: CallRules = {
   fsCopy: { action: 'files.write', on: 'fields' },
   readFileChunk: { action: 'files.read', on: 'fields' },
   readTree: { action: 'files.read', on: 'fields' },
+  // What it may show is decided hit by hit, see apps/engine/workbench/find/find-part.ts.
+  find: { action: 'view', on: 'fields' },
   upload: { action: 'files.write', on: 'fields' },
   pasteFiles: { action: 'type', on: 'fields' },
   previewOrigin: { action: 'files.read', on: 'fields' },

@@ -69,9 +69,11 @@ export interface ContentSearchCaps {
   totalCap: number;
   /** Wall-clock budget (ms); on exhaustion the walk stops with partial results. */
   timeBudgetMs: number;
+  /** Match budget of the listed files that share a `place`. */
+  placeCap?: number;
 }
 
-const DEFAULT_CAPS: ContentSearchCaps = {
+export const DEFAULT_CAPS: ContentSearchCaps = {
   perFileCap: 200,
   totalCap: 2000,
   timeBudgetMs: 2000,
@@ -98,6 +100,10 @@ export interface SearchQuery {
   include?: string;
   /** Comma-separated globs (project-relative). Empty = exclude nothing. */
   exclude?: string;
+  /** Characters of each line to keep around its match, with where the match is in them. */
+  around?: number;
+  /** Only lines that match: a file whose name alone does is left out. */
+  linesOnly?: boolean;
 }
 
 export interface SearchMatch {
@@ -107,6 +113,8 @@ export interface SearchMatch {
   column: number;
   /** The matched line, trimmed and capped at {@link MAX_LINE_TEXT}. */
   lineText: string;
+  /** Where the match is in `lineText`, when the query asked for the text `around` it. */
+  at?: [number, number];
 }
 
 export interface SearchFileResult {
@@ -232,6 +240,32 @@ function clip(line: string): string {
   return t.length > MAX_LINE_TEXT ? `${t.slice(0, MAX_LINE_TEXT)}…` : t;
 }
 
+/** At most `max` characters of `line` with its match in the middle, and where the match is in them. */
+export function excerpt(
+  line: string,
+  col: number,
+  len: number,
+  max: number,
+): { text: string; at: [number, number] } {
+  const before = Math.floor(Math.max(0, max - len) / 2);
+  const start = Math.max(0, Math.min(col - before, line.length - max));
+  const text = line.slice(start, start + max);
+  const inside = (at: number) => Math.max(0, Math.min(at - start, text.length));
+  return { text, at: [inside(col), inside(col + len)] };
+}
+
+function matched(
+  raw: string,
+  col: number,
+  len: number,
+  around: number | undefined,
+): Omit<SearchMatch, 'line' | 'column'> {
+  if (around === undefined) return { lineText: clip(raw) };
+  const lead = raw.length - raw.trimStart().length;
+  const { text, at } = excerpt(raw.trim(), Math.max(0, col - lead), len, around);
+  return { lineText: text, at };
+}
+
 /**
  * Scan a whole body in one pass so a query containing a newline can match across line
  * boundaries — the per-line scan below cannot match such a query at all, by construction.
@@ -243,6 +277,7 @@ function scanSpanning(
   match: LineMatcher,
   totalSoFar: number,
   caps: Pick<ContentSearchCaps, 'perFileCap' | 'totalCap'>,
+  around?: number,
 ): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number } {
   const matches: SearchMatch[] = [];
   let total = totalSoFar;
@@ -264,7 +299,7 @@ function scanSpanning(
     matches.push({
       line: lineIdx + 1,
       column: h.col - lineStart + 1,
-      lineText: clip(lines[lineIdx]),
+      ...matched(lines[lineIdx], h.col - lineStart, h.len, around),
     });
     total++;
     if (matches.length >= caps.perFileCap || total >= caps.totalCap) {
@@ -289,8 +324,9 @@ export function scanText(
   totalSoFar: number,
   caps: Pick<ContentSearchCaps, 'perFileCap' | 'totalCap'> = DEFAULT_CAPS,
   multiline = false,
+  around?: number,
 ): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number } {
-  if (multiline) return scanSpanning(text, match, totalSoFar, caps);
+  if (multiline) return scanSpanning(text, match, totalSoFar, caps, around);
   const matches: SearchMatch[] = [];
   const lines = text.split('\n');
   let total = totalSoFar;
@@ -300,9 +336,13 @@ export function scanText(
     const raw = lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i];
     const hits = match(raw);
     if (hits.length === 0) continue;
-    const lineText = clip(raw);
+    const whole = around === undefined ? matched(raw, 0, 0, around) : undefined;
     for (const h of hits) {
-      matches.push({ line: i + 1, column: h.col + 1, lineText });
+      matches.push({
+        line: i + 1,
+        column: h.col + 1,
+        ...(whole ?? matched(raw, h.col, h.len, around)),
+      });
       total++;
       if (matches.length >= caps.perFileCap || total >= caps.totalCap) {
         fileTruncated = true;
@@ -417,7 +457,8 @@ export function searchContent(
     try {
       const buf = readFile(abs);
       if (buf.length <= MAX_FILE_BYTES && !isBinary(buf)) {
-        const scan = scanText(buf.toString('utf8'), match, total, caps, multiline);
+        const text = buf.toString('utf8');
+        const scan = scanText(text, match, total, caps, multiline, query.around);
         matches = scan.matches;
         total = scan.totalAfter;
         if (scan.fileTruncated) truncated = true;
@@ -459,7 +500,7 @@ export interface AsyncContentSearchDeps {
    *  vendored/build/gitignored trees never surface. Each is `{ abs, rel }` with a
    *  forward-slash, root-relative `rel`. `readdir` is unused in this mode; the globs,
    *  size/binary gate, caps, cancellation, and yield all still apply. */
-  files?: { abs: string; rel: string }[];
+  files?: { abs: string; rel: string; place?: number }[];
 }
 
 /** Yield to the event loop every N files walked (bounds the longest blocking stretch). */
@@ -511,7 +552,8 @@ export async function searchContentAsync(
 
   // Process one candidate file; mutates `files`/`total`/`truncated`, and sets `stop` on a
   // cap/budget/cancellation cut-off. Shared by the candidate-list and BFS-walk sources.
-  const visit = async (abs: string, rel: string): Promise<void> => {
+  const inPlace = new Map<number, number>();
+  const visit = async (abs: string, rel: string, place?: number): Promise<void> => {
     if (now() - start > caps.timeBudgetMs) {
       cut('time', true);
       return;
@@ -527,15 +569,19 @@ export async function searchContentAsync(
     }
 
     if (!pathPasses(rel, includes, excludes)) return;
+    const found = place === undefined ? 0 : (inPlace.get(place) ?? 0);
+    if (caps.placeCap !== undefined && found >= caps.placeCap) return cut('limit');
 
-    const nameMatch = match(rel).length > 0;
+    const nameMatch = !query.linesOnly && match(rel).length > 0;
     let matches: SearchMatch[] = [];
     try {
       if ((await fileSize(abs)) <= MAX_FILE_BYTES) {
         const buf = await readFile(abs);
         if (!isBinary(buf)) {
-          const scan = scanText(buf.toString('utf8'), match, total, caps, multiline);
+          const text = buf.toString('utf8');
+          const scan = scanText(text, match, total, caps, multiline, query.around);
           matches = scan.matches;
+          if (place !== undefined) inPlace.set(place, found + matches.length);
           total = scan.totalAfter;
           if (scan.fileTruncated) cut('limit');
         }
@@ -559,7 +605,7 @@ export async function searchContentAsync(
         truncated = true;
         break;
       }
-      await visit(f.abs, f.rel);
+      await visit(f.abs, f.rel, f.place);
       if (stop) break;
     }
     return response();

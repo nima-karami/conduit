@@ -12,7 +12,7 @@
 
 import { escapeRegExp } from '@conduit/workspace/content-search';
 import type { FileReview } from '@conduit/workspace/review-hunks';
-import { fuzzyScore } from '../workbench/fuzzy';
+import { fuzzyScore } from '@conduit/workspace/workbench/fuzzy';
 
 /** Match-list ceiling (spec §5 Budgets). Past it the bar reports "2000+". */
 export const MAX_REVIEW_MATCHES = 2000;

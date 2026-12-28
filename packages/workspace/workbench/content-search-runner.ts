@@ -1,11 +1,22 @@
 import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import type { ContentSearchResponse, SearchQuery } from '@conduit/workspace/content-search';
+import type {
+  ContentSearchCaps,
+  ContentSearchResponse,
+  SearchQuery,
+} from '@conduit/workspace/content-search';
 
 export interface RegexSearchRequest {
   root: string;
   query: SearchQuery;
-  files?: { abs: string; rel: string }[];
+  files?: { abs: string; rel: string; place?: number }[];
+  limits?: SearchLimits;
+}
+
+/** For a search that isn't of one folder. `deadlineMs` ends the worker, `caps` what it looks for. */
+export interface SearchLimits {
+  deadlineMs: number;
+  caps: ContentSearchCaps;
 }
 
 interface SearchJob {
@@ -56,8 +67,13 @@ export function createRegexSearch() {
       let settled = false;
       const job: SearchJob = { person, start };
       const deadline = setTimeout(() => {
-        finish({ files: [], truncated: true, error: 'Search exceeded its time limit.' });
-      }, DEADLINE_MS);
+        finish({
+          files: [],
+          truncated: true,
+          truncatedBy: 'time',
+          error: 'Search exceeded its time limit.',
+        });
+      }, request.limits?.deadlineMs ?? DEADLINE_MS);
       const cancellation = isCancelled
         ? setInterval(() => {
             if (isCancelled()) finish({ files: [], truncated: true });

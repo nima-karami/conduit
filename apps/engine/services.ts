@@ -1467,6 +1467,13 @@ export function createServices(o: ServicesOptions) {
     },
     trash: tellSlowTrash(createTrash(systemTrashIo()), (msg, ms) => log.warn('files', msg, { ms })),
     terminalFacts: applyFacts,
+    terminalHistory: {
+      read: (id) => scrollback.read(id),
+      live: (id) => runtime.get(id)?.state === 'live',
+      saved: () => domain.settings().scrollbackPersistence,
+      windowsPty: currentWindowsPty,
+      onForgotten: (listener) => scrollback.onForgotten(listener),
+    },
     suspect(sessionId, folder) {
       const params = { sessionId, path: folder };
       const checked = domain.handle({ id: 0, method: 'folders.suspect', params });

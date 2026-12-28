@@ -538,6 +538,7 @@ export function createWindowSearch(d: WindowSearchDeps) {
   }
   return {
     post,
+    listing,
     waitForFirstRepos,
     sync,
     show,

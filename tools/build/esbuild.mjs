@@ -46,6 +46,7 @@ export const serverShell = {
     'folder-process': 'apps/engine/workbench/folders/folder-process.ts',
     'content-search-worker': 'packages/workspace/workbench/content-search-worker.ts',
     'search-worker': 'apps/engine/library/search-worker.ts',
+    'terminal-lines-worker': 'apps/engine/workbench/find/terminal-lines-worker.ts',
     'instance-names': 'packages/workspace/runtime/instance-names.ts',
   },
   outdir: 'out/server',

@@ -6,6 +6,7 @@ import type {
   Resource,
 } from '@conduit/protocol/network/access';
 import type { FieldKind } from '@conduit/workspace/contracts/client-host';
+import { findRequest } from '@conduit/workspace/contracts/find';
 import { CALL_RULES, HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import { split } from '@conduit/workspace/contracts/machine-id';
 import { parseLspMessage } from '@conduit/workspace/lsp-protocol';
@@ -72,6 +73,11 @@ const callValues: Record<string, (args: unknown[]) => Values> = {
   },
   pasteFiles: (args) => ({ session: [z.tuple([text]).rest(z.unknown()).parse(args)[0]] }),
   previewOrigin: (args) => ({ path: [one(text).parse(args)[0]] }),
+  find(args) {
+    const [q] = one(findRequest).parse(args);
+    // Without a session it names nothing: the handler goes over only those this client is shown.
+    return q.do === 'start' && q.query.session ? { session: [q.query.session] } : {};
+  },
 };
 /** The terminal's own channel starts and resizes it, and asks for more than this rule does. */
 const ANOTHER_CHANNEL = new Set(['term:start', 'term:resize', 'term:submit']);

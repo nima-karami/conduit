@@ -318,6 +318,7 @@ it('denies what it cannot yet follow to a session', () => {
     ],
     pasteFiles: ['mine', []],
     previewOrigin: ['/work/lib'],
+    find: [{ do: 'start', id: 's', query: { kind: 'text', term: 'a', session: 'mine' } }],
     'lsp:open': [{ type: 'lsp:open', path: '/work/lib/a', languageId: 'go', version: 1, text: '' }],
     'lsp:change': [{ type: 'lsp:change', path: '/work/lib/a', version: 1, text: '' }],
     'lsp:close': [{ type: 'lsp:close', path: '/work/lib/a' }],

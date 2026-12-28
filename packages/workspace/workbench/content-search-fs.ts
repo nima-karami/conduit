@@ -6,7 +6,7 @@ import {
   searchContentAsync,
 } from '@conduit/workspace/content-search';
 import { readRegular } from '../files/open-regular';
-import { createRegexSearch } from './content-search-runner';
+import { createRegexSearch, type SearchLimits } from './content-search-runner';
 
 /**
  * Host-side wiring of the pure content-search core against the real filesystem. Kept
@@ -21,7 +21,7 @@ import { createRegexSearch } from './content-search-runner';
  */
 export const hostAsyncDeps = (
   isCancelled?: () => boolean,
-  files?: { abs: string; rel: string }[],
+  files?: { abs: string; rel: string; place?: number }[],
 ): AsyncContentSearchDeps => ({
   readdir: (p) => fs.promises.readdir(p, { withFileTypes: true }),
   fileSize: async (p) => (await fs.promises.stat(p)).size,
@@ -44,11 +44,12 @@ function createContentSearch() {
     root: string,
     query: SearchQuery,
     isCancelled?: () => boolean,
-    files?: { abs: string; rel: string }[],
+    files?: { abs: string; rel: string; place?: number }[],
     person?: string,
+    limits?: SearchLimits,
   ): Promise<ContentSearchResponse> {
-    if (query.regex) return runRegexSearch({ root, query, files }, isCancelled, person);
-    return searchContentAsync(root, query, hostAsyncDeps(isCancelled, files));
+    if (query.regex) return runRegexSearch({ root, query, files, limits }, isCancelled, person);
+    return searchContentAsync(root, query, hostAsyncDeps(isCancelled, files), limits?.caps);
   };
 }
 /** The process has one, so its limits hold for all who search. */

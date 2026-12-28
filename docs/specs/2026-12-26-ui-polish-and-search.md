@@ -329,7 +329,8 @@ It stays where it is and still says where I am. Ctrl+P or a click opens it. With
 ### 8.2 Engine
 
 Both file searches need a session and one of its folders (`apps/engine/workbench/search/window-search.ts:365`), and answer once.
-New is one request that runs over many places and answers in parts:
+New is one request that runs over many places and answers in parts (built as one call, see
+`docs/plans/2026-12-28-search.plan.md`):
 
 ```ts
 type FindKind = 'files' | 'text' | 'terminal';

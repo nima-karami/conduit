@@ -26,6 +26,7 @@ import { createDocuments } from './documents/window-documents';
 import { createDocumentsPart } from './documents-part';
 import { createFilesPart } from './files/files-part';
 import { createIgnoredNames } from './files/ignored-names';
+import { createFindPart, type FindPartDeps } from './find/find-part';
 import { createFoldersPart } from './folders/folders-part';
 import { createChanges } from './git/changes';
 import { createLanguagesPart } from './languages-part';
@@ -82,6 +83,8 @@ export interface HostDeps {
   /** Where an agent's work can be shown on other devices; without one, on none. */
   viewers?: { add(viewer: Viewer): ClientWindow };
   personMessage?: PersonMessageHandler;
+  /** What `find` searches of the terminals; without it, none. */
+  terminals?: FindPartDeps['terminals'];
   permissions: PermissionPort;
   config: ReturnType<typeof createConfigService>;
   links: LinksReplacedFile;
@@ -390,6 +393,24 @@ export function createHost(d: HostDeps) {
       call: () => null,
       close() {},
     };
+    const find = createFindPart({
+      scope: {
+        ...scope,
+        owner: who === 'local',
+        roots: (id) => (id === undefined ? roots() : rootsOfSession(who, id)),
+      },
+      sessions: () => (who === 'local' ? d.shown.read().sessions : viewsFor({ ...d, who })),
+      may(action, session) {
+        if (who === 'local') return true;
+        const machine = d.machine();
+        const on = machine ? ({ kind: 'session', machine, session } as const) : null;
+        return !!on && !!d.access?.decide(who, action, on).ok;
+      },
+      sources: () => project.sources(),
+      terminals: d.terminals,
+      person: who === 'local' ? undefined : who.person,
+      warn: (message) => d.log.info('find', message, {}),
+    });
     const parts: ClientPart[] = [
       // First, to see which agents are on screen before the part that takes that message.
       createWindowPart(window, (ids) => {
@@ -426,6 +447,7 @@ export function createHost(d: HostDeps) {
       createLanguagesPart(languages.open(scope)),
       createLibraryPart(d.library, who, folders),
       createPreviewPart({ tokens: d.tokens, roots: rootsFor('files.read'), emit }),
+      find,
       ...(who === 'local' || !questions
         ? []
         : [
@@ -512,6 +534,7 @@ export function createHost(d: HostDeps) {
       for (const stop of stops) stop?.();
       documents.close();
       languages.close();
+      d.terminals?.search.close();
     },
   };
 }

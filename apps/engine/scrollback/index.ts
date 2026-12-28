@@ -75,6 +75,8 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   private readonly forgotten = new Set<string>();
   private readonly pendingFiles = new Map<string, PendingFile>();
   private readonly writeFailures = new Map<string, { error: unknown; snapshot: SnapshotWrite }>();
+  private readonly outputAt = new Map<string, number>();
+  private readonly forgetting = new Set<(sessionId: string) => void>();
 
   constructor(private readonly deps: ServerScrollbackDeps) {
     this.gate = new ScrollbackWriteGate((name) => deps.files.read(name));
@@ -94,7 +96,27 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   /** PTY output from the active stream; the caller grants hc credit after this returns. */
   append(sessionId: string, data: string, size: TermGeometry | undefined): void {
     if (!this.hydrate(sessionId)) return;
+    if (data) this.outputAt.set(sessionId, Date.now());
     this.store.append(sessionId, data, size);
+  }
+
+  /**
+   * The ring as a search reads it: `version` changes with it, and `segments` joins it only when asked. `at`: when
+   * output last came in this run.
+   */
+  read(sessionId: string) {
+    if (!this.hydrate(sessionId)) return null;
+    const ring = this.store.ring(sessionId);
+    if (!ring) return null;
+    return {
+      version: ring.version,
+      at: this.outputAt.get(sessionId),
+      segments: () => ring.toRing(),
+    };
+  }
+
+  onForgotten(listener: (sessionId: string) => void): void {
+    this.forgetting.add(listener);
   }
 
   /** The ring never resets on a gap: it records that output may be missing, then the repaint. */
@@ -151,6 +173,8 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
     this.forgotten.add(sessionId);
     this.store.drop(sessionId);
     this.hydrated.delete(sessionId);
+    this.outputAt.delete(sessionId);
+    for (const listener of this.forgetting) listener(sessionId);
     const name = scrollbackFileName(sessionId);
     this.writeFailures.delete(name);
     this.updateFile(name, undefined);

@@ -112,6 +112,8 @@ const VIEW = [
   ...['indexProject', 'pathExists', 'resolvePathToken', 'resolveModule', 'plan:load', 'md:image'],
   ...['html:canPreview', 'readFileChunk', 'readTree', 'previewOrigin'],
   ...['lsp:open', 'lsp:close', 'lsp:request', 'lsp:cancel', 'lsp:statusSnapshot', 'lsp:visible'],
+  // Search over agents: what it may show is decided hit by hit, see find-access.test.ts.
+  'find',
   // Changes.
   ...['readDiff', 'git:history', 'git:commitDiff', 'git:blame', 'git:headBlob', 'git:rangeDiff'],
   ...['git:resolveRange', 'git:refs', 'validateCommits', 'changes:subscribe', 'repo:refresh'],

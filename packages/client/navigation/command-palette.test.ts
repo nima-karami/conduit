@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+
+import { fuzzyScore } from '@conduit/workspace/workbench/fuzzy';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { readStyles } from '../../../test/helpers/styles';
-import { fuzzyScore } from '../workbench/fuzzy';
 import { CommandPalette, type PaletteEntry, rankEntries } from './command-palette';
 
 const entry = (id: string, title: string, keywords?: string[]): PaletteEntry => ({

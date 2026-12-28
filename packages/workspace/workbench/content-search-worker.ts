@@ -4,7 +4,8 @@ import { hostAsyncDeps } from './content-search-fs';
 import type { RegexSearchRequest } from './content-search-runner';
 
 const request: RegexSearchRequest = workerData;
-void searchContentAsync(request.root, request.query, hostAsyncDeps(undefined, request.files)).then(
+const deps = hostAsyncDeps(undefined, request.files);
+void searchContentAsync(request.root, request.query, deps, request.limits?.caps).then(
   (result) => parentPort?.postMessage(result),
   (error: unknown) =>
     parentPort?.postMessage({

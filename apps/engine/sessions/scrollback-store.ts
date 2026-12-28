@@ -49,6 +49,11 @@ export class ScrollbackStore {
     this.persisting = options.persisting ?? (() => true);
   }
 
+  /** The ring itself, for a reader that goes by its `version`. */
+  ring(sessionId: string): RingBuffer | undefined {
+    return this.rings.get(sessionId);
+  }
+
   append(sessionId: string, chunk: string, geometry: TermGeometry | undefined): void {
     let ring = this.rings.get(sessionId);
     if (!ring) {

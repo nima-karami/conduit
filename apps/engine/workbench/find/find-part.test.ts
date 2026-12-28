@@ -1,0 +1,208 @@
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { FIND_LIMITS, type FindQuery, type FindReply } from '@conduit/workspace/contracts/find';
+import type { SessionView } from '@conduit/workspace/contracts/server-protocol';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { testTempDir } from '../../../../test/helpers/temp-roots';
+import type { ProjectSources } from '../project-part';
+import { createFindPart, type FindPartDeps } from './find-part';
+
+let base: string;
+beforeEach(() => {
+  base = realpathSync.native(testTempDir('conduit-find-part-'));
+});
+afterEach(() => vi.useRealTimers());
+
+function folder(name: string, files: Record<string, string>) {
+  const root = path.join(base, name).replaceAll('\\', '/');
+  mkdirSync(root, { recursive: true });
+  for (const [file, content] of Object.entries(files)) writeFileSync(`${root}/${file}`, content);
+  return root;
+}
+
+function view(id: string, home: string, roots: string[] = []): SessionView {
+  return {
+    id,
+    name: id,
+    agentId: 'claude',
+    home,
+    roots,
+    status: 'running',
+    createdAt: 1,
+    lastActiveAt: 2,
+    attentionReason: null,
+    completions: 0,
+    runtime: { generation: 1, spawn: 'live', reportedStatus: null, lastSize: null },
+  };
+}
+
+function setup(sessions: SessionView[], listing?: ProjectSources['listing']) {
+  const list = vi.fn<ProjectSources['listing']>(
+    listing ??
+      (async (root) => {
+        const { readdirSync } = await import('node:fs');
+        const files = readdirSync(root).map((rel) => ({ rel, abs: `${root}/${rel}` }));
+        return { files, capped: false, repoSet: null, covered: [] };
+      }),
+  );
+  const warn = vi.fn();
+  const deps: FindPartDeps = {
+    scope: {
+      owner: true,
+      roots: () => [base],
+      allow: () => true,
+      emit: () => {},
+    },
+    sessions: () => sessions,
+    may: () => true,
+    sources: () => ({ sessions: [], ready: () => null, listing: list }),
+    warn,
+  };
+  const part = createFindPart(deps);
+  const ask = (request: object) =>
+    part.call('find', [request], null as never) as Promise<FindReply>;
+  const start = (query: FindQuery, id = 's') => ask({ do: 'start', id, query });
+  const all = async (query: FindQuery) => {
+    let reply = await start(query);
+    const replies = [reply];
+    while (!reply.end) {
+      reply = await ask({ do: 'next', id: 's' });
+      replies.push(reply);
+    }
+    return { ...reply, hits: replies.flatMap((r) => r.hits), replies };
+  };
+  return { part, ask, start, all, list, warn, deps };
+}
+
+it('answers the best names first, each file once though two folders hold it', async () => {
+  const root = folder('a', { 'the-note.ts': '', 'note.ts': '', 'other.ts': '' });
+  const { all, list } = setup([view('a', root), view('b', root)]);
+  const found = await all({ kind: 'files', term: 'note' });
+  expect(found.hits.map((hit) => hit.kind === 'files' && hit.rel)).toEqual([
+    'note.ts',
+    'the-note.ts',
+  ]);
+  expect(found.end).toBe('all');
+  expect(list).toHaveBeenCalledTimes(1);
+});
+
+it('gives the line, its number and where the match is', async () => {
+  const root = folder('a', { 'a.txt': 'one\n  a needle here\n', 'needle.txt': 'nothing\n' });
+  const { all } = setup([view('a', root)]);
+  expect((await all({ kind: 'text', term: 'needle' })).hits).toEqual([
+    {
+      kind: 'text',
+      session: 'a',
+      root,
+      path: `${root}/a.txt`,
+      rel: 'a.txt',
+      line: 2,
+      text: 'a needle here',
+      at: [2, 8],
+    },
+  ]);
+});
+
+it('a bad expression ends as invalid', async () => {
+  const { all, list } = setup([view('a', folder('a', {}))]);
+  expect(await all({ kind: 'text', term: '(', regex: true })).toMatchObject({
+    hits: [],
+    end: 'invalid',
+  });
+  expect(list).not.toHaveBeenCalled();
+});
+
+it('takes at most 200 of a folder and says that there is more', async () => {
+  const root = folder('a', { 'a.txt': 'x\n'.repeat(150), 'b.txt': 'x\n'.repeat(150) });
+  const { all } = setup([view('a', root)]);
+  const found = await all({ kind: 'text', term: 'x' });
+  expect(found.hits).toHaveLength(FIND_LIMITS.place);
+  expect(found.end).toBe('limit');
+});
+
+it('takes at most 1000 in all, in answers of at most 64 KB', async () => {
+  const roots = Array.from({ length: 6 }, (_, i) =>
+    folder(`f${i}`, { 'a.txt': `x${'ü'.repeat(200)}\n`.repeat(200) }),
+  );
+  const { all } = setup(roots.map((root, i) => view(`s${i}`, root)));
+  const found = await all({ kind: 'text', term: 'x' });
+  expect(found.hits).toHaveLength(FIND_LIMITS.all);
+  expect(found.end).toBe('limit');
+  expect(found.replies.length).toBeGreaterThan(5);
+  for (const reply of found.replies)
+    expect(Buffer.byteLength(JSON.stringify(reply))).toBeLessThanOrEqual(FIND_LIMITS.part);
+});
+
+it('looks at two folders at a time', async () => {
+  let running = 0;
+  let most = 0;
+  const { all } = setup(
+    Array.from({ length: 5 }, (_, i) => view(`s${i}`, folder(`f${i}`, {}))),
+    async () => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      running -= 1;
+      return { files: [], capped: false, repoSet: null, covered: [] };
+    },
+  );
+  await all({ kind: 'files', term: 'x' });
+  expect(most).toBe(2);
+});
+
+it('a folder that cannot be listed is counted, without what went wrong in the log', async () => {
+  const { all, warn } = setup([view('a', folder('a', {}))], async () => {
+    throw new Error('ENOENT /private/needle');
+  });
+  expect(await all({ kind: 'files', term: 'x' })).toMatchObject({ skipped: 1, end: 'all' });
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('needle');
+});
+
+it('a new search ends the one before, also for who waits for it', async () => {
+  const { start, ask } = setup([view('a', folder('a', {}))], () => new Promise(() => {}));
+  await start({ kind: 'files', term: 'x' }, 'one');
+  const waiting = ask({ do: 'next', id: 'one' });
+  const second = start({ kind: 'files', term: 'y' }, 'two');
+  expect(await waiting).toEqual({ hits: [], end: 'stopped', skipped: 0 });
+  expect((await second).end).toBeUndefined();
+  expect(await ask({ do: 'next', id: 'one' })).toMatchObject({ end: 'stopped' });
+});
+
+it('stop and the end of the window end a search', async () => {
+  const { start, ask, part } = setup([view('a', folder('a', {}))], () => new Promise(() => {}));
+  await start({ kind: 'files', term: 'x' }, 'one');
+  const waiting = ask({ do: 'next', id: 'one' });
+  await ask({ do: 'stop', id: 'one' });
+  expect((await waiting).end).toBe('stopped');
+  await start({ kind: 'files', term: 'x' }, 'two');
+  const other = ask({ do: 'next', id: 'two' });
+  part.close();
+  expect((await other).end).toBe('stopped');
+});
+
+it('a search that takes longer than 3 s ends as out of time', async () => {
+  vi.useFakeTimers();
+  const { start, ask } = setup([view('a', folder('a', {}))], () => new Promise(() => {}));
+  const first = start({ kind: 'files', term: 'x' });
+  await vi.advanceTimersByTimeAsync(250);
+  expect((await first).end).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(FIND_LIMITS.ms);
+  expect((await ask({ do: 'next', id: 's' })).end).toBe('time');
+});
+
+it('never lists a folder of a session whose files may not be read', async () => {
+  const roots = [folder('a', {}), folder('b', {})];
+  const { all, list, deps } = setup([view('a', roots[0]), view('b', roots[1])]);
+  deps.may = (_action, id) => id === 'a';
+  await all({ kind: 'files', term: 'x' });
+  expect(list.mock.calls).toEqual([[roots[0]]]);
+});
+
+it('counts a folder that failed only for who may still read it', async () => {
+  let may = true;
+  const { all, deps } = setup([view('a', folder('a', {}))], async () => {
+    may = false;
+    throw new Error('gone');
+  });
+  deps.may = () => may;
+  expect(await all({ kind: 'files', term: 'x' })).toMatchObject({ skipped: 0 });
+});
