@@ -16,6 +16,7 @@ import {
 } from '../../harness.mjs';
 import { pretendGpu } from '../../helpers/motion-page.mjs';
 import { sampleProject } from '../../helpers/sample-project.mjs';
+import { systemMotion } from '../../helpers/still.mjs';
 
 const project = sampleProject();
 
@@ -260,7 +261,7 @@ await runScenario('panel-motion', async ({ app, page }) => {
   await motionAtRest(page, 'the closed account menu');
   assert((await differs(page, moving, await picture())) !== null, 'the picture shows the menu');
 
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await systemMotion(page, 'reduce');
   await account.click();
   await items.first().waitFor();
   assert((await inMotion(page)) === 0, 'with motion reduced the menu is simply there');
@@ -273,7 +274,7 @@ await runScenario('panel-motion', async ({ app, page }) => {
   await page.keyboard.press('Escape');
   assert(!(await pressAndLook(files(page))), 'with motion reduced a panel does not move');
 
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await systemMotion(page, 'no-preference');
   assert(
     await pollUntil(() => pressAndLook(files(page)), 10000),
     'motion comes back with the setting',

@@ -391,6 +391,7 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
         bindings.delete(sessionId);
         return h.prepareLaunch(sessionId, def, spec, ids);
       },
+      closeHeard: (sessionId) => h.closeHeard(sessionId),
       async onSessionDeleted(sessionId) {
         await h.onSessionDeleted(sessionId);
         bindings.delete(sessionId);

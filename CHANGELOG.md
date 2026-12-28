@@ -22,9 +22,13 @@ All notable user-facing changes to Conduit. Format follows
 
 - **Set icon…** for an agent. An agent always shows its program's icon, also where you chose another one before.
 
+## [0.85.2] — 2026-12-28
+
 ### Fixed
 
 - **Copy diagnostics** now starts with what went wrong, grouped and counted, and holds the last 24 hours of the app's, server's and supervisor's logs, and when the tray had a warning or an error.
+- Leaving Settings while `agents.json` or `limit-rules.json` is still being saved no longer leaves the question **Discard unsaved changes?** open. Once the file is saved, Conduit goes where you were going.
+- Going back from Settings no longer sometimes leaves a panel slowly sliding out of its place. It went on, and kept the graphics card busy, until the next change of page.
 - A crash of Conduit or its server now leaves a record in its log, and errors are recorded by type and place, without their text. One error that keeps repeating no longer fills the log.
 - Conduit's logs no longer grow without limit, and scrolling a terminal no longer fills the app's log. Each log keeps at most 25 MB and 30 days. Older ones are deleted the first time you start this version.
 - Passwords, tokens and keys are now hidden in the background service's log as well as the app's, including ones inside a message or a folder name. Your home folder is written as `~`, so its path no longer shows your user name.
@@ -49,6 +53,10 @@ All notable user-facing changes to Conduit. Format follows
 - An agent on another machine can be told about folders you added while it runs. That always failed before.
 - `list_machines` no longer has `survives_logout`. It was always empty.
 - `list_sessions` no longer gives an empty home folder for a session on another machine. It leaves the folders out, because it doesn't know them.
+- A machine that goes offline no longer stays shown as online when Conduit read the list of machines at that very moment.
+- A file with unsaved changes no longer stays on “Loading” when you undo its rename right away.
+- After you closed an agent, the keyboard focus no longer jumps to the first agent in the list when you go to another one. F2 could do nothing because of it.
+- On a slow Windows computer, for example right after it starts, Conduit's network comes on as soon as Windows has checked who can read Conduit's files. Before, one check that took longer than 10 seconds left it off until the background service restarted.
 - On Windows, Conduit starts PowerShell less often to check who can read its own files. The checks are the same.
 
 ## [0.85.1] — 2026-12-27

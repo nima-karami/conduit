@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { qualify } from '@conduit/workspace/contracts/machine-id';
-import { act, createElement, useState } from 'react';
+import { act, createElement, useLayoutEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { needYouEntries, presentationSessions } from '../../workspace/attention';
@@ -119,6 +119,8 @@ let bumpFilter: () => void = () => {};
 let setActive: (next: string) => void = () => {};
 let setSessions: (next: Session[]) => void = () => {};
 let setRemote: (next: DirectoryAgent[]) => void = () => {};
+/** Runs once, after the next drawing of the page and before the effects that follow it. */
+let onceDrawn: (() => void) | null = null;
 
 async function render(s: Setup) {
   spies.updateUi.mockClear();
@@ -140,6 +142,11 @@ async function render(s: Setup) {
     setSessions = setList;
     const [remoteRows, setRemoteRows] = useState(s.remote ?? []);
     setRemote = setRemoteRows;
+    useLayoutEffect(() => {
+      const run = onceDrawn;
+      onceDrawn = null;
+      run?.();
+    });
     const value: SidebarTreeContextValue = {
       ui,
       hydrated: true,
@@ -1225,6 +1232,41 @@ describe('F2 and where focus is', () => {
     await act(async () => setSessions(two()));
     await f2();
     expect(onSetRenaming).not.toHaveBeenCalledWith('near');
+  });
+
+  /** An agent is closed from its row's menu while focus is elsewhere, so the list still remembers it. */
+  async function closedFromMenu(onSetRenaming: (id: string | null) => void) {
+    const onContextMenu = (e: React.MouseEvent) => e.preventDefault();
+    await render({ sessions: [...two(), session('copy')], onSetRenaming, onContextMenu });
+    await act(async () => {
+      rowEl('copy').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+    });
+    const terminal = document.body.appendChild(document.createElement('textarea'));
+    await act(async () => terminal.focus());
+    await act(async () => setSessions(two()));
+    expect(document.activeElement).toBe(terminal);
+  }
+
+  it('renames the row that gets focus just as the list is drawn, after another was closed', async () => {
+    const onSetRenaming = vi.fn();
+    await closedFromMenu(onSetRenaming);
+    onceDrawn = () => rowEl('far').focus();
+    await act(async () => setSessions(two()));
+    expect(document.activeElement).toBe(rowEl('far'));
+    await f2();
+    expect(onSetRenaming.mock.calls).toEqual([['far']]);
+  });
+
+  it('stays on a button that was pressed in a row, after another was closed', async () => {
+    await closedFromMenu(() => {});
+    const button = rowEl('far').querySelector<HTMLElement>('[data-agent-action="select"]');
+    await act(async () => button?.focus());
+    await act(async () => setSessions(two()));
+    expect(document.activeElement).toBe(button);
+    // Nor does focus that is lost later go to a neighbour of the closed one.
+    await act(async () => button?.blur());
+    await act(async () => setSessions(two()));
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

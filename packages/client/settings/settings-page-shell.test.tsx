@@ -15,7 +15,11 @@ import { SettingsPage } from './settings-page';
 
 const { rows, old, desktop, files } = vi.hoisted(() => ({
   desktop: { current: true },
-  files: { on: [] as [string | null, ConfigOp][], stale: false },
+  files: {
+    on: [] as [string | null, ConfigOp][],
+    stale: false,
+    saving: null as Promise<void> | null,
+  },
   rows: [] as { id: string; name: string; online?: boolean }[],
   old: { current: false },
 }));
@@ -34,6 +38,7 @@ vi.mock('../bridge', async (importOriginal) => ({
     config: async (request: ConfigOp) => {
       const { op } = request;
       if (op === 'file.get' || op === 'file.set') files.on.push([machine, request]);
+      if (op === 'file.set') await files.saving;
       if (op === 'file.set' && files.stale)
         return {
           ok: false,
@@ -80,6 +85,7 @@ afterEach(async () => {
   desktop.current = true;
   files.on.length = 0;
   files.stale = false;
+  files.saving = null;
 });
 
 async function mount(
@@ -370,6 +376,61 @@ describe('SettingsPage shell', () => {
     rows.push({ id: 'laptop', name: 'Laptop' });
     await mount(() => {});
     expect(editor()?.value).toBe('edited');
+  });
+
+  describe('leaving while a file is still being saved', () => {
+    const question = () => document.querySelector('[role="alertdialog"]');
+    async function leaveWhileSaving(leave: () => HTMLElement | undefined) {
+      const close = vi.fn();
+      let saved = () => {};
+      files.saving = new Promise((resolve) => {
+        saved = resolve;
+      });
+      await mount(close);
+      await act(async () => button('Agents and launchers')?.click());
+      const editor = document.querySelector('textarea');
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+          editor,
+          'edited',
+        );
+        editor?.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => button('Save')?.click());
+      await act(async () => {
+        leave()?.focus();
+        leave()?.click();
+      });
+      expect(question()?.textContent).toContain('Discard unsaved changes?');
+      expect(close).not.toHaveBeenCalled();
+      return { close, finish: () => act(async () => saved()) };
+    }
+
+    it('goes on by itself once the file is saved', async () => {
+      const { close, finish } = await leaveWhileSaving(back);
+      await finish();
+      expect(question()).toBeNull();
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the section that was asked for, with the focus on it', async () => {
+      const section = () => button('Usage limits');
+      const { finish } = await leaveWhileSaving(section);
+      await finish();
+      expect(question()).toBeNull();
+      expect(document.querySelector('.settings__head h1')?.textContent).toBe('Usage limits');
+      expect(document.activeElement).toBe(section());
+    });
+
+    it('still asks when the file could not be saved', async () => {
+      files.stale = true;
+      const { close, finish } = await leaveWhileSaving(back);
+      await finish();
+      expect(question()).not.toBeNull();
+      expect(close).not.toHaveBeenCalled();
+      await act(async () => button('Discard changes')?.click());
+      expect(close).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each(['Escape', 'Back'])(

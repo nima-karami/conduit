@@ -702,6 +702,7 @@ export function createServices(o: ServicesOptions) {
         m().launch.prepareNativeLaunch(sessionId, def, spec),
       prepareLaunch: (sessionId, def, spec, ids) =>
         m().launch.prepareLaunch(sessionId, def, spec, ids),
+      closeHeard: (sessionId) => m().launch.closeHeard(sessionId),
       async onSessionDeleted(sessionId) {
         await m().launch.onSessionDeleted(sessionId);
         sessionsRelay?.ended(sessionId);
@@ -1382,6 +1383,8 @@ export function createServices(o: ServicesOptions) {
       dropped: (type) =>
         log.info('network', 'A message from another device was not allowed', { type }),
       warn: () => log.error('network', 'Could not activate the session relay'),
+      notOpened: (error) =>
+        log.error('network', 'Could not open the sessions for other machines', { error }),
       reportRefused: (reason) => {
         if (reason === 'read_failed')
           log.error('network', 'Could not prepare this machine’s report', { reason });

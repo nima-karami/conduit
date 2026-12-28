@@ -111,6 +111,8 @@ export class NoWindow extends Error {}
 
 export interface ControlDeps {
   closeSession: DomainPort['closeSession'];
+  /** A session is closing itself, or no longer is because the close was refused. */
+  closesItself(sessionId: string, going: boolean): void;
   /** Persisted home of a live session; undefined ⇒ not_in_session. */
   homeOf(sessionId: string): string | undefined;
   /** The name of the space a session is in. */

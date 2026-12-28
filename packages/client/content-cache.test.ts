@@ -29,17 +29,17 @@ describe('pruneFiles', () => {
       ['/a', 1],
       ['/b', 2],
     ]);
-    const next = pruneFiles(files, [doc('file', '/a'), doc('diff', '/b')]);
+    const next = pruneFiles(files, files, [doc('file', '/a'), doc('diff', '/b')]);
     expect([...next.keys()]).toEqual(['/a']);
   });
   it('returns the same map when nothing goes', () => {
     const files = new Map([['/a', 1]]);
-    expect(pruneFiles(files, [doc('file', '/a')])).toBe(files);
+    expect(pruneFiles(files, files, [doc('file', '/a')])).toBe(files);
   });
   it('keeps a path shown in a second session', () => {
     const files = new Map([['/a', 1]]);
     const docs = [doc('file', '/a', { sessionId: 'x' }), doc('file', '/a', { sessionId: 'y' })];
-    expect(pruneFiles(files, docs)).toBe(files);
+    expect(pruneFiles(files, files, docs)).toBe(files);
   });
 });
 

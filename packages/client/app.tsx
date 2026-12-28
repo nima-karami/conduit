@@ -119,11 +119,11 @@ import { ToastStack, Toasts } from './components/toasts';
 import {
   getPinnedDiffs,
   pruneDiffs,
-  pruneFiles,
   readToShow,
   rereadsOnFocus,
   setNewest,
   subscribePinnedDiffs,
+  usePrunedFiles,
 } from './content-cache';
 import { AGENTS_STR } from './dashboard/agents/agents-strings';
 import { LibraryProvider } from './dashboard/library/provider';
@@ -971,6 +971,7 @@ function Workbench() {
   const closeRetiredTabs = useCallback(() => dispatchDocs({ type: 'closeRetiredLinks' }), []);
   docsRef.current = docState.docs;
   const [files, setFiles] = useState<Map<string, FileContentDTO>>(new Map());
+  usePrunedFiles(files, setFiles, docState.docs);
   const [diffs, setDiffs] = useState<Map<string, FileDiffDTO>>(new Map());
   // Every re-read of an open diff tab goes through here (spec 2026-09-22-scoped-diff-tabs §3).
   const diffReadQueueRef = useRef<DiffReadQueue>(
@@ -993,11 +994,10 @@ function Workbench() {
   }, [docState.docs, diffs]);
   // Content outlives its tab only as a bounded cache; see content-cache.ts for what stays.
   const reviewDiffPins = useSyncExternalStore(subscribePinnedDiffs, getPinnedDiffs, getPinnedDiffs);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: files/diffs re-trigger it so a reply for a closed tab is pruned on arrival
+  // biome-ignore lint/correctness/useExhaustiveDependencies: diffs re-trigger it so a reply for a closed tab is pruned on arrival
   useEffect(() => {
-    setFiles((m) => pruneFiles(m, docState.docs));
     setDiffs((m) => pruneDiffs(m, docState.docs, reviewDiffPins));
-  }, [docState.docs, files, diffs, reviewDiffPins]);
+  }, [docState.docs, diffs, reviewDiffPins]);
   // After the close dispatch, so releaseFileTab has already dropped the path's dirty/save state.
   useEffect(() => code?.syncOpenFileTabs(docState.docs), [code, docState.docs]);
   const filesRef = useRef(files);

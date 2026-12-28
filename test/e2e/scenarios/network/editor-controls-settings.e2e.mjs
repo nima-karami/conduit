@@ -206,8 +206,7 @@ async function launcherFile(page, userData) {
       `${button_} did not end at “${expected}”`,
     );
   }
-  // Leaving while the file is still being saved asks whether to discard it.
-  await eventually(() => save.isDisabled(), 'agents.json still counts as unsaved');
+  // The last save may still be ending: leaving then needs no answer.
   writeFileSync(path, JSON.stringify(original, null, 2));
   await button(page.locator('.settings-page'), 'Back to Conduit').click();
   await panel.waitFor({ state: 'hidden' });

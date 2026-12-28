@@ -89,7 +89,8 @@ export function view(ctx: CloudContext, me: string): Directory {
       name = String(r.name);
     const info = r.info ? JSON.parse(String(r.info)) : null;
     const access = owner === me ? 'owner' : levels.get(id);
-    const online = !!r.online && ctx.clock() - Number(r.at) < 45000;
+    // Not from the clock: a change that is not stored yet would be shown here and never told.
+    const online = !!r.online;
     byMachine.set(id, { owner, name: info?.name ?? name, access, online });
     if (access) {
       const details = JSON.parse(String(r.details));
