@@ -1,20 +1,18 @@
 import type { Principal } from '@conduit/protocol/network/access';
-import { CHANNEL_WINDOW, ChannelClosed } from '@conduit/protocol/network/channel';
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import { HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import type { HostToWebview } from '@conduit/workspace/protocol';
 import type { ChannelHandler } from '../network/session/accept';
 import { RpcFault } from '../transport/pipe';
 import type { createHost, Files, HostDeps } from './host';
-import { createOutbox } from './outbox';
 import { typeOf } from './part';
 import { refusalFor } from './refusals';
+import { createSendQueue } from './send-queue';
 
 /** What one client may have going. Cancels aren't counted: they are what makes room. */
 const REQUESTS_AT_ONCE = 64;
 const CHARS_AT_ONCE = 64 * 1024 * 1024;
-/** On its way to one client before the next message is made. A larger one goes, and holds up those after it. */
-const UNDER_WAY_BYTES = 128 * 1024;
 const CANCELS = new Set<unknown>(['folders.cancelSearch', 'lsp:cancel']);
 
 const codes: Partial<Record<RpcFault['kind'], NetworkErrorCode>> = {
@@ -60,33 +58,8 @@ export function openWorkbenchChannel(
   }
 
   // More than the channel sends at once would wait in there, past the last look at who may have it.
-  let under = 0;
-  let bytes = 0;
-  let freed = () => {};
-  const full = () => under >= CHANNEL_WINDOW || bytes >= UNDER_WAY_BYTES;
-  // The channel cuts messages up itself.
-  const outbox = createOutbox({
-    async whole(message) {
-      const text = JSON.stringify({ message });
-      const size = Buffer.byteLength(text);
-      under += 1;
-      bytes += size;
-      try {
-        return await whole(message, text);
-      } finally {
-        under -= 1;
-        bytes -= size;
-        freed();
-      }
-    },
-    async room() {
-      while (full())
-        await new Promise<void>((resolve) => {
-          freed = resolve;
-        });
-    },
-  });
-  const client = host.open(who, outbox.send);
+  const queue = createSendQueue(whole);
+  const client = host.open(who, queue.send);
   let ended = false;
 
   let requests = 0;
@@ -119,7 +92,7 @@ export function openWorkbenchChannel(
       const known = typeof type === 'string' && Object.hasOwn(HOST_RULES, type);
       log.info('workbench', 'message refused', { type: known ? type : 'unknown' });
       const why = refusalFor(message);
-      if (why && !ended) outbox.send(why);
+      if (why && !ended) queue.send(why);
       return false;
     }
   }
@@ -148,7 +121,7 @@ export function openWorkbenchChannel(
     restrict() {},
     dispose() {
       ended = true;
-      outbox.close();
+      queue.close();
       client.close();
     },
   };

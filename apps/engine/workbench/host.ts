@@ -238,7 +238,7 @@ export function createHost(d: HostDeps) {
   /** `remembered`: folders this computer's Desktop opened before, beside those of the sessions. */
   function open(
     who: Principal | 'local',
-    send: (message: Outgoing) => Promise<void>,
+    send: (message: Outgoing, about?: HostToWebview) => Promise<void>,
     remembered: () => readonly string[] = () => [],
     desktop?: LocalProject,
   ): WorkbenchClient {
@@ -268,7 +268,7 @@ export function createHost(d: HostDeps) {
       userData: d.userData,
       changes,
       views: () => (who === 'local' ? d.shown.read().sessions : viewsFor({ ...d, who })),
-      later: (make, type) => later(make, () => lost({ type })),
+      later: (make, type, about) => later(make, () => lost({ type }), about),
       marked(repos) {
         for (const one of projects) one.tellMarks(repos);
       },

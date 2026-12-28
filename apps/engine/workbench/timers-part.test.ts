@@ -28,9 +28,13 @@ const edit = {
     trigger: job.trigger,
   },
 };
-function setup(control: boolean, owner = false) {
+function setup(
+  control: boolean,
+  owner = false,
+  emit = vi.fn(),
+  later = (make: () => unknown): void => emit(make()),
+) {
   const run = vi.fn(async () => ({}));
-  const emit = vi.fn();
   const editTimer = vi.fn(async () => {});
   const part = createTimersPart({
     who: { ...setter, via: 'client' },
@@ -63,7 +67,7 @@ function setup(control: boolean, owner = false) {
     }),
     timerSession: () => 'a',
     setterName: () => 'Guest',
-    later: (make) => emit(make()),
+    later,
     emit,
     editTimer,
     run: run as never,
@@ -114,4 +118,14 @@ it('lets only the owner arm a resume, and shows the offer to nobody else', async
   guest.part.changed();
   expect(owner.emit.mock.calls[0][0].offer).not.toBeNull();
   expect(guest.emit.mock.calls[0][0].offer).toBeNull();
+});
+it('has one list waiting to leave, however often the timers change', () => {
+  const waiting: (() => unknown)[] = [];
+  const { part } = setup(true, false, vi.fn(), (make) => void waiting.push(make));
+  part.changed();
+  part.changed();
+  expect(waiting).toHaveLength(1);
+  expect(waiting[0]()).toMatchObject({ type: 'timer:state' });
+  part.changed();
+  expect(waiting).toHaveLength(2);
 });

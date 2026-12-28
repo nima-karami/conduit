@@ -186,6 +186,27 @@ it('loses only the one message whose check or sending fails', async () => {
   expect(lost).toEqual(['bad check', 'bad send']);
 });
 
+it('counts all as sent only once the first has left too', async () => {
+  const leave: (() => void)[] = [];
+  const queue = sendInOrder(
+    { hears: async () => true, still: () => true },
+    () => new Promise((resolve) => leave.push(resolve)),
+    new AbortController().signal,
+    vi.fn(),
+  );
+  for (const message of ['a', 'b']) queue.emit({ type: 'error', message });
+  let done = false;
+  void queue.sent().then(() => {
+    done = true;
+  });
+  await vi.waitFor(() => expect(leave).toHaveLength(2));
+  leave[1]();
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(done).toBe(false);
+  leave[0]();
+  await vi.waitFor(() => expect(done).toBe(true));
+});
+
 it('drops a message whose check takes too long, and sends the ones after it', async () => {
   vi.useFakeTimers();
   const sent: string[] = [];

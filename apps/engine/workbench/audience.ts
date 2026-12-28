@@ -113,13 +113,18 @@ function inTime(check: Promise<boolean>): Promise<boolean> {
  * takes too long loses its message, or it would hold up all others and the requests that wait for them. */
 export function sendInOrder(
   { hears, still }: Audience,
-  send: (message: Outgoing) => Promise<void>,
+  send: (message: Outgoing, about?: HostToWebview) => Promise<void>,
   ended: AbortSignal,
   /** One message was lost. The ones after it still go. */
   lost: (message: HostToWebview) => void,
 ) {
   let checked = Promise.resolve();
   let left = Promise.resolve();
+  /** A later one can leave first, and access is watched until all have. */
+  const leaves = (sending: Promise<void>, failed: () => void) => {
+    const before = left;
+    left = sending.catch(failed).then(() => before);
+  };
   return {
     emit(message: HostToWebview): void {
       if (ended.aborted) return;
@@ -130,14 +135,17 @@ export function sendInOrder(
       checked = checked
         .then(async () => {
           if ((await verdict) && !ended.aborted)
-            left = send(() => (still(message) ? message : null)).catch(failed);
+            leaves(
+              send(() => (still(message) ? message : null), message),
+              failed,
+            );
         })
         .catch(failed);
     },
     /** For what is made for this client only when it leaves, so that nobody has to check it. */
-    later(make: () => HostToWebview | null, failed: () => void): void {
+    later(make: () => HostToWebview | null, failed: () => void, about?: HostToWebview): void {
       checked = checked.then(() => {
-        if (!ended.aborted) left = send(make).catch(failed);
+        if (!ended.aborted) leaves(send(make, about), failed);
       });
     },
     /** Settles once everything made so far has left. */

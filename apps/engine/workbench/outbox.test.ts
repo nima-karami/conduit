@@ -95,37 +95,3 @@ it('goes on after a message that could not be sent, and tells who sent it', asyn
   expect(ways.map((way) => way.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
   expect(sent).toEqual([small('/a'), small('/b')]);
 });
-
-it('has several under way when there is room, makes each only then, and tells of them in order', async () => {
-  const p = pipe();
-  let free = () => {};
-  const room = vi.fn(async () => {});
-  const box = createOutbox({ whole: p.port.whole, room });
-  const left: string[] = [];
-  const send = (path: string) => box.send(small(path)).then(() => left.push(path));
-  void send('/a');
-  void send('/b');
-  await settled();
-  expect(p.sent).toEqual([small('/a'), small('/b')]);
-  // Nothing has left while one before it has not.
-  void box.send(() => null).then(() => left.push('none'));
-  p.held[1](true);
-  await settled();
-  expect(left).toEqual([]);
-  room.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        free = resolve;
-      }),
-  );
-  const make = vi.fn(() => small('/c'));
-  void box.send(make);
-  await settled();
-  expect(make).not.toHaveBeenCalled();
-  p.held[0](true);
-  await settled();
-  expect(left).toEqual(['/a', '/b', 'none']);
-  free();
-  await settled();
-  expect(p.sent.at(-1)).toEqual(small('/c'));
-});
