@@ -18,7 +18,10 @@ try {
       phase('group by lead');
       const view = content.getByRole('button', { name: 'Sort and group', exact: true });
       await view.click();
-      await page.getByRole('menuitemradio', { name: 'Parent', exact: true }).click();
+      await page
+        .getByRole('group', { name: 'Group', exact: true })
+        .getByRole('menuitemradio', { name: 'Parent', exact: true })
+        .click();
       await page.keyboard.press('Escape');
       await page.getByRole('menu').waitFor({ state: 'hidden' });
       const tree = content.getByRole('treegrid', { name: 'Agents', exact: true });

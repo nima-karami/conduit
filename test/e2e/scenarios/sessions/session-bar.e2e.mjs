@@ -162,10 +162,7 @@ await runScenario(
     await timed.waitFor();
     const reached = () =>
       timed.evaluate(
-        (el) =>
-          el === document.activeElement ||
-          (!!document.activeElement?.getAttribute('aria-activedescendant') &&
-            document.activeElement.getAttribute('aria-activedescendant') === el.id),
+        (el) => el.closest('[role="menu"]')?.getAttribute('aria-activedescendant') === el.id,
       );
     for (let step = 0; step < 30 && !(await reached()); step++)
       await page.keyboard.press('ArrowDown');

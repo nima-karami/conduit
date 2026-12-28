@@ -386,8 +386,15 @@ async function phaseActions({ app, page, log, sid }) {
   await page.keyboard.press('Escape');
   await page.locator('.ctxmenu').waitFor({ state: 'detached', timeout: 5000 });
   assert(
-    JSON.stringify(homeItems) === JSON.stringify([revealLabel(), 'Copy path', 'Add folder…']),
-    `home menu should be Reveal, Copy path, Add folder only, got ${JSON.stringify(homeItems)}`,
+    JSON.stringify(homeItems) ===
+      JSON.stringify([
+        'New folder in src',
+        'Refresh rmb',
+        revealLabel(),
+        'Copy path',
+        'Add folder…',
+      ]),
+    `home menu should offer neither Remove nor Make home, got ${JSON.stringify(homeItems)}`,
   );
   log('home menu has no Remove / Make home ✓');
 }

@@ -21,7 +21,9 @@ try {
     const view = content.getByRole('button', { name: 'Sort and group', exact: true });
     await view.focus();
     await page.keyboard.press('Enter');
-    const bySpace = page.getByRole('menuitemradio', { name: 'Space', exact: true }).last();
+    const bySpace = page
+      .getByRole('group', { name: 'Group', exact: true })
+      .getByRole('menuitemradio', { name: 'Space', exact: true });
     await bySpace.waitFor();
     const reached = () => bySpace.evaluate((el) => el === document.activeElement);
     for (let step = 0; step < 20 && !(await reached()); step++)
