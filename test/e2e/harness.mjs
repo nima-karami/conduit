@@ -1167,6 +1167,13 @@ export async function filterAgents(page, text) {
   await (await searchAgents(page)).fill(text);
 }
 
+/** The Timed messages window of the agent whose bar is in view, from the agent's ⋯ menu. */
+export async function openTimedMessages(page) {
+  await page.locator('.session-bar__session:visible').first().click();
+  await page.getByRole('menuitem', { name: /^Timed message…/ }).click();
+  await page.locator('.tmdlg').waitFor({ state: 'visible', timeout: 10000 });
+}
+
 /** The parent chain of a session, outermost first, from the renderer's own state. */
 async function ancestorChain(page, id) {
   return page.evaluate((sid) => {

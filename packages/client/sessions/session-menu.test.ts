@@ -178,6 +178,13 @@ describe('buildSessionMenu — entries, order and separators', () => {
     expect(find(buildSessionMenu(input().value), 'Timed message…')?.detail).toBeUndefined();
   });
 
+  it('Timed message says when the next one is sent, unless some wait', () => {
+    const detail = (over: Parameters<typeof input>[0]) =>
+      find(buildSessionMenu(input(over).value), 'Timed message…')?.detail;
+    expect(detail({ timedNext: 'in 42m' })).toBe('in 42m');
+    expect(detail({ timedNext: 'in 42m', waitingTimers: 1 })).toBe('1 waiting');
+  });
+
   it('keeps Permissions in its place, off, until the machine has said its rules', () => {
     const items = buildSessionMenu(input({ permissionsUnread: true }).value);
     expect(find(items, 'Permissions')).toMatchObject({ disabled: true });

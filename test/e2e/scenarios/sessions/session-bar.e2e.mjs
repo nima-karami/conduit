@@ -1,6 +1,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, openSession, pollUntil, probeTerminalSize, runScenario } from '../../harness.mjs';
+import {
+  assert,
+  openSession,
+  openTimedMessages,
+  pollUntil,
+  probeTerminalSize,
+  runScenario,
+} from '../../harness.mjs';
 import {
   fakeAgentProfile,
   isolatedHome,
@@ -64,7 +71,8 @@ await runScenario(
     await page.keyboard.press('Escape');
 
     await page.mouse.move(0, 0);
-    for (const button of [session, role, schedule]) {
+    assert((await schedule.count()) === 0, 'Nothing is scheduled, yet the bar has a notice');
+    for (const button of [session, role]) {
       const background = (element) => getComputedStyle(element).backgroundColor;
       const rest = await button.evaluate(background);
       await button.hover();
@@ -144,9 +152,29 @@ await runScenario(
     await menu.waitFor();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await bar.getByRole('button', { name: 'Timed messages', exact: true }).waitFor();
-    await schedule.click();
+    await schedule.waitFor({ state: 'detached' });
+    assert(
+      await pollUntil(() => session.evaluate((el) => el === document.activeElement), 3000),
+      'The keyboard was left nowhere when the notice went',
+    );
+    await page.keyboard.press('Enter');
+    const timed = page.getByRole('menuitem', { name: 'Timed message…', exact: true });
+    await timed.waitFor();
+    const reached = () =>
+      timed.evaluate(
+        (el) =>
+          el === document.activeElement ||
+          (!!document.activeElement?.getAttribute('aria-activedescendant') &&
+            document.activeElement.getAttribute('aria-activedescendant') === el.id),
+      );
+    for (let step = 0; step < 30 && !(await reached()); step++)
+      await page.keyboard.press('ArrowDown');
+    assert(await reached(), 'The arrow keys did not reach Timed message');
+    await page.keyboard.press('Enter');
     await page.locator('.tmdlg').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.tmdlg').waitFor({ state: 'hidden' });
+    await openTimedMessages(page);
     await page.keyboard.press('Escape');
     await page.locator('.tmdlg').waitFor({ state: 'hidden' });
     log('Mouse and keyboard opened the menus and permissions, and Cancel removed the schedule');

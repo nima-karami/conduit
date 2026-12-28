@@ -83,6 +83,8 @@ export interface SessionMenuInput {
   /** The clock snoozedUntil is read against; defaults to now. */
   now?: number;
   waitingTimers: number;
+  /** When the next armed message is sent. */
+  timedNext?: string;
   hasMcp: boolean;
   /** The pause entry names the handle; null while the session has none. */
   mcpHandle: Handle | null;
@@ -191,7 +193,9 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
     item(
       'timed',
       M.timed,
-      input.waitingTimers > 0 ? { detail: M.timedWaiting(input.waitingTimers) } : {},
+      input.waitingTimers > 0
+        ? { detail: M.timedWaiting(input.waitingTimers) }
+        : { detail: input.timedNext },
     ),
   );
 

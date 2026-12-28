@@ -8,6 +8,7 @@ import {
   evaluateMain,
   finishScenario,
   fixtureMkdtemp,
+  openTimedMessages,
   phase,
   pollUntil,
   searchAgents,
@@ -195,21 +196,19 @@ async function agentBar(page, agent) {
   await drawer.waitFor({ state: 'hidden' });
 
   const schedule = bar.locator('.session-bar__schedule');
-  await visibleControl(page, schedule, 'Timed messages');
-  await schedule.click();
+  assert.equal(await schedule.count(), 0, 'Nothing is scheduled, yet the bar has a notice');
+  await openTimedMessages(page);
   const dialog = page.locator('.tmdlg:visible');
   await dialog.locator('.tmdlg__input').fill(`later-${agent.tag}`);
   await dialog.getByRole('button', { name: 'Schedule', exact: true }).click();
-  await eventually(
-    async () => (await schedule.getAttribute('data-mode')) === 'armed',
-    `${agent.tag} timed message did not arm the clock`,
-  );
+  await page.locator('.session-bar:visible .session-bar__schedule[data-mode="armed"]').waitFor();
+  await visibleControl(page, schedule, 'Notice of a timed message');
   if (await dialog.isVisible()) await pressEscape(page);
   await dialog.waitFor({ state: 'hidden' });
   await schedule.click();
   await item(page, 'Cancel this message').click();
   await eventually(
-    async () => (await schedule.getAttribute('data-mode')) === 'idle',
+    async () => (await schedule.count()) === 0,
     `${agent.tag} Cancel did not remove the timed message`,
   );
 

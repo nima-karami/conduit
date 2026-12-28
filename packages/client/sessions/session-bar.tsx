@@ -1,7 +1,7 @@
-import { describeNext, formatDuration, type TimedMessage } from '@conduit/workspace/timed-messages';
+import { formatDuration } from '@conduit/workspace/timed-messages';
 import { Shield } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
-import { useEffect, useReducer, useSyncExternalStore } from 'react';
+import { useEffect, useReducer, useRef, useSyncExternalStore } from 'react';
 import type { MenuEntry, MenuState } from '../components/context-menu';
 import { hangOn } from '../components/menu-button';
 import { IconClock, IconMore } from '../icons';
@@ -9,8 +9,9 @@ import { IconWorking } from '../loading/loading';
 import { startTimerCountdown } from '../messages/timer-countdown';
 import {
   cancelTimedMessage,
+  describeArmed,
   getTimerSnapshot,
-  liveSchedulesFor,
+  nextArmedFor,
   sendTimedMessageNow,
   subscribeTimers,
 } from '../messages/timer-store';
@@ -19,9 +20,6 @@ import {
 const LATE_FLASH_MS = 10_000;
 
 type ScheduleMode = 'idle' | 'armed' | 'auto' | 'offer' | 'firing' | 'late';
-
-const earliest = (list: TimedMessage[]): TimedMessage | null =>
-  list.reduce<TimedMessage | null>((best, s) => (!best || s.nextAt < best.nextAt ? s : best), null);
 
 export interface SplitBarParts {
   name: ReactNode;
@@ -62,8 +60,7 @@ export function SessionBar({
   const snap = useSyncExternalStore(subscribeTimers, getTimerSnapshot, getTimerSnapshot);
   const [, tick] = useReducer((n: number) => n + 1, 0);
 
-  const live = liveSchedulesFor(snap, sessionId).filter((s) => s.state === 'armed');
-  const next = earliest(live);
+  const next = nextArmedFor(snap, sessionId);
   const offer = snap.offer?.sessionId === sessionId ? snap.offer : null;
   const fire = snap.fires.get(sessionId);
   // A completed one-shot is absent from the live list, but its schedule still gives the fire time.
@@ -123,21 +120,18 @@ export function SessionBar({
     }
     if (mode === 'offer' && offer) return `Resume at ${formatTime(offer.resetAt)}?`;
     if (mode === 'auto' && next) return `Auto at ${formatTime(next.nextAt)}`;
-    return next ? describeNext(next, now, formatTime) : '';
+    return next ? describeArmed(next, now) : '';
   })();
 
   const repeatsLeft =
     mode === 'armed' && next?.kind === 'interval' ? next.maxRepeats - next.firedCount : 0;
-  const label =
-    mode === 'idle'
-      ? 'Timed messages'
-      : [
-          mode === 'auto' ? 'Automatic timed message' : 'Timed message',
-          mode === 'auto' && next ? `at ${formatTime(next.nextAt)}` : text,
-          repeatsLeft > 1 ? `${repeatsLeft} sends left` : '',
-        ]
-          .filter(Boolean)
-          .join(' — ');
+  const label = [
+    mode === 'auto' ? 'Automatic timed message' : 'Timed message',
+    mode === 'auto' && next ? `at ${formatTime(next.nextAt)}` : text,
+    repeatsLeft > 1 ? `${repeatsLeft} sends left` : '',
+  ]
+    .filter(Boolean)
+    .join(' — ');
 
   const scheduled =
     mode === 'offer'
@@ -194,6 +188,15 @@ export function SessionBar({
     });
   };
 
+  // The notice leaves with its message, and the person was on it.
+  const onNotice = useRef(false);
+  const sessionMenu = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (mode !== 'idle' || !onNotice.current) return;
+    onNotice.current = false;
+    sessionMenu.current?.focus();
+  }, [mode]);
+
   const barClass = split ? 'session-bar termhost__bar' : 'session-bar';
   if (phone) return <div className="session-bar session-bar--phone">{control}</div>;
 
@@ -219,28 +222,37 @@ export function SessionBar({
       )}
       {control}
       <span className="session-bar__gap" />
+      {mode !== 'idle' && (
+        <button
+          type="button"
+          className="session-bar__schedule"
+          data-mode={mode}
+          aria-busy={mode === 'firing' || undefined}
+          title={label}
+          aria-label={label}
+          aria-haspopup={scheduled ? 'menu' : 'dialog'}
+          onFocus={() => {
+            onNotice.current = true;
+          }}
+          onBlur={() => {
+            onNotice.current = false;
+          }}
+          onClick={openSchedule}
+        >
+          <span aria-hidden="true">
+            {mode === 'firing' ? (
+              <IconWorking size={12} />
+            ) : mode === 'offer' ? (
+              '!'
+            ) : (
+              <IconClock size={12} />
+            )}
+          </span>
+          {text && <span>{text}</span>}
+        </button>
+      )}
       <button
-        type="button"
-        className="session-bar__schedule"
-        data-mode={mode}
-        aria-busy={mode === 'firing' || undefined}
-        title={label}
-        aria-label={label}
-        aria-haspopup={scheduled ? 'menu' : 'dialog'}
-        onClick={openSchedule}
-      >
-        <span aria-hidden="true">
-          {mode === 'firing' ? (
-            <IconWorking size={12} />
-          ) : mode === 'offer' ? (
-            '!'
-          ) : (
-            <IconClock size={12} />
-          )}
-        </span>
-        {text && <span>{text}</span>}
-      </button>
-      <button
+        ref={sessionMenu}
         type="button"
         className="session-bar__session"
         aria-label={`Session menu for ${name}`}

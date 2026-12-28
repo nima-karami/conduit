@@ -312,7 +312,9 @@ import { setMentionSink } from './messages/mention-bus';
 import { pickedFilter, unreadNotListed } from './messages/messages-scope';
 import {
   cancelTimedMessage,
+  describeArmed,
   getTimerSnapshot,
+  nextArmedFor,
   renewTimedMessage,
   subscribeTimerEvents,
   waitingCountFor,
@@ -5088,6 +5090,7 @@ function Workbench() {
     const badge = mcp.state?.sessions[s.id];
     const notConnected = mcp.state?.notConnected[s.id];
     const pinned = sidebarUi.pinnedIds.includes(s.id);
+    const armed = nextArmedFor(getTimerSnapshot(), s.id);
     const items = buildSessionMenu({
       revealFolder: canUseLocalFileManager(s.home),
       remote,
@@ -5110,6 +5113,7 @@ function Workbench() {
         Date.now(),
       ),
       waitingTimers: waitingCountFor(getTimerSnapshot(), s.id),
+      timedNext: armed ? describeArmed(armed, Date.now()) : undefined,
       // Messaging (spec §9 card menu): only a session with a handle can be messaged or paused.
       hasMcp: badge !== undefined,
       mcpHandle: badge?.handle ?? null,

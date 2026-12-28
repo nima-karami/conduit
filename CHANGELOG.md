@@ -15,6 +15,7 @@ All notable user-facing changes to Conduit. Format follows
   - **Agents**, **Machines** and **People** in Dashboard have a Search button, and one **Sort and group** menu. **Share** for a space is in the space's menu.
   - **Search agents** is in the menu of the Agents panel, and **Search in files** in the one of Files.
   - A folder in Files has **+** for a new file. **New folder** and **Refresh** are in its menu.
+- **Timed message…** is in an agent's **⋯** menu, which also says when the next one is sent. The bar shows a clock only while a message is waiting to be sent.
 - A terminal that connects for the first time shows Conduit's logo instead of saying "Reconnecting".
 
 ### Removed
