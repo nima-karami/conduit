@@ -1,10 +1,6 @@
 import { BACKGROUNDS } from '../../../packages/client/themes/liquid-night/backgrounds';
 import { createLiquidNight } from '../../../packages/client/themes/liquid-night/scene';
-import {
-  METEOR_SEED,
-  STAR_SEED,
-  starHashGLSL,
-} from '../../../packages/client/themes/liquid-night/star-hash';
+import { starHashGLSL } from '../../../packages/client/themes/liquid-night/star-hash';
 import { SCENE_SCALE, stillName } from '../../../packages/client/themes/scene';
 import { createPainter } from '../../../packages/client/themes/scene-context';
 import { themeById } from '../../../packages/workspace/themes/registry';
@@ -85,6 +81,10 @@ function checkBackgroundMotion(options: Look) {
     return failures;
   });
 }
+
+// Written out here too, so a changed seed can't pass without a look at the saved pictures.
+const STAR_SEED = 29;
+const METEOR_SEED = 1475;
 
 function hashInJs(x: number, y: number, seed: number): number {
   let value = Math.imul(x, 0x9e3779b9) ^ Math.imul(y, 0x85ebca6b) ^ seed;
