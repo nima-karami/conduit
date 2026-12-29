@@ -334,8 +334,13 @@ it('takes an echo as proof although the program used the first key for something
   for (const [i, key] of ['i', 'a', 'b'].entries()) p.typed(key, i + 2, line('text'));
   p.handled(4, line('text'), 0);
   p.check(line('text'), 50);
+  p.typed('c', 5, line('text'));
+  // One letter alone could be the sign that a password prompt prints for each.
   p.check(line('texta'), 60);
-  expect(shown(p)).toEqual({ text: 'textab', col: 6 });
+  expect(p.predicted()).toBeNull();
+  p.handled(5, line('texta'), 65);
+  p.check(line('textab'), 70);
+  expect(shown(p)).toEqual({ text: 'textabc', col: 7 });
 });
 
 it('takes no letter for an echo that the program printed before it had the key', () => {
@@ -649,5 +654,450 @@ describe('an echo that comes before the word that the machine has the keys', () 
     p.check(box('ok'), 70);
     p.check(box(), 80);
     expect(shown(p)).toEqual({ text: '> n', col: 3 });
+  });
+});
+
+describe('sequences of keys, confirmations and pictures', () => {
+  type Event = [at: number, what: 'key' | 'has' | 'shows', value: string | number];
+  /** What is drawn after each event, by its time. Null where nothing is. */
+  function run(first: string, inBox: boolean, events: Event[]) {
+    const p = createTypingPrediction();
+    let now = line(first, first.length, inBox);
+    let seq = 0;
+    const drawn = new Map<number, string | null>();
+    const note = (at: number) => {
+      const guess = shown(p);
+      drawn.set(at, guess && `${guess.text.slice(0, guess.col).padEnd(guess.col)}|`);
+    };
+    const wait = (from: number, to: number) => {
+      for (let due = p.due(from); due !== null && due < to; due = p.due(due)) {
+        p.check(now, due);
+        note(due);
+      }
+    };
+    let last = 0;
+    for (const [at, what, value] of events) {
+      wait(last, at);
+      if (what === 'key') p.typed(String(value), ++seq, now);
+      else if (what === 'has') p.handled(Number(value), now, at);
+      else {
+        now = line(String(value), String(value).length, inBox);
+        p.check(now, at);
+      }
+      note(at);
+      last = at;
+    }
+    return drawn;
+  }
+
+  describe.each([
+    ['a shell', 'Pw: ', false],
+    ['the box of an agent', '> Passphrase: ', true],
+  ])('a password in %s', (_, ask, inBox) => {
+    /** Each letter once the last one is through, all of them at once, or two at a time. */
+    const drawnFor = (secret: string, mask: string, together: number, enter: boolean) => {
+      const events: Event[] = enter
+        ? [
+            [0, 'key', '\r'],
+            [5, 'has', 1],
+            [10, 'shows', ask],
+          ]
+        : [];
+      const before = enter ? 1 : 0;
+      let at = 200;
+      for (let i = 0; i < secret.length; i += together) {
+        const keys = [...secret.slice(i, i + together)];
+        for (const [k, key] of keys.entries()) events.push([at + k, 'key', key]);
+        events.push([at + 50, 'has', before + i + keys.length]);
+        for (const k of keys.keys())
+          events.push([at + 55 + 5 * k, 'shows', ask + mask.repeat(i + k + 1)]);
+        at += 200;
+      }
+      return [...run(ask, inBox, events).values()].filter((text) => text !== null);
+    };
+    it.each([
+      ['#', 'h#un'],
+      ['#', 'h##un'],
+      ['x', 'hxux'],
+      ['##', 'h##u'],
+      ['* ', 'h* un'],
+      ['-', 'h--u'],
+    ])('that masks with "%s" shows nothing of %s', (mask, secret) => {
+      for (const enter of [false, true])
+        for (const together of [1, 2, secret.length])
+          expect(drawnFor(secret, mask, together, enter), `${together} ${enter}`).toEqual([]);
+    });
+  });
+
+  it('draws on after a letter and Tab that one picture answers', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 's'],
+      [10, 'key', 'f'],
+      [30, 'key', '\t'],
+      [60, 'key', 'f'],
+      [70, 'key', 's'],
+      [100, 'has', 3],
+      [105, 'shows', '> sfile '],
+      [160, 'has', 5],
+      [165, 'shows', '> sfile fs'],
+      [200, 'key', 'f'],
+    ]);
+    expect(drawn.get(105)).toBeNull();
+    expect(drawn.get(200)).toBe('> sfile fsf|');
+  });
+
+  it('draws on after Enter when the echo comes before the confirmation', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'o'],
+      [50, 'has', 1],
+      [55, 'shows', '> o'],
+      [70, 'key', 'k'],
+      [120, 'shows', '> ok'],
+      [125, 'key', '\r'],
+      [175, 'shows', '> '],
+      [185, 'key', 'n'],
+      [235, 'shows', '> n'],
+      [250, 'has', 4],
+      [255, 'key', 'o'],
+    ]);
+    expect(drawn.get(175)).toBeNull();
+    expect(drawn.get(255)).toBe('> no|');
+  });
+
+  it('leaves nothing of a message that was confirmed in part', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'o'],
+      [50, 'has', 1],
+      [55, 'shows', '> o'],
+      [70, 'key', 'k'],
+      [110, 'key', '\r'],
+      [115, 'shows', '> ok'],
+      [160, 'shows', '> '],
+      [170, 'has', 3],
+      [180, 'key', 'n'],
+    ]);
+    expect(drawn.get(160)).toBeNull();
+    expect(drawn.get(180)).toBe('> n|');
+  });
+
+  it('leaves nothing of a message whose first letter was deleted', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'a'],
+      [50, 'has', 1],
+      [55, 'shows', '> a'],
+      [60, 'key', '\x7f'],
+      [70, 'key', 'q'],
+      [120, 'shows', '> q'],
+      [130, 'has', 2],
+      [140, 'key', '\r'],
+      [190, 'shows', '> '],
+    ]);
+    expect(drawn.get(140)).toBe('> q|');
+    expect(drawn.get(190)).toBeNull();
+  });
+
+  it('keeps a letter through half a redraw after Tab', () => {
+    const drawn = run('$ ', false, [
+      [0, 'key', 'a'],
+      [5, 'has', 1],
+      [10, 'shows', '$ a'],
+      [20, 'key', 'a'],
+      [25, 'has', 2],
+      [30, 'shows', '$ aa'],
+      [40, 'key', 'b'],
+      [60, 'shows', '$ aab'],
+      [70, 'key', '\t'],
+      [80, 'shows', '$ aa'],
+      [95, 'shows', '$ aab'],
+    ]);
+    expect(drawn.get(80)).toBe('$ aab|');
+  });
+
+  it('draws nothing at once in a box that Up emptied', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'a'],
+      [50, 'shows', '> a'],
+      [60, 'key', '\x1b[A'],
+      [70, 'key', 'n'],
+      [100, 'shows', '> '],
+      [101, 'has', 3],
+    ]);
+    expect(drawn.get(101)).not.toBe('> n|');
+  });
+
+  it('keeps a message that is the last one again when that one comes back late', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'o'],
+      [5, 'key', 'k'],
+      [50, 'shows', '> ok'],
+      [60, 'key', '\r'],
+      [110, 'shows', '> '],
+      [111, 'has', 3],
+      [120, 'key', 'o'],
+      [130, 'key', 'k'],
+      [140, 'shows', '> ok'],
+      [145, 'shows', '> '],
+      [400, 'has', 3],
+    ]);
+    expect(drawn.get(400)).toBe('> ok|');
+  });
+
+  it('draws the letter after a second Enter at once', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'a'],
+      [50, 'shows', '> a'],
+      [60, 'key', '\r'],
+      [65, 'key', '\r'],
+      [100, 'shows', '> '],
+      [110, 'has', 3],
+      [120, 'key', 'n'],
+    ]);
+    expect(drawn.get(120)).toBe('> n|');
+  });
+
+  it('leaves nothing of a message whose late empty box looks like a deleted letter', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'l'],
+      [50, 'has', 1],
+      [55, 'shows', '> l'],
+      [60, 'key', '\x7f'],
+      [70, 'key', 'q'],
+      [80, 'key', '\r'],
+      [130, 'has', 4],
+      [900, 'shows', '> '],
+    ]);
+    expect(drawn.get(80)).toBe('> q|');
+    expect(drawn.get(900)).toBeNull();
+  });
+
+  it('draws nothing of a password that repeats the question it answers', () => {
+    const keys = [...'zkey: #u'].map((key, i): Event => [200 + i, 'key', key]);
+    const drawn = run('$ ', false, [
+      [0, 'key', '\r'],
+      [10, 'has', 1],
+      [20, 'shows', 'Pass key: '],
+      ...keys,
+      [300, 'has', 8],
+      [310, 'shows', 'Pass key: #'],
+      [350, 'has', 9],
+    ]);
+    expect([...drawn.values()].filter((text) => text !== null)).toEqual([]);
+  });
+
+  // Each found by a search for the shortest sequence that needs one condition of the rules.
+  it.each<[string, string, Event[], number, string | null]>([
+    [
+      'draws nothing while a line sent between two Enters may still come',
+      '> ',
+      [
+        [200, 'key', '\r'],
+        [410, 'key', 'b'],
+        [470, 'key', '\r'],
+        [526, 'shows', '> b'],
+        [531, 'has', 3],
+        [595, 'shows', '> '],
+        [670, 'key', 'c'],
+      ],
+      670,
+      null,
+    ],
+    [
+      'draws nothing at once after Up and two Enters',
+      '> ',
+      [
+        [200, 'key', '\x1b[A'],
+        [320, 'key', '\r'],
+        [325, 'shows', '> a'],
+        [326, 'key', '\r'],
+        [382, 'has', 3],
+        [446, 'shows', '> '],
+        [525, 'key', 'a'],
+      ],
+      525,
+      null,
+    ],
+    [
+      'leaves nothing of a message when letters were typed after Enter, too',
+      '> ',
+      [
+        [10, 'key', '#'],
+        [20, 'key', 'a'],
+        [80, 'key', 'a'],
+        [90, 'key', '\r'],
+        [140, 'has', 2],
+        [146, 'shows', '> #a'],
+        [147, 'shows', '> #'],
+        [155, 'key', 'c'],
+        [159, 'shows', '> '],
+      ],
+      159,
+      null,
+    ],
+    [
+      'takes a sign for an echo again once the program has echoed a letter',
+      '$ ',
+      [
+        [25, 'key', '\t'],
+        [225, 'key', '#'],
+        [245, 'has', 2],
+        [350, 'shows', '$ c'],
+        [360, 'shows', '$ ca'],
+        [361, 'shows', '$ ca#'],
+        [440, 'shows', '$ '],
+        [485, 'key', 'a'],
+        [490, 'key', '#'],
+        [606, 'has', 4],
+        [885, 'shows', '$ a'],
+      ],
+      885,
+      '$ a#|',
+    ],
+    [
+      'takes no letter for an echo that came back for another one',
+      '> ',
+      [
+        [200, 'key', '\x1b[A'],
+        [210, 'key', 'a'],
+        [220, 'key', '#'],
+        [330, 'has', 2],
+        [601, 'shows', '> ab'],
+        [602, 'shows', '> aba'],
+      ],
+      602,
+      null,
+    ],
+    [
+      'takes no letter for an echo that an earlier message has, too',
+      '> ',
+      [
+        [5, 'key', '\x1b[A'],
+        [55, 'has', 1],
+        [60, 'shows', '> a'],
+        [65, 'key', 'a'],
+        [70, 'key', 'c'],
+        [185, 'has', 2],
+      ],
+      185,
+      null,
+    ],
+    [
+      'counts no letter that stood there before as an echo',
+      '> ',
+      [
+        [100, 'shows', '> a'],
+        [120, 'key', '\x1b[A'],
+        [190, 'key', 'a'],
+        [195, 'key', 'a'],
+        [205, 'key', 'b'],
+        [265, 'key', '#'],
+        [315, 'has', 5],
+        [520, 'shows', '> ab'],
+      ],
+      520,
+      null,
+    ],
+    [
+      'draws nothing after Enter in a password before the machine has it',
+      '> Pass: ',
+      [
+        [10, 'key', 'x'],
+        [25, 'key', '\r'],
+        [90, 'shows', '> '],
+        [95, 'key', 'b'],
+      ],
+      95,
+      null,
+    ],
+    [
+      'keeps a letter through half a redraw',
+      '$ ',
+      [
+        [10, 'key', 'a'],
+        [30, 'has', 1],
+        [135, 'shows', '$ a'],
+        [210, 'key', 'c'],
+        [265, 'shows', '$ '],
+      ],
+      265,
+      '$ ac|',
+    ],
+    [
+      'takes the echo in a shell’s next line for one',
+      '$ ',
+      [
+        [200, 'key', 'a'],
+        [255, 'shows', '$ a'],
+        [400, 'key', '\r'],
+        [405, 'key', '#'],
+        [410, 'key', 'b'],
+        [415, 'shows', '$ '],
+        [455, 'has', 3],
+        [805, 'shows', '$ #'],
+      ],
+      805,
+      '$ #b|',
+    ],
+    [
+      'takes a letter for an echo although the last message had it',
+      '> ',
+      [
+        [10, 'key', 'c'],
+        [65, 'shows', '> c'],
+        [70, 'key', '\r'],
+        [85, 'shows', '> '],
+        [130, 'key', 'c'],
+        [135, 'key', 'a'],
+        [170, 'shows', '> c'],
+        [250, 'has', 3],
+      ],
+      250,
+      '> ca|',
+    ],
+    [
+      'takes no letter for an echo that the last answer had unseen',
+      '> Pass: ',
+      [
+        [10, 'key', 'c'],
+        [210, 'key', '\r'],
+        [265, 'shows', '> '],
+        [285, 'key', 'c'],
+        [345, 'key', 'b'],
+        [406, 'shows', '> c'],
+        [407, 'has', 4],
+      ],
+      407,
+      null,
+    ],
+    [
+      'keeps a letter through half a redraw after Up',
+      '> ',
+      [
+        [10, 'key', 'b'],
+        [20, 'key', '\x1b[A'],
+        [65, 'shows', '> b'],
+        [66, 'shows', '> '],
+      ],
+      66,
+      '> b|',
+    ],
+    [
+      'draws nothing behind half a redraw after Enter',
+      '> ',
+      [
+        [0, 'key', 'a'],
+        [10, 'has', 1],
+        [15, 'shows', '> a'],
+        [20, 'key', 'b'],
+        [70, 'shows', '> ab'],
+        [80, 'key', '\r'],
+        [90, 'shows', '> a'],
+        [95, 'key', 'n'],
+        [100, 'has', 4],
+      ],
+      100,
+      null,
+    ],
+  ])('%s', (_, first, events, at, wanted) => {
+    expect(run(first, first.startsWith('>'), events).get(at)).toBe(wanted);
   });
 });

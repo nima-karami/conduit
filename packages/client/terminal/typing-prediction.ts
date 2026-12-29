@@ -54,10 +54,17 @@ const NARROW = /^[ -~\u00a1-\u00ac\u00ae-\u02ff\u0370-\u0482\u048a-\u052f]$/u;
 
 /** What programs print for each letter of a password. Typed by a person, it looks the same, so it proves no echo. */
 const MASK = /^[*•●∙·]$/;
+/** The signs in `added` if it can be a mask of these letters: one or two signs for each, over and over. */
+function maskOf(added: readonly string[], letters: number) {
+  const signs = new Set(added);
+  return signs.size <= 2 && added.length <= 2 * letters ? [...signs] : [];
+}
+
+const ENTER = '\r';
 
 /** One entry for each key; null where nobody can tell what a key does. */
 function keysOf(data: string): (string | null)[] {
-  if (LEFT.has(data) || RIGHT.has(data)) return [data];
+  if (LEFT.has(data) || RIGHT.has(data) || data === ENTER) return [data];
   // Such as Alt+B: the letters in it are part of the key.
   if (data.startsWith('\x1b')) return [null];
   return [...data].map((key) => (key === '\x7f' || NARROW.test(key) ? key : null));
@@ -124,14 +131,18 @@ interface Barrier {
   /** Typed since, the key itself included when it is a letter: where it ends up is all that's unknown. */
   after: Key[];
   letter: boolean;
+  /** Enter is among such keys. */
+  enter: boolean;
   /** Letters from before that nobody has seen yet. Their echo proves nothing about the later ones. */
   before: Set<string>;
   /** The line the program showed last since then, and when it did. */
   line: Line | null;
   since: number;
+  /** The line before anything came behind it. */
+  from: Line | null;
   /** Text that nobody typed, in front of the cursor since this key. */
   at: Line | null;
-  /** The picture showed what this key did before anybody said that the program has it. */
+  /** Nothing but Enter, whose empty box the picture showed before anybody said that the program has the key. */
   sent?: boolean;
 }
 
@@ -155,6 +166,17 @@ function shownIn(line: Line, text: readonly string[], wrapped: boolean) {
   return wrapped && rest !== '' && all.endsWith(` ${rest}`);
 }
 
+/** Letters are missing before these, so a sign that comes back can as well be a mask. Two different letters can't. */
+function spells(from: Line, line: Line, text: readonly string[]) {
+  const letters = new Set<string>();
+  for (let i = 1; i <= text.length && line.col - i >= from.col; i++) {
+    const cell = line.cells[line.col - i];
+    if (cell !== text[text.length - i]) break;
+    if (/[\p{L}\p{N}]/u.test(cell)) letters.add(cell);
+  }
+  return letters.size > 1;
+}
+
 export function createTypingPrediction() {
   let base: Line | null = null;
   /** The person didn't type what is left of this column, so it can't be deleted or entered. */
@@ -165,6 +187,8 @@ export function createTypingPrediction() {
   let proven = false;
   /** A guess in an agent's box was wrong: there too, only an echo counts from now on. */
   let burned = false;
+  /** Signs this program showed in place of letters. They prove no echo, until another letter does. */
+  const masks = new Set<string>();
   /** Text that nobody typed stands before the cursor. It can be the question of another program in the agent's box. */
   let foreign = false;
   let oddSince: number | null = null;
@@ -189,22 +213,25 @@ export function createTypingPrediction() {
     floor = line.col - typed;
     foreign = !SIGN.test(leftOf({ ...line, col: floor }));
   }
-  function block(seq: number, letter?: string) {
+  function block(seq: number, letter?: string, enter = false) {
     const unseen = barrier ? [...barrier.before, ...barrier.after.map(({ key }) => key)] : [];
     barrier = {
       seq,
       handledAt: null,
-      many: barrier !== null,
+      // Another Enter in the box that the first one emptied does nothing.
+      many: barrier !== null && !(enter && barrier.enter && !barrier.many && !barrier.after.length),
       after: letter ? [{ key: letter, seq }] : [],
       letter: !!letter,
+      enter: enter || !!barrier?.enter,
       before: new Set(unseen),
       line: null,
       since: 0,
+      from: null,
       at: null,
     };
   }
   function add(key: string | null, seq: number) {
-    if (key === null) return block(seq);
+    if (key === null || key === ENTER) return block(seq, undefined, key === ENTER);
     if (barrier) {
       const after = [...barrier.after, { key, seq }];
       if (after.length > FOLLOWED || !written(after)) return block(seq);
@@ -226,6 +253,7 @@ export function createTypingPrediction() {
     // Each key keeps its own age, or in a program that is always late the later ones would look ever older.
     steps.forEach((step, i) => {
       step.handledAt = rest[i].handledAt ?? (step.seq <= handled ? now : null);
+      step.shown = rest[i].shown ?? false;
     });
   }
   function wrong(line: Line, now: number) {
@@ -244,6 +272,7 @@ export function createTypingPrediction() {
     barrier = null;
     late = [];
     lags = [];
+    masks.clear();
     drop();
   }
   function drop() {
@@ -251,6 +280,13 @@ export function createTypingPrediction() {
     oddSince = null;
     proven = false;
   }
+  /** The program echoed one of these letters itself. */
+  function prove() {
+    proven = true;
+    burned = false;
+    masks.clear();
+  }
+  const proves = (key: string) => NARROW.test(key) && !MASK.test(key) && !masks.has(key);
   /** These are never drawn, and what is typed next waits until the program shows it, as they come out before it. */
   function forget(keys: readonly Key[]) {
     const last = keys.at(-1);
@@ -263,9 +299,11 @@ export function createTypingPrediction() {
       many: true,
       after: [],
       letter: false,
+      enter: !!barrier?.enter,
       before: new Set([...(barrier?.before ?? []), ...letters]),
       line: null,
       since: 0,
+      from: null,
       at: null,
     };
   }
@@ -275,7 +313,8 @@ export function createTypingPrediction() {
     const open = [...steps, ...(barrier?.after ?? [])];
     drop();
     base = null;
-    if (barrier) barrier = { ...barrier, after: [], letter: false, line: null, at: null };
+    if (barrier)
+      barrier = { ...barrier, after: [], letter: false, line: null, from: null, at: null };
     forget(open);
     away = true;
   }
@@ -287,7 +326,7 @@ export function createTypingPrediction() {
     const inFront = line.cells.slice(0, line.col).join('');
     const earlier = open.line;
     const unseen = (key: string) =>
-      MASK.test(key) || open.before.has(key) || steps.some((step) => step.key === key);
+      !proves(key) || open.before.has(key) || steps.some((step) => step.key === key);
     /** What the program just put behind the line it showed before. */
     const added =
       moved && earlier && earlier.col < line.col && same(earlier, { ...line, col: earlier.col })
@@ -295,8 +334,10 @@ export function createTypingPrediction() {
         : [];
     const ends = (text: readonly string[]) =>
       added.length > 0 && text.join('').endsWith(added.join(''));
-    // A sign for a letter that is another one: a mask this program has of its own.
-    if (added.length === 1 && !texts.some(ends)) open.before.add(added[0]);
+    if (!texts.some(ends)) {
+      if (added.length === 1) open.before.add(added[0]);
+      for (const sign of maskOf(added, texts.length)) masks.add(sign);
+    }
     let k = texts.length;
     while (k > 0 && !shownIn(line, texts[k - 1], open.letter)) k--;
     const all = k > 0;
@@ -307,7 +348,13 @@ export function createTypingPrediction() {
     // It took the first keys for something else, as an editor does with the one that starts to insert.
     else k = 1 + texts.findIndex(ends);
     if (tooSoon()) return false;
-    const echoed = k > 0 && ends(texts[k - 1]) && !added.every(unseen);
+    if (!open.from || !same(open.from, { ...line, col: open.from.col }))
+      open.from = earlier ?? line;
+    const echoed =
+      k > 0 &&
+      (all || spells(open.from, line, texts[k - 1])) &&
+      ends(texts[k - 1]) &&
+      !added.every(unseen);
     if (moved || !earlier || !same(earlier, line)) {
       open.line = line;
       open.since = now;
@@ -327,10 +374,7 @@ export function createTypingPrediction() {
     drop();
     const typed = all ? texts[k - 1].length : k > 0 ? added.length : 0;
     start(line, Math.min(typed, inFront.trimStart().length));
-    if (echoed) {
-      proven = true;
-      burned = false;
-    }
+    if (echoed) prove();
     replay(line, rest, now);
     return true;
   }
@@ -375,12 +419,14 @@ export function createTypingPrediction() {
     if (at) forget(barrier.after);
     barrier.at = asks(line, barrier) ? line : null;
   }
+  /** What Enter takes and a late picture can bring back. Behind a question, that picture is the question again. */
+  const taken = () => (foreign ? [] : steps.map((step) => step.line));
   /** Letters that the program had shown are gone, and the person didn't delete them. */
   function vanished(line: Line) {
     const last = steps.findLastIndex(({ shown }) => shown);
     return last >= 0 && !steps.slice(last).some((step) => same(step.line, line));
   }
-  /** Enter took them, though nobody said yet that the program has it. Without such a key it may be half a redraw. */
+  /** Enter took them, though nobody said yet that the program has it. Without that key it may be half a redraw. */
   function sent(line: Line, now: number) {
     if (!barrier) {
       oddSince ??= now;
@@ -388,17 +434,17 @@ export function createTypingPrediction() {
       return;
     }
     const unseen = steps.filter(({ shown }) => !shown).map(({ key }) => key);
-    late = steps.map((step) => step.line);
+    late = taken();
     drop();
     barrier.before = new Set([...barrier.before, ...unseen]);
+    if (line.agentBox) start(line);
     barrier.line = line;
     barrier.since = now;
     barrier.sent = !barrier.many && !barrier.letter;
-    follow(line, now);
   }
   /** The box is empty again after Enter, so what is typed since then stands in it. */
   function follow(line: Line, now: number) {
-    if (!barrier?.sent || barrier.handledAt === null || !trusted() || !empty(line)) return;
+    if (!barrier || !trusted()) return;
     const { after } = barrier;
     barrier = null;
     start(line);
@@ -422,27 +468,29 @@ export function createTypingPrediction() {
       const step = steps[k];
       // The program was faster than the word that it has the key.
       if (step.seq > handled) {
-        for (const earlier of steps.slice(0, k + 1)) earlier.shown = true;
+        // The same message as the last one: this can still be that one.
+        if (!late.some((one) => same(one, line)))
+          for (const earlier of steps.slice(0, k + 1)) earlier.shown = true;
         base = { ...base, row: line.row };
         oddSince = null;
         return;
       }
-      if (steps.slice(0, k + 1).some(({ key }) => NARROW.test(key) && !MASK.test(key))) {
-        proven = true;
-        burned = false;
-      }
-      if (step.handledAt !== null) lags = [...lags, now - step.handledAt].slice(-LAGS);
+      if (steps.slice(0, k + 1).some(({ key }) => proves(key))) prove();
+      // An empty line can as well be what Enter left, much later than this key.
+      const emptied = !!barrier?.enter && barrier.handledAt !== null && empty(line);
+      if (step.handledAt !== null && !emptied) lags = [...lags, now - step.handledAt].slice(-LAGS);
       oddSince = null;
       const held = barrier;
       barrier = null;
       replay(line, steps.slice(k + 1), now);
       barrier ??= held;
+      if (held?.enter && steps.length > 0) check(line, now);
       return;
     }
     const passed = barrier && barrier.handledAt !== null ? barrier : null;
     if (same(base, line)) {
       base = { ...base, row: line.row };
-      if (vanished(line)) return sent(line, now);
+      if ((!barrier || barrier.enter || barrier.letter) && vanished(line)) return sent(line, now);
       oddSince = null;
       // Enter can bring the empty line back, and nothing tells that from an answer that is late.
       if (
@@ -454,7 +502,7 @@ export function createTypingPrediction() {
       ) {
         if (now < passed.handledAt + settled()) return;
         const unseen = steps.map(({ key }) => key);
-        late = steps.map((step) => step.line);
+        late = taken();
         drop();
         if (trusted()) {
           barrier = null;
@@ -487,11 +535,25 @@ export function createTypingPrediction() {
     // Enter goes to an empty row first. What was typed before it stays, and nothing typed after it is drawn yet.
     const entered = !base.agentBox && barrier !== null && leftOf(line) === '';
     // Half a redraw has the beginning of what was or will be there. Anything else is another text, such as a question.
-    const begun = [base, ...steps.map((step) => step.line), ...late].some((one) =>
+    const begun = [...steps.map((step) => step.line), ...late].some((one) =>
       same({ ...one, col: line.col }, line),
     );
+    if (barrier?.enter && line.agentBox && line.col < base.col && empty(line))
+      return sent(line, now);
+    const last = steps[steps.length - 1].line;
+    // The key put something behind all that was typed, as Tab does.
+    if (barrier && line.col > last.col && same(last, { ...line, col: last.col })) {
+      drop();
+      barrier.line = line;
+      barrier.since = now;
+      return;
+    }
     if (!entered && (!begun || line.col < Math.min(floor, line.cells.length))) {
+      const signs = same(base, { ...line, col: base.col })
+        ? maskOf(line.cells.slice(base.col, line.col), steps.length)
+        : [];
       leave();
+      for (const sign of signs) masks.add(sign);
       away = false;
       return start(line);
     }
