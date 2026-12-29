@@ -186,9 +186,8 @@ export interface AppSettings {
   autoResumeMaxAttempts: number;
   autoResumeMessage: string;
   autoResumeVerifyMs: number;
-  // Behaviour: automatically relaunch sessions that were still running when the
-  // app was last closed ("stale" after restore). Default OFF — re-running an
-  // arbitrary command on startup can be destructive, so this must be opt-in.
+  // Behaviour: the engine starts the sessions again whose terminals were lost while they ran
+  // (apps/engine/domain/sessions-return.ts). Never one that would run a command again.
   autoRelaunchStale: boolean;
   // Behaviour: track the terminal's live working directory (via OSC escape sequences)
   // and re-root the Files + Changes views to it. Default ON.

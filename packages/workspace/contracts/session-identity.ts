@@ -186,6 +186,8 @@ export interface ServerExhaustion {
  */
 export const SERVER_FILE_VERSION = {
   'sessions.json': 1,
+  'sessions-return.json': 1,
+  'stopped-all.json': 1,
   'server-settings.json': 1,
   'projects.json': 1,
   'launchers.json': 1,

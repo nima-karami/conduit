@@ -7,6 +7,7 @@ import { watchDir, watchDirWhilePresent } from '@conduit/node-support/watch-dir'
 import { GIT_TIMEOUT } from '@conduit/protocol/git';
 import type { Principal } from '@conduit/protocol/network/access';
 import { HC_XDG_ISOLATED_ENV } from '@conduit/runtime/hc-cli';
+import { forgetStoppedAll, wasStoppedAll } from '@conduit/runtime/lifecycle/stopped-all';
 import { runAddDir } from '@conduit/workspace/add-dir-delivery';
 import { AgentRegistry } from '@conduit/workspace/agent-registry';
 import { atomicWriteFile, atomicWriteFileSync } from '@conduit/workspace/atomic-write';
@@ -166,6 +167,7 @@ import { ServerFolderHealth } from './folder-health';
 import { createLimitMonitor } from './limit-monitor';
 import { createLimitRulesSource } from './limit-rules-file';
 import { ServerSettingsStore } from './server-settings';
+import { createSessionsReturn } from './sessions-return';
 import { confineTranscriptPath, readTranscriptRange, readTranscriptSize } from './transcript-range';
 
 export type DomainLogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -307,6 +309,8 @@ export interface Domain {
    * every cold start waits for the first call, with no timeout.
    */
   adopted(terminals: readonly AdoptedTerminal[]): void;
+  /** The holder that has the terminals now, asked after every reconcile. */
+  holder(instance: string | undefined): void;
   /** Every `ui.presence`; W4 reads only the focus part (folder health recheck). */
   presence(windows: readonly WindowPresence[]): void;
   /** Every `term.resize`, besides C1 `resize`: a cold start's replay padding covers the pane's rows. */
@@ -599,6 +603,35 @@ export function createDomain(deps: DomainDeps): Domain {
   const exitCodes = new Map<string, number | null>();
   const pasteModes = new Map<string, PasteModeState>();
   const cwdScanners = new Map<string, CwdScanner>();
+
+  let onScreen: ReadonlySet<string> = new Set();
+  const comeBack = createSessionsReturn({
+    file: file('sessions-return.json'),
+    enabled: () => settings().autoRelaunchStale && settings().restoreSessions,
+    canReturn,
+    first: (ids) =>
+      ids.reduce((a, b) => {
+        if (onScreen.has(a) !== onScreen.has(b)) return onScreen.has(a) ? a : b;
+        return (mgr.get(b)?.lastActiveAt ?? 0) > (mgr.get(a)?.lastActiveAt ?? 0) ? b : a;
+      }),
+    start: (id) => relaunch([id], true, () => !deps.stopping()),
+    stopping: deps.stopping,
+    stopped: wasStoppedAll(userData) ? startup.sessions.map((s) => s.id) : [],
+    failed: (message, data) => log.warn('session', message, data),
+  });
+  /** An agent goes on with its conversation, a terminal is an empty shell. Anything else would run its command again. */
+  function canReturn(id: string): boolean {
+    const s = mgr.get(id);
+    if (!s || s.homeMissing || isLive(id) || starts.has(id) || factsOf(id).spawn !== 'none')
+      return false;
+    if (s.agentId.startsWith('shell:')) return true;
+    const def = effectiveDef(s, registry);
+    return (
+      !!s.conversationRef &&
+      !!def &&
+      !!identity.adapterFor(s, def.command)?.capabilities.exactResume
+    );
+  }
 
   let reconciled = false;
   let markReconciled: () => void = () => {};
@@ -1126,8 +1159,10 @@ export function createDomain(deps: DomainDeps): Domain {
         });
       } else mgr.setStatus(t.sessionId, 'exited');
     }
+    if (!reconciled) forgetStoppedAll(userData);
     reconciled = true;
     markReconciled();
+    comeBack.ready();
     changed();
   }
 
@@ -1196,6 +1231,7 @@ export function createDomain(deps: DomainDeps): Domain {
           reportedStatus: null,
         });
         if (mgr.get(e.sessionId)?.status !== 'running') mgr.setStatus(e.sessionId, 'running');
+        comeBack.running(e.sessionId, e.resumed === true);
         return;
       case 'unconfirmed':
         setFacts(e.sessionId, {
@@ -1226,9 +1262,12 @@ export function createDomain(deps: DomainDeps): Domain {
         });
         exitCodes.set(e.sessionId, e.code);
         setFacts(e.sessionId, { spawn: 'none', reportedStatus: null });
+        const comesBack = comeBack.exit(e.sessionId, e);
         // A restored session stays stale (F1.4.5) unless its agent quit on its own: a leftover kill
         // from Conduit's own stop, or a vanished PTY, must not read as "the agent exited" (CON-138).
         if (resumeFailed) recordResumeRefusal(e.sessionId, 'resume-unconfirmed');
+        // Never 'exited' then: the app closes an exited shell.
+        else if (comesBack) mgr.setStatus(e.sessionId, 'stale');
         else if (mgr.get(e.sessionId)?.status === 'running' || e.reason === 'exited') {
           mgr.setStatus(e.sessionId, 'exited');
         }
@@ -2015,6 +2054,7 @@ export function createDomain(deps: DomainDeps): Domain {
     await deps.launch.onSessionDeleted(id);
     void roleBriefs.onSessionDeleted(id);
     mgr.remove(id);
+    comeBack.closed(id);
     scopes.ended(id);
     endEpisode(id);
     for (const m of [facts, restartSeq, startRefusals, requestedSizes, exitCodes]) m.delete(id);
@@ -2731,7 +2771,11 @@ export function createDomain(deps: DomainDeps): Domain {
     },
     domain,
     adopted,
-    presence: (windows) => folders.presence(windows),
+    holder: comeBack.holder,
+    presence: (windows) => {
+      onScreen = new Set(windows.flatMap((window) => window.visibleSessionIds));
+      folders.presence(windows);
+    },
     reloadAgents,
     projectIds: () => ({
       ids: new Set(projectStore.list().map(({ id }) => id)),
@@ -2823,6 +2867,7 @@ export function createDomain(deps: DomainDeps): Domain {
     },
     dispose: async () => {
       disposed = true;
+      comeBack.dispose();
       unsubscribe();
       identity.dispose();
       timers.stop();

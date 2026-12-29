@@ -882,7 +882,10 @@ function RemoteSettingsPage({
   const heading = MACHINE_TABS.find(({ id }) => id === tab)?.label ?? 'General';
   const showFile = state.kind !== 'old' && (tab === 'agents' || tab === 'limits');
   const { values } = target;
-  const disabled = (key: RemoteKey) => state.kind !== 'ready' || target.status(key) === 'saving';
+  const disabled = (key: RemoteKey) =>
+    state.kind !== 'ready' ||
+    target.status(key) === 'saving' ||
+    (key === 'autoRelaunchStale' && !values.restoreSessions);
   const toggle = (
     key:
       | 'restoreSessions'
@@ -1756,13 +1759,10 @@ function General({
                   onChange={(v) => target.set('restoreSessions', v)}
                 />
               </Section>
-              <Section
-                title="Relaunch unfinished sessions on startup"
-                hint="Re-runs each session's command when the app opens. Turn on only if that is safe."
-              >
+              <Section title="Relaunch unfinished sessions on startup">
                 <Toggle
                   value={target.values.autoRelaunchStale}
-                  disabled={!serverConnected}
+                  disabled={!serverConnected || !target.values.restoreSessions}
                   onChange={(v) => target.set('autoRelaunchStale', v)}
                 />
               </Section>
