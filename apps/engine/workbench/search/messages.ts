@@ -1,3 +1,4 @@
+import { SEARCH_PATTERNS_MAX, SEARCH_TEXT_MAX } from '@conduit/workspace/content-search';
 import { z } from 'zod';
 
 const text = z.string().min(1),
@@ -50,12 +51,12 @@ export const searchMessages = z.discriminatedUnion('type', [
     requestId,
     scope,
     query: z.strictObject({
-      text: z.string(),
+      text: z.string().max(SEARCH_TEXT_MAX),
       matchCase: flag,
       wholeWord: flag,
       regex: flag,
-      include: z.string().optional(),
-      exclude: z.string().optional(),
+      include: z.string().max(SEARCH_PATTERNS_MAX).optional(),
+      exclude: z.string().max(SEARCH_PATTERNS_MAX).optional(),
     }),
   }),
 ]);
