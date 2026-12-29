@@ -9,6 +9,7 @@
     "./linux-recursive-watch": "./linux-recursive-watch.ts",
     "./log-file": "./log-file.ts",
     "./record-crashes": "./record-crashes.ts",
+    "./start-process": "./start-process.ts",
     "./trace": "./trace.ts",
     "./open-file-watcher": "./open-file-watcher.ts",
     "./workbench/session-folder-runtime": "./workbench/session-folder-runtime.ts",

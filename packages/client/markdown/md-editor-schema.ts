@@ -7,11 +7,12 @@ import {
 import { gfm } from '@milkdown/kit/preset/gfm';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { MarkdownNode } from '@milkdown/kit/transformer';
-import { $nodeSchema, $remark } from '@milkdown/kit/utils';
+import { $ctx, $nodeSchema, $remark } from '@milkdown/kit/utils';
+import type { Root } from 'mdast';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkMath from 'remark-math';
 import { takeBlockquoteAlert } from './md-alert-marker';
-import type { MdBlockKind } from './md-blocks';
+import { blocksOf, type MdBlock, type MdBlockKind } from './md-blocks';
 
 const frontmatter = $remark('md-frontmatter', () => remarkFrontmatter, ['yaml']);
 const math = $remark('md-math', () => remarkMath, { singleDollarTextMath: false });
@@ -148,10 +149,20 @@ function inlineHtmlEnd(children: MarkdownNode[], start: number): number {
   return start;
 }
 
-const viewerDialect = $remark('md-viewer-dialect', () => () => (root, file) => {
+/** The blocks of the text the editor parsed last, so that opening a file parses it once. */
+export const mdParsed = $ctx<{ text: string; blocks: MdBlock[] } | null, 'mdParsed'>(
+  null,
+  'mdParsed',
+);
+
+const viewerDialect = $remark('md-viewer-dialect', (ctx) => () => (root, file) => {
+  // First of all, while the tree is still as it was parsed.
+  // An empty text has no value at all.
+  const parsed = String(file.value ?? '');
+  ctx.set(mdParsed.key, { text: parsed, blocks: blocksOf(parsed, root as Root) });
   const definitions = new Map<string, MarkdownNode>();
   const footnotes = new Map<string, number>();
-  const text = String(file.value).replace(/^\uFEFF/, '');
+  const text = parsed.replace(/^\uFEFF/, '');
   const tree = root as MarkdownNode;
 
   function source(first: MarkdownNode, last = first) {
@@ -278,6 +289,7 @@ const removed = new Set([
 ]);
 
 export const markdownPreset = [
+  mdParsed,
   ...frontmatter,
   ...math,
   ...viewerDialect,

@@ -16,7 +16,7 @@ import { markSoftwareRendering } from '@conduit/client/rendering-mode';
 import type { ConnectNetworkPeer } from '@conduit/protocol/network/peer';
 import { createRoot } from 'react-dom/client';
 import { localhostCookies } from './localhost-cookies';
-import { connectWhenAvailable, watchChunks } from './recovery';
+import { cannotConnect, connectWhenAvailable, watchChunks } from './recovery';
 
 declare const CONDUIT_VERSION: string;
 const loadPeer = () =>
@@ -27,15 +27,14 @@ const loadPeer = () =>
   );
 /** Asked for now, so it downloads while the account is checked. A failure is told where it is used. */
 void loadPeer().catch(() => {});
-/** Under the start screen's logo, in the tagline's place; on the page, once that has gone. */
+/** Under the start screen's logo, in the tagline's place. It is gone once the app is there. */
+function startLine() {
+  const line = document.querySelector<HTMLElement>('#start p');
+  line?.setAttribute('role', 'status');
+  return line;
+}
 function tell(element: HTMLElement, text: string) {
-  const line = document.querySelector('#start p');
-  if (!line) {
-    element.textContent = text;
-    return;
-  }
-  line.setAttribute('role', 'status');
-  line.textContent = text;
+  (startLine() ?? element).textContent = text;
 }
 async function start(element: HTMLElement) {
   const client = await connectWhenAvailable(
@@ -126,5 +125,5 @@ const element = document.getElementById('root');
 if (!element) throw Error('Missing root element');
 void start(element).catch(() => {
   document.getElementById('start')?.dispatchEvent(new Event('still'));
-  tell(element, 'Conduit could not connect. Check your connection and reload this page.');
+  cannotConnect(startLine() ?? element, () => location.reload());
 });

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from '@conduit/node-support/start-process';
 import { app } from 'electron';
 
 // Chromium launches children with PR_SET_NO_NEW_PRIVS, so on Linux `app.relaunch()` yields a

@@ -13,6 +13,7 @@ import { paletteKey } from '../appearance/themes';
 import { post, subscribe } from '../bridge';
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { isPendingNativeFileDrag, matchNativeFileDrop } from '../drag-drop/native-file-drag';
+import { isNewestRead } from '../host/file-reads';
 import {
   IconCommand,
   IconCompare,
@@ -498,7 +499,8 @@ export function CodeViewer({
       if (
         msg.type === 'git:blameResult' &&
         msg.sessionId === sessionIdRef.current &&
-        msg.path === doc.path
+        msg.path === doc.path &&
+        isNewestRead(msg)
       ) {
         blameByLine = new Map(msg.lines.map((l) => [l.line, l]));
         blameRoot = msg.root;

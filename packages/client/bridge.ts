@@ -60,6 +60,7 @@ import { createBrowserReleases } from './host/browser-releases';
 import { browserSettings } from './host/browser-settings';
 import { createCloudSpaces } from './host/cloud-spaces';
 import { createDesktopHost } from './host/desktop-host';
+import { asRead } from './host/file-reads';
 import { mapShape } from './host/qualify-message';
 import {
   createLibraryCalls,
@@ -447,7 +448,7 @@ export function post(asked: WebviewToHost): void {
     if (msg.settings.osAttention !== initialSettings.osAttention)
       services?.notifications?.(msg.settings.osAttention);
     initialSettings = msg.settings;
-    browserSettings(services?.person).save(msg.settings);
+    browserSettings(services?.person).save(msg.settings, msg.changed);
     return;
   }
   if (releases) {
@@ -517,7 +518,7 @@ export function post(asked: WebviewToHost): void {
     }
     networkHost.post(msg);
   } else if (host) {
-    host.post(msg);
+    host.post(asRead(msg));
   } else if (!browserVersion) {
     void fakeShell().then((shell) => shell.post(msg));
   }

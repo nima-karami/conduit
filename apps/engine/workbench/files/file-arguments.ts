@@ -108,13 +108,19 @@ export const gitArguments = z.tuple([
 ]);
 
 export const fileMessages = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('readDir'), path: text, auto: z.boolean().optional() }),
+  z.strictObject({
+    type: z.literal('readDir'),
+    path: text,
+    auto: z.boolean().optional(),
+    asked: z.number().optional(),
+  }),
   z.strictObject({
     type: z.literal('readFile'),
     path: text,
     auto: z.boolean().optional(),
     requestId: z.number().optional(),
     parts: z.literal(true).optional(),
+    asked: z.number().optional(),
   }),
   z.strictObject({ type: z.literal('md:image'), requestId: z.number(), path: text }),
   z.strictObject({ type: z.literal('watchFiles'), paths: z.array(text) }),

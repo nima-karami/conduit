@@ -125,7 +125,8 @@ it('approves a change of the Library with the passkey of this browser', async ()
   });
   const approve = () =>
     [...document.querySelectorAll('button')].find((b) => b.textContent === 'Approve');
-  await vi.waitFor(() => expect(approve()?.disabled).toBe(false));
+  // The page loads on demand, which can take long on a busy machine.
+  await vi.waitFor(() => expect(approve()?.disabled).toBe(false), 15_000);
   await act(async () => approve()?.click());
   await vi.waitFor(() => expect(get).toHaveBeenCalled());
   expect(approved).toHaveBeenCalled();

@@ -536,6 +536,8 @@ export type HostToWebview =
       terminalSubmit?: true;
       /** The remote Engine answers `readTree`, and `readDiff` with `maxBytes`. */
       readsAhead?: true;
+      /** The remote Engine takes `asked` with `readFile`, `readDir` and `git:blame`, and says it back. An older one refuses it. */
+      readsAsked?: true;
       /** The remote Engine answers `readFile` with `parts`, and serves this many of them at once. */
       fileParts?: number;
       /** The pseudoconsole of a remote Engine's terminals, null where it has none. An older one says nothing. */
@@ -584,12 +586,15 @@ export type HostToWebview =
       entries: DirEntryDTO[];
       error?: string;
       unread?: true;
+      asked?: number;
       times?: LoadTimes;
     }
   | {
       type: 'fileContent';
       doc: FileContentDTO;
       requestId?: number;
+      /** Missing from an Engine that is older than this. */
+      asked?: number;
       times?: LoadTimes;
       /** The doc is still without its image or PDF. Only for who asked with `parts`. */
       first?: FirstPart;
@@ -656,6 +661,7 @@ export type HostToWebview =
       lines: BlameLine[];
       root?: string;
       error?: string;
+      asked?: number;
     }
   // Reviewed marks from userData/review-marks.json. A LIST of per-repo slices: every repo on the
   // first push after load — including none at all, which is what opens the renderer's mark
@@ -1327,9 +1333,17 @@ export type WebviewToHost =
   | { type: 'project:delete'; id: string; requestId: number }
   | { type: 'project:reorder'; ids: string[] }
   // `auto`: the app reads again by itself, so nobody is told when it fails. See contracts/sent-by.ts.
-  | { type: 'readDir'; path: string; auto?: boolean }
+  | { type: 'readDir'; path: string; auto?: boolean; asked?: number }
   // `parts`: a large image or PDF may come in parts. Only for an Engine that said `fileParts`.
-  | { type: 'readFile'; path: string; auto?: boolean; requestId?: number; parts?: true }
+  // `asked`: comes back in the answer. See host/file-reads.ts in the client.
+  | {
+      type: 'readFile';
+      path: string;
+      auto?: boolean;
+      requestId?: number;
+      parts?: true;
+      asked?: number;
+    }
   // The full set of files currently open in editor/markdown tabs. The host watches them
   // and emits `fileChanged` when one changes on disk. Sent (and re-sent) whenever the set
   // changes; an empty array clears all watches. See packages/node-support/open-file-watcher.ts.
@@ -1373,7 +1387,7 @@ export type WebviewToHost =
     }
   // Blame one open file (absolute `path`). The host resolves the session's git root, asserts
   // the path is inside it + tracked, then replies with a single `git:blameResult`.
-  | { type: 'git:blame'; sessionId: string; path: string }
+  | { type: 'git:blame'; sessionId: string; path: string; asked?: number }
   // The HEAD version of one open file (absolute `path`). The host resolves the repo from the
   // FILE's own directory (like git:blame), asserts containment, caps at 2 MB and LF-normalises.
   | { type: 'git:headBlob'; path: string; requestId: number }
@@ -1555,7 +1569,8 @@ export type WebviewToHost =
   | { type: 'changes:subscribe'; sessionIds: string[] }
   // Explicit Retry of one repo's read; the host checks `root` against the session's repos.
   | { type: 'repo:refresh'; sessionId: string; root: string }
-  | { type: 'updateSettings'; settings: AppSettings }
+  // `changed`: only these keys count, so a window that has not heard of another one's change can't revert it.
+  | { type: 'updateSettings'; settings: AppSettings; changed?: (keyof AppSettings)[] }
   // Key-scoped and sent at once, so a stale window can't revert another window's change (D7). The
   // host forwards only the server's keys (SERVER_SETTINGS_KEYS); C2 imports this file, not the reverse.
   | { type: 'updateServerSettings'; patch: Partial<ServerSettings>; requestId: number }

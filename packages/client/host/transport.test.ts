@@ -1,5 +1,6 @@
 import { type Channel, ChannelClosed, createChannels } from '@conduit/protocol/network/channel';
 import type { NetworkEvent } from '@conduit/protocol/network/directory';
+import { networkErrorCode } from '@conduit/protocol/network/result';
 import { DOWNLOAD_CHUNK_BYTES } from '@conduit/workspace/contracts/download';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import type { WebviewToHost } from '@conduit/workspace/protocol';
@@ -16,6 +17,7 @@ function setup(
   here: string | null = null,
   machineListed = true,
   owner = false,
+  log?: Parameters<typeof createTransport>[0]['log'],
 ) {
   let event: (e: NetworkEvent) => void = () => {};
   const received = vi.fn();
@@ -37,17 +39,19 @@ function setup(
       throw Error();
     },
   });
-  const open = vi.fn(async (_to: string, kind: Channel['kind'], name: string) =>
-    client.open(kind, name),
-  );
+  const opens = async (_to: string, kind: Channel['kind'], name: string) => client.open(kind, name);
+  const open = vi.fn(opens);
   const closeViews = vi.fn();
   const terminal = vi.fn();
   const closeSession = vi.fn();
+  const askDirectory = vi.fn();
   const left = vi.fn();
   const offState = vi.fn(),
     offEvent = vi.fn();
   let change = () => {};
   const transport = createTransport({
+    log,
+    askDirectory,
     terminal,
     closeSession,
     left,
@@ -78,9 +82,11 @@ function setup(
     received,
     closed,
     open,
+    opens,
     closeViews,
     terminal,
     closeSession,
+    askDirectory,
     offState,
     offEvent,
     closeChannels() {
@@ -482,7 +488,11 @@ it.each(['locked', 'disabled', 'signed-out'])('closes open work on %s', async (k
   expect(s.closed).toHaveBeenCalledTimes(1);
   if (kind === 'signed-out')
     expect(s.closeViews).not.toHaveBeenCalledWith(machine, 'You no longer have access');
-  else expect(s.closeViews).toHaveBeenCalledWith(machine, 'You no longer have access');
+  else
+    expect(s.closeViews).toHaveBeenCalledWith(
+      machine,
+      reason(kind === 'disabled' ? 'remote_off' : 'no_access'),
+    );
 });
 it('returns a network failure for offline machine settings', async () => {
   expect(await setup(true, null, false).transport.calls(machine).machine.settings()).toEqual({
@@ -985,6 +995,77 @@ it('retries only the lost terminal and keeps the healthy channel', async () => {
   expect(s.open).toHaveBeenLastCalledWith(machine, 'terminal', 'one');
   s.transport.close();
 });
+describe('after a sleep, while the person is still signed in', () => {
+  const attaches = (s: ReturnType<typeof setup>) =>
+    s.received.mock.calls.filter(([m]) => m.t === 'attach').length;
+  it.each(['signed_out', 'timeout', 'stale', 'limit', 'expired'] as const)(
+    'a terminal refused with %s comes back by itself',
+    async (code) => {
+      vi.useFakeTimers();
+      const s = setup();
+      s.open.mockRejectedValueOnce(new ChannelClosed(code));
+      s.transport.post({ ...start, sessionId });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(attaches(s)).toBe(0);
+      expect(s.terminal).not.toHaveBeenCalledWith(sessionId, { t: 'refused', error: 'signed_out' });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(attaches(s)).toBe(1);
+      s.transport.close();
+    },
+  );
+  it('a terminal that was still opening comes back when its workbench is refused', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    const opening = Promise.withResolvers<Channel>();
+    s.open.mockImplementationOnce(() => opening.promise);
+    s.transport.post({ ...start, sessionId });
+    s.open.mockRejectedValueOnce(new ChannelClosed('signed_out'));
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(1);
+    opening.reject(new ChannelClosed('signed_out'));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(attaches(s)).toBe(1);
+    expect(errorsOf(s)).toEqual([]);
+    expect(s.received.mock.calls.some(([m]) => m.post?.type === 'visible')).toBe(true);
+    s.transport.close();
+  });
+  it('writes once why the line to a machine went, and who said so', async () => {
+    vi.useFakeTimers();
+    const log = { info: vi.fn(), warn: vi.fn(), debug: vi.fn() };
+    const s = setup(true, null, true, false, log);
+    s.open.mockRejectedValueOnce(new ChannelClosed('signed_out'));
+    s.open.mockRejectedValueOnce(new ChannelClosed('signed_out'));
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(3000);
+    const lost = 'The connection to another machine was lost';
+    expect(log.warn.mock.calls).toEqual([
+      ['network', lost, { connectionId: undefined, result: 'signed_out', by: 'opening' }],
+    ]);
+    expect(log.debug).toHaveBeenCalledOnce();
+    const ch: Channel = s.received.mock.calls[0][1];
+    ch.close('remote_off');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log.warn.mock.lastCall).toEqual([
+      'network',
+      'The connection to another machine ended',
+      { connectionId: ch.connectionId, result: 'remote_off', by: 'channel' },
+    ]);
+    s.transport.close();
+  });
+  it('a real sign-out closes everything at once and nothing comes back', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    s.transport.post({ ...start, sessionId });
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(1);
+    const opened = s.open.mock.calls.length;
+    s.event({ t: 'signed-out' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.closed).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(s.open).toHaveBeenCalledTimes(opened);
+  });
+});
 it('retries workbench alone after 500 ms and backs off on failure', async () => {
   const s = setup();
   await attach(s);
@@ -1160,6 +1241,12 @@ it.each(['machine_needs_update', 'limit', 'invalid'] as const)(
         { type: 'error', message: expect.stringContaining('Update') },
         machine,
       );
+      // Updated without ever going away.
+      const answered = letsIn(s);
+      await vi.advanceTimersByTimeAsync(300_000);
+      await answered();
+      expect(s.open).toHaveBeenCalledTimes(2);
+      expect(s.emit.mock.calls.filter(([m]) => m.type === 'error')).toHaveLength(1);
     }
     s.transport.close();
   },
@@ -1806,8 +1893,8 @@ it('an agent opened before its machine has heard of the new access comes once it
   expect(await attached).toBe(true);
   s.transport.close();
 });
-const refuses = (s: ReturnType<typeof setup>) =>
-  s.received.mockImplementation((_msg, ch: Channel) => ch.close('no_access'));
+const refuses = (s: ReturnType<typeof setup>, code: 'no_access' | 'remote_off' = 'no_access') =>
+  s.received.mockImplementation((_msg, ch: Channel) => ch.close(code));
 /**
  * From now on the machine has heard of the access. Returns the wait for its answers to arrive: closing a
  * channel rejects what is still on its way, so a test waits before it closes one.
@@ -1914,14 +2001,14 @@ describe('an agent on screen whose machine refused for half a minute', () => {
     expect(errorsOf(s)).toEqual([]);
     s.transport.close();
   });
-  it('asks once for each directory that brings nothing new, not for another half minute', async () => {
+  it('asks once more for the first directory after it, and not for changes elsewhere', async () => {
     const s = await dead();
     const asked = s.open.mock.calls.length;
-    for (let i = 1; i <= 3; i++) {
+    for (let second = 0; second < 240; second++) {
       s.transport.refresh(shared());
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(s.open).toHaveBeenCalledTimes(asked + i);
+      await vi.advanceTimersByTimeAsync(1000);
     }
+    expect(s.open).toHaveBeenCalledTimes(asked + 1);
     s.transport.close();
   });
   it.each<[string, (s: ReturnType<typeof setup>) => void]>([
@@ -2020,12 +2107,81 @@ describe('a terminal whose machine refuses the first try after a reconnect', () 
     });
     s.state(true);
     s.transport.refresh(shared());
+    // One no can pass: the machine may have started just now.
     await vi.advanceTimersByTimeAsync(10_000);
+    expect(s.closeSession).not.toHaveBeenCalled();
+    expect(s.askDirectory).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(s.closeSession).toHaveBeenCalledExactlyOnceWith(sessionId, 'You no longer have access');
     s.transport.close();
   });
+  it.each(['no_access', 'limit'] as const)(
+    'is asked for no more often after %s because the directory changes elsewhere',
+    async (code) => {
+      async function asked(changes: boolean) {
+        const s = await running();
+        s.received.mockImplementation((msg, ch: Channel) => {
+          if (msg.t === 'attach') ch.close(code);
+          else
+            void ch.send(JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one' }] } }));
+        });
+        s.state(true);
+        s.transport.refresh(shared());
+        for (let second = 0; second < 20; second++) {
+          await vi.advanceTimersByTimeAsync(1000);
+          if (changes) s.transport.refresh(shared());
+        }
+        expect(s.closeSession).not.toHaveBeenCalled();
+        s.transport.close();
+        return terminals(s).length;
+      }
+      const quiet = await asked(false);
+      expect(quiet).toBeGreaterThan(2);
+      expect(await asked(true)).toBe(quiet);
+    },
+  );
+  it.each(['the line dropped', 'the computer slept'])(
+    'is not closed for a second refusal long after the first, when %s in between',
+    async (what) => {
+      const s = await running();
+      s.received.mockImplementation((msg, ch: Channel) => {
+        if (msg.t === 'attach') ch.close('no_access');
+        else
+          void ch.send(JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one' }] } }));
+      });
+      s.state(true);
+      s.transport.refresh(shared());
+      await vi.advanceTimersByTimeAsync(400);
+      expect(terminals(s).length).toBeGreaterThan(0);
+      if (what === 'the line dropped') {
+        s.state(false);
+        await vi.advanceTimersByTimeAsync(600_000);
+        s.state(true);
+        s.transport.refresh(shared());
+      } else vi.setSystemTime(Date.now() + 600_000);
+      const before = terminals(s).length;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(terminals(s).length).toBeGreaterThan(before);
+      expect(s.closeSession).not.toHaveBeenCalled();
+      s.transport.close();
+    },
+  );
+  it('is asked for less and less while the machine is at its limit', async () => {
+    const s = await running();
+    s.received.mockImplementation((msg, ch: Channel) => {
+      if (msg.t === 'attach') ch.close('limit');
+      else void ch.send(JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one' }] } }));
+    });
+    s.state(true);
+    s.transport.refresh(shared());
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(terminals(s).length).toBeGreaterThan(15);
+    expect(terminals(s).length).toBeLessThan(40);
+    expect(s.closeSession).not.toHaveBeenCalled();
+    s.transport.close();
+  });
 });
-it('a machine that had let the person in and refuses them now has taken it back', async () => {
+it('a machine that had let the person in and refuses them now has taken it back once the directory says so', async () => {
   const s = setup();
   s.transport.refresh(shared());
   s.transport.post({ type: 'visible', ids: [sessionId] });
@@ -2033,9 +2189,56 @@ it('a machine that had let the person in and refuses them now has taken it back'
   const [, ch] = s.received.mock.calls[0];
   await ch.send(JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one' }] } }));
   ch.close('no_access');
-  await vi.waitFor(() =>
-    expect(s.closeViews).toHaveBeenCalledExactlyOnceWith(machine, 'You no longer have access'),
-  );
+  await vi.waitFor(() => expect(s.askDirectory).toHaveBeenCalledOnce());
+  expect(s.closeViews).not.toHaveBeenCalled();
+  s.transport.refresh({ machines: [], sessions: [] });
+  expect(s.closeViews).toHaveBeenCalledExactlyOnceWith(machine, 'You no longer have access');
+});
+it.each(['no_access', 'remote_off'] as const)(
+  'one %s from a machine the directory still lists closes nothing, and everything comes back',
+  async (code) => {
+    vi.useFakeTimers();
+    const s = setup();
+    letsIn(s);
+    s.transport.refresh(shared());
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    s.transport.post({ type: 'changes:subscribe', sessionIds: [sessionId] });
+    s.transport.post({ ...start, sessionId });
+    await vi.advanceTimersByTimeAsync(1);
+    const [, workbench] = s.received.mock.calls.find(([m]) => m.post) ?? [];
+    const [, terminal] = s.received.mock.calls.find(([m]) => m.t === 'attach') ?? [];
+    silent(s);
+    s.transport.post({ type: 'term:input', sessionId, data: 'kept' });
+    await vi.advanceTimersByTimeAsync(1);
+    refuses(s, code);
+    terminal.close(code);
+    workbench.close(code);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(unsent(s).join('')).toBe('kept');
+    s.received.mockClear();
+    letsIn(s);
+    // The answer to the question that the refusal made this window ask the Cloud.
+    s.transport.refresh(shared());
+    await vi.advanceTimersByTimeAsync(5000);
+    const asked = s.received.mock.calls.map(([m]) => m.t ?? m.post.type);
+    expect(asked).toEqual(expect.arrayContaining(['attach', 'visible', 'changes:subscribe']));
+    expect(s.closeViews).not.toHaveBeenCalled();
+    expect(s.closeSession).not.toHaveBeenCalled();
+    s.transport.close();
+  },
+);
+it('a machine that had let the person in and goes on refusing is still asked now and then', async () => {
+  vi.useFakeTimers();
+  const s = await switchedOff('no_access');
+  s.transport.post({ type: 'visible', ids: [sessionId] });
+  s.open.mockRejectedValue(new ChannelClosed('no_access'));
+  await vi.advanceTimersByTimeAsync(600_000);
+  const tries = s.open.mock.calls.length;
+  expect(tries).toBeGreaterThan(15);
+  expect(tries).toBeLessThan(40);
+  expect(errorsOf(s)).toHaveLength(1);
+  expect(s.closeViews).not.toHaveBeenCalled();
+  s.transport.close();
 });
 it('says that an action did not happen while the machine has not heard yet, and asks for a file again', async () => {
   vi.useFakeTimers();
@@ -2052,6 +2255,8 @@ it('says that an action did not happen while the machine has not heard yet, and 
   expect(said).not.toContain('no longer have access');
   s.transport.close();
 });
+/** Without news, a machine that goes on refusing is asked once in this time, however often a view asks. */
+const ASKED_AGAIN_MS = 5 * 60_000;
 it('a view that keeps asking a machine that refuses gets a plain answer in the end', async () => {
   vi.useFakeTimers();
   const s = setup();
@@ -2061,10 +2266,10 @@ it('a view that keeps asking a machine that refuses gets a plain answer in the e
   await vi.advanceTimersByTimeAsync(120_000);
   const asked = s.received.mock.calls.length;
   expect(asked).toBeLessThan(13);
-  await vi.advanceTimersByTimeAsync(600_000);
-  expect(s.received).toHaveBeenCalledTimes(asked);
-  expect(vi.getTimerCount()).toBe(0);
+  await vi.advanceTimersByTimeAsync(2 * ASKED_AGAIN_MS);
+  expect(s.received.mock.calls.length - asked).toBeLessThanOrEqual(2);
   s.transport.close();
+  expect(vi.getTimerCount()).toBe(0);
 });
 it('believes a refusal at once where the directory gives no access', async () => {
   const s = setup();
@@ -2342,8 +2547,8 @@ describe('a question on a machine where nothing is open', () => {
       received.mock.lastCall?.[1].close(reason);
       await settled();
       transport.refresh(directory(row('needs_you')));
+      await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));
       await settled();
-      expect(open).toHaveBeenCalledTimes(2);
       await say(received, { type: 'mcp:asksSnapshot', asks: [ask] });
       await settled();
       expect(emit).toHaveBeenLastCalledWith(
@@ -2355,7 +2560,7 @@ describe('a question on a machine where nothing is open', () => {
     },
   );
 
-  it('is given up without a word on a machine that refuses, until something changes', async () => {
+  it('is asked for now and then, without a word, on a machine that refuses, until nobody needs it', async () => {
     vi.useFakeTimers();
     const { transport, open, emit, received } = setup(true, here);
     received.mockImplementation((_body, ch: Channel) => ch.close('no_access'));
@@ -2363,14 +2568,15 @@ describe('a question on a machine where nothing is open', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     const tries = open.mock.calls.length;
     expect(tries).toBeLessThan(15);
-    await vi.advanceTimersByTimeAsync(600_000);
-    expect(open).toHaveBeenCalledTimes(tries);
+    await vi.advanceTimersByTimeAsync(2 * ASKED_AGAIN_MS);
+    const later = open.mock.calls.length;
+    expect(later - tries).toBeLessThanOrEqual(2);
     expect(types(emit)).not.toContain('error');
     transport.refresh(directory(row('working')));
-    await vi.advanceTimersByTimeAsync(600_000);
+    await vi.advanceTimersByTimeAsync(2 * ASKED_AGAIN_MS);
     transport.refresh(directory(row('working')));
     await vi.advanceTimersByTimeAsync(1000);
-    expect(open).toHaveBeenCalledTimes(tries);
+    expect(open).toHaveBeenCalledTimes(later);
   });
 
   it('says nothing of a machine that is too old or full', async () => {
@@ -2599,13 +2805,16 @@ it.each(['remote_off', 'no_access'] as const)(
     expect(await s.transport.attachSession(sessionId, 'person')).toBe(true);
     await answered();
     s.received.mock.calls[0][1].close(code);
-    await vi.waitFor(() => expect(s.closeViews).toHaveBeenCalledOnce());
-    // Nothing but the click dials again.
+    await settled();
+    // Nothing but the click dials again at once.
     const dials = s.open.mock.calls.length;
     s.transport.refresh(view);
     await settled();
     expect(s.open).toHaveBeenCalledTimes(dials);
+    s.received.mockClear();
     expect(await s.transport.attachSession(sessionId, 'person')).toBe(true);
+    // The agent is still on screen, so only the call shows that the click reached the machine.
+    await vi.waitFor(() => expect(s.received).toHaveBeenCalled());
     await answered();
     s.transport.close();
   },
@@ -2617,10 +2826,12 @@ it('a click on a machine whose remote access is still off is refused again', asy
   await s.transport.attachSession(sessionId, 'person');
   await answered();
   s.received.mock.calls[0][1].close('remote_off');
-  await vi.waitFor(() => expect(s.closeViews).toHaveBeenCalledOnce());
+  await settled();
   s.open.mockRejectedValue(new ChannelClosed('remote_off'));
-  expect(await s.transport.attachSession(sessionId, 'person')).toBe(false);
-  expect(s.closeViews).toHaveBeenCalledTimes(2);
+  // The one that was open is still shown, and says so in its place.
+  const other = qualify(machine, 'two');
+  expect(await s.transport.attachSession(other, 'person')).toBe(false);
+  expect(s.closeViews).not.toHaveBeenCalled();
   s.transport.close();
 });
 
@@ -2633,7 +2844,7 @@ async function switchedOff(code: 'remote_off' | 'no_access' = 'remote_off') {
   await s.transport.attachSession(sessionId, 'person');
   await answered();
   s.received.mock.calls[0][1].close(code);
-  await vi.waitFor(() => expect(s.closeViews).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(s.askDirectory).toHaveBeenCalledOnce());
   s.received.mockClear();
   s.open.mockClear();
   return { ...s, answered };
@@ -2641,6 +2852,156 @@ async function switchedOff(code: 'remote_off' | 'no_access' = 'remote_off') {
 const repo: WebviewToHost = { type: 'openRepo', path: qualify(machine, '/w'), agentId: 'shell' };
 const sentTo = (s: ReturnType<typeof setup>) =>
   s.received.mock.calls.map(([body]) => body.post?.type ?? body.call);
+it.each([
+  ['is off', 'remote_off', true, ASKED_AGAIN_MS],
+  ['is off, at the first try', 'remote_off', false, ASKED_AGAIN_MS],
+  // It let them in before, so it is more likely to do so again soon.
+  ['has no access for them, after it had let them in', 'no_access', true, 30_000],
+  ['has no access for them, at the first try', 'no_access', false, ASKED_AGAIN_MS],
+] as const)(
+  'a machine that says it %s is not dialled more often for views that go on asking',
+  async (_label, code, letInBefore, pause) => {
+    vi.useFakeTimers();
+    const s = letInBefore ? await switchedOff(code) : setup();
+    s.open.mockRejectedValue(new ChannelClosed(code));
+    if (!letInBefore) s.transport.refresh(shared());
+    const calls = s.transport.calls(machine);
+    const views = () => {
+      s.transport.post({ type: 'visible', ids: [sessionId] });
+      s.transport.post({ type: 'readDir', path: qualify(machine, '/w'), auto: true });
+      void calls.folders.list({ path: null, hidden: false });
+      void calls.machine.settings().catch(() => {});
+      void calls.config({ op: 'launchers.get' });
+      void calls.permissions({ op: 'native.get' });
+    };
+    const goOn = async (ms: number) => {
+      for (let time = 0; time < ms; time += 2000) {
+        views();
+        await vi.advanceTimersByTimeAsync(2000);
+      }
+    };
+    // It has its half minute first.
+    await goOn(60_000);
+    const settled = s.open.mock.calls.length;
+    await goOn(2 * ASKED_AGAIN_MS);
+    const more = s.open.mock.calls.length - settled;
+    expect(more).toBeGreaterThan(0);
+    expect(more).toBeLessThanOrEqual((2 * ASKED_AGAIN_MS) / pause);
+    // News of the machine is another matter.
+    const before = s.open.mock.calls.length;
+    s.transport.refresh(shared());
+    await vi.advanceTimersByTimeAsync(1);
+    if (code === 'remote_off') expect(s.open).toHaveBeenCalledTimes(before + 1);
+    s.transport.close();
+  },
+);
+describe('a machine that says no for a while and changes its mind, when no news comes and nobody clicks', () => {
+  it.each(
+    [
+      ['off for 5 seconds', 'remote_off', false, 5000],
+      ['refused for 20 seconds after the line was lost', 'no_access', true, 20_000],
+      ['refused for a minute after the line was lost', 'no_access', true, 60_000],
+      ['refused for ten minutes after the line was lost', 'no_access', true, 600_000],
+    ].flatMap(([label, ...rest]) => [
+      [`${label}, while views ask`, ...rest, true],
+      [`${label}, while nothing asks`, ...rest, false],
+    ]) as [string, 'remote_off' | 'no_access', boolean, number, boolean][],
+  )('%s', async (_label, code, lineLost, ms, viewsAsk) => {
+    vi.useFakeTimers();
+    const s = setup();
+    let answered = letsIn(s);
+    s.transport.refresh(shared());
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(100);
+    await answered();
+    if (lineLost) {
+      s.state(false);
+      await vi.advanceTimersByTimeAsync(45_000);
+      s.open.mockRejectedValue(new ChannelClosed(code));
+      s.state(true);
+    } else {
+      s.open.mockRejectedValue(new ChannelClosed(code));
+      s.received.mock.calls[0][1].close(code);
+    }
+    const pass = async (time: number) => {
+      for (let done = 0; done < time; done += 1000) {
+        if (viewsAsk)
+          s.transport.post({ type: 'readDir', path: qualify(machine, '/w'), auto: true });
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+    };
+    await pass(ms);
+    s.open.mockReset();
+    s.open.mockImplementation(s.opens);
+    answered = letsIn(s);
+    s.emit.mockClear();
+    await pass(ASKED_AGAIN_MS + 5000);
+    await answered();
+    expect(s.emit.mock.calls.some(([m]) => m.type === 'state' && m.sessions.length === 1)).toBe(
+      true,
+    );
+    s.transport.close();
+  });
+  it('is reached at once by a click on an agent that is still on screen', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    let answered = letsIn(s);
+    s.transport.refresh(shared());
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(100);
+    await answered();
+    s.open.mockRejectedValue(new ChannelClosed('remote_off'));
+    s.received.mock.calls[0][1].close('remote_off');
+    await vi.advanceTimersByTimeAsync(10_000);
+    s.open.mockReset();
+    s.open.mockImplementation(s.opens);
+    answered = letsIn(s);
+    s.received.mockClear();
+    expect(await s.transport.attachSession(sessionId, 'person')).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.received).toHaveBeenCalled();
+    await answered();
+    s.transport.close();
+  });
+});
+describe('a machine that rests after its no', () => {
+  it('is asked at once when it comes back, for a person who only has an agent of it', async () => {
+    vi.useFakeTimers();
+    const s = setup(true, null, false);
+    const row = (online: boolean) => ({
+      machines: [],
+      sessions: [{ ...sessionShare('one'), online }],
+    });
+    s.open.mockRejectedValue(new ChannelClosed('remote_off'));
+    s.transport.refresh(row(true));
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(1000);
+    s.transport.refresh(row(true));
+    await vi.advanceTimersByTimeAsync(10_000);
+    s.transport.refresh(row(false));
+    await vi.advanceTimersByTimeAsync(10_000);
+    s.open.mockClear();
+    s.transport.refresh(row(true));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.open).toHaveBeenCalled();
+    s.transport.close();
+  });
+  it('is asked when a person opens something for it, and again by itself after another no', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    s.open.mockRejectedValue(new ChannelClosed('remote_off'));
+    s.transport.refresh(shared());
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(10_000);
+    s.open.mockClear();
+    s.transport.personAsks(machine);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.open).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(ASKED_AGAIN_MS);
+    expect(s.open).toHaveBeenCalledTimes(2);
+    s.transport.close();
+  });
+});
 it('sends New agent to a machine that had said it was off', async () => {
   const s = await switchedOff();
   s.transport.post(repo);
@@ -2689,7 +3050,7 @@ it('keeps a machine the directory removed blocked for what a person asks', async
   await s.answered();
   s.transport.close();
 });
-it.each(['remote_off', 'no_access', 'signed_out'] as const)(
+it.each(['remote_off', 'no_access'] as const)(
   'raises a dialog over an unanswered folder read at %s only when a person asked for it',
   async (code) => {
     for (const auto of [true, false]) {
@@ -2709,7 +3070,9 @@ const attachNotices = (s: ReturnType<typeof setup>) =>
 it('says remote access is off when a click finds it still off', async () => {
   const s = await switchedOff();
   s.open.mockRejectedValue(new ChannelClosed('remote_off'));
-  expect(await s.transport.attachSession(sessionId, 'person')).toBe(false);
+  // The one that was open is still shown, and says so in its place.
+  const other = qualify(machine, 'two');
+  expect(await s.transport.attachSession(other, 'person')).toBe(false);
   expect(attachNotices(s)).toEqual([reason('remote_off')]);
   await s.answered();
   s.transport.close();
@@ -2888,6 +3251,20 @@ it('asks only a machine that is connected and can for a tree, and never connects
   s.transport.close();
 });
 
+it('numbers a read only for a machine that takes the number: an older one refuses it', async () => {
+  const s = setup();
+  const reads = () =>
+    s.received.mock.calls.flatMap(([{ post }]) => (post?.type === 'readFile' ? [post] : []));
+  const read = () => s.transport.post({ type: 'readFile', path: qualify(machine, '/a.md') });
+  read();
+  await vi.waitFor(() => expect(reads()).toEqual([{ type: 'readFile', path: '/a.md' }]));
+  const channel: Channel = s.received.mock.calls[0][1];
+  const state = { type: 'state', sessions: [{ id: 'one' }], readsAsked: true };
+  await channel.send(JSON.stringify({ message: state }));
+  read();
+  await vi.waitFor(() => expect(reads()[1]).toMatchObject({ asked: expect.any(Number) }));
+  s.transport.close();
+});
 it('opens a large image in parts only on a machine that serves them, and waits while parts come', async () => {
   const s = setup();
   const path = '/work/a.png';
@@ -2959,5 +3336,51 @@ it('asks for an image on a new connection once the list has told how, and not wh
   expect(posts().some(({ path }) => path === '/late.png')).toBe(false);
   await vi.advanceTimersByTimeAsync(2000);
   await vi.waitFor(() => expect(posts()).toContainEqual({ type: 'readFile', path: '/late.png' }));
+  s.transport.close();
+});
+
+describe('a code that is answered once and never again', () => {
+  // The machine speaks for its own agent, and with the last one the terminal is still attached.
+  const says = networkErrorCode.options.filter(
+    (code) => code !== 'session_ended' && code !== 'controlled_by_other',
+  );
+  it.each(says)(
+    '%s: the terminal and the workbench come back, and nothing is lost',
+    async (code) => {
+      vi.useFakeTimers();
+      const s = setup();
+      letsIn(s);
+      s.transport.refresh(shared());
+      s.transport.post({ type: 'visible', ids: [sessionId] });
+      s.transport.post({ ...start, sessionId });
+      await vi.advanceTimersByTimeAsync(1);
+      const [, workbench] = s.received.mock.calls.find(([m]) => m.post) ?? [];
+      const [, terminal] = s.received.mock.calls.find(([m]) => m.t === 'attach') ?? [];
+      silent(s);
+      s.transport.post({ type: 'term:input', sessionId, data: 'kept' });
+      await vi.advanceTimersByTimeAsync(1);
+      s.received.mockClear();
+      letsIn(s);
+      terminal.close(code);
+      workbench.close(code);
+      await vi.advanceTimersByTimeAsync(1000);
+      s.transport.refresh(shared());
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      const asked = s.received.mock.calls.map(([m]) => m.t ?? m.post?.type);
+      expect(asked).toEqual(expect.arrayContaining(['attach', 'visible']));
+      expect(unsent(s).join('')).toBe('kept');
+      expect(s.closeViews).not.toHaveBeenCalled();
+      expect(s.closeSession).not.toHaveBeenCalled();
+      s.transport.close();
+    },
+  );
+});
+it('goes on saying that remote access is off once the directory has said so', async () => {
+  const s = setup();
+  s.transport.refresh({ machines: [{ ...entry, remoteAccess: false }], sessions: [] });
+  const failed = s.transport.calls(machine).config({ op: 'launchers.rescan' });
+  expect(await failed).toMatchObject({ message: 'Remote access is off on that machine' });
+  s.transport.post({ ...start, sessionId });
+  expect(s.terminal).toHaveBeenLastCalledWith(sessionId, { t: 'refused', error: 'remote_off' });
   s.transport.close();
 });

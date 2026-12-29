@@ -148,6 +148,19 @@ export function createLedClose(d: LedCloseDeps) {
 
   return {
     wayTo,
+    /** For an agent on another machine: every step up to it is recorded here. */
+    isBelow(lead: { machine: string; session: string; own: boolean }, session: string): boolean {
+      const seen = new Set<string>();
+      let at = session;
+      while (lead.own && d.exists(at) && !seen.has(at) && seen.size < TASK_CHAIN_MAX) {
+        seen.add(at);
+        const up = leadHere(at);
+        if (!up) return false;
+        if (up.machine !== null) return same(up, lead);
+        at = up.session;
+      }
+      return false;
+    },
     /** Every step is recorded on this machine, so nobody else has to be asked. */
     isLocal: (way: Way) => way.every(({ machine }) => machine === null),
     async close(lead: string, way: Way, signal: AbortSignal): Promise<Result<StructuredOutput>> {

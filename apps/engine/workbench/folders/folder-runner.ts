@@ -1,4 +1,5 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { spawn } from '@conduit/node-support/start-process';
 import type { FolderAnswer, FolderMessage, FolderRequest } from './folder-process';
 
 export type FolderOutcome = FolderAnswer | 'timeout' | 'cancelled';

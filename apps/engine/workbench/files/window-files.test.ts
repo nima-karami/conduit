@@ -128,6 +128,26 @@ describe('reading', () => {
     expect(sent).toMatchObject([{ type: 'fileContent', doc: { content: 'hi' } }]);
   });
 
+  it('never shows an older content of a file after a newer one, and says which read it answers', async () => {
+    const file = put(path.join(root, 'a.txt'), 'old');
+    const { as, sent } = open();
+    const reach = localReach(() => [root]);
+    const held = Promise.withResolvers<void>();
+    const opening = vi.fn(reach.open).mockImplementationOnce(async (...args) => {
+      const handle = await reach.open(...args);
+      await held.promise;
+      return handle;
+    });
+    const files = as({ ...reach, open: opening });
+    const older = files.post({ type: 'readFile', path: file, asked: 1 });
+    await vi.waitFor(() => expect(opening).toHaveBeenCalledOnce());
+    put(file, 'new');
+    await files.post({ type: 'readFile', path: file, asked: 2 });
+    held.resolve();
+    await older;
+    expect(sent).toMatchObject([{ type: 'fileContent', doc: { content: 'new' }, asked: 2 }]);
+  });
+
   it('gives a document an image from inside the roots only', async () => {
     const png = path.join(root, 'a.png');
     const { files, sent } = open();
@@ -459,16 +479,15 @@ describe('what a folder holds', () => {
 
 it.skipIf(process.platform === 'win32')('never waits for a file that is a pipe', async () => {
   const pipe = path.join(root, 'pipe');
-  const names = ['', '.png', '.pdf'].map((ext) => pipe + ext);
+  // Six different files: of two reads of one file under way together, the older answer may not be sent.
+  const names = ['', '.png', '.pdf', '-2', '-2.png', '-2.pdf'].map((end) => pipe + end);
   for (const name of names) execFileSync('mkfifo', [name]);
   const { files, sent } = open();
-  await Promise.all(
-    [...names, ...names].map((name) => files.post({ type: 'readFile', path: name })),
-  );
+  await Promise.all(names.map((name) => files.post({ type: 'readFile', path: name })));
   await files.post({ type: 'readFile', path: put(path.join(root, 'a.ts'), 'text') });
   expect(sent).toHaveLength(7);
   expect(sent.slice(0, 6)).toMatchObject(
-    names.concat(names).map(() => ({ doc: { content: '', error: expect.any(String) } })),
+    names.map(() => ({ doc: { content: '', error: expect.any(String) } })),
   );
   expect(sent[6]).toMatchObject({ doc: { content: 'text' } });
   expect(await files.calls.writeFile(pipe, 'x', { expected: '' })).toMatchObject({ ok: false });

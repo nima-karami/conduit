@@ -68,7 +68,8 @@ function SwitchableList({
     error: false,
   });
   const [filter, setFilter] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
+  // By name: another menu's answer about this repository can list the rows again.
+  const [active, setActive] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const baseId = useId();
@@ -94,6 +95,7 @@ function SwitchableList({
     return ordered.filter((b) => b.toLowerCase().includes(q));
   }, [ordered, filter]);
   const selectable = useMemo(() => filtered.filter((b) => b !== refs.current), [filtered, refs]);
+  const activeIndex = Math.max(0, active === null ? 0 : selectable.indexOf(active));
   // Rows land, re-list (a later refs reply) or re-filter under a pointer that may not move: each
   // restarts the gate, so Enter still takes the top match rather than whatever row slid under the
   // cursor.
@@ -114,11 +116,11 @@ function SwitchableList({
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, Math.max(selectable.length - 1, 0)));
+      setActive(selectable[Math.min(activeIndex + 1, selectable.length - 1)] ?? null);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (activeIndex === 0) onArrowUpFromFilter();
-      else setActiveIndex(activeIndex - 1);
+      else setActive(selectable[activeIndex - 1]);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const ref = selectable[activeIndex];
@@ -144,7 +146,7 @@ function SwitchableList({
         onKeyDown={onKeyDown}
         onChange={(e) => {
           setFilter(e.target.value);
-          setActiveIndex(0);
+          setActive(null);
         }}
         aria-label={STR.filterPlaceholder}
       />
@@ -178,7 +180,7 @@ function SwitchableList({
                 disabled={row.disabled}
                 aria-busy={(switching && pending === b) || undefined}
                 onPointerMove={(e) => {
-                  if (hover.moved(e) && !row.current) setActiveIndex(idx);
+                  if (hover.moved(e) && !row.current) setActive(b);
                 }}
                 onClick={() => {
                   if (row.actionable) pick(b);

@@ -428,6 +428,51 @@ describe('createServerLifecycle start rule', () => {
     expect(h.runs()).toBe(0);
   });
 
+  it.each(['by itself', 'at once when the computer wakes'])(
+    'one supervisor lookup that hangs is tried again %s, and the message stays until then',
+    async (how) => {
+      const h = await harness({ supervisorLive: true });
+      let hangs = true;
+      let hung = 0;
+      h.fake.onCall('terminal.get', () => {
+        if (!hangs) return h.supervisor();
+        hung++;
+        return new Promise(() => {});
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const operation = h.lifecycle.start();
+      await until(() => hung === 1, 'lookup');
+      vi.advanceTimersByTime(5_000);
+      await operation;
+      expect(h.state()).toBe('unavailable');
+      vi.advanceTimersByTime(1_000);
+      await until(() => hung === 2, 'second lookup');
+      expect(h.state()).toBe('unavailable');
+      vi.advanceTimersByTime(5_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      hangs = false;
+      expect(h.clients()).toBe(0);
+      if (how === 'by itself') vi.advanceTimersByTime(2_000);
+      else h.lifecycle.resumed();
+      await until(() => h.state() === 'connected', 'connected');
+      expect(h.states.map(({ state }) => state)).toEqual([
+        'connecting',
+        'unavailable',
+        'unavailable',
+        'connected',
+      ]);
+    },
+  );
+  it('a wake does not start what is stopped for good', async () => {
+    const h = await harness({ marker: true });
+    await h.lifecycle.start();
+    h.flags.marker = false;
+    h.lifecycle.resumed();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.lifecycle.current()).toMatchObject({ state: 'unavailable', reason: 'exhausted' });
+    expect(h.runs()).toBe(0);
+  });
+
   it('a supervisor lookup that hangs after start becomes hc-unresponsive', async () => {
     const h = await harness();
     let lookups = 0;
@@ -774,6 +819,75 @@ describe('createServerLifecycle F9 and explicit actions', () => {
     expect(h.state()).toBe('connected');
   });
 
+  it('a setup that goes on failing stays unavailable until one works', async () => {
+    const h = await harness({ supervisorLive: true });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let works = false;
+    let setups = 0;
+    h.lifecycle.onConnected((c) => {
+      setups++;
+      expect(h.lifecycle.client()).toBe(c);
+      queueMicrotask(() =>
+        works ? h.lifecycle.setupDone(c) : h.lifecycle.setupFailed(c, 'no presence'),
+      );
+    });
+    await h.lifecycle.start();
+    for (let setup = 2; setup <= 4; setup++) {
+      vi.advanceTimersByTime(30_000);
+      await until(() => setups === setup, `setup ${setup}`);
+    }
+    expect(h.states.map(({ state }) => state)).toEqual([
+      'connecting',
+      'connected',
+      ...Array(4).fill('unavailable'),
+    ]);
+    works = true;
+    vi.advanceTimersByTime(30_000);
+    await until(() => h.state() === 'connected', 'connected');
+    expect(h.lifecycle.client()).not.toBeNull();
+  });
+  it('a setup that is done late does not show a service as connected that is being stopped', async () => {
+    const h = await harness({ supervisorLive: true });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clients: ServerClient[] = [];
+    h.lifecycle.onConnected((c) => {
+      clients.push(c);
+      if (clients.length === 1) queueMicrotask(() => h.lifecycle.setupFailed(c, 'no presence'));
+    });
+    await h.lifecycle.start();
+    vi.advanceTimersByTime(30_000);
+    await until(() => clients.length === 2, 'the second setup');
+    const requested = Promise.withResolvers<void>();
+    h.c2.on('server.stopAll', () => {
+      requested.resolve();
+      return new Promise(() => {});
+    });
+    void h.lifecycle.stopAllAndContinue();
+    await requested.promise;
+    h.lifecycle.setupDone(clients[1]);
+    expect(h.state()).toBe('connecting');
+  });
+  it('trying again by itself starts the service no more often than the budget allows', async () => {
+    const h = await harness();
+    let hangs = false;
+    h.fake.onCall('terminal.get', () => {
+      // The first look finds nothing, and the one after the start gets no answer.
+      hangs = !hangs;
+      if (hangs) throw new HcRpcError(-32000, 'missing', { kind: 'not_found' });
+      return new Promise(() => {});
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    void h.lifecycle.start();
+    for (let i = 0; i < 40 && h.state() !== 'stopped'; i++) {
+      vi.advanceTimersByTime(30_000);
+      for (let turn = 0; turn < 50; turn++) await new Promise((r) => setImmediate(r));
+    }
+    expect(h.lifecycle.current()).toMatchObject({
+      state: 'stopped',
+      reason: `after failing to start ${1 + VANISHED_RESTART_BUDGET.attempts} times within an hour`,
+    });
+    expect(h.runs()).toBe(1 + VANISHED_RESTART_BUDGET.attempts);
+  });
   it('stopAll reports unavailable after the server connection drops', async () => {
     const h = await harness({ supervisorLive: true });
     await h.lifecycle.start();

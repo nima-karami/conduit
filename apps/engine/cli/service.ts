@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { execFile } from '@conduit/node-support/start-process';
 import { powershellEnv } from '../windows-powershell';
 import { linux } from './service-linux';
 import { macos } from './service-macos';

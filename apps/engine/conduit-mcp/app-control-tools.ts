@@ -199,6 +199,10 @@ export function createAppControlHandlers(
   deps: ControlDeps,
   prepared: ControlHandlers['prepared'],
 ): AppControlHandlers {
+  const targetNamed = (ref: string): TargetSession | undefined => {
+    const all = deps.targets();
+    return all.find((x) => x.handle === ref) ?? all.find((x) => x.sessionId === ref);
+  };
   /** `valid` is the handles this caller may name with this tool: the ones its reach admits. */
   const resolveTarget = (
     v: unknown,
@@ -208,15 +212,14 @@ export function createAppControlHandlers(
   ): TargetSession | Fail => {
     if (!validSessionArg(v))
       return fail('invalid_args', `session must be a handle or id of 1–${MAX_SESSION_CHARS} chars`);
-    const all = deps.targets();
-    const t = all.find((x) => x.handle === v) ?? all.find((x) => x.sessionId === v);
+    const t = targetNamed(v);
     if (t) return t;
     // close_session takes an address, so one that gets here names nothing known.
     const remote = tool === 'close_session' ? null : remoteTargetRefusal(String(v));
     if (remote) return { ok: false, error: remote };
     return fail('unknown_session', `no session "${v}" in list_sessions`, {
       hint: UNKNOWN_SESSION_HINT,
-      valid: all.filter((x) => inReach(tool, reach, actor, x) === null).map((x) => x.handle),
+      valid: validTargets(tool, actor, reach),
     });
   };
 
@@ -239,6 +242,26 @@ export function createAppControlHandlers(
     ctx.reach !== 'self' && ctx.close?.leads(t.sessionId)
       ? null
       : inReach('close_session', ctx.reach, actor, t);
+
+  /** What a caller closes below itself never counts, so tidying up is not held up by the limit. */
+  const counts = (e: CloseEntry, ctx: ControlCallContext): boolean =>
+    'away' in e.target
+      ? e.depth === 0
+      : isFail(e.target) || ctx.isBelow?.(e.target.sessionId) !== true;
+
+  /** The call as a whole passes the limit when it closes at least one session that doesn't count. */
+  const passesLimit = (form: CloseForm | Fail, ctx: ControlCallContext): boolean => {
+    if (isFail(form)) return false;
+    if (form.form === 'children') return true;
+    const refs = form.form === 'sessions' ? form.sessions : [form.session];
+    return refs.some((ref) => {
+      if (!validSessionArg(ref)) return false;
+      const planned = ctx.close?.named(ref);
+      if (planned?.away) return planned.depth > 0;
+      const t = targetNamed(ref);
+      return t !== undefined && ctx.isBelow?.(t.sessionId) === true;
+    });
+  };
 
   /** A local-only tool: home() keeps a remote lead out of it, and localOnly narrows the caller. */
   const preparedLocal = <T>(
@@ -477,13 +500,14 @@ export function createAppControlHandlers(
       if (current) return refused(current);
       if (isFail(e.target)) return refused(e.target);
       const t = e.target;
+      const counted = counts(e, ctx);
       if ('away' in t) {
-        const spent = who.spend();
+        const spent = counted ? who.spend() : undefined;
         if (isFail(spent)) return refused(spent);
         charge = spent;
         const r = await t.away.close(ctx.signal);
         if (r.ok) return { session: e.name, closed: true };
-        charge.refund();
+        charge?.refund();
         return refused(r);
       }
       if (e.plan?.allowed?.() === false)
@@ -492,13 +516,13 @@ export function createAppControlHandlers(
       if (again) return refused(again);
       const windowed = remoteWindowRefusal(who, t.sessionId);
       if (windowed) return refused(windowed);
-      const spent = who.spend();
+      const spent = counted ? who.spend() : undefined;
       if (isFail(spent)) return refused(spent);
       charge = spent;
       const r = await closeRouted(t.sessionId, closerOf(caller, who), ctx, mayRead(caller));
       // A failed close refunds its token, as a single close does.
       if (!r.ok) {
-        charge.refund();
+        charge?.refund();
         return refused(r);
       }
       logged('close_session', caller, { target: t.sessionId });
@@ -618,9 +642,11 @@ export function createAppControlHandlers(
       const t = deps.targets().find((x) => x.sessionId === target);
       return !!t && inReach('close_session', reach, { sessionId }, t) === null;
     },
-    prepareCloseSession: (caller, raw, ctx) =>
-      prepared<CloseSessionOutput | CloseSessionsOutput>('close_session', caller, async (who) => {
-        const form = closeFormOf(raw);
+    prepareCloseSession(caller, raw, ctx) {
+      const form = closeFormOf(raw);
+      const check = async (
+        who: CallWho,
+      ): Promise<CheckResult<CloseSessionOutput | CloseSessionsOutput>> => {
         if (isFail(form)) return form;
         if (form.form !== 'session') return closeMany(caller, who, form, ctx);
         const t = resolveTarget(form.session, 'close_session', who, ctx.reach);
@@ -644,7 +670,9 @@ export function createAppControlHandlers(
             return r;
           },
         };
-      }),
+      };
+      return prepared('close_session', caller, check, passesLimit(form, ctx));
+    },
 
     prepareFocusSession: (caller, raw, ctx) =>
       preparedLocal('focus_session', caller, async (who) => {

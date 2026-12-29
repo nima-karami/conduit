@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { spawn } from '@conduit/node-support/start-process';
 import type { MachineCalls, RunningUpdate } from '@conduit/workspace/contracts/machine-settings';
 import { SERVER_PROTOCOL_GENERATION } from '@conduit/workspace/contracts/server-protocol';
 import { versionOrder } from '@conduit/workspace/contracts/version-order';
