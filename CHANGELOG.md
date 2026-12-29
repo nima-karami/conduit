@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Changed
 
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
+
 ### Fixed
 
 - A file you had just saved could show its older text again for a moment, and typing right then could undo the save. When a picture changed twice in a row, its tab could stay on the older one.
