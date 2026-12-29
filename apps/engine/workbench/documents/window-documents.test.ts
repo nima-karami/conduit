@@ -17,12 +17,14 @@ import { createDocuments } from './window-documents';
 
 /** Holds a plan back between its reading and its answer. */
 let held: { read: Promise<void>; reading(): void } | undefined;
+let plansRead = 0;
 vi.mock('@conduit/node-support/workbench/conduit-fs', async (original) => {
   const real = await original<typeof import('@conduit/node-support/workbench/conduit-fs')>();
   return {
     ...real,
     async readPlan(...asked: Parameters<typeof real.readPlan>) {
       const plan = await real.readPlan(...asked);
+      plansRead++;
       held?.reading();
       await held?.read;
       return plan;
@@ -370,6 +372,45 @@ it('sends no plan from before a write after it, when the write came while the pl
     docs.close();
   }
 });
+
+it.each([
+  { change: 'adds a comment', remove: false, reads: 2 },
+  { change: 'changes nothing', remove: true, reads: 1 },
+])(
+  'reads a plan $reads time(s) when a comment message that $change comes while it is read',
+  async ({ remove, reads }) => {
+    const { root, client, messages, docs } = setup();
+    const writer = docs.open({ who: 'local', roots: () => [root], allow: () => true, emit() {} });
+    const plan = { root, slug: 'p' };
+    const comment = {
+      id: 'c1',
+      author: 'human',
+      text: 'Note',
+      anchor: { index: 0, hash: 'h', snippet: 'first' },
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    try {
+      await writer.post({ type: 'plan:write', ...plan, base: null, markdown: 'first' });
+      const [read, reading] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      held = { read: read.promise, reading: reading.resolve };
+      plansRead = 0;
+      const loaded = client.post({ type: 'plan:load', ...plan });
+      await reading.promise;
+      const patch = remove ? { type: 'delete', id: 'none' } : { type: 'add', comment };
+      await writer.post({ type: 'plan:setComments', ...plan, patch });
+      held = undefined;
+      read.resolve();
+      await loaded;
+      expect(plansRead).toBe(reads);
+      const last = messages.findLast((m) => m.type === 'plan:comments' && m.origin === 'load');
+      expect(last).toMatchObject({ comments: { comments: remove ? [] : [{ id: 'c1' }] } });
+    } finally {
+      held = undefined;
+      docs.close();
+    }
+  },
+);
 
 it('looks up each folder once, however many there are', () => {
   const base = testTempDir('many-');

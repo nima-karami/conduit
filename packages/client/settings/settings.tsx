@@ -208,14 +208,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const hydrate = useCallback((s: AppSettings) => {
     confirmedServer.current = serverPatchOf(s);
     const { value, changed, epoch } = posted.current;
+    const confirms = changed.every((key) => jsonEqual(s[key], value[key]));
     const { apply } = decideHydrate(gate.current, {
       postedEpoch: epoch,
-      incomingMatchesPosted: changed.every((key) => jsonEqual(s[key], value[key])),
+      incomingMatchesPosted: confirms,
     });
+    // Also from a state that is ignored for a newer edit: taking that edit back posts nothing, so no other echo comes.
+    if (confirms || apply) posted.current.changed = [];
     // The host echoes settings on every `state` broadcast; keeping the old object when nothing
     // changed spares every settings consumer a re-render per broadcast.
     if (!apply) return;
-    posted.current.changed = [];
     base.current = s;
     // Until the server has answered this window's change, its keys may be from before it.
     const waiting = latestServerPatch.current !== null;

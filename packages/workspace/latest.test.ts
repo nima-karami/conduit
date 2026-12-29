@@ -17,10 +17,12 @@ it('takes no answer that was asked for before a write', () => {
   expect(latest.accept('a', latest.ask())).toBe(true);
 });
 
-it('takes no answer to a turn that it never gave out, as from the page before a reload', () => {
-  const latest = createLatest();
-  expect(latest.accept('a', 40)).toBe(false);
-  expect(latest.accept('a', latest.ask())).toBe(true);
+it('takes no answer to a turn at or below its start, however many it has given out', () => {
+  const latest = createLatest(100);
+  const turns = Array.from({ length: 10 }, latest.ask);
+  expect(latest.accept('a', 8)).toBe(false);
+  expect(latest.accept('a', 100)).toBe(false);
+  expect(latest.accept('a', turns[0])).toBe(true);
 });
 it('knows whether an answer was dropped for something written here', () => {
   const latest = createLatest();

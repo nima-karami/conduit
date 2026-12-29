@@ -3,10 +3,10 @@ import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 
 type Read = Extract<WebviewToHost, { type: 'readFile' | 'readDir' | 'git:blame' }>;
 type Answer = Extract<HostToWebview, { type: 'fileContent' | 'git:blameResult' }>;
-const contents = createLatest();
-const blames = createLatest();
+const contents = createLatest(Date.now());
+const blames = createLatest(Date.now());
 /** Shared with the kept trees, which also learn of folders from a walk. */
-export const folderReads = createLatest();
+export const folderReads = createLatest(Date.now());
 
 /**
  * Marks a read as it leaves. The answer to a save passes the queue that file contents wait in, so only the client

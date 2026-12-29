@@ -479,16 +479,15 @@ describe('what a folder holds', () => {
 
 it.skipIf(process.platform === 'win32')('never waits for a file that is a pipe', async () => {
   const pipe = path.join(root, 'pipe');
-  const names = ['', '.png', '.pdf'].map((ext) => pipe + ext);
+  // Six different files: of two reads of one file under way together, the older answer may not be sent.
+  const names = ['', '.png', '.pdf', '-2', '-2.png', '-2.pdf'].map((end) => pipe + end);
   for (const name of names) execFileSync('mkfifo', [name]);
   const { files, sent } = open();
-  await Promise.all(
-    [...names, ...names].map((name) => files.post({ type: 'readFile', path: name })),
-  );
+  await Promise.all(names.map((name) => files.post({ type: 'readFile', path: name })));
   await files.post({ type: 'readFile', path: put(path.join(root, 'a.ts'), 'text') });
   expect(sent).toHaveLength(7);
   expect(sent.slice(0, 6)).toMatchObject(
-    names.concat(names).map(() => ({ doc: { content: '', error: expect.any(String) } })),
+    names.map(() => ({ doc: { content: '', error: expect.any(String) } })),
   );
   expect(sent[6]).toMatchObject({ doc: { content: 'text' } });
   expect(await files.calls.writeFile(pipe, 'x', { expected: '' })).toMatchObject({ ok: false });

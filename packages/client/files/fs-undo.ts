@@ -153,7 +153,8 @@ export function createUndoHistory(d: {
   }
   const next = (what: 'undo' | 'redo') => {
     const mine = last.then(() => step(what));
-    last = mine;
+    // The next one runs also after one that threw.
+    last = mine.catch(() => {});
     return mine;
   };
   return {

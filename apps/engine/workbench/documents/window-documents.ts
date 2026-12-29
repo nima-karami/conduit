@@ -188,9 +188,11 @@ export function createDocuments() {
               requireWrite();
               const next = applyPlanCommentPatch(current, m.patch);
               const hash = commentsFingerprint(next);
-              if (hash !== commentsFingerprint(current))
+              if (hash !== commentsFingerprint(current)) {
                 await writePlanCommentsFile(root, slug, next);
-              reads.wrote(planKey(root, slug));
+                // Only then: messages that change nothing would keep a load reading for ever.
+                reads.wrote(planKey(root, slug));
+              }
               requireWrite();
               plans.recordShown(root, slug, 'comments', hash);
               send({ type: 'plan:comments', root, slug, comments: next, origin: 'ack' });

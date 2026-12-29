@@ -1,9 +1,11 @@
 /**
  * Answers can come back in another order than they were asked for. An answer counts only while nothing newer is
  * known for its key, and what was written here is newer than every answer asked for before.
+ *
+ * A page that can be reloaded while answers are on their way starts at `Date.now()`, above every turn of the last one.
  */
-export function createLatest<Key = string>() {
-  let turns = 0;
+export function createLatest<Key = string>(start = 0) {
+  let turns = start;
   const newest = new Map<Key, number>();
   const written = new Set<Key>();
   return {
@@ -13,8 +15,7 @@ export function createLatest<Key = string>() {
     isLast: (turn: number) => turn === turns,
     /** Whether the answer to that turn still counts. */
     accept(key: Key, turn: number): boolean {
-      // A turn that was never given out belongs to the page before a reload, whose answers can still arrive.
-      if (turn > turns || (newest.get(key) ?? 0) > turn) return false;
+      if (turn <= start || (newest.get(key) ?? 0) > turn) return false;
       newest.set(key, turn);
       written.delete(key);
       return true;

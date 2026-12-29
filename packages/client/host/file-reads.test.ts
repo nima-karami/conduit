@@ -1,5 +1,5 @@
 import type { WebviewToHost } from '@conduit/workspace/protocol';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { asRead, isNewestRead, savedFile } from './file-reads';
 
 const path = '/a.md';
@@ -38,4 +38,24 @@ it('drops the authors of lines that were asked for before the ones on screen', (
 it('leaves a check on the side as it is', () => {
   const check = { type: 'readFile' as const, path, requestId: 1 };
   expect(asRead(check)).toBe(check);
+});
+it('takes no answer that the page before a reload asked for', async () => {
+  vi.useFakeTimers({ now: Date.now() + 1000 });
+  const load = async () => {
+    vi.resetModules();
+    return import('./file-reads');
+  };
+  const ask = (page: Awaited<ReturnType<typeof load>>) =>
+    (page.asRead({ type: 'readFile', path } as WebviewToHost) as { asked: number }).asked;
+  try {
+    const old = await load();
+    const late = Array.from({ length: 8 }, () => ask(old))[7];
+    vi.advanceTimersByTime(1000);
+    const page = await load();
+    const [first] = Array.from({ length: 10 }, () => ask(page));
+    expect(page.isNewestRead(answer(late))).toBe(false);
+    expect(page.isNewestRead(answer(first))).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

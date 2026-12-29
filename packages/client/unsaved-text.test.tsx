@@ -21,7 +21,18 @@ const fake = vi.hoisted(() => ({
   saveListeners: new Set<() => void>(),
   shown: new Map<string, object>(),
   closeDoc: (() => {}) as CloseDoc,
+  undoFailed: (_error: unknown) => {},
 }));
+vi.mock('./files/fs-undo', async (original) => {
+  const real = await original<typeof import('./files/fs-undo')>();
+  return {
+    ...real,
+    createUndoHistory(d: Parameters<typeof real.createUndoHistory>[0]) {
+      fake.undoFailed = d.failed;
+      return real.createUndoHistory(d);
+    },
+  };
+});
 vi.mock('./bridge', async (original) => ({
   ...(await original<typeof import('./bridge')>()),
   get isDesktop() {
@@ -66,6 +77,7 @@ vi.mock('./shell/center-pane', () => ({
   },
 }));
 
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import { FILE_GONE } from '@conduit/workspace/file-gone';
 import { App } from './app';
 // The bridge loads it on the first message, which may come after the test has ended.
@@ -202,6 +214,15 @@ async function pressSignOut() {
   );
   await vi.waitFor(() => expect(dialog()).not.toBeNull());
 }
+
+it('says in plain words why an undo on another machine threw', async () => {
+  await start();
+  await act(async () => fake.undoFailed(new ChannelClosed('remote_off')));
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain('Remote access is off on that machine'),
+  );
+  expect(document.body.textContent).not.toContain('Channel closed');
+});
 
 it('leaving asks first while a file has unsaved text', async () => {
   await start();
@@ -866,7 +887,8 @@ it('keeps the saved text when an answer from before the save arrives late, and r
   };
   await say({ type: 'fileContent', asked, doc: late });
   expect(fake.shown.get(PATH)).toMatchObject({ content: 'saved' });
-  expect(fake.post.mock.calls).toContainEqual([{ type: 'readFile', path: PATH }]);
+  // Marked as not asked for by the person, who is then not told when it fails.
+  expect(fake.post.mock.calls).toContainEqual([{ type: 'readFile', path: PATH, auto: true }]);
 });
 
 it('asks again when something was typed while closing with Save was saving', async () => {

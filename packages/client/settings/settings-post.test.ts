@@ -75,3 +75,17 @@ it('is not stuck after an edit that was taken back before it was posted', async 
   await act(async () => seen.hydrate?.({ ...clone(before), rightWidth: 402 }));
   expect(seen.settings?.rightWidth).toBe(402);
 });
+it('follows the host again when a newer edit was taken back after the older one was confirmed', async () => {
+  const seen = await mount();
+  const before = clone(DEFAULT_SETTINGS);
+  await act(async () => seen.hydrate?.(before));
+  await act(async () => seen.update?.({ rightWidth: 401 }));
+  await act(async () => seen.flush?.());
+  await act(async () => seen.update?.({ rightWidth: 402 }));
+  await act(async () => seen.hydrate?.({ ...clone(before), rightWidth: 401 }));
+  await act(async () => seen.update?.({ rightWidth: 401 }));
+  await act(async () => seen.flush?.());
+  expect(posts).toHaveLength(1);
+  await act(async () => seen.hydrate?.({ ...clone(before), rightWidth: 500 }));
+  expect(seen.settings?.rightWidth).toBe(500);
+});

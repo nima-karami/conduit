@@ -1,4 +1,5 @@
 import type { Resource } from '@conduit/protocol/network/access';
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { AttentionEntry } from '@conduit/workspace/attention';
 import {
   needYouEntries,
@@ -1399,7 +1400,8 @@ function Workbench() {
       } else if (msg.type === 'fileContent') {
         if (msg.requestId !== undefined) return;
         if (!isNewestRead(msg)) {
-          if (droppedForSave(msg.doc.path)) post({ type: 'readFile', path: msg.doc.path });
+          if (droppedForSave(msg.doc.path))
+            post({ type: 'readFile', path: msg.doc.path, auto: true });
           return;
         }
         // K3 dirty-buffer protection: a fresh disk read must NOT replace the map entry
@@ -3787,7 +3789,12 @@ function Workbench() {
       run: execActions,
       failed: (error) =>
         pushToast({
-          message: error instanceof Error ? error.message : String(error),
+          message:
+            error instanceof ChannelClosed
+              ? reason(error.code ?? 'machine_offline')
+              : error instanceof Error
+                ? error.message
+                : String(error),
           variant: 'error',
         }),
       done: refreshAfterFsOp,

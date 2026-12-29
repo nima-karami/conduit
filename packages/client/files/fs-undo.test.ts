@@ -324,3 +324,22 @@ describe('undo and redo while one is still under way', () => {
     expect(h.changed).toHaveBeenLastCalledWith({ undo: false, redo: true });
   });
 });
+
+it('goes on undoing after a step that threw', async () => {
+  const run = vi.fn(async () => true);
+  const done = vi.fn().mockImplementationOnce(() => {
+    throw Error('broken');
+  });
+  const history = createUndoHistory({
+    run,
+    done,
+    failed() {},
+    nothingTo() {},
+    changed() {},
+  });
+  history.record({ kind: 'create', path: '/a', isDir: false });
+  history.record({ kind: 'create', path: '/b', isDir: false });
+  await expect(history.undo()).rejects.toThrow('broken');
+  await history.undo();
+  expect(run).toHaveBeenCalledTimes(2);
+});
