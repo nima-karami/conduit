@@ -322,6 +322,15 @@ async function staging(page, folder) {
   // A plain status takes index.lock, which fails the app's own git while this polls.
   const status = () =>
     git('--no-optional-locks', 'status', '--porcelain', '--', 'kept.txt').slice(0, 2);
+  const kept = () => {
+    try {
+      return readFileSync(join(folder, 'kept.txt'), 'utf8');
+    } catch (error) {
+      // Git takes the file away before it writes the old one.
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  };
   writeFileSync(join(folder, 'kept.txt'), 'first\nsecond\n');
   await showRightView(page, 'changes');
   const pane = page.locator('#right-pane');
@@ -353,10 +362,7 @@ async function staging(page, folder) {
   const confirm = page.locator('.confirm');
   await eventually(async () => (await confirm.isVisible()) || status() === '', 'Discard hunk');
   if (await confirm.isVisible()) await confirm.locator('button').last().click();
-  await eventually(
-    () => readFileSync(join(folder, 'kept.txt'), 'utf8') === 'first\n',
-    'Discard hunk left the change',
-  );
+  await eventually(() => kept() === 'first\n', 'Discard hunk left the change');
 
   // With the review open the right pane is its navigator, not the change list.
   await page.locator('.tabbar:visible [role="tab"]', { hasText: 'Review Changes' }).hover();
@@ -370,10 +376,7 @@ async function staging(page, folder) {
   await act('Discard');
   await eventually(async () => (await confirm.isVisible()) || status() === '', 'Discard file');
   if (await confirm.isVisible()) await confirm.locator('button').last().click();
-  await eventually(
-    () => readFileSync(join(folder, 'kept.txt'), 'utf8') === 'first\n',
-    'Discard file left the change',
-  );
+  await eventually(() => kept() === 'first\n', 'Discard file left the change');
 }
 
 async function closeWindow(page, app) {

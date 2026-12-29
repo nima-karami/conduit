@@ -1,5 +1,12 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { closed, listen, online, settle, until } from '../../test-support/network/peer-tests';
+import { afterEach, beforeEach, expect, it, onTestFinished } from 'vitest';
+import {
+  closed,
+  listen,
+  online,
+  settle,
+  slowLine,
+  until,
+} from '../../test-support/network/peer-tests';
 import {
   createTestCloud,
   type TestCloud,
@@ -149,6 +156,100 @@ it('lets terminals that never stop hold back neither their own windows nor anoth
   expect(left.a).toBeLessThanOrEqual(24);
   expect(left.b).toBeGreaterThan(0);
   expect(left.b).toBeLessThanOrEqual(24);
+});
+
+it('lets a key, a new terminal and a file through while terminals print without end', async () => {
+  const client = cloud.connect(laptop);
+  const host = cloud.connect(engine);
+  const got: string[] = [];
+  let shown = 0;
+  let printing = true;
+  host.accept((_, channel) => {
+    channel.onMessage((body) => {
+      got.push(body);
+    });
+    if (!channel.name.startsWith('busy')) return;
+    // As many as the channel takes, so this window has confirmations to send all the time.
+    const print = () => {
+      if (printing) void channel.send('printed').then(print, () => {});
+    };
+    for (let i = 0; i < 8; i++) print();
+  });
+  await online(client, host);
+  const open = async (name: string, kind: 'terminal' | 'rpc' = 'terminal') => {
+    const channel = await client.open(engine.id, kind, name);
+    channel.onMessage(() => {
+      shown++;
+    });
+    return channel;
+  };
+  const quiet = await open('quiet');
+  const files = await open('workbench', 'rpc');
+  await Promise.all([quiet.send('hello'), files.send('hello')]);
+  cloud.delayRelay(50);
+  for (let i = 0; i < 6; i++) await open(`busy${i}`);
+  await until(() => shown > 200);
+  const sent = [say(quiet, 'key'), say(files, 'file'), say(await open('new'), 'new')];
+  await until(() => ['key', 'file', 'new'].every((body) => got.includes(body)), 3000);
+  const before = shown;
+  await until(() => shown > before + 100, 3000);
+  printing = false;
+  expect(await Promise.all(sent)).toEqual(['arrived', 'arrived', 'arrived']);
+});
+
+it('sends files and keys while a terminal prints more than a slow line carries', async () => {
+  const line = await slowLine(cloud, 1500);
+  onTestFinished(() => line.close());
+  const host = cloud.connect(engine);
+  const channels = new Map<string, Channel>();
+  host.accept((_, channel) => {
+    channel.onMessage(() => {});
+    channels.set(channel.name, channel);
+  });
+  await online(host);
+  const client = cloud.connect(laptop);
+  await online(client);
+  const got = { printed: 0, files: 0, keys: 0 };
+  const open = async (name: string, kind: 'terminal' | 'rpc' = 'terminal') => {
+    const channel = await client.open(engine.id, kind, name);
+    channel.onMessage((body) => {
+      got[body.startsWith('file') ? 'files' : body === 'key' ? 'keys' : 'printed']++;
+    });
+    await channel.send('hello');
+    const there = channels.get(name);
+    if (!there) throw new Error('Not accepted');
+    return there;
+  };
+  const files = await open('workbench', 'rpc');
+  const quiet = await open('quiet');
+  cloud.delayRelay(10);
+  let printing = true;
+  const busy = await open('busy');
+  const print = () => {
+    if (printing) void busy.send('x'.repeat(60_000)).then(print, () => {});
+  };
+  for (let one = 0; one < 9; one++) print();
+  await until(() => got.printed > 5);
+  for (let i = 1; i <= 3; i++) {
+    const before = got.printed;
+    void say(files, 'file'.padEnd(60_000), true);
+    void say(quiet, 'key');
+    await until(() => got.files === i && got.keys === i, 3000);
+    await until(() => got.printed > before, 3000);
+  }
+  printing = false;
+});
+
+it('sends files while small frames of terminals fill the places that files may use', async () => {
+  const { a, b, loud } = await mixed();
+  const relay = cloud.stallRelay(laptop.id);
+  const keys = numbers('key', 6).map((body) => say(loud, body));
+  await until(() => relay.waiting() === 6);
+  // The relay takes nothing meanwhile, so these go only if the keys left them their places.
+  const files = [say(a, 'file'), say(b, 'file')];
+  await until(() => relay.waiting() === 8);
+  relay.end();
+  expect(await Promise.all([...keys, ...files])).toEqual(Array(8).fill('arrived'));
 });
 
 it('opens a window and a terminal on a busy link, and both work', async () => {

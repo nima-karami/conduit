@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- With several busy agents open from another machine, keys you type, new terminals and files get through again. In 0.85.3 they could wait for as long as the agents kept printing.
+
 ## [0.85.3] — 2026-12-29
 
 ### Added

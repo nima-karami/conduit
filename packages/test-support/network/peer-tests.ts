@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { connect, createServer } from 'node:net';
 import type { AcceptedChannel, Channel, ChannelFrame } from '@conduit/protocol/network/channel';
 import { createCloudCaller, requestAdmission } from '@conduit/protocol/network/cloud-caller';
 import type { DeviceCertificate } from '@conduit/protocol/network/identity';
@@ -5,7 +7,7 @@ import type { NetworkPeer } from '@conduit/protocol/network/peer';
 import { relayTopics } from '@conduit/protocol/network/relay';
 import { type FrameHeader, sealFrame } from '@conduit/protocol/network/seal';
 import { createConnectionKey, verifyConnectionKey } from '@conduit/protocol/network/verify';
-import { connectAsync } from 'mqtt';
+import { connectAsync, MqttClient } from 'mqtt';
 import { vi } from 'vitest';
 import type { TestCloud, TestDevice } from './test-cloud';
 
@@ -169,3 +171,49 @@ export const opening = (ch: number): ChannelFrame => ({
 /** The nth channel `from` may open to `to`: the lower device id has the odd numbers. */
 export const channelNumber = (from: TestDevice, to: TestDevice, n: number) =>
   2 * n + (from.id < to.id ? 1 : 2);
+
+/** The next peer that connects sends over a line that carries `speed` bytes a millisecond. Give it only one. */
+export async function slowLine(cloud: TestCloud, speed: number): Promise<{ close(): void }> {
+  const ends = new Set<() => void>();
+  const line = createServer((socket) => {
+    const relay = connect(Number(new URL(cloud.origin).port), '127.0.0.1');
+    relay.pipe(socket);
+    let waiting = Buffer.alloc(0);
+    let last = performance.now();
+    const carry = setInterval(() => {
+      const now = performance.now();
+      const bytes = Math.round((now - last) * speed);
+      last = now;
+      relay.write(waiting.subarray(0, bytes));
+      waiting = waiting.subarray(bytes);
+    }, 4);
+    socket.on('data', (chunk: Buffer) => {
+      waiting = Buffer.concat([waiting, chunk]);
+    });
+    const end = () => {
+      clearInterval(carry);
+      relay.destroy();
+      socket.destroy();
+    };
+    ends.add(end);
+    for (const one of [socket, relay]) one.on('close', end).on('error', end);
+  });
+  line.listen(0, '127.0.0.1');
+  await once(line, 'listening');
+  const address = line.address();
+  if (!address || typeof address === 'string') throw new Error('No loopback port');
+  const dial = MqttClient.prototype.connect;
+  const dialing = vi.spyOn(MqttClient.prototype, 'connect').mockImplementationOnce(function (
+    this: MqttClient,
+  ) {
+    this.options.port = address.port;
+    return dial.call(this);
+  });
+  return {
+    close() {
+      dialing.mockRestore();
+      for (const end of ends) end();
+      line.close();
+    },
+  };
+}
