@@ -8,8 +8,14 @@ type Source = { text: string; blocks: readonly MdBlock[] };
 export type MarkdownBase = Source & { nodes: readonly ProseNode[] };
 type Serialize = (from: number, to: number) => string;
 
-export function markdownBase(text: string, doc: ProseNode): MarkdownBase {
-  return { text, blocks: splitMarkdown(text), nodes: mdTopLevelNodes(doc) };
+/** `parsed` is what the editor made `doc` from; another text than this one is no use. */
+export function markdownBase(
+  text: string,
+  doc: ProseNode,
+  parsed: { text: string; blocks: MdBlock[] } | null,
+): MarkdownBase {
+  const blocks = parsed?.text === text ? parsed.blocks : splitMarkdown(text);
+  return { text, blocks, nodes: mdTopLevelNodes(doc) };
 }
 
 function stableMap<T extends object>(old: readonly T[], next: readonly T[]): (number | null)[] {
