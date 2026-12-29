@@ -16,7 +16,7 @@
   color: var(--state-hover-fg);
 }
 /* The count says the same thing, so the amber is not the only sign. */
-.needs-bell:has(.topbar__badge) {
+.needs-bell:has(> .counted > .topbar__badge) {
   color: var(--amber);
 }
 .needs-bell[aria-expanded="true"] {
