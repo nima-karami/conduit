@@ -115,7 +115,7 @@ export function createWindowNetwork(
     emit({ t: 'status', status: network.status() });
   });
   async function invoke(input: DesktopRequest): Promise<NetworkResult<unknown>> {
-    if (closed) return { ok: false, error: 'signed_out' };
+    if (closed) return { ok: false, error: 'machine_offline' };
     const denied = { ok: false, error: 'no_access' } as const;
     try {
       switch (input.op) {

@@ -68,10 +68,10 @@ export function createDesktopNetwork(options: Options) {
     ...options.cloudHooks,
     origin,
     token: async (refused) => {
-      if (closed) throw new ChannelClosed('signed_out');
+      if (closed) throw new ChannelClosed(whyNot());
       const attempt = generation;
       const saved = await keys.load();
-      if (!saved) throw new ChannelClosed('signed_out');
+      if (!saved) throw new ChannelClosed(whyNot());
       if (
         !admission ||
         admission.token === refused ||
@@ -79,12 +79,7 @@ export function createDesktopNetwork(options: Options) {
         admission.expiresAt <= Date.now() + 30000
       ) {
         const result = await requestAdmission(publicCloud, origin, saved);
-        if (closed) throw new ChannelClosed('signed_out');
-        // Without a sign-out only the connection was replaced, and the next call gets its own admission.
-        if (attempt !== generation)
-          throw new ChannelClosed(
-            session.state() === 'signed-in' ? 'cloud_unreachable' : 'signed_out',
-          );
+        if (closed || attempt !== generation) throw new ChannelClosed(whyNot());
         if (!result.ok && ['no_access', 'signed_out'].includes(result.error))
           revoke(attempt, result.error);
         admission = unwrap(result);
@@ -92,6 +87,9 @@ export function createDesktopNetwork(options: Options) {
       return admission.token;
     },
   });
+  /** While the person is signed in, a key that can't be read or a connection that was replaced is no sign-out. */
+  const whyNot = () =>
+    session.state() === 'signed-in' ? ('cloud_unreachable' as const) : ('signed_out' as const);
   const session = createSignIn({ ...options, cloud, detach, report });
   const off = session.subscribe(notify);
   let generation = 0;
@@ -260,13 +258,13 @@ export function createDesktopNetwork(options: Options) {
   return {
     cloud,
     async personMail(raw: unknown): Promise<NetworkResult<Record<string, never>>> {
-      if (closed || session.state() !== 'signed-in') return { ok: false, error: 'signed_out' };
+      if (closed || session.state() !== 'signed-in') return { ok: false, error: whyNot() };
       const request = personMailRequest.safeParse(raw);
       if (!request.success) return { ok: false, error: 'invalid' };
       const { signal } = mailAbort;
       const attempt = generation;
       const identity = await keys.load();
-      if (!identity || signal.aborted) return { ok: false, error: 'signed_out' };
+      if (!identity || signal.aborted) return { ok: false, error: whyNot() };
       const directory = await cloud.call('GET directory', { signal });
       if (!directory.ok) return directory;
       const { to, session: target } = request.data;
