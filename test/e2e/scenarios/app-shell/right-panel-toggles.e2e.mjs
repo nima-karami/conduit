@@ -168,7 +168,12 @@ runScenario('right-panel-toggles', async ({ app, page, log }) => {
   ]) {
     const t = toggle(page, view);
     await t.waitFor({ state: 'visible', timeout: 15000 });
-    assert((await t.getAttribute('aria-label')) === label, `${view} toggle is named "${label}"`);
+    // A count joins the name as soon as it is known, which can be before or after this.
+    const name = await t.getAttribute('aria-label');
+    assert(
+      name === label || name?.startsWith(`${label}, `),
+      `${view} toggle is named "${label}" (got ${JSON.stringify(name)})`,
+    );
     assert(
       (await t.getAttribute('aria-controls')) === 'right-pane',
       `${view} toggle controls #right-pane`,

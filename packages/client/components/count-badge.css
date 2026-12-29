@@ -3,7 +3,7 @@
   display: inline-flex;
 }
 /* Centred just outside the icon's corner, so it covers a little of it and never moves a
-   neighbour. The ring keeps the icon's strokes out of the digits, so it has the colour the
+   neighbour. A wide one grows over the icon instead of past the panel that cuts it off. The ring keeps the icon's strokes out of the digits, so it has the colour the
    control has under it: a control that fills when pressed names that in --counted-ground. */
 .counted > .topbar__badge {
   position: absolute;
@@ -21,5 +21,5 @@
     linear-gradient(var(--badge-bg, var(--accent-soft)) 0 0) padding-box,
     linear-gradient(var(--counted-ground, transparent) 0 0) border-box,
     var(--panel) border-box;
-  transform: translate(-50%, -50%);
+  transform: translate(min(-50%, 10px - 100%), -50%);
 }
