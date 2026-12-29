@@ -105,6 +105,35 @@ describe('a list and its field', () => {
     expect(field().style.outline).toBe('');
   });
 
+  it('a button that looks pressed while its list is open gives it the colour of what it is on', async () => {
+    const look = document.head.appendChild(document.createElement('style'));
+    look.textContent = `
+      #button { border: 1px solid transparent; }
+      #button[aria-expanded='true'] { background: rgb(80, 20, 40); border-color: rgb(255, 0, 90); }`;
+    const At = ({ open }: { open: boolean }) => (
+      <div style={{ background: FILL }}>
+        <button
+          type="button"
+          id="button"
+          aria-expanded={open}
+          ref={(element) => element && win.put(element, FIELD)}
+        />
+        {open && (
+          <ContextMenu
+            menu={{ ...triggerMenu(new DOMRect(100, 100, 200, 38)), items: [] }}
+            onClose={() => {}}
+          />
+        )}
+      </div>
+    );
+    await act(async () => root.render(<At open={false} />));
+    document.getElementById('button')?.click();
+    await act(async () => root.render(<At open />));
+    expect(menu().dataset.joined).toBe('below');
+    expect(menu().style.getPropertyValue('--popover-background')).toBe(FILL);
+    look.remove();
+  });
+
   it('open upward where there is no room below', async () => {
     const low = window.innerHeight - 44;
     await show('below', [100, low, 300, low + 38]);
