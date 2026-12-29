@@ -489,7 +489,111 @@ describe('who is offered what', () => {
   });
 });
 
+describe('pending marks', () => {
+  it.each(['older engine', 'guest'])(
+    'releases all rows without sending when a machine returns as %s',
+    async (machine) => {
+      const t = await load();
+      const sessionId = qualify(THERE, 's1');
+      const attention = [
+        item(THERE, 't1'),
+        item(THERE, 'notice', {
+          id: qualify(THERE, 'notice'),
+          reason: 'unsent-notice',
+          threadId: null,
+        }),
+      ];
+      const source = { sessions: [agent(THERE)], done: [sessionId] };
+      t.source(source);
+      say(stateOf(THERE, { attention }), THERE);
+      t.machines.machineStatus(THERE, 'offline');
+      t.marks.markAllRead();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(t.state()?.attention).toEqual([]);
+      expect(t.store.getOverlay().seen.has(sessionId)).toBe(true);
+      t.source({ ...source, owns: () => machine !== 'guest' });
+      say(
+        stateOf(THERE, { attention, ...(machine === 'older engine' ? { quiet: null } : {}) }),
+        THERE,
+      );
+      expect(t.state()?.attention).toHaveLength(2);
+      expect(t.unread()).toEqual([qualify(THERE, 't1')]);
+      expect(t.store.getOverlay().seen.has(sessionId)).toBe(false);
+      expect(bridge.posted).toEqual([]);
+    },
+  );
+
+  it('restores an urgent thread in the bell and unread counts through the pending overlay', async () => {
+    const t = await load();
+    const session = agent(null);
+    t.source({ sessions: [session], done: [session.id] });
+    say(stateOf(null));
+    t.marks.markAllRead();
+    expect(t.state()?.youUnread).toBe(0);
+    const next = stateOf(null, { attention: [item(null, 't1', { urgent: true })] });
+    next.state.youUnread = 2;
+    next.state.youUrgent = 1;
+    next.state.youUnreadByThread[0].count = 2;
+    next.state.youUnreadByThread[0].urgent = 1;
+    say(next);
+    expect(t.state()?.attention).toMatchObject([{ urgent: true }]);
+    expect(t.unread()).toEqual(['t1']);
+    expect(t.state()).toMatchObject({
+      youUnread: 2,
+      youUrgent: 1,
+      youUnreadByThread: [{ count: 2, urgent: 1 }],
+    });
+  });
+
+  it('reveals a blocked finish and skips its seen mark at send time', async () => {
+    const t = await load();
+    const session = agent(null);
+    t.source({ sessions: [session], done: [session.id] });
+    say(stateOf(null));
+    t.marks.markAllRead();
+    const blocked = { ...session, attentionReason: 'blocked', needsAttention: true };
+    t.source({ sessions: [blocked], done: [session.id] });
+    expect(t.store.markedSessions([blocked], t.store.getOverlay())).toEqual([blocked]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls('attention:seen')).toEqual([]);
+  });
+
+  it('does not offer or send another bulk mark for rows already pending', async () => {
+    const t = await load();
+    const session = agent(null);
+    t.source({ sessions: [session], done: [session.id] });
+    say(stateOf(null));
+    t.marks.markAllRead();
+    expect(t.marks.canMarkAll()).toBe(false);
+    t.marks.markAllRead();
+    expect(t.toasts.getToastsSnapshot()).toMatchObject([{ message: '2 read' }]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls('mcp:markAllRead')).toHaveLength(1);
+    expect(calls('attention:seen')).toHaveLength(1);
+  });
+});
+
 describe('one row', () => {
+  it('rejects a mark from a menu opened before its thread became urgent', async () => {
+    const t = await load();
+    say(stateOf(THERE), THERE);
+    const entry: AttentionEntry = {
+      key: qualify(THERE, 'message-to-you:you:t1'),
+      kind: 'message',
+      sessionId: null,
+      threadId: qualify(THERE, 't1'),
+      reason: 'message-to-you',
+      handle: null,
+      news: true,
+    };
+    expect(t.marks.offersFor(entry).markRead).toBe(true);
+    say(stateOf(THERE, { attention: [item(THERE, 't1', { urgent: true })] }), THERE);
+    expect(t.marks.offersFor(entry).markRead).toBe(false);
+    await t.marks.markRead(entry);
+    expect(calls('mcp:thread:get')).toEqual([]);
+    expect(t.unread()).toEqual([qualify(THERE, 't1')]);
+  });
+
   it('holds an offline thread mark until the thread can be read', async () => {
     const t = await load();
     say(stateOf(THERE), THERE);
@@ -549,6 +653,8 @@ describe('one row', () => {
         messages: [
           { messageId: 'm', ...unread },
           { messageId: 'q', ...unread },
+          { messageId: 'fetched-question', kind: 'question', ...unread },
+          { messageId: 'fetched-urgent', priority: 'urgent', ...unread },
           { messageId: 'old', sentAt: iso(AT), recipients: { you: { status: 'read' } } },
         ],
       },

@@ -9,6 +9,7 @@
  * Same external-store shape as dirty-store.ts (useSyncExternalStore).
  */
 
+import { capStatusText } from '@conduit/workspace/agent-status-text';
 import type { Removal } from '../motion/surfaces';
 
 export type ToastVariant = 'info' | 'error';
@@ -101,26 +102,31 @@ function notify(next: readonly Toast[]): void {
 /** Push a toast; returns its id. Auto-dismisses after `durationMs` unless that is 0. */
 export function pushToast(input: PushToastInput): string {
   const id = `t${++seq}`;
+  const cap = input.variant === 'error' ? capStatusText : (text: string) => text;
+  const message = cap(input.message, 300);
+  const code = input.code ? cap(input.code, 100) : undefined;
   if (input.variant === 'error' && input.attention !== false)
     publishErrors(
       [
         {
           id,
-          message: input.message,
-          ...(input.code ? { code: input.code } : {}),
+          message,
+          ...(code ? { code } : {}),
           at: Date.now(),
           read: false,
         },
-        ...errors.filter((error) => error.message !== input.message),
+        ...errors.filter(
+          (error) => error.message !== message || error.code !== (code || undefined),
+        ),
       ].slice(0, ERROR_NEWS_LIMIT),
     );
   notify([
     ...toasts,
     {
       id,
-      message: input.message,
-      ...(input.announcement ? { announcement: input.announcement } : {}),
-      ...(input.code ? { code: input.code } : {}),
+      message,
+      ...(input.announcement ? { announcement: cap(input.announcement, 300) } : {}),
+      ...(code ? { code } : {}),
       variant: input.variant,
       ...(input.action ? { action: input.action } : {}),
       ...(input.close ? { close: input.close } : {}),

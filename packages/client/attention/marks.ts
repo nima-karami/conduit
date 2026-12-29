@@ -8,12 +8,13 @@ import {
   getMachineMcpState,
   getMcpSnapshot,
   getThread,
+  getUnmarkedMcpSnapshot,
   isMachineAway,
   markMessagesRead,
 } from '../messages/use-conduit-mcp';
 import { dismissToast, getErrorNews, pushToast, readErrorNews } from '../overlays/toast-store';
 import { type MarkAgent, markSource, registerMarkFlush, takesMarks } from './mark-state';
-import { NO_MARKS, type SeenMark, setOverlay } from './marks-store';
+import { getOverlay, NO_MARKS, protectedThreads, type SeenMark, setOverlay } from './marks-store';
 
 const UNDO_MS = 5000;
 const REPLY_MS = 10_000;
@@ -73,6 +74,14 @@ function release(batch: Batch, part: Part) {
   publish();
 }
 
+function discard(batch: Batch, part: Part) {
+  batch.parts.delete(part);
+  if (batch.parts.size === 0) dropBatch(batch);
+  publish();
+}
+
+const canSend = (machine: string | null) => markSource.owns(machine) && takesMarks(machine);
+
 const emptyPart = (machine: string | null): Part => ({
   machine,
   seen: new Map(),
@@ -88,6 +97,7 @@ function chunks<T>(list: readonly T[], size: number): T[][] {
 
 async function callMarkAll(batch: Batch, part: Part, call: NonNullable<Part['call']>) {
   for (;;) {
+    if (!canSend(part.machine)) return discard(batch, part);
     const sentAt = Date.now();
     const reply = await requestHost(
       (requestId) => ({
@@ -122,8 +132,22 @@ async function callMarkAll(batch: Batch, part: Part, call: NonNullable<Part['cal
   }
 }
 
-function sendPart(batch: Batch, part: Part) {
+function sendPart(batch: Batch, part: Part, requiresQuiet: boolean) {
   const takes = takesMarks(part.machine);
+  if (!markSource.owns(part.machine) || (requiresQuiet && !takes)) return discard(batch, part);
+  const state = getUnmarkedMcpSnapshot();
+  const needs = state && protectedThreads(state);
+  if (state) {
+    for (const item of state.attention) {
+      if (item.urgent || (item.threadId !== null && needs?.has(item.threadId)))
+        part.items.delete(item.id);
+    }
+  }
+  for (const id of part.seen.keys()) {
+    const agent = markSource.sessions.find((s) => s.id === id);
+    if (!agent || needsYou(agent) || markSource.entries.some((e) => e.sessionId === id && !e.news))
+      part.seen.delete(id);
+  }
   // A finish without a wire episode can only be seen in this window.
   for (const [id, mark] of part.seen) {
     if (!takes || mark.episode === undefined) {
@@ -152,16 +176,32 @@ function sendPart(batch: Batch, part: Part) {
 }
 
 function send(batch: Batch) {
+  const bulk = batch.timer !== undefined;
   clearTimeout(batch.timer);
   batch.timer = undefined;
   if (batch.toast) dismissToast(batch.toast);
   batch.toast = undefined;
-  for (const part of batch.parts) sendWhenReachable(part.machine, () => sendPart(batch, part));
+  for (const part of batch.parts) {
+    const requiresQuiet =
+      bulk ||
+      !!part.call ||
+      part.items.size > 0 ||
+      isMachineAway(part.machine) ||
+      takesMarks(part.machine);
+    sendWhenReachable(part.machine, () => sendPart(batch, part, requiresQuiet));
+  }
   if (batch.parts.size === 0) dropBatch(batch);
 }
 
 subscribe((message, machine = null) => {
   if (message.type !== 'mcp:state') return;
+  if (!markSource.owns(machine)) {
+    let changed = false;
+    for (const id of windowSeen.keys()) {
+      if (split(id).machine === machine) changed = windowSeen.delete(id) || changed;
+    }
+    if (changed) publish();
+  }
   for (const waiting of held.filter((h) => h.machine === machine)) {
     held.splice(held.indexOf(waiting), 1);
     waiting.send();
@@ -188,6 +228,14 @@ const snoozedHere = (sessionId: string) => (markSource.snoozed.get(sessionId) ??
 const hasNews = (agent: MarkAgent) =>
   markSource.done.has(agent.id) || agent.attentionReason === 'bell';
 
+const needsYou = (agent: MarkAgent) =>
+  agent.attentionReason === 'blocked' || agent.attentionReason === 'stuck';
+
+function alreadySeen(agent: MarkAgent) {
+  const mark = getOverlay().seen.get(agent.id);
+  return !!mark && mark.episode === agent.episode && mark.completions === (agent.completions ?? 0);
+}
+
 const seenMark = (agent: MarkAgent): SeenMark => ({
   episode: agent.episode,
   completions: agent.completions ?? 0,
@@ -199,6 +247,8 @@ function newsAgents(quiet = getMcpSnapshot()?.quiet) {
   return markSource.sessions.filter(
     (agent) =>
       hasNews(agent) &&
+      !needsYou(agent) &&
+      !alreadySeen(agent) &&
       !needing.has(agent.id) &&
       !snoozedHere(agent.id) &&
       judgeAttention({ kind: 'agent', state: 'done' }, { sessionId: agent.id }, quiet, Date.now()),
@@ -222,13 +272,13 @@ function partOf(
   if (!state || !own) return part;
   const here = (id: string) => split(id).machine === machine;
   // By the items, not the threads: the list of threads is cut at 500, and only an item says urgent.
-  const asking = new Set(state.requests.open.flatMap((r) => (r.messageId ? [r.thread] : [])));
+  const needs = protectedThreads(state);
   const unread = state.attention.filter(
     (i) =>
       i.reason === 'message-to-you' &&
       !i.urgent &&
       here(i.id) &&
-      !asking.has(i.threadId) &&
+      (i.threadId === null || !needs.has(i.threadId)) &&
       (sessionId === undefined || i.senders?.every((id) => id === sessionId)),
   );
   const newest = [
@@ -242,7 +292,8 @@ function partOf(
   for (const agent of newsAgents())
     if (split(agent.id).machine === machine) part.seen.set(agent.id, seenMark(agent));
   for (const item of state.attention)
-    if (here(item.id) && isNotice(item)) part.items.set(item.id, Date.parse(item.at));
+    if (here(item.id) && (item.threadId === null || !needs.has(item.threadId)) && isNotice(item))
+      part.items.set(item.id, Date.parse(item.at));
   return part;
 }
 
@@ -262,7 +313,7 @@ const size = (part: Part) => part.seen.size + part.threads.size + part.items.siz
 function markable(sessionId?: string, messagesOnly = false): Part[] {
   const of = sessionId === undefined ? machines() : [split(sessionId).machine];
   return of
-    .filter(takesMarks)
+    .filter(canSend)
     .map((machine) => partOf(machine, sessionId, messagesOnly))
     .filter((part) => size(part) > 0);
 }
@@ -339,14 +390,26 @@ export function offersFor(entry: AttentionEntry): Offers {
   if (!entry.news) return { markRead: false, snooze, mute };
   if (entry.kind !== 'session') {
     const reads = entry.reason === 'message-to-you' ? readsThreads(machine) : takes;
-    return { markRead: reads, snooze, mute };
+    const state = getMcpSnapshot();
+    const needs = state && entry.threadId !== null && protectedThreads(state).has(entry.threadId);
+    return { markRead: reads && !needs, snooze, mute };
   }
   // A ring can only be seen by its number; a finished run is also seen in this window.
   const agent = markSource.sessions.find((s) => s.id === entry.sessionId);
   const numbered = takes && agent?.episode !== undefined;
   const markRead =
     numbered || (markSource.owns(machine) && markSource.done.has(entry.sessionId ?? ''));
-  return { markRead, snooze, mute };
+  return {
+    markRead:
+      markRead &&
+      !!agent &&
+      hasNews(agent) &&
+      !needsYou(agent) &&
+      !alreadySeen(agent) &&
+      !markSource.entries.some((row) => row.sessionId === agent.id && !row.news),
+    snooze,
+    mute,
+  };
 }
 
 async function markThreadRead(threadId: string) {
@@ -368,18 +431,34 @@ async function markThreadRead(threadId: string) {
     release(batch, part);
   };
   const sendRead = async () => {
+    if (!readsThreads(part.machine) || !markSource.owns(part.machine)) return finish();
     const view = await getThread(threadId);
-    if (!view) return finish();
-    markMessagesRead(
-      view.messages
-        .filter((m) => {
-          const status = m.recipients[HUMAN_HANDLE]?.status;
-          const unread = status !== undefined && status !== 'read' && status !== 'expired';
-          return unread && Date.parse(m.sentAt) <= upTo && !asked.has(m.messageId);
-        })
-        .map((m) => m.messageId),
-    );
-    setTimeout(finish, REPLY_MS);
+    const current = getUnmarkedMcpSnapshot();
+    if (
+      !view ||
+      view.guest ||
+      view.paused ||
+      !markSource.owns(part.machine) ||
+      !readsThreads(part.machine) ||
+      (current && protectedThreads(current).has(threadId))
+    )
+      return finish();
+    const ids: string[] = [];
+    let needsPerson = false;
+    for (const message of view.messages) {
+      const status = message.recipients[HUMAN_HANDLE]?.status;
+      if (status === undefined || status === 'read' || status === 'expired') continue;
+      if (
+        message.priority === 'urgent' ||
+        message.kind === 'question' ||
+        asked.has(message.messageId)
+      )
+        needsPerson = true;
+      else if (Date.parse(message.sentAt) <= upTo) ids.push(message.messageId);
+    }
+    markMessagesRead(ids);
+    if (needsPerson || ids.length === 0) finish();
+    else setTimeout(finish, REPLY_MS);
   };
   if (isMachineAway(part.machine)) {
     sendWhenReachable(part.machine, () => void sendRead());
@@ -388,8 +467,9 @@ async function markThreadRead(threadId: string) {
   await sendRead();
 }
 
-export async function markRead(entry: AttentionEntry) {
-  if (!offersFor(entry).markRead) return;
+export async function markRead(previous: AttentionEntry) {
+  const entry = markSource.entries.find((e) => e.key === previous.key) ?? previous;
+  if (!offersFor(entry).markRead || !markSource.owns(machineOf(entry))) return;
   if (entry.kind === 'session') {
     const agent = markSource.sessions.find((s) => s.id === entry.sessionId);
     if (!agent) return;
@@ -397,6 +477,15 @@ export async function markRead(entry: AttentionEntry) {
     part.seen.set(agent.id, seenMark(agent));
     markNow(part);
   } else if (entry.reason === 'message-to-you' && entry.threadId) {
-    await markThreadRead(entry.threadId);
-  } else dismiss([entry.key]);
+    if (
+      getMcpSnapshot()?.attention.some(
+        (i) => i.threadId === entry.threadId && i.reason === 'message-to-you',
+      )
+    )
+      await markThreadRead(entry.threadId);
+  } else if (
+    getMcpSnapshot()?.attention.some((i) => i.id === entry.key && !i.urgent && isNotice(i))
+  ) {
+    dismiss([entry.key]);
+  }
 }

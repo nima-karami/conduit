@@ -197,6 +197,7 @@ const subscribeState = (cb: () => void) => {
 const getState = () => snapshot;
 
 export const getMcpSnapshot = () => snapshot;
+export const getUnmarkedMcpSnapshot = () => said;
 /** That machine's own state (null for this one), as it last said it. */
 export const getMachineMcpState = (machine: string | null) => states.get(machine);
 export const isMachineAway = (machine: string | null) => machine !== null && away.has(machine);

@@ -48,8 +48,9 @@ export function AttentionRow({
   onOpen,
   onRead,
 }: Props) {
-  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [opening, setOpening] = useState<Omit<MenuState, 'items'> | null>(null);
   const row = useRef<HTMLDivElement>(null);
+  const menuFrame = useRef<HTMLElement | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const offers = offersFor(entry);
   const canRead = (onRead !== undefined || offers.markRead) && !history;
@@ -59,27 +60,32 @@ export function AttentionRow({
       ? { threadId: entry.threadId }
       : null;
   const read = onRead ?? (() => void markRead(entry));
-  const openMenu = (x: number, y: number, keyboard = false) =>
-    setMenu({
-      x,
-      y,
-      keyboard,
-      items: [
-        { label: 'Open', onClick: onOpen },
-        ...(canRead ? [{ label: 'Mark read', onClick: read }] : []),
-        ...(target && offers.snooze && !history
-          ? [{ label: 'Snooze 10 minutes', onClick: () => snooze(target) }]
-          : []),
-        ...(target && offers.mute
-          ? [{ label: muted ? 'Unmute' : 'Mute', onClick: () => (muted ? unmute : mute)(target) }]
-          : []),
-      ],
-    });
+  const openMenu = (x: number, y: number, keyboard = false) => setOpening({ x, y, keyboard });
+  const menu: MenuState | null = opening && {
+    ...opening,
+    opening,
+    items: [
+      { label: 'Open', onClick: onOpen },
+      ...(canRead ? [{ label: 'Mark read', onClick: read }] : []),
+      ...(target && offers.snooze && !history
+        ? [{ label: 'Snooze 10 minutes', onClick: () => snooze(target) }]
+        : []),
+      ...(target && offers.mute
+        ? [{ label: muted ? 'Unmute' : 'Mute', onClick: () => (muted ? unmute : mute)(target) }]
+        : []),
+    ],
+  };
   useLayoutEffect(() => {
     const element = row.current;
     const panel = element?.closest('.needs-pane, .mcpmsg');
     return () => {
-      if (!element || !panel || !element.contains(document.activeElement)) return;
+      if (
+        !element ||
+        !panel ||
+        (!element.contains(document.activeElement) &&
+          !menuFrame.current?.contains(document.activeElement))
+      )
+        return;
       const rows = [...panel.querySelectorAll('.attention-row')];
       const next = rows[rows.indexOf(element) + 1];
       const chrome = panel.closest('#right-pane') ?? panel;
@@ -102,6 +108,9 @@ export function AttentionRow({
       data-news={entry.news && !history ? true : undefined}
       data-unread={unread || undefined}
       data-dimmed={offline || history || undefined}
+      onFocusCapture={(e) => {
+        menuFrame.current = e.target.closest('[role="menu"]');
+      }}
       onContextMenu={(e) => {
         if (expanded !== undefined) return;
         e.preventDefault();
@@ -195,7 +204,7 @@ export function AttentionRow({
           </button>
         </span>
       )}
-      {menu && <ContextMenu menu={menu} triggerRef={menuButton} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu menu={menu} triggerRef={menuButton} onClose={() => setOpening(null)} />}
     </div>
   );
 }

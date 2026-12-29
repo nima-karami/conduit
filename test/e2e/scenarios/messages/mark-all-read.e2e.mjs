@@ -47,6 +47,31 @@ try {
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await row.waitFor();
 
+  await page.getByRole('button', { name: 'Mark all read', exact: true }).click();
+  await row.waitFor({ state: 'hidden' });
+  const urgent = await callTool(page, agent.sessionId, 'send_message', {
+    to: ['you'],
+    thread_id: sent.thread_id,
+    priority: 'urgent',
+    body: 'Stop the release',
+  });
+  assert(urgent.thread_id === sent.thread_id, 'urgent reply belongs to the marked thread');
+  await row.waitFor();
+  assert(
+    await until(async () => {
+      const state = await mcpState(page);
+      return state?.youUnread === 1 && state?.youUrgent === 1;
+    }, 15_000),
+    'only the urgent reply stays unread after the mark is sent',
+  );
+  await row.waitFor();
+  await callTool(page, agent.sessionId, 'send_message', {
+    to: ['you'],
+    subject: 'Next release',
+    body: 'Ready for review',
+  });
+  await page.locator('.attention-row').filter({ hasText: 'Next release' }).waitFor();
+
   await patchMain(
     app,
     ({ ipcMain }, path) => {

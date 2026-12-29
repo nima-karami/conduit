@@ -49,7 +49,13 @@ export function markedSessions<T extends Marked>(sessions: T[], { seen }: Overla
   return sessions.map((session) => {
     const mark = seen.get(session.id);
     const completions = session.completions ?? 0;
-    if (!mark || session.episode !== mark.episode || completions !== mark.completions)
+    if (
+      !mark ||
+      session.attentionReason === 'blocked' ||
+      session.attentionReason === 'stuck' ||
+      session.episode !== mark.episode ||
+      completions !== mark.completions
+    )
       return session;
     return {
       ...session,
@@ -61,12 +67,22 @@ export function markedSessions<T extends Marked>(sessions: T[], { seen }: Overla
   });
 }
 
+export function protectedThreads(state: McpUiState) {
+  const ids = new Set(state.requests.open.map((request) => request.thread));
+  for (const item of state.attention) {
+    if (item.urgent && item.threadId) ids.add(item.threadId);
+  }
+  return ids;
+}
+
 export function markedState<T extends McpUiState>(state: T, { threads, items }: Overlay): T {
   if (threads.size === 0 && items.size === 0) return state;
+  const protectedIds = protectedThreads(state);
   const covered = (marks: ReadonlyMap<string, number>, id: string | null, at: string) =>
     id !== null && Date.parse(at) <= (marks.get(id) ?? Number.NEGATIVE_INFINITY);
   const read = state.threads.filter(
-    (t) => t.unreadForYou && covered(threads, t.threadId, t.lastAt),
+    (t) =>
+      t.unreadForYou && !protectedIds.has(t.threadId) && covered(threads, t.threadId, t.lastAt),
   );
   // The counts by thread name no thread, only who is in it.
   const byThread = [...state.youUnreadByThread];
@@ -74,7 +90,9 @@ export function markedState<T extends McpUiState>(state: T, { threads, items }: 
   for (const thread of read) {
     const at = byThread.findIndex(
       (entry) =>
-        entry.count > entry.urgent && entry.participants.join() === thread.participants.join(),
+        entry.count > 0 &&
+        entry.urgent === 0 &&
+        entry.participants.join() === thread.participants.join(),
     );
     const entry = byThread[at];
     if (!entry) continue;
@@ -88,8 +106,10 @@ export function markedState<T extends McpUiState>(state: T, { threads, items }: 
     youUnreadByThread: byThread,
     attention: state.attention.filter(
       (item) =>
-        !covered(items, item.id, item.at) &&
-        !(item.reason === 'message-to-you' && covered(threads, item.threadId, item.at)),
+        item.urgent ||
+        (item.threadId !== null && protectedIds.has(item.threadId)) ||
+        (!covered(items, item.id, item.at) &&
+          !(item.reason === 'message-to-you' && covered(threads, item.threadId, item.at))),
     ),
   };
 }

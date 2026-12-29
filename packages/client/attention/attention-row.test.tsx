@@ -100,6 +100,39 @@ it('keeps an offline row visible with only the actions the state offers', () => 
   expect(items()).toEqual(['Open']);
 });
 
+it('updates the open menu when the row stops offering Mark read', () => {
+  act(() => root.render(row('First')));
+  act(() => button('Row actions').click());
+  expect(items()).toContain('Mark read');
+  offersFor.mockReturnValue({ markRead: false, snooze: true, mute: true });
+  act(() => root.render(row('First')));
+  expect(items()).not.toContain('Mark read');
+});
+
+it('moves focus from an open menu to the next row or header when its owner disappears', async () => {
+  const panel = (first: boolean, second: boolean) => (
+    <div className="needs-pane">
+      <div role="toolbar">
+        <button type="button" aria-label="History">
+          History
+        </button>
+      </div>
+      {first && row('First')}
+      {second && row('Second')}
+    </div>
+  );
+  act(() => root.render(panel(true, true)));
+  act(() => button('Row actions').click());
+  act(() => document.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+  expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
+  await act(async () => root.render(panel(false, true)));
+  expect(document.activeElement).toBe(button('Second'));
+  act(() => button('Row actions').click());
+  act(() => document.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+  await act(async () => root.render(panel(false, false)));
+  expect(document.activeElement).toBe(button('History'));
+});
+
 it('moves between rows with arrows and j/k, and restores focus after marking', async () => {
   const panel = (first: boolean, second: boolean) => (
     <div className="needs-pane">

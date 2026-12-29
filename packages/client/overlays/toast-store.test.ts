@@ -10,6 +10,20 @@ import {
   subscribeToasts,
 } from './toast-store';
 
+it('bounds error toasts and news and repeats only the same message and code', () => {
+  __resetToastsForTest();
+  const message = 'm'.repeat(600);
+  const code = 'c'.repeat(200);
+  const error = { message, code, variant: 'error', durationMs: 0 } as const;
+  pushToast(error);
+  pushToast({ ...error, code: 'distinct' });
+  const repeat = pushToast(error);
+  expect(getErrorNews()).toMatchObject([{ id: repeat }, { code: 'distinct' }]);
+  for (const record of [getErrorNews()[0], getToastsSnapshot()[0]]) {
+    expect(record?.message).toHaveLength(300);
+    expect(record?.code).toHaveLength(100);
+  }
+});
 it('keeps the newest 50 distinct errors and moves read ones to History', () => {
   __resetToastsForTest();
   const raise = (message: string) => pushToast({ message, variant: 'error', durationMs: 0 });

@@ -500,6 +500,11 @@ function MessagesView({
     (!activeHandle || sessionId !== undefined) && canMarkAll(sessionId, true)
       ? () => markAllRead({ sessionId, messagesOnly: true })
       : undefined;
+  const bulkLabel = activeHandle
+    ? `Mark all read for ${nameOf(activeHandle)}`
+    : selection.kind === 'space'
+      ? 'Mark all read in all Spaces'
+      : 'Mark all read';
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (
       e.defaultPrevented ||
@@ -578,7 +583,13 @@ function MessagesView({
         <ListFilter size={14} />
       </button>
       {bulk && (
-        <button className="iconbtn" type="button" aria-label="Mark all read" onClick={bulk}>
+        <button
+          className="iconbtn"
+          type="button"
+          aria-label={bulkLabel}
+          title={bulkLabel}
+          onClick={bulk}
+        >
           <CheckCheck size={14} />
         </button>
       )}

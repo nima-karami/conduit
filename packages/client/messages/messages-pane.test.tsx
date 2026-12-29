@@ -21,6 +21,12 @@ import type { ConduitMcpApi } from './use-conduit-mcp';
 
 const installChange = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
 const shell = vi.hoisted(() => ({ browser: false }));
+const bulkMarks = vi.hoisted(() => ({ enabled: false, markAllRead: vi.fn() }));
+vi.mock('../attention/marks', async (orig) => ({
+  ...(await orig<typeof import('../attention/marks')>()),
+  canMarkAll: () => bulkMarks.enabled,
+  markAllRead: bulkMarks.markAllRead,
+}));
 vi.mock('../bridge', async (orig) => ({
   ...(await orig<typeof import('../bridge')>()),
   isBrowserShell: () => shell.browser,
@@ -56,6 +62,8 @@ afterEach(async () => {
   document.body.innerHTML = '';
   forgetComposeDrafts();
   shell.browser = false;
+  bulkMarks.enabled = false;
+  bulkMarks.markAllRead.mockClear();
   vi.useRealTimers();
 });
 
@@ -169,6 +177,37 @@ function fakeApi(state: McpUiState | null, o: Partial<ConduitMcpApi> = {}): Cond
 }
 
 const SESSIONS: Session[] = [];
+
+it('names the bulk mark for all, all Spaces, and the chosen agent', async () => {
+  const api = fakeApi(
+    uiState({
+      threads: [summary({ unreadForYou: true })],
+      sessions: {
+        agent: {
+          handle: 'fake-1',
+          unread: 1,
+          urgent: 0,
+          paused: false,
+          unavailable: null,
+          connected: true,
+          gate: null,
+        },
+      },
+    }),
+  );
+  bulkMarks.enabled = true;
+  const check = (name: string) =>
+    expect(q(`button[aria-label="${name}"]`).getAttribute('title')).toBe(name);
+  const rerender = await render(props(api));
+  check('Mark all read');
+  const space = { kind: 'space', projectId: 'p1' } as const;
+  await rerender(props(api, { selection: space, spaceName: 'Project' }));
+  check('Mark all read in all Spaces');
+  await rerender(props(api, { selection: space, filterHandle: 'fake-1' }));
+  check('Mark all read for fake-1');
+  act(() => q<HTMLButtonElement>('button[aria-label="Mark all read for fake-1"]').click());
+  expect(bulkMarks.markAllRead).toHaveBeenCalledWith({ sessionId: 'agent', messagesOnly: true });
+});
 
 function props(api: ConduitMcpApi, o: Partial<MessagesPaneProps> = {}): MessagesPaneProps {
   return {
