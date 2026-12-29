@@ -8,7 +8,6 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
-- With several busy agents open from another machine, keys you type, new terminals and files get through again. In 0.85.3 they could wait for as long as the agents kept printing.
 - When Conduit has to start its background service, your sessions often show about a quarter of a second sooner. Before, Conduit could look for the service just before it was ready, and then waited half a second to look again.
 - The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
 - The moving icons in the Agents list no longer start over when an agent moves up or down in the list.
@@ -25,6 +24,12 @@ All notable user-facing changes to Conduit. Format follows
 - After your computer wakes, Conduit notices sooner that a connection to other machines has died, and connects again.
 - The load and icons of your machines, and the list of Library changes to approve, no longer stay missing after one request that failed. An agent on a machine that needed an update comes back within five minutes of it.
 - Conduit in the browser now has a **Reload** button when it could not connect. An invite that is over or declined has a button to open Conduit, and after too many wrong codes you can try again on the same page. The view you last had open is saved again if saving it failed.
+
+## [0.85.4] — 2026-12-29
+
+### Fixed
+
+- With several busy agents open from another machine, keys you type, new terminals and files get through again. In 0.85.3 they could wait for as long as the agents kept printing.
 
 ## [0.85.3] — 2026-12-29
 
