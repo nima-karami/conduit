@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- When Codex asks a question on a screen of its own, Conduit no longer types new-message notices into the answer.
 - Text you type to an agent on another machine no longer jumps back and forth when that machine is busy or the connection stalls. Letters stay until the agent shows something else, or for 5 seconds if it shows nothing. Before, they disappeared after 0.3 seconds and came back later. In a plain shell on another machine this can still happen.
 - Letters typed on another machine no longer flicker or go missing for a moment while Claude Code or Codex redraws its screen.
 - Letters you type just as a terminal on another machine opens or changes its size can go for a moment. They are sent as usual and show once the agent has drawn them.

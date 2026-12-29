@@ -102,10 +102,12 @@ describe('inputBoxTop — adapter prompt rows', () => {
   const codex = inputBoxPrompt(screenOf('codex'));
   const cursor = inputBoxPrompt(screenOf('cursor'));
 
-  it('codex and cursor have a prompt shape; claude needs none', () => {
-    expect(codex).toBeDefined();
-    expect(cursor).toBeDefined();
-    expect(inputBoxPrompt(screenOf('claude'))).toBeUndefined();
+  it('Codex and Cursor have prompt shapes and Claude has only screen patterns', () => {
+    expect(codex?.row).toBeDefined();
+    expect(cursor?.row).toBeDefined();
+    const claude = inputBoxPrompt(screenOf('claude'));
+    expect(claude?.row).toBeUndefined();
+    expect(claude?.blocking.length).toBeGreaterThan(0);
     expect(inputBoxPrompt(null)).toBeUndefined();
   });
 
@@ -282,6 +284,28 @@ describe('cursorInInputBox', () => {
   it('takes no cursor before the prompt sign', () => {
     expect(at('claude', [RULE, '❯ one', '', RULE], 2, 0)).toBe(false);
     expect(at('codex', ['› '], 0, 0)).toBe(false);
+  });
+
+  // These fixtures use row shapes from the Codex 0.179.0 source with invented questions.
+  it.each(['codex-question', 'codex-mcp-form'])('%s replaces the input box', (name) => {
+    const { lines, cursorY } = fixture(name);
+    for (const answer of ['  › ', '  › ***']) {
+      const full = lines.map((row, index) => (index === cursorY ? answer : row));
+      expect(at('codex', full, cursorY, answer.length)).toBe(false);
+      expect(at('codex', [lines[0], answer], 1, answer.length)).toBe(false);
+      expect(at('codex', [answer, ...lines.slice(-2)], 0, answer.length)).toBe(false);
+    }
+  });
+
+  it('has no input-box prompt at API key entry even without the blocking row', () => {
+    const { lines, cursorY } = fixture('codex-api-key');
+    expect(at('codex', lines, cursorY, 8)).toBe(false);
+    expect(at('codex', lines.slice(1), cursorY - 1, 8)).toBe(false);
+  });
+
+  it('keeps the normal Codex input box when question words are ordinary output', () => {
+    const lines = ['  Question 1/2', '  press enter to submit', '  API key', '› '];
+    expect(at('codex', lines, 3, 2)).toBe(true);
   });
 
   // A CLI that ended leaves its last rows on screen, and whatever runs next can ask for a password.

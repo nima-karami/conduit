@@ -49,6 +49,59 @@ const claude = adapter('claude');
 const codex = adapter('codex').screen;
 const NOTICE = '[conduit] New messages for you. Use the conduit read_inbox tool.';
 
+// These fixtures use row shapes from the Codex 0.179.0 source with invented questions.
+describe('Codex questions block notices', () => {
+  it.each(['codex-question', 'codex-mcp-form'])('%s blocks with either cue visible', (name) => {
+    const { lines, cursorY } = screen(name);
+    const header = [lines[0]];
+    const footer = lines.slice(-2);
+    for (const answer of ['  › ', '  › ***']) {
+      const full = lines.map((row, index) => (index === cursorY ? answer : row));
+      expect(screenVerdict(codex, snap(full, cursorY))).toBe('blocking');
+      expect(screenVerdict(codex, snap([...header, answer], 1))).toBe('blocking');
+      expect(screenVerdict(codex, snap([answer, ...footer], 0))).toBe('blocking');
+    }
+  });
+
+  it('blocks on the API key entry screen', () => {
+    expect(screenVerdict(codex, screen('codex-api-key'))).toBe('blocking');
+  });
+
+  it.each([
+    '  Enter your Amazon Bedrock API key.',
+    '  Bedrock API key: ••x',
+    '  Enter your AWS access keys.',
+    '  AWS access key ID: example',
+    '> AWS secret access key: ••x',
+    '  AWS session token (optional): ••x',
+  ])('recognizes the sign-in row %s on its own', (row) => {
+    expect(screenVerdict(codex, snap([row], 0))).toBe('blocking');
+  });
+
+  it.each([
+    ['Linux', '^j to submit answer | esc to interrupt', '^d to decline | esc to cancel'],
+    ['Windows', 'ctrl+j to submit answer | esc to interrupt', 'alt+d to decline | esc to cancel'],
+  ])('recognizes %s submit and decline keys', (_, question, form) => {
+    for (const footer of [question, form]) {
+      expect(screenVerdict(codex, snap(['  › ', `  ${footer}`], 0))).toBe('blocking');
+    }
+  });
+
+  it('recognizes a validation footer wrapped before the field navigation and decline keys', () => {
+    const lines = [
+      '  › ***',
+      '  Enter a valid value. | enter to submit answer',
+      '  ⌃p / ⌃n change field | f6 to decline | esc to cancel',
+    ];
+    expect(screenVerdict(codex, snap(lines, 0))).toBe('blocking');
+  });
+
+  it('allows notices when ordinary output contains words from the question screens', () => {
+    const lines = ['  Question 1/2', '  press enter to submit', '  API key', '› '];
+    expect(screenVerdict(codex, snap(lines, 3))).toBe('empty-input');
+  });
+});
+
 describe('adapterFor', () => {
   const def = (id: string, command: string) => ({ id, command });
   it('matches by command leaf', () => {

@@ -54,6 +54,8 @@ export interface McpAdapter {
 }
 
 const FAKE_SCREEN: ScreenPatterns = { blocking: [/Esc to cancel/], emptyInput: [/^fake❯\s*$/] };
+// Codex writes modifier glyphs on Mac, caret control keys on Linux and named modifiers on Windows.
+const CODEX_MODIFIED_KEY = /(?:[⌃⌥⇧⌘^]|(?:ctrl|alt|shift|super)\+)\S+/.source;
 
 // Patterns come from the captured screens in test/fixtures/conduit-mcp/screens/
 // (docs/runs/2026-10-25-conduit-mcp/s0-screens.md). Claude renders the space after ❯ as U+00A0,
@@ -95,7 +97,24 @@ export const MCP_ADAPTERS: readonly McpAdapter[] = [
     ids: [],
     wiring: 'codex-c-flags',
     screen: {
-      blocking: [/enter continue · esc quit/i, /enter to confirm or esc to cancel/i],
+      blocking: [
+        /enter continue · esc quit/i,
+        /enter to confirm or esc to cancel/i,
+        // The answer row uses the composer's prompt sign, even when the composer is gone.
+        /^\s*Question \d+\/\d+(?: \(\d+ unanswered\)(?: · .+)?| · .+)\s*$/,
+        new RegExp(
+          String.raw`^\s*(?:option \d+/\d+ \| )?(?:tab(?: or esc)? to (?:add|clear) notes \| )?(?:(?:enter|${CODEX_MODIFIED_KEY}) )+to submit (?:answer|all)(?: \| .+)?\s*$`,
+        ),
+        /^\s*Field \d+\/\d+ \(\d+ required unanswered\)\s*$/,
+        new RegExp(
+          String.raw`^\s*(?:(?:(?:enter|${CODEX_MODIFIED_KEY}) )+to submit(?: answer| all)? \| |\S+ / \S+ change field \| )?(?:f\d+|${CODEX_MODIFIED_KEY}) to decline(?: \| .+)?\s*$`,
+        ),
+        /^\s*Paste or type your API key below\.\s*$/,
+        /^\s*Enter your Amazon Bedrock API key\.\s*$/,
+        /^\s*Bedrock API key:(?: .*)?$/,
+        /^\s*Enter your AWS access keys\.\s*$/,
+        /^\s*(?:> )?AWS (?:access key ID|secret access key|session token \(optional\)):(?: .*)?$/,
+      ],
       emptyInput: [/^\s*›\s*$/],
       placeholder: 'dim',
       // A multi-line draft moves the cursor below the `›` row.
