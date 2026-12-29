@@ -13,6 +13,15 @@ const pane = createRef<SearchPaneHandle>();
 
 beforeAll(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  // The loading effect comes on demand, so it may or may not be there while a search waits.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
 });
 beforeEach(async () => {
   vi.useFakeTimers();

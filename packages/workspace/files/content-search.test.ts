@@ -824,10 +824,12 @@ describe('long literal terms', () => {
     soon(() => expect(matches(`${half}b${half}`, 'a'.repeat(400_000))).toEqual([]));
   });
 
-  it('are refused in words where a regular expression is too large', () => {
-    expect(buildMatcher({ text: 'n'.repeat(40_000), regex: true })).toEqual({
-      error: expect.stringContaining('too large'),
-    });
+  it('are the error of the search where a regular expression is too large', async () => {
+    const query = { text: 'n'.repeat(40_000), regex: true };
+    const refused = { files: [], truncated: false, error: expect.stringContaining('too large') };
+    const tree: MemTree = { '/p': { a: { content: 'one\n' } } };
+    expect(await searchContentAsync('/p', query, memDepsAsync(tree).deps)).toEqual(refused);
+    expect(searchContent('/p', query, memDeps(tree))).toEqual(refused);
   });
 
   it('stop inside a file once the time budget is used up', async () => {
@@ -870,4 +872,63 @@ it('finds a long term far along a very long line, and says nothing was cut', asy
   expect(found).toMatchObject({ truncated: false });
   expect(found.files[0]?.matches).toMatchObject([{ line: 1, column: 100_001 }]);
   expect(searchContent('/p', { text: term }, memDeps(tree))).toMatchObject({ truncated: false });
+});
+
+describe('a search that shares the loop', () => {
+  const soon = (run: () => unknown, ms: number) => {
+    const start = performance.now();
+    run();
+    expect(performance.now() - start).toBeLessThan(ms);
+  };
+  /** A clock that moves 5 ms each time it is read. */
+  const ticking = () => {
+    let t = 0;
+    return () => (t += 5);
+  };
+  const caps = { perFileCap: 200, totalCap: 200, timeBudgetMs: 1e9 };
+
+  it('only reads an expression when it builds the matcher', () => {
+    const run = vi.spyOn(RegExp.prototype, 'exec');
+    const built = buildMatcher({ text: 'a+b', regex: true });
+    const ran = run.mock.contexts.map((expression) => (expression as RegExp).source);
+    run.mockRestore();
+    expect(built).toHaveProperty('match');
+    expect(ran).not.toContain('a+b');
+  });
+
+  it('gives turns by the clock while it walks files that the patterns leave out', async () => {
+    const tree: MemTree = {
+      '/p': Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`f${i}`, { content: '' }])),
+    };
+    const { deps, reads, getYields } = memDepsAsync(tree, { now: ticking() });
+    await searchContentAsync('/p', { text: 'x', include: 'none' }, deps, caps);
+    expect(reads).toEqual([]);
+    expect(getYields()).toBeGreaterThan(5);
+  });
+
+  it('gives turns inside a long file', async () => {
+    const tree: MemTree = { '/p': { a: { content: `${'x'.repeat(100)}\n`.repeat(5000) } } };
+    const { deps, getYields } = memDepsAsync(tree, { now: ticking() });
+    await searchContentAsync('/p', { text: 'needle' }, deps, caps);
+    expect(getYields()).toBeGreaterThan(5);
+  });
+
+  it('matches many patterns with `?` soon', () => {
+    const patterns = parseGlobs(Array.from({ length: 800 }, () => '*a?b').join(','));
+    const paths = Array.from({ length: 5000 }, (_, i) => `${'a'.repeat(115)}/${1000 + i}`);
+    soon(
+      () => expect(paths.filter((path) => pathPasses(path, [], patterns))).toHaveLength(5000),
+      1000,
+    );
+  });
+
+  it.each([
+    ['a?c', ['abc', 'xabc', 'ac'], ['abc']],
+    ['*a?c*', ['xxabcxx', 'aac', 'a\nc', 'ac'], ['xxabcxx', 'aac']],
+    ['??', ['ab', 'a', 'abc', 'a\n'], ['ab']],
+    ['*??b*??b', ['xxbxxb', 'xxbb', 'aab-aab'], ['xxbxxb', 'aab-aab']],
+    ['*a?', ['ba', 'bab', 'a\n'], ['bab']],
+  ])('matches the pieces of %s in order', (glob, paths, matched) => {
+    expect(paths.filter((path) => globMatcher(glob).test(path))).toEqual(matched);
+  });
 });
