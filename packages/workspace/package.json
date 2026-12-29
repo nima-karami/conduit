@@ -156,6 +156,7 @@
     "./review-notes": "./review/review-notes.ts",
     "./role-brief": "./role-brief.ts",
     "./runtime-binary": "./runtime/runtime-binary.ts",
+    "./second-screen": "./runtime/second-screen.ts",
     "./server-secret": "./runtime/server-secret.ts",
     "./session-agent-identity": "./agents/session-agent-identity.ts",
     "./session-command": "./sessions/session-command.ts",
@@ -170,6 +171,8 @@
     "./sidebar-view": "./sidebar-view.ts",
     "./space-sync": "./space-sync.ts",
     "./terminal-attachments": "./messages/terminal-attachments.ts",
+    "./terminal-counts": "./terminal-counts.ts",
+    "./terminal-memory": "./terminal-memory.ts",
     "./themes": "./themes/registry.ts",
     "./timed-messages": "./messages/timed-messages.ts",
     "./tray-counts": "./tray/tray-counts.ts",
@@ -238,6 +241,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@xterm/headless": "6.0.0",
     "@xterm/xterm": "6.0.0",
     "react": "19.2.8",
     "react-dom": "19.2.8"
