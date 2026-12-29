@@ -272,7 +272,6 @@ export function createTypingPrediction() {
     barrier = null;
     late = [];
     lags = [];
-    masks.clear();
     drop();
   }
   function drop() {
@@ -287,6 +286,17 @@ export function createTypingPrediction() {
     masks.clear();
   }
   const proves = (key: string) => NARROW.test(key) && !MASK.test(key) && !masks.has(key);
+  function echoedIn(from: Line, line: Line, accepted: readonly Step[]) {
+    // Only cells still in the matched prefix can prove an echo.
+    const entered = new Array<string | undefined>(from.cells.length).fill(undefined);
+    let col = from.col;
+    for (const { key, line: next } of accepted) {
+      if (key === '\x7f') entered.splice(next.col, 1);
+      else if (NARROW.test(key)) entered.splice(col, 0, key);
+      col = next.col;
+    }
+    return entered.slice(floor, line.col).some((key) => key !== undefined && proves(key));
+  }
   /** These are never drawn, and what is typed next waits until the program shows it, as they come out before it. */
   function forget(keys: readonly Key[]) {
     const last = keys.at(-1);
@@ -336,7 +346,7 @@ export function createTypingPrediction() {
       added.length > 0 && text.join('').endsWith(added.join(''));
     if (!texts.some(ends)) {
       if (added.length === 1) open.before.add(added[0]);
-      for (const sign of maskOf(added, texts.length)) masks.add(sign);
+      for (const sign of maskOf(added, texts.length + open.before.size)) masks.add(sign);
     }
     let k = texts.length;
     while (k > 0 && !shownIn(line, texts[k - 1], open.letter)) k--;
@@ -352,7 +362,7 @@ export function createTypingPrediction() {
       open.from = earlier ?? line;
     const echoed =
       k > 0 &&
-      (all || spells(open.from, line, texts[k - 1])) &&
+      ((all && open.before.size === 0) || spells(open.from, line, texts[k - 1])) &&
       ends(texts[k - 1]) &&
       !added.every(unseen);
     if (moved || !earlier || !same(earlier, line)) {
@@ -475,7 +485,7 @@ export function createTypingPrediction() {
         oddSince = null;
         return;
       }
-      if (steps.slice(0, k + 1).some(({ key }) => proves(key))) prove();
+      if (echoedIn(base, line, steps.slice(0, k + 1))) prove();
       // An empty line can as well be what Enter left, much later than this key.
       const emptied = !!barrier?.enter && barrier.handledAt !== null && empty(line);
       if (step.handledAt !== null && !emptied) lags = [...lags, now - step.handledAt].slice(-LAGS);

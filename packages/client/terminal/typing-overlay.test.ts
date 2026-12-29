@@ -19,9 +19,9 @@ vi.stubGlobal(
   },
 );
 
-async function setup({ agent = '', rows = 5 } = {}) {
+async function setup({ agent = '', cols = 20, rows = 5 } = {}) {
   const prompt = inputBoxPrompt(MCP_ADAPTERS.find(({ id }) => id === agent)?.screen);
-  const term = new Terminal({ cols: 20, rows, allowProposedApi: true });
+  const term = new Terminal({ cols, rows, allowProposedApi: true });
   const element = document.createElement('div');
   element.innerHTML = '<div class="xterm-screen"><canvas></canvas></div>';
   const screen = element.firstElementChild as HTMLElement;
@@ -165,6 +165,134 @@ const box = (cols: number, text = '') => {
   return `\x1b[H\x1b[2Jstep\r\n${rule}\r\n❯ ${text}\r\n${rule}\x1b[3;${3 + text.length}H`;
 };
 const paint = (rows: string) => `\x1b[H\x1b[2J${rows}`;
+
+// These screens follow the row shapes in the Codex 0.179.0 source.
+it('keeps letters out of the overlay while Codex draws a question answer mask', async () => {
+  const t = await setup({ agent: 'codex', cols: 54 });
+  const question = '  Question 1/1 (1 unanswered)\r\n  Enter a sample answer\r\n  › ';
+  await t.write(paint(question));
+  t.type('a');
+  t.type('b');
+  expect(t.layer.hidden).toBe(true);
+  t.typed();
+  await t.write('**');
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+const bedrock = '  Enter your Amazon Bedrock API key.\r\n  Bedrock API key: ';
+
+it.each([
+  ['Bedrock API key', bedrock],
+  ['AWS secret access key', '  Enter your AWS access keys.\r\n> AWS secret access key: '],
+])('waits for every picture while typing a Codex %s', async (_, field) => {
+  const t = await setup({ agent: 'codex', cols: 60 });
+  for (const laterKeys of [['b', 'c'], ['bc']]) {
+    await t.write(paint(field));
+    t.type('a');
+    expect(t.layer.hidden).toBe(true);
+    t.typed();
+    await t.write(paint(`${field}a`));
+    let count = 0;
+    for (const keys of laterKeys) {
+      t.type(keys);
+      expect(t.layer.hidden).toBe(true);
+      t.typed();
+      count += keys.length;
+      await t.write(paint(field + '•'.repeat(count) + keys.slice(-1)));
+      expect(t.layer.hidden).toBe(true);
+    }
+  }
+  t.dispose();
+});
+
+it('clears a guess as a blocking screen appears and resumes after a fresh echo', async () => {
+  const t = await setup({ agent: 'codex', cols: 60 });
+  await t.prove();
+  t.type('b');
+  expect(t.layer.textContent).toBe('b ');
+  await t.write(paint('$ a\r\n  Enter your Amazon Bedrock API key.\x1b[1;4H'));
+  expect(t.layer.hidden).toBe(true);
+  t.typed();
+  await t.write('b');
+  await t.write(paint('$ '));
+  t.type('c');
+  expect(t.layer.hidden).toBe(true);
+  t.typed();
+  await t.write('c');
+  t.type('d');
+  expect(t.layer.textContent).toBe('d ');
+  expect(t.text()).toBe('$ c');
+  t.typed();
+  await t.write('d');
+  expect(t.text()).toBe('$ cd');
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+it('draws the first letter when an untouched sign-in screen returns to the Codex composer', async () => {
+  const t = await setup({ agent: 'codex', cols: 60 });
+  await t.write(paint('› '));
+  t.type('a');
+  t.typed();
+  await t.write('a');
+  await t.write(paint(bedrock));
+  await t.write(paint('› '));
+  t.type('b');
+  expect(t.layer.textContent).toBe('b ');
+  t.dispose();
+});
+
+it.each([true, false])(
+  'keeps sign-in keys out of the composer, confirmation before redraw: %s',
+  async (early) => {
+    const t = await setup({ agent: 'codex', cols: 60 });
+    await t.write(paint('› '));
+    t.type('a');
+    t.typed();
+    await t.write('a');
+    await t.write(paint(bedrock));
+    t.type('s');
+    expect(t.layer.hidden).toBe(true);
+    if (early) t.typed();
+    await t.write(paint('› '));
+    expect(t.layer.hidden).toBe(true);
+    if (!early) t.typed();
+    expect(t.layer.hidden).toBe(true);
+    t.type('b');
+    expect(t.layer.hidden).toBe(true);
+    t.typed();
+    await t.write('b');
+    t.type('c');
+    expect(t.layer.hidden).toBe(true);
+    expect(t.text()).toBe('› b');
+    t.typed();
+    await t.write('c');
+    t.type('d');
+    expect(t.layer.textContent).toBe('d ');
+    expect(t.text()).toBe('› bc');
+    t.typed();
+    await t.write('d');
+    expect(t.text()).toBe('› bcd');
+    t.dispose();
+  },
+);
+
+it.each(['step', '❯ 1. old'])(
+  'draws a numbered draft in Claude with %s above the box',
+  async (above) => {
+    const t = await setup({ agent: 'claude' });
+    const draw = (text: string) => t.write(box(20, text).replace('step', above));
+    await draw('');
+    t.type('1. ');
+    t.typed();
+    await draw('1. ');
+    t.type('b');
+    expect(t.layer.textContent).toBe('b ');
+    t.dispose();
+  },
+);
+
 const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** An agent's box with `a` echoed in it. `shown` has every text the layer had since then. */
@@ -272,7 +400,11 @@ it('never draws a letter without the ones that were dropped before it', async ()
   expect(t.shown).toEqual([]);
   await t.write(box(16, 'abc'));
   t.type('d');
-  expect(t.layer.textContent).toBe('d ');
+  expect(t.layer.hidden).toBe(true);
+  t.typed();
+  await t.write(box(16, 'abcd'));
+  t.type('e');
+  expect(t.layer.textContent).toBe('e ');
   t.stop();
 });
 
@@ -315,7 +447,11 @@ it('draws letters in a shell again after one was typed during a resize', async (
   t.typed();
   await t.write('c');
   t.type('d');
-  expect(t.layer.textContent).toBe('d ');
+  expect(t.layer.hidden).toBe(true);
+  t.typed();
+  await t.write('d');
+  t.type('e');
+  expect(t.layer.textContent).toBe('e ');
   t.dispose();
 });
 

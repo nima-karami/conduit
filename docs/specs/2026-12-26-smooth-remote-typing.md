@@ -31,15 +31,18 @@ above other traffic between two machines.
      Cursor keeps its cursor below its input, so its letters wait for the machine. A sign such as `!` or `?` can be a command there,
      so it needs the proof below, unless it follows a letter typed there;
    - anywhere else, once the program has echoed one letter since the last key nobody can foresee (Enter, Tab, Up, Ctrl, Escape,
-     a paste). **A password is never drawn**, as its prompt echoes nothing. Some prompts print a sign such as `*` or `•` for each
-     letter, so a typed sign of that kind that comes back proves nothing. The same goes for any other sign, or two, that came back
-     in place of a letter, until the program has shown a letter that was typed. When letters are missing before those that
-     came back, it takes two different ones to prove an echo.
+     a paste). Password prompts outside a trusted input box keep guesses off while they echo nothing or show a recognized mask.
+     See section 7 for the cases where a prompt or mask can look like ordinary typing. A typed `*` or `•` that comes back proves
+     nothing. Conduit also learns masks of one or two different signs that come back in place of typed letters. Output with
+     three or more different signs is outside that rule. When earlier letters are unaccounted for, it takes two different
+     letters or digits to prove an echo.
 4. It never guesses past the start of what the person typed, near the right edge, or for letters wider than one cell. Those
    keys work as before, a round trip later.
 5. **What was typed never goes back while the program is only late.** Letters go when the program shows something else:
    - at once and for good when the cursor is no longer in the agent's input box, or another prompt stands there (a permission
-     question, a menu, a request for a password). What is typed until the box is back is not drawn early, then or later, and
+     question, a menu, a request for a password). Codex's questions, server forms and Bedrock and AWS sign-in screens replace
+     its usual input box and stop early drawing while they are on screen.
+     What is typed until the box is back is not drawn early, then or later, and
      what is typed after that waits until the program has shown a letter again;
    - at once, in a shell too, when the text before the cursor is no beginning of what was or will be there, as when a question comes;
    - at once when Enter took letters that the program had shown, also before the machine has confirmed the keys, or only some.
@@ -118,7 +121,12 @@ that took over the age of the oldest one; and a line taken for current 40 ms aft
 - Letters typed ahead in a shell, before a request for a password is on screen, can't be told from ordinary typing. The
   terminal shows them itself.
 - A prompt that masks with an unusual sign, such as `#`, looks like an echo when the password begins with that very sign.
-  The letter after it can then be drawn until its own sign comes back. Rule 3 knows the usual signs from the start.
+  Every letter already typed can be drawn until the next mask sign comes back, within the usual limits on drawing ahead.
+  The same can happen later if the password contains that sign and the person pressed Left or the connection stalled.
+  Rule 3 knows the usual signs from the start.
+- An agent or screen Conduit doesn't know can ask for a password behind only its prompt sign, which looks like ordinary typing.
+- After Enter, a partial redraw through an empty box can take the letters away for one picture before the line returns.
+- When Tab completes one letter and the person types the same letter, that letter is drawn a round trip later.
 - When an agent ends and leaves a shell in the same terminal, that shell shows letters only when the machine does.
 - An answer that takes an agent more than 5 s makes the letters jump back once.
 - In a Codex draft with a blank line, letters after that line wait for the machine: the rows above it could be an old prompt

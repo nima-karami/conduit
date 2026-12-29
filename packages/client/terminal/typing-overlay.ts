@@ -1,4 +1,8 @@
-import { cursorInInputBox, type InputBoxPrompt } from '@conduit/workspace/input-box-rows';
+import {
+  cursorInInputBox,
+  hasBlockingScreen,
+  type InputBoxPrompt,
+} from '@conduit/workspace/input-box-rows';
 import type { IBufferCell, Terminal } from '@xterm/xterm';
 import type { TerminalEvent } from '../host/remote-session';
 import { cursorLine, rowViews } from './terminal-line';
@@ -133,11 +137,18 @@ export function bindTypingOverlay(
   function look() {
     const { cols, rows } = term;
     const at = cursorLine(term);
-    line = at && {
-      ...at,
-      agentBox: cursorInInputBox(rowViews(term), at, { cols, rows, prompt: prompt() }),
-    };
     viewportY = term.buffer.active.viewportY;
+    if (!at) {
+      line = null;
+      return;
+    }
+    const rowAt = rowViews(term);
+    const input = prompt();
+    const agentBox = cursorInInputBox(rowAt, at, { cols, rows, prompt: input });
+    line =
+      agentBox || !hasBlockingScreen(rowAt, viewportY, viewportY + rows, input?.blocking)
+        ? { ...at, agentBox }
+        : null;
   }
   function update(now = performance.now()) {
     overlay.draw(typing.predicted(), viewportY);
@@ -154,6 +165,7 @@ export function bindTypingOverlay(
   }
   function rendered() {
     look();
+    if (!line) return repainted();
     if (typing.waiting()) check();
   }
   function reset() {

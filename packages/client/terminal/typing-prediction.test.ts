@@ -130,7 +130,11 @@ it('takes a wrong guess back and waits for proof again, also in an agent’s box
   p.handled(2, box, 5300);
   p.check(line('> j', 3, true), 5310);
   p.typed('k', 3, line('> j', 3, true));
-  expect(shown(p)).toEqual({ text: '> jk', col: 4 });
+  expect(shown(p)).toBeNull();
+  p.handled(3, line('> j', 3, true), 5400);
+  p.check(line('> jk', 4, true), 5410);
+  p.typed('l', 4, line('> jk', 4, true));
+  expect(shown(p)).toEqual({ text: '> jkl', col: 5 });
 });
 
 it('does not take a sign for text in an empty input box', () => {
@@ -658,7 +662,9 @@ describe('an echo that comes before the word that the machine has the keys', () 
 });
 
 describe('sequences of keys, confirmations and pictures', () => {
-  type Event = [at: number, what: 'key' | 'has' | 'shows', value: string | number];
+  type Event =
+    | [at: number, what: 'key' | 'has' | 'shows', value: string | number]
+    | [at: number, what: 'reset'];
   /** What is drawn after each event, by its time. Null where nothing is. */
   function run(first: string, inBox: boolean, events: Event[]) {
     const p = createTypingPrediction();
@@ -680,6 +686,7 @@ describe('sequences of keys, confirmations and pictures', () => {
       wait(last, at);
       if (what === 'key') p.typed(String(value), ++seq, now);
       else if (what === 'has') p.handled(Number(value), now, at);
+      else if (what === 'reset') p.reset();
       else {
         now = line(String(value), String(value).length, inBox);
         p.check(now, at);
@@ -689,6 +696,144 @@ describe('sequences of keys, confirmations and pictures', () => {
     }
     return drawn;
   }
+
+  it.each([
+    ['Backspace in a shell', 'Pw: ', false, '\x7f'],
+    ['Backspace in a box', '> Passphrase: ', true, '\x7f'],
+    ['Left in a shell', 'Pw: ', false, '\x1b[D'],
+  ])('waits for an echo after %s', (_, prompt, inBox, edit) => {
+    const drawn = run(prompt, inBox, [
+      [0, 'key', 'a'],
+      [20, 'key', edit],
+      [40, 'key', '*'],
+      [100, 'has', 3],
+      [105, 'shows', `${prompt}*`],
+      [200, 'key', 's'],
+    ]);
+    expect(drawn.get(200)).toBeNull();
+  });
+
+  it('remembers what the prompt shows in place of letters after a reset', () => {
+    const drawn = run('Pw: ', false, [
+      [0, 'key', 'a'],
+      [20, 'key', 'b'],
+      [100, 'has', 2],
+      [105, 'shows', 'Pw: ##'],
+      [300, 'reset'],
+      [400, 'key', '#'],
+      [450, 'has', 3],
+      [455, 'shows', 'Pw: ###'],
+      [500, 'key', 'd'],
+    ]);
+    expect(drawn.get(500)).toBeNull();
+  });
+
+  it('waits for an echo after typing ahead of a question', () => {
+    const drawn = run('$ ', false, [
+      [0, 'key', 's'],
+      [10, 'has', 1],
+      [15, 'shows', '$ s'],
+      [50, 'key', 'u'],
+      [60, 'key', '\r'],
+      [80, 'key', 'h'],
+      [140, 'has', 4],
+      [145, 'shows', 'Pw: #'],
+      [300, 'key', '#'],
+      [350, 'has', 5],
+      [355, 'shows', 'Pw: ##'],
+      [400, 'key', 'u'],
+    ]);
+    expect(drawn.get(400)).toBeNull();
+  });
+
+  it('waits for an echo after a stalled question starts answering', () => {
+    const drawn = run('Pw: ', false, [
+      [0, 'key', 'c'],
+      [50, 'key', 'b'],
+      [100, 'has', 2],
+      [420, 'key', '#'],
+      [470, 'has', 3],
+      [480, 'shows', 'Pw: ###'],
+      [600, 'key', '#'],
+      [650, 'has', 4],
+      [660, 'shows', 'Pw: ####'],
+      [700, 'key', 'b'],
+    ]);
+    expect(drawn.get(700)).toBeNull();
+  });
+
+  it('learns a mask from output that comes after the original keys timed out', () => {
+    const drawn = run('Pw: ', false, [
+      [3, 'key', 'h'],
+      [106, 'has', 1],
+      [450, 'shows', 'Pw: '],
+      [475, 'shows', 'Pw: ##'],
+      [480, 'reset'],
+      [483, 'key', '#'],
+      [548, 'has', 2],
+      [571, 'shows', 'Pw: ###'],
+      [575, 'key', 'u'],
+    ]);
+    expect(drawn.get(575)).toBeNull();
+  });
+
+  it('can prove an echo of a sign after output with three different signs', () => {
+    const drawn = run('Pw: ', false, [
+      [0, 'key', 'a'],
+      [20, 'key', 'b'],
+      [100, 'has', 2],
+      [105, 'shows', 'Pw: #x!'],
+      [300, 'reset'],
+      [400, 'key', '#'],
+      [450, 'has', 3],
+      [455, 'shows', 'Pw: #x!#'],
+      [500, 'key', 'd'],
+    ]);
+    expect(drawn.get(500)).toBe('Pw: #x!#d|');
+  });
+
+  it('clears a submitted draft even when it was empty earlier', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'a'],
+      [10, 'key', '\x7f'],
+      [20, 'key', 'b'],
+      [40, 'shows', '> b'],
+      [50, 'key', '\r'],
+      [60, 'shows', '> '],
+    ]);
+    expect(drawn.get(50)).toBe('> b|');
+    expect(drawn.get(60)).toBeNull();
+  });
+
+  it('counts the delay of a nonempty echo even after Enter is confirmed', () => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'a'],
+      [10, 'key', '\x7f'],
+      [20, 'key', 'b'],
+      [30, 'key', '\r'],
+      [50, 'has', 1],
+      [195, 'has', 4],
+      [200, 'shows', '> a'],
+      [210, 'shows', '> '],
+      [250, 'shows', '> '],
+    ]);
+    expect(drawn.get(250)).toBe('> b|');
+  });
+
+  it.each([
+    ['a nonempty part after Enter', '\r', '> a'],
+    ['an empty part after Tab', '\t', '> '],
+  ])('keeps the draft through %s', (_, key, picture) => {
+    const drawn = run('> ', true, [
+      [0, 'key', 'abc'],
+      [50, 'has', 1],
+      [55, 'shows', '> abc'],
+      [60, 'key', 'd'],
+      [65, 'key', key],
+      [75, 'shows', picture],
+    ]);
+    expect(drawn.get(75)).toBe('> abcd|');
+  });
 
   describe.each([
     ['a shell', 'Pw: ', false],
@@ -934,7 +1079,7 @@ describe('sequences of keys, confirmations and pictures', () => {
       null,
     ],
     [
-      'takes a sign for an echo again once the program has echoed a letter',
+      'draws a sign again once the program has echoed two different letters',
       '$ ',
       [
         [25, 'key', '\t'],
@@ -945,12 +1090,14 @@ describe('sequences of keys, confirmations and pictures', () => {
         [361, 'shows', '$ ca#'],
         [440, 'shows', '$ '],
         [485, 'key', 'a'],
-        [490, 'key', '#'],
-        [606, 'has', 4],
+        [490, 'key', 'b'],
+        [495, 'key', '#'],
+        [606, 'has', 5],
         [885, 'shows', '$ a'],
+        [895, 'shows', '$ ab'],
       ],
-      885,
-      '$ a#|',
+      895,
+      '$ ab#|',
     ],
     [
       'takes no letter for an echo that came back for another one',
