@@ -45,6 +45,7 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
   });
   const spacesChanged = vi.fn();
   const warn = vi.fn();
+  const peopleUnsaved = vi.fn();
   const life = createSessionLifecycle({
     dir,
     log: { debug() {}, info() {}, warn() {} },
@@ -88,6 +89,7 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
       },
     ],
     warn,
+    peopleUnsaved,
     notCleared: vi.fn(),
     notOpened: vi.fn(),
     reportRefused: vi.fn(),
@@ -190,7 +192,7 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
   disk.exec(
     "CREATE TRIGGER full BEFORE INSERT ON engine_space_people BEGIN SELECT RAISE(ABORT, 'full'); END",
   );
-  warn.mockClear();
+  peopleUnsaved.mockClear();
   followed.mockClear();
   const late = randomUUID();
   const spaces = [{ ...shop, id: late, name: 'Late', people: [guest.id], sessions: [] }];
@@ -199,7 +201,7 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
   const newcomer = cloud.person('Newcomer');
   cloud.addMember(owner.network, newcomer.id);
   await vi.waitFor(() => expect(life.personName(newcomer.id)).toBe('Newcomer'), 5000);
-  expect(warn).toHaveBeenCalled();
+  expect(peopleUnsaved).toHaveBeenCalledOnce();
   await vi.waitFor(
     () => expect(followed).toHaveBeenCalledWith(expect.objectContaining({ t: 'directory' })),
     5000,

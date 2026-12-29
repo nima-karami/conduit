@@ -69,6 +69,42 @@ describe('supervisor.log', () => {
     expect(await supervised({ code: -2, signal: null })).toEqual([]);
   });
 
+  it.each(['SIGHUP', 'SIGTERM'] as const)('notes %s and still ends by it', async (signal) => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    const before = process.listenerCount(signal);
+    const userData = testTempDir('supervisor-signal-');
+    await runCliWith({
+      argv: ['--user-data', userData],
+      platform: 'linux',
+      supervise: async () => {
+        expect(process.listenerCount(signal)).toBe(before + 1);
+        const [listener] = process.listeners(signal).slice(-1);
+        listener(signal);
+        expect(process.listenerCount(signal)).toBe(before);
+        return { reason: 'done' };
+      },
+    });
+    expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, signal);
+    kill.mockRestore();
+    const [record, ...rest] = fs
+      .readFileSync(path.join(userData, 'supervisor.log'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(record).toMatchObject({
+      severity: 'WARN',
+      event: 'supervisor.supervisor_signal',
+      attributes: { signal },
+    });
+    expect(rest).toEqual([]);
+  });
+
+  it('stops listening once it is done', async () => {
+    const before = process.listenerCount('SIGHUP');
+    await supervised({ pid: 1, code: 0, signal: null });
+    expect(process.listenerCount('SIGHUP')).toBe(before);
+  });
+
   it('is told the code of a server that really crashed', async () => {
     const exits: unknown[] = [];
     const code = await spawnServerChild(

@@ -41,6 +41,7 @@ import { PaintCollector } from '@conduit/workspace/paint-collector';
 import type { TermGeometry } from '@conduit/workspace/protocol';
 import type { SpawnSpec } from '@conduit/workspace/types';
 import type { TokenStorePort } from '../contracts/server-ports';
+import { createHolderLog, type HcEnd, type HolderRecords } from './holder-log';
 import { ServerScreens } from './screens';
 
 /** What the runtime records into: the ring, on the credit path (D18). */
@@ -66,6 +67,7 @@ export interface HcRuntimeDeps {
   appVersion: string;
   logPath: string;
   log(message: string): void;
+  holder?: HolderRecords;
   launchSettleMs?: number;
   screenBacklogMaxBytes?: number;
 }
@@ -255,8 +257,10 @@ export class HcTerminalRuntime implements TerminalRuntime {
   private incompatible = false;
   private tokenStoreUnreadable = false;
   private readonly offConnection: () => void;
+  private readonly holder: ReturnType<typeof createHolderLog>;
 
   constructor(private readonly deps: HcRuntimeDeps) {
+    this.holder = createHolderLog(deps.holder);
     this.screens = new ServerScreens({
       sizeOf: (id) => this.sessions.get(id)?.size ?? this.lastSize.get(id),
       reseed: (id) => setImmediate(() => void this.reseed(id)),
@@ -361,7 +365,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
         const record = found && found.name === row.launchId ? found : undefined;
         if (!record) {
           const t = this.sessions.get(row.sessionId);
-          if (t?.launchId === row.launchId) this.recordExit(t, null, 'lost');
+          if (t?.launchId === row.launchId) this.recordExit(t, null, 'lost', {});
           else this.emit({ type: 'exit', ...ofRow(row), code: null, reason: 'lost' });
           await this.writeStreamToken(() => this.deps.tokens.revoke({ launchId: row.launchId }));
           return;
@@ -399,6 +403,8 @@ export class HcTerminalRuntime implements TerminalRuntime {
     } catch (error) {
       this.deps.log(`runtime: orphan sweep failed: ${String(error)}`);
     }
+    this.holder.flush();
+    void this.noteCore();
     return adopted;
   }
 
@@ -649,6 +655,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
   }
 
   async detachStreams(): Promise<void> {
+    this.holder.flush();
     this.streamsDetached = true;
     this.sub?.close();
     this.sub = undefined;
@@ -845,10 +852,20 @@ export class HcTerminalRuntime implements TerminalRuntime {
     });
   }
 
+  /** Whose terminals these are, so that the system's own log can be searched for their end. */
+  private async noteCore(): Promise<void> {
+    try {
+      this.holder.core(await this.deps.hc.call('server.status', {}));
+    } catch (error) {
+      if (!(error instanceof HcDisconnectedError))
+        this.deps.log(`runtime: core status failed: ${String(error)}`);
+    }
+  }
+
   private streamEnded(t: Tracked, end: HcStreamEnd): void {
     // `detached` is our own close; `disconnected` waits for the reconnect's reconcile (F10).
     if (end.reason === 'detached' || end.reason === 'disconnected') return;
-    this.recordExit(t, end.exit_code ?? null, exitReasonOf(end.reason));
+    this.recordExit(t, end.exit_code ?? null, exitReasonOf(end.reason), { word: end.reason });
   }
 
   /**
@@ -872,10 +889,16 @@ export class HcTerminalRuntime implements TerminalRuntime {
     let exitCode: number | null = null;
     let reason: RuntimeExitReason = 'lost';
     let output = '';
+    let end: HcEnd = {};
     try {
       const record = await this.deps.hc.call('terminal.get', { terminal: t.address });
       exitCode = record.exit_code ?? null;
       reason = exitReasonOf(record.reason);
+      end = {
+        word: record.reason ?? undefined,
+        startedMs: record.created_ms,
+        endedMs: record.finished_ms ?? undefined,
+      };
       const read = await this.deps.hc.call('terminal.read', {
         terminal: t.address,
         lines: SERVER_REATTACH_HISTORY_LINES,
@@ -886,7 +909,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
     } catch (error) {
       if (!isNotFound(error)) throw error;
     }
-    this.recordExit(t, exitCode, reason, output);
+    this.recordExit(t, exitCode, reason, end, output);
     return { exitCode, reason, output };
   }
 
@@ -894,14 +917,25 @@ export class HcTerminalRuntime implements TerminalRuntime {
     t: Tracked,
     code: number | null,
     reason: RuntimeExitReason,
+    end: HcEnd,
     output = '',
   ): void {
     if (this.streamsDetached || t.exit) return;
     t.exit = { exitCode: code, reason, output };
     if (this.sessions.get(t.sessionId) === t) this.sessions.delete(t.sessionId);
     if (this.byAddress.get(t.address) === t) this.byAddress.delete(t.address);
-    if (!t.retiring)
-      this.emit({ type: 'exit', sessionId: t.sessionId, generation: t.generation, code, reason });
+    if (!t.retiring) {
+      const { word } = end;
+      this.holder.ended(end);
+      this.emit({
+        type: 'exit',
+        sessionId: t.sessionId,
+        generation: t.generation,
+        code,
+        reason,
+        ...(word && word !== reason ? { cause: word } : {}),
+      });
+    }
     if (reason !== 'lost') void this.remove(t.address);
   }
 

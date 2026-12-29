@@ -153,7 +153,14 @@ export interface HcMethods {
   };
   'server.status': {
     params: Record<string, never>;
-    result: { version: string; pid: number; live: number; finished: number };
+    result: {
+      version: string;
+      pid: number;
+      live: number;
+      finished: number;
+      /** The process that owns the terminals. None before the first one, and unknown to an older core. */
+      holder?: { pid: number; instance: string } | null;
+    };
   };
 }
 export type HcMethod = keyof HcMethods;
@@ -364,7 +371,7 @@ export const HC_USED_METHODS: {
     params: { labels: 'object', terminal: 'string' },
     result: ['seq', 'terminals', 'channel'],
   },
-  'server.status': { params: {}, result: ['version', 'pid', 'live', 'finished'] },
+  'server.status': { params: {}, result: ['version', 'pid', 'live', 'finished', 'holder'] },
 };
 
 /**

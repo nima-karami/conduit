@@ -127,6 +127,7 @@ it.each(['desktop', 'browser', 'engine'])(
         dropped: vi.fn(),
         sessions: () => [],
         warn: vi.fn(),
+        peopleUnsaved: vi.fn(),
         notCleared: vi.fn(),
         notOpened: vi.fn(),
         reportRefused: vi.fn(),

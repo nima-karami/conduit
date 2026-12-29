@@ -226,7 +226,7 @@ Enforced in several ways, so that one mistake is not enough to leak:
 | A letter to another machine (mailbox) | **Known gap:** the sending machine writes no record of the call. A missing record doesn't mean it wasn't sent |
 | Desktop or a browser works in another machine's workbench | **Known gap:** only the other machine writes the call. The calling side writes none, so its id can't be looked up there |
 | Google can't be reached | The journal keeps 200 MB. Conduit Cloud never waits for a log to be sent |
-| Logging switched off | The app and server write nothing, uncaught errors included. The supervisor still notes each server exit, by time and exit code or signal only, within the same size limits. Conduit Cloud has no such switch |
+| Logging switched off | The app and server write nothing, uncaught errors included. The supervisor still notes each server exit, by time and exit code or signal only, and the signal that ends itself, within the same size limits. Conduit Cloud has no such switch |
 
 ## 7. Defaults and settings
 

@@ -158,6 +158,21 @@ That path loses the protection against a tree kill but keeps the app usable.
 | `hc` core restart | Keep running (held by the holder) | Up | A brief reattach |
 | Reboot, or the holder dies | Lost | Lost | Sessions are stale, with scrollback; relaunch resumes the conversation where the CLI supports it |
 
+When the holder dies, every terminal goes at once, the server's and its supervisor's included. The logs then hold:
+
+- `supervisor.log`: the signal that ended the supervisor, usually `SIGHUP`.
+- `server.log`, at the next start: one `Terminal holder ended` with the number of sessions. `holder_lost` comes with the time of the
+  end. `stopped_by_restart` means that the core ended too, so only the time of the next core is known.
+- `server.log`, from before: `Terminal core`, with the process ids of the core and the holder.
+
+None of them says who ended it. On a Mac the system may know, for example when an app is force quit and macOS ends everything it
+counts as part of that app. Look for the holder's process id around that time:
+
+```sh
+log show --info --debug --start "2026-01-31 16:55:00" --end "2026-01-31 17:00:00" \
+  --predicate 'eventMessage CONTAINS "_LSForceQuitApplication" OR eventMessage CONTAINS "<holder pid>"'
+```
+
 ### App quit with agents running
 
 The app flushes its own state, closes its connections and exits. Nothing is told to stop. The
