@@ -16,6 +16,12 @@ export interface SizeArbiterDeps {
 export interface SizeArbiter {
   report(sessionId: string, viewer: SizeViewer, report: SizeReport, generation?: number): boolean;
   claim(sessionId: string, viewer: SizeViewer, generation: number): boolean;
+  /**
+   * Gives the terminal a size that nobody owns, until any viewer claims or sets one. Who owned the size still does, but
+   * its window is told that nobody does, so that it follows. Returns what gives the size back, which asks for nobody's
+   * rights, or undefined when one is lent already.
+   */
+  lend(sessionId: string, size: TermGeometry): (() => void) | undefined;
   grantOf(sessionId: string): SizeGrant;
   allowsInput(sessionId: string, viewer: SizeViewer, generation?: number): boolean;
   subscribe(listener: (sessionId: string, grant: SizeGrant) => void): () => void;
@@ -32,6 +38,7 @@ interface SessionSize {
   viewers: Map<string, SizeViewer>;
   owner: SizeViewer | null;
   size?: TermGeometry;
+  lent?: { size: TermGeometry; before: TermGeometry };
   lastTransfer: number | null;
   generation: number;
   pending?: { viewer: SizeViewer; cancel: () => void };
@@ -78,8 +85,16 @@ export function createSizeArbiter(deps: SizeArbiterDeps): SizeArbiter {
   };
 
   const announce = (id: string, session: SessionSize) => {
-    const size = session.size ?? deps.currentSize(id);
-    if (size) deps.announce(id, size, session.owner);
+    const size = session.lent?.size ?? session.size ?? deps.currentSize(id);
+    if (size) deps.announce(id, size, session.lent ? null : session.owner);
+  };
+
+  const giveBack = (id: string, session: SessionSize) => {
+    if (!session.lent) return;
+    session.size = session.lent.before;
+    session.lent = undefined;
+    announce(id, session);
+    deps.apply(id, session.size);
   };
 
   const transfer = (id: string, session: SessionSize, viewer: SizeViewer | null) => {
@@ -97,6 +112,7 @@ export function createSizeArbiter(deps: SizeArbiterDeps): SizeArbiter {
   };
 
   const accept = (id: string, session: SessionSize, viewer: SizeViewer, size: TermGeometry) => {
+    session.lent = undefined;
     transfer(id, session, viewer);
     session.size = size;
     deps.announce(id, size, viewer);
@@ -133,9 +149,23 @@ export function createSizeArbiter(deps: SizeArbiterDeps): SizeArbiter {
         session.generation !== generation
       )
         return false;
+      // Another device sets its own size right after this. The machine's window goes on with what it had.
+      if (viewer.kind === 'app') giveBack(id, session);
       transfer(id, session, viewer);
       announce(id, session);
       return true;
+    },
+    lend(id, size) {
+      const session = sessionFor(id);
+      const before = deps.currentSize(id);
+      if (session.lent || !before) return;
+      const lent = { size, before };
+      session.lent = lent;
+      announce(id, session);
+      deps.apply(id, size);
+      return () => {
+        if (session.lent === lent) giveBack(id, session);
+      };
     },
     report(id, viewer, report, generation) {
       if (
@@ -168,6 +198,7 @@ export function createSizeArbiter(deps: SizeArbiterDeps): SizeArbiter {
           }, remaining),
         };
         session.pending = pending;
+        giveBack(id, session);
         announce(id, session);
         return true;
       }
@@ -185,17 +216,24 @@ export function createSizeArbiter(deps: SizeArbiterDeps): SizeArbiter {
         }
       }
     },
-    ownerOf: (id) => sessions.get(id)?.owner ?? null,
+    ownerOf(id) {
+      const session = sessions.get(id);
+      return (!session?.lent && session?.owner) || null;
+    },
     forget(id) {
       const session = sessions.get(id);
       if (session) {
         clearPending(session);
+        session.lent = undefined;
         if (deps.enrolled) transfer(id, session, null);
       }
       sessions.delete(id);
     },
     stop() {
-      for (const session of sessions.values()) clearPending(session);
+      for (const session of sessions.values()) {
+        clearPending(session);
+        session.lent = undefined;
+      }
       sessions.clear();
       listeners.clear();
     },

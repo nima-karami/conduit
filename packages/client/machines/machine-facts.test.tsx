@@ -58,10 +58,14 @@ const facts = (over: Partial<MachineFacts> = {}): MachineFacts => ({
   ...over,
 });
 function cloud() {
-  const state = { down: false, facts: [facts()], reads: 0 };
+  const state = {
+    down: false as false | 'cloud_unreachable' | 'not_found',
+    facts: [facts()],
+    reads: 0,
+  };
   const network = createFakeNetwork({
     cloud: (route) => {
-      if (state.down) return { ok: false, error: 'cloud_unreachable' };
+      if (state.down) return { ok: false, error: state.down };
       if (route === 'GET machines') state.reads++;
       return { ok: true, value: { machines: state.facts } };
     },
@@ -128,16 +132,31 @@ it('does not poll while the page is hidden', async () => {
 it('keeps the numbers for 20 seconds after answers stop', async () => {
   const { store, state } = cloud();
   await show(store, true);
-  state.down = true;
+  state.down = 'cloud_unreachable';
   await pass(19_000);
   expect(seen.get(MACHINES.laptop)?.load).not.toBeNull();
   await pass(1000);
   expect(seen.get(MACHINES.laptop)).toEqual(facts({ load: null }));
 });
 
-it('asks no more after a refused first answer, until something watches again', async () => {
+it.each([true, false])(
+  'asks again by itself after a first answer that failed (watched: %s)',
+  async (watch) => {
+    const { store, state } = cloud();
+    state.down = 'cloud_unreachable';
+    await show(store, watch);
+    state.down = false;
+    await pass(4000);
+    expect(state.reads).toBe(0);
+    await pass(1000);
+    expect(state.reads).toBe(1);
+    expect(seen.size).toBe(1);
+  },
+);
+
+it('asks no more after an old Cloud’s first answer, until something watches again', async () => {
   const { store, state, set } = cloud();
-  state.down = true;
+  state.down = 'not_found';
   await show(store, true);
   state.down = false;
   await pass(30_000);
@@ -151,7 +170,7 @@ it('asks no more after a refused first answer, until something watches again', a
 
 it('asks again after a failed first answer when the connection comes back', async () => {
   const { store, state, set } = cloud();
-  state.down = true;
+  state.down = 'cloud_unreachable';
   await show(store, false);
   await act(async () => set(demoDirectory, 'offline'));
   state.down = false;

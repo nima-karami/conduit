@@ -106,6 +106,8 @@ it.each(['desktop', 'browser', 'engine'])(
         version: '1',
         sizeOwner,
         ended: async () => null,
+        running: () => null,
+        onOutput: () => () => {},
         observe: vi.fn(),
         input: vi.fn(),
         here: vi.fn(),
@@ -127,6 +129,7 @@ it.each(['desktop', 'browser', 'engine'])(
         dropped: vi.fn(),
         sessions: () => [],
         warn: vi.fn(),
+        peopleUnsaved: vi.fn(),
         notCleared: vi.fn(),
         notOpened: vi.fn(),
         reportRefused: vi.fn(),
@@ -164,10 +167,8 @@ it.each(['desktop', 'browser', 'engine'])(
       return;
     }
     vi.stubGlobal('indexedDB', new IDBFactory());
-    const keys =
-      kind === 'desktop'
-        ? createDesktopKeys({ file: 'unused', storage: null })
-        : createBrowserKeys();
+    const desktopKeys = createDesktopKeys({ file: 'unused', storage: null });
+    const keys = kind === 'desktop' ? desktopKeys : createBrowserKeys();
     const pair = await keys.create('client');
     const { machine } = (
       await devices.prepareEnrollment(person, {
@@ -179,14 +180,14 @@ it.each(['desktop', 'browser', 'engine'])(
         proof: await signRegistration(pair, origin, now),
       })
     )();
-    await keys.adopt(machine);
+    await keys.adopt(machine, pair);
     let status: () => string;
     if (kind === 'desktop') {
       const desktop = createDesktopNetwork({
         origin,
         version: '1',
         system: 'linux',
-        keys,
+        keys: desktopKeys,
         connect: connectNetworkPeer,
         register: () => true,
         onOpenUrl: () => vi.fn(),

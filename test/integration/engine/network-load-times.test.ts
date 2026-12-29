@@ -83,7 +83,12 @@ async function openWindow(change: (message: HostToWebview) => HostToWebview = (m
     },
   };
 }
-const inside = { accessMs: expect.any(Number), readMs: expect.any(Number) };
+const inside = {
+  accessMs: expect.any(Number),
+  readMs: expect.any(Number),
+  queueMs: expect.any(Number),
+  ahead: expect.any(Number),
+};
 const steps = { ...inside, connectMs: expect.any(Number), restMs: expect.any(Number) };
 
 it('records each step of an open on another machine, under an id both sides have', async () => {
@@ -108,11 +113,11 @@ it('records each step of an open on another machine, under an id both sides have
   const [, , opened, trace] = await w.record('markdown');
   expect(opened).toMatchObject({ where: 'other', via: 'relay', bytes: 4, ...steps });
   expect(trace).toMatch(/^[0-9a-f]{32}$/);
-  const { connectMs, accessMs, readMs, restMs, drawMs, durationMs } = opened;
-  // Five numbers, each rounded.
+  const { connectMs, accessMs, readMs, queueMs, restMs, drawMs, durationMs } = opened;
+  // Six numbers, each rounded.
   expect(
-    Math.abs(connectMs + accessMs + readMs + restMs + drawMs - durationMs),
-  ).toBeLessThanOrEqual(5);
+    Math.abs(connectMs + accessMs + readMs + queueMs + restMs + drawMs - durationMs),
+  ).toBeLessThanOrEqual(6);
   expect((await w.record('folder'))[2]).toMatchObject(steps);
   expect((await w.record('diff'))[2]).toMatchObject(steps);
 

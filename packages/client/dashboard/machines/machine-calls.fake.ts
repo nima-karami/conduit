@@ -54,7 +54,9 @@ export function createFakeMachineCalls(
     return {
       settings: () => {
         asked.push([machine, 'settings']);
-        return answer('settings', read);
+        // As they are now, however long the answer takes.
+        const settings = read();
+        return answer('settings', () => settings);
       },
       change: (change) => {
         asked.push([machine, 'change', change]);

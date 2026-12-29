@@ -105,6 +105,7 @@
     "./input-box-rows": "./messages/input-box-rows.ts",
     "./instance-names": "./runtime/instance-names.ts",
     "./lang": "./lang.ts",
+    "./latest": "./latest.ts",
     "./launch-args": "./agents/launch-args.ts",
     "./launchers": "./agents/launchers.ts",
     "./layout": "./layout.ts",

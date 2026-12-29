@@ -1218,8 +1218,17 @@ it('answers a local diff outside Git and for deleted nested paths', async () => 
     rmSync(dir, { recursive: true });
     await project.post({ type: 'readDiff', path: file });
     expect(messages.at(-1)).toMatchObject({ type: 'fileDiff', doc: { head: 'previous' } });
-    await project.post({ type: 'git:blame', sessionId: 's', path: join(root, 'visible') });
-    expect(messages.at(-1)).toMatchObject({ type: 'git:blameResult', lines: [expect.anything()] });
+    await project.post({
+      type: 'git:blame',
+      sessionId: 's',
+      path: join(root, 'visible'),
+      asked: 5,
+    });
+    expect(messages.at(-1)).toMatchObject({
+      type: 'git:blameResult',
+      lines: [expect.anything()],
+      asked: 5,
+    });
   } finally {
     project.close();
   }

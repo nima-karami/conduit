@@ -579,6 +579,7 @@ describe('ServerAttention change signal', () => {
       },
       sweepMs: 1_000_000,
     });
+    attention.found();
     let changes = 0;
     attention.onChange(() => changes++);
     const status = (state: 'idle' | 'working') => {

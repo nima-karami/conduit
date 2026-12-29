@@ -2,7 +2,14 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { HostCalls } from '@conduit/workspace/contracts/client-host';
 import {
+  DOWNLOAD_READ_AHEAD,
+  FILE_PARTS_AT_ONCE,
+  FILE_PARTS_FROM_BYTES,
+  type FirstPart,
+} from '@conduit/workspace/contracts/download';
+import {
   listDir,
+  MAX_IMAGE_BYTES,
   parseWriteOptions,
   readDir,
   readFile,
@@ -10,6 +17,8 @@ import {
   writeFile,
 } from '@conduit/workspace/file-service';
 import { langFromPath } from '@conduit/workspace/lang';
+import { createLatest } from '@conduit/workspace/latest';
+import { MAX_PDF_BYTES, mediaKindForPath, pdfKindForPath } from '@conduit/workspace/media-kind';
 import { gitWriteDenied } from '@conduit/workspace/network/fs-deny';
 import type { FileContentDTO, HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { createGrantStore, hostCanonical } from '@conduit/workspace/read-grants';
@@ -54,7 +63,8 @@ export type FileCalls = Pick<
 export interface WindowFiles {
   /** Null when the message is not about files. */
   post(message: WebviewToHost, reach: Reach): Promise<void> | null;
-  calls(reach: Reach): FileCalls;
+  /** `reads`: what this person may open, where `reach` holds only what they may also change. */
+  calls(reach: Reach, reads?: Reach): FileCalls;
   close(): Promise<void>;
 }
 
@@ -64,6 +74,9 @@ const ONLY_OWNER = "Only this machine's owner can delete without the trash.";
 const LOOK_THROUGH = 20_000;
 /** How many files a client on another device may watch. */
 const WATCHED = 2000;
+/** The largest image or PDF that opening it shows, and null for any other file. */
+const longestShown = (file: string) =>
+  mediaKindForPath(file) ? MAX_IMAGE_BYTES : pdfKindForPath(file) ? MAX_PDF_BYTES : null;
 const replaces = (options?: DndOpts) => options?.onConflict === 'replace';
 
 export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
@@ -71,7 +84,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
   const watcher = d.watch((path) => d.emit({ type: 'fileChanged', path }));
   const uploads = createUploads(d.roots, d.trash, d.moves);
   const trees = createTreeWalks({ list: listDir, ignored: d.ignored.below, repoOf });
-  let watches = 0;
+  const watches = createLatest();
   let downloads = 0;
   let warned = false;
   // A watch reports only what changes once it is up. A change before that, while no shown session
@@ -101,10 +114,13 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
 
   // Git answers at its own pace, so an older list can be ready last. Shown then, it would take a new
   // file away again for a moment, and move the rows under a click or a drag.
-  let lists = 0;
-  const shown = new Map<string, number>();
-  async function list(folder: string, reach: Reach): Promise<void> {
-    const turn = ++lists;
+  const lists = createLatest();
+  const reads = createLatest();
+  async function list(
+    { path: folder, asked }: Extract<WebviewToHost, { type: 'readDir' }>,
+    reach: Reach,
+  ): Promise<void> {
+    const turn = lists.ask();
     const found = await reach.reads(folder, readDir);
     const entries = (found ?? []).filter((e) => reach.lists(path.join(folder, e.name)));
     const ignored = await d.ignored.names(
@@ -112,29 +128,67 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
       entries.map((e) => e.name),
     );
     for (const e of entries) if (ignored.has(e.name)) e.ignored = true;
-    if ((shown.get(folder) ?? 0) > turn) return;
-    shown.set(folder, turn);
-    d.emit({ type: 'dirEntries', path: folder, entries, ...(!found && { unread: true }) });
+    if (!lists.accept(folder, turn)) return;
+    d.emit({
+      type: 'dirEntries',
+      path: folder,
+      entries,
+      ...(!found && { unread: true }),
+      ...(asked === undefined ? {} : { asked }),
+    });
   }
 
-  async function read(file: string, reach: Reach, requestId?: number): Promise<void> {
-    const answer = (doc: FileContentDTO) =>
-      d.emit({ type: 'fileContent', doc, ...(requestId === undefined ? {} : { requestId }) });
+  /** Null for a file that comes whole, and for one that can't be read: reading it whole says why. */
+  async function firstPart(file: string, reach: Reach): Promise<FirstPart | null> {
+    const longest = longestShown(file);
+    const size = longest
+      ? await stat(file).then(
+          (s) => s.size,
+          () => 0,
+        )
+      : 0;
+    if (!longest || size < FILE_PARTS_FROM_BYTES || size > longest) return null;
+    const part = await readFileChunk(reach, { path: file, offset: 0 });
+    if (!part.ok || part.size > longest) return null;
+    return { version: part.version, size: part.size, base64: part.base64 };
+  }
+
+  async function read(
+    { path: file, requestId, parts, asked }: Extract<WebviewToHost, { type: 'readFile' }>,
+    reach: Reach,
+  ): Promise<void> {
+    const turn = reads.ask();
+    /** False when a later read of the file was faster. */
+    const answer = (doc: FileContentDTO, first?: FirstPart | null) => {
+      if (requestId === undefined && !reads.accept(file, turn)) return false;
+      d.emit({
+        type: 'fileContent',
+        doc,
+        ...(requestId === undefined ? {} : { requestId }),
+        ...(asked === undefined ? {} : { asked }),
+        ...(first && { first }),
+      });
+      return true;
+    };
     if (!(await reach.opens(file))) {
       const nothing = { content: '', truncated: false, binary: false };
       const doc = { path: file, language: langFromPath(file), ...nothing, error: NO_ACCESS };
-      return answer(doc);
+      answer(doc);
+      return;
     }
     const watched = watching.has(file);
     // Before the read: a write during it then counts as newer than what was read.
     const before = await signature(file);
-    const doc = await readFile(file, undefined, (p) => reach.open(p, 'person'));
+    const first = parts && requestId === undefined ? await firstPart(file, reach) : null;
+    const doc = first
+      ? { path: file, language: langFromPath(file), content: '', truncated: false, binary: true }
+      : await readFile(file, undefined, (p) => reach.open(p, 'person'));
     // Leave to save exactly this file: a definition or a recent file can be outside every root. See read-grants.ts.
     const hash = reach.here ? undefined : writableFileHash(doc);
     if (!doc.error && !doc.binary && (reach.here || hash !== undefined)) await grants.add(file);
-    answer(hash === undefined ? doc : { ...doc, hash });
+    const newest = answer(hash === undefined ? doc : { ...doc, hash }, first);
     // A read with a request id is a check on the side; the tab keeps what it had.
-    if (requestId !== undefined) return;
+    if (requestId !== undefined || !newest) return;
     readAs.set(file, before);
     // Only when the watch came up during this read. A watch from before it saw any later write, and
     // comparing then would read a growing log without end.
@@ -162,10 +216,10 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
 
   async function watch(asked: string[], reach: Reach): Promise<void> {
     if (!reach.here && asked.length > WATCHED) throw new RpcFault('refused', 'Too many files');
-    const turn = ++watches;
+    const turn = watches.ask();
     const paths = await reach.opensAll(asked);
     // A later list, or the end of this window, counts more than one whose check took longer.
-    if (turn !== watches) return;
+    if (!watches.isLast(turn)) return;
     watcher.set(paths);
     const added = paths.filter((p) => !watching.has(p));
     watching = new Set(paths);
@@ -242,9 +296,9 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     post(message, reach) {
       switch (message.type) {
         case 'readDir':
-          return list(message.path, reach);
+          return list(message, reach);
         case 'readFile':
-          return read(message.path, reach, message.requestId);
+          return read(message, reach);
         case 'md:image':
           return image(message.requestId, message.path, reach);
         case 'watchFiles':
@@ -253,7 +307,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
           return null;
       }
     },
-    calls: (reach) => ({
+    calls: (reach, reads) => ({
       writeFile: async (file, content, raw) => {
         const options = parseWriteOptions(raw);
         if (reach.here) {
@@ -305,11 +359,12 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
           replaces(options) ? [from, to] : [from],
         ),
       async readFileChunk(part) {
-        if (downloads >= 4)
+        if (downloads >= DOWNLOAD_READ_AHEAD + FILE_PARTS_AT_ONCE)
           return { ok: false, code: 'invalid', error: 'Too many parts are being downloaded.' };
         downloads++;
         try {
-          return await readFileChunk(reach, part);
+          const longest = reads && longestShown(part.path);
+          return await readFileChunk(reach, part, longest ? { reach: reads, longest } : undefined);
         } finally {
           downloads--;
         }
@@ -330,7 +385,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
       },
     }),
     close() {
-      watches += 1;
+      watches.ask();
       watcher.close();
       trees.close();
       return uploads.close();

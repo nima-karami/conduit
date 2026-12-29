@@ -19,13 +19,13 @@ function line(speed: number, trip: number) {
       trip = next;
     },
     /** Something small, once all else has arrived. */
-    greet() {
+    greet(late = 0) {
       for (const one of way.splice(0)) {
         time = Math.max(time, one.at);
         one.taken();
       }
       const small = pace.sent(300, false);
-      time += trip;
+      time += trip + late;
       small();
     },
     /** Sends for so long, as the pace and six places allow. A key would have waited for what is before it. */
@@ -221,6 +221,7 @@ it('does not take a way that became longer for a slow line', () => {
   moved.run(250_000, 1000);
   moved.trip = 200;
   moved.greet();
+  moved.greet();
   expect(moved.run(250_000, 5000).frames).toBeGreaterThanOrEqual(6 * 23);
 });
 
@@ -228,5 +229,19 @@ it('does not take what queues for a longer way', () => {
   const slow = line(100, 100);
   slow.run(100_000, 20_000);
   slow.greet();
+  slow.greet();
   expect(slow.run(100_000, 40_000).key).toBeLessThanOrEqual(2030);
 });
+
+it.each([1000, 3000])(
+  'does not take one confirmation that came %d ms late for a longer way',
+  (late) => {
+    const waits = [0, late].map((ms) => {
+      const slow = line(100, 100);
+      slow.run(350_000, 20_000);
+      slow.greet(ms);
+      return slow.run(350_000, 60_000).key;
+    });
+    expect(waits[1]).toBe(waits[0]);
+  },
+);

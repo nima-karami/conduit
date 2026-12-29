@@ -68,7 +68,8 @@ export function createSessionRelay(deps: Deps) {
     },
   };
   peer.accept((from, channel) => {
-    if (closing) return channel.close('signed_out');
+    // This machine leaves. The other side's own sign-in has not changed.
+    if (closing) return channel.close('machine_offline');
     acceptChannel(accept, from, channel);
   });
   const detach = peer.onEvent((event) => {

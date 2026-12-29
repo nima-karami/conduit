@@ -100,6 +100,28 @@ it('retains the last list on a failed read, then refreshes it when the connectio
   expect(f.library).toHaveBeenCalledTimes(3);
 });
 
+it.each(['signed_out', 'cloud_unreachable', 'limit'] as const)(
+  'keeps the list after %s while the person is signed in, and reads it again by itself',
+  async (error) => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      f.library.mockResolvedValueOnce(ready([row])).mockResolvedValueOnce({ ok: false, error });
+      f.connection('online');
+      await vi.advanceTimersByTimeAsync(1);
+      f.source.notice(one.id);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(f.source.current().rows).toHaveLength(1);
+      f.library.mockResolvedValue(ready([]));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(f.library).toHaveBeenCalledTimes(3);
+      expect(f.source.current().rows).toEqual([]);
+      f.source.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 it('clears a refused network, removes departures and ignores a reply after sign-out', async () => {
   const f = fixture([one, two]);
   f.library.mockResolvedValue(ready([row]));

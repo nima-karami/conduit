@@ -8,6 +8,7 @@ import type {
   PermissionReply,
   PermissionResult,
 } from '@conduit/workspace/contracts/machine-permissions';
+import { createLatest } from '@conduit/workspace/latest';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribe } from '../bridge';
 
@@ -52,7 +53,7 @@ function useMachineRead<A extends Area | 'native'>(
   const key = `${area}:${machineId}`;
   const [value, setValue] = useState(() => kept.get(key) as Read<A> | undefined);
   const [problem, setProblem] = useState<string | null>(null);
-  const latest = useRef(0);
+  const latest = useRef(createLatest());
   const failures = useRef(0);
   const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const live = useRef(active);
@@ -61,7 +62,7 @@ function useMachineRead<A extends Area | 'native'>(
   const remember = useCallback(
     (next: Read<A>) => {
       if (!live.current) return;
-      latest.current += 1;
+      latest.current.ask();
       failures.current = 0;
       clearTimeout(again.current);
       kept.set(key, next);
@@ -74,9 +75,9 @@ function useMachineRead<A extends Area | 'native'>(
   const reload = useCallback(async () => {
     if (!live.current) return;
     clearTimeout(again.current);
-    const id = ++latest.current;
+    const id = latest.current.ask();
     const reply = await read();
-    if (latest.current !== id) return;
+    if (!latest.current.isLast(id)) return;
     if (reply.ok && reply.result.op === area) remember(reply.result as Read<A>);
     else {
       setProblem(reply.ok ? 'The machine returned an unexpected result.' : reply.message);
@@ -100,7 +101,7 @@ function useMachineRead<A extends Area | 'native'>(
         void reload();
     });
     return () => {
-      latest.current += 1;
+      latest.current.ask();
       clearTimeout(again.current);
       failures.current = 0;
       unsubscribe();

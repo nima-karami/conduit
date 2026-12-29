@@ -19,10 +19,13 @@ export function browserSettings(person: string | undefined) {
         return browserDefaults;
       }
     },
-    save(settings: AppSettings) {
+    /** With `changed`, the rest stays as another tab may have saved it. */
+    save(settings: AppSettings, changed?: readonly (keyof AppSettings)[]) {
       if (!key) return;
+      const next = changed ? { ...this.load() } : settings;
+      for (const name of changed ?? []) Object.assign(next, { [name]: settings[name] });
       try {
-        localStorage.setItem(key, JSON.stringify(splitSettingsPatch(settings).ui));
+        localStorage.setItem(key, JSON.stringify(splitSettingsPatch(next).ui));
       } catch {
         // Storage may be disabled or full. The current tab keeps its live settings.
       }

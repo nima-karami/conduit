@@ -274,4 +274,5 @@ export function installDesktopNetwork({
     clients.clear();
     void network?.close();
   });
+  return { resumed: () => network?.resumed() };
 }

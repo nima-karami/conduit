@@ -110,9 +110,10 @@ export function createEngineConnection(
   const cloud = createCloudCaller({
     ...cloudHooks,
     origin,
-    token: async () => {
+    token: async (refused) => {
       current();
-      if (admission && admission.expiresAt > Date.now() + 15000) return admission.token;
+      if (admission && admission.token !== refused && admission.expiresAt > Date.now() + 15000)
+        return admission.token;
       if (Date.now() < retryAt) throw Error('Admission unavailable');
       inFlight ??= renew();
       return inFlight;

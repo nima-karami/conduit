@@ -253,6 +253,7 @@ export function LiveMark({
         }
         return arrived && !settling ? holds(figure, now.state, seconds + phase) : 0;
       },
+      seen: (inView) => film.current?.seen(inView),
       still() {
         endFilm();
         shown.current = stillPose(figure, target.current.state);

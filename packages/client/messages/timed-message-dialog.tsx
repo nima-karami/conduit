@@ -132,7 +132,8 @@ export function TimedMessageDialog({
   const [every, setEvery] = useState(1);
   const [everyUnit, setEveryUnit] = useState<Unit>('hours');
   const [repeats, setRepeats] = useState(DEFAULT_REPEATS);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; sent: number } | null>(null);
+  const editingId = editing?.id ?? null;
 
   const timeFmt = useMemo(
     () => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }),
@@ -146,6 +147,8 @@ export function TimedMessageDialog({
   const formatTime = useCallback((at: number) => timeFmt.format(new Date(at)), [timeFmt]);
 
   const rows = schedulesFor(snap, session.id);
+  const sentMeanwhile =
+    editing !== null && (rows.find((s) => s.id === editing.id)?.firedCount ?? 0) > editing.sent;
   const offer = snap.offer?.sessionId === session.id ? snap.offer : null;
 
   const trigger: TriggerInput = useMemo(() => {
@@ -183,7 +186,8 @@ export function TimedMessageDialog({
     if (capped) return capped;
     if (!preview.ok) return preview.error;
     const at = preview.schedule.nextAt;
-    const first = `First send ${dayFmt.format(new Date(at))}`;
+    const next = `${sentMeanwhile ? 'Next' : 'First'} send ${dayFmt.format(new Date(at))}`;
+    const first = sentMeanwhile ? `This was sent while you edited it. ${next}` : next;
     if (kind !== 'every') return first;
     return `${first}, then every ${formatDuration(every * UNIT_MS[everyUnit])}, ${repeats} times`;
   })();
@@ -196,12 +200,12 @@ export function TimedMessageDialog({
       trigger,
       ...(editingId ? { id: editingId } : {}),
     });
-    setEditingId(null);
+    setEditing(null);
     onClose();
   };
 
   const edit = (s: TimedMessage) => {
-    setEditingId(s.id);
+    setEditing({ id: s.id, sent: s.firedCount });
     setMessage(s.message);
     const seeded = normalizeMessage(s.message);
     seededRef.current = seeded.ok ? seeded.message : '';
@@ -484,7 +488,7 @@ export function TimedMessageDialog({
               aria-keyshortcuts="Enter Control+Enter Meta+Enter"
               onClick={arm}
             >
-              {editingId ? 'Save' : 'Schedule'}
+              {!editing ? 'Schedule' : sentMeanwhile ? 'Send again' : 'Save'}
             </button>
           </div>
         </div>

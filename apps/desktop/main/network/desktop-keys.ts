@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { ChannelClosed } from '@conduit/protocol/network/channel';
-import { type DeviceKeyStore, publicJwk } from '@conduit/protocol/network/identity';
+import {
+  type DeviceKeyStore,
+  type NewDeviceKeys,
+  publicJwk,
+} from '@conduit/protocol/network/identity';
 import { id as deviceId } from '@conduit/protocol/network/result';
 import type { SafeStorage } from 'electron';
 
@@ -71,6 +74,14 @@ async function importPair({ sign, encrypt }: Saved) {
   );
   return { signKey, decryptKey };
 }
+/** There is a key, and it can't be read now: the keychain is locked, not started yet, or no longer knows it. */
+export class IdentityStorageUnavailable extends Error {}
+export type DesktopKeyStore = Omit<DeviceKeyStore, 'adopt'> & {
+  /** `created` is what `create` gave this sign-in. Another one may have begun since. */
+  adopt(id: string, created: Pick<NewDeviceKeys, 'sign'>): ReturnType<DeviceKeyStore['adopt']>;
+  /** Gives up the sign-in that `create` began. A key from an earlier one stays. */
+  discard(): Promise<void>;
+};
 export function createDesktopKeys({
   storage,
   file,
@@ -78,25 +89,24 @@ export function createDesktopKeys({
   /** Null keeps the keys in memory only. */
   storage: (() => Promise<Storage | null>) | null;
   file: string;
-}): DeviceKeyStore {
+}): DesktopKeyStore {
+  // A sign-in has its own place until it is finished, so nothing it does can cost the key there was.
+  const pendingFile = `${file}.pending`;
   let memory: Saved | undefined;
-  async function read(): Promise<Saved | undefined> {
-    if (!storage || memory) return memory;
+  let pending: Saved | undefined;
+  async function read(from: string): Promise<Saved | undefined> {
+    if (!storage) return;
     try {
-      const encrypted = await readFile(file);
+      const encrypted = await readFile(from);
       const secure = await storage();
-      if (!secure) return;
-      try {
-        const saved: Saved = JSON.parse(await secure.decrypt(encrypted));
-        if (saved.id !== undefined) deviceId.parse(saved.id);
-        await importPair(saved);
-        return saved;
-      } catch {
-        throw new ChannelClosed('invalid');
-      }
+      if (!secure) throw new IdentityStorageUnavailable();
+      const saved: Saved = JSON.parse(await secure.decrypt(encrypted));
+      if (saved.id !== undefined) deviceId.parse(saved.id);
+      await importPair(saved);
+      return saved;
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return;
-      throw error;
+      throw new IdentityStorageUnavailable(undefined, { cause: error });
     }
   }
   async function clearBackups() {
@@ -107,58 +117,80 @@ export function createDesktopKeys({
         await rm(join(dirname(file), name), { force: true });
     }
   }
-  async function save(keys: Saved) {
+  /** False: there is nowhere safe to write it. */
+  async function save(to: string, keys: Saved) {
     const secure = await storage?.();
-    if (!secure) {
-      memory = keys;
-      return;
-    }
-    const temp = `${file}.${randomUUID()}`;
+    if (!secure) return false;
+    const temp = `${to}.${randomUUID()}`;
     try {
       await writeFile(temp, await secure.encrypt(JSON.stringify(keys)), {
         flag: 'wx',
         mode: 0o600,
       });
-      await rename(temp, file);
+      await rename(temp, to);
     } finally {
       await rm(temp, { force: true });
     }
+    return true;
+  }
+  async function discard() {
+    pending = undefined;
+    if (storage) await rm(pendingFile, { force: true });
   }
   return {
+    discard,
     async load() {
-      const saved = await read();
+      const saved = memory ?? (await read(file));
       if (!saved?.id) return null;
       return { id: deviceId.parse(saved.id), ...(await importPair(saved)) };
     },
     async create(kind) {
       if (kind !== 'client') throw Error('Only the engine creates engine keys');
-      // Only an explicit sign-in may replace an unreadable file. Save swaps it atomically.
-      const saved = await read().catch((error) => {
-        if (error instanceof ChannelClosed && error.code === 'invalid') return undefined;
-        throw error;
-      });
-      if (saved?.id) throw Error('Already signed in');
-      const keys = saved ?? { sign: await generate('ECDSA'), encrypt: await generate('ECDH') };
-      if (!saved) await save(keys);
-      await clearBackups();
+      // Only a sign-in that is finished replaces a key that can't be read.
+      const current = memory ?? (await read(file).catch(() => undefined));
+      if (current?.id) throw Error('Already signed in');
+      // One that was begun and can't be read is begun again.
+      const begun = pending ?? (await read(pendingFile).catch(() => undefined));
+      const keys = begun ?? { sign: await generate('ECDSA'), encrypt: await generate('ECDH') };
+      if (!begun && !(await save(pendingFile, keys))) pending = keys;
       return {
         sign: publicPart(keys.sign),
         encrypt: publicPart(keys.encrypt),
         ...(await importPair(keys)),
       };
     },
-    async adopt(id) {
+    async adopt(id, created) {
       deviceId.parse(id);
-      const saved = await read();
-      if (!saved || (saved.id && saved.id !== id)) throw Error('No matching sign-in');
-      const keys = await importPair(saved);
-      await save({ ...saved, id });
+      const begun = pending ?? (await read(pendingFile));
+      if (begun?.sign.x !== created.sign.x || begun.sign.y !== created.sign.y)
+        throw Error('No matching sign-in');
+      const keys = await importPair(begun);
+      const adopted = { ...begun, id };
+      if (await save(file, adopted)) memory = undefined;
+      else {
+        // Left there, whoever was signed in before would be again at the next start.
+        if (storage) await rm(file, { force: true });
+        memory = adopted;
+      }
+      await discard()
+        .then(clearBackups)
+        // Signed in by now. What is left over is cleared by the next sign-out.
+        .catch(() => {});
       return { id, ...keys };
     },
     async clear() {
       memory = undefined;
-      if (storage) await rm(file, { force: true });
-      await clearBackups();
+      // The key itself first, and what is left over can't keep it.
+      const steps = [
+        async () => {
+          if (storage) await rm(file, { force: true });
+        },
+        discard,
+        clearBackups,
+      ];
+      const failures: unknown[] = [];
+      for (const step of steps) await step().catch((error) => failures.push(error));
+      if (failures.length) throw failures[0];
     },
   };
 }

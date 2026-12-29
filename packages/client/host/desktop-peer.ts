@@ -110,7 +110,7 @@ export function createDesktopPeer(bridge: DesktopNetwork, initial: DesktopStatus
     },
     close() {
       unsubscribe();
-      for (const ch of channels.values()) ch.end('signed_out');
+      for (const ch of channels.values()) ch.end('machine_offline');
       states.clear();
       events.clear();
     },

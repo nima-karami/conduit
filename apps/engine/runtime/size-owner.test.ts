@@ -137,4 +137,57 @@ describe('size owner', () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(h.ownerOf('s')).toBeNull();
   });
+
+  describe('a size that is lent', () => {
+    it('is followed by the window that owns the size, which gets its own back', () => {
+      const { events, h, report } = rig();
+      report(APP, SMALL, true);
+      events.length = 0;
+      const giveBack = h.lend('s', LARGE);
+      expect(h.ownerOf('s')).toBeNull();
+      // A second one would not know what to give back.
+      expect(h.lend('s', WIDE)).toBeUndefined();
+      giveBack?.();
+      giveBack?.();
+      expect(events).toEqual([
+        ['announce', LARGE, null],
+        ['apply', LARGE],
+        ['announce', SMALL, APP],
+        ['apply', SMALL],
+      ]);
+      expect(h.ownerOf('s')).toEqual(APP);
+    });
+
+    it('ends when a viewer sets a size, which then stays', () => {
+      const { events, h, report } = rig();
+      report(APP, SMALL, true);
+      const giveBack = h.lend('s', LARGE);
+      report(APP, WIDE);
+      events.length = 0;
+      giveBack?.();
+      expect(events).toEqual([]);
+      expect(h.lend('s', LARGE)).toBeDefined();
+    });
+
+    it('ends at once for a claim that has to wait', () => {
+      const { events, h, report } = rig();
+      report(LINK, SMALL, true);
+      h.lend('s', LARGE);
+      events.length = 0;
+      report(APP, WIDE, true);
+      expect(events.filter(([what]) => what === 'apply')).toEqual([['apply', SMALL]]);
+      vi.advanceTimersByTime(500);
+      expect(events.at(-1)).toEqual(['apply', WIDE]);
+    });
+
+    it('is not given back to a session that is gone', () => {
+      const { events, h, report } = rig();
+      report(APP, SMALL, true);
+      const giveBack = h.lend('s', LARGE);
+      h.forget('s');
+      events.length = 0;
+      giveBack?.();
+      expect(events).toEqual([]);
+    });
+  });
 });

@@ -68,6 +68,11 @@ it('signs in through the test Cloud, exchanges a sealed message and signs out wi
       const channel = await desktop.peer()?.open(machine.id, 'rpc', 'workbench');
       await channel?.send('hello');
       expect(received).toHaveBeenCalledWith('hello');
+      const device = await keys.load();
+      if (!device) throw Error('No device');
+      cloud.endAdmissions(device.id);
+      expect((await desktop.cloud.call('GET directory')).ok).toBe(true);
+      expect(desktop.status().state).toBe('signed-in');
       await desktop.signOut();
       expect(desktop.status().state).toBe('signed-out');
       expect(await keys.load()).toBeNull();
@@ -90,7 +95,13 @@ it('clears a device revoked while Desktop was closed on the next startup', async
       origin: cloud.origin,
       version: '1',
       system: 'linux',
-      keys: { load: async () => device.keys, clear, create: vi.fn(), adopt: vi.fn() },
+      keys: {
+        load: async () => device.keys,
+        clear,
+        create: vi.fn(),
+        adopt: vi.fn(),
+        discard: vi.fn(),
+      },
       connect: connectNetworkPeer,
       register: () => true,
       onOpenUrl: () => vi.fn(),
@@ -111,6 +122,56 @@ it('clears a device revoked while Desktop was closed on the next startup', async
       await desktop.close();
     }
   } finally {
+    await cloud.close();
+  }
+});
+
+it('asks for one admission when every window needs one at the same moment', async () => {
+  const cloud = await createTestCloud();
+  const device = await cloud.device(cloud.person('Test').id, 'client');
+  const desktop = createDesktopNetwork({
+    origin: cloud.origin,
+    version: '1',
+    system: 'linux',
+    keys: {
+      load: async () => device.keys,
+      clear: vi.fn(),
+      create: vi.fn(),
+      adopt: vi.fn(),
+      discard: vi.fn(),
+    },
+    // It asks for one of its own.
+    connect: () => {
+      throw Error('no connection');
+    },
+    register: () => true,
+    onOpenUrl: () => vi.fn(),
+    open: vi.fn(),
+    focus: vi.fn(),
+    engine: {
+      'network.state': async () => ({ ok: true, value: { state: 'signed_out' } }),
+      'network.adopt': vi.fn(),
+      'network.join': vi.fn(),
+      'network.leave': vi.fn(),
+    },
+  });
+  const requests = vi.spyOn(globalThis, 'fetch');
+  try {
+    await vi.waitFor(() => expect(desktop.status().state).toBe('signed-in'));
+    const ask = () =>
+      Promise.all([1, 2, 3].map(() => desktop.cloud.call('GET directory'))).then((all) =>
+        all.every(({ ok }) => ok),
+      );
+    const admissions = () =>
+      requests.mock.calls.filter(([url]) => String(url).endsWith('/v2/admissions')).length;
+    expect(await ask()).toBe(true);
+    expect(admissions()).toBe(1);
+    cloud.endAdmissions(device.id);
+    expect(await ask()).toBe(true);
+    expect(admissions()).toBe(2);
+  } finally {
+    requests.mockRestore();
+    await desktop.close();
     await cloud.close();
   }
 });
@@ -281,6 +342,7 @@ it.each([
       }),
       create: vi.fn(),
       adopt: vi.fn(),
+      discard: vi.fn(),
     };
     const calls: string[] = [];
     const leave = vi.fn(async () => {
@@ -428,7 +490,13 @@ it.each(['manual', 'background'])(
         origin: cloud.origin,
         version: '1',
         system: 'linux',
-        keys: { load: async () => device.keys, clear, create: vi.fn(), adopt: vi.fn() },
+        keys: {
+          load: async () => device.keys,
+          clear,
+          create: vi.fn(),
+          adopt: vi.fn(),
+          discard: vi.fn(),
+        },
         connect: connectNetworkPeer,
         onConnectionLimit,
         register: () => true,

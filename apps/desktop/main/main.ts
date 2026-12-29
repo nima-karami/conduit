@@ -125,9 +125,9 @@ import type {
 } from '../../../packages/workspace/workbench/git-actions';
 
 import {
+  mergeSettings,
   mirrorServerKeys,
   serverPatchOf,
-  uiOnly,
 } from '../../../packages/workspace/workbench/settings-mirror';
 
 import {
@@ -1596,6 +1596,8 @@ app.whenReady().then(() => {
   // Before the lifecycle: the start rule and its F6/F9 waits read this one subscription.
   const hcEvents = createHcEvents(hc, { 'conduit.instance': names.instance }, appLog);
   let lifecycle: ReturnType<typeof createServerLifecycle> | null = null;
+  powerMonitor.on('resume', () => lifecycle?.resumed());
+  powerMonitor.on('unlock-screen', () => lifecycle?.resumed());
   let trayAvailable = false;
   const serverCalls = createServerCalls(() => lifecycle);
   const serverClient = serverCalls.client;
@@ -1677,7 +1679,7 @@ app.whenReady().then(() => {
     openAsk: (requestId) => toFront({ type: 'showNeedsYou', requestId }),
     counts: (agents, questions) => needsCounts.remoteAgents(agents, questions),
   });
-  installDesktopNetwork({
+  const desktopNetwork = installDesktopNetwork({
     cloudHooks: cloudTrace((level, data) =>
       log[level]('network', 'A call to Conduit Cloud failed', data),
     ),
@@ -2069,6 +2071,7 @@ app.whenReady().then(() => {
             if (revision === presenceRevision) break;
           }
           if (lifecycle?.client() !== c) return;
+          lifecycle.setupDone(c);
           serverCalls.connected(c);
           workbench.reconnected();
           void refreshRecentFolders();
@@ -2103,8 +2106,12 @@ app.whenReady().then(() => {
     await lifecycle.start();
   }
 
-  powerMonitor.on('resume', () => serverClient()?.notify('system.resumed', {}));
-  powerMonitor.on('unlock-screen', () => serverClient()?.notify('system.resumed', {}));
+  const resumed = () => {
+    serverClient()?.notify('system.resumed', {});
+    desktopNetwork.resumed();
+  };
+  powerMonitor.on('resume', resumed);
+  powerMonitor.on('unlock-screen', resumed);
 
   const composePickers = new WeakMap<
     BrowserWindow,
@@ -2615,8 +2622,9 @@ app.whenReady().then(() => {
           // Coerce before persisting: drops unknown keys, clamps ranges, whitelists enum strings,
           // and runs the legacy codeBg→surfaceColor migration. Server keys are not this message's.
           const before = settings;
-          settings = uiOnly(
+          settings = mergeSettings(
             coerceSettings(m.settings as unknown as Record<string, unknown>),
+            m.changed,
             settings,
           );
           persistFile(settingsFile(), serializeSettings(settings), 'settings.json');

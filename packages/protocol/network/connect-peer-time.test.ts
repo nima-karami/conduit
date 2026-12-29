@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { connect, createServer, type Socket } from 'node:net';
+import type { Channel } from '@conduit/protocol/network/channel';
 import { MqttClient } from 'mqtt';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -447,6 +448,87 @@ describe('time', () => {
     expect(pending?.aborted).toBe(true);
     expect(client.state()).toBe('offline');
     spy.mockRestore();
+    await moving(client.close());
+  });
+  /** The computer slept: its clock moved on and no timer ran, while the socket still looks open. */
+  const sleep = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  it('opens a terminal on a machine that stayed awake, with an admission that ended in a sleep', async () => {
+    await begin({ closesExpired: false });
+    const { client, accepted } = await pair();
+    const signedOut = vi.fn();
+    client.onEvent(signedOut);
+    cloud.endAdmissions(laptop.id);
+    const out = await moving(client.open(engine.id, 'terminal', 'abc'));
+    await moving(out.send('awake'));
+    expect(accepted[0].got).toEqual(['awake']);
+    expect(signedOut).not.toHaveBeenCalled();
+  });
+  it('calls a machine that slept too neither signed out nor without access', async () => {
+    await begin({ closesExpired: false });
+    const { client, host, accepted } = await pair();
+    const event = vi.fn();
+    client.onEvent(event);
+    host.onEvent(event);
+    sleep(394_000);
+    const failures: unknown[] = [];
+    let out: Channel | undefined;
+    for (let tries = 0; !out && tries < 30; tries++) {
+      out = await moving(client.open(engine.id, 'terminal', 'abc')).catch((error) => {
+        failures.push(error.code);
+        return undefined;
+      });
+      if (!out) await pass(cloud, 1000);
+    }
+    if (!out) throw Error(`Never opened: ${failures}`);
+    expect(failures).not.toContain('signed_out');
+    expect(failures).not.toContain('no_access');
+    await moving(out.send('awake'));
+    expect(accepted.at(-1)?.got).toEqual(['awake']);
+    expect(event).not.toHaveBeenCalled();
+  });
+  it('ends at once when the device was removed during the sleep', async () => {
+    await begin({ closesExpired: false, tellsWhenGone: false });
+    const { client } = await pair();
+    const event = vi.fn();
+    client.onEvent(event);
+    sleep(394_000);
+    cloud.fail('POST challenges', 'no_access');
+    await expect(moving(client.open(engine.id, 'terminal', 'abc'))).rejects.toThrow();
+    expect(event).toHaveBeenCalledExactlyOnceWith({ t: 'signed-out' });
+    expect(client.state()).toBe('offline');
+  });
+  it('takes nobody for signed out while the Cloud can’t be asked after a sleep', async () => {
+    await begin({ closesExpired: false });
+    const { client, accepted } = await pair();
+    const event = vi.fn();
+    client.onEvent(event);
+    sleep(394_000);
+    cloud.fail('POST challenges', 'cloud_unreachable');
+    await expect(moving(client.open(engine.id, 'terminal', 'abc'))).rejects.toMatchObject({
+      code: 'cloud_unreachable',
+    });
+    expect(event).not.toHaveBeenCalled();
+    cloud.fail('POST challenges', null);
+    await pass(cloud, 30_000);
+    await moving((await moving(client.open(engine.id, 'terminal', 'abc'))).send('awake'));
+    expect(accepted.at(-1)?.got).toEqual(['awake']);
+  });
+  it('renews in time although the clock was set back', async () => {
+    await begin();
+    const client = cloud.connect(laptop);
+    await online(client);
+    const admissions = () => cloud.requests.filter((route) => route === 'POST admissions').length;
+    let steady = performance.now();
+    vi.spyOn(performance, 'now').mockImplementation(() => steady);
+    const ticking = setInterval(() => {
+      steady += 1000;
+    }, 1000);
+    const before = admissions();
+    sleep(-600_000);
+    await pass(cloud, 160_000);
+    clearInterval(ticking);
+    expect(admissions()).toBeGreaterThan(before);
+    expect(client.state()).toBe('online');
     await moving(client.close());
   });
   it('ends the peer when the Cloud refuses its device at renewal', async () => {

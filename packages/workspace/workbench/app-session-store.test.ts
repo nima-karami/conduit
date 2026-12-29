@@ -358,3 +358,75 @@ it('replays the destination snapshot when a known session gains a different wind
   expect(store.get('a')?.activeRepoRoot).toBe('/new');
   expect(store.reconcileRepos()).toBe(false);
 });
+
+describe('AppSessionStore after a restart of the server', () => {
+  const after = (before: Partial<SessionView>, now: Partial<SessionView>) => {
+    const store = new AppSessionStore();
+    store.applyServer([view('s1', before)]);
+    store.applyServer([view('s1', { busy: false, activityUnknown: true, ...now })]);
+    return { store, shown: () => store.list()[0] };
+  };
+
+  it('keeps what was known until the server knows more', () => {
+    const { store, shown } = after({ busy: true }, {});
+    expect(shown().busy).toBe(true);
+    store.applyServer([view('s1', { busy: false, activityUnknown: true })]);
+    expect(shown().busy).toBe(true);
+    expect(shown()).not.toHaveProperty('activityUnknown');
+    store.applyServer([view('s1', { busy: false })]);
+    expect(shown().busy).toBe(false);
+  });
+
+  it('keeps an agent idle that was idle', () => {
+    expect(after({ busy: false }, {}).shown().busy).toBe(false);
+  });
+
+  it('keeps showing who waits for the person, with the words', () => {
+    const text = { text: 'approve Bash' };
+    const runtime = { ...view('s1').runtime, statusText: text, blockedStatusText: text };
+    const { store, shown } = after({ attentionReason: 'blocked', runtime }, {});
+    expect(shown()).toMatchObject({
+      attentionReason: 'blocked',
+      runtime: { statusText: text, blockedStatusText: text },
+    });
+    store.applyServer([view('s1')]);
+    expect(shown().attentionReason).toBeNull();
+  });
+
+  it('shows a new reason at once', () => {
+    const { shown } = after({ busy: true }, { attentionReason: 'stuck', stuckReason: 'Sign in' });
+    expect(shown()).toMatchObject({ attentionReason: 'stuck', stuckReason: 'Sign in' });
+  });
+
+  it('keeps an agent running while the server still looks for its terminal', () => {
+    const { store, shown } = after({ busy: true }, { status: 'stale' });
+    expect(shown()).toMatchObject({ status: 'running', busy: true });
+    store.applyServer([view('s1', { busy: false, activityUnknown: true })]);
+    expect(shown()).toMatchObject({ status: 'running', busy: true });
+  });
+
+  it('shows an agent as stopped once the server knows that its terminal is gone', () => {
+    const { store, shown } = after({ busy: true }, { status: 'stale' });
+    store.applyServer([view('s1', { busy: false, status: 'stale' })]);
+    expect(shown()).toMatchObject({ status: 'stale', busy: false });
+  });
+
+  it('keeps an agent stopped that was stopped', () => {
+    expect(after({ status: 'stale' }, { status: 'stale' }).shown().status).toBe('stale');
+  });
+
+  it('shows an agent that ended as ended', () => {
+    expect(after({ busy: true }, { status: 'exited' }).shown()).toMatchObject({
+      status: 'exited',
+      busy: false,
+    });
+  });
+
+  it('keeps nothing of a program that ran before this one', () => {
+    expect(after({ busy: true, status: 'exited' }, {}).shown().busy).toBe(false);
+  });
+
+  it('takes an older server at its word', () => {
+    expect(after({ busy: true }, { activityUnknown: undefined }).shown().busy).toBe(false);
+  });
+});

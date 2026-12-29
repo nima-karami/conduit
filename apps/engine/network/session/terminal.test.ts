@@ -14,6 +14,8 @@ const owner = randomUUID(),
 const ownerView: Principal = { via: 'client', person: owner, device: randomUUID() };
 type Port = Parameters<typeof createTerminalService>[0];
 function setup() {
+  const remote = { on: true };
+  const announce = vi.fn();
   const activity = vi.fn();
   const canType = vi.fn(() => true);
   const streams: Parameters<Port['observe']>[1][] = [];
@@ -26,11 +28,15 @@ function setup() {
   const input = vi.fn(() => true);
   const submit = vi.fn<NonNullable<Port['submit']>>(async () => 'sent');
   const close = vi.fn();
+  // The size `connect` asks for, so nothing waits for a redraw unless a test says so.
+  const running = vi.fn<Port['running']>(() => ({ cols: 93, rows: 33 }));
   const sizeOwner = createSizeArbiter({
-    enrolled: true,
-    announce: vi.fn(),
+    get enrolled() {
+      return remote.on;
+    },
+    announce,
     apply,
-    currentSize: () => ({ cols: 80, rows: 24 }),
+    currentSize: () => running('abc') ?? undefined,
     now: Date.now,
     after: (fn, ms) => {
       const t = setTimeout(fn, ms);
@@ -39,6 +45,11 @@ function setup() {
   });
   const desk = createDesk();
   const here = vi.fn<Port['here']>();
+  const heard = new Set<() => void>();
+  const onOutput: Port['onOutput'] = (_, listener) => {
+    heard.add(listener);
+    return () => heard.delete(listener);
+  };
   const service = createTerminalService({
     desk,
     here,
@@ -51,6 +62,8 @@ function setup() {
     activity,
     observe,
     ended,
+    running,
+    onOutput,
   });
   const connect = async (who: Principal) => {
     const send = vi.fn(async (_body: string) => {});
@@ -81,6 +94,10 @@ function setup() {
     show,
     type,
     sizeOwner,
+    running,
+    heard,
+    remote,
+    announce,
   };
 }
 it('refuses watcher input and resize, then follows the controller size', async () => {
@@ -336,7 +353,7 @@ it('stops painting again once the session has ended or the client is gone', asyn
     events.gap();
     return null;
   };
-  const attach = { kind: 'terminal', body: { t: 'attach', cols: 80, rows: 24 } } as const;
+  const attach = { kind: 'terminal', body: { t: 'attach', cols: 93, rows: 33 } } as const;
   const open = () => {
     const close = vi.fn();
     const view = service.open({ name: 'abc', send: vi.fn(async () => {}), close }, ownerView);
@@ -568,4 +585,332 @@ it('tells of a refused key before it is done with it, so the client still has it
   heard();
   await pending;
   service.close();
+});
+
+/** A terminal of 200x120 that a window of 93x33 opens. What it shows follows each resize. */
+function setupLarger() {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const all = setup();
+  const { apply, running, observe, streams, heard, service } = all;
+  onTestFinished(() => service.close());
+  let size = { cols: 200, rows: 120 };
+  apply.mockImplementation((_, next) => {
+    size = next;
+  });
+  running.mockImplementation(() => size);
+  observe.mockImplementation(async (_, events) => {
+    streams.push(events);
+    return { firstPaint: `drawn for ${size.cols}`, size, close: vi.fn() };
+  });
+  const print = () => {
+    for (const listener of [...heard]) listener();
+  };
+  /** The machine's own window has the agent on screen, and the terminal has the size of that window. */
+  const app = { kind: 'app' } as const;
+  const showHere = () => {
+    all.sizeOwner.report('abc', app, { claim: true, size: LARGER });
+    all.show('abc');
+    apply.mockClear();
+    all.announce.mockClear();
+  };
+  const useThisSize = () => all.sizeOwner.report('abc', app, { claim: true, size: LARGER });
+  /** Up to 10 ms after the size of the window that opens went ahead. */
+  const opening = async (send: (body: string) => Promise<void> = async () => {}) => {
+    const view = service.open({ name: 'abc', send, close: vi.fn() }, ownerView);
+    const attach = { kind: 'terminal', body: { t: 'attach', ...OURS } } as const;
+    const done = view.handle(attach, ownerView);
+    await vi.advanceTimersByTimeAsync(10);
+    return { view, done };
+  };
+  const events = (send: { mock: { calls: string[][] } }) =>
+    send.mock.calls.map(([body]) => JSON.parse(body));
+  return { ...all, print, events, showHere, useThisSize, opening, sizeNow: () => size };
+}
+const OURS = { cols: 93, rows: 33 };
+const LARGER = { cols: 200, rows: 120 };
+
+it('opens a terminal at the size of the window that gets control, once the program has redrawn', async () => {
+  const { connect, observe, apply, print, events, streams, heard } = setupLarger();
+  const connecting = connect(ownerView);
+  await vi.advanceTimersByTimeAsync(5);
+  expect(apply).toHaveBeenCalledExactlyOnceWith('abc', OURS);
+  print();
+  await vi.advanceTimersByTimeAsync(5);
+  print();
+  await vi.advanceTimersByTimeAsync(5);
+  expect(observe).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(20);
+  const { send } = await connecting;
+  expect(heard.size).toBe(0);
+  streams[0].data('after');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(events(send)).toEqual([
+    { t: 'snapshot', data: 'drawn for 93', ...OURS },
+    { t: 'control', person: owner, you: true },
+    { t: 'output', data: 'after' },
+  ]);
+});
+it('waits at most 150 ms for a program that never redraws, or never stops', async () => {
+  const { connect, observe } = setupLarger();
+  void connect(ownerView);
+  await vi.advanceTimersByTimeAsync(149);
+  expect(observe).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(observe).toHaveBeenCalledOnce();
+
+  const busy = setupLarger();
+  const printing = setInterval(busy.print, 5);
+  void busy.connect(ownerView);
+  await vi.advanceTimersByTimeAsync(149);
+  expect(busy.observe).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(busy.observe).toHaveBeenCalledOnce();
+  clearInterval(printing);
+});
+it('neither resizes nor waits for a window that does not get control', async () => {
+  const { connect, apply, events, canType, show, type, service } = setupLarger();
+  const guest = await connect(newGuest());
+  expect(events(guest.send)[0]).toEqual({ t: 'snapshot', data: 'drawn for 200', ...LARGER });
+  canType.mockReturnValue(false);
+  const viewer = await connect(ownerView);
+  expect(events(viewer.send)[0]).toMatchObject(LARGER);
+  canType.mockReturnValue(true);
+  show('abc');
+  expect(type()).toBe(true);
+  const late = await connect(ownerView);
+  expect(events(late.send)[0]).toMatchObject(LARGER);
+  expect(service.controller('abc')).toBe(owner);
+  expect(apply).not.toHaveBeenCalled();
+});
+it('a second window of the same person sees the size of the first', async () => {
+  const { connect, apply, events } = setupLarger();
+  const first = connect(ownerView);
+  await vi.advanceTimersByTimeAsync(150);
+  await first;
+  apply.mockClear();
+  const second = await connect({ ...ownerView, device: randomUUID() });
+  expect(events(second.send).slice(0, 2)).toEqual([
+    { t: 'snapshot', data: 'drawn for 93', ...OURS },
+    { t: 'control', person: owner, you: false },
+  ]);
+  expect(apply).not.toHaveBeenCalled();
+});
+it('two windows that open together end with the size of the one that gets control', async () => {
+  const { service, apply, sizeNow } = setupLarger();
+  const open = (who: Principal, cols: number) => {
+    const view = service.open({ name: 'abc', send: async () => {}, close: vi.fn() }, who);
+    return view.handle({ kind: 'terminal', body: { t: 'attach', cols, rows: 33 } }, who);
+  };
+  const first = open(ownerView, 93);
+  await vi.advanceTimersByTimeAsync(10);
+  const second = open({ ...ownerView, device: randomUUID() }, 110);
+  await vi.advanceTimersByTimeAsync(200);
+  await Promise.all([first, second]);
+  expect(service.holder('abc')?.device).toBe(ownerView.device);
+  expect(apply.mock.calls.every(([, { cols }]) => cols === 93)).toBe(true);
+  expect(sizeNow().cols).toBe(93);
+});
+it('a key pressed at the machine during the wait keeps control and the size there', async () => {
+  const { opening, showHere, type, service, sizeOwner, sizeNow, events } = setupLarger();
+  showHere();
+  const send = vi.fn(async (_body: string) => {});
+  const { done } = await opening(send);
+  expect(sizeNow()).toEqual(OURS);
+  expect(type()).toBe(true);
+  expect(sizeNow()).toEqual(LARGER);
+  expect(sizeOwner.allowsInput('abc', { kind: 'app' })).toBe(true);
+  await vi.advanceTimersByTimeAsync(150);
+  await done;
+  expect(events(send).slice(0, 2)).toEqual([
+    { t: 'snapshot', data: 'drawn for 200', ...LARGER },
+    { t: 'control', person: owner, you: false },
+  ]);
+  expect(service.holder('abc')?.device).toBe(machine);
+});
+it('the window at the machine follows the size during the wait and keeps its place as the owner', async () => {
+  const { opening, showHere, sizeOwner, announce, sizeNow } = setupLarger();
+  showHere();
+  const { view, done } = await opening();
+  // It takes no size from the engine while it is told that it owns it.
+  expect(announce.mock.lastCall).toEqual(['abc', OURS, null]);
+  expect(sizeOwner.ownerOf('abc')).toBeNull();
+  expect(sizeOwner.grantOf('abc').viewer).toEqual({ kind: 'app' });
+  view.dispose(null);
+  await done;
+  expect(announce.mock.lastCall).toEqual(['abc', LARGER, { kind: 'app' }]);
+  expect(sizeNow()).toEqual(LARGER);
+});
+it.each([true, false])(
+  'the size chosen at the machine during the wait counts until the window has control (owner: %s)',
+  async (owns) => {
+    const { opening, showHere, useThisSize, sizeOwner, sizeNow, service } = setupLarger();
+    showHere();
+    if (!owns) sizeOwner.left('abc', { kind: 'app' });
+    const { view, done } = await opening();
+    useThisSize();
+    expect(sizeNow()).toEqual(LARGER);
+    await vi.advanceTimersByTimeAsync(150);
+    await done;
+    // Longer than a claim may wait.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(service.holder('abc')?.device).toBe(ownerView.device);
+    expect(sizeOwner.ownerOf('abc')).toMatchObject({ kind: 'cloud' });
+    expect(sizeNow()).toEqual(OURS);
+    const size = { cols: 100, rows: 40 };
+    await view.handle({ kind: 'terminal', body: { t: 'resize', ...size } }, ownerView);
+    expect(sizeNow()).toEqual(size);
+  },
+);
+it('gives the size back when remote access is switched off during the wait', async () => {
+  const { opening, remote, sizeNow } = setupLarger();
+  const { view, done } = await opening();
+  remote.on = false;
+  view.dispose('machine_offline');
+  await done;
+  expect(sizeNow()).toEqual(LARGER);
+});
+it('gives the size back at once when the right to type is withdrawn, also with a picture on its way', async () => {
+  const { opening, showHere, canType, sizeNow, sizeOwner, service } = setupLarger();
+  showHere();
+  let arrived = () => {};
+  const send = () => new Promise<void>((done) => (arrived = done));
+  const { view, done } = await opening(send);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(sizeNow()).toEqual(OURS);
+  canType.mockReturnValue(false);
+  view.restrict();
+  expect(sizeNow()).toEqual(LARGER);
+  arrived();
+  await done;
+  expect(service.controller('abc')).toBeNull();
+  // It only watches now, so the window at the machine still sets the size.
+  sizeOwner.report('abc', { kind: 'app' }, { claim: false, size: { cols: 150, rows: 50 } });
+  expect(sizeNow()).toEqual({ cols: 150, rows: 50 });
+});
+it.each(['is never confirmed', 'is always too large'])(
+  'gives the size back after 5 s when the picture %s, and takes it with control',
+  async (how) => {
+    const { opening, observe, sizeNow, service } = setupLarger();
+    let arrived = () => {};
+    let tooLarge = how === 'is always too large';
+    const picture = observe.getMockImplementation();
+    observe.mockImplementation(async (id, events, signal) => {
+      if (!tooLarge) return (await picture?.(id, events, signal)) ?? null;
+      events.gap();
+      return null;
+    });
+    const { done } = await opening(
+      () =>
+        new Promise((confirmed) => {
+          arrived = confirmed;
+          if (how === 'is always too large') confirmed();
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(sizeNow()).toEqual(OURS);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(sizeNow()).toEqual(LARGER);
+    tooLarge = false;
+    arrived();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await done;
+    expect(service.controller('abc')).toBe(owner);
+    expect(sizeNow()).toEqual(OURS);
+  },
+);
+it.each(['fails', 'finds no program'])('gives the size back when the picture %s', async (how) => {
+  const { opening, observe, sizeNow, service } = setupLarger();
+  if (how === 'fails') observe.mockRejectedValueOnce(new Error('no picture'));
+  else observe.mockResolvedValueOnce(null);
+  const { done } = await opening();
+  const settled = done.then(
+    () => 'done',
+    () => 'failed',
+  );
+  await vi.advanceTimersByTimeAsync(150);
+  expect(await settled).toBe(how === 'fails' ? 'failed' : 'done');
+  expect(sizeNow()).toEqual(LARGER);
+  expect(service.controller('abc')).toBeNull();
+});
+it('gives the size back at once when the window leaves during the wait', async () => {
+  const { service, observe, sizeOwner, heard, sizeNow } = setupLarger();
+  const send = vi.fn(async () => {});
+  const view = service.open({ name: 'abc', send, close: vi.fn() }, ownerView);
+  const attach = { kind: 'terminal', body: { t: 'attach', ...OURS } } as const;
+  const opening = view.handle(attach, ownerView);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(sizeNow()).toEqual(OURS);
+  view.dispose('machine_offline');
+  await opening;
+  expect(sizeNow()).toEqual(LARGER);
+  expect(heard.size).toBe(0);
+  expect(sizeOwner.grantOf('abc').viewer).toBeNull();
+  expect(observe).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+it('shows the last screen of a program that ends during the wait', async () => {
+  const { connect, observe, ended, print, events } = setupLarger();
+  observe.mockResolvedValue(null);
+  ended.mockResolvedValue({ screen: 'bye', size: OURS, code: 0 });
+  const connecting = connect(ownerView);
+  await vi.advanceTimersByTimeAsync(10);
+  print();
+  await vi.advanceTimersByTimeAsync(20);
+  const { send } = await connecting;
+  expect(events(send)).toEqual([
+    { t: 'snapshot', data: 'bye', ...OURS },
+    { t: 'ended', code: 0 },
+  ]);
+});
+it('a window that comes back within the grace has its size before its picture', async () => {
+  const { connect, events, sizeOwner } = setupLarger();
+  const first = connect(ownerView);
+  await vi.advanceTimersByTimeAsync(150);
+  (await first).view.dispose('machine_offline');
+  sizeOwner.viewing('abc', { kind: 'app' });
+  sizeOwner.claim('abc', { kind: 'app' }, sizeOwner.grantOf('abc').generation);
+  sizeOwner.report('abc', { kind: 'app' }, { claim: false, size: LARGER });
+  const back = connect(ownerView);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(events((await back).send).slice(0, 2)).toEqual([
+    { t: 'snapshot', data: 'drawn for 93', ...OURS },
+    { t: 'control', person: owner, you: true },
+  ]);
+});
+it('gives the size back when the window may not type any more once it has its picture', async () => {
+  const { connect, canType, events, sizeNow, service } = setupLarger();
+  const connecting = connect(ownerView);
+  await vi.advanceTimersByTimeAsync(10);
+  canType.mockReturnValue(false);
+  await vi.advanceTimersByTimeAsync(150);
+  const { send } = await connecting;
+  expect(events(send).slice(0, 2)).toEqual([
+    { t: 'snapshot', data: 'drawn for 93', ...OURS },
+    { t: 'control', person: null, you: false },
+  ]);
+  expect(sizeNow()).toEqual(LARGER);
+  expect(service.controller('abc')).toBeNull();
+});
+it('has the size of a guest who takes control during the wait, also after the window left', async () => {
+  const { connect, service, sizeNow } = setupLarger();
+  const guest = newGuest();
+  const there = await connect(guest);
+  await there.view.handle({ kind: 'terminal', body: { t: 'resize', cols: 70, rows: 20 } }, guest);
+  const open = () => {
+    const view = service.open({ name: 'abc', send: async () => {}, close: vi.fn() }, ownerView);
+    const attach = { kind: 'terminal', body: { t: 'attach', ...OURS } } as const;
+    return { view, done: view.handle(attach, ownerView) };
+  };
+  const window = open();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(sizeNow()).toEqual(OURS);
+  await there.view.handle(TAKE, guest);
+  expect(sizeNow()).toEqual({ cols: 70, rows: 20 });
+  await vi.advanceTimersByTimeAsync(150);
+  await window.done;
+  expect(service.controller('abc')).toBe(guest.person);
+  expect(sizeNow()).toEqual({ cols: 70, rows: 20 });
+  window.view.dispose(null);
+  expect(sizeNow()).toEqual({ cols: 70, rows: 20 });
 });

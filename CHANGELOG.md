@@ -9,6 +9,40 @@ All notable user-facing changes to Conduit. Format follows
 ### Changed
 
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
+### Fixed
+
+- A file you had just saved could show its older text again for a moment, and typing right then could undo the save. When a picture changed twice in a row, its tab could stay on the older one.
+- When you close a tab with **Save** and type while it is still saving, Conduit asks again instead of closing without the last words.
+- Undo and redo in Files run one after the other. Pressing **Undo** twice quickly undoes two steps, and a file you create meanwhile can still be undone.
+- A preference you change while Conduit is still starting no longer flips back.
+- A machine's settings no longer show the old value for a while after you change one.
+- With two windows open, changing a setting in one no longer undoes what you changed in the other.
+- Add folder and Locate for an agent on another machine act on the agent you opened them for, also when you switch to another agent meanwhile.
+- When you cut files while an earlier paste is still running, the new cut stays.
+- The author shown beside a line of code can no longer come from an older version of the file.
+- In the branch menu, **Enter** switches to the branch you chose, also when the list changes just before.
+- Agent settings, such as the default agent, no longer flip back for a moment after you change them.
+- A machine that goes offline while the list of machines loads no longer shows as online.
+- When a timed message goes out while you edit it, the dialog says so, and offers to send it again instead of saving.
+- An agent can always close the agents below it, here and on your other machines. Before, it had to wait after ten closes in a minute. When Conduit does tell an agent to wait, it now says for how many seconds.
+- When Conduit has to start its background service, your sessions often show about a quarter of a second sooner. Before, Conduit could look for the service just before it was ready, and then waited half a second to look again.
+- The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
+- The moving icons in the Agents list no longer start over when an agent moves up or down in the list.
+- When all terminals end at once because the program that holds them stopped, Conduit's log now says so in one line, with the time and the number of sessions.
+- A file on another machine opens at once while a large image or PDF from there is still loading. Before, it waited for all of it, for seconds. The large file itself can take up to about a second longer. Both machines need this version.
+- In Files, a file or folder you had just made or renamed could vanish for a moment and come back, so a click or drag could land on the wrong row.
+- A terminal on another machine opens at the size of your window. Before, it opened at that machine's size and changed a moment later, so an agent's input box folded and letters typed in that moment were hidden. The machine that runs the terminal needs this version.
+- Agents at work no longer turn idle for a moment, and change places in the list, when Conduit's background service restarts. An agent that has stopped meanwhile turns idle once.
+- On a slower computer, open terminals stay open when Conduit's background service restarts. Before, they could show **Session not running** for a moment and were then opened again.
+- An agent just opened on another machine shows that machine's name at once, in the list and under **Move under…**. Before, it looked like one on this computer for a moment.
+- When Conduit's background service takes too long to answer, for example right after your computer wakes, Conduit tries again by itself. Before, your terminals stayed paused until you clicked **Retry**.
+- After this computer slept for more than a few minutes, an agent on another machine could stay behind "You are signed out" until you restarted Conduit, although you were still signed in. It now comes back by itself. The same goes for one that stopped because the machine or Conduit Cloud took too long to answer.
+- One refused answer from Conduit Cloud no longer signs the whole window out. In a browser it also removed this browser from your account's devices.
+- When another machine refuses you for a moment, for example just after it started, its agents stay on screen and come back by themselves. They close once Conduit Cloud confirms that you lost access. If remote access was turned off there, Conduit now says that instead of "You no longer have access".
+- If your system's keychain isn't ready when Conduit starts, you are signed in again as soon as it is. Until then Conduit says that it can't read the sign-in. Starting a new sign-in and giving it up no longer deletes the one you had.
+- After your computer wakes, Conduit notices sooner that a connection to other machines has died, and connects again.
+- The load and icons of your machines, and the list of Library changes to approve, no longer stay missing after one request that failed. An agent on a machine that needed an update comes back within five minutes of it.
+- Conduit in the browser now has a **Reload** button when it could not connect. An invite that is over or declined has a button to open Conduit, and after too many wrong codes you can try again on the same page. The view you last had open is saved again if saving it failed.
 
 ## [0.85.5] — 2026-12-29
 

@@ -25,30 +25,37 @@ it('binds a non-exportable live key to the signed device, origin, epoch and expi
   const record = await live.record(origin, device, epoch, now + 300000, pair.privateKey);
   const expected = { origin, epoch, now };
   const verified = await verifyConnectionKey(record, identity, expected);
-  expect(verified?.expiresAt).toBe(now + 300000);
+  expect(verified).toMatchObject({ ok: true, value: { expiresAt: now + 300000 } });
   expect(
     await verifyConnectionKey(record, identity, { ...expected, epoch: crypto.randomUUID() }),
-  ).toBeNull();
+  ).toEqual({ ok: false, error: 'no_access' });
   expect(
     await verifyConnectionKey(record, identity, { ...expected, origin: 'https://other.test' }),
-  ).toBeNull();
+  ).toEqual({ ok: false, error: 'no_access' });
   expect(
     await verifyConnectionKey(record, { ...identity, sub: crypto.randomUUID() }, expected),
-  ).toBeNull();
-  expect(
-    await verifyConnectionKey(record, { ...identity, sign: other.encrypt }, expected),
-  ).toBeNull();
-  expect(
-    await verifyConnectionKey(record, identity, { ...expected, now: now + 300000 }),
-  ).toBeNull();
+  ).toEqual({ ok: false, error: 'no_access' });
+  expect(await verifyConnectionKey(record, { ...identity, sign: other.encrypt }, expected)).toEqual(
+    { ok: false, error: 'no_access' },
+  );
+  expect(await verifyConnectionKey(record, identity, { ...expected, now: now + 300000 })).toEqual({
+    ok: false,
+    error: 'expired',
+  });
   expect(
     await verifyConnectionKey(record, { ...identity, encrypt: live.encrypt }, expected),
-  ).toBeNull();
+  ).toEqual({ ok: false, error: 'no_access' });
   const latest = now + ADMISSION_LIFETIME_MS + CLOCK_SKEW_MS;
   const atLimit = await live.record(origin, device, epoch, latest, pair.privateKey);
   const beyond = await live.record(origin, device, epoch, latest + 1, pair.privateKey);
-  expect((await verifyConnectionKey(atLimit, identity, expected))?.expiresAt).toBe(latest);
-  expect(await verifyConnectionKey(beyond, identity, expected)).toBeNull();
+  expect(await verifyConnectionKey(atLimit, identity, expected)).toMatchObject({
+    ok: true,
+    value: { expiresAt: latest },
+  });
+  expect(await verifyConnectionKey(beyond, identity, expected)).toEqual({
+    ok: false,
+    error: 'expired',
+  });
   const from = crypto.randomUUID();
   const cipher = await sealFrame(
     {

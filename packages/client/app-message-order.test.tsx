@@ -12,6 +12,7 @@ import { installBrowserShell } from './bridge';
 import { createFakeNetwork, demoDirectory, MACHINES } from './dashboard/network.fake';
 import { browserTabs } from './host/browser-tabs';
 import './navigation/command-palette';
+import { loadEverything } from './on-demand';
 import { SettingsProvider } from './settings/settings';
 
 const heard = vi.hoisted(() => new Set<(message: HostToWebview, machine: string) => void>());
@@ -87,6 +88,8 @@ const say = (message: HostToWebview) =>
   });
 
 async function start() {
+  // The app itself starts after this too.
+  await loadEverything();
   const network = createFakeNetwork({ directory: demoDirectory });
   stop = installBrowserShell('0.0.0', {
     person: demoDirectory.me,
