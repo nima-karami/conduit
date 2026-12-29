@@ -52,6 +52,9 @@ export function createDesktopNetwork(options: Options) {
   const registered = options.register('conduit');
   const listeners = new Set<() => void>();
   let admission: Admission | undefined;
+  let admitting:
+    | { attempt: number; device: string; answer: ReturnType<typeof requestAdmission> }
+    | undefined;
   let peer: NetworkPeer | undefined;
   let machine: string | null = null;
   let failure: string | null = null;
@@ -80,7 +83,18 @@ export function createDesktopNetwork(options: Options) {
         admission.device !== saved.id ||
         admission.expiresAt <= Date.now() + 30000
       ) {
-        const result = await requestAdmission(publicCloud, origin, saved);
+        // Shared, as after a sleep every window asks at the same moment.
+        if (admitting?.attempt !== attempt || admitting.device !== saved.id) {
+          const asked = {
+            attempt,
+            device: saved.id,
+            answer: requestAdmission(publicCloud, origin, saved).finally(() => {
+              if (admitting === asked) admitting = undefined;
+            }),
+          };
+          admitting = asked;
+        }
+        const result = await admitting.answer;
         if (closed || attempt !== generation) throw new ChannelClosed(whyNot());
         if (!result.ok && ['no_access', 'signed_out'].includes(result.error))
           revoke(attempt, result.error);

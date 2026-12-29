@@ -16,7 +16,7 @@ import { markSoftwareRendering } from '@conduit/client/rendering-mode';
 import type { ConnectNetworkPeer } from '@conduit/protocol/network/peer';
 import { createRoot } from 'react-dom/client';
 import { localhostCookies } from './localhost-cookies';
-import { connectWhenAvailable, watchChunks } from './recovery';
+import { cannotConnect, connectWhenAvailable, watchChunks } from './recovery';
 
 declare const CONDUIT_VERSION: string;
 const loadPeer = () =>
@@ -114,6 +114,4 @@ async function start(element: HTMLElement) {
 }
 const element = document.getElementById('root');
 if (!element) throw Error('Missing root element');
-void start(element).catch(() => {
-  element.textContent = 'Conduit could not connect. Check your connection and reload this page.';
-});
+void start(element).catch(() => cannotConnect(element, () => location.reload()));

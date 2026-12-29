@@ -286,3 +286,26 @@ it('does not read again without a notice, however long a change goes untold', as
   await vi.advanceTimersByTimeAsync(10 * 60_000);
   expect(s.fetch.mock.calls).toHaveLength(reads);
 });
+
+it('saves a preference again after a failure that can pass, with the newest choice', async () => {
+  vi.useFakeTimers();
+  try {
+    const s = setup();
+    await s.start();
+    s.fetch.mockResolvedValueOnce(Response.json({ ok: false, error: 'cloud_unreachable' }));
+    s.store.setPreferences({ lastView: 'dashboard' });
+    await vi.advanceTimersByTimeAsync(1);
+    s.fetch.mockResolvedValueOnce(Response.json({ ok: false, error: 'timeout' }));
+    s.store.setPreferences({ showHiddenFolders: true });
+    s.store.setPreferences({ lastView: 'editor' });
+    await vi.advanceTimersByTimeAsync(1);
+    s.fetch.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    const [, sent] = s.fetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(JSON.parse(String(sent.body))).toEqual({ lastView: 'editor', showHiddenFolders: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(s.fetch).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});

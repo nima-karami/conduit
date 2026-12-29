@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { connectWhenAvailable, watchChunks } from './recovery';
+import { cannotConnect, connectWhenAvailable, watchChunks } from './recovery';
 
 it('signals a missing same-origin chunk once, including a failure caught by a lazy loader', () => {
   let record: (name: string, status: number) => void = () => {};
@@ -63,4 +63,14 @@ it('retries initial Cloud outages and stops on success or permanent failure', as
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('offers a way on when it could not connect', () => {
+  const page = document.createElement('div');
+  page.textContent = 'Trying again…';
+  const reload = vi.fn();
+  cannotConnect(page, reload);
+  page.querySelector('button')?.click();
+  expect(page.textContent).toBe('Conduit could not connect. Reload');
+  expect(reload).toHaveBeenCalledOnce();
 });
