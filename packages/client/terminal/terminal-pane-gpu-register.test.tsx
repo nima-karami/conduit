@@ -521,8 +521,27 @@ describe('TerminalPane sizing wiring', () => {
         await new Promise((done) => setTimeout(done, 20));
       });
       expect(gpu.state.term).not.toBe(first);
-      expect(told('term:start')).toBe(2);
+      // A plain start would launch a program that ended just as its terminal broke.
+      expect(
+        gpu.state.posted.flatMap((m) => (m.type === 'term:start' ? [m.mode ?? 'run'] : [])),
+      ).toEqual(['run', 'view']);
       expect(told('term:dispose')).toBe(0);
+    } finally {
+      await h.close();
+    }
+    expect(told('term:dispose')).toBe(1);
+  });
+
+  it('one that breaks while hidden and closes before it is shown still says that it closed', async () => {
+    const h = await mount();
+    const told = (type: string) => gpu.state.posted.filter((m) => m.type === type).length;
+    try {
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(0);
+      await act(async () => {
+        gpu.state.term?._core._writeBuffer._innerWrite();
+        await new Promise((done) => setTimeout(done, 20));
+      });
+      expect(told('term:start')).toBe(1);
     } finally {
       await h.close();
     }

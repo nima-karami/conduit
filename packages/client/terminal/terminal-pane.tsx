@@ -5,6 +5,7 @@ import { type ILinkProvider, Terminal } from '@xterm/xterm';
 import { ArrowDown as IconJumpDown } from 'lucide-react';
 import {
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -316,7 +317,7 @@ const REOPENING = 'Opening the terminal again…';
 type LiveTerminalProps = Parameters<typeof LiveTerminal>[0];
 
 export function TerminalPane(
-  props: Omit<LiveTerminalProps, 'again' | 'waits' | 'onBroken' | 'goesOn'>,
+  props: Omit<LiveTerminalProps, 'again' | 'waits' | 'onBroken' | 'goesOn' | 'started'>,
 ) {
   const { key, ...made } = useMadeAnew();
   return <LiveTerminal key={key} {...props} {...made} />;
@@ -346,6 +347,7 @@ function LiveTerminal({
   waits,
   onBroken,
   goesOn,
+  started: hostStarted,
 }: {
   /** It takes the place of one that broke. */
   again: boolean;
@@ -354,6 +356,8 @@ function LiveTerminal({
   onBroken: () => void;
   /** True while this terminal goes and another takes its place: the host is not told that it closed. */
   goesOn: () => boolean;
+  /** The host was asked to start it, by this terminal or by a broken one before it. */
+  started: RefObject<boolean>;
   remote?: RemoteSession;
   sessionId: string;
   agentId?: string;
@@ -1184,6 +1188,9 @@ function LiveTerminal({
       report: (size, reason) => {
         if (reason === 'start') {
           started = true;
+          // The program of a broken one may have ended meanwhile, and must not be launched again.
+          const view = hostStarted.current || startModeRef.current === 'view';
+          hostStarted.current = true;
           beginLoad(terminalLoad(sessionId), 'terminal', sessionId);
           tellHostFacts(sessionId, term);
           scheduleFactsAfterFit();
@@ -1194,7 +1201,7 @@ function LiveTerminal({
             rows: size.rows,
             agentId: agentIdRef.current,
             cwd: cwdRef.current,
-            ...(startModeRef.current === 'view' ? { mode: 'view' as const } : {}),
+            ...(view ? { mode: 'view' as const } : {}),
           });
           const pane = ref.current;
           if (pane && shouldFocusOnTerminalStart(pane)) term.focus();
@@ -1368,7 +1375,10 @@ function LiveTerminal({
       grid.dispose();
       gridRef.current = null;
       replayRef.current = { active: false, resyncDue: false };
-      if (started && !goesOn()) post({ type: 'term:dispose', sessionId });
+      if (hostStarted.current && !goesOn()) {
+        hostStarted.current = false;
+        post({ type: 'term:dispose', sessionId });
+      }
       unregisterGpu?.();
       disposeTerminal(term, [fit, search]);
       {
@@ -1384,7 +1394,7 @@ function LiveTerminal({
     // Keyed on sessionId ONLY (the others never change): agentId/cwd/fontMono are read via refs (above) or
     // applied live by the re-theme/zoom effects below, so they never recreate the
     // terminal and kill the PTY. See the cwdRef/agentIdRef note for the crash this avoids.
-  }, [sessionId, again, onBroken, goesOn]);
+  }, [sessionId, again, onBroken, goesOn, hostStarted]);
 
   useEffect(() => {
     const textarea = termRef.current?.textarea;

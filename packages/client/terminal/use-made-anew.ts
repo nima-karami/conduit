@@ -19,6 +19,7 @@ export function useMadeAnew() {
   const [waits, setWaits] = useState(false);
   const going = useRef(false);
   const goesOn = useCallback(() => going.current, []);
+  const started = useRef(false);
   const last = useRef<{ at: number; wait: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -36,5 +37,5 @@ export function useMadeAnew() {
       going.current = false;
     }, wait);
   }, []);
-  return { key, again: key > 0, waits, onBroken, goesOn };
+  return { key, again: key > 0, waits, onBroken, goesOn, started };
 }

@@ -29,7 +29,7 @@ All notable user-facing changes to Conduit. Format follows
 - A program's output can no longer make Conduit use up memory, or hold up its background service.
 - Conduit no longer stops when a terminal with long lines is resized.
 - A full-screen program, such as an editor, Claude Code or Codex, keeps all its rows when you change the size of the window. Before, its terminal could show wrong lines or stop until you opened the window again.
-- A terminal that can no longer draw is opened again by itself, with its saved text. What you had selected and how far you had scrolled up are lost then.
+- A terminal that can no longer draw is opened again by itself, with the text that Conduit has kept of it. What you had selected and how far you had scrolled up are lost then.
 
 ## [0.85.5] — 2026-12-29
 
