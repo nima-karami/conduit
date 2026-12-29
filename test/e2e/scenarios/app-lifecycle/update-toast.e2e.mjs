@@ -29,7 +29,7 @@ import { auditVCenter } from '../../visual/v-center.mjs';
 
 const VERSION = '9.9.9';
 // A card that has gone fades in an inert copy, with copies of what it stood in.
-const CARD = '.update-card[data-update-toast]:not([data-farewell] *)';
+const CARD = '.update-card[data-update-toast]:not([data-farewell], [data-farewell] *)';
 const STACK = '[data-toast-stack]:not([data-farewell], [data-farewell] *)';
 
 /** Deliver an updateStatus to every window exactly as the updater's broadcast does. */
