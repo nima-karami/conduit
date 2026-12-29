@@ -226,8 +226,8 @@ export async function createTestCloud(
   let observeRelay: ((from: string, to: string, at: number) => void) | undefined;
   let available = true;
   let losing = 0;
-  /** Set by `unknownToMachines`. */
-  let unknown: string | null = null;
+  /** Set by `unknownTo`. */
+  const unknown = new Map<string, string>();
   /** An epoch is a new UUID for each connection. A second use would make old frames valid again. */
   const epochs = new Set<string>();
   const clock = () => Date.now() + offset;
@@ -787,7 +787,9 @@ export async function createTestCloud(
       grants: grants.filter((g) => about(g.on)),
       spaces: assigned,
       ownerMembers: undefined as { network: string; people: string[] } | undefined,
-      ownDevices: devicesOf(engine.person).flatMap(({ id }) => (id === unknown ? [] : [id])),
+      ownDevices: devicesOf(engine.person).flatMap(({ id }) =>
+        id === unknown.get(engine.id) ? [] : [id],
+      ),
       revokedDevices: [...devices.values()].filter((d) => d.revoked).map((d) => d.id),
       issuedAt: clock(),
     };
@@ -2145,13 +2147,12 @@ export async function createTestCloud(
     endAdmissions(device: string) {
       for (const [token, entry] of tokens) if (entry.device === device) tokens.delete(token);
     },
-    /** Until it is called with null, machines refuse this device, while its own directory still lists them. */
-    unknownToMachines(device: string | null) {
-      unknown = device;
-      // Only the machines are told: for the device itself nothing has changed.
-      revision++;
-      for (const { id, kind } of devices.values())
-        if (kind === 'engine') notify(id, { t: 'access', revision });
+    /** Until it is called with null, this machine refuses the device, whose own directory still lists it. */
+    unknownTo(machine: string, device: string | null) {
+      if (device) unknown.set(machine, device);
+      else unknown.delete(machine);
+      // No other machine is told: an app fetches its directory again when its own Engine hears of a change.
+      notify(machine, { t: 'access', revision: ++revision });
     },
     /** Moves the Cloud's clock only. Devices keep their own. */
     advance(ms: number) {
