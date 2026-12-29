@@ -417,15 +417,21 @@ export function compileWatchGlobs(
     else if (name) names.add(name[1] ?? '');
     else throw new Error(`unsupported watch glob: ${g}`);
   }
-  const ignored = new Set(ignoreDirs.map((d) => d.toLowerCase()));
+  const ignored = compileIgnoredDirs(ignoreDirs);
   const lowerExts = exts.map((e) => e.toLowerCase());
   return (relPath) => {
     const dirs = relPath.split(/[\\/]/).slice(0, -1);
-    if (dirs.some((d) => ignored.has(d.toLowerCase()))) return false;
+    if (dirs.some(ignored)) return false;
     const base = basename(relPath);
     const lower = base.toLowerCase();
     return names.has(base) || lowerExts.some((e) => lower.endsWith(e) && base.length > e.length);
   };
+}
+
+/** Whether a folder of this path is one whose contents `compileWatchGlobs` never takes. */
+export function compileIgnoredDirs(ignoreDirs: readonly string[]): (relPath: string) => boolean {
+  const ignored = new Set(ignoreDirs.map((d) => d.toLowerCase()));
+  return (relPath) => ignored.has(basename(relPath).toLowerCase());
 }
 
 /** A root marker is an exact basename (case-sensitive) or `*.<ext>` (case-insensitive, non-empty

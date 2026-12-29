@@ -86,6 +86,9 @@ export function parseAutoSaveDelayInput(raw: string): number | null {
 export type { IconPack };
 export type ChangesViewMode = 'all' | 'active';
 
+export type UpdateChannel = 'stable' | 'preview';
+export const UPDATE_CHANNELS: UpdateChannel[] = ['stable', 'preview'];
+
 export interface AppSettings {
   /** See docs/specs/archive/2026-11-03-whats-new.md §2: the update acknowledgement is host-owned. */
   lastSeenVersion?: string;
@@ -174,6 +177,8 @@ export interface AppSettings {
   osAttention: boolean;
   /** macOS only: the status icon in the menu bar (mac-app spec §5). */
   menuBarIcon: boolean;
+  /** Which versions this computer is offered. see docs/specs/2026-12-26-preview-and-stable.md §6 */
+  updateChannel: UpdateChannel;
   // Auto-resume after a usage limit (see spec 2026-11-13-scheduler-auto-resume §3 "Settings").
   // 'on' arms a resume job; 'ask' proposes it; 'off' only tracks the limit for "needs you".
   autoResume: AutoResumeMode;
@@ -274,6 +279,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editorFontSize: 13,
   osAttention: true,
   menuBarIcon: true,
+  updateChannel: 'stable',
   autoResume: 'on',
   autoResumeMarginMs: 120_000,
   autoResumeMaxAttempts: 3,
@@ -295,6 +301,96 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mcpInstallPromptDismissed: {},
   mcpGateMigrated: false,
 };
+
+/**
+ * What "Reset all" does with each setting: a preference is reset; what protects or identifies the machine is kept.
+ * Every key is here, so a new one can't be forgotten.
+ */
+const ON_RESET: { readonly [K in keyof Required<AppSettings>]: 'reset' | 'kept' } = {
+  // The host's record, not a choice.
+  lastSeenVersion: 'kept',
+  theme: 'reset',
+  themeOptions: 'reset',
+  fontUi: 'reset',
+  fontMono: 'reset',
+  fontUiPinned: 'reset',
+  fontMonoPinned: 'reset',
+  surfaceColorPinned: 'reset',
+  iconPackPinned: 'reset',
+  density: 'reset',
+  fontSize: 'reset',
+  surfaceColor: 'reset',
+  codeOpacity: 'reset',
+  leftWidth: 'reset',
+  rightWidth: 'reset',
+  historyDetailHeight: 'reset',
+  editorSplitRatio: 'reset',
+  layout: 'reset',
+  sidebarCollapsed: 'reset',
+  explorerCollapsed: 'reset',
+  cardTitle: 'reset',
+  cardSubtitle: 'reset',
+  cardDetail: 'reset',
+  cardLayoutRev: 'reset',
+  sessionSort: 'reset',
+  sessionGroupByProject: 'reset',
+  collapsedProjects: 'reset',
+  sidebarAgentsView: 'reset',
+  sidebarSpacesView: 'reset',
+  shortcuts: 'reset',
+  askOsOpen: 'reset',
+  defaultAgentId: 'reset',
+  restoreSessions: 'reset',
+  autoSwitchSession: 'reset',
+  confirmCloseRunning: 'reset',
+  animationsEnabled: 'reset',
+  reduceMotion: 'reset',
+  wordWrap: 'reset',
+  editorMinimap: 'reset',
+  editorChangeMarkers: 'reset',
+  htmlDefaultView: 'reset',
+  autoSave: 'reset',
+  autoSaveDelay: 'reset',
+  iconPack: 'reset',
+  diffSideBySide: 'reset',
+  rightPaneTab: 'reset',
+  reviewIgnoreWhitespace: 'reset',
+  terminalFontSize: 'reset',
+  editorFontSize: 'reset',
+  osAttention: 'reset',
+  menuBarIcon: 'reset',
+  autoResume: 'reset',
+  autoResumeMarginMs: 'reset',
+  autoResumeMaxAttempts: 'reset',
+  autoResumeMessage: 'reset',
+  autoResumeVerifyMs: 'reset',
+  autoRelaunchStale: 'reset',
+  trackCwd: 'reset',
+  changesView: 'reset',
+  scrollbackPersistence: 'reset',
+  networkBindHost: 'kept',
+  networkPort: 'kept',
+  // What the owner's other machines know this one by.
+  networkSelfName: 'kept',
+  logging: 'reset',
+  logLevel: 'reset',
+  // Which versions this computer installs is no matter of taste.
+  updateChannel: 'kept',
+  // Off takes agents' tools away. Only the person gives them back.
+  conduitMcp: 'kept',
+  mcpToolPolicy: 'kept',
+  mcpToolPolicyByCli: 'kept',
+  mcpInstallSuggest: 'reset',
+  mcpInstallPromptDismissed: 'reset',
+  // False runs the one-time pass again, which writes back permission rules the person deleted.
+  mcpGateMigrated: 'kept',
+};
+
+/** Only what "Reset all" changes, so a window's old copy of a kept setting is never sent. */
+export const resetPatch = (defaults: AppSettings): Partial<AppSettings> =>
+  Object.fromEntries(
+    Object.entries(defaults).filter(([key]) => ON_RESET[key as keyof AppSettings] === 'reset'),
+  );
 
 const LOG_LEVELS: LogLevel[] = ['off', 'error', 'warn', 'info', 'debug', 'trace'];
 const AUTO_RESUME_MODES: AutoResumeMode[] = ['on', 'ask', 'off'];
@@ -539,6 +635,7 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     editorFontSize: clampNum(payload.editorFontSize, 8, 32, DEFAULT_SETTINGS.editorFontSize),
     osAttention: bool(payload.osAttention, DEFAULT_SETTINGS.osAttention),
     menuBarIcon: bool(payload.menuBarIcon, DEFAULT_SETTINGS.menuBarIcon),
+    updateChannel: oneOf(payload.updateChannel, UPDATE_CHANNELS, DEFAULT_SETTINGS.updateChannel),
     autoResume: oneOf(
       payload.autoResume,
       AUTO_RESUME_MODES,

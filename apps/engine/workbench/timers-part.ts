@@ -110,8 +110,15 @@ export function createTimersPart(
       episodes: view.episodes?.filter(sees),
     };
   }
+  let waiting = false;
+  /** One waits at most: it is made as it leaves. */
   function changed() {
-    d.later(state);
+    if (waiting) return;
+    waiting = true;
+    d.later(() => {
+      waiting = false;
+      return state();
+    });
   }
   async function edit(raw: unknown) {
     const message = parsed(timer, raw);

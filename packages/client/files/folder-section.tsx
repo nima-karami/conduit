@@ -21,6 +21,7 @@ import { useRemovable } from '../components/row-removal';
 import type { OpenMode } from '../editor/docs';
 import type { HtmlView } from '../html/html-view-store';
 import { IconFolder, IconPlus } from '../icons';
+import { beginLoad, drawnLoad, folderLoad, leaveLoad } from '../load-times';
 import { Loading } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { useMovingRows } from '../motion/moving-rows';
@@ -264,6 +265,7 @@ export function FolderSection({
   useEffect(() => {
     return subscribe((msg) => {
       if (msg.type !== 'dirEntries' || !isAncestorOf(key, folderKey(msg.path))) return;
+      drawnLoad(folderLoad(msg.path));
       if (msg.error !== undefined) {
         if (msg.path === root) setFailed(msg.error);
         return;
@@ -276,6 +278,13 @@ export function FolderSection({
     });
   }, [trees, key, root]);
 
+  const waits = !loaded && !collapsed;
+  useLayoutEffect(() => {
+    if (!waits) return;
+    beginLoad(folderLoad(root), 'folder', root);
+    return () => leaveLoad(folderLoad(root));
+  }, [waits, root]);
+
   // What is kept shows at once and is read again behind it.
   useEffect(() => {
     const release = trees.hold(root);
@@ -287,6 +296,8 @@ export function FolderSection({
   // A kept list may be old, so opening a folder always reads it again.
   const openFolder = useCallback(
     (dir: string, auto?: true) => {
+      if (!auto) beginLoad(folderLoad(dir), 'folder', dir);
+      if (trees.entries(root, dir)) drawnLoad(folderLoad(dir));
       trees.expand(root, dir);
       post({ type: 'readDir', path: dir, ...(auto && { auto }) });
     },
@@ -385,8 +396,10 @@ export function FolderSection({
   }, [trees, root, key]);
 
   const toggleExpand = (node: TreeNode) => {
-    if (node.expanded) trees.collapse(root, node.path);
-    else openFolder(node.path);
+    if (node.expanded) {
+      trees.collapse(root, node.path);
+      leaveLoad(folderLoad(node.path));
+    } else openFolder(node.path);
   };
 
   // Pointer selection (spec §2): plain click selects + activates (open file / toggle folder);

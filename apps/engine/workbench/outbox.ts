@@ -6,7 +6,6 @@ export type Part = { id: string; more: boolean; body: string };
 /** Each answers once the event has left, or false when nobody will get it. */
 export interface OutboxPort {
   whole(message: HostToWebview): Promise<boolean>;
-  /** Absent when the way out cuts messages up itself. */
   part?(part: Part): Promise<boolean>;
 }
 
@@ -15,8 +14,9 @@ export type Outgoing = HostToWebview | (() => HostToWebview | null);
 export const made = (message: Outgoing) => (typeof message === 'function' ? message() : message);
 
 /**
- * One window's messages, in the order they were made: an old read of a file must not land after a newer one. It waits
- * for each part to leave, because the pipe drops a connection with too much unsent. Several at once were no faster.
+ * The messages of one window on this computer, in the order they were made: an old read of a file must not land after
+ * a newer one. One part at a time, because the pipe (transport/pipe.ts) stops the events of an app that has too much
+ * unread. Another device has send-queue.ts.
  */
 export function createOutbox(port: OutboxPort) {
   const queue: { message: Outgoing; done(): void; failed(error: unknown): void }[] = [];

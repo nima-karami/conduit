@@ -10,9 +10,9 @@ import { HC_PINNED_VERSION } from '@conduit/workspace/contracts/hc';
 import {
   SERVER_PROTOCOL_GENERATION,
   type ServerMethods,
-  versionOrder,
 } from '@conduit/workspace/contracts/server-protocol';
 import type { InstanceNames } from '@conduit/workspace/contracts/session-identity';
+import { versionOrder } from '@conduit/workspace/contracts/version-order';
 import { HcDisconnectedError, HcRpcError } from '@conduit/workspace/hc-client';
 import { coreStartCwd, instanceNames } from '@conduit/workspace/instance-names';
 import { readServerSecret } from '@conduit/workspace/server-secret';
@@ -223,7 +223,7 @@ export async function lingerOf(
 }
 
 /** Polls until `check` yields a value or the wait runs out (null). */
-async function waitFor<T>(
+export async function waitFor<T>(
   d: Pick<EnsureDeps, 'sleep' | 'now'>,
   timeoutMs: number,
   check: () => Promise<T | null>,
@@ -356,7 +356,7 @@ function runExecFile(
 }
 
 /** A supervisor the hc core no longer has is gone; a core that is down has none. */
-async function supervisorLive(
+export async function supervisorLive(
   supervisorName: string,
   open: () => ReturnType<typeof hcClient>,
 ): Promise<boolean> {
@@ -399,7 +399,7 @@ interface C2Reply {
  * One C2 connection: hello with the secret, then optionally `server.restart`. A gated method needs the
  * authenticated hello on the same connection (the stop-all client does the same).
  */
-function oneShot(
+export function oneShot(
   endpoint: string,
   auth: string,
   appVersion: string,

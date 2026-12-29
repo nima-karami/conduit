@@ -472,7 +472,7 @@ function assertRunScopedProfile(args = []) {
  * records coverage for `--affected`.
  *
  * `webClient` runs a browser window without the Desktop preload.
- * `CONDUIT_E2E_PACKAGED_APP` names an unpacked build (electron-builder --dir) that stands in for the
+ * `CONDUIT_E2E_PACKAGED_APP` names an unpacked or installed build that stands in for the
  * source tree wherever a Desktop is launched; a `webClient` stays on the development Electron.
  *
  * `drawHidden: false` leaves hidden windows at Chromium's one frame a second, for a measurement the
@@ -536,7 +536,7 @@ export async function launchElectron(
     app = await _electron.launch({
       ...launchOpts,
       env: keepThroughHc(withHc),
-      ...(packaged && { executablePath: join(packaged, 'conduit') }),
+      ...(packaged && { executablePath: packagedExecutable(packaged) }),
       // The package is its own app: a `.` standing for the source tree would open it as a folder.
       args: [
         ...(launchOpts.args ?? []).filter((arg) => !packaged || arg !== '.'),
@@ -694,6 +694,12 @@ function serverRuntimeEnv(env) {
   if (node) pinned.CONDUIT_NODE_BINARY = node;
   pinned.CONDUIT_HC_BINARY = hc;
   return pinned;
+}
+
+/** @param {string} folder the unpacked or installed app; on a Mac the `.app` itself */
+function packagedExecutable(folder) {
+  if (process.platform === 'darwin') return join(folder, 'Contents', 'MacOS', 'Conduit');
+  return join(folder, process.platform === 'win32' ? 'Conduit.exe' : 'conduit');
 }
 
 /** A package has to find its own runtime, so nothing may point it at another. */

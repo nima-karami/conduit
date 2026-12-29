@@ -20,13 +20,14 @@ function fakeWatch() {
   return {
     watch: watch as unknown as typeof fs.watch,
     watcher,
-    emit: (event: 'rename' | 'change', rel: string) => listener?.(event, rel),
+    emit: (event: 'rename' | 'change', rel: string | null) => listener?.(event, rel),
   };
 }
 
 const goFilter = {
   matches: compileWatchGlobs(GO_SERVER.watchGlobs),
   isMarker: compileRootMarkers(GO_SERVER),
+  skips: () => false,
 };
 
 function setup(existing: string[] = [], filter = goFilter) {
@@ -83,6 +84,7 @@ describe('watchServerRoot', () => {
     const s = setup(['src/lib.rs', 'main.go'], {
       matches: compileWatchGlobs(['**/*.rs']),
       isMarker: () => false,
+      skips: () => false,
     });
     s.emit('change', 'src/lib.rs');
     s.emit('change', 'main.go');

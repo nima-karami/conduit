@@ -14,8 +14,8 @@ import { HC_PINNED_VERSION } from '@conduit/workspace/contracts/hc';
 import {
   SERVER_PROTOCOL_GENERATION,
   type ServerMethods,
-  versionOrder,
 } from '@conduit/workspace/contracts/server-protocol';
+import { versionOrder } from '@conduit/workspace/contracts/version-order';
 import { HcRpcError } from '@conduit/workspace/hc-client';
 import { coreStartCwd, instanceNames } from '@conduit/workspace/instance-names';
 import { version } from '../../../package.json';

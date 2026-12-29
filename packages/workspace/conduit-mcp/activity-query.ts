@@ -185,7 +185,17 @@ export function parseActivityTrace(value: unknown): ActivityDecisionTraceV1 | nu
     v.v !== 1 ||
     !isoTime(v.decidedAt) ||
     !object(f) ||
-    !exact(f, ['v', 'principal', 'tool', 'targets', 'masterOn', 'toYou', 'forceAsk']) ||
+    !exact(f, [
+      'v',
+      'principal',
+      'tool',
+      'targets',
+      'masterOn',
+      'toYou',
+      'forceAsk',
+      ...(Object.hasOwn(f, 'led') ? ['led'] : []),
+    ]) ||
+    (f.led !== undefined && f.led !== true) ||
     f.v !== 1 ||
     !principal(f.principal) ||
     !oneOf(f.tool, TOOL_NAMES) ||
@@ -294,6 +304,7 @@ export function parseActivityTrace(value: unknown): ActivityDecisionTraceV1 | nu
       masterOn: source.facts.masterOn,
       toYou: source.facts.toYou,
       forceAsk: source.facts.forceAsk,
+      ...(source.facts.led ? { led: true as const } : {}),
     },
     decision: source.decision,
     reason: copyReason(source.reason),

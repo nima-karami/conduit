@@ -42,12 +42,14 @@ function setup(
   const closeViews = vi.fn();
   const terminal = vi.fn();
   const closeSession = vi.fn();
+  const left = vi.fn();
   const offState = vi.fn(),
     offEvent = vi.fn();
   let change = () => {};
   const transport = createTransport({
     terminal,
     closeSession,
+    left,
     owner: () => owner,
     here,
     peer: {
@@ -71,6 +73,7 @@ function setup(
     transport,
     event,
     emit,
+    left,
     received,
     closed,
     open,
@@ -152,6 +155,20 @@ it('attaches on demand and drops input after disconnection', async () => {
   ch.close('machine_offline');
   transport.post({ type: 'term:input', sessionId, data: 'x' });
   expect(open).toHaveBeenCalledTimes(1);
+});
+it('says when a request left, and on which connection', async () => {
+  const { transport, received, left } = setup();
+  transport.post({ type: 'readFile', path: qualify(machine, '/x') });
+  transport.post({ type: 'term:start', sessionId, cols: 80, rows: 24 });
+  expect(left).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(2));
+  const sent = left.mock.calls.map(([to, message, connection]) => [to, message.type, connection]);
+  const ids = received.mock.calls.map(([, ch]) => ch.connectionId);
+  expect(sent).toHaveLength(2);
+  expect(sent).toContainEqual([machine, 'readFile', expect.any(String)]);
+  expect(sent).toContainEqual([machine, 'term:start', expect.any(String)]);
+  expect(new Set(sent.map(([, , connection]) => connection))).toEqual(new Set(ids));
+  expect(left).toHaveBeenCalledWith(machine, { type: 'readFile', path: '/x' }, expect.any(String));
 });
 it('allows the engine its full ten seconds to search before the 12 s deadline', async () => {
   vi.useFakeTimers();
@@ -1537,6 +1554,32 @@ it('says that a read takes too long, and shows it when it comes after all', asyn
   );
   s.transport.close();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('forgets the read of a file whose tab was closed before it came', async () => {
+  vi.useFakeTimers();
+  const s = setup();
+  const path = qualify(machine, '/a.ts');
+  const show = (paths: string[]) => s.transport.post({ type: 'watchFiles', paths });
+  show([path]);
+  s.transport.post(at('readFile'));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(asked(s, 'readFile')).toBe(1);
+  show([]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  s.state(false);
+  s.state(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(s.emit).not.toHaveBeenCalled();
+  expect(asked(s, 'readFile')).toBe(1);
+  // Opened again, it is waited for as before.
+  show([path]);
+  s.transport.post(at('readFile'));
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(s.emit.mock.calls).toMatchObject([
+    [{ type: 'fileContent', doc: { error: 'The machine took too long to respond' } }, machine],
+  ]);
+  s.transport.close();
 });
 
 it('puts the number of a request before anything long', async () => {

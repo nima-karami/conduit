@@ -224,6 +224,44 @@ describe('diagnostics, what went wrong', () => {
     expect(section(bundle(new Logger('info')).body, ERRORS)).toContain('1x pty.spawn_failed');
   });
 
+  it('lists the ten slowest opens of the day, by numbers only', () => {
+    const userData = profile();
+    const OPENS = 'slowest opens, last 24 hours';
+    expect(section(bundle(new Logger('info')).body, OPENS)).toBe('(none)');
+    const opened = (durationMs: unknown, hours = 1, more: object = {}) =>
+      `${JSON.stringify({
+        time: iso(ago(hours)),
+        severity: 'INFO',
+        event: 'load.opened',
+        attributes: {
+          kind: 'markdown',
+          where: 'other',
+          readMs: 5,
+          restMs: 40,
+          durationMs,
+          ...more,
+        },
+      })}\n`;
+    fs.writeFileSync(
+      path.join(userData, 'server.log'),
+      [
+        ...Array.from({ length: 12 }, (_, i) => opened(100 + i)),
+        opened(9000, 25),
+        opened('8000'),
+        opened(700, 1, { kind: '/marker/a.md', path: '/marker/a.md', drawMs: '/marker' }),
+        opened(600, 1, { where: 'here', result: 'failed' }),
+      ].join(''),
+    );
+    const opens = section(bundle(new Logger('info')).body, OPENS).split('\n');
+    expect(opens).toHaveLength(11);
+    expect(opens[0]).toMatch(/^700 ms {2}unknown, another machine \(readMs 5, restMs 40\) 20/);
+    expect(opens[1]).toMatch(/^600 ms {2}markdown, this machine, failed \(/);
+    expect(opens[2]).toMatch(/^111 ms /);
+    expect(opens[9]).toMatch(/^104 ms /);
+    expect(opens[10]).toContain('restMs is what is left of the wait');
+    expect(opens.join()).not.toContain('marker');
+  });
+
   it('holds the last 24 hours of all four logs, old and new lines, without their secrets', () => {
     const userData = profile();
     const logger = new Logger('info');

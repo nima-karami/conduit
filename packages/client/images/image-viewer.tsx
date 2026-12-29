@@ -10,6 +10,7 @@ import { clipboardPathText } from '../files/clipboard-paths';
 import { canUseLocalFileManager, downloadFile } from '../files/download-file';
 import { fileNameOf } from '../files/file-tree';
 import { requestHost } from '../host-request';
+import { drawnLoad, fileLoad } from '../load-times';
 import { log } from '../log';
 import { pushToast } from '../overlays/toast-store';
 import { focusWithoutRing } from '../shell/dashboard-pointer-focus';
@@ -125,7 +126,11 @@ export function ImageViewer({ doc, focusKey }: { doc: FileContentDTO; focusKey?:
         label={name}
         caption={caption}
         className="image-viewer"
-        onNatural={setDims}
+        onNatural={(natural) => {
+          setDims(natural);
+          drawnLoad(fileLoad(doc.path));
+        }}
+        onFailed={() => drawnLoad(fileLoad(doc.path), true)}
         focusKey={focusKey}
         onImageMenu={isHosted ? openMenu : undefined}
       />

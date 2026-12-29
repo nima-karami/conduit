@@ -425,10 +425,12 @@ export class SessionManager {
   }
 
   /** Only writes. apps/engine/sessions/parent-moves.ts decides whether a move may be made. */
-  setParent(id: string, parentId: string | null) {
+  setParent(id: string, parentId: string | null, byOther = false) {
     const s = this.sessions.get(id);
-    if (!s || s.treeParentId === parentId) return;
+    if (!s || (s.treeParentId === parentId && !!s.parentByOther === byOther)) return;
     s.treeParentId = parentId;
+    if (byOther) s.parentByOther = true;
+    else delete s.parentByOther;
     this.emit();
   }
 

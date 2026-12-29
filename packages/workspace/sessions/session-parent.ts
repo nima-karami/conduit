@@ -7,6 +7,11 @@ export interface SessionParent {
   session: string;
 }
 
+/** `parentOf`, for what only a lead may do: null too when another person made that agent its parent. */
+export const leadOf = (
+  session: Pick<Session, 'openedBy' | 'treeParentId' | 'parentByOther'>,
+): SessionParent | null => (session.parentByOther ? null : parentOf(session));
+
 /**
  * The agent that directs a session now. Who opened it is history and only the starting value: a person
  * can move it. See docs/specs/2026-12-26-cross-machine-subagents.md §3.

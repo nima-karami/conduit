@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { recordCrashes } from '@conduit/node-support/record-crashes';
-import { cloudTrace } from '@conduit/node-support/trace';
+import { cloudTrace, withTrace } from '@conduit/node-support/trace';
 import { hostPlatformOf } from '@conduit/node-support/workbench/lsp-search-context';
 
 import type { FolderCalls } from '@conduit/protocol/network/folders';
@@ -233,6 +233,7 @@ import {
   checkForUpdate,
   initUpdater,
   quitAndInstall,
+  updateChannelChanged,
   updateStatusForNewWindow,
 } from './updater';
 import { isAppIndexUrl } from './workbench/app-navigation';
@@ -1265,6 +1266,7 @@ app.whenReady().then(() => {
       focused: BrowserWindow.getAllWindows().some((w) => w.isFocused()),
       visible: BrowserWindow.getAllWindows().some((w) => w.isVisible()),
     }),
+    () => settings.updateChannel,
   );
 
   // ── Quit / close / update-relaunch guard (dirty-quit-guard spec §2) ──────────────
@@ -2162,7 +2164,7 @@ app.whenReady().then(() => {
         case 'log': {
           // Back-compatible: a bare {type:'log', message} defaults to info / scope 'renderer'.
           const level = m.level && m.level !== 'off' ? m.level : 'info';
-          log[level](m.scope ?? 'renderer', m.message, m.data);
+          withTrace(m.traceId, () => log[level](m.scope ?? 'renderer', m.message, m.data));
           break;
         }
         case 'revealLogs':
@@ -2612,7 +2614,7 @@ app.whenReady().then(() => {
         case 'updateSettings': {
           // Coerce before persisting: drops unknown keys, clamps ranges, whitelists enum strings,
           // and runs the legacy codeBg→surfaceColor migration. Server keys are not this message's.
-          const before = { logging: settings.logging, logLevel: settings.logLevel };
+          const before = settings;
           settings = uiOnly(
             coerceSettings(m.settings as unknown as Record<string, unknown>),
             settings,
@@ -2620,6 +2622,7 @@ app.whenReady().then(() => {
           persistFile(settingsFile(), serializeSettings(settings), 'settings.json');
           windowChrome?.setLook(settings);
           statusItem?.setEnabled(settings.menuBarIcon);
+          if (before.updateChannel !== settings.updateChannel) updateChannelChanged();
           // Push the new diagnostics level to the live logger (no restart). Log AFTER the
           // level update so a just-enabled level captures its own enabling.
           log.setLevel(settings.logging ? settings.logLevel : 'off');

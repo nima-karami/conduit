@@ -237,13 +237,13 @@ export async function spyHostMessages(app) {
 }
 export const hostMsgs = (app) => evaluateMain(app, () => global.__hostMsgs);
 
-/** The next `state`'s agent ids (a `ready` forces one). */
+/** The agent ids of the next `state` that has the engine's list (a `ready` forces a `state`, maybe before it). */
 export const stateAgents = (page) =>
   page.evaluate(
     () =>
       new Promise((resolve) => {
         const off = window.agentDeck.subscribe((m) => {
-          if (m.type === 'state') {
+          if (m.type === 'state' && m.sessionsLoaded) {
             off();
             resolve(m.agents.map((a) => a.id));
           }

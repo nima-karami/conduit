@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AgentRegistry } from '../../../packages/workspace/agents/agent-registry';
 import { qualify } from '../../../packages/workspace/contracts/machine-id';
 import { SessionManager } from '../../../packages/workspace/sessions/session-manager';
@@ -39,6 +39,7 @@ function setup() {
     hasEnded: ({ session }) => ended.has(session),
     parentElsewhere: ({ session }) => above.get(session) ?? null,
     mayDirect: (_parent, session) => !closed.has(session),
+    byOther: (by) => by?.person === 'other',
     moved,
   });
   const parent = (id: string) => sessions.get(id)?.treeParentId;
@@ -183,4 +184,35 @@ it('makes an opener on this machine that was saved as a remote one local again',
   expect(sessions.get(here)?.openedBy).toEqual({ handle: lead, sessionId: lead });
   expect(sessions.get(there)?.openedBy).toEqual({ handle: lead, machineId: LINUX });
   expect(moved).not.toHaveBeenCalled();
+});
+
+describe('who chose the parent', () => {
+  const other = { via: 'client', person: 'other', device: 'd' } as const;
+  const marked = (s: ReturnType<typeof setup>, id: string) =>
+    s.sessions.get(id)?.parentByOther ?? false;
+
+  it('is remembered until the owner chooses', () => {
+    const s = setup();
+    const id = s.add();
+    s.moves.move([id], farId, undefined, other);
+    expect(marked(s, id)).toBe(true);
+    s.moves.move([id], farId);
+    expect(marked(s, id)).toBe(false);
+    s.moves.move([id], null, undefined, other);
+    expect(marked(s, id)).toBe(true);
+    s.moves.move([id], farId);
+    expect(marked(s, id)).toBe(false);
+  });
+
+  it('is remembered by a move that waits', () => {
+    const s = setup();
+    const old = s.add();
+    const id = s.add(old);
+    s.working.add(id);
+    s.moves.move([id], farId, 'finished', other);
+    expect(marked(s, id)).toBe(false);
+    s.working.delete(id);
+    s.moves.settle();
+    expect([s.parent(id), marked(s, id)]).toEqual([farId, true]);
+  });
 });

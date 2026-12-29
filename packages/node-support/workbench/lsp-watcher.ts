@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import { shouldIgnoreWatchPath } from '@conduit/workspace/watch-filter';
 import { isBroadWatchRoot } from '@conduit/workspace/workbench/watch-scope';
 import { type DirWatch, type WatchFn, watchDir } from '../watch-dir';
+import { createServerFiles, type FilesFilter, type ReadDir } from './server-files';
 
 /** LSP FileChangeType: Created 1 | Changed 2 | Deleted 3. */
 export interface WatchedChange {
@@ -18,6 +19,8 @@ export interface LspWatcherHandle {
 }
 
 const COALESCE_MS = 200;
+/** Changes in one message to the server. */
+const PIECE = 1000;
 
 const defaultStat = (p: string): Promise<boolean> =>
   fs.promises.stat(p).then(
@@ -27,7 +30,7 @@ const defaultStat = (p: string): Promise<boolean> =>
 
 export function watchServerRoot(
   root: string,
-  filter: { matches: (rel: string) => boolean; isMarker: (rel: string) => boolean },
+  filter: FilesFilter & { isMarker: (rel: string) => boolean },
   onChanges: (c: WatchedChange[]) => void,
   onMarker: () => void,
   onGone: () => void,
@@ -36,11 +39,23 @@ export function watchServerRoot(
     /** Tests only: which platform's watch semantics apply (see watchDir). */
     platform?: NodeJS.Platform;
     stat?: (p: string) => Promise<boolean>;
+    readDir?: ReadDir;
     log?: (m: string) => void;
     homeDir?: string;
   } = {},
 ): LspWatcherHandle {
   const stat = deps.stat ?? defaultStat;
+  const recursive = !isBroadWatchRoot(root, deps.homeDir ?? os.homedir());
+  const files = createServerFiles(
+    root,
+    {
+      matches: (rel) => !shouldIgnoreWatchPath(rel) && filter.matches(rel),
+      skips: (rel) =>
+        path.basename(rel) === '.git' || shouldIgnoreWatchPath(rel) || filter.skips(rel),
+    },
+    recursive,
+    deps.readDir,
+  );
   /** rel → whether its LAST event in this window was a 'rename'. */
   let pending = new Map<string, boolean>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -55,6 +70,7 @@ export function watchServerRoot(
     for (const [rel, renamed] of batch) {
       const abs = path.join(root, rel);
       const exists = await stat(abs);
+      files.note(rel, exists);
       changes.push({ path: abs, type: !exists ? 3 : renamed ? 1 : 2 });
       if (filter.isMarker(rel)) marker = true;
     }
@@ -76,8 +92,37 @@ export function watchServerRoot(
     return delivered;
   };
 
+  let looking = false;
+  let again = false;
+  const look = async (first: Promise<void>) => {
+    looking = true;
+    await first;
+    while (again && !closed) {
+      again = false;
+      try {
+        const found = await files.lookBack(flush);
+        if (closed) break;
+        if (!found) deps.log?.(`lsp could not look through ${root} for missed changes`);
+        const changes = (found ?? []).map(({ rel, type }) => ({
+          path: path.join(root, rel),
+          type,
+        }));
+        for (let i = 0; i < changes.length; i += PIECE) onChanges(changes.slice(i, i + PIECE));
+        if (found?.some(({ rel }) => filter.isMarker(rel))) onMarker();
+      } catch (e) {
+        deps.log?.(`lsp watch delivery failed on ${root}: ${e}`);
+      }
+    }
+    looking = false;
+  };
+  const lookBack = () => {
+    again = true;
+    if (!looking) void look(Promise.resolve());
+  };
+
   const close = () => {
     closed = true;
+    files.close();
     if (timer) clearTimeout(timer);
     timer = null;
     watcher?.close();
@@ -87,6 +132,7 @@ export function watchServerRoot(
   const gone = () => {
     if (closed) return;
     closed = true;
+    files.close();
     onGone();
   };
 
@@ -94,13 +140,15 @@ export function watchServerRoot(
     watcher = watchDir(
       root,
       {
-        recursive: !isBroadWatchRoot(root, deps.homeDir ?? os.homedir()),
+        recursive,
         watch: deps.watch,
         platform: deps.platform,
         onSkip: (rel, err) => deps.log?.(`lsp skipped unreadable folder ${root}/${rel}: ${err}`),
       },
       (event, filename) => {
-        const rel = filename ?? '';
+        // A change may have gone unseen: a Mac says so (see mac-watch.ts), and Windows when its buffer is full.
+        if (filename === null) return lookBack();
+        const rel = filename;
         if (!rel || shouldIgnoreWatchPath(rel) || !filter.matches(rel)) return;
         pending.set(rel, event === 'rename');
         if (!timer) timer = setTimeout(() => void flush(), COALESCE_MS);
@@ -114,6 +162,7 @@ export function watchServerRoot(
         void flush().then(gone);
       },
     );
+    void look(files.start());
   } catch (e) {
     deps.log?.(`lsp failed to watch ${root}: ${e}`);
     void Promise.resolve().then(gone);

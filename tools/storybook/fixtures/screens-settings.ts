@@ -110,6 +110,7 @@ export function settingsHost({
   activity = [],
   messages = [],
   bridge = {},
+  version,
   on,
 }: {
   offline?: boolean;
@@ -118,6 +119,8 @@ export function settingsHost({
   activity?: ActivityEntry[];
   messages?: HostToWebview[];
   bridge?: StoryHostSpec['bridge'];
+  /** The installed version, where a state depends on it. */
+  version?: string;
   on?: StoryHostSpec['on'];
 } = {}): StoryHostSpec {
   return {
@@ -126,7 +129,11 @@ export function settingsHost({
     on: {
       ready(_, emit) {
         const base = stateMessage();
-        emit({ ...base, sessions: noSessions ? [] : base.sessions });
+        emit({
+          ...base,
+          sessions: noSessions ? [] : base.sessions,
+          about: version ? { ...base.about, version } : base.about,
+        });
         emit(offline ? { type: 'server:state', state: { state: 'reconnecting' } } : connected());
         emit({ type: 'mcp:state', state: { ...workMcpState, policy } });
       },

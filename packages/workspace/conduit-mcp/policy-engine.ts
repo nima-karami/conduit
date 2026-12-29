@@ -228,6 +228,26 @@ function normalizedScope(scope: Scope): Scope {
     : { ...scope };
 }
 
+/**
+ * A lead closes what it leads without the built-in ask or screen condition. What a person chose
+ * stays: an exception, a pinned field, "only while on screen", or a profile of their own.
+ */
+function ruleForLed(
+  rule: ToolRule,
+  tool: ToolName,
+  a: Assignment,
+  exceptions: readonly Exception[],
+): ToolRule {
+  const chosen = (field: 'decision' | 'when', pin: string) =>
+    a.pinned?.includes(`${tool}.${pin}`) || exceptions.some((e) => e.rule[field] !== undefined);
+  return {
+    ...rule,
+    decision: rule.decision === 'ask' && !chosen('decision', 'access') ? ALLOW : rule.decision,
+    when:
+      rule.when === 'viewing' && !a.onScreenOnly && !chosen('when', 'when') ? 'always' : rule.when,
+  };
+}
+
 type DenyWinner =
   | {
       kind: 'exception';
@@ -346,15 +366,28 @@ function evaluate(
       ? state.sessionDenials.find((d) => d.sessionId === principal.sessionId && d.tool === tool)
       : undefined;
 
+  const led =
+    input.led === true &&
+    tool === 'close_session' &&
+    principal.kind === 'session' &&
+    profile.builtIn;
   recorder?.stages.push('explicit-deny');
   const evaluated = targets.map((t) => {
     const matching: Array<{ exception: Exception; index: number }> = [];
-    const base = forPrincipal(
+    const own = forPrincipal(
       principal,
       effectiveRule(profile, assignment, tool, t, (exception, index) => {
         matching.push({ exception, index });
       }),
     );
+    const base = led
+      ? ruleForLed(
+          own,
+          tool,
+          assignment,
+          matching.map(({ exception }) => exception),
+        )
+      : own;
     const forced = input.forceAsk === true && base.decision !== 'deny';
     const rule = forced ? { ...base, decision: 'ask' as const } : base;
     const fromException = matching.some(({ exception }) => exception.rule.decision !== undefined);

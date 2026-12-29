@@ -10,7 +10,7 @@ const project: Record<string, string> = { [shop]: 'p-shop', [other]: 'p-other' }
 function setup(at: string | null = 'p-shop') {
   const db = new DatabaseSync(':memory:');
   onTestFinished(() => db.close());
-  const agreements = createAgreements({ db, owner, sees: () => false });
+  const agreements = createAgreements({ db, owner, sees: () => false, warn: vi.fn() });
   const session = { id: 's1', project: at };
   const move = vi.fn((_id: string, to: string | null) => {
     session.project = to;
@@ -110,6 +110,7 @@ it('shares an agent opened beside another only with named confirmations and mach
     owner,
     sees: (person: string, session: string | null) =>
       person === machineViewer || (person === bob && session === 'source'),
+    warn: vi.fn(),
   };
   const before = createAgreements(deps);
   before.heard({

@@ -12,6 +12,7 @@ import { shouldIgnoreWatchPath } from '@conduit/workspace/watch-filter';
 import { createRepoTracker } from '@conduit/workspace/workbench/repo-tracker';
 import { isBroadWatchRoot } from '@conduit/workspace/workbench/watch-scope';
 import { deniedUnder } from '../../network/remote-operations/git-guard';
+import { stopwatch } from '../load-times';
 import { gitPlace, permitted, type WindowScope } from './scope';
 import { createSharedLocate } from './shared-locate';
 import { createSharedReads, type Reader } from './shared-reads';
@@ -63,6 +64,8 @@ function createSharedTracker() {
     return [...clients].filter((client) => holds(client, key) && client.may(root));
   };
   const reads = createSharedReads(readers);
+  /** How long the last read of each repository took. */
+  const took = new Map<string, number>();
 
   interface GitDir {
     onPath(key: string): void;
@@ -101,7 +104,14 @@ function createSharedTracker() {
       reads.run(
         root,
         'changes',
-        (owner) => readRepoChanges(root, { ...opts, submodules: owner }),
+        async (owner) => {
+          const elapsed = stopwatch();
+          const read = await readRepoChanges(root, { ...opts, submodules: owner });
+          const ms = elapsed();
+          if (ms === null) took.delete(root);
+          else took.set(root, Math.round(ms));
+          return read;
+        },
         (read) => !read.ok,
       ),
     interrogate: (root) =>
@@ -161,7 +171,10 @@ function createSharedTracker() {
       }
     },
     // Told below: here it would be only once the last client's last session has let go.
-    removed: (_key, root) => reads.forget(root),
+    removed(_key, root) {
+      took.delete(root);
+      reads.forget(root);
+    },
     log() {},
     now: Date.now,
     setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -225,8 +238,15 @@ function createSharedTracker() {
           client.merge([{ sessionId, root, info: gitForViewer(git, visible) }]);
         }
         const change = snapshot ?? entry;
+        const readMs = took.get(root);
         if (change && client.shown.has(sessionId))
-          d.emit({ type: 'repoDelta', sessionId, full: false, repos: { [root]: change } });
+          d.emit({
+            type: 'repoDelta',
+            sessionId,
+            full: false,
+            repos: { [root]: change },
+            ...(readMs !== undefined && { times: { accessMs: 0, readMs } }),
+          });
       },
     };
     clients.add(client);
