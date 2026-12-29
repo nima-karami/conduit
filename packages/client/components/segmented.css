@@ -1,7 +1,10 @@
 /* The one segmented control. Rest rules score nothing (:where), so a state always lands. */
 /* Scores nothing, so where it stands can hide it. */
-:where(.segmented) {
+:where(.segmented:not([data-size="picture"])) {
   display: inline-flex;
+}
+:where(.segmented[data-size="picture"]) {
+  display: inline-grid;
 }
 .segmented {
   --seg-h: calc(var(--density-topctl-h) - 3px);
@@ -23,14 +26,55 @@
   background: var(--field-bg);
 }
 .segmented[data-size="small"] {
-  --seg-h: 20px;
+  --seg-h: max(20px, calc(16px * var(--font-scale)));
   --seg-pad: 1px;
   --seg-r: var(--r-ctl);
 }
+/* Pictures with their names on them. They run on to a second row where one is too narrow. */
+.segmented[data-size="picture"] {
+  --seg-picture-width: 138px;
+  --seg-r: calc(var(--r-menu) + 2px);
+  grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(100%, var(--seg-picture-width)), var(--seg-picture-width))
+    );
+  grid-auto-rows: 1fr;
+}
+.segmented[data-size="picture"]:not([data-full-width]) {
+  width: calc(var(--seg-picture-width) * var(--seg-picture-count) + 2 * (var(--seg-pad) + 1px));
+}
+.segmented[data-size="picture"] .segmented__option {
+  width: 100%;
+  min-height: 58px;
+  height: auto;
+  padding: 4px;
+  align-items: end;
+}
+.segmented__picture {
+  position: absolute;
+  inset: 4px;
+  border-radius: calc(var(--seg-r) - 3px);
+}
+.segmented[data-size="picture"] .segmented__label {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  /* Leave a strip of the picture visible when the name needs more than one line. */
+  margin-top: 20px;
+  padding: 10px 7px 3px;
+  border-radius: 0 0 calc(var(--seg-r) - 3px) calc(var(--seg-r) - 3px);
+  background: linear-gradient(transparent, var(--scrim) 45%);
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .segmented[data-full-width] {
-  display: flex;
   align-self: stretch;
   width: auto;
+}
+.segmented[data-full-width]:not([data-size="picture"]) {
+  display: flex;
 }
 :where(.segmented__option) {
   position: relative;
@@ -93,7 +137,7 @@
     --seg-h: 40px;
   }
   .segmented[data-size="small"] {
-    --seg-h: 28px;
+    --seg-h: max(28px, calc(16px * var(--font-scale)));
   }
 }
 /* The wash is dropped there, so the edge says which option is chosen. */

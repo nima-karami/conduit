@@ -33,15 +33,16 @@ it('is nothing for a theme without a scene', async () => {
 });
 
 it('sits behind everything, out of reach of pointer and assistive technology', async () => {
-  await render('liquid-night');
+  await render('liquid-night', { background: 'mist', colour: 'pine' });
   await vi.waitFor(() => expect(mountScene).toHaveBeenCalledOnce());
   const ground = host.firstElementChild as HTMLElement;
   expect(ground.getAttribute('aria-hidden')).toBe('true');
   expect(ground.style.pointerEvents).toBe('none');
   expect(ground.style.position).toBe('fixed');
   expect(ground.style.zIndex).toBe('-1');
+  expect(ground.dataset.still).toBe('mist-pine');
   expect(mountScene).toHaveBeenCalledWith(ground, 'liquid-night', {
-    options: {},
+    options: { background: 'mist', colour: 'pine' },
   });
 });
 

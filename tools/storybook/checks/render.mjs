@@ -10,15 +10,18 @@ import { loadPlaywright } from '../../../test/e2e/load-playwright.mjs';
 import { auditTextFit } from '../../../test/e2e/visual/text-fit.mjs';
 import { localWorkerBudget } from '../../verification/test-budget.mjs';
 import { auditA11y } from './a11y.mjs';
+import { auditAppearancePicker } from './appearance-picker.mjs';
 import { auditControlFont } from './control-font.mjs';
 import { auditInkClip } from './ink-clip.mjs';
 import { judgeVisit, storyMedia, visitProblemDetail } from './render-judge.mjs';
 import { mergeProblems, planRender, renderJobs, renderOptions, shardJobs } from './render-plan.mjs';
 import { renderPool, renderPoolSize } from './render-pool.mjs';
+import { checkSceneShaders } from './scene-shaders.mjs';
 
 const site = fileURLToPath(new URL('../out/site', import.meta.url));
 const deadline = 20_000;
 const mimeTypes = {
+  avif: 'image/avif',
   css: 'text/css',
   html: 'text/html',
   js: 'text/javascript',
@@ -214,8 +217,12 @@ function createVisitor(page, origin, session, all, axe) {
             inkClip: await auditInkClip(page),
             controlFont: await auditControlFont(page),
             a11y: await auditA11y(page, axe),
+            appearance:
+              id === 'screens-settings-appearance--populated'
+                ? await auditAppearancePicker(page)
+                : [],
           }
-        : { textFit: [], inkClip: [], controlFont: [], a11y: [] };
+        : { textFit: [], inkClip: [], controlFont: [], a11y: [], appearance: [] };
       await clearOrigin();
       return findings;
     };
@@ -241,6 +248,7 @@ function createVisitor(page, origin, session, all, axe) {
     return {
       problems: [
         ...judgeVisit(visitResult),
+        ...findings.appearance.map((problem) => `${id} [${theme}] ${problem}`),
         ...findings.inkClip.map(
           ({ path, text, cut }) =>
             `${id} [${theme}] letters cut off by ${cut} px at ${path}: ${JSON.stringify(text)}`,
@@ -285,8 +293,14 @@ async function main() {
   try {
     const origin = `http://127.0.0.1:${server.address().port}`;
     const { chromium } = loadPlaywright();
+    // The scene stories also cover fallback on hosts where software drawing is intentionally off.
+    if (jobs.some(({ id }) => id.startsWith('surfaces-theme-scene--')))
+      await checkSceneShaders(chromium);
     const axe = await readFile(resolve(site, 'axe.min.js'), 'utf8');
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch({
+      headless: true,
+      channel: process.env.CONDUIT_CHROMIUM_CHANNEL,
+    });
     try {
       const started = performance.now();
       const workers = renderPoolSize(

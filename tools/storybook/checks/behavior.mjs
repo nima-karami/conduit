@@ -22,6 +22,7 @@ const off = 'primitives-toggle--off';
 const on = 'primitives-toggle--on';
 const action = 'storybook/actions/action-event';
 const mime = {
+  '.avif': 'image/avif',
   '.css': 'text/css',
   '.html': 'text/html',
   '.js': 'text/javascript',
