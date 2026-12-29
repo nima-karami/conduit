@@ -133,10 +133,10 @@ describe('header toggles (selector contract: Header toggles)', () => {
       panelToggles({ mcpState: mcp(2, 1), unreadOutsideScope: { count: 2, urgent: 1 } }),
     );
     expect(toggle('messages')?.querySelector('.topbar__badge')).toBeNull();
-    expect(toggle('messages')?.getAttribute('aria-describedby')).toBeNull();
+    expect(toggle('messages')?.getAttribute('aria-label')).toBe('Messages');
   });
 
-  it('badges are described, not part of the name; urgent messages take the urgent badge', async () => {
+  it('a badge’s count is part of the name; urgent messages take the urgent badge', async () => {
     await render(
       chrome(),
       panelToggles({
@@ -145,15 +145,13 @@ describe('header toggles (selector contract: Header toggles)', () => {
         unreadOutsideScope: { count: 1, urgent: 0 },
       }),
     );
-    const changes = toggle('changes');
-    expect(changes?.getAttribute('aria-label')).toBe('Changes');
-    const desc = document.getElementById(changes?.getAttribute('aria-describedby') ?? '');
-    expect(desc?.textContent).toBe('6 changes');
+    expect(toggle('changes')?.getAttribute('aria-label')).toBe('Changes, 6 changes');
     const messages = toggle('messages');
-    const mdesc = document.getElementById(messages?.getAttribute('aria-describedby') ?? '');
-    expect(mdesc?.textContent).toBe('2 unread messages, 1 urgent message');
+    expect(messages?.getAttribute('aria-label')).toBe(
+      'Messages, 2 unread messages, 1 urgent message',
+    );
     expect(messages?.querySelector('.topbar__badge--urgent')).not.toBeNull();
-    expect(toggle('files')?.hasAttribute('aria-describedby')).toBe(false);
+    expect(toggle('files')?.getAttribute('aria-label')).toBe('Files');
   });
 
   it('no count, no badge', async () => {

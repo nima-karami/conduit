@@ -6,9 +6,10 @@ import { createSessionScreens } from './session-screens';
 
 export interface ServerScreensDeps {
   sizeOf(sessionId: string): TermGeometry | undefined;
-  /** The model was discarded past the backlog bound: re-take the active attach to reseed it (F8). */
+  /** The model was discarded past the backlog bound, or broken: re-take the active attach to reseed it (F8). */
   reseed(sessionId: string): void;
   maxBacklog?: number;
+  log(message: string): void;
 }
 
 /** hc's default spawn size, for a model started before any size is known. */
@@ -20,9 +21,22 @@ const DEFAULT_SIZE: TermGeometry = { cols: 200, rows: 120 };
  * credit (D18, D20).
  */
 export class ServerScreens implements ScreenPort {
-  private readonly models = createSessionScreens();
+  private readonly models = createSessionScreens({
+    onBroken: (id) => {
+      this.deps.log('runtime: a resize broke a screen model; its session is painted again');
+      this.discard(id);
+    },
+    onUnknownXterm: () => {
+      if (this.xtermUnknown) return;
+      this.xtermUnknown = true;
+      this.deps.log(
+        'runtime: this xterm is built differently; output or a resize can break its screens',
+      );
+    },
+  });
+  private xtermUnknown = false;
   private readonly queued = new Map<string, string>();
-  /** Discarded past the backlog bound; reads as unknown until the next paint reseeds it. */
+  /** Discarded past the backlog bound or broken; reads as unknown until the next paint reseeds it. */
   private readonly unknown = new Set<string>();
   private flushScheduled = false;
   private readonly maxBacklog: number;
@@ -91,6 +105,10 @@ export class ServerScreens implements ScreenPort {
     this.queued.delete(sessionId);
     this.models.feed(sessionId, data);
     if (this.models.backlog(sessionId) <= this.maxBacklog) return;
+    this.discard(sessionId);
+  }
+
+  private discard(sessionId: string): void {
     this.models.dispose(sessionId);
     this.unknown.add(sessionId);
     this.deps.reseed(sessionId);

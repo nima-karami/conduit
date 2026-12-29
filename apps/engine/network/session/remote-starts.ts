@@ -29,7 +29,7 @@ const start = z.object({
   launchId: id,
   requestId: z.number().optional(),
   roots: z.array(text).max(64).optional(),
-  space: id.optional(),
+  space: z.optional(id),
   brief: z
     .discriminatedUnion('kind', [
       z.object({ kind: z.literal('agent') }),

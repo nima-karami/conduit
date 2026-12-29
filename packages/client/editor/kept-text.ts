@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 
 const unsavedText = z.strictObject({
   path: z.string(),

@@ -165,9 +165,6 @@ const HOVER_FILL_ALLOW = new Map<string, string>([
     '.session__kill:hover:not(:disabled), .session__kill:focus-visible:not(:disabled)',
     'destructive close — red is the meaning',
   ],
-  ['.gh__resizer:hover, .gh__resizer:focus-visible', 'drag affordance, not a control'],
-  ['.panel__resize:hover::after, body.resizing .panel__resize::after', 'drag affordance'],
-  ['.gh__resizer:hover::after, .gh__resizer:focus-visible::after', 'drag affordance'],
   ['::-webkit-scrollbar-thumb:hover', 'scrollbar thumb, not an app surface'],
 ]);
 

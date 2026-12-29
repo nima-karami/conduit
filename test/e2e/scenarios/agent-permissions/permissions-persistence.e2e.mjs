@@ -32,6 +32,13 @@ const policyPath = join(userDataDir, 'conduit-mcp', 'policy.json');
 const backupPath = `${policyPath}.persistence-e2e-backup`;
 const savedPolicy = () => JSON.parse(readFileSync(policyPath, 'utf8'));
 
+/** Compared before it is back in place: Conduit saves again by itself 250 ms after a failed write. */
+function putBack(backup, path, bytes) {
+  const kept = readFileSync(backup, 'utf8');
+  renameSync(backup, path);
+  assert(kept === bytes, `${path} was not restored exactly`);
+}
+
 async function ownerEdits(page, edits, responseType = 'mcp:policyEditResult') {
   return page.evaluate(
     ({ commands, responseType }) =>
@@ -236,12 +243,8 @@ await runScenario(
       );
     } finally {
       if (obstructed) rmdirSync(policyPath);
-      renameSync(backupPath, policyPath);
+      putBack(backupPath, policyPath, savedBytes);
     }
-    assert(
-      readFileSync(policyPath, 'utf8') === savedBytes,
-      'obstructed primary was not restored exactly',
-    );
     const retriedCurrent = await ownerEdit(page, { type: 'mcp:policyRetry' });
     assert(retriedCurrent?.ok === true, `retry current rules: ${JSON.stringify(retriedCurrent)}`);
     assert(
@@ -425,12 +428,8 @@ await runScenario(
       }
     } finally {
       if (grantObstructed) rmdirSync(grantsPath);
-      renameSync(grantsBackup, grantsPath);
+      putBack(grantsBackup, grantsPath, grantsBytes);
     }
-    assert(
-      readFileSync(grantsPath, 'utf8') === grantsBytes,
-      'grant file not restored exactly before recovery',
-    );
     policy = await policyWhen(
       page,
       (value) => value.grants.some((entry) => entry.id === grant.id && entry.state === 'revoked'),
@@ -651,12 +650,8 @@ await runScenario(
       assert(targetsPresent, 'failed consume closed a target or partially executed multi-close');
     } finally {
       if (consumeObstructed) rmdirSync(policyPath);
-      renameSync(backupPath, policyPath);
+      putBack(backupPath, policyPath, consumePolicyBytes);
     }
-    assert(
-      readFileSync(policyPath, 'utf8') === consumePolicyBytes,
-      'consume obstruction was not restored exactly',
-    );
     const consumeRecovery =
       (await mcpState(page)).policy.saveError === null ? 'bounded-auto-retry' : 'manual-retry';
     if (consumeRecovery === 'manual-retry') {
@@ -753,12 +748,8 @@ await runScenario(
       );
     } finally {
       if (anchorObstructed) rmdirSync(grantsPath);
-      renameSync(grantsBackup, grantsPath);
+      putBack(grantsBackup, grantsPath, anchorGrantBytes);
     }
-    assert(
-      readFileSync(grantsPath, 'utf8') === anchorGrantBytes,
-      'anchor cleanup obstruction not restored exactly',
-    );
     const anchorRecovery =
       (await mcpState(page)).policy.saveError === null ? 'bounded-auto-retry' : 'manual-retry';
     if (anchorRecovery === 'manual-retry') {

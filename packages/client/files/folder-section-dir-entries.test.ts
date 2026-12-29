@@ -202,3 +202,33 @@ describe('a list that was asked for before what a walk found', () => {
     expect(host.textContent).not.toContain('old');
   });
 });
+
+describe('the first load of a folder', () => {
+  const water = () => host.querySelector('.files__bar > .level-water');
+  const arriving = () => host.querySelectorAll('.filerow.arriving-row').length;
+  const names = entries(['src', 'lib']);
+
+  it('waits in its heading, and its rows then arrive', async () => {
+    // The loading look's test page draws in software, where nothing moves.
+    delete document.documentElement.dataset.softwareRendering;
+    await render('/w/a');
+    expect(water()).not.toBeNull();
+    expect(host.querySelector('.still-water__under')).toBeNull();
+    await act(async () => void (await new Promise((done) => setTimeout(done, 250))));
+    await emit({ type: 'dirEntries', path: '/w/a', entries: names });
+    expect(arriving()).toBe(2);
+    document.documentElement.dataset.softwareRendering = '';
+  });
+
+  it('moves nothing for a folder that is known', async () => {
+    const trees = createTreeStore();
+    const release = trees.hold('/w/a');
+    trees.set('/w/a', '/w/a', names);
+    release();
+    await render('/w/a', trees);
+    expect(water()).toBeNull();
+    await emit({ type: 'dirEntries', path: '/w/a', entries: entries(['src', 'lib', 'new']) });
+    expect(water()).toBeNull();
+    expect(arriving()).toBe(0);
+  });
+});

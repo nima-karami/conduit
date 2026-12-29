@@ -8,7 +8,9 @@ import { z } from 'zod';
 
 type Notice = NetworkResult<LinksReplaced | null>;
 /** The file also says whose notice it is: undelivered messages are not for the next person who signs in here. */
-export const storedLinks = linksReplaced.extend({ person: z.string().optional() });
+export const storedLinks = z
+  .strictObject(linksReplaced.shape)
+  .extend({ person: z.string().optional() });
 export type StoredLinks = z.infer<typeof storedLinks>;
 const belongs = ({ person }: StoredLinks, asking: string | null) => !person || person === asking;
 function shown({ person: _, ...notice }: StoredLinks): LinksReplaced {

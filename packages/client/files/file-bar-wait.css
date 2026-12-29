@@ -1,0 +1,7 @@
+.file-bar-wait__figures {
+  flex: 0 0 auto;
+  margin-left: 14px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
