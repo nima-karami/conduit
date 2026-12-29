@@ -61,6 +61,38 @@ export function findMacUpdateProof(repo, tree, gh = runGh, now = Date.now()) {
   return runs.find((run) => provesMacUpdate(run, { repo, tree, now })) ?? null;
 }
 
+function replacedWhileWaiting(repo, run, gh) {
+  if (
+    run.run_attempt !== 1 ||
+    run.event !== 'push' ||
+    run.head_branch !== 'main' ||
+    run.conclusion !== 'cancelled'
+  )
+    return false;
+  const created = Date.parse(run.created_at);
+  const cancelled = Date.parse(run.updated_at);
+  if (!Number.isFinite(created) || !(cancelled >= created)) return false;
+  const runs = allPages(
+    repo,
+    'actions/workflows/mac-update.yml/runs?branch=main&event=push',
+    'workflow_runs',
+    gh,
+  );
+  // GitHub records timestamps to seconds and the updates can come from different workers.
+  const skewMs = 5_000;
+  return runs.some((newer) => {
+    const newerCreated = Date.parse(newer.created_at);
+    return (
+      newer.id > run.id &&
+      newer.head_repository?.full_name === repo &&
+      newer.event === 'push' &&
+      newer.head_branch === 'main' &&
+      newerCreated > created &&
+      newerCreated <= cancelled + skewMs
+    );
+  });
+}
+
 /**
  * Every failed attempt of the test on `tree` in this repository, standalone or in a release run.
  * A fork's run is left out: it could block a release it has no part in.
@@ -78,12 +110,12 @@ export function macUpdateFailures(repo, tree, gh = runGh, now = Date.now()) {
         const jobs = allPages(repo, `actions/runs/${run.id}/attempts/${attempt}/jobs`, 'jobs', gh);
         const finished = attempt < run.run_attempt || run.status === 'completed';
         // A finished test run with no job to read could be hiding a failure.
-        const replaced =
-          run.event === 'push' &&
-          run.head_branch === 'main' &&
-          run.conclusion === 'cancelled' &&
-          attempt === run.run_attempt;
-        if (workflow === 'mac-update.yml' && finished && !jobs.length && !replaced)
+        if (
+          workflow === 'mac-update.yml' &&
+          finished &&
+          !jobs.length &&
+          !replacedWhileWaiting(repo, run, gh)
+        )
           throw new Error(`${run.html_url}, attempt ${attempt}, lists no jobs`);
         for (const job of jobs.filter(isTest)) {
           if (failedTest(job))

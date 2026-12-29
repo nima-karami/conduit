@@ -4,7 +4,10 @@ export function workflowHealth(
   repo: string,
   workflow: string,
   gh?: Gh,
-): { state: 'green' | 'running'; run: Run } | { state: 'red'; run: Run; commits: string[] };
+):
+  | { state: 'green' | 'running'; run: Run }
+  | { state: 'red'; run: Run; commits: string[] }
+  | { state: 'no result'; run: Run; reason: string };
 export function printMainHealth(repo: string, options?: { warn?: boolean; gh?: Gh }): 0 | 1 | 2;
 export function reportFailure(
   repo: string,

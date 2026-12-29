@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { jobPaths, selectJobs } from './ci-jobs.mjs';
+import { classifiesPlatformArea, jobPaths, selectJobs } from './ci-jobs.mjs';
 import { selectImpact } from './test-impact.mjs';
 
 const fixtures: { pr: number; files: string[]; selected: string[] }[] = JSON.parse(
@@ -13,6 +13,28 @@ const selected = (files: string[], full = false) =>
   Object.entries(selectJobs(files, full).jobs).flatMap(([job, run]) => (run ? [job] : []));
 
 describe('CI platform inputs', () => {
+  it('classifies every app and package area', () => {
+    const areas = ['apps', 'packages'].flatMap((root) =>
+      readdirSync(root, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map(({ name }) => `${root}/${name}`),
+    );
+    expect(areas.filter((area) => !classifiesPlatformArea(area))).toEqual([]);
+  });
+
+  it('runs every platform job for an unclassified product area even with a unit owner', () => {
+    const file = 'apps/new-app/main.ts';
+    const suite = 'apps/new-app/main.test.ts';
+    for (const root of ['apps', 'packages']) {
+      const source = file.replace('apps', root);
+      const test = suite.replace('apps', root);
+      // The product rule applies independently of the unit planner's broad fallback.
+      expect(selected([source, test], false)).toEqual(Object.keys(jobPaths));
+      expect(selected([test], false)).toEqual([]);
+    }
+    expect(selected(['packages/client/loading/arrival.ts'])).toEqual([]);
+  });
+
   it.each(fixtures)('replays PR $pr on the current tree', ({ files, selected: expected }) => {
     const inventory = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
       .split('\0')

@@ -44,7 +44,7 @@ file appears in exactly one report, then compares failures with the test plan an
 The merge queue runs broad verification. Nightly comparison records the full inventory and looks up
 scheduled jobs for the same commit. Main runs the native and installation workflows after each merge.
 Use `npm run main:status` to see the latest push results for verify and the five platform workflows.
-It exits 1 for a red workflow or 2 if a result cannot be read and none is known to be red.
+It exits 1 for a red workflow. If none is red, it exits 2 when a workflow has no result or its result cannot be read.
 Windows scenario and macOS update failures on the same tree still block release. A hosted test-plan pass cannot replace
 release evidence.
 

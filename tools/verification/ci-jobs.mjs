@@ -4,6 +4,7 @@ const healthInputs = [
   'test/e2e/ci/ci-main-health.mjs',
   'test/e2e/ci/ci-artifact.mjs',
   'test/e2e/ci/ci-mac-proof.mjs',
+  'test/e2e/ci/ci-mac-restart.mjs',
 ];
 
 export const jobPaths = {
@@ -207,6 +208,21 @@ export const jobPaths = {
   ],
 };
 
+const areasWithoutPlatformJobs = {
+  'packages/assets': 'Shared artwork and fonts are covered by their consumers and Storybook.',
+  'packages/test-support': 'Test fixtures and helpers are covered by their consuming suites.',
+};
+const workspaceArea = (path) => path.match(/^(?:apps|packages)\/[^/]+(?=\/)/)?.[0];
+const platformAreas = new Set(
+  Object.values(jobPaths).flatMap((paths) => paths.flatMap((path) => workspaceArea(path) ?? [])),
+);
+
+export function classifiesPlatformArea(area) {
+  return platformAreas.has(area) || Object.hasOwn(areasWithoutPlatformJobs, area);
+}
+
+const testOrDoc = /\.(?:test|stories)\.[jt]sx?$|\.md$/i;
+
 const ownTests = {
   installation: [
     'apps/engine/workbench/files/trash-system.test.ts',
@@ -222,24 +238,33 @@ function matchesInput(job, paths, file) {
     (ownTests[job] ?? []).some((pattern) => matchesGlob(file, pattern))
   )
     return true;
-  if (/\.(?:test|stories)\.[jt]sx?$|\.md$/i.test(file)) return paths.includes(file);
+  if (testOrDoc.test(file)) return paths.includes(file);
   return paths.some((pattern) => matchesGlob(file, pattern));
 }
 
 export function hasPlatformOwner(file) {
   return (
     file === 'test/README.md' ||
+    Object.hasOwn(areasWithoutPlatformJobs, workspaceArea(file)) ||
     Object.entries(jobPaths).some(([job, paths]) => matchesInput(job, paths, file))
   );
 }
 
 export function selectJobs(files, full) {
+  const unknown = files.find((file) => {
+    const area = workspaceArea(file);
+    return area && !testOrDoc.test(file) && !classifiesPlatformArea(area);
+  });
   const jobs = {};
   const jobReasons = {};
   for (const [job, paths] of Object.entries(jobPaths)) {
     const input = files.find((file) => matchesInput(job, paths, file));
-    jobs[job] = full || Boolean(input);
-    jobReasons[job] = full ? 'Full selection.' : (input ?? 'No matching input.');
+    jobs[job] = full || Boolean(unknown || input);
+    jobReasons[job] = unknown
+      ? `Unclassified product area: ${unknown}`
+      : full
+        ? 'Full selection.'
+        : (input ?? 'No matching input.');
   }
   return { jobs, jobReasons };
 }
