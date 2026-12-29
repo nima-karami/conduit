@@ -1308,6 +1308,12 @@ export function createServices(o: ServicesOptions) {
       sizeOwner,
       observe: (id, events, signal) =>
         runtime.observe(id, events, { history: SERVER_REATTACH_HISTORY_LINES, signal }),
+      running: (id) => (runtime.get(id) && currentSize(id)) ?? null,
+      onOutput: (id, listener) =>
+        runtime.on((event) => {
+          if ((event.type === 'data' || event.type === 'exit') && event.sessionId === id)
+            listener();
+        }),
       ended: (id) => domain.ended(id),
       input: (id, data, viewer, grant) => applyHumanInput(id, data, null, viewer, grant),
       submit: (id, data, viewer, grant, keepsControl) =>

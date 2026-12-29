@@ -35,7 +35,7 @@ async function signedInTerminal(agentId = 'shell:sh') {
     return { frames, channel, peer };
   }
   const size = () => engine.services().runtime.lastSizeOf(sessionId);
-  return { engine, machine, directory, sessionId, attach, size };
+  return { engine, client, machine, directory, sessionId, attach, size };
 }
 
 it('the first signed-in writable view adopts a session started without a pane', async () => {
@@ -46,6 +46,51 @@ it('the first signed-in writable view adopts a session started without a pane', 
     soon,
   );
   await vi.waitFor(() => expect(terminal.size()).toEqual(grid), soon);
+}, 45000);
+
+it('the first picture already has the size of the window that opens the terminal', async () => {
+  const terminal = await signedInTerminal();
+  // FakeHc takes a resize without changing the size that it reports to the next attachment.
+  const { runtime } = terminal.engine.services();
+  const backing = terminal.engine.fake.terminals.find(
+    (t) => t.labels['conduit.session'] === terminal.sessionId,
+  );
+  const resized = vi.spyOn(runtime, 'resize').mockImplementationOnce((_, size) => {
+    Object.assign(backing ?? {}, size);
+    terminal.engine.fake.print(terminal.sessionId, 'redrawn');
+  });
+  const { frames } = await terminal.attach();
+  expect(resized).toHaveBeenCalledWith(terminal.sessionId, grid);
+  expect(frames[0]).toMatchObject({ t: 'snapshot', ...grid });
+}, 45000);
+
+it('keys sent before the first picture arrive once and in order', async () => {
+  const terminal = await signedInTerminal();
+  const peer = terminal.engine.cloud.connect(terminal.client);
+  onTestFinished(() => {
+    peer.close();
+  });
+  const channel = await vi.waitFor(
+    () => peer.open(terminal.machine, 'terminal', terminal.sessionId),
+    soon,
+  );
+  const frames: string[] = [];
+  channel.onMessage((text) => {
+    frames.push(JSON.parse(text).t);
+  });
+  const send = (body: object) => channel.send(JSON.stringify(body));
+  await Promise.all([
+    send({ t: 'attach', ...grid }),
+    ...['one ', 'two ', 'three'].map((data) => send({ t: 'input', data })),
+  ]);
+  const typed = () =>
+    terminal.engine.fake.frames
+      .filter(({ kind }) => kind === FrameKind.Data)
+      .map(({ payload }) => Buffer.from(payload).toString())
+      .join('');
+  await vi.waitFor(() => expect(typed()).toContain('one two three'), soon);
+  expect(typed().split('one')).toHaveLength(2);
+  expect(frames).not.toContain('refused');
 }, 45000);
 
 it('a local app resize does not displace the signed-in controller grid', async () => {

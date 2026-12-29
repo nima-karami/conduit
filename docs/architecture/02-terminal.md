@@ -127,6 +127,11 @@ sequenceDiagram
   [packages/client/terminal/terminal-size.ts](../../packages/client/terminal/terminal-size.ts) waits until the chosen font has
   loaded and been measured. A hidden pane has zero size and is never fitted: fitting it would
   give a column count of about two and wrap the whole terminal.
+- **A terminal on another machine is resized before its first picture.** When the window that
+  opens it is about to get control, the server applies that window's size, gives the program at
+  most 150 ms to redraw, and only then takes the picture
+  ([apps/engine/network/session/redraw.ts](../../apps/engine/network/session/redraw.ts)). Control still follows the picture, so
+  a key pressed at the machine itself in between wins. A window that only watches resizes nothing.
 - **Windows needs `windowsPty`.** Each xterm is told it is talking to ConPTY and which build
   ([packages/client/terminal/terminal-conpty.ts](../../packages/client/terminal/terminal-conpty.ts)). Without it, growing the
   terminal pulls scrollback into the viewport, where ConPTY's repaint overwrites it (T3). The

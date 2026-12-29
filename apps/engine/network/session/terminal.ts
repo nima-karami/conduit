@@ -14,6 +14,7 @@ import type { SessionStream } from './accept';
 import { createControl, type Viewer } from './control';
 import type { Desk } from './desk';
 import { snapshot } from './paint';
+import { redrawn } from './redraw';
 import type { AuditedRefusal } from './refused-audit';
 
 type Output = ReturnType<typeof terminalDown.parse>;
@@ -46,6 +47,10 @@ interface TerminalPort {
     size: TermGeometry;
     close(): void;
   } | null>;
+  /** The size of its terminal, or null when no program runs in it. */
+  running(session: string): TermGeometry | null;
+  /** Tells of each output, and of the end of the program. */
+  onOutput(session: string, listener: () => void): () => void;
   /** What a session with no running program printed; null when the session is gone. */
   ended(
     session: string,
@@ -63,13 +68,17 @@ type Client = {
   close(): void;
 };
 type Control = ReturnType<typeof createControl>;
+interface Room {
+  control: Control;
+  clients: Set<Client>;
+  attaching: Set<Client>;
+  /** The terminal has its size already, before it has its picture and control. `before`: what it had until then. */
+  opening?: { client: Client; before: TermGeometry };
+}
 const MAX_QUEUED_BYTES = 1024 * 1024;
 
 export function createTerminalService(port: TerminalPort) {
-  const rooms = new Map<
-    string,
-    { control: Control; clients: Set<Client>; attaching: Set<Client> }
-  >();
+  const rooms = new Map<string, Room>();
   const here: Viewer = { person: port.owner, device: port.machine };
   function room(name: string) {
     const existing = rooms.get(name);
@@ -113,7 +122,7 @@ export function createTerminalService(port: TerminalPort) {
       if ((event.t === 'asked' && event.until === 0) || port.desk.shows(name))
         port.here(name, event);
     }
-    const result = { control, clients, attaching };
+    const result: Room = { control, clients, attaching };
     rooms.set(name, result);
     const ago = port.desk.lastKey(name);
     if (ago !== null) control.typedHere(ago);
@@ -240,11 +249,40 @@ export function createTerminalService(port: TerminalPort) {
         if (stream || signal.aborted || !repaint) return { stream, signal };
       }
     }
+    /**
+     * The first picture then has the size of the window that is about to get control. Only the size goes ahead: until
+     * control does, a key pressed at this computer still wins.
+     */
+    function sizeFirst() {
+      const before = port.running(name);
+      if (!before || (before.cols === client.size.cols && before.rows === client.size.rows)) return;
+      if (current.opening || !control.given(who, port.canType(who, name))) return;
+      current.opening = { client, before };
+      const onOutput = (listener: () => void) => port.onOutput(name, listener);
+      const resizeNow = () => {
+        port.sizeOwner.viewing(name, viewer);
+        const { generation } = port.sizeOwner.grantOf(name);
+        if (port.sizeOwner.claim(name, viewer, generation)) resize(name, client);
+      };
+      return redrawn(onOutput, resizeNow, abort.signal);
+    }
+    /** Without control its size doesn't stay. Whoever took over meanwhile has the grant, and so keeps theirs. */
+    function opened() {
+      const { opening } = current;
+      if (opening?.client !== client) return;
+      current.opening = undefined;
+      if (control.owns(who)) return;
+      const { generation } = port.sizeOwner.grantOf(name);
+      const report = { claim: false, size: opening.before };
+      port.sizeOwner.report(name, viewer, report, generation);
+    }
     async function paint() {
       painting = true;
       observer?.abort();
       stop?.();
       stop = undefined;
+      const redraw = ready ? undefined : sizeFirst();
+      if (redraw) await redraw;
       const { stream, signal } = await observe();
       if (signal.aborted) return stream?.close();
       if (!stream) {
@@ -271,6 +309,7 @@ export function createTerminalService(port: TerminalPort) {
         clients.add(client);
         port.sizeOwner.viewing(name, viewer);
         control.attach(who, port.canType(who, name));
+        opened();
       }
       publish(client, control);
       for (const request of control.pending(who)) send({ t: 'asked', ...request });
@@ -290,6 +329,7 @@ export function createTerminalService(port: TerminalPort) {
       abort.abort();
       observer?.abort();
       attaching.delete(client);
+      opened();
       stop?.();
       pending.length = 0;
       clients.delete(client);

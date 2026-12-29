@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A terminal on another machine opens at the size of your window. Before, it opened at that machine's size and changed a moment later, so an agent's input box folded and letters typed in that moment were hidden. The machine that runs the terminal needs this version.
+
 ## [0.85.3] — 2026-12-29
 
 ### Added

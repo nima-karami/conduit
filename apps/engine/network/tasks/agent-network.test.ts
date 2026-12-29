@@ -117,6 +117,8 @@ async function setup({
       version: '1',
       desk: createDesk(),
       ended: async () => null,
+      running: () => null,
+      onOutput: () => () => {},
       observe,
       log,
       agents: () => [],

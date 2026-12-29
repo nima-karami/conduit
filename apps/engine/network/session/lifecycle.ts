@@ -52,6 +52,8 @@ type Deps = Pick<
   | 'meter'
   | 'sizeOwner'
   | 'observe'
+  | 'running'
+  | 'onOutput'
   | 'ended'
   | 'input'
   | 'submit'
