@@ -240,6 +240,18 @@ it('sends files and keys while a terminal prints more than a slow line carries',
   printing = false;
 });
 
+it('sends files while small frames of terminals fill the places that files may use', async () => {
+  const { a, b, loud } = await mixed();
+  const relay = cloud.stallRelay(laptop.id);
+  const keys = numbers('key', 6).map((body) => say(loud, body));
+  await until(() => relay.waiting() === 6);
+  // The relay takes nothing meanwhile, so these go only if the keys left them their places.
+  const files = [say(a, 'file'), say(b, 'file')];
+  await until(() => relay.waiting() === 8);
+  relay.end();
+  expect(await Promise.all([...keys, ...files])).toEqual(Array(8).fill('arrived'));
+});
+
 it('opens a window and a terminal on a busy link, and both work', async () => {
   const { client, a, order } = await mixed();
   const relay = cloud.stallRelay(laptop.id);

@@ -50,10 +50,10 @@ const isSmall = ({ terminal, frames: [head] }: Line) =>
  * and every other channel, where the ones with something a person just asked for go first.
  *
  * Each of these can come without end, so none may hold back another for ever. With n of its own kind waiting, one goes
- * within so many places: a confirmation or a new channel 5n, a small frame of a terminal 3n. A large one goes only in a
- * place that isn't `kept`, of which there is one whenever no large one is on its way. Of those, a terminal needs
- * 11n, a channel with something asked for 12n and any other 36n. What a new channel says counts from when that channel
- * has left.
+ * within so many places: a confirmation or a new channel 7n, a small frame of a terminal 5n. A large one goes only in a
+ * place that isn't `kept`, of which there is one whenever no large one is on its way. Of those, a terminal needs 11n. A
+ * channel with something asked for needs 12n and any other 36n, where n counts all channels that aren't terminals. What
+ * a new channel says counts from when that channel has left.
  */
 export function createTurns() {
   const confirmations: ChannelFrame[] = [];
