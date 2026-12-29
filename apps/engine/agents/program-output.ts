@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '@conduit/node-support/start-process';
 
 const MAX_BYTES = 64 * 1024;
 

@@ -342,6 +342,21 @@ describe('LspManager — sharing and validation', () => {
     expect(t.servers[0]?.opened()).toEqual(['file:///w/m/main.go', 'file:///w/m/helper.go']);
   });
 
+  it.each(['start', 'lookup'])(
+    'a %s that throws leaves the server crashed, not uncaught',
+    async (what) => {
+      const t = setup();
+      const failure = new Error('no file handles left');
+      if (what === 'lookup') t.resolveBinary.mockRejectedValue(failure);
+      else
+        t.startServer.mockImplementation(() => {
+          throw failure;
+        });
+      await t.open('/w/m/main.go');
+      await vi.waitFor(() => expect(t.statuses.at(-1)?.state).toBe('crashed'));
+    },
+  );
+
   it('E1: two modules without go.work get two servers', async () => {
     const t = setup({ files: ['/w/a/go.mod', '/w/b/go.mod'] });
     await t.open('/w/a/main.go');

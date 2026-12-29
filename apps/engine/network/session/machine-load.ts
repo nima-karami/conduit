@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process';
 import { arch, cpus, freemem, totalmem } from 'node:os';
+import { execFile } from '@conduit/node-support/start-process';
 import { type MachineCapacity, machineCapacity } from '@conduit/protocol/network/machine-facts';
 
 export type Reading = { idle: number; total: number };

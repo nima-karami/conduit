@@ -1,6 +1,5 @@
 // The engine's own trash: it has no Electron, and a remote client's delete must be as safe as a local one.
 // Nothing here ever deletes for good. A file that can't be moved to a trash stays, and the caller hears why.
-import { execFile } from 'node:child_process';
 import {
   access,
   lstat,
@@ -14,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { execFile } from '@conduit/node-support/start-process';
 import { powershellEnv } from '../../windows-powershell';
 
 export interface TrashIo {

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from '@conduit/node-support/start-process';
 import {
   HELPER_ENV_KEYS,
   type HelperToSupervisor,
