@@ -23,34 +23,49 @@ function linesOf(buffer: IBuffer): string[] {
   return lines;
 }
 
-/** What a terminal that was fed this ring holds: its history, then the screen of a full-screen program. */
+/**
+ * What a terminal that was fed this ring holds: its history, then the screen of a full-screen program. `lost`: it
+ * filled up, so older rows fell out of the top.
+ */
 export async function terminalLines(
   ring: SearchedRing,
   windowsPty?: WindowsPtyInfo | null,
-): Promise<string[]> {
+): Promise<{ lines: string[]; lost: boolean }> {
   const first = ring.find((segment) => segment.geometry)?.geometry;
   const widest = Math.max(first?.cols ?? 80, ...ring.map((s) => s.geometry?.cols ?? 0));
+  const scrollback = Math.min(LINES, Math.floor(CELLS / widest));
+  let lost = false;
   const terminal = new Terminal({
     ...(first ?? { cols: 80, rows: 24 }),
-    scrollback: Math.min(LINES, Math.floor(CELLS / widest)),
+    scrollback,
     allowProposedApi: true,
     // Its messages quote the output.
     logLevel: 'off',
     ...(windowsPty ? { windowsPty } : {}),
   });
+  // A full buffer counts as one that has dropped rows: the terminal doesn't say which of the two it is.
+  const look = () => {
+    lost ||= terminal.buffer.normal.length >= terminal.rows + scrollback;
+  };
   try {
     for (const { data, geometry, clear } of ring) {
       // What the pane did at this point of the output.
-      if (clear) terminal.clear();
-      if (geometry && (geometry.cols !== terminal.cols || geometry.rows !== terminal.rows))
+      if (clear) {
+        terminal.clear();
+        lost = false;
+      }
+      if (geometry && (geometry.cols !== terminal.cols || geometry.rows !== terminal.rows)) {
         terminal.resize(geometry.cols, geometry.rows);
+        look();
+      }
       // Written before the next resize: the bytes are only meaningful at their own size.
       await new Promise<void>((done) => terminal.write(data, done));
+      look();
     }
     const { active, normal, alternate } = terminal.buffer;
-    return active.type === 'alternate'
-      ? [...linesOf(normal), ...linesOf(alternate)]
-      : linesOf(normal);
+    const lines =
+      active.type === 'alternate' ? [...linesOf(normal), ...linesOf(alternate)] : linesOf(normal);
+    return { lines, lost };
   } finally {
     terminal.dispose();
   }

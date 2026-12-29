@@ -222,6 +222,22 @@ describe('what the machines find', () => {
     expect(view('#zzz(', { found: { ...found, invalid: true } }).noMatch).toBe(false);
   });
 
+  it('does not say that nothing matches when a machine searched only part', () => {
+    const v = view('~$zzz', { found: { ...found, partial: true, complete: true } });
+    expect([v.noMatch, v.notes]).toEqual([false, ['Not everything could be searched']]);
+  });
+
+  it('says that nothing matches beside an offline or an older machine, and names it', () => {
+    const away = view('~$zzz', { machine: BENCH, found: { ...found, offline: [BENCH] } });
+    expect(away.noMatch).toBe(true);
+    expect(away.groups.some((g) => g.offline && g.title === 'Build bench')).toBe(true);
+    const old = view('$zzz', { found: { ...found, old: [BENCH] } });
+    expect([old.noMatch, old.notes]).toEqual([
+      true,
+      ['Update Conduit on Build bench to search it'],
+    ]);
+  });
+
   it('ends a limited text search with a row that takes it to Files', () => {
     const limited = { ...found, partial: true, hits: [text('a.ts', 1, 'step')] };
     const last = view('#step', { found: limited }).groups.at(-1)?.rows.at(-1);

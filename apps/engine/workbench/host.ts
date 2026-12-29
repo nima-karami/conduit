@@ -27,6 +27,7 @@ import { createDocumentsPart } from './documents-part';
 import { createFilesPart } from './files/files-part';
 import { createIgnoredNames } from './files/ignored-names';
 import { createFindPart, type FindPartDeps } from './find/find-part';
+import { askerKey } from './find/find-terminals';
 import { createFoldersPart } from './folders/folders-part';
 import { createChanges } from './git/changes';
 import { createLanguagesPart } from './languages-part';
@@ -393,7 +394,8 @@ export function createHost(d: HostDeps) {
       post(message) {
         if (typeOf(message) === 'term:cleared') {
           const { sessionId } = parsed(clearedMessage, message);
-          return (async () => d.terminals?.history.cleared(sessionId))();
+          const asker = askerKey(who === 'local', who === 'local' ? undefined : who.person);
+          return (async () => d.terminals?.history.cleared(sessionId, asker))();
         }
         if (typeOf(message) !== 'term:facts') return null;
         const { sessionId, facts } = parsed(factsMessage, message);

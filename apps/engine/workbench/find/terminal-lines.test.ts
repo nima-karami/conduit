@@ -1,17 +1,20 @@
 import { FIND_LIMITS } from '@conduit/workspace/contracts/find';
 import { expect, it } from 'vitest';
 import { matchLines, terminalLines } from './terminal-lines';
+import { createLinesHandler, type FromLinesWorker } from './terminal-lines-worker';
 
 const geometry = { cols: 10, rows: 4 };
+const linesOf = async (ring: Parameters<typeof terminalLines>[0]) =>
+  (await terminalLines(ring)).lines;
 
 it('joins a wrapped line and drops the blank rows below', async () => {
-  const lines = await terminalLines([{ data: 'abcdefghij klmnop\r\nnext\r\n\r\n', geometry }]);
+  const lines = await linesOf([{ data: 'abcdefghij klmnop\r\nnext\r\n\r\n', geometry }]);
   expect(lines).toEqual(['abcdefghij klmnop', 'next']);
 });
 
 it('replays each segment at its own size', async () => {
   // The second paints at column 15, which a terminal of 10 columns would not have.
-  const lines = await terminalLines([
+  const lines = await linesOf([
     { data: 'one\r\n', geometry },
     { data: '\x1b[2;15Hfar', geometry: { cols: 20, rows: 4 } },
   ]);
@@ -19,7 +22,7 @@ it('replays each segment at its own size', async () => {
 });
 
 it('keeps the history below a full-screen program, then the screen as it is now', async () => {
-  const lines = await terminalLines([
+  const lines = await linesOf([
     { data: 'before\r\n\x1b[?1049h\x1b[Hfirst\x1b[2J\x1b[Hsecond', geometry },
   ]);
   expect(lines).toEqual(['before', 'second']);
@@ -45,7 +48,7 @@ it('stops at 200 and says that there is more, and cuts a long line around its ma
 });
 
 it('leaves out the cell that a wide character left empty at the end of a row', async () => {
-  const lines = await terminalLines([{ data: 'abcdefghi漢 end', geometry }]);
+  const lines = await linesOf([{ data: 'abcdefghi漢 end', geometry }]);
   expect(lines).toEqual(['abcdefghi漢 end']);
 });
 
@@ -56,7 +59,7 @@ it('counts long lines that show the same as equal', () => {
 
 it('keeps fewer rows the wider the terminal was at its widest', async () => {
   const fed = (cols: number) =>
-    terminalLines([
+    linesOf([
       {
         data: Array.from({ length: 4100 }, (_, i) => `line ${i}`).join('\r\n'),
         geometry: { cols: 80, rows: 24 },
@@ -72,4 +75,31 @@ it('says that there is more when a line was searched only in part', () => {
   const term = 'n'.repeat(1000);
   const found = matchLines([`${'x'.repeat(100_000)}${term}`], term);
   expect(found).toEqual({ matches: [], more: true });
+});
+
+it.each([
+  ['rows fell out of the top', 1100, true],
+  ['all of them are kept', 900, false],
+])('says whether there is more to a terminal than was searched: %s', async (_, count, more) => {
+  const data = Array.from({ length: count }, (_, i) => `line ${i}`).join('\r\n');
+  const replies: FromLinesWorker[] = [];
+  const handle = createLinesHandler((message) => replies.push(message));
+  // Four million cells: 1000 rows of 4000 columns above the screen.
+  const ring = [{ data, geometry: { cols: 4000, rows: 24 } }];
+  await handle({ type: 'search', id: 1, session: 'a', ring, term: 'nowhere' });
+  // The lines are kept, and so is what they lack.
+  await handle({ type: 'search', id: 2, session: 'a', term: 'nowhere' });
+  expect(replies).toEqual([
+    { id: 1, matches: [], more },
+    { id: 2, matches: [], more },
+  ]);
+});
+
+it('forgets the rows that fell out before the pane was emptied', async () => {
+  const data = Array.from({ length: 1100 }, (_, i) => `line ${i}`).join('\r\n');
+  const ring = [
+    { data, geometry: { cols: 4000, rows: 24 } },
+    { data: '\r\nafter', clear: true as const },
+  ];
+  expect((await terminalLines(ring)).lost).toBe(false);
 });

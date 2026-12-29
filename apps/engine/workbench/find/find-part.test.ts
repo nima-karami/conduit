@@ -147,6 +147,33 @@ it('takes at most 1000 in all, in answers of at most 64 KB', async () => {
     expect(Buffer.byteLength(JSON.stringify(reply))).toBeLessThanOrEqual(FIND_LIMITS.part);
 });
 
+it('goes through every folder for file names, and keeps the best 1000 that wait', async () => {
+  const weak = Object.fromEntries(
+    Array.from({ length: FIND_LIMITS.place }, (_, i) => [`a-needle-${i}.ts`, '']),
+  );
+  const roots = Array.from({ length: 8 }, (_, i) => folder(`f${i}`, weak));
+  const last = folder('z', { needle: '' });
+  const { start, ask } = setup(
+    [...roots, last].map((root, i) => view(`s${i}`, root)),
+    undefined,
+    60_000,
+  );
+  const first = await start({ kind: 'files', term: 'needle' });
+  // Time for every folder to be searched before the rest is asked for.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  let reply = first;
+  const rest = [];
+  while (!reply.end) {
+    reply = await ask({ do: 'next', id: 's' });
+    rest.push(...reply.hits);
+  }
+  const scores = rest.map((hit) => (hit.kind === 'files' ? hit.score : 0));
+  expect(rest[0]).toMatchObject({ rel: 'needle' });
+  expect(scores).toEqual([...scores].sort((a, b) => b - a));
+  expect(rest).toHaveLength(FIND_LIMITS.all);
+  expect(reply.end).toBe('limit');
+});
+
 it('looks at two folders at a time', async () => {
   let running = 0;
   let most = 0;

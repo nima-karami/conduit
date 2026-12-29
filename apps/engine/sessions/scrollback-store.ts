@@ -40,8 +40,11 @@ export class ScrollbackStore {
   private readonly generations = new Map<string, number>();
   /** Characters of each ring that came from its file; trimmed with it. */
   private readonly restored = new Map<string, number>();
-  /** Characters of each ring its pane was last emptied after; trimmed with it, and not written to disk. */
-  private readonly cleared = new Map<string, number>();
+  /**
+   * For each person who cleared a terminal: the characters it held then, trimmed with the ring, and how often they
+   * did. Not written to disk.
+   */
+  private readonly cleared = new Map<string, Map<string, { at: number; times: number }>>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly send: (sessionId: string, data: string) => void;
   private readonly recording: () => boolean;
@@ -72,10 +75,12 @@ export class ScrollbackStore {
     const had = ring.charCount;
     ring.append(chunk, geometry, this.cap);
     const trimmed = had + chunk.length - ring.charCount;
-    for (const marks of [this.beforeLaunch, this.restored, this.cleared]) {
+    for (const marks of [this.beforeLaunch, this.restored]) {
       const mark = marks.get(sessionId);
       if (mark !== undefined) marks.set(sessionId, Math.max(0, mark - trimmed));
     }
+    for (const mark of this.cleared.get(sessionId)?.values() ?? [])
+      mark.at = Math.max(0, mark.at - trimmed);
     this.scheduleCheckpoint(sessionId);
   }
 
@@ -154,12 +159,15 @@ export class ScrollbackStore {
     return known ? at : Math.max(at, this.restored.get(sessionId) ?? 0);
   }
 
-  markCleared(sessionId: string): void {
-    this.cleared.set(sessionId, this.heldChars(sessionId));
+  markCleared(sessionId: string, asker: string): void {
+    const marks = this.cleared.get(sessionId) ?? new Map<string, { at: number; times: number }>();
+    this.cleared.set(sessionId, marks);
+    const times = (marks.get(asker)?.times ?? 0) + 1;
+    marks.set(asker, { at: this.heldChars(sessionId), times });
   }
 
-  clearedChars(sessionId: string): number | undefined {
-    return this.cleared.get(sessionId);
+  clearMark(sessionId: string, asker: string): { at: number; times: number } | undefined {
+    return this.cleared.get(sessionId)?.get(asker);
   }
 
   /**

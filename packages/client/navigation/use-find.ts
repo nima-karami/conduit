@@ -112,6 +112,8 @@ function marked(machine: string | null, hit: FindHit): FindHit {
     : { ...hit, session, root: qualify(machine, hit.root), path: qualify(machine, hit.path) };
 }
 
+const scoreOf = (hit: FindHit) => (hit.kind === 'files' ? hit.score : 0);
+
 const UNREACHABLE = new Set<ChannelClosed['code']>([
   null,
   'machine_offline',
@@ -151,6 +153,8 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
     interface Searching {
       busy: boolean;
       found: number;
+      /** The file names kept of this machine, as they are in the answer. */
+      names: FindHit[];
       skipped: boolean;
       /** What is left of its time, which runs only while something is asked of it. */
       left: number;
@@ -227,18 +231,29 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
           if (!current || searching.get(target) !== state) return;
           rest(state);
           // What a machine sends is bounded here too, as nothing makes it keep its own limit.
-          const room = FIND_LIMITS.all - state.found;
-          const hits = reply.hits.slice(0, room);
+          // File names come folder by folder, so a better one can follow a full list: the best are kept.
+          const byScore = query.kind === 'files';
+          const room = byScore ? FIND_LIMITS.all : FIND_LIMITS.all - state.found;
+          const hits = reply.hits.slice(0, room).map((hit) => marked(target.machine, hit));
           state.found += hits.length;
           state.skipped ||= reply.skipped > 0;
-          next.hits.push(...hits.map((hit) => marked(target.machine, hit)));
+          next.hits.push(...hits);
           next.partial ||= reply.skipped > 0 || reply.hits.length > room;
+          if (byScore) {
+            state.names.push(...hits);
+            if (state.names.length > FIND_LIMITS.all) {
+              state.names.sort((a, b) => scoreOf(b) - scoreOf(a));
+              const dropped = new Set(state.names.splice(FIND_LIMITS.all));
+              next.hits = next.hits.filter((hit) => !dropped.has(hit));
+              next.partial = true;
+            }
+          }
           if (reply.end) {
             done(target);
             next.partial ||= reply.end !== 'all' && reply.end !== 'invalid';
             next.invalid ||= reply.end === 'invalid';
             next.complete ||= reply.end === 'all' && !state.found && !state.skipped;
-          } else if (state.found === FIND_LIMITS.all) cut(target);
+          } else if (!byScore && state.found === FIND_LIMITS.all) cut(target);
           show();
           // File names are ordered by score, so all of them are wanted. Of lines, only enough to
           // fill the list, and with none to show nobody will scroll for more.
@@ -261,6 +276,7 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
         searching.set(target, {
           busy: false,
           found: 0,
+          names: [],
           skipped: false,
           left: MACHINE_MS,
           since: 0,

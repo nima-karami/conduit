@@ -106,6 +106,8 @@ it('no message of the app itself reaches the engine from elsewhere, whatever acc
 const VIEW = [
   // The terminal and the window's own state.
   ...['term:start', 'term:resize', 'term:dispose', 'visible', 'window:focus', 'mcp:uiResult'],
+  // Changes only what the sender's own searches cover.
+  'term:cleared',
   // Messages.
   ...['mcp:thread:get', 'mcp:attachment:get', 'mcp:codexPostureQuery'],
   // Files.

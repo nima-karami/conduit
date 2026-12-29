@@ -11,6 +11,10 @@ export type RingPart = 'all' | 'launch';
 export interface TerminalRing {
   /** Left out: all of it. */
   part?: RingPart;
+  /** The launch that a `launch` part is of. */
+  launch?: number;
+  /** How often the asker has cleared this terminal. */
+  clears?: number;
   /** Changes with what `segments` answers. */
   version: number | string;
   at?: number;
@@ -20,14 +24,14 @@ export interface TerminalRing {
 /** What the engine holds of its terminals. */
 export interface TerminalHistory {
   /** Null where nothing was ever shown. `at`: when output last came, in this run of the engine. */
-  read(session: string, part?: RingPart): TerminalRing | undefined | null;
+  read(session: string, part: RingPart, asker: string): TerminalRing | undefined | null;
   live(session: string): boolean;
   /** "Save terminal scrollback": without it an ended session shows no history, so none is searched. */
   saved(): boolean;
   windowsPty(): WindowsPtyInfo | null | undefined;
   onForgotten(listener: (session: string) => void): void;
-  /** Its pane was emptied: what it holds now is no longer searched. */
-  cleared(session: string): void;
+  /** `asker` emptied their pane: what it holds now is no longer searched for them. */
+  cleared(session: string, asker: string): void;
 }
 
 export interface LinesWorker {
@@ -187,6 +191,26 @@ export function createTerminalSearch(d: {
   };
 }
 
+/** Whose Clear marks, turns and one search at a time these are. Everyone at this computer is one. */
+export const askerKey = (local: boolean | undefined, person: string | undefined) =>
+  local ? 'local' : `from:${person ?? ''}`;
+
+/** As much of a terminal as this asker is shown when they look at it; nothing where that is none. */
+function shownRing(history: TerminalHistory, session: string, local: boolean, asker: string) {
+  const saved = history.saved();
+  const live = history.live(session);
+  if (!saved && !live) return null;
+  return history.read(session, live && !(local && saved) ? 'launch' : 'all', asker);
+}
+
+/**
+ * A search of `now` would still find what one of `then` did: all of it, or the same launch, and no Clear since. New
+ * output changes neither.
+ */
+const covers = (now: TerminalRing, then: TerminalRing) =>
+  now.clears === then.clears &&
+  ((now.part ?? 'all') === 'all' || (then.part === 'launch' && now.launch === then.launch));
+
 /**
  * Searches these terminals one after another, the newest output first. One ring is read and handed over at a time, so
  * the engine's loop gets its turn between them.
@@ -197,19 +221,16 @@ export async function findTerminals(
   /** `local`: the asker is at this computer. `person`: who they are elsewhere. */
   {
     local = false,
-    person = '',
+    person,
     ...query
   }: { term: string; matchCase?: boolean; local?: boolean; person?: string },
   cancelled: () => boolean,
-  found: (session: string, result: TerminalFound) => void,
+  /** `covered`: whether a search made now would still find these matches. */
+  found: (session: string, result: TerminalFound, covered: () => boolean) => void,
 ): Promise<void> {
-  const saved = history.saved();
-  /** As much of a terminal as this asker is shown when they look at it; nothing where that is none. */
-  function read(session: string) {
-    const live = history.live(session);
-    if (!saved && !live) return null;
-    return history.read(session, live && !(local && saved) ? 'launch' : 'all');
-  }
+  const asker = askerKey(local, person);
+  const read = (session: string) => shownRing(history, session, local, asker);
+  const nothing = () => false;
   const rings: { id: string; newest: number }[] = [];
   for (const { id, lastActiveAt } of sessions) {
     await setImmediate();
@@ -219,7 +240,7 @@ export async function findTerminals(
       if (ring) rings.push({ id, newest: ring.at ?? lastActiveAt });
     } catch {
       // The error can quote the output. The asker counts the terminal as skipped.
-      found(id, null);
+      found(id, null, nothing);
     }
   }
   rings.sort((a, b) => b.newest - a.newest);
@@ -232,13 +253,31 @@ export async function findTerminals(
       ring = read(id);
     } catch {
       // The error can quote the output. The asker counts the terminal as skipped.
-      found(id, null);
+      found(id, null, nothing);
       continue;
     }
     if (!ring) continue;
-    const asker = { person: local ? 'local' : `from:${person}`, cancelled, again: () => read(id) };
-    const result = await search.search(id, ring, { ...query, windowsPty }, asker);
+    let searched = ring;
+    const again = () => {
+      const now = read(id);
+      if (now) searched = now;
+      return now;
+    };
+    const result = await search.search(
+      id,
+      ring,
+      { ...query, windowsPty },
+      { person: asker, cancelled, again },
+    );
+    const covered = () => {
+      try {
+        const now = read(id);
+        return !!now && covers(now, searched);
+      } catch {
+        return false;
+      }
+    };
     // A terminal that never showed anything is only seen to be empty once its file is read.
-    if (!result || result.matches.length || result.more) found(id, result);
+    if (!result || result.matches.length || result.more) found(id, result, covered);
   }
 }

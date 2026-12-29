@@ -22,7 +22,7 @@ export type FromLinesWorker =
   | { id: number; failed: true };
 
 export function createLinesHandler(reply: (message: FromLinesWorker) => void) {
-  const kept = new Map<string, string[]>();
+  const kept = new Map<string, Awaited<ReturnType<typeof terminalLines>>>();
   /** One message at a time, so that a forget never lands inside the replay it is meant to drop. */
   let turn: Promise<void> = Promise.resolve();
   async function handle(message: ToLinesWorker) {
@@ -34,8 +34,10 @@ export function createLinesHandler(reply: (message: FromLinesWorker) => void) {
     const key = `${part}\0${session}`;
     try {
       if (ring) kept.set(key, await terminalLines(ring, windowsPty));
-      const lines = kept.get(key);
-      reply(lines ? { id, ...matchLines(lines, term, matchCase) } : { id, failed: true });
+      const held = kept.get(key);
+      if (!held) return reply({ id, failed: true });
+      const { matches, more } = matchLines(held.lines, term, matchCase);
+      reply({ id, matches, more: more || held.lost });
     } catch {
       kept.delete(key);
       // The error can quote the output. The asker counts the terminal as skipped.

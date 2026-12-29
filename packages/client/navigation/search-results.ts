@@ -338,8 +338,9 @@ export function searchResults(input: SearchInput): SearchView {
       groups.push({ key: `offline:${id}`, title: machineName(id), offline: true, rows: [] });
   }
 
-  // Only a machine that searched all it had and found nothing says that there is no match.
-  const nothing = !asksMachines || (found.settled && found.complete && !found.invalid);
+  // Said only when a machine searched all it had and found nothing, and none searched only part.
+  const nothing =
+    !asksMachines || (found.settled && found.complete && !found.partial && !found.invalid);
   const empty =
     !!term && term.length >= needed(kind) && nothing && !groups.some((g) => g.rows.length);
   if (empty)

@@ -1,3 +1,5 @@
+import type { FindReply } from '@conduit/workspace/contracts/find';
+import type { SessionView } from '@conduit/workspace/contracts/server-protocol';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ServerScrollback } from '../../scrollback';
 import {
@@ -5,6 +7,7 @@ import {
   type ScrollbackRing,
   serializeScrollback,
 } from '../../sessions/scrollback-persistence';
+import { createFindPart } from './find-part';
 import {
   createTerminalSearch,
   findTerminals,
@@ -101,7 +104,7 @@ it('ends the worker after a minute idle and on close', async () => {
 });
 
 /** Rings of the real store, which writes nothing here. */
-function history(options: { live: string[]; saved: boolean }) {
+function history(options: { live: string[]; saved: boolean; generation?: number }) {
   const scrollback = new ServerScrollback({
     files: { read: () => undefined, write: () => {}, remove: () => {} },
     emit: () => {},
@@ -109,12 +112,12 @@ function history(options: { live: string[]; saved: boolean }) {
     recording: () => false,
   });
   const read: TerminalHistory = {
-    read: (id, part) => scrollback.read(id, part),
+    read: (id, part, person) => scrollback.read(id, part, options.generation, person),
     live: (id) => options.live.includes(id),
     saved: () => options.saved,
     windowsPty: () => null,
     onForgotten: (listener) => scrollback.onForgotten(listener),
-    cleared: (id) => scrollback.cleared(id),
+    cleared: (id, person) => scrollback.cleared(id, person),
   };
   return { scrollback, read };
 }
@@ -151,9 +154,10 @@ it('a forgotten session has no ring, and says so to who listens', async () => {
   const gone = vi.fn();
   read.onForgotten(gone);
   scrollback.record('a', 'needle');
-  const before = read.read('a')?.version;
+  const version = () => read.read('a', 'all', 'local')?.version;
+  const before = version();
   scrollback.record('a', ' more');
-  expect(read.read('a')?.version).not.toBe(before);
+  expect(version()).not.toBe(before);
   scrollback.forget('a');
   expect(gone).toHaveBeenCalledWith('a');
   expect(await searched(read, ['a'])).toEqual([]);
@@ -165,10 +169,10 @@ it('counts a terminal that fails at its second read as skipped, and searches the
   const reads = new Map<string, number>();
   const failing: TerminalHistory = {
     ...read,
-    read(id) {
+    read(id, part, person) {
       reads.set(id, (reads.get(id) ?? 0) + 1);
       if (id === 'a' && reads.get(id) === 2) throw new Error('gone');
-      return read.read(id);
+      return read.read(id, part, person);
     },
   };
   expect(Object.fromEntries(await searched(failing, ['a', 'b']))).toEqual({
@@ -273,33 +277,144 @@ it('reads the saved file of an ended terminal once for two searches', async () =
   expect(file).toHaveBeenCalledTimes(1);
 });
 
-it('finds nothing of what was cleared from a terminal, and what came after', async () => {
-  const { scrollback, read } = history({ live: ['a'], saved: true });
+it('leaves what one person cleared out of their search alone, however they take turns', async () => {
+  const { scrollback, read } = history({ live: ['a'], saved: true, generation: 1 });
   const { search } = setup();
-  const found = async (local: boolean) => {
+  const found = async (asker: { local?: boolean; person?: string }) => {
     const lines: string[] = [];
     await findTerminals(
       { history: read, search },
       [{ id: 'a', lastActiveAt: 1 }],
-      { term: 'needle', local },
+      { term: 'needle', ...asker },
       () => false,
       (_, result) => lines.push(...(texts(result) ?? [])),
     );
     return lines;
   };
-  scrollback.record('a', 'needle before launch\r\n');
-  scrollback.launchStarted('a');
-  scrollback.record('a', 'needle cleared\r\n');
-  expect(await found(true)).toEqual(['needle cleared', 'needle before launch']);
+  const here = { local: true };
+  const sam = { person: 'sam' };
+  const alex = { person: 'alex' };
+  scrollback.launchStarted('a', 1);
+  scrollback.record('a', 'needle one\r\n');
+  expect(await found(sam)).toEqual(['needle one']);
   // Nothing is appended here, and the answer changes all the same.
-  scrollback.cleared('a');
-  expect(await found(true)).toEqual([]);
-  scrollback.record('a', 'needle later\r\n');
-  expect(await found(true)).toEqual(['needle later']);
-  expect(await found(false)).toEqual(['needle later']);
+  scrollback.cleared('a', 'from:sam');
+  for (const _ of [1, 2]) {
+    expect(await found(sam)).toEqual([]);
+    expect(await found(alex)).toEqual(['needle one']);
+    expect(await found(here)).toEqual(['needle one']);
+  }
+  scrollback.record('a', 'needle two\r\n');
+  scrollback.cleared('a', 'local');
+  scrollback.record('a', 'needle three\r\n');
+  for (const _ of [1, 2]) {
+    expect(await found(here)).toEqual(['needle three']);
+    expect(await found(sam)).toEqual(['needle three', 'needle two']);
+    expect(await found(alex)).toEqual(['needle three', 'needle two', 'needle one']);
+  }
   // Only Search leaves it out: a terminal opened now is shown all of it.
-  expect(scrollback.replayForView('a')?.data).toContain('needle cleared');
+  expect(scrollback.replayForView('a')?.data).toContain('needle one');
 });
+
+it('asks whether scrollback is saved as each terminal is read', async () => {
+  const options = { live: [], saved: true };
+  const { scrollback, read } = history(options);
+  for (const id of ['a', 'b']) scrollback.record(id, `needle ${id}`);
+  const { search } = setup();
+  const found: string[] = [];
+  await findTerminals(
+    { history: read, search },
+    ['a', 'b'].map((id) => ({ id, lastActiveAt: 1 })),
+    { term: 'needle' },
+    () => false,
+    (id) => {
+      found.push(id);
+      options.saved = false;
+    },
+  );
+  expect(found).toHaveLength(1);
+});
+
+const MANY = 200;
+
+/** The first part of a search over one large terminal, then `change`, then the parts that waited. */
+async function between(
+  local: boolean,
+  change: (
+    run: ReturnType<typeof history>,
+    options: { saved: boolean; generation: number },
+  ) => void,
+) {
+  const options = { live: ['a'], saved: true, generation: 1 };
+  const run = history(options);
+  run.scrollback.launchStarted('a', 1);
+  // Three bytes a character, so that the hits don't fit into one part.
+  for (let i = 0; i < MANY; i++)
+    run.scrollback.record('a', `needle ${i} ${'\u20ac'.repeat(230)}\r\n`);
+  const { search } = setup();
+  const part = createFindPart({
+    scope: {} as never,
+    sessions: () => [{ id: 'a', lastActiveAt: 1 } as SessionView],
+    may: () => true,
+    sources: () => ({}) as never,
+    local,
+    person: local ? undefined : 'sam',
+    terminals: { history: run.read, search },
+    ms: 60_000,
+    warn: () => {},
+  });
+  const ask = (request: object) =>
+    part.call('find', [request], undefined as never) as Promise<FindReply>;
+  const first = await ask({ do: 'start', id: '1', query: { kind: 'terminal', term: 'needle' } });
+  expect(first.end).toBeUndefined();
+  change(run, options);
+  let reply = first;
+  let later = 0;
+  while (!reply.end) {
+    reply = await ask({ do: 'next', id: '1' });
+    later += reply.hits.length;
+  }
+  part.close();
+  return { waiting: MANY - first.hits.length, later, skipped: reply.skipped };
+}
+
+it.each([
+  [
+    'scrollback stops being saved',
+    true,
+    (_: unknown, options: { saved: boolean }) => {
+      options.saved = false;
+    },
+  ],
+  [
+    'the agent is started again, from elsewhere',
+    false,
+    (run: ReturnType<typeof history>, o: { generation: number }) => {
+      run.scrollback.launchStarted('a', 2);
+      o.generation = 2;
+    },
+  ],
+  [
+    'the asker clears the terminal',
+    true,
+    (run: ReturnType<typeof history>) => run.scrollback.cleared('a', 'local'),
+  ],
+] as const)('sends none of the waiting hits once %s', async (_, local, change) => {
+  const { later, skipped } = await between(local, change as never);
+  expect({ later, skipped }).toEqual({ later: 0, skipped: 1 });
+});
+
+it.each([
+  ['new output comes', false, (run) => run.scrollback.record('a', 'needle new\r\n')],
+  ['another person clears the terminal', true, (run) => run.scrollback.cleared('a', 'from:sam')],
+  ['the agent is started again, here', true, (run) => run.scrollback.launchStarted('a', 2)],
+] satisfies [string, boolean, Parameters<typeof between>[1]][])(
+  'sends the waiting hits when %s',
+  async (_, local, change) => {
+    const { waiting, later, skipped } = await between(local, change);
+    expect({ later, skipped }).toEqual({ later: waiting, skipped: 0 });
+  },
+);
 
 /** A worker that answers only when told to. */
 function held() {
@@ -375,7 +490,7 @@ function engineRuns() {
       await findTerminals(
         {
           history: {
-            read: (id, part) => scrollback.read(id, part, running),
+            read: (id, part, person) => scrollback.read(id, part, running, person),
             live: () => true,
             saved: () => saved,
             windowsPty: () => null,

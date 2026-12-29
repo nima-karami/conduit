@@ -110,39 +110,44 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   /**
    * The ring as a search reads it: `version` changes with what `segments` answers, which joins it only when asked.
    * `launch`: only what the launch of `generation` wrote, which is the one of the terminal that runs. `at`: when
-   * output last came in this run.
+   * output last came in this run. `asker`: whose Clear marks apply. `launch` and `clears` change only when a search
+   * would no longer cover what an earlier one did.
    */
-  read(sessionId: string, part: 'all' | 'launch' = 'all', generation?: number) {
+  read(sessionId: string, part: 'all' | 'launch' = 'all', generation?: number, asker?: string) {
     if (this.forgotten.has(sessionId)) return null;
     // Reading for a search keeps nothing in memory and writes nothing.
     if (!this.hydrated.has(sessionId)) return this.readFile(sessionId, part, generation);
     const ring = this.store.ring(sessionId);
     if (!ring) return null;
     const from = () => (part === 'all' ? 0 : this.store.writtenBy(sessionId, generation));
-    const cleared = () => this.store.clearedChars(sessionId);
+    const mark = () => (asker === undefined ? undefined : this.store.clearMark(sessionId, asker));
     return {
       part,
-      version: `${ring.version}:${from()}:${cleared() ?? ''}`,
+      launch: part === 'launch' ? generation : undefined,
+      clears: mark()?.times ?? 0,
+      version: `${ring.version}:${from()}:${mark()?.at ?? ''}`,
       at: this.outputAt.get(sessionId),
       segments: (): SearchedRing => {
         if (this.forgotten.has(sessionId)) return [];
         const start = from();
         const kept = ringFrom(ring.toRing(), start);
-        const mark = cleared();
-        return mark === undefined || mark <= start ? kept : withClearAt(kept, mark - start);
+        const at = mark()?.at;
+        return at === undefined || at <= start ? kept : withClearAt(kept, at - start);
       },
     };
   }
 
-  /** The session's pane was emptied: a search passes over what the ring holds now. Nothing is deleted. */
-  cleared(sessionId: string): void {
-    if (this.hydrate(sessionId)) this.store.markCleared(sessionId);
+  /** `asker` emptied their pane: their searches pass over what the ring holds now. Nothing is deleted. */
+  cleared(sessionId: string, asker: string): void {
+    if (this.hydrate(sessionId)) this.store.markCleared(sessionId, asker);
   }
 
   /** `read` of a session this run has not touched: its file, which then doesn't change until it is. */
   private readFile(sessionId: string, part: 'all' | 'launch', generation: number | undefined) {
     return {
       part,
+      launch: part === 'launch' ? generation : undefined,
+      clears: 0,
       version: `file:${part === 'all' ? '' : generation}`,
       at: undefined,
       segments: (): ScrollbackRing => {

@@ -121,7 +121,6 @@ const SENT_BY: { readonly [T in WebviewToHost['type']]: 'app' | 'person' | 'here
   'term:input': 'person',
   'term:submit': 'person',
   'term:facts': 'app',
-  // The pane is empty either way, so a viewer who may not type hears nothing of it.
   'term:cleared': 'app',
   'term:resize': 'app',
   'term:dispose': 'app',

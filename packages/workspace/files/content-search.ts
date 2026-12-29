@@ -224,8 +224,8 @@ export function buildMatcher(
   // enforce ASCII word boundaries explicitly so e.g. "cat" doesn't match "category".
   const enforceAsciiBoundary = q.wholeWord && !q.regex;
   const multiline = text.includes('\n');
-  const searched =
-    q.regex || multiline ? Infinity : Math.max(LONG_LINE, Math.floor(LINE_WORK / text.length));
+  // Over one line, or over the whole text for a query that spans lines: the same work either way.
+  const searched = q.regex ? Infinity : Math.max(LONG_LINE, Math.floor(LINE_WORK / text.length));
   const match: LineMatcher = (line) => {
     const start = line.length > searched ? line.slice(0, searched) : line;
     const hits: { col: number; len: number }[] = [];
@@ -269,16 +269,18 @@ export function excerpt(
   return { text, at: [inside(col), inside(col + len)] };
 }
 
-function matched(
-  raw: string,
-  col: number,
-  len: number,
-  around: number | undefined,
-): Omit<SearchMatch, 'line' | 'column'> {
-  if (around === undefined) return { lineText: clip(raw) };
+/** What a match in `raw` shows. The line is trimmed once, however many matches it has. */
+function shownOf(raw: string, around: number | undefined) {
+  if (around === undefined) {
+    const whole = { lineText: clip(raw) };
+    return (): Omit<SearchMatch, 'line' | 'column'> => whole;
+  }
+  const shown = raw.trim();
   const lead = raw.length - raw.trimStart().length;
-  const { text, at } = excerpt(raw.trim(), Math.max(0, col - lead), len, around);
-  return { lineText: text, at };
+  return (col: number, len: number): Omit<SearchMatch, 'line' | 'column'> => {
+    const { text, at } = excerpt(shown, Math.max(0, col - lead), len, around);
+    return { lineText: text, at };
+  };
 }
 
 /**
@@ -293,15 +295,16 @@ function scanSpanning(
   totalSoFar: number,
   caps: Pick<ContentSearchCaps, 'perFileCap' | 'totalCap'>,
   around?: number,
-): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number } {
+): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number; lineCut?: true } {
   const matches: SearchMatch[] = [];
   let total = totalSoFar;
   let fileTruncated = false;
   // CR is stripped per line on the single-line path; do it up front here so a CRLF file
   // matches an LF query. Column/line math is unaffected: a CR only ever ends a line.
   const body = text.replace(/\r\n/g, '\n');
+  const lineCut = match.reaches !== undefined && body.length > match.reaches ? true : undefined;
   const hits = match(body);
-  if (hits.length === 0) return { matches, fileTruncated, totalAfter: total };
+  if (hits.length === 0) return { matches, fileTruncated, totalAfter: total, lineCut };
 
   const lines = body.split('\n');
   let lineIdx = 0;
@@ -314,7 +317,8 @@ function scanSpanning(
     matches.push({
       line: lineIdx + 1,
       column: h.col - lineStart + 1,
-      ...matched(lines[lineIdx], h.col - lineStart, h.len, around),
+      // At most one match of such a query starts on a line: each takes a line break with it.
+      ...shownOf(lines[lineIdx], around)(h.col - lineStart, h.len),
     });
     total++;
     if (matches.length >= caps.perFileCap || total >= caps.totalCap) {
@@ -322,7 +326,7 @@ function scanSpanning(
       break;
     }
   }
-  return { matches, fileTruncated, totalAfter: total };
+  return { matches, fileTruncated, totalAfter: total, lineCut };
 }
 
 /**
@@ -349,7 +353,7 @@ export function scanText(
   fileTruncated: boolean;
   totalAfter: number;
   outOfTime?: true;
-  /** A line was searched only in part, so it may hold more. */
+  /** A line, or the text a query over several lines reads, was searched only in part. */
   lineCut?: true;
 } {
   if (multiline) return scanSpanning(text, match, totalSoFar, caps, around);
@@ -371,12 +375,12 @@ export function scanText(
     if (match.reaches !== undefined && raw.length > match.reaches) lineCut = true;
     const hits = match(raw);
     if (hits.length === 0) continue;
-    const whole = around === undefined ? matched(raw, 0, 0, around) : undefined;
+    const shown = shownOf(raw, around);
     for (const h of hits) {
       matches.push({
         line: i + 1,
         column: h.col + 1,
-        ...(whole ?? matched(raw, h.col, h.len, around)),
+        ...shown(h.col, h.len),
       });
       total++;
       if (matches.length >= caps.perFileCap || total >= caps.totalCap) {

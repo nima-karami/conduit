@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { FIND_LIMITS, findReply } from './find';
+import { FIND_LIMITS, findQuery, findReply } from './find';
 
 const long = (length: number) => 'a'.repeat(length);
 /** As long as the longest Windows path. */
@@ -39,3 +39,11 @@ it('refuses more hits than one search can find', () => {
     false,
   );
 });
+
+it.each(['a\nb', 'a\r', '\n'])(
+  'refuses a term with a line break, as no hit spans lines: %j',
+  (term) => {
+    expect(findQuery.safeParse({ kind: 'text', term }).success).toBe(false);
+    expect(findQuery.safeParse({ kind: 'text', term: 'a b' }).success).toBe(true);
+  },
+);

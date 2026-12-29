@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { waitingIn } from '../workbench/place-new';
 import {
   buildMatcher,
@@ -707,10 +707,38 @@ describe('very long lines and the time budget', () => {
     expect(match(`${term} ${far(` ${term}`)}`)).toEqual([{ col: 0, len: 1000 }]);
   });
 
-  it('keeps a query over several lines and a regular expression whole', () => {
+  it('keeps a regular expression whole', () => {
     const term = 'n'.repeat(1000);
-    expect(matcher(`${term}\nz`).match(far(`${term}\nz`))).toHaveLength(1);
     expect(matcher(term, { regex: true }).match(far(term))).toHaveLength(1);
+  });
+
+  it('searches a query over several lines as far into a text as a long term is searched', async () => {
+    const term = `${'n'.repeat(1000)}\nz`;
+    const { match } = matcher(term);
+    expect(match(`${term} ${far(` ${term}`)}`)).toEqual([{ col: 0, len: term.length }]);
+
+    const tree: MemTree = { '/p': { a: { content: far(term) } } };
+    const caps = { perFileCap: 200, totalCap: 200, timeBudgetMs: 2000 };
+    const found = await searchContentAsync('/p', { text: term }, memDepsAsync(tree).deps, caps);
+    expect(found).toMatchObject({ files: [], truncated: true, truncatedBy: 'limit' });
+    expect(searchContent('/p', { text: term }, memDeps(tree))).toMatchObject({ truncated: true });
+  });
+
+  it('reads a query over several lines whole while its text is within reach', () => {
+    const tree: MemTree = { '/p': { a: { content: far('one\ntwo') } } };
+    const found = searchContent('/p', { text: 'one\ntwo' }, memDeps(tree));
+    expect(found.truncated).toBe(false);
+    expect(found.files[0].matches).toHaveLength(1);
+  });
+
+  it('trims a line once however many hits it has', () => {
+    const built = matcher('ab');
+    const trims = vi.spyOn(String.prototype, 'trim');
+    const found = scanText(`  ${'ab '.repeat(40)}`, built.match, 0, undefined, false, 60);
+    const calls = trims.mock.calls.length;
+    trims.mockRestore();
+    expect(found.matches).toHaveLength(40);
+    expect(calls).toBe(1);
   });
 
   it('stops inside a file once the time budget is used up', async () => {

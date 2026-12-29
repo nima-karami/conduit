@@ -1469,13 +1469,13 @@ export function createServices(o: ServicesOptions) {
     trash: tellSlowTrash(createTrash(systemTrashIo()), (msg, ms) => log.warn('files', msg, { ms })),
     terminalFacts: applyFacts,
     terminalHistory: {
-      read: (id, part) => scrollback.read(id, part, runtime.get(id)?.generation),
+      read: (id, part, asker) => scrollback.read(id, part, runtime.get(id)?.generation, asker),
       // Before the first reconcile it isn't known what still runs.
       live: (id) => !domain.reconciled() || runtime.get(id)?.state === 'live',
       saved: () => domain.settings().scrollbackPersistence,
       windowsPty: currentWindowsPty,
       onForgotten: (listener) => scrollback.onForgotten(listener),
-      cleared: (id) => scrollback.cleared(id),
+      cleared: (id, asker) => scrollback.cleared(id, asker),
     },
     suspect(sessionId, folder) {
       const params = { sessionId, path: folder };

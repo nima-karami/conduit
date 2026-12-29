@@ -291,22 +291,23 @@ it('sends nothing of an agent whose access ends while the answer waits to leave'
   expect(answers).not.toContain(s.session(gone));
 }, 90_000);
 
-it('clears a terminal from Search only for who may type in it', async () => {
+it('clears a terminal from the Search of who cleared it alone, also for who may only view', async () => {
   const s = await shop(['mine']);
   const own = await printed(s, ['mine']);
   s.share('mine');
   const guest = await guestOf(s);
   const query = { kind: 'terminal', term: 'needle mine' } as const;
-  const found = async (id: string) => (await all(own, query, id)).hits.length;
+  const found = async (bench: Bench, id: string) => (await all(bench, query, id)).hits.length;
   const cleared = { type: 'term:cleared', sessionId: s.session('mine') };
 
   await guest.post(cleared);
   // Answered after the post, so the post has been dealt with.
   await find(guest, { do: 'stop', id: 'none' });
-  expect(await found('still')).toBe(LINES);
+  // The line the cursor is on stays, as in the pane.
+  expect(await found(guest, 'guest')).toBe(0);
+  expect(await found(own, 'still')).toBe(LINES);
 
   await own.post(cleared);
   await find(own, { do: 'stop', id: 'none' });
-  // The line the cursor is on stays, as in the pane.
-  expect(await found('gone')).toBe(0);
+  expect(await found(own, 'gone')).toBe(0);
 }, 90_000);

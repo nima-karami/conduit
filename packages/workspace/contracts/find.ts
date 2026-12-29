@@ -22,7 +22,12 @@ export type FindKind = z.infer<typeof findKind>;
 
 export const findQuery = z.strictObject({
   kind: findKind,
-  term: z.string().min(1).max(FIND_LIMITS.term),
+  // One line: no hit spans lines, and a term that does would be matched against whole files.
+  term: z
+    .string()
+    .min(1)
+    .max(FIND_LIMITS.term)
+    .regex(/^[^\r\n]*$/),
   /** Only this agent. Without it, every agent on the machine that the asker may use. */
   session: z.string().min(1).optional(),
   matchCase: z.boolean().optional(),

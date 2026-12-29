@@ -17,7 +17,12 @@ import { type ClientPart, type Held, type Outbound, parsed } from '../part';
 import type { ProjectSources } from '../project-part';
 import { fileAccess, readableFiles } from '../search/file-access';
 import { bestNames } from './find-files';
-import { findTerminals, type TerminalHistory, type TerminalSearch } from './find-terminals';
+import {
+  askerKey,
+  findTerminals,
+  type TerminalHistory,
+  type TerminalSearch,
+} from './find-terminals';
 import { findText } from './find-text';
 
 /** How long an answer waits for something to say. */
@@ -60,6 +65,8 @@ interface Search {
   seen: Set<string>;
   /** The session of each folder or terminal that could not be searched. */
   failed: string[];
+  /** For each terminal with hits: whether a search would still find them. */
+  covered: Map<string, () => boolean>;
   /** The search itself failed, so it is not known what was left unsearched. */
   broke: boolean;
   cut: boolean;
@@ -105,8 +112,9 @@ export function createFindPart(d: FindPartDeps): ClientPart {
     s.seen.add(key);
     s.found += 1;
     s.queue.push(hit);
-    // Ends the search here, so no further folder or terminal is read.
-    if (s.found === FIND_LIMITS.all) finish(s, 'limit');
+    // Ends the search here, so no further folder or terminal is read. Not for file names: a better one can come from
+    // any folder, so they are all gone through.
+    if (s.found === FIND_LIMITS.all && s.query.kind !== 'files') finish(s, 'limit');
   }
 
   /** The folders of the sessions whose files this client may read, each once. */
@@ -183,7 +191,8 @@ export function createFindPart(d: FindPartDeps): ClientPart {
         s.queue.sort(
           (a, b) => (b.kind === 'files' ? b.score : 0) - (a.kind === 'files' ? a.score : 0),
         );
-        s.cut ||= more;
+        if (s.queue.length > FIND_LIMITS.all) s.queue.length = FIND_LIMITS.all;
+        s.cut ||= more || s.found > FIND_LIMITS.all;
         wake(s);
         return;
       }
@@ -220,11 +229,12 @@ export function createFindPart(d: FindPartDeps): ClientPart {
       views,
       { term, matchCase, local: d.local, person: d.person },
       () => over(s),
-      (id, result) => {
+      (id, result, covered) => {
         if (!result) {
           s.failed.push(id);
           return;
         }
+        s.covered.set(id, covered);
         for (const [n, { text, at, sameBelow }] of result.matches.entries())
           add(s, `${id}\0${n}`, { kind: 'terminal', session: id, text, at, sameBelow });
         s.cut ||= result.more;
@@ -236,7 +246,7 @@ export function createFindPart(d: FindPartDeps): ClientPart {
   function takeTurn(s: Search) {
     const searches = d.folderSearches;
     if (!searches) return;
-    const person = d.local ? 'local' : `from:${d.person}`;
+    const person = askerKey(d.local, d.person);
     searches.get(person)?.();
     const end = () => {
       s.queue = [];
@@ -260,6 +270,7 @@ export function createFindPart(d: FindPartDeps): ClientPart {
       found: 0,
       seen: new Set(),
       failed: [],
+      covered: new Map(),
       broke: false,
       cut: false,
       late: false,
@@ -296,7 +307,10 @@ export function createFindPart(d: FindPartDeps): ClientPart {
     });
   }
 
-  /** The next part. Access is asked again for every hit and every skipped place, as they are now. */
+  /**
+   * The next part. Access is asked again for every hit and every skipped place, and whether a terminal's waiting hits
+   * would still be found, all as it is now.
+   */
   async function part(s: Search, outbound?: Outbound): Promise<FindReply> {
     await something(s);
     await unsent;
@@ -314,11 +328,22 @@ export function createFindPart(d: FindPartDeps): ClientPart {
         permitted(d.scope, hit.path, hit.session, 'files.read', realPath)
       );
     };
+    const covered = new Map<string, boolean>();
+    /** A terminal whose waiting hits are dropped counts as skipped, so the answer reads as incomplete. */
+    const stillFound = (session: string) => {
+      let still = covered.get(session);
+      if (still === undefined) {
+        still = s.covered.get(session)?.() ?? false;
+        covered.set(session, still);
+        if (!still && !s.failed.includes(session)) s.failed.push(session);
+      }
+      return still;
+    };
     const hits: FindHit[] = [];
     let bytes = AROUND_BYTES;
     let taken = 0;
     for (const hit of s.queue) {
-      if (may(hit)) {
+      if (may(hit) && (hit.kind !== 'terminal' || stillFound(hit.session))) {
         const size = Buffer.byteLength(JSON.stringify(hit)) + 1;
         if (hits.length && bytes + size > FIND_LIMITS.part) break;
         bytes += size;

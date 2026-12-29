@@ -454,9 +454,10 @@ const hostRules = {
     fields: { sessionId: 'session' },
   },
   'term:facts': { owner: 'engine', action: 'type', on: 'fields', fields: { sessionId: 'session' } },
+  // It only changes what the sender's own search looks at.
   'term:cleared': {
     owner: 'engine',
-    action: 'type',
+    action: 'view',
     on: 'fields',
     fields: { sessionId: 'session' },
   },

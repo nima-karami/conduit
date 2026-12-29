@@ -247,6 +247,25 @@ describe('useFind', () => {
     expect(requests().slice(2)).toEqual([[null, 'stop']]);
   });
 
+  it('keeps the best 1,000 file names of a machine, also one that comes after that many', async () => {
+    const file = (rel: string, score: number): FindHit => ({
+      kind: 'files',
+      session: 's1',
+      root: '/w',
+      path: `/w/${rel}`,
+      rel,
+      score,
+    });
+    await show({ ...ask('ab', [null, BENCH]), kind: 'files' });
+    await wait(250);
+    await asked[1]?.answer({ hits: [file('elsewhere', 0)], end: 'all' });
+    await asked[0]?.answer({ hits: Array.from({ length: 1000 }, (_, i) => file(`weak ${i}`, 1)) });
+    await asked[2]?.answer({ hits: [file('exact', 9)], end: 'all' });
+    expect(texts()).toContain('exact');
+    expect(texts()).toContain('elsewhere');
+    expect([found.hits.length, found.partial, found.settled]).toEqual([1001, true, true]);
+  });
+
   it('says of an answer that breaks the maximums that the machine could not search', async () => {
     await show(ask('ab', [BENCH]));
     await wait(120);

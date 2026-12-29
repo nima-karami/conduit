@@ -284,6 +284,8 @@ runScenario('search-bar', async ({ page, log }) => {
     page.locator(`[data-agent-tree] .session[data-sessionid="${id}"][aria-current="true"]`);
   await inFront(agent).waitFor();
   assert((await tab('gamma.ts').count()) === 0, 'gamma.ts is not open yet');
+  // A field that is typed in keeps the keys to itself.
+  await blur();
   await page.keyboard.press('Control+P');
   await input.waitFor();
   await page.keyboard.type('~/gamma');

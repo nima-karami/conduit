@@ -116,6 +116,17 @@ describe('ScrollbackStore', () => {
     expect(writes).toHaveLength(1);
   });
 
+  it("drop forgets each asker's Clear mark", () => {
+    const { store } = harness();
+    store.append('a', 'one', undefined);
+    store.markCleared('a', 'local');
+    store.markCleared('a', 'from:sam');
+    expect(store.clearMark('a', 'from:sam')).toEqual({ at: 3, times: 1 });
+    store.drop('a');
+    expect(store.clearMark('a', 'local')).toBeUndefined();
+    expect(store.clearMark('a', 'from:sam')).toBeUndefined();
+  });
+
   it('drop forgets the ring and its pending write', () => {
     const { store, writes } = harness();
     store.append('s1', 'a', { cols: 80, rows: 24 });
