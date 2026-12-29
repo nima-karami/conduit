@@ -145,7 +145,7 @@ export async function startLiveNetworkCloud({
         skew: 0,
       }),
     );
-    const keys = await store.adopt(device.sub);
+    const keys = await store.adopt(device.sub, pair);
     let admission = unwrap(await requestAdmission(publicCloud, origin, keys));
     const api = createCloudCaller({
       origin,

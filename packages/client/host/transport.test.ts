@@ -3178,11 +3178,7 @@ describe('a code that is answered once and never again', () => {
 });
 it('goes on saying that remote access is off once the directory has said so', async () => {
   const s = setup();
-  const view = shared();
-  s.transport.refresh({
-    ...view,
-    machines: view.machines.map((m) => ({ ...m, remoteAccess: false })) as typeof view.machines,
-  });
+  s.transport.refresh({ machines: [{ ...entry, remoteAccess: false }], sessions: [] });
   const failed = s.transport.calls(machine).config({ op: 'launchers.rescan' });
   expect(await failed).toMatchObject({ message: 'Remote access is off on that machine' });
   s.transport.post({ ...start, sessionId });
