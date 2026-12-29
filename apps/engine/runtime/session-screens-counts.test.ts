@@ -1,3 +1,4 @@
+import { CELL_LENGTH } from '@conduit/workspace/terminal-memory';
 import { Terminal } from '@xterm/headless';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSessionScreens } from './session-screens';
@@ -77,11 +78,25 @@ describe('session screens and counted sequences', () => {
     expect((await s.snapshot('a'))?.lines[0]).toBe('on');
   });
 
-  it('do not repeat an over-long cell', async () => {
+  it('keep no links', async () => {
+    const write = vi.spyOn(Terminal.prototype, 'write');
     const s = createSessionScreens();
     s.start('a', 20, 3);
-    s.feed('a', `e${'\u0301'.repeat(100)}${CSI}40bz`);
+    s.feed('a', '\x1b]8;;https://example.com\x07text\x1b]8;;\x07');
+    expect((await s.snapshot('a'))?.lines[0]).toBe('text');
+    const links = Reflect.get(
+      Reflect.get(write.mock.contexts[0] as object, '_core'),
+      '_oscLinkService',
+    );
+    expect(links._dataByLinkId.size).toBe(0);
+  });
+
+  it('keep only the first marks of a cell', async () => {
+    const s = createSessionScreens();
+    s.start('a', 20, 3);
+    s.feed('a', `e${'\u0301'.repeat(100)}${CSI}4bz`);
     const snap = await s.snapshot('a');
-    expect(snap?.cursorX).toBe(2);
+    expect(snap?.cursorX).toBe(6);
+    expect(snap?.lines[0]?.length).toBeLessThanOrEqual(5 * CELL_LENGTH + 1);
   });
 });

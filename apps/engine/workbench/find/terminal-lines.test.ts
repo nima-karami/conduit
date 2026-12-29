@@ -22,6 +22,38 @@ it('replays each segment at its own size', async () => {
   expect(lines).toEqual(['one', '              far']);
 });
 
+it('cuts a count by the size that the terminal has after a resize', async () => {
+  const rows = Array.from({ length: 10 }, (_, i) => `r${i + 1}`).join('\r\n');
+  const lines = await linesOf([
+    { data: '', geometry: { cols: 80, rows: 4 } },
+    { data: `${rows}\x1b[H\x1b[8M`, geometry: { cols: 80, rows: 10 } },
+  ]);
+  expect(lines).toEqual(['r9', 'r10']);
+});
+
+it('keeps the lines of the terminals searched last, up to a total', async () => {
+  const replies: FromLinesWorker[] = [];
+  const handle = createLinesHandler((message) => {
+    if (!('begun' in message)) replies.push(message);
+  }, 25);
+  let id = 0;
+  const search = async (session: string, data?: string) => {
+    const ring = data === undefined ? {} : { ring: [{ data, geometry }] };
+    await handle({ type: 'search', id: ++id, session, ...ring, term: 'x' });
+    const last = replies.at(-1);
+    return last && 'matches' in last ? last.matches.length : last;
+  };
+  expect(await search('a', 'x23456789')).toBe(1);
+  expect(await search('b', 'x23456789')).toBe(1);
+  expect(await search('a')).toBe(1);
+  expect(await search('c', 'x23456789')).toBe(1);
+  expect(await search('a')).toBe(1);
+  expect(await search('b')).toEqual({ id, missing: true });
+  // Too long to keep, and searched all the same.
+  expect(await search('d', 'x2345678\r\n'.repeat(4))).toBe(4);
+  expect(await search('d')).toEqual({ id, missing: true });
+});
+
 it('keeps the history below a full-screen program, then the screen as it is now', async () => {
   const lines = await linesOf([
     { data: 'before\r\n\x1b[?1049h\x1b[Hfirst\x1b[2J\x1b[Hsecond', geometry },

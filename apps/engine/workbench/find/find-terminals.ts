@@ -75,6 +75,10 @@ const ANSWER_MS = 10_000;
 // Twice as long each time it fails again.
 const LEFT_OUT_MS = 60_000;
 const LEFT_OUT_MOST_MS = 15 * 60_000;
+// The same after new output: one that prints all the time would otherwise take its whole time from every search.
+const LEFT_OUT_ANYWAY_MS = 10_000;
+// A worker over it ends, and the terminal it was on fails.
+const WORKER_LIMITS = { maxOldGenerationSizeMb: 512 };
 
 /** Runs `over` after `ms`, unless what is already waiting for the loop answers first. Returns how to call it off. */
 function limit(ms: number, over: () => void): () => void {
@@ -96,8 +100,8 @@ interface Waiting {
   answer(found: TerminalFound): void;
   /** Fails this one, and leaves its ring out for a while. */
   giveUp(): void;
-  /** Sends it to the worker that now runs. */
-  send(): void;
+  /** Sends it to the worker that now runs. `gone`: that one no longer keeps its lines. */
+  send(gone?: boolean): void;
 }
 
 export function createTerminalSearch(d: {
@@ -106,7 +110,8 @@ export function createTerminalSearch(d: {
   start?: (entry: string) => LinesWorker;
   failed(): void;
 }): TerminalSearch {
-  const start = d.start ?? ((entry) => new Worker(entry) as LinesWorker);
+  const start =
+    d.start ?? ((entry) => new Worker(entry, { resourceLimits: WORKER_LIMITS }) as LinesWorker);
   let worker: LinesWorker | undefined;
   let closed = false;
   let next = 0;
@@ -115,10 +120,11 @@ export function createTerminalSearch(d: {
   const sent = new Map<string, TerminalRing['version']>();
   const keyOf = (session: string, part: RingPart) => `${part}\0${session}`;
   const waiting = new Map<number, Waiting>();
-  /** The output of each ring that ran out of time or ended the worker: it is left out until then, or until more. */
+  /** The output of each ring that ran out of time or ended the worker: it is left out until then, or for a
+   * shorter time once there is more. */
   const failing = new Map<
     string,
-    { output: TerminalRing['version']; times: number; until: number }
+    { output: TerminalRing['version']; times: number; until: number; anyway: number }
   >();
   /** Runs while the worker has something to begin and says nothing. */
   let unheard: (() => void) | undefined;
@@ -140,7 +146,8 @@ export function createTerminalSearch(d: {
     const before = failing.get(key);
     const times = before?.output === output ? before.times + 1 : 1;
     const ms = Math.min(LEFT_OUT_MS * 2 ** (times - 1), LEFT_OUT_MOST_MS);
-    failing.set(key, { output, times, until: Date.now() + ms });
+    const now = Date.now();
+    failing.set(key, { output, times, until: now + ms, anyway: now + LEFT_OUT_ANYWAY_MS });
   }
   function end() {
     clearTimeout(idle);
@@ -181,6 +188,7 @@ export function createTerminalSearch(d: {
       hear();
       const to = waiting.get(message.id);
       if ('begun' in message) to?.begin();
+      else if ('missing' in message) to?.send(true);
       else to?.answer('failed' in message ? null : message);
       listen();
     });
@@ -192,46 +200,60 @@ export function createTerminalSearch(d: {
 
   function post(
     session: string,
-    ring: TerminalRing,
+    first: TerminalRing,
     query: Parameters<TerminalSearch['search']>[2],
+    asker?: Asker,
   ): Promise<TerminalFound> {
     if (closed) return Promise.resolve(null);
-    const part = ring.part ?? 'all';
-    const key = keyOf(session, part);
-    const { version, output = version } = ring;
-    const failed = failing.get(key);
-    if (failed?.output === output && Date.now() < failed.until) return Promise.resolve(null);
+    const of = (ring: TerminalRing) => {
+      const { part = 'all', version, output = version } = ring;
+      return { ring, part, version, output, key: keyOf(session, part) };
+    };
+    let now = of(first);
+    const failed = failing.get(now.key);
+    if (failed && Date.now() < (failed.output === now.output ? failed.until : failed.anyway))
+      return Promise.resolve(null);
     clearTimeout(idle);
     return new Promise((resolve) => {
       const id = ++next;
       let callOff: (() => void) | undefined;
+      let posted = false;
       const answer = (found: TerminalFound) => {
         if (!waiting.delete(id)) return;
         callOff?.();
         if (!waiting.size) hear();
-        if (!found) sent.delete(key);
-        else if (failing.get(key)?.output === output) failing.delete(key);
+        if (!found) sent.delete(now.key);
+        else failing.delete(now.key);
         if (!waiting.size && worker) {
           clearTimeout(idle);
           idle = setTimeout(stop, IDLE_MS);
         }
         resolve(found);
       };
-      const send = () => {
+      const send = (gone = false) => {
         job.begun = false;
         callOff?.();
+        if (gone) sent.delete(now.key);
         try {
+          // Sent once more, it can have had output, or be hidden from them, since the first time.
+          if (posted && asker) {
+            const ring = asker.cancelled() ? null : asker.again();
+            if (!ring) return answer(nothing);
+            now = of(ring);
+            job.part = now.part;
+          }
+          const fresh = sent.get(now.key) !== now.version;
+          posted = true;
           const to = running();
-          const fresh = sent.get(key) !== version;
           to.postMessage({
             type: 'search',
             id,
             session,
-            part,
-            ...(fresh ? { ring: ring.segments() } : {}),
+            part: now.part,
+            ...(fresh ? { ring: now.ring.segments() } : {}),
             ...query,
           });
-          sent.set(key, version);
+          sent.set(now.key, now.version);
           listen();
         } catch {
           d.failed();
@@ -240,7 +262,7 @@ export function createTerminalSearch(d: {
       };
       const job: Waiting = {
         session,
-        part,
+        part: now.part,
         begin: () => {
           job.begun = true;
           callOff = limit(TERMINAL_MS, () => {
@@ -250,8 +272,8 @@ export function createTerminalSearch(d: {
         },
         answer,
         giveUp: () => {
-          leaveOut(key, output);
-          if (part === 'launch') leaveOut(keyOf(session, 'all'), output);
+          leaveOut(now.key, now.output);
+          if (now.part === 'launch') leaveOut(keyOf(session, 'all'), now.output);
           answer(null);
         },
         send,
@@ -267,12 +289,12 @@ export function createTerminalSearch(d: {
       const { person, cancelled, again } = asker;
       const before = turns.get(person);
       const found = !before
-        ? post(session, ring, query)
+        ? post(session, ring, query, asker)
         : before.then(() => {
             if (cancelled()) return nothing;
             try {
               const now = again();
-              return now ? post(session, now, query) : nothing;
+              return now ? post(session, now, query, asker) : nothing;
             } catch {
               // The error can quote the output. The asker counts the terminal as skipped.
               return null;
