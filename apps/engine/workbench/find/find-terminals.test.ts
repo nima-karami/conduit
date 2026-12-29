@@ -1,3 +1,6 @@
+import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
 import { MessageChannel, Worker } from 'node:worker_threads';
 import type { FindReply } from '@conduit/workspace/contracts/find';
 import type { SessionView } from '@conduit/workspace/contracts/server-protocol';
@@ -463,7 +466,14 @@ function held() {
     posted.mock.calls
       .map(([message]) => message)
       .reduce((id, m) => (m.type === 'search' && m.session === session ? m.id : id), 0);
-  return { search, answer, answerTo, begin, idOf, sessions };
+  /** The lines of this one are no longer kept. */
+  const miss = (id: number) => told({ id, missing: true });
+  /** What the last search posted hands over, if anything. */
+  const lastRing = () => {
+    const last = posted.mock.lastCall?.[0];
+    return last?.type === 'search' ? last.ring?.map(({ data }) => data).join('') : undefined;
+  };
+  return { search, answer, answerTo, begin, miss, idOf, sessions, lastRing };
 }
 
 /** A ring of one output, as someone with this Clear mark reads it. */
@@ -547,6 +557,90 @@ it('tries a terminal that failed again after a minute, then ever later, at most 
     expect(sessions(), `after ${seconds} s`).toHaveLength(before + 1);
   }
   search.close();
+});
+
+it('leaves a terminal that failed out for ten seconds, also after new output', async () => {
+  vi.useFakeTimers();
+  const { search, begin, answer, sessions } = held();
+  void search.search('slow', marked(1), query);
+  begin(1);
+  await vi.advanceTimersByTimeAsync(2100);
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(await search.search('slow', marked(2), query)).toBeNull();
+  expect(sessions()).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1100);
+  const later = search.search('slow', marked(3), query);
+  expect(sessions()).toHaveLength(2);
+  answer();
+  expect(await later).toMatchObject({ matches: [] });
+  // It did in time, so what comes next is searched at once.
+  void search.search('slow', marked(4), query);
+  expect(sessions()).toHaveLength(3);
+  search.close();
+});
+
+it('hands a terminal over again when its lines are no longer kept', async () => {
+  const { search, answer, miss, idOf, lastRing } = held();
+  const first = search.search('a', ring(1, 'x'), query);
+  answer();
+  await first;
+  const second = search.search('a', ring(1, 'x'), query);
+  expect(lastRing()).toBeUndefined();
+  miss(idOf('a'));
+  expect(lastRing()).toBe('x');
+  answer();
+  expect(await second).toMatchObject({ matches: [] });
+  search.close();
+});
+
+it('reads a terminal again when it goes to a new worker', async () => {
+  vi.useFakeTimers();
+  const { search, begin, answer, idOf, sessions, lastRing } = held();
+  let now: ReturnType<typeof ring> | null = ring(2, 'new');
+  const asker = (person: string) => ({ person, cancelled: () => false, again: () => now });
+  void search.search('slow', ring(1, 'x'), query, asker('sam'));
+  const waits = search.search('a', ring(1, 'old'), query, asker('alex'));
+  begin(1);
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(lastRing()).toBe('new');
+  answer();
+  await waits;
+  // Kept as what it is: the same version is not handed over again, and a newer one is.
+  const same = search.search('a', ring(2, 'new'), query);
+  expect(lastRing()).toBeUndefined();
+  answer();
+  await same;
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  now = null;
+  const before = sessions().length;
+  void search.search('other', ring(1, 'x'), query, asker('sam'));
+  const hidden = search.search('a', ring(3, 'x'), query, asker('alex'));
+  begin(idOf('other'));
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(await hidden).toEqual({ matches: [], more: false });
+  expect(sessions()).toHaveLength(before + 2);
+  search.close();
+});
+
+it('gives its worker a limit of memory', async () => {
+  const folder = fs.mkdtempSync(path.join(tmpdir(), 'conduit-find-'));
+  const entry = path.join(folder, 'worker.cjs');
+  fs.writeFileSync(
+    entry,
+    `const { parentPort, resourceLimits } = require('node:worker_threads');
+    parentPort.on('message', ({ id }) => {
+      const text = String(resourceLimits.maxOldGenerationSizeMb);
+      parentPort.postMessage({ id, matches: [{ text, at: [0, 1], sameBelow: 0 }], more: false });
+    });`,
+  );
+  const search = createTerminalSearch({ entry, failed: () => {} });
+  try {
+    expect(texts(await search.search('a', ring(1, 'x'), query))).toEqual(['512']);
+  } finally {
+    search.close();
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 it('does not count the time a terminal waits behind others against it', async () => {
@@ -747,7 +841,7 @@ const STUCK_ON_ONE = `
   });
 `;
 
-it('fails only the terminal that takes longer than its time, and leaves it out until new output', async () => {
+it('fails only the terminal that takes longer than its time, and leaves it out for a while', async () => {
   let started = 0;
   const search = createTerminalSearch({
     entry: STUCK_ON_ONE,
@@ -770,10 +864,10 @@ it('fails only the terminal that takes longer than its time, and leaves it out u
     expect(await search.search('stuck', ring(1, 'x'), query)).toBeNull();
     expect(await search.search('a', ring(1, 'x'), query)).toMatchObject(none);
     expect(started).toBe(2);
-    // New output: it is tried again.
+    // Also after new output, or one that prints all the time would take its 2 s from every search.
     expect(await search.search('stuck', ring(2, 'x'), query)).toBeNull();
     expect(await search.search('a', ring(1, 'x'), query)).toMatchObject(none);
-    expect(started).toBe(3);
+    expect(started).toBe(2);
   } finally {
     search.close();
   }
