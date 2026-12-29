@@ -32,9 +32,10 @@ writeFileSync(
   process.stdout.write(out + \`\\x1b[\${rows};1HSTATUS \${rows}\`);
 };
 process.stdin.setRawMode(true);
-process.stdin.on('data', () => {
+process.stdin.once('data', () => {
   process.stdout.write('\\x1b[?1049l');
-  process.exit();
+  process.stdin.setRawMode(false);
+  process.stdin.pause();
 });
 process.stdout.on('resize', draw);
 process.stdout.write('\\x1b[?1049h');
