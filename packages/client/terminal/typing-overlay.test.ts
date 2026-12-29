@@ -157,96 +157,138 @@ it('moves the letters with their cells when only the font size changes', async (
   t.dispose();
 });
 
-const RULE = '─'.repeat(20);
-/** An agent's box with `a` echoed in it, and a second letter on its way. */
+const box = (cols: number, text = '') => {
+  const rule = '─'.repeat(cols);
+  return `\x1b[H\x1b[2Jstep\r\n${rule}\r\n❯ ${text}\r\n${rule}\x1b[3;${3 + text.length}H`;
+};
+const paint = (rows: string) => `\x1b[H\x1b[2J${rows}`;
+const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** An agent's box with `a` echoed in it. `shown` has every text the layer had since then. */
 async function inBox() {
   const t = await setup();
-  await t.write(`\x1b[H\x1b[2Jstep\r\n${RULE}\r\n❯ \r\n${RULE}\x1b[3;3H`);
+  await t.write(box(20));
   t.type('a');
   t.typed();
   await t.write('a');
-  t.type('b');
-  expect(t.layer.textContent).toBe('b ');
-  return t;
+  const shown: string[] = [];
+  const watch = new MutationObserver(() => {
+    if (!t.layer.hidden) shown.push(t.layer.textContent ?? '');
+  });
+  watch.observe(t.layer, { attributes: true, childList: true });
+  return {
+    ...t,
+    shown,
+    stop() {
+      watch.disconnect();
+      t.dispose();
+    },
+  };
 }
+const shrink = (t: Awaited<ReturnType<typeof setup>>) => t.term.resize(16, 5);
 
-const WIDE = '─'.repeat(30);
-/** The machine's own picture comes in another size, as it does right after a terminal opens. */
-async function repaint(t: Awaited<ReturnType<typeof setup>>, rows: string) {
-  t.send({ t: 'snapshot', data: rows, cols: 30, rows: 8 } as TerminalEvent);
-  t.term.resize(30, 8);
-  await t.write(`\x1b[H\x1b[2J${rows}`);
-}
-
-it('keeps letters that are on their way when the terminal is painted in another size', async () => {
-  const t = await inBox();
-  await repaint(t, `more\r\nstep\r\n${WIDE}\r\n❯ a\r\n${WIDE}\x1b[4;4H`);
-  expect(t.layer.textContent).toBe('b ');
-  t.type('c');
-  expect(t.layer.textContent).toBe('bc ');
-  t.typed();
-  await t.write('bc');
-  expect(t.layer.hidden).toBe(true);
-  t.dispose();
-});
-
-const FOLDED = `step\r\n${RULE.slice(0, 20)}\r\n${RULE.slice(0, 10)}\r\n❯ a\r\n${RULE}\x1b[3;3H`;
-const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-it('keeps the letters unseen while the new size has the box folded, however late the agent is', async () => {
-  const t = await inBox();
-  await repaint(t, FOLDED);
-  expect(t.layer.hidden).toBe(true);
-  t.type('c');
-  await later(300);
-  expect(t.layer.hidden).toBe(true);
-  await t.write(`\x1b[H\x1b[2Jstep\r\n${WIDE}\r\n❯ a\r\n${WIDE}\x1b[3;4H`);
-  expect(t.layer.textContent).toBe('bc ');
-  t.dispose();
-});
-
-it('gives the letters up when the box does not come back', async () => {
-  const t = await inBox();
-  await repaint(t, FOLDED);
-  await later(2100);
-  await t.write(`\x1b[H\x1b[2Jstep\r\n${WIDE}\r\n❯ a\r\n${WIDE}\x1b[3;4H`);
-  expect(t.layer.hidden).toBe(true);
-  t.dispose();
-});
-
-it.each([
+const OTHERS = [
   ['a password question', 'Password: '],
   ['a menu', 'Allow this?\r\n❯ 1. Yes\r\n  2. No\x1b[2;3H'],
+  ['an empty row', 'Allow this?\r\n\r\n'],
+  ['an empty field', 'Name\r\n│      │\x1b[2;3H'],
   ['a shell', '$ '],
-  ['another agent', `${WIDE}\r\n> \r\n${WIDE}\x1b[2;3H`],
-])('never shows the letters again once %s came in place of the box', async (_, picture) => {
+  ['the box of another agent', `${'─'.repeat(16)}\r\n> \r\n${'─'.repeat(16)}\x1b[2;3H`],
+] as const;
+
+it.each(OTHERS)(
+  'never draws what was typed while %s was there instead of the box',
+  async (_, other) => {
+    const t = await inBox();
+    t.type('\r');
+    t.typed();
+    await t.write(paint(other));
+    for (const key of 'hunter') t.type(key);
+    t.typed();
+    await later(10);
+    await t.write(box(20));
+    await later(200);
+    await t.write(box(20));
+    expect(t.shown).toEqual([]);
+    t.stop();
+  },
+);
+
+it.each(OTHERS)(
+  'drops the letters at once when %s comes, however soon the box is back',
+  async (_, other) => {
+    const t = await inBox();
+    t.type('b');
+    await later(0);
+    t.shown.length = 0;
+    await t.write(paint(other));
+    t.type('p');
+    t.typed();
+    await later(40);
+    await t.write(box(20, 'a'));
+    await later(200);
+    await t.write(box(20, 'a'));
+    expect(t.shown).toEqual([]);
+    t.stop();
+  },
+);
+
+it.each(OTHERS)(
+  'never draws what was typed after a resize while %s was there',
+  async (_, other) => {
+    const t = await inBox();
+    t.type('b');
+    shrink(t);
+    expect(t.layer.hidden).toBe(true);
+    await later(0);
+    t.shown.length = 0;
+    t.type('c');
+    await t.write(paint(other));
+    for (const key of 'hunter') t.type(key);
+    t.typed();
+    await later(200);
+    await t.write(box(16, 'a'));
+    await later(200);
+    await t.write(box(16, 'a'));
+    expect(t.shown).toEqual([]);
+    t.stop();
+  },
+);
+
+it('never draws a letter without the ones that were dropped before it', async () => {
   const t = await inBox();
-  const shown = vi.fn();
-  const watch = new MutationObserver(() => t.layer.hidden || shown(t.layer.textContent));
-  await repaint(t, FOLDED);
-  watch.observe(t.layer, { attributes: true, childList: true });
-  await later(200);
-  await t.write(`\x1b[H\x1b[2J${picture}`);
+  t.type('b');
+  shrink(t);
+  await t.write(box(16, 'a'));
+  t.shown.length = 0;
   t.type('c');
-  t.typed();
   await later(150);
-  await t.write(`\x1b[H\x1b[2J${picture}`);
-  await t.write(`\x1b[H\x1b[2Jstep\r\n${WIDE}\r\n❯ a\r\n${WIDE}\x1b[3;4H`);
-  await later(50);
-  expect(shown).not.toHaveBeenCalled();
-  expect(t.layer.hidden).toBe(true);
-  watch.disconnect();
-  t.dispose();
+  t.typed();
+  await t.write(box(16, 'ab'));
+  await later(150);
+  expect(t.shown).toEqual([]);
+  await t.write(box(16, 'abc'));
+  t.type('d');
+  expect(t.layer.textContent).toBe('d ');
+  t.stop();
 });
 
-it('takes the letters back at once when the new picture asks something else', async () => {
+it('has the letters on the row of their box when its echo comes before the word that the machine has the key', async () => {
   const t = await inBox();
-  await repaint(t, 'Password: ');
-  expect(t.layer.hidden).toBe(true);
+  t.type('b');
   t.type('c');
-  expect(t.layer.hidden).toBe(true);
-  t.dispose();
+  const rule = '─'.repeat(20);
+  await t.write(paint(`more\r\nstep\r\n${rule}\r\n❯ ab\r\n${rule}\x1b[4;5H`));
+  expect(t.layer.hidden || t.layer.style.top === '60px').toBe(true);
+  t.stop();
 });
+
+/** The machine's own picture comes in another size, as it does right after a terminal opens. */
+async function repaint(t: Awaited<ReturnType<typeof setup>>, rows: string) {
+  t.send({ t: 'snapshot', data: rows, cols: 16, rows: 5 } as TerminalEvent);
+  shrink(t);
+  await t.write(paint(rows));
+}
 
 it('takes the letters back in a shell when it is painted anew', async () => {
   const t = await setup();
@@ -255,5 +297,21 @@ it('takes the letters back in a shell when it is painted anew', async () => {
   await repaint(t, '$ a');
   t.type('c');
   expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+it('draws letters in a shell again after one was typed during a resize', async () => {
+  const t = await setup();
+  await t.prove();
+  shrink(t);
+  t.type('b');
+  await t.write('');
+  t.typed();
+  await t.write('b');
+  t.type('c');
+  t.typed();
+  await t.write('c');
+  t.type('d');
+  expect(t.layer.textContent).toBe('d ');
   t.dispose();
 });

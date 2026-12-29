@@ -159,18 +159,18 @@ export function bindTypingOverlay(
     update();
   }
   function repainted() {
-    typing.repainted(performance.now());
+    typing.repainted();
+    line = null;
     update();
   }
   const off = events((event) => {
     switch (event.t) {
       case 'typing':
-        if (!line) return;
         typing.typed(event.data, event.seq, line);
         // Not `update`: it replaces the timer of what is due by now.
         return check();
       case 'typed':
-        if (line) typing.handled(event.seq, line, performance.now());
+        typing.handled(event.seq, line, performance.now());
         return check();
       case 'control':
         return event.you ? undefined : reset();

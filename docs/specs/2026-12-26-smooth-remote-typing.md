@@ -31,8 +31,9 @@ above other traffic between two machines.
 4. It never guesses past the start of what the person typed, near the right edge, or for letters wider than one cell. Those
    keys work as before, a round trip later.
 5. **What was typed never goes back while the program is only late.** Letters go when the program shows something else:
-   - at once when the cursor is no longer in the agent's input box, or another prompt stands there (a permission question, a
-     menu, a request for a password);
+   - at once and for good when the cursor is no longer in the agent's input box, or another prompt stands there (a permission
+     question, a menu, a request for a password). Nothing typed while the box is away is ever drawn, and what is typed next
+     waits until the program has shown a letter again;
    - within 120 ms when the line has another text;
    - when the line doesn't change at all, 5 s after the machine took the key in an agent's input box, and 300 ms after it
      everywhere else, where a program could be asking for a password.
@@ -43,12 +44,9 @@ above other traffic between two machines.
 6. The letters change together with the terminal's picture. While a program holds its redraw back (terminal mode 2026), both
    stay as they are. xterm shows what there is after one second if the program never ends the redraw.
 7. After a key nobody can foresee, or where a line wraps, Conduit guesses again once the line shows letters typed since then.
-8. Lost connection and lost control take all guesses back. So do a new snapshot and a resize, except in an agent's input box:
-   both come right after a terminal opens, while the first letters are on their way. There the letters stay if the new
-   picture still has their line. A person who types in that moment sees the letters vanish with the folded box, and come back
-   together as soon as the agent has drawn the box in its new size. After 2 s, or once anything else stands there, they are
-   given up and only the machine's own letters show. Keys the machine never took become unsent text, as before, and are never
-   sent again by themselves.
+8. Lost connection, lost control, a new snapshot and a resize take all guesses back. Keys the machine never took become unsent
+   text, as before, and are never sent again by themselves. A terminal opens in the other machine's size and then gets its
+   own, so a person who types at that moment sees the letters go, and come back when the agent has drawn them.
 9. A key is sent at once while fewer than four are under way. After that, keys of one kind (text, Backspace, arrows) wait
    together and leave as one message. **Enter never joins text**: agents take that for a paste and don't send it. Resizes and
    control keep their place among the keys.
@@ -78,8 +76,8 @@ The drawn letters are hidden from screen readers, which read the terminal itself
 - On the recordings, every key in Claude Code and Codex shows at once and equals the real line, also three answers behind.
 - In zsh the first letter waits, every later one shows, and none is wrong.
 - `test/e2e/scenarios/network/remote-typing.e2e.mjs`, with 400 ms added to the relay: letters show in the next frame, a held key
-  arrives whole, and a password is never drawn.
-
+  arrives whole, and a password is never drawn. What is typed while a terminal opens arrives once and whole, and no letter is
+  ever drawn outside the input line.
 - `typing-replay.test.ts` replays the recordings of working agents over slow, uneven and stalling links and looks at every
   frame: no letter goes back, and no frame shows a line nobody typed.
 
@@ -107,6 +105,7 @@ that took over the age of the oldest one; and a line taken for current 40 ms aft
   short there because of passwords (rule 5).
 - Letters that an agent hasn't shown when Enter is pressed can be gone for a moment, if its output stalls just then and nothing
   of the line had come back yet.
+- When an agent ends and leaves a shell in the same terminal, that shell shows letters only when the machine does.
 - An answer that takes an agent more than 5 s makes the letters jump back once.
 - After a wrapped line, letters wait for the machine until the next word has begun, as programs move whole words between rows.
 

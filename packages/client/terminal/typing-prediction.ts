@@ -28,11 +28,6 @@ const ECHO_MS = 300;
 const BOX_ECHO_MS = 5000;
 /** A redraw can arrive in pieces. */
 const REDRAW_MS = 120;
-/**
- * In another size an agent's box is folded until the agent has heard of it and drawn it again: a round trip, a redraw, and
- * up to a second in which xterm holds the picture back while redraws follow each other closely.
- */
-const REFIT_MS = 2000;
 /** After a key nobody can foresee, the line counts once the program had this long to redraw it. */
 const QUIET_MS = 40;
 /** How many answers tell how late this program is. */
@@ -62,9 +57,6 @@ function runEnd(cells: readonly string[], col: number) {
   while (end < cells.length && !(blank(cells[end]) && blank(cells[end + 1]))) end++;
   return end;
 }
-/** What is left of a box at the cursor when its rules wrap in a narrower terminal. Any text is something else. */
-const folded = (line: Line) =>
-  line.cells.every((cell) => blank(cell) || /[\u2500-\u257f]/.test(cell));
 function endOfText(cells: readonly string[]) {
   let end = cells.length;
   while (end > 0 && blank(cells[end - 1])) end--;
@@ -154,22 +146,16 @@ export function createTypingPrediction() {
   let barrier: Barrier | null = null;
   /** What the terminal shows, which may be in the middle of a redraw. */
   let seen: Line | null = null;
-  /** The agent asks something else where the person was typing. */
-  let elsewhere = false;
-  /** Until then a box that is gone may only be folded. */
-  let refitUntil = 0;
+  /** An agent's box was there and isn't now, or nobody knows yet what is. Nothing typed then is ever drawn. */
+  let away = false;
   /** How long the last answers took once the program had the key. */
   let lags: number[] = [];
 
   /** The picture on screen has the cursor in an agent's box, and no guess there was wrong. */
   const trusted = () => !!seen?.agentBox && !burned;
-  const shows = () => !elsewhere && (proven || (trusted() && steps.every(({ sure }) => sure)));
+  const shows = () => !away && (proven || (trusted() && steps.every(({ sure }) => sure)));
   const settled = () => Math.max(QUIET_MS, 2 * Math.max(0, ...lags));
   const patience = () => (seen?.agentBox ? BOX_ECHO_MS : ECHO_MS);
-
-  /** When a line that fits no guess ends them all. Until then letters are only kept, not shown, if it isn't the box. */
-  const oddUntil = (since: number) =>
-    Math.max(since + REDRAW_MS, elsewhere && seen && folded(seen) ? refitUntil : 0);
 
   function start(line: Line, typed = 0) {
     base = line;
@@ -213,13 +199,6 @@ export function createTypingPrediction() {
       step.handledAt = rest[i].handledAt ?? (step.seq <= handled ? now : null);
     });
   }
-  /** What follows the steps stays as it is. */
-  function rebase(line: Line, rest: readonly Step[], now: number) {
-    const held = barrier;
-    barrier = null;
-    replay(line, rest, now);
-    barrier ??= held;
-  }
   function wrong(line: Line, now: number) {
     const last = Math.max(handled, steps.at(-1)?.seq ?? 0);
     const unseen = steps.map(({ key }) => key);
@@ -235,14 +214,38 @@ export function createTypingPrediction() {
     base = null;
     barrier = null;
     lags = [];
-    refitUntil = 0;
     drop();
   }
   function drop() {
     steps = [];
     oddSince = null;
-    elsewhere = false;
     proven = false;
+  }
+  /** These are never drawn, and what is typed next waits until the program shows it, as they come out before it. */
+  function forget(keys: readonly Key[]) {
+    const last = keys.at(-1);
+    if (!last) return;
+    const letters = keys.filter(({ key }) => NARROW.test(key)).map(({ key }) => key);
+    if (letters.length > 0) burned = true;
+    barrier = {
+      seq: Math.max(last.seq, barrier?.seq ?? 0),
+      handledAt: null,
+      many: true,
+      after: [],
+      letter: false,
+      before: new Set([...(barrier?.before ?? []), ...letters]),
+      line: null,
+      since: 0,
+    };
+  }
+  /** The box is gone, whatever the reason. */
+  function leave() {
+    const open = [...steps, ...(barrier?.after ?? [])];
+    drop();
+    base = null;
+    if (barrier) barrier = { ...barrier, after: [], letter: false, line: null };
+    forget(open);
+    away = true;
   }
 
   /** The program is past the key nobody could foresee. Which of the later ones has it drawn? */
@@ -323,35 +326,41 @@ export function createTypingPrediction() {
   }
 
   function see(line: Line) {
-    // Whatever was echoed in the box says nothing about what asks for keys now.
-    if (seen?.agentBox && !line.agentBox) proven = false;
+    if (line.agentBox) {
+      away = false;
+    } else if (seen?.agentBox && !away) leave();
+    if (barrier && !base && !away) start(line);
     seen = line;
   }
   function check(line: Line, now: number) {
     see(line);
-    if (!base) return;
+    if (barrier && barrier.seq <= handled) barrier.handledAt ??= now;
+    if (away || !base) return;
     if (now < (steps[0]?.handledAt ?? now) + patience() && cursorLags(base, line)) return;
     const k = reached(base, line);
     if (k >= 0) {
       const step = steps[k];
       // The program was faster than the word that it has the key.
-      if (step.seq > handled) return;
+      if (step.seq > handled) {
+        base = { ...base, row: line.row };
+        return;
+      }
       if (steps.slice(0, k + 1).some(({ key }) => NARROW.test(key))) {
         proven = true;
         burned = false;
       }
       if (step.handledAt !== null) lags = [...lags, now - step.handledAt].slice(-LAGS);
       oddSince = null;
-      elsewhere = false;
-      return rebase(line, steps.slice(k + 1), now);
+      const held = barrier;
+      barrier = null;
+      replay(line, steps.slice(k + 1), now);
+      barrier ??= held;
+      return;
     }
     const passed = barrier && barrier.handledAt !== null ? barrier : null;
     if (same(base, line)) {
-      // In another width the letters wrap elsewhere.
-      if (base.cells.length !== line.cells.length) rebase(line, steps, now);
-      else base = { ...base, row: line.row };
+      base = { ...base, row: line.row };
       oddSince = null;
-      elsewhere = false;
       // Enter can bring the empty line back, and nothing tells that from an answer that is late.
       if (
         passed &&
@@ -391,16 +400,22 @@ export function createTypingPrediction() {
     } else if (steps.length === 0) return;
     oddSince ??= now;
     const prompt = Math.min(floor, line.cells.length);
-    elsewhere =
-      !!base.agentBox &&
-      !(line.agentBox && same({ ...base, col: prompt }, { ...line, col: prompt }));
-    if (now >= oddUntil(oddSince)) wrong(line, now);
+    if (
+      base.agentBox &&
+      !same({ ...base, col: prompt }, { ...line, col: Math.min(line.col, prompt) })
+    ) {
+      leave();
+      away = false;
+      return start(line);
+    }
+    if (now >= oddSince + REDRAW_MS) wrong(line, now);
   }
 
   return {
     /** `seq` counts everything typed so far, this included. */
-    typed(data: string, seq: number, line: Line) {
-      see(line);
+    typed(data: string, seq: number, line: Line | null) {
+      if (line) see(line);
+      if (!line || away) return forget(keysOf(data).map((key) => ({ key: key ?? '', seq })));
       if (!barrier && steps.length === 0) {
         if (!base || !same(base, line)) {
           if (base) proven = false;
@@ -410,22 +425,18 @@ export function createTypingPrediction() {
       for (const key of keysOf(data)) add(key, seq);
     },
     /** The machine has given the program everything up to `seq`. */
-    handled(seq: number, line: Line, now: number) {
+    handled(seq: number, line: Line | null, now: number) {
       handled = Math.max(handled, seq);
       for (const step of steps) if (step.seq <= handled) step.handledAt ??= now;
-      if (barrier && barrier.seq <= handled) barrier.handledAt ??= now;
-      check(line, now);
+      if (line) check(line, now);
     },
     /** The terminal has drawn something, or time has passed. */
     check,
     /** The keys were not delivered. */
     reset,
-    /**
-     * The screen is painted anew, perhaps in another size, as right after a terminal opens. Keys are still on their way:
-     * without them the next letters would be drawn as if these were never typed. A shell could ask for a password now.
-     */
-    repainted(now: number) {
-      if (base?.agentBox) refitUntil = now + REFIT_MS;
+    /** The screen is painted anew, perhaps in another size. Until it's drawn, nobody knows what is there. */
+    repainted() {
+      if (away || seen?.agentBox) leave();
       else reset();
     },
     /** When time alone can settle something, so `check` must be called then. Ask right after a `check`. */
@@ -436,7 +447,7 @@ export function createTypingPrediction() {
         if (barrier.line) times.push(Math.max(barrier.since, barrier.handledAt) + QUIET_MS);
       }
       if (steps.length > 0) {
-        if (oddSince !== null) times.push(oddUntil(oddSince));
+        if (oddSince !== null) times.push(oddSince + REDRAW_MS);
         else if (steps[0].handledAt !== null) times.push(steps[0].handledAt + patience());
       }
       // What has passed without settling anything waits for the program.

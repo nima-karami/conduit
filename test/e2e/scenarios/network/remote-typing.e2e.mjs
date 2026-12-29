@@ -9,10 +9,6 @@ const LATENCY_MS = 400;
 const PROOF_MS = 300;
 // Each way, while typing to an agent.
 const AGENT_RELAY_MS = 100;
-// The longest pause between two redraws of the agent below, and what it needs to draw one.
-const REDRAW_MS = 400 + 6;
-// xterm keeps the old picture this long when one redraw starts before the last is on screen.
-const HELD_MS = 1000;
 // Echoes each key as a shell does, and nothing at all while it asks for a password.
 const PROGRAM = String.raw`process.stdin.setRawMode(true);let line='',hidden=false;const out=s=>process.stdout.write(s);out('$ ');process.stdin.on('data',d=>{for(const c of d.toString()){if(c==='\r'){if(line==='login'){hidden=true;out('\r\nPassword: ')}else{out('\r\nGOT:'+(hidden?line.length:line)+'\r\n$ ');hidden=false}line=''}else if(c==='\x7f'){if(line){line=line.slice(0,-1);if(!hidden)out('\b \b')}}else if(c>=' '){line+=c;if(!hidden)out(c)}}})`;
 const LINE_EDITOR = {
@@ -51,20 +47,29 @@ function watchLine(id) {
   const layer = term.element.querySelector('.typing-overlay');
   const screen = term.element.querySelector('.xterm-screen');
   const seen = [];
-  /** A resize folds the box's rules, and no letter has a place until the agent has drawn the box again. */
-  const folds = [];
-  let foldedAt = null;
-  const line = { seen, folds, picture: '', received: '' };
-  term.onResize(() => {
-    foldedAt ??= performance.now();
-  });
-  window.__line = line;
-  const write = term.write.bind(term);
-  const decoder = new TextDecoder();
-  term.write = (data, done) => {
-    line.received += typeof data === 'string' ? data : decoder.decode(data, { stream: true });
-    write(data, done);
+  /** Letters over anything but the input line between its rules, which may still have another width. */
+  const astray = [];
+  /** What the line showed when the terminal changed its size. */
+  const resizes = [];
+  const line = { seen, astray, resizes, picture: '' };
+  /** For a case that failed: what the terminal has, which can be more than it shows. */
+  window.__state = () => {
+    const { active } = term.buffer;
+    const top = (rows) => rows.slice(0, 8).map((row) => row.trimEnd().slice(0, 60));
+    return {
+      shows: top(line.picture.split('\n')),
+      has: top(
+        Array.from({ length: term.rows }, (_, y) =>
+          active.getLine(active.viewportY + y).translateToString(),
+        ),
+      ),
+      held: term.modes.synchronizedOutputMode,
+      focused: document.activeElement === term.textarea,
+      last: seen.slice(-5),
+    };
   };
+  term.onResize(() => resizes.push(seen.at(-1)?.text ?? ''));
+  window.__line = line;
   // The buffer can be ahead of the picture, so there is nothing to see before xterm draws.
   let rows = null;
   term.onRender(() => {
@@ -76,17 +81,10 @@ function watchLine(id) {
   });
   const port = new MessageChannel();
   // After the frame's own callbacks, xterm's among them.
-  port.port1.onmessage = () => {
-    if (!rows) return;
+  port.port1.onmessage = ({ data }) => {
+    // Another font size since the frame began is not on screen before the next one.
+    if (!rows || data !== screen.clientHeight) return;
     const y = rows.findIndex((row) => row.startsWith('❯'));
-    if (foldedAt !== null) {
-      if (!window.__whole(rows, y, term.cols)) return;
-      folds.push({
-        ms: Math.round(performance.now() - foldedAt),
-        letters: seen.at(-1)?.text ?? '',
-      });
-      foldedAt = null;
-    }
     let text = rows[y] ?? '';
     if (!layer.hidden) {
       const top = Math.round(
@@ -96,14 +94,15 @@ function watchLine(id) {
         Number.parseFloat(layer.style.left) / (screen.clientWidth / term.cols),
       );
       const over = layer.textContent;
-      if (top === y) text = text.slice(0, left) + over + text.slice(left + over.length);
-      else text = `letters on row ${top}`;
+      if (top === y && [y - 1, y + 1].every((row) => rows[row]?.startsWith('─')))
+        text = text.slice(0, left) + over + text.slice(left + over.length);
+      else astray.push({ over, top, there: rows[top] });
     }
     const shown = { text: text.slice(2).trimEnd(), drawn: !layer.hidden };
     if (JSON.stringify(shown) !== JSON.stringify(seen.at(-1))) seen.push(shown);
   };
   const frame = () => {
-    port.port2.postMessage(0);
+    port.port2.postMessage(screen.clientHeight);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -263,24 +262,33 @@ try {
               screen.clientHeight <= pane.clientHeight &&
               screen.clientWidth <= pane.clientWidth &&
               window.__whole(rows, y, term.cols);
-            if (ready) window.__line.seen.length = window.__line.folds.length = 0;
+            if (ready) window.__line.seen.length = window.__line.resizes.length = 0;
             return ready;
           }, id);
         assert(await pollUntil(own, 15_000, 20), 'The terminal never got its own size');
       };
       await page.evaluate(`window.__whole = ${wholeBox}`);
       const TEXT = 'the quick brown fox jumps over it';
-      const typeAndCount = async () => {
+      const typeText = async () => {
         await page.keyboard.type(TEXT, { delay: 60 });
-        const all = () =>
-          page.evaluate((text) => window.__line.picture.includes(`❯ ${text}`), TEXT);
-        assert(await pollUntil(all, 15_000, 20), 'The agent never showed the whole text');
-        const { seen, folds } = await page.evaluate(() => window.__line);
+        const rowIs = (text) =>
+          page.evaluate(
+            (row) => window.__line.picture.split('\n').some((r) => r.trimEnd() === row),
+            `❯ ${text}`,
+          );
+        assert(await pollUntil(() => rowIs(TEXT), 15_000, 20), 'The agent never had just the text');
+        const line = await page.evaluate(() => window.__line);
+        assert.deepEqual(line.astray, [], 'Letters were drawn outside the input line');
+        return line;
+      };
+      const typeAndCount = async () => {
+        const { seen, resizes } = await typeText();
+        assert.deepEqual(resizes, [], 'The terminal changed its size again');
         const back = seen.filter(
           ({ text }, i) => !TEXT.startsWith(text) || text.length < (seen[i - 1]?.text.length ?? 0),
         );
         assert.deepEqual(back, [], `${back.length} steps back in ${TEXT.length} keys`);
-        return { seen, folds };
+        return seen;
       };
       cloud.delayRelay(AGENT_RELAY_MS);
 
@@ -290,25 +298,19 @@ try {
         phase(label);
         try {
           await page.evaluate(() => {
-            window.__line = undefined;
+            window.__line = window.__state = undefined;
           });
           await run();
         } catch (error) {
           console.error(`${label}:`, error);
+          console.error(await page.evaluate(() => window.__state?.()));
           failures.push(label);
-          const received = await page.evaluate(() => window.__line?.received ?? '');
-          const marks = received.split('\x1b[?2026h').length - 1;
-          console.error(
-            `The terminal received ${received.length} characters, ${marks} redraw marks`,
-          );
-          console.error(JSON.stringify(received.slice(0, 6000)));
         }
       };
 
       await attempt('nothing goes back in an agent that redraws all the time', async () => {
         await open(BUSY);
-        const { seen, folds } = await typeAndCount();
-        assert.deepEqual(folds, [], 'The terminal changed its size again');
+        const seen = await typeAndCount();
         assert(
           seen.some(({ drawn }) => drawn),
           'No letter was shown before the other computer had it',
@@ -317,36 +319,22 @@ try {
 
       await attempt('nothing goes back when the agent answers a second late', async () => {
         await open(LATE);
-        const { seen, folds } = await typeAndCount();
-        assert.deepEqual(folds, [], 'The terminal changed its size again');
+        const seen = await typeAndCount();
         assert(
           seen.some(({ drawn, text }) => drawn && text.length >= 10),
           'The letters waited for the late agent',
         );
       });
 
-      await attempt(
-        'letters typed while a terminal opens are all there once it has its size',
-        async () => {
-          let tested = false;
-          for (let n = 0; n < 5 && !tested; n++) {
-            await open(BUSY, { name: `e2e-opening-agent-${n}`, settled: false });
-            const { folds } = await typeAndCount();
-            const limit = 2 * AGENT_RELAY_MS + REDRAW_MS + HELD_MS;
-            for (const { ms } of folds) assert(ms <= limit, `No whole box for ${ms} ms`);
-            assert(
-              await page.evaluate(
-                (text) =>
-                  window.__line.picture.split('\n').some((row) => row.trimEnd() === `❯ ${text}`),
-                TEXT,
-              ),
-              'The agent got other text than was typed',
-            );
-            tested = folds.some(({ letters }) => letters !== '');
-          }
-          assert(tested, 'No terminal changed its size after the first letter');
-        },
-      );
+      await attempt('what is typed while a terminal opens arrives once and whole', async () => {
+        let tested = false;
+        for (let n = 0; n < 5 && !tested; n++) {
+          await open(BUSY, { name: `e2e-opening-agent-${n}`, settled: false });
+          const { resizes } = await typeText();
+          tested = resizes.some((text) => text !== '');
+        }
+        assert(tested, 'No terminal changed its size after the first letter');
+      });
 
       await attempt('letters go with the picture when an agent never ends its redraw', async () => {
         await open(LATE, { name: 'e2e-hanging-agent' });
@@ -360,6 +348,7 @@ try {
         );
         const { drawn } = await page.evaluate(() => window.__line.seen.at(-1));
         assert.equal(drawn, false, 'Letters were drawn over a question');
+        assert.deepEqual(await page.evaluate(() => window.__line.astray), []);
       });
       assert.deepEqual(failures, [], 'Cases failed; each is reported above');
     },
