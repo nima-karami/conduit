@@ -112,6 +112,9 @@ it('tells what is new, changed and gone, and nothing else', async () => {
   write('pkg/new.py', 'pkg/changed.py', 'notes.txt');
   fs.rmSync(at('pkg/gone.py'));
   fs.renameSync(at('moved'), at('there'));
+  // A Mac's file times have fractions of a millisecond and the clock has none, so a file from the look's own
+  // millisecond counts as changed after it and is told twice.
+  await wait(5);
   s.missed();
   await settled();
   expect(s.all()).toEqual([

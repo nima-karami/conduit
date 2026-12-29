@@ -33,6 +33,7 @@ describe.skipIf(process.platform !== 'darwin')('watchDir on a Mac', () => {
     open = [];
   });
   afterEach(() => {
+    vi.mocked(console.warn).mockRestore?.();
     for (const watch of open) watch.close();
     fs.rmSync(base, { recursive: true, force: true });
   });
@@ -98,11 +99,11 @@ describe.skipIf(process.platform !== 'darwin')('watchDir on a Mac', () => {
     const dir = folder('work');
     const { seen, gone } = watch(dir);
     await wait(500);
+    const helpers = vi.mocked(Worker).mock.instances.length;
     await vi.mocked(Worker).mock.instances.at(-1)?.terminate();
     await vi.waitFor(() => expect(seen).toContain(null));
     fs.writeFileSync(path.join(dir, 'before'), 'x');
     await vi.waitFor(() => expect(seen).toContain('before'), { timeout: 5000 });
-    const helpers = vi.mocked(Worker).mock.instances.length;
     await vi.waitFor(() => expect(vi.mocked(Worker).mock.instances.length).toBe(helpers + 1), {
       timeout: 5000,
     });
@@ -111,7 +112,6 @@ describe.skipIf(process.platform !== 'darwin')('watchDir on a Mac', () => {
     await vi.waitFor(() => expect(seen).toContain('after'), { timeout: 5000 });
     expect(warn).toHaveBeenCalledOnce();
     expect(gone).not.toHaveBeenCalled();
-    warn.mockRestore();
   }, 20_000);
 
   it('watches also when the program was moved or deleted while it runs', async () => {
@@ -131,7 +131,6 @@ describe.skipIf(process.platform !== 'darwin')('watchDir on a Mac', () => {
       expect(warn).not.toHaveBeenCalled();
     } finally {
       process.execPath = program;
-      warn.mockRestore();
     }
   }, 10_000);
 
