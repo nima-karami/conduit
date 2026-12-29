@@ -6,7 +6,8 @@ import type {
   McpInstallStatus,
 } from '@conduit/workspace/conduit-mcp/install-types';
 import type { PolicyTarget } from '@conduit/workspace/conduit-mcp/policy-types';
-import type { AskAnswer, McpUiState } from '@conduit/workspace/conduit-mcp/ui-types';
+import type { AskAnswer, McpUiState, QuietState } from '@conduit/workspace/conduit-mcp/ui-types';
+import type { MarkMessage } from '@conduit/workspace/contracts/attention';
 import type { LibraryPort } from '@conduit/workspace/contracts/library';
 import type {
   PendingAsk,
@@ -159,6 +160,10 @@ export interface ServerMcp {
   /** For the snapshot: answerable, not only displayable (F7). */
   pendingAsks(): PendingAsk[];
   uiState(): McpUiState;
+  quiet(): QuietState;
+  silenced(sessionId: string): void;
+  /** The bell's calls from another device of the owner, whom the workbench has checked. */
+  mark(message: MarkMessage, reply: (message: HostToWebview) => void): Promise<void>;
   /** After a server-settings change: tool lists and waiting asks re-resolve. */
   refresh(): void;
   setup: Pick<
@@ -495,6 +500,9 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
     askTargets: h.askTargets,
     pendingAsks: () => [...asks.values()],
     uiState: () => h.uiState(),
+    quiet: () => h.quiet(),
+    silenced: (sessionId) => h.silenced(sessionId),
+    mark: (message, reply) => h.handleRenderer(message, reply, NO_OWNER_WINDOW),
     refresh: () => h.refresh(),
 
     setup: {

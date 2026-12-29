@@ -33,8 +33,11 @@ function setup(answer: unknown = reply) {
       close() {},
     };
   });
+  const emitted: unknown[] = [];
   const session = createRemoteSession('m', { open } as unknown as RemotePeer, {
-    emit() {},
+    emit(message) {
+      emitted.push(message);
+    },
     owner: () => true,
     workbench() {},
     end() {},
@@ -55,7 +58,7 @@ function setup(answer: unknown = reply) {
       (value) => ({ value }),
       (error: unknown) => ({ code: error instanceof ChannelClosed ? error.code : error }),
     );
-  return { session, calls, open, channels, state, settle, asked, posted, find };
+  return { session, calls, open, channels, state, settle, asked, posted, find, emitted };
 }
 
 it('waits for the first state of a connection before it asks', async () => {
@@ -150,4 +153,34 @@ it.each([
   s.session.post({ type: 'term:cleared', sessionId: 't' });
   await s.settle();
   expect(s.posted().filter((type) => type === 'term:cleared')).toHaveLength(times);
+});
+
+it('sends the quieting calls only to a machine that says it takes them', async () => {
+  const t = setup();
+  const quiet = { type: 'attention:quiet', target: { sessionId: 's' }, until: null } as const;
+  void t.find();
+  await t.settle();
+  await t.state({ finds: true });
+  t.session.post(quiet);
+  t.session.post({ type: 'mcp:markRead', messageIds: ['m'] });
+  await t.settle();
+  expect(t.posted()).toEqual(['mcp:markRead']);
+  await t.state({ finds: true, quiets: true });
+  t.session.post(quiet);
+  await t.settle();
+  expect(t.posted()).toEqual(['mcp:markRead', 'attention:quiet']);
+});
+
+it('answers Mark all read for a machine that does not take it', async () => {
+  const t = setup();
+  void t.find();
+  await t.settle();
+  await t.state({ finds: true });
+  t.session.post({ type: 'mcp:markAllRead', requestId: 5, upTo: '2026-12-28T10:00:00.000Z' });
+  expect(t.emitted).toContainEqual({
+    type: 'mcp:markAllReadResult',
+    requestId: 5,
+    ok: false,
+    ids: [],
+  });
 });

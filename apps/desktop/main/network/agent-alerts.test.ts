@@ -234,3 +234,20 @@ describe('the directory main watches', () => {
     w.stop();
   });
 });
+
+it('wakes by itself to tell of a need whose snooze ended', () => {
+  vi.useFakeTimers({ now: 1_000 });
+  try {
+    const { alerts, deps } = setup();
+    alerts.quietThere({ [qualify(mac, 'one')]: 1_000 + 600_000 });
+    alerts.directory(directory({ state: 'needs_you', asks: 0 }), null);
+    vi.advanceTimersByTime(599_000);
+    expect(deps.show).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(deps.show).toHaveBeenCalledOnce();
+    alerts.closed();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

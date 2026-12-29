@@ -332,4 +332,8 @@ export interface McpAttentionItem {
   threadId: string | null;
   messageId: string | null;
   at: string;
+  /** Absent from an engine that doesn't say. */
+  urgent?: boolean;
+  /** For a message to me: the sessions that sent what is unread, so that muting an agent reaches it. */
+  senders?: string[];
 }

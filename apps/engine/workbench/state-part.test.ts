@@ -98,6 +98,7 @@ function sampleMcpState() {
       ],
     },
     policy: { ...emptyPolicyUi(), editToken: 'private' },
+    quiet: { sessions: { one: 'muted' }, threads: { 'private-thread': 'muted' } },
   };
   return { ...state, extra: 'not listed' };
 }
@@ -152,6 +153,7 @@ it('sends setup information and requests to the owner on connect, leaving unlist
     notConnected: { one: { launch: 1 } },
     youUnread: 34,
     waitingAsks: 3,
+    quiet: { sessions: { one: 'muted' } },
   });
   expect(state?.requests.ended[0].answer?.answeredBy).toEqual({ kind: 'you', windowId: null });
   expect(state?.requests.open).toHaveLength(4);
@@ -173,6 +175,7 @@ it.each(['view', 'control'] as const)(
     expect(state?.requests.open.map((row) => row.id)).toEqual(level === 'view' ? [] : ['one']);
     if (level === 'control')
       expect(state?.requests.open[0]).toMatchObject({ lead: null, thread: null });
+    expect(state).not.toHaveProperty('quiet');
     expect(JSON.stringify(state)).not.toMatch(/hidden|private|not listed|Linked machine/);
   },
 );

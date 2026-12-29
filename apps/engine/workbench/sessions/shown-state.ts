@@ -110,6 +110,7 @@ export function shownState(
     terminalSubmit: true,
     readsAhead: true,
     finds: true,
+    quiets: true,
     windowsPty: all.windowsPty,
     windowFocus: true,
     projects: all.projects

@@ -123,7 +123,9 @@ export function startTrayChannel(options: TrayChannelOptions): {
         needs = {
           openRequests: message.state.requests.open,
           waitingAsks: message.state.waitingAsks,
+          awaitingApproval: message.state.awaitingApproval,
           attention: message.state.attention,
+          quiet: message.state.quiet,
         };
         recompute(false);
       }

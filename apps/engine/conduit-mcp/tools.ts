@@ -620,6 +620,9 @@ export function createToolHandlers(deps: ToolDeps): ToolHandlers {
         deps.onThreadLimit(a.threadId, caller.handle);
         return fail('thread_limit', `thread paused after ${THREAD_AGENT_LIMIT} agent messages`);
       }
+      // Stamped as it is stored: a time from before the attachments were read could be older than what
+      // a window had shown, and Mark all read goes by it.
+      msg.sentAt = deps.now().toISOString();
       const appended = await deps.store.append(msg, blobs);
       if (!appended.ok) return appended;
       const outcomes = remote.length > 0 ? deps.enqueueRemote(msg, remote, snapshots) : [];

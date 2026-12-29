@@ -180,6 +180,7 @@ describe('ServerAttention', () => {
       completedRun: true,
       attentionReason: null,
       completions: 1,
+      episode: expect.any(Number),
     });
     status({ state: 'idle' });
     expect(edges).toEqual([{ sessionId: 'a', kind: 'run-end' }]);
@@ -717,5 +718,106 @@ describe('ServerAttention — stuck screens (CON-151)', () => {
     attention.setStuck('a', null);
     attention.setStuck('a', null);
     expect(changes).toBe(3);
+  });
+});
+
+describe('ServerAttention: the number of a finish and of a ring', () => {
+  const seen = (episode: number | undefined) => attention.seen('a', episode ?? 0);
+  const finish = () => {
+    status({ state: 'working' });
+    status({ state: 'done' });
+  };
+  const ring = () => data('\x07');
+
+  it('numbers each finish, and marks it seen only for its current number', () => {
+    setup();
+    expect(attention.statusOf('a').episode).toBeUndefined();
+    finish();
+    const first = attention.statusOf('a').episode;
+    finish();
+    const second = attention.statusOf('a').episode;
+    expect(second).toBeGreaterThan(first ?? 0);
+    seen(first);
+    expect(attention.statusOf('a').seenCompletions).toBeUndefined();
+    seen(second);
+    expect(attention.statusOf('a')).toMatchObject({ completions: 2, seenCompletions: 2 });
+  });
+
+  it('numbers each ring, and tells that a bell that rang again has a new one', () => {
+    setup();
+    ring();
+    const first = attention.statusOf('a').episode;
+    const changed = vi.fn();
+    attention.onChange(changed);
+    now += 1000;
+    ring();
+    expect(attention.statusOf('a').episode).toBeGreaterThan(first ?? 0);
+    expect(changed).toHaveBeenCalled();
+    seen(first);
+    expect(attention.statusOf('a').attentionReason).toBe('bell');
+    seen(attention.statusOf('a').episode);
+    expect(attention.statusOf('a').attentionReason).toBeNull();
+  });
+
+  it('never clears blocked or stuck', () => {
+    setup();
+    finish();
+    status({ state: 'blocked', kind: 'permission' });
+    seen(attention.statusOf('a').episode);
+    expect(attention.statusOf('a').attentionReason).toBe('blocked');
+    attention.setStuck('a', { kind: 'usage-limit', reason: 'Usage limit' });
+    seen(attention.statusOf('a').episode);
+    expect(attention.statusOf('a').attentionReason).toBe('stuck');
+  });
+
+  it('skips an unknown agent and forgets with its session', () => {
+    setup();
+    attention.seen('nobody', 1);
+    finish();
+    seen(attention.statusOf('a').episode);
+    attention.forgetSession('a');
+    expect(attention.statusOf('a').episode).toBeUndefined();
+    expect(attention.statusOf('a').seenCompletions).toBeUndefined();
+  });
+});
+
+describe('ServerAttention: episode numbers', () => {
+  it('start from the time the engine started, so a mark held over a restart names nothing', () => {
+    now = 5_000_000;
+    const listeners = new Set<(e: RuntimeEvent) => void>();
+    const later = new ServerAttention({
+      runtime: {
+        on: (l) => {
+          listeners.add(l);
+          return () => listeners.delete(l);
+        },
+      },
+      now: () => now,
+      sweepMs: 1_000_000,
+    });
+    for (const l of listeners) {
+      l({ type: 'spawned', sessionId: 'a', generation: 1, size: { cols: 80, rows: 24 } });
+      l({ type: 'status', sessionId: 'a', status: { state: 'working' } });
+      l({ type: 'status', sessionId: 'a', status: { state: 'idle' } });
+    }
+    expect(later.statusOf('a').episode).toBe(5_000_001);
+    later.dispose();
+  });
+});
+
+describe('ServerAttention — a program that never stops ringing', () => {
+  it('tells of it once a second at most', () => {
+    setup();
+    const changed = vi.fn();
+    attention.onChange(changed);
+    for (let ms = 0; ms < 10_000; ms += 5) {
+      at(100_000 + ms);
+      data('\x07');
+    }
+    expect(changed.mock.calls.length).toBeLessThanOrEqual(12);
+    const episode = attention.statusOf('a').episode as number;
+    at(120_000);
+    data('\x07');
+    expect(attention.statusOf('a').episode).toBe(episode + 1);
   });
 });

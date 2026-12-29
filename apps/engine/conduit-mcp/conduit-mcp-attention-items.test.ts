@@ -26,7 +26,7 @@ const urgent: AttentionEvent = {
 };
 const unsent: AttentionEvent = {
   t: 'raise',
-  raise: { kind: 'unsent-notice', handle: H },
+  raise: { kind: 'unsent-notice', handle: H, urgent: false },
   sessionId: 's2',
   threadId: null,
   at: AT,
@@ -146,7 +146,7 @@ describe('reduceAttention', () => {
   it('session-gone drops all for the handle', () => {
     const other: AttentionEvent = {
       ...unsent,
-      raise: { kind: 'unsent-notice', handle: 'claude-1' },
+      raise: { kind: 'unsent-notice', handle: 'claude-1', urgent: false },
     };
     const items = run([urgent, unsent, renotice, other, { t: 'session-gone', handle: H }]);
     expect(items.map((i) => i.handle)).toEqual(['claude-1']);
@@ -186,6 +186,7 @@ describe('youAttention', () => {
         threadId: 't_1',
         messageId: null,
         at: AT,
+        urgent: false,
       },
       expect.objectContaining({ id: 'message-to-you:you:t_3', threadId: 't_3' }),
     ]);
@@ -202,4 +203,32 @@ describe('youAttention', () => {
       'message-to-you:you:t_late',
     ]);
   });
+});
+
+describe('reduceAttention: dismiss', () => {
+  const items = run([urgent, unsent, renotice, paused]);
+  const all = items.map((i) => i.id);
+
+  it('takes only a notice that was not sent and a message an agent did not read', () => {
+    const left = reduceAttention(items, { t: 'dismiss', itemIds: all });
+    expect(left.map((i) => i.reason)).toEqual(['urgent-waiting', 'thread-paused']);
+  });
+
+  it('leaves what it was not asked about', () => {
+    expect(reduceAttention(items, { t: 'dismiss', itemIds: ['nothing'] })).toEqual(items);
+  });
+});
+
+it('turns a standing unsent notice urgent when an urgent message joins it', () => {
+  const raise = (urgent: boolean) =>
+    ({
+      t: 'raise',
+      raise: { kind: 'unsent-notice', handle: 'codex-2', urgent },
+      sessionId: 's2',
+      threadId: null,
+      at: '2026-12-28T00:00:00.000Z',
+    }) as const;
+  const items = reduceAttention(reduceAttention([], raise(false)), raise(true));
+  expect(items).toMatchObject([{ reason: 'unsent-notice', urgent: true }]);
+  expect(reduceAttention(items, raise(false))[0]?.urgent).toBe(true);
 });

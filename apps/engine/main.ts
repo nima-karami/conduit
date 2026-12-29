@@ -256,7 +256,9 @@ export async function runServer(
                 needs: {
                   openRequests: snap.mcp.requests.open,
                   waitingAsks: snap.mcp.waitingAsks,
+                  awaitingApproval: snap.mcp.awaitingApproval,
                   attention: snap.mcp.attention,
+                  quiet: snap.mcp.quiet,
                 },
                 health: shell.lifecycle.runtime.state,
               };

@@ -321,3 +321,10 @@ it('omits age for an older peer until its first observed state change', () => {
   expect(changed.stateSince.remote).toBe(2_000);
   expect(formatStateAge(changed.stateSince.remote, 3_000, true)).toBe('<1m');
 });
+
+describe('a finish seen on another device', () => {
+  it('is no longer new here, until the next one', () => {
+    expect(agentOwnState(S('a', { completions: 2, seenCompletions: 2 }), 0, false)).toBe('idle');
+    expect(agentOwnState(S('a', { completions: 3, seenCompletions: 2 }), 0, false)).toBe('done');
+  });
+});

@@ -225,6 +225,8 @@ export interface AttentionPort
    */
   setResumeIssue(sessionId: string, reason: string | null): void;
   recordInput(sessionId: string, now: number): void;
+  /** A person saw the finish or ring with this number. Another number is left alone. */
+  seen(sessionId: string, episode: number): void;
   clearAll(): void;
   onEdge(listener: (edge: AttentionEdge) => void): () => void;
   /** Any statusOf field changed for some session: compose re-sends `sessions.changed`. */

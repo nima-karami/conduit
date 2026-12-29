@@ -123,3 +123,40 @@ it('opens the agent from its alert, with its question unless it only finished', 
   changed();
   expect(openAgent).toHaveBeenLastCalledWith(qualify(mac, 'one'), true);
 });
+
+it('tells of a need when its snooze ends, with no new directory', () => {
+  vi.useFakeTimers({ now: 1_000 });
+  try {
+    let current = directory('owner', 0);
+    let changed = () => {};
+    const show = vi.fn();
+    const quiet = { sessions: { [qualify(mac, 'one')]: 1_000 + 600_000 }, threads: {} };
+    const stop = watchAgentAlerts(
+      {
+        thisMachine: null,
+        status: () => 'online',
+        directory: () => current,
+        subscribe(cb) {
+          changed = cb;
+          return () => {};
+        },
+      },
+      show,
+      vi.fn(),
+      vi.fn(),
+      () => quiet,
+    );
+    current = {
+      ...current,
+      sessions: current.sessions.map((row) => ({ ...row, state: 'needs_you', asks: 0 })),
+    };
+    changed();
+    expect(show).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(600_000);
+    expect(show).toHaveBeenCalledOnce();
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

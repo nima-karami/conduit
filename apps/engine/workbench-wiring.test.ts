@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { NodeHcClient } from '../../packages/workspace/hc-client';
 import { instanceNames } from '../../packages/workspace/runtime/instance-names';
 import { testTempDir } from '../../test/helpers/temp-roots';
+import type { AttentionEdge } from './contracts/server-ports';
 import { FakeHc } from './hc-client/testing/fake-hc';
 import { createServices } from './services';
 
@@ -72,6 +73,7 @@ vi.mock('./workbench/module', async (original) => {
 
 it("tells the owner's other devices about a change to the spaces to the agents and to what they ask", async () => {
   const userData = testTempDir('workbench-wiring-');
+  const emitted = vi.fn();
   const fake = new FakeHc();
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const services = createServices({
@@ -91,7 +93,7 @@ it("tells the owner's other devices about a change to the spaces to the agents a
     hc: new NodeHcClient({ connect: () => fake.openClient(), log: () => {} }),
     startCore: async () => {},
     shim: { execPath: process.execPath, shimPath: join(userData, 'shim.cjs') },
-    emit: () => {},
+    emit: emitted,
     emitTo: async () => true,
     stopping: () => false,
     onHealth: () => {},
@@ -177,6 +179,57 @@ it("tells the owner's other devices about a change to the spaces to the agents a
     expect(asks.changed).toHaveBeenLastCalledWith([]);
     expect(reported()).toEqual(before);
     expect(relay.asked).toHaveBeenCalledTimes(3);
+    const { statusOf } = services.attention;
+    const attentionIs = (attentionReason: 'bell' | 'blocked') =>
+      vi.spyOn(services.attention, 'statusOf').mockImplementation((id) => ({
+        ...statusOf.call(services.attention, id),
+        busy: false,
+        attentionReason,
+      }));
+    // A ring is news: another machine counts only what needs the person.
+    attentionIs('bell');
+    expect(reported()).toEqual(['idle']);
+    attentionIs('blocked');
+    expect(reported()).toEqual(['needs_you']);
+
+    // An agent that rang is still in the middle of its task: moving it asks first.
+    const made = await dispatch('sessions.create', {
+      agentId: 'custom:mine',
+      home: userData,
+      background: true,
+    });
+    if (!('result' in made)) throw new Error(JSON.stringify(made));
+    const child = (made.result as { sessionId: string }).sessionId;
+    vi.mocked(services.attention.statusOf).mockRestore();
+    const move = (parentId: string | null) =>
+      dispatch('sessions.reparent', { sessionIds: [child], parentId });
+    expect(await move(sessionId)).toMatchObject({ result: { ok: true } });
+    expect(await dispatch('sessions.start', { sessionId: child })).toMatchObject({
+      result: { ok: true },
+    });
+    attentionIs('bell');
+    expect(await move(null)).toMatchObject({ result: { ok: false, reason: 'busy' } });
+    vi.mocked(services.attention.statusOf).mockRestore();
+
+    // Muting silences the sound of a finished run, never of an agent that is blocked.
+    const runEnd = () => {
+      emitted.mockClear();
+      (services.attention as unknown as { edge(e: AttentionEdge): void }).edge({
+        sessionId,
+        kind: 'run-end',
+      });
+      return emitted.mock.calls.filter(([type]) => type === 'attention.edge').length;
+    };
+    expect(runEnd()).toBe(1);
+    await dispatch('mcp.fromRenderer', {
+      windowId: 1,
+      message: { type: 'attention:quiet', target: { sessionId }, until: 'muted' },
+    });
+    expect(runEnd()).toBe(0);
+    attentionIs('blocked');
+    expect(runEnd()).toBe(1);
+    vi.mocked(services.attention.statusOf).mockRestore();
+
     const ended = {
       type: 'mcp:askClosed',
       askId: 'a',

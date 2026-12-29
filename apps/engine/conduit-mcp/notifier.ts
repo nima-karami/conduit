@@ -21,7 +21,8 @@ export const QUEUED_NOTICE_STALE_MS = 300_000;
 
 export type AttentionRaise =
   | { kind: 'urgent-waiting'; handle: Handle; messageId: string }
-  | { kind: 'unsent-notice'; handle: Handle }
+  /** `urgent`: one of the messages it covers is. */
+  | { kind: 'unsent-notice'; handle: Handle; urgent: boolean }
   | { kind: 'unread-after-renotice'; handle: Handle; messageId: string };
 export interface NotifierSession {
   sessionId: string;
@@ -49,11 +50,16 @@ export interface NotifierDeps {
 export interface Notifier {
   tick(): Promise<void>;
   forget(sessionId: string): void;
+  /** Every try raises an unsent notice anew, so dismissing one has to be remembered here. */
+  dismissUnsent(sessionId: string, handle: Handle): void;
+  /** Its unsent notice went by itself, as by typing: the next one is a new one. */
+  noticeGone(handle: Handle): void;
   /** Per-message ids held across ticks. Exists so a test can catch a leak. */
   trackedIds(): number;
 }
 
 interface SessionState {
+  handle: Handle;
   busy: boolean;
   busyRoseAt: number;
   lastNoticeAt: number;
@@ -63,6 +69,9 @@ interface SessionState {
   /** Escalated to the human after the re-notice; never due again. */
   exhausted: Set<string>;
   urgentRaised: Set<string>;
+  /** Messages a notice that wasn't sent was raised about, and those of them the person dismissed. */
+  unsent: Set<string>;
+  dismissed: Set<string>;
 }
 
 export function createNotifier(deps: NotifierDeps, opts: { rearmAll: boolean }): Notifier {
@@ -72,6 +81,7 @@ export function createNotifier(deps: NotifierDeps, opts: { rearmAll: boolean }):
     let st = sessions.get(s.sessionId);
     if (!st) {
       st = {
+        handle: s.handle,
         busy: false,
         busyRoseAt: Number.NEGATIVE_INFINITY,
         lastNoticeAt: Number.NEGATIVE_INFINITY,
@@ -79,6 +89,8 @@ export function createNotifier(deps: NotifierDeps, opts: { rearmAll: boolean }):
         armed: new Set(),
         exhausted: new Set(),
         urgentRaised: new Set(),
+        unsent: new Set(),
+        dismissed: new Set(),
       };
       sessions.set(s.sessionId, st);
       // After a host restart, a notice already typed may never have been acted on.
@@ -102,7 +114,7 @@ export function createNotifier(deps: NotifierDeps, opts: { rearmAll: boolean }):
     st: SessionState,
   ): Promise<void> {
     const live = new Set(pending.map((m) => m.messageId));
-    for (const ids of [st.armed, st.exhausted, st.urgentRaised]) {
+    for (const ids of [st.armed, st.exhausted, st.urgentRaised, st.unsent, st.dismissed]) {
       for (const id of ids) if (!live.has(id)) ids.delete(id);
     }
     const now = deps.now();
@@ -184,8 +196,13 @@ export function createNotifier(deps: NotifierDeps, opts: { rearmAll: boolean }):
         }
       },
     );
-    if (outcome === 'withheld' && sessions.get(s.sessionId) === st) {
-      deps.raise({ kind: 'unsent-notice', handle: s.handle });
+    const untold = due.some((m) => !st.dismissed.has(m.messageId));
+    if (outcome === 'withheld' && sessions.get(s.sessionId) === st && untold) {
+      // A notice still standing is about what it was first raised for, not what came since.
+      const stands = deps.pending(s.handle).some((m) => st.unsent.has(m.messageId));
+      if (!stands) for (const m of due) st.unsent.add(m.messageId);
+      const urgent = due.some((m) => m.priority === 'urgent');
+      deps.raise({ kind: 'unsent-notice', handle: s.handle, urgent });
     }
   }
 
@@ -204,13 +221,29 @@ export function createNotifier(deps: NotifierDeps, opts: { rearmAll: boolean }):
       });
       await Promise.all(runs);
     },
+    dismissUnsent(sessionId, handle) {
+      const st = sessions.get(sessionId);
+      if (!st) return;
+      // What came after the notice wasn't looked at, and an urgent message needs the person.
+      for (const m of deps.pending(handle))
+        if (st.unsent.has(m.messageId) && m.priority !== 'urgent') st.dismissed.add(m.messageId);
+      st.unsent.clear();
+    },
+    noticeGone(handle) {
+      for (const st of sessions.values()) if (st.handle === handle) st.unsent.clear();
+    },
     forget(sessionId) {
       sessions.delete(sessionId);
     },
     trackedIds() {
       let n = 0;
       for (const st of sessions.values())
-        n += st.armed.size + st.exhausted.size + st.urgentRaised.size;
+        n +=
+          st.armed.size +
+          st.exhausted.size +
+          st.urgentRaised.size +
+          st.unsent.size +
+          st.dismissed.size;
       return n;
     },
   };

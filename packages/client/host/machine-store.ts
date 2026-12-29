@@ -25,7 +25,10 @@ export function subscribeMachineBack(listener: (machine: string) => void) {
 }
 
 // A reconnect alone cannot make an old snapshot fresh.
-export function createMachineStore<T>(publish: (values: T[], stale: ReadonlySet<string>) => void) {
+/** `ids` names the machine of each value, null for this one. */
+export function createMachineStore<T>(
+  publish: (values: T[], stale: ReadonlySet<string>, ids: (string | null)[]) => void,
+) {
   const snapshots = new Map<string | null, T>();
   const stale = new Set<string>();
   function notify() {
@@ -35,6 +38,7 @@ export function createMachineStore<T>(publish: (values: T[], stale: ReadonlySet<
     publish(
       ordered.map(([, value]) => value),
       new Set(stale),
+      ordered.map(([id]) => id),
     );
   }
   listeners.add((machine, status) => {

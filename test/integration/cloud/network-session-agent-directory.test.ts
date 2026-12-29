@@ -151,6 +151,10 @@ it('tells only its owner how many questions wait on a machine, and no viewer tho
   expect((await give('control')).ok).toBe(true);
   expect(await machineRow(b)).not.toHaveProperty('asks');
   expect(await sessionRow()).toMatchObject({ asks: 2 });
+  // A zero says that nothing is asked of the owner, so it is passed on as it is.
+  const quiet = report.sessions.map((row) => ({ ...row, asks: 0 }));
+  expect((await a.engine('POST heartbeat', { ...report, sessions: quiet })).ok).toBe(true);
+  expect(await sessionRow()).toMatchObject({ asks: 0 });
 });
 
 it("a machine's report reads only the shares that can concern it", async () => {

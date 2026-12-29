@@ -38,8 +38,10 @@ import type {
   McpThreadView,
   McpUiAction,
   McpUiState,
+  QuietState,
 } from './conduit-mcp/ui-types';
 import type { ResolveConversationResume } from './contracts/agent-identity';
+import type { MarkMessage } from './contracts/attention';
 import type { DisplayFacts } from './contracts/frames';
 import type { LibraryUiState } from './contracts/library';
 import type { LoadTimes } from './contracts/load-times';
@@ -537,6 +539,8 @@ export type HostToWebview =
       readsAhead?: true;
       /** The remote Engine answers the call `find`. */
       finds?: true;
+      /** The remote Engine takes `mcp:markAllRead`, `attention:seen`, `mcp:dismissItems` and `attention:quiet`. */
+      quiets?: true;
       /** The pseudoconsole of a remote Engine's terminals, null where it has none. An older one says nothing. */
       windowsPty?: WindowsPtyInfo | null;
       /** The remote Engine shows an agent's work in this window once it has sent `window:focus`. */
@@ -731,6 +735,8 @@ export type HostToWebview =
   | { type: 'config:changed'; revs: Partial<Record<ConfigArea, string>> }
   | { type: 'mcp:state'; state: McpUiState }
   | { type: 'mcp:personMessageResult'; requestId: string; result: CallOutcome }
+  /** `ids` are the messages marked read; none where `ok` is false. */
+  | { type: 'mcp:markAllReadResult'; requestId: number; ok: boolean; ids: string[] }
   | { type: 'mcp:requestResult'; requestId: string; result: RequestAnswerResult }
   | {
       type: 'mcp:permissionResult';
@@ -1436,7 +1442,7 @@ export type WebviewToHost =
       command: PersonMessageCommand;
     }
   | { type: 'mcp:thread:get'; requestId: number; threadId: string }
-  | { type: 'mcp:markRead'; messageIds: string[] }
+  | MarkMessage
   | { type: 'mcp:allowMore'; threadId: string }
   | { type: 'mcp:pause'; sessionId: string; paused: boolean }
   | { type: 'mcp:attachment:get'; requestId: number; messageId: string; attachmentId: string }
@@ -1659,6 +1665,8 @@ export type WebviewToHost =
   // Multi-window (Slice A): open a new, empty Conduit window. The host owns the window
   // registry; the new window owns no sessions until the user starts one in it.
   | { type: 'win:new' }
+  /** The Dock and the system alerts run in the app, which hears no other machine's state itself. */
+  | { type: 'attention:quietThere'; machines: string[]; sessions: QuietState['sessions'] }
   | { type: 'menu:state'; state: MenuState }
   // The sender window's sidebar UI changed; the host validates it and persists it with that
   // window's layout entry.

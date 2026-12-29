@@ -11,6 +11,12 @@ export function createRoute() {
     get machine() {
       return machine ?? null;
     },
+    /** For a message that names its machine instead of something on it. */
+    to(named: string) {
+      if (machine !== undefined && named !== machine)
+        throw new MixedMachineError('Multiple machines in one request');
+      machine = named;
+    },
     strip(value: string) {
       const address = split(value);
       if (machine !== undefined && address.machine !== machine)
@@ -62,7 +68,13 @@ export function routeMessage(input: WebviewToHost) {
     };
   const route = createRoute();
   if (rule.owner !== 'engine') return { machine: null, message: input };
-  const message = mapFields(input, rule.fields, route.strip);
+  let named = input;
+  if (input.type === 'mcp:markAllRead' && input.machine !== undefined) {
+    const { machine, ...rest } = input;
+    route.to(machine);
+    named = rest;
+  }
+  const message = mapFields(named, rule.fields, route.strip);
   // Only now is the machine known, which decides how an address is written.
   const addresses = Object.entries(rule.fields).flatMap(([field, kind]) => {
     const value: unknown = kind === 'address' ? Reflect.get(message, field) : null;

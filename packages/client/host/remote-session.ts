@@ -83,6 +83,16 @@ const PROMISE_MS = 30_000;
 const FIND_MS = 5000;
 export const STOPPED_SEARCH: FindReply = { hits: [], end: 'stopped', skipped: 0 };
 export const READING = new Set<string>(['list', 'view', 'files.read']);
+/**
+ * `mcp:markRead` is not among them: this computer's engine takes it, and a remote one that doesn't say
+ * `quiets` answers it with "Unknown workbench request", so nothing is marked there.
+ */
+const QUIETING = new Set<string>([
+  'mcp:markAllRead',
+  'mcp:dismissItems',
+  'attention:seen',
+  'attention:quiet',
+]);
 type Typed = { data: string; seq: number; sent: boolean };
 /** Of the channel's window, so a key held down leaves room for a resize or for giving up control. */
 const KEYS_IN_FLIGHT = 4;
@@ -148,6 +158,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   let stopped: NetworkErrorCode | undefined;
   let supportsSubmit: boolean | undefined;
   let readsAhead = false;
+  let quiets = false;
   /** Unknown until the machine sent its state on this connection. */
   let finds: boolean | undefined;
   const awaitingState = new Set<(error?: ChannelClosed) => void>();
@@ -249,6 +260,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
       }
       if (event.type === 'state') {
         readsAhead = event.readsAhead === true;
+        quiets = event.quiets === true;
         finds = event.finds === true;
         stateKnown();
       }
@@ -272,6 +284,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     rpc = undefined;
     supportsSubmit = undefined;
     readsAhead = false;
+    quiets = false;
     finds = undefined;
     stateKnown(new ChannelClosed(code));
     forgetWindow();
@@ -453,6 +466,17 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (message.type === 'readDiff' && message.maxBytes !== undefined && !readsAhead) return;
     // A machine without `find` has nothing to forget, and doesn't know the message.
     if (message.type === 'term:cleared' && !finds) return;
+    if (QUIETING.has(message.type) && !quiets) {
+      // The one of them somebody waits on an answer to.
+      if (message.type === 'mcp:markAllRead')
+        sink.emit({
+          type: 'mcp:markAllReadResult',
+          requestId: message.requestId,
+          ok: false,
+          ids: [],
+        });
+      return;
+    }
     if (
       !message.type.startsWith('term:') ||
       message.type === 'term:facts' ||

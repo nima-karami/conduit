@@ -34,6 +34,7 @@ import { createLanguagesPart } from './languages-part';
 import { createLibraryPart, type LibraryFor } from './library-part';
 import { createLoadTimes, timedReach } from './load-times';
 import { createLanguageServers } from './lsp/window-lsp';
+import { createMarksPart, type MarkHandler } from './marks-part';
 import type { Outgoing } from './outbox';
 import { type ClientPart, type Outbound, parsed, typeOf } from './part';
 import { createPermissionPart } from './permission-part';
@@ -85,6 +86,7 @@ export interface HostDeps {
   /** Where an agent's work can be shown on other devices; without one, on none. */
   viewers?: { add(viewer: Viewer): ClientWindow };
   personMessage?: PersonMessageHandler;
+  marks?: MarkHandler;
   /** What `find` searches of the terminals; without it, none. */
   terminals?: FindPartDeps['terminals'];
   permissions: PermissionPort;
@@ -468,6 +470,7 @@ export function createHost(d: HostDeps) {
       createPermissionPart({ ...d, who, emit }),
       createConfigPart({ ...d, who, emit }),
       createPersonMessagePart(who, d.personMessage, emit),
+      createMarksPart(who, () => allowed({ ...d, who }), d.marks, emit),
       createSessionEdits({ ...d, who, emit }),
       ...(timers ? [timers.part] : []),
       createDocumentsPart(documents.open(scope, who === 'local' ? sessionRoots : roots)),

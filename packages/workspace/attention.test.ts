@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   applySnooze,
   attentionChipLabel,
+  attentionClass,
   attentionEntries,
   attentionSessions,
   needYouEntries,
   nextSnoozeExpiry,
   pruneSnoozed,
   SNOOZE_MS,
+  silencesRunEnd,
   visibleSessionIds,
 } from './attention';
 import type { McpAttentionItem } from './conduit-mcp/types';
@@ -309,5 +311,188 @@ describe('needYouEntries — stuck sessions (CON-151)', () => {
         detail: 'Codex usage limit reached',
       }),
     ]);
+  });
+});
+
+describe('attentionClass: what needs me and what is news', () => {
+  it.each(['ask', 'request', 'access', 'library'] as const)('%s needs me', (kind) => {
+    expect(attentionClass({ kind })).toBe('needs');
+  });
+
+  it('a failed action is news', () => {
+    expect(attentionClass({ kind: 'failure' })).toBe('news');
+  });
+
+  it.each([
+    ['blocked', 'needs'],
+    ['stuck', 'needs'],
+    ['bell', 'news'],
+    ['done', 'news'],
+  ] as const)('an agent that is %s: %s', (state, expected) => {
+    expect(attentionClass({ kind: 'agent', state })).toBe(expected);
+  });
+
+  it.each([
+    ['thread-paused', undefined, 'needs'],
+    ['urgent-waiting', undefined, 'needs'],
+    ['message-to-you', true, 'needs'],
+    ['message-to-you', false, 'news'],
+    // An older engine doesn't say, so it counts as it did.
+    ['message-to-you', undefined, 'needs'],
+    ['unread-after-renotice', undefined, 'news'],
+    ['unread-after-renotice', true, 'needs'],
+    ['unsent-notice', undefined, 'news'],
+  ] as const)('a %s message, urgent %s: %s', (reason, urgent, expected) => {
+    expect(attentionClass({ kind: 'message', reason, urgent })).toBe(expected);
+  });
+});
+
+describe('needYouEntries: news and quiet', () => {
+  const NOW = 1_000_000;
+  const item = (id: string, over: Partial<McpAttentionItem> = {}): McpAttentionItem => ({
+    id,
+    reason: 'unsent-notice',
+    handle: 'codex-2',
+    sessionId: 'a',
+    threadId: 't1',
+    messageId: null,
+    at: '2026-10-25T10:00:00.000Z',
+    ...over,
+  });
+  const ask = { askId: 'k', callerSessionId: 'a', callerHandle: 'fake-1' };
+  const quiet = (
+    sessions: Record<string, number | 'muted'> = {},
+    threads: Record<string, number | 'muted'> = {},
+  ) => ({ sessions, threads });
+  const listed = (entries: ReturnType<typeof needYouEntries>) =>
+    entries.map((e) => `${e.key}${e.news ? ' news' : ''}`);
+
+  it('marks a rung bell and news messages as news', () => {
+    const entries = needYouEntries(
+      [s('a', { attentionReason: 'bell' }), s('b', { attentionReason: 'blocked' })],
+      [item('to-you', { reason: 'message-to-you', sessionId: null, urgent: false })],
+      new Map(),
+      NOW,
+    );
+    expect(listed(entries)).toEqual(['session:a news', 'session:b', 'to-you news']);
+  });
+
+  it.each([
+    ['a blocked agent', [s('a', { attentionReason: 'blocked' })], [], []],
+    ['a waiting ask', [s('a')], [ask], []],
+    ['an open request', [s('a')], [], [{ id: 'r', session: 'a' }]],
+  ] as const)('holds back the news of %s', (_, sessions, asks, requests) => {
+    const entries = needYouEntries(sessions, [item('n')], new Map(), NOW, asks, requests);
+    expect(entries.map((e) => e.key)).not.toContain('n');
+    expect(entries).toHaveLength(1);
+  });
+
+  it('gives an agent one news row', () => {
+    const entries = needYouEntries(
+      [s('a', { attentionReason: 'bell' })],
+      [item('n'), item('m', { reason: 'unread-after-renotice' })],
+      new Map(),
+      NOW,
+    );
+    expect(listed(entries)).toEqual(['session:a news']);
+  });
+
+  it('a muted agent that is blocked still shows; its news does not', () => {
+    const muted = quiet({ a: 'muted', b: 'muted' });
+    const entries = needYouEntries(
+      [s('a', { attentionReason: 'blocked' }), s('b', { attentionReason: 'bell' })],
+      [
+        item('notice', { sessionId: 'b' }),
+        item('urgent', { reason: 'urgent-waiting', sessionId: 'b' }),
+      ],
+      new Map(),
+      NOW,
+      [],
+      [],
+      muted,
+    );
+    expect(listed(entries)).toEqual(['session:a', 'urgent']);
+  });
+
+  it('snooze hides everything of the agent, but not an approval a call waits on', () => {
+    const entries = needYouEntries(
+      [s('a', { attentionReason: 'blocked' })],
+      [item('urgent', { reason: 'urgent-waiting' })],
+      new Map(),
+      NOW,
+      [ask],
+      [],
+      quiet({ a: NOW + 1 }),
+    );
+    expect(listed(entries)).toEqual(['ask:k']);
+    const lapsed = needYouEntries(
+      [s('a', { attentionReason: 'blocked' })],
+      [],
+      new Map(),
+      NOW,
+      [],
+      [],
+      quiet({ a: NOW }),
+    );
+    expect(listed(lapsed)).toEqual(['session:a']);
+  });
+
+  it('a muted thread keeps what needs me, and a sender that is muted silences its message', () => {
+    const toMe = (id: string, over: Partial<McpAttentionItem>) =>
+      item(id, { reason: 'message-to-you', sessionId: null, urgent: false, ...over });
+    const entries = needYouEntries(
+      [],
+      [
+        toMe('in-thread', { threadId: 'muted' }),
+        item('paused', { reason: 'thread-paused', sessionId: null, threadId: 'muted' }),
+        toMe('from-muted', { threadId: 't2', senders: ['a'] }),
+        toMe('from-both', { threadId: 't3', senders: ['a', 'b'] }),
+        toMe('urgent', { threadId: 't4', senders: ['a'], urgent: true }),
+      ],
+      new Map(),
+      NOW,
+      [],
+      [],
+      quiet({ a: 'muted' }, { muted: 'muted' }),
+    );
+    expect(entries.map((e) => e.key).sort()).toEqual(['from-both', 'paused', 'urgent']);
+  });
+});
+
+describe('silencesRunEnd', () => {
+  const quiet = { sessions: { m: 'muted' as const, z: 2000 }, threads: {} };
+
+  it('keeps the sound of a muted or snoozed agent that only finished or rang', () => {
+    for (const id of ['m', 'z']) {
+      expect(silencesRunEnd(id, null, quiet, 1000)).toBe(true);
+      expect(silencesRunEnd(id, 'bell', quiet, 1000)).toBe(true);
+    }
+    expect(silencesRunEnd('other', null, quiet, 1000)).toBe(false);
+    expect(silencesRunEnd('z', null, quiet, 3000)).toBe(false);
+  });
+
+  it('keeps the call of a snoozed agent that is blocked or stuck, never of a muted one', () => {
+    for (const reason of ['blocked', 'stuck'] as const) {
+      expect(silencesRunEnd('z', reason, quiet, 1000)).toBe(true);
+      expect(silencesRunEnd('m', reason, quiet, 1000)).toBe(false);
+    }
+  });
+});
+
+describe('needYouEntries: an agent that waits on an approval', () => {
+  it('has the approval as its one row when it is blocked too', () => {
+    const blocked = { id: 'a', status: 'running' as const, attentionReason: 'blocked' as const };
+    const ask = { askId: 'k', callerSessionId: 'a', callerHandle: 'fake-1' };
+    const entries = needYouEntries([blocked], [], new Map(), 0, [ask]);
+    expect(entries.map((e) => e.key)).toEqual(['ask:k']);
+  });
+});
+
+describe('attentionClass: a reason this build does not know', () => {
+  it('counts as a need, for an agent and for a message', () => {
+    const later = 'wedged' as 'blocked';
+    expect(attentionClass({ kind: 'agent', state: later })).toBe('needs');
+    const reason = 'owner-wanted' as 'thread-paused';
+    expect(attentionClass({ kind: 'message', reason, urgent: false })).toBe('needs');
   });
 });

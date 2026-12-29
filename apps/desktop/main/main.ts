@@ -6,7 +6,6 @@ import { pathToFileURL } from 'node:url';
 import { recordCrashes } from '@conduit/node-support/record-crashes';
 import { cloudTrace, withTrace } from '@conduit/node-support/trace';
 import { hostPlatformOf } from '@conduit/node-support/workbench/lsp-search-context';
-
 import type { FolderCalls } from '@conduit/protocol/network/folders';
 import { directStopAll, hcClient, startCore, stopCore } from '@conduit/runtime/hc-cli';
 import { supervisorEnv } from '@conduit/runtime/lifecycle/hc-supervisor';
@@ -19,7 +18,6 @@ import { SHIM_LEAF } from '@conduit/workspace/conduit-mcp/install-entries';
 import { coerceInstallRequest } from '@conduit/workspace/conduit-mcp/install-types';
 import { toolError } from '@conduit/workspace/conduit-mcp/types';
 import { readBlob } from '@conduit/workspace/config';
-
 import { HC_PINNED_VERSION } from '@conduit/workspace/contracts/hc';
 import {
   APP_HELLO_TIMEOUT_MS,
@@ -32,9 +30,7 @@ import {
   type SessionMutation,
 } from '@conduit/workspace/contracts/server-protocol';
 import { SERVER_EXHAUSTED_FILE } from '@conduit/workspace/contracts/session-identity';
-
 import { FOLDER_PROBE_RPC_MS } from '@conduit/workspace/folder-probe';
-
 import { coreStartEnv, instanceNames } from '@conduit/workspace/instance-names';
 import { hcDetail } from '@conduit/workspace/logging';
 import { seedNewSession } from '@conduit/workspace/new-session-seed';
@@ -70,9 +66,7 @@ import {
   runningSessions,
   stopAgentsFailureCopy,
 } from '@conduit/workspace/quit-guard';
-
 import { AUTH_REQUIRED_MESSAGE, readServerSecret } from '@conduit/workspace/server-secret';
-
 import {
   type AppSettings,
   coerceSettings,
@@ -90,7 +84,6 @@ import {
 } from '@conduit/workspace/terminal-attachments';
 import { themeById } from '@conduit/workspace/themes';
 import { profileLabelOf } from '@conduit/workspace/tray-view';
-
 import { currentWindowsPty } from '@conduit/workspace/windows-pty-info';
 import { AppSessionStore, type SessionDiff } from '@conduit/workspace/workbench/app-session-store';
 import {
@@ -111,7 +104,6 @@ import {
   type WebContents,
   webContents,
 } from 'electron';
-
 import { changelogSection } from '../../../packages/workspace/workbench/changelog';
 import type { ConflictPolicy } from '../../../packages/workspace/workbench/conflict';
 import type {
@@ -123,13 +115,11 @@ import type {
   GitActionRequest,
   GitActionResult,
 } from '../../../packages/workspace/workbench/git-actions';
-
 import {
   mirrorServerKeys,
   serverPatchOf,
   uiOnly,
 } from '../../../packages/workspace/workbench/settings-mirror';
-
 import {
   assignOwner,
   buildWinList,
@@ -146,7 +136,6 @@ import {
 } from '../../../packages/workspace/workbench/window-registry';
 import { type OpenTarget, openPathArguments } from './arg-utils';
 import { createComposeAttachmentPicker } from './compose-attachment-picker';
-
 import { describeLocalPaths } from './engine/describe-local-paths';
 import {
   failedOsOpenPicker,
@@ -167,12 +156,10 @@ import { createPendingAppCreateMatcher, createServerEventRouter } from './engine
 import { createServerLifecycle } from './engine/server-lifecycle';
 import { sessionOpResult } from './engine/session-op-result';
 import { createWorkbenchClient } from './engine/workbench-client';
-
 import { createDragOutHost } from './files/drag-out-host';
 import { createFolderPicker } from './files/folder-picker';
 import { createOpenFileIntake } from './files/open-file-intake';
 import { createOsFileClipboard, spawnPowerShell } from './files/os-file-clipboard';
-
 import { writeClipboardPng } from './image-clipboard';
 import { Logger } from './logger';
 import { createDesktopAgentAlerts } from './network/agent-alerts';
@@ -211,6 +198,7 @@ import {
 import { createMenuStates, type MenuStates } from './shell/menu-states';
 import { createNeedsCounts } from './shell/needs-counts';
 import { showOsNotification } from './shell/os-notification';
+import { createQuietThere } from './shell/quiet-there';
 import { createStatusItem } from './shell/status-item';
 import { createWindowChrome, type WindowChrome } from './shell/window-chrome';
 import { closeWindowSessions, reconcileSessionOwners } from './shell/window-session-close';
@@ -1677,6 +1665,15 @@ app.whenReady().then(() => {
     openAsk: (requestId) => toFront({ type: 'showNeedsYou', requestId }),
     counts: (agents, questions) => needsCounts.remoteAgents(agents, questions),
   });
+  const quietThere = createQuietThere({
+    now: Date.now,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout> | undefined),
+    changed(sessions) {
+      needsCounts.quietThere(sessions);
+      otherAgents.quietThere(sessions);
+    },
+  });
   installDesktopNetwork({
     cloudHooks: cloudTrace((level, data) =>
       log[level]('network', 'A call to Conduit Cloud failed', data),
@@ -2825,6 +2822,10 @@ app.whenReady().then(() => {
         case 'mcp:policyRetry':
         case 'mcp:acknowledgeMigration':
         case 'mcp:markRead':
+        case 'mcp:markAllRead':
+        case 'mcp:dismissItems':
+        case 'attention:seen':
+        case 'attention:quiet':
         case 'mcp:allowMore':
         case 'mcp:pause':
         case 'mcp:attachment:get':
@@ -2873,6 +2874,9 @@ app.whenReady().then(() => {
         case 'menu:state':
           menuStates?.report(senderId, m.state);
           readyQueue.flush(senderId);
+          break;
+        case 'attention:quietThere':
+          quietThere.report(senderId, m);
           break;
         case 'win:new':
           // Multi-window Slice A: open an additional empty window (no sessions). Its
@@ -3406,6 +3410,7 @@ app.whenReady().then(() => {
         releaseNotesOffers.delete(windowId);
         closeGuard.onWindowGone(windowId);
         presence.drop(windowId);
+        quietThere.drop(windowId);
         openDocsByWindow.delete(windowId);
         abandonOsPicker(windowId);
         sidebarUiByWindow.delete(windowId);

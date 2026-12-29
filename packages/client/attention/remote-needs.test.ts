@@ -15,6 +15,7 @@ const agent: RemoteAgent = {
   working: false,
   turns: 0,
   questions: 0,
+  quietable: true,
 };
 const entry = (kind: 'session' | 'ask', sessionId: string) => ({
   key: `${kind}:${sessionId}`,
@@ -45,6 +46,12 @@ describe('the bell and agents on other machines', () => {
     );
     expect(rows.map(({ key }) => key)).toEqual([local.key, `ask:${id}`, `session:${id}`]);
     expect(withRemoteNeeds([entry('session', id)], [], new Map())).toEqual([]);
+  });
+
+  it('keeps the row of a ring on another machine, unless that agent needs me', () => {
+    const rang = { ...entry('session', id), news: true as const };
+    expect(withRemoteNeeds([rang], [{ ...agent, needsYou: false }], new Map())).toEqual([rang]);
+    expect(withRemoteNeeds([rang], [agent], new Map()).map((row) => row.news)).toEqual([undefined]);
   });
 
   it('leaves out an agent that works or is snoozed', () => {

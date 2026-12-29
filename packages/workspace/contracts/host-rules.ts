@@ -260,6 +260,31 @@ const hostRules = {
     on: 'machine',
     fields: { messageIds: 'lookup' },
   },
+  // One state per machine, its owner's: what the owner has seen and quieted.
+  'mcp:markAllRead': {
+    owner: 'engine',
+    action: 'machine.settings',
+    on: 'machine',
+    fields: { sessionId: 'session' },
+  },
+  'mcp:dismissItems': {
+    owner: 'engine',
+    action: 'machine.settings',
+    on: 'machine',
+    fields: { itemIds: 'lookup' },
+  },
+  'attention:seen': {
+    owner: 'engine',
+    action: 'machine.settings',
+    on: 'machine',
+    fields: { episodes: 'nested' },
+  },
+  'attention:quiet': {
+    owner: 'engine',
+    action: 'machine.settings',
+    on: 'machine',
+    fields: { target: 'nested' },
+  },
   'mcp:allowMore': {
     owner: 'engine',
     action: 'message',
@@ -519,6 +544,7 @@ const hostRules = {
     fields: { sessionId: 'session' },
   },
   'win:new': shell,
+  'attention:quietThere': shell,
   'menu:state': shell,
   'window:sidebar': shell,
   'session:move': shell,
@@ -689,6 +715,7 @@ export const EMIT_RULES: EmitRules = {
   'mcp:state': { to: 'filtered', fields: { state: 'nested' } },
   'mcp:personMessageResult': { to: 'reply', fields: {} },
   'mcp:requestResult': { to: 'reply', fields: { requestId: 'lookup' } },
+  'mcp:markAllReadResult': { to: 'reply', fields: { ids: 'lookup' } },
   'mcp:permissionResult': { to: 'reply', fields: { requestId: 'lookup' } },
   'mcp:thread': { to: 'reply', fields: { thread: 'nested' } },
   'mcp:sent': { to: 'reply', fields: { result: 'nested' } },

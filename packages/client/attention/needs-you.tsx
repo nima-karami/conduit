@@ -1,4 +1,4 @@
-import { projectNeedsYou } from '@conduit/workspace/attention';
+import { projectNeedsYou, requestsShown } from '@conduit/workspace/attention';
 import type {
   OwnerPermissionView,
   RequestView,
@@ -105,14 +105,17 @@ export function useNeedsYou(
       }),
     [],
   );
+  const quiet = mcp.state?.quiet;
   return useMemo(() => {
     const rows = [...local, ...others.rows];
     const views = rows.map(permissionView);
+    // Here, so that the count and the list leave out the same ones.
+    const asked = requests && requestsShown(requests.open, quiet, Date.now());
     return {
       requests:
         requests || (browser && (!others.loading || views.length > 0))
           ? {
-              open: [...(requests?.open ?? []), ...views.filter((r) => r.state === 'open')],
+              open: [...(asked ?? []), ...views.filter((r) => r.state === 'open')],
               ended: [...(requests?.ended ?? []), ...views.filter((r) => r.state !== 'open')],
             }
           : null,
@@ -128,7 +131,7 @@ export function useNeedsYou(
       },
       reload: () => setRevision((n) => n + 1),
     };
-  }, [requests, browser, local, others, asks, error, retry, waiting, machines]);
+  }, [requests, quiet, browser, local, others, asks, error, retry, waiting, machines]);
 }
 export type NeedsYouState = ReturnType<typeof useNeedsYou>;
 

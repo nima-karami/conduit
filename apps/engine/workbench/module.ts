@@ -38,6 +38,7 @@ import { createRecentFolders } from './folders/recent-folders';
 import { createHost, type HostDeps, type WorkbenchClient } from './host';
 import { createInspection } from './inspection';
 import type { LibraryFor } from './library-part';
+import type { MarkHandler } from './marks-part';
 import { createOutbox } from './outbox';
 import { parsed } from './part';
 import type { PersonMessageHandler } from './person-message-part';
@@ -91,6 +92,7 @@ export interface WorkbenchDeps {
   mcpState: { read(): McpUiState; answer: RequestService['answerFromDevice'] } | null;
   viewers?: HostDeps['viewers'];
   personMessage?: PersonMessageHandler;
+  marks?: MarkHandler;
   permissions: PermissionPort;
   config: ConfigDeps;
   /** Null where this engine can't join a network. */

@@ -46,6 +46,7 @@
     "./config": "./config.ts",
     "./content-search": "./files/content-search.ts",
     "./contracts/agent-identity": "./contracts/agent-identity.ts",
+    "./contracts/attention": "./contracts/attention.ts",
     "./contracts/auto-resume": "./contracts/auto-resume.ts",
     "./contracts/frames": "./contracts/frames.ts",
     "./contracts/hc": "./contracts/hc.ts",

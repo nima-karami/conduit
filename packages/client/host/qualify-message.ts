@@ -50,6 +50,8 @@ const personWord = (value: unknown) => value === 'you' || value === 'conduit';
 // Empty shapes keep relative paths, raw terminal tokens and search scope literals intact.
 export const nested: Readonly<Record<string, Shape>> = {
   'openRepo.brief': file,
+  'attention:seen.episodes': { sessionId: true },
+  'attention:quiet.target': { sessionId: true, threadId: true },
   'lsp:trust.prompt': { id: true, folder: true, real: true, parent: true },
   'review:setMark.mark': {},
   'review:setNotes.patch': {},
@@ -97,7 +99,15 @@ export const nested: Readonly<Record<string, Shape>> = {
     native: 'keys',
     sessions: { '*': { handle: 'handle' } },
     threads: { unreadFor: 'handle', threadId: true, participants: 'handle' },
-    attention: { id: true, handle: 'handle', sessionId: true, threadId: true, messageId: true },
+    attention: {
+      id: true,
+      handle: 'handle',
+      sessionId: true,
+      threadId: true,
+      messageId: true,
+      senders: true,
+    },
+    quiet: { sessions: 'keys', threads: 'keys' },
     youUnreadByThread: { participants: 'handle' },
     switchable: true,
     notConnected: 'keys',

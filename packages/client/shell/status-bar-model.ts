@@ -23,7 +23,8 @@ export function buildStatusBarModel(input: {
   entries: readonly AttentionEntry[];
   waitingUntil?: string | null;
 }): StatusBarModel {
-  const { sessions, entries } = input;
+  const { sessions } = input;
+  const entries = input.entries.filter((entry) => !entry.news);
   const active = sessions.find((s) => s.id === input.activeId);
   const root = active?.activeRepoRoot;
   const git = root === undefined ? undefined : active?.repoGit?.[root];

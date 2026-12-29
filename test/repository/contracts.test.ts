@@ -289,6 +289,8 @@ describe('server ports', () => {
       attentionReason: AttentionReason;
       stuckReason?: string;
       completions: number;
+      episode?: number;
+      seenCompletions?: number;
       statusText?: AgentStatusText;
       blockedStatusText?: AgentStatusText;
       finishedMessage?: AgentStatusText;

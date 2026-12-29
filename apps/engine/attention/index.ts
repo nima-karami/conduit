@@ -38,6 +38,8 @@ export interface ServerAttentionDeps {
 const sameText = (a: AgentStatusText | undefined, b: AgentStatusText | undefined) =>
   a?.text === b?.text && a?.more === b?.more;
 
+const RING_NUMBER_MS = 1000;
+
 function recordText(
   record: Pick<ReportedRecord, 'title' | 'msg'>,
   duplicateTitle?: readonly (string | undefined)[],
@@ -83,6 +85,15 @@ export class ServerAttention implements AttentionPort {
    */
   private readonly completions = new Map<string, number>();
   private readonly finished = new Map<string, AgentStatusText>();
+  /** The number of the latest finish or ring, so that seeing one never clears a later one. */
+  private readonly episodes = new Map<string, number>();
+  /**
+   * Numbers start at the time the engine started, not at 1: a mark a device held over a restart
+   * would otherwise name, and clear, a new finish.
+   */
+  private readonly episodeBase: number;
+  private readonly seenCompletions = new Map<string, number>();
+  private readonly ringNumbered = new Map<string, number>();
   private readonly terminalTitles = new Map<string, string>();
   private readonly publishedText = new Map<
     string,
@@ -108,6 +119,7 @@ export class ServerAttention implements AttentionPort {
 
   constructor(private readonly deps: ServerAttentionDeps) {
     this.now = deps.now ?? Date.now;
+    this.episodeBase = this.now();
     this.off = deps.runtime.on((e) => this.record(e));
     this.timer = setInterval(() => this.sweep(), deps.sweepMs ?? ATTENTION_SWEEP_MS);
     this.timer.unref();
@@ -120,6 +132,10 @@ export class ServerAttention implements AttentionPort {
         stuckReason !== undefined ? ('stuck' as const) : (this.reasons.get(sessionId) ?? null),
       ...(stuckReason !== undefined ? { stuckReason } : {}),
       completions: this.completions.get(sessionId) ?? 0,
+      ...(this.episodes.has(sessionId) ? { episode: this.episodes.get(sessionId) } : {}),
+      ...(this.seenCompletions.has(sessionId)
+        ? { seenCompletions: this.seenCompletions.get(sessionId) }
+        : {}),
       ...this.publishedText.get(sessionId),
     };
     const base = this.activity.statusOf(sessionId);
@@ -228,11 +244,27 @@ export class ServerAttention implements AttentionPort {
     this.reset(sessionId);
     this.resumeIssues.delete(sessionId);
     this.completions.delete(sessionId);
+    this.episodes.delete(sessionId);
+    this.seenCompletions.delete(sessionId);
+    this.ringNumbered.delete(sessionId);
     this.finished.delete(sessionId);
     this.publishedText.delete(sessionId);
     this.textSentAt.delete(sessionId);
     this.activity.forget(sessionId);
     if (factBefore !== this.factKey()) this.changed();
+  }
+
+  /** Blocked and stuck are not for looking at: they stay until the agent goes on. */
+  seen(sessionId: string, episode: number): void {
+    if (this.episodes.get(sessionId) !== episode) return;
+    let changed = false;
+    if (this.reasons.get(sessionId) === 'bell') changed = this.reasons.delete(sessionId);
+    const completions = this.completions.get(sessionId) ?? 0;
+    if (completions > (this.seenCompletions.get(sessionId) ?? 0)) {
+      this.seenCompletions.set(sessionId, completions);
+      changed = true;
+    }
+    if (changed) this.changed();
   }
 
   sweep(): void {
@@ -283,8 +315,18 @@ export class ServerAttention implements AttentionPort {
     let reasonChanged = false;
     if (!this.reported.has(sessionId)) {
       if (scan.bells > 0 && !this.activity.isVisible(sessionId)) {
-        reasonChanged = this.reasons.get(sessionId) !== 'bell';
-        this.reasons.set(sessionId, 'bell');
+        // A program may ring without end, and each number is news to every client: while a ring
+        // stands unseen, later ones get a number at most once a second.
+        const now = this.now();
+        if (
+          this.reasons.get(sessionId) !== 'bell' ||
+          now - (this.ringNumbered.get(sessionId) ?? 0) >= RING_NUMBER_MS
+        ) {
+          this.ringNumbered.set(sessionId, now);
+          this.nextEpisode(sessionId);
+          reasonChanged = true;
+          this.reasons.set(sessionId, 'bell');
+        }
       } else if (becameBusy && this.reasons.get(sessionId) === 'bell') {
         this.reasons.delete(sessionId);
         reasonChanged = true;
@@ -449,6 +491,11 @@ export class ServerAttention implements AttentionPort {
   private complete(sessionId: string): void {
     this.finished.delete(sessionId);
     this.completions.set(sessionId, (this.completions.get(sessionId) ?? 0) + 1);
+    this.nextEpisode(sessionId);
+  }
+
+  private nextEpisode(sessionId: string): void {
+    this.episodes.set(sessionId, (this.episodes.get(sessionId) ?? this.episodeBase) + 1);
   }
 
   private reset(sessionId: string): void {

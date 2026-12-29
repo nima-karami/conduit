@@ -9,6 +9,7 @@ import {
   type TerminalSubmitStatus,
 } from '@conduit/protocol/network/channel-messages';
 import { atomicWriteFileSync } from '@conduit/workspace/atomic-write';
+import { attentionClass, silencesRunEnd } from '@conduit/workspace/attention';
 import { cloudOrigin } from '@conduit/workspace/cloud-origin';
 import { adapterFor } from '@conduit/workspace/conduit-mcp/adapters';
 import { decodePickedAttachments } from '@conduit/workspace/conduit-mcp/attachments';
@@ -16,6 +17,7 @@ import { isCountedInput } from '@conduit/workspace/conduit-mcp/draft-input';
 import { CLI_BINARIES } from '@conduit/workspace/conduit-mcp/install-types';
 import type { RequestView } from '@conduit/workspace/conduit-mcp/request-types';
 import type { AgentIdentityAdapter } from '@conduit/workspace/contracts/agent-identity';
+import { isMarkType } from '@conduit/workspace/contracts/attention';
 import type { DisplayFacts } from '@conduit/workspace/contracts/frames';
 import type { HcClient } from '@conduit/workspace/contracts/hc';
 import {
@@ -99,7 +101,7 @@ import { clearNetworkLetters, createSessionLifecycle } from './network/session/l
 import { createMachineMeter } from './network/session/machine-meter';
 import { createMachineSettings } from './network/session/machine-settings';
 import { withStarts } from './network/session/remote-starts';
-import { waitingQuestions } from './network/session/waiting-questions';
+import { askedSessions, rowAsks, waitingQuestions } from './network/session/waiting-questions';
 import { parentAddress, startForAgent, terminalFolder } from './network/tasks/agent-starts';
 import { same } from './network/tasks/chain';
 import { callAgentTool, signedInNetwork } from './network/tasks/network-port';
@@ -250,7 +252,7 @@ const isControlCommand = (c: unknown): c is ControlCommand => {
 };
 /** The host switches on the type and coerces each field; only the tunnel's shape is checked here. */
 const isMcpMessage = (m: unknown): m is McpRendererMessage =>
-  record(m) && typeof m.type === 'string' && m.type.startsWith('mcp:');
+  record(m) && typeof m.type === 'string' && (m.type.startsWith('mcp:') || isMarkType(m.type));
 
 /**
  * The server's services over one hc client: W6 runtime, W4 domain, W5 MCP, and the ShellCore and
@@ -284,8 +286,10 @@ export function createServices(o: ServicesOptions) {
     if (runtime.get(id)?.state !== 'live')
       return domain.sessions.get(id)?.status === 'running' ? 'starting' : 'ended';
     const activity = statusOf(id);
-    // A run that ended unseen counts in turns only: a local one is in no bell either.
-    if (waiting.has(id) || activity.attentionReason) return 'needs_you';
+    // Only what needs the person: a ring or a finished run is news, which no other machine counts.
+    const reason = activity.attentionReason;
+    if (waiting.has(id) || (reason && attentionClass({ kind: 'agent', state: reason }) === 'needs'))
+      return 'needs_you';
     return activity.busy ? 'working' : 'idle';
   }
   /** `linkId` names a person. The field keeps its name: older Desktops read it. */
@@ -378,13 +382,16 @@ export function createServices(o: ServicesOptions) {
   let workbench: WorkbenchModule | undefined;
   /** Sessions whose agent waits for an answer to a question of Conduit's own, and how many. */
   let waiting: ReadonlyMap<string, number> = new Map();
+  let asked: ReadonlySet<string> = new Set();
   let asks: readonly PendingAsk[] = [];
   let requests: readonly RequestView[] = [];
   let remoteQuestions = 0;
-  const questionCounts = () => JSON.stringify([remoteQuestions, ...[...waiting].sort()]);
+  const questionCounts = () =>
+    JSON.stringify([remoteQuestions, [...asked].sort(), ...[...waiting].sort()]);
   let reportedQuestions = questionCounts();
   function questionsChanged() {
     waiting = waitingQuestions(asks, requests);
+    asked = askedSessions(asks, requests);
     const next = questionCounts();
     if (next === reportedQuestions) return;
     reportedQuestions = next;
@@ -715,7 +722,10 @@ export function createServices(o: ServicesOptions) {
     parents: {
       here: networkMachine,
       midTask(session) {
-        if (['needs_you', 'working', 'starting'].includes(stateOf(session))) return true;
+        const state = stateOf(session);
+        // An agent that only rang still waits in the middle of its task.
+        if (['needs_you', 'working', 'starting'].includes(state)) return true;
+        if (state === 'idle' && statusOf(session).attentionReason === 'bell') return true;
         const here = networkMachine();
         const row = domain.sessions.get(session);
         const parent = here && row && parentAddress(row, here);
@@ -1145,7 +1155,17 @@ export function createServices(o: ServicesOptions) {
   const offChange = attention.onChange(() => {
     agentsChanged();
   });
-  const offEdge = attention.onEdge((edge) => emit('attention.edge', edge));
+  // Muting and snoozing silence news. What needs the person still calls them.
+  const offEdge = attention.onEdge((edge) => {
+    const { attentionReason } = attention.statusOf(edge.sessionId);
+    if (silencesRunEnd(edge.sessionId, attentionReason, server.quiet(), Date.now())) {
+      // A finished run is news and is simply not told; a need is told when the snooze ends.
+      if (attentionReason && attentionClass({ kind: 'agent', state: attentionReason }) === 'needs')
+        server.silenced(edge.sessionId);
+      return;
+    }
+    emit('attention.edge', edge);
+  });
   // Startup's own health is the start() verdict; forwarding reconcile's publish would report
   // `ready` before the MCP endpoint listens (F1.4.6).
   const offHealth = runtime.onHealth((h) => {
@@ -1335,16 +1355,19 @@ export function createServices(o: ServicesOptions) {
       sessions: () =>
         domain.snapshot().sessions.map((session) => {
           const activity = statusOf(session.id);
+          const state = stateOf(session.id);
           return {
             id: session.id,
             name: session.name,
             harness: session.agentId.slice(0, 64),
             project: session.projectId ?? null,
-            state: stateOf(session.id),
+            state,
             lastActivity: session.lastActiveAt,
             turns: activity.completions,
             asks:
-              (runtime.get(session.id)?.state === 'live' && waiting.get(session.id)) || undefined,
+              runtime.get(session.id)?.state === 'live'
+                ? rowAsks(session.id, state === 'needs_you', waiting, asked)
+                : undefined,
             openedBy: parentAddress(session, identity.connection()?.keys.id ?? machineId),
           };
         }),
@@ -1520,6 +1543,7 @@ export function createServices(o: ServicesOptions) {
         message: 'Sign in to message an agent on another machine.',
       },
     viewers: mcp.viewers,
+    marks: (message, reply) => configHost().mark(message, reply),
     mcpState: {
       read: () => configHost().uiState(),
       answer: (id, answer, device) => configHost().configPort().answerRequest(id, answer, device),

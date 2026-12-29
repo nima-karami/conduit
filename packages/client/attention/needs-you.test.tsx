@@ -927,3 +927,27 @@ it('reads its own permission requests again when the machine says they changed',
   });
   expect(vi.mocked(api.getOwnerPermissions).mock.calls.length).toBeGreaterThan(before);
 });
+
+it('leaves out the request Conduit raised for a snoozed agent, and keeps what an agent asks', () => {
+  const api = mcp([
+    rv({ id: 'blocked', session: 's1', kind: 'attend', source: 'observed', title: 'At a prompt' }),
+    rv({ id: 'asked', session: 's1', title: 'Delete the files?' }),
+  ]);
+  const quiet = { sessions: { s1: Date.now() + 60_000 }, threads: {} };
+  let ids: string[] = [];
+  function Probe() {
+    const needs = useNeedsYou(
+      { ...api, state: { ...(api.state as McpUiState), quiet } },
+      remoteMachines,
+      waiting,
+      asking,
+      { open: false, asking },
+    );
+    ids = (needs.requests?.open ?? []).map((r) => r.id);
+    return null;
+  }
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  act(() => root?.render(<Probe />));
+  expect(ids).toEqual(['asked']);
+});

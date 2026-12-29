@@ -1,3 +1,4 @@
+import { split } from '@conduit/workspace/contracts/machine-id';
 import type { RuntimeHealth } from '@conduit/workspace/contracts/server-protocol';
 import { TRAY_LIMITS, type TrayCounts } from '@conduit/workspace/contracts/tray-protocol';
 import type { SessionStateFields } from '@conduit/workspace/session-icon';
@@ -8,12 +9,16 @@ export interface NeedsCounts {
   accessRequests(count: number): void;
   libraryApprovals(count: number): void;
   remoteAgents(list: NonNullable<TrayNeeds['remoteAgents']>, machineQuestions: number): void;
+  /** Snoozes and mutes of agents on other machines, as the window heard them from there. */
+  quietThere(sessions: NonNullable<TrayNeeds['quiet']>['sessions']): void;
   sessions(list: readonly (SessionStateFields & { id: string })[]): void;
   needs(state: {
     requests: { open: TrayNeeds['openRequests'] };
     waitingAsks: number;
+    awaitingApproval?: TrayNeeds['awaitingApproval'];
     remoteAsks?: readonly unknown[] | undefined;
     attention?: TrayNeeds['attention'];
+    quiet?: TrayNeeds['quiet'];
   }): void;
   health(state: RuntimeHealth['state']): void;
   connection(state: ServerLifecycleState['state']): void;
@@ -40,6 +45,7 @@ export function createNeedsCounts(d: {
   let libraryApprovals = 0;
   let remoteAgents: NonNullable<TrayNeeds['remoteAgents']> = [];
   let machineQuestions = 0;
+  let there: NonNullable<TrayNeeds['quiet']>['sessions'] = {};
   let timer: unknown = null;
   let disposed = false;
 
@@ -47,6 +53,10 @@ export function createNeedsCounts(d: {
     if (!sessions || !needs || !health) return null;
     return trayCounts(sessions, health, null, {
       ...needs,
+      quiet: {
+        sessions: { ...there, ...needs.quiet?.sessions },
+        threads: needs.quiet?.threads ?? {},
+      },
       accessCount: accessRequests,
       libraryCount: libraryApprovals,
       remoteAgents,
@@ -80,6 +90,13 @@ export function createNeedsCounts(d: {
       machineQuestions = questions;
       changed();
     },
+    quietThere(list) {
+      // Only other machines': this one's comes from its engine, which ends entries itself.
+      there = Object.fromEntries(
+        Object.entries(list).filter(([key]) => split(key).machine !== null),
+      );
+      changed();
+    },
     sessions(list) {
       sessions = list;
       changed();
@@ -88,8 +105,10 @@ export function createNeedsCounts(d: {
       needs = {
         openRequests: state.requests.open,
         waitingAsks: state.waitingAsks,
+        awaitingApproval: state.awaitingApproval,
         remoteAskCount: state.remoteAsks?.length,
         attention: state.attention,
+        quiet: state.quiet,
       };
       changed();
     },

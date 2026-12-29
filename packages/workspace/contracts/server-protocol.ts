@@ -591,7 +591,7 @@ export interface ServerMethods extends ConversationRecoveryMethods, LocalNetwork
   'mcp.fromRenderer': {
     params: {
       windowId: number;
-      message: Extract<WebviewToHost, { type: `mcp:${string}` }>;
+      message: Extract<WebviewToHost, { type: `mcp:${string}` | `attention:${string}` }>;
       pickedAttachments?: PickedAttachmentBytes[];
     };
     result: { reply?: HostToWebview };

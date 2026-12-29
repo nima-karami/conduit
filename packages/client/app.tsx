@@ -83,6 +83,7 @@ import {
 } from './attention/attention-route';
 import { NeedsYou, projectBellNeeds, useNeedsYou } from './attention/needs-you';
 import { withRemoteNeeds } from './attention/remote-needs';
+import { useShareQuiet } from './attention/share-quiet';
 import {
   attachSession,
   callsOn,
@@ -3203,6 +3204,7 @@ function Workbench() {
           session: r.session,
           observedAttend: r.kind === 'attend' && r.source === 'observed',
         })),
+        mcp.state?.quiet,
       ),
     [hostSessions, mcp.state, snoozed, asks, openRequests],
   );
@@ -3481,6 +3483,7 @@ function Workbench() {
       dismissInstalledToast,
     ],
   );
+  useShareQuiet(mcp.state, isDesktop);
   const reportMenu = useMemo(
     () => createMenuReporter((menu) => post({ type: 'menu:state', state: menu })),
     [],
@@ -7414,6 +7417,7 @@ function Workbench() {
     needYou.filter((entry) => entry.kind !== 'request'),
     myAgents(reachable, networkStore.thisMachine),
     snoozed,
+    mcp.state?.quiet,
   );
   needsYouCount.current = projectBellNeeds({
     needs,

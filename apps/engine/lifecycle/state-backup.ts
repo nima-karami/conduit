@@ -37,6 +37,7 @@ const KEPT: Record<ServerFile, boolean> = {
   'conduit-mcp/policy.json': true,
   'conduit-mcp/policy.last-good.json': true,
   'conduit-mcp/grants.json': true,
+  'conduit-mcp/quiet.json': true,
   'conduit-mcp/remote-policy.json': true,
   'conduit-mcp/activity/<day>.jsonl': false,
   'conduit-mcp/activity/ask-args.json': false,

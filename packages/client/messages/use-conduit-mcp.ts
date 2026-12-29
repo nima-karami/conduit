@@ -31,6 +31,7 @@ import type {
   McpThreadView,
   McpUiState,
 } from '@conduit/workspace/conduit-mcp/ui-types';
+import { MARK_MAX_IDS } from '@conduit/workspace/contracts/attention';
 import type { CodexPostureView } from '@conduit/workspace/contracts/native-launch';
 import type { WebviewToHost } from '@conduit/workspace/protocol';
 import { useMemo, useSyncExternalStore } from 'react';
@@ -131,8 +132,15 @@ export interface ConduitMcpApi {
 // component has mounted, so the subscription can't wait for one.
 let snapshot: (McpUiState & { stale?: ReadonlySet<string> }) | null = null;
 const listeners = new Set<() => void>();
-const states = createMachineStore<McpUiState>((values, stale) => {
+let quietMachines: string[] = [];
+/** The other machines whose quiet state this window hears now. */
+export const getQuietMachines = () => quietMachines;
+export const getQuietSnapshot = () => snapshot?.quiet;
+const states = createMachineStore<McpUiState>((values, stale, ids) => {
   const base = values[0];
+  quietMachines = ids.flatMap((id) => (id && !stale.has(id) ? [id] : []));
+  // Without a connection the directory decides, so what was heard before doesn't count.
+  const heard = values.filter((_, at) => !stale.has(ids[at] ?? ''));
   snapshot = !base
     ? null
     : values.length === 1 && !stale.size
@@ -146,6 +154,10 @@ const states = createMachineStore<McpUiState>((values, stale) => {
           notConnected: Object.assign({}, ...values.map((v) => v.notConnected)),
           threads: values.flatMap((v) => v.threads),
           attention: values.flatMap((v) => v.attention),
+          quiet: {
+            sessions: Object.assign({}, ...heard.map((v) => v.quiet?.sessions)),
+            threads: Object.assign({}, ...heard.map((v) => v.quiet?.threads)),
+          },
           youUnread: values.reduce((n, v) => n + v.youUnread, 0),
           youUrgent: values.reduce((n, v) => n + v.youUrgent, 0),
           waitingAsks: values.reduce((n, v) => n + v.waitingAsks, 0),
@@ -364,7 +376,9 @@ const api: Omit<LocalMcpApi, 'state'> = {
     return r.result.ok ? r.result.value : r.result.error;
   },
   markRead(ids) {
-    if (ids.length > 0) post({ type: 'mcp:markRead', messageIds: ids });
+    // The engine refuses a longer list whole.
+    for (let at = 0; at < ids.length; at += MARK_MAX_IDS)
+      post({ type: 'mcp:markRead', messageIds: ids.slice(at, at + MARK_MAX_IDS) });
   },
   allowMore(threadId) {
     post({ type: 'mcp:allowMore', threadId });
