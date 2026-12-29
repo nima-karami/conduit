@@ -1,6 +1,6 @@
 import { parentPort } from 'node:worker_threads';
 import type { WindowsPtyInfo } from '@conduit/workspace/protocol';
-import type { ScrollbackRing } from '../../sessions/scrollback-persistence';
+import type { SearchedRing } from '../../sessions/scrollback-persistence';
 import { matchLines, type TerminalMatch, terminalLines } from './terminal-lines';
 
 export type ToLinesWorker =
@@ -9,8 +9,10 @@ export type ToLinesWorker =
       type: 'search';
       id: number;
       session: string;
+      /** Which part of its ring, kept apart. */
+      part?: 'all' | 'launch';
       /** Left out when the lines of this ring are kept here already. */
-      ring?: ScrollbackRing;
+      ring?: SearchedRing;
       windowsPty?: WindowsPtyInfo | null;
       term: string;
       matchCase?: boolean;
@@ -24,14 +26,18 @@ export function createLinesHandler(reply: (message: FromLinesWorker) => void) {
   /** One message at a time, so that a forget never lands inside the replay it is meant to drop. */
   let turn: Promise<void> = Promise.resolve();
   async function handle(message: ToLinesWorker) {
-    if (message.type === 'forget') return void kept.delete(message.session);
-    const { id, session, ring, windowsPty, term, matchCase } = message;
+    if (message.type === 'forget') {
+      for (const part of ['all', 'launch']) kept.delete(`${part}\0${message.session}`);
+      return;
+    }
+    const { id, session, part = 'all', ring, windowsPty, term, matchCase } = message;
+    const key = `${part}\0${session}`;
     try {
-      if (ring) kept.set(session, await terminalLines(ring, windowsPty));
-      const lines = kept.get(session);
+      if (ring) kept.set(key, await terminalLines(ring, windowsPty));
+      const lines = kept.get(key);
       reply(lines ? { id, ...matchLines(lines, term, matchCase) } : { id, failed: true });
     } catch {
-      kept.delete(session);
+      kept.delete(key);
       // The error can quote the output. The asker counts the terminal as skipped.
       reply({ id, failed: true });
     }

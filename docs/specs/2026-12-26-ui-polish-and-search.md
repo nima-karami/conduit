@@ -356,7 +356,7 @@ logged, and never pass a machine or person without `view`.
 | Nothing typed | the kinds with their signs, Recent |
 | Only a sign | `@` and `>` show the latest used, `/` the recent files; `#` and `$` nothing until two characters |
 | Waiting | old results stay for 150 ms, then a skeleton under water, per group |
-| Partly there | results as they come; the selected row stays selected and doesn't move |
+| Partly there | results as they come; the selected row stays selected and doesn't move. Only a row the person chose is held so: until then the first row is the selected one, whichever that is by now |
 | No match | one line, and the same words with another kind or without `~` as rows |
 | Limit reached | the last row says how many are shown, and opens the search in Files for `#` |
 | Machine offline | its name with the offline icon at the end of the list; no error |

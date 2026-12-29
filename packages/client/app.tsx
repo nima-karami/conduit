@@ -348,7 +348,7 @@ import {
   recentPaletteId,
   recentSubtitle,
 } from './navigation/recent-docs';
-import type { PaletteEntry, Toggles as SearchToggles } from './navigation/search-results';
+import type { PaletteEntry } from './navigation/search-results';
 import { hasEverything, onDemand, useOnDemand } from './on-demand';
 import { onDemandDialog, onDemandView, onDemandViews } from './on-demand-view';
 import { dismissTopOverlay, getOverlays } from './overlays/overlay-store';
@@ -388,7 +388,7 @@ import {
   workingSource,
 } from './review/review-scope';
 import { useReviewModeLayout } from './review/use-review-mode-layout';
-import type { SearchScopeModel } from './search/search-pane';
+import type { SearchPaneToggles, SearchScopeModel } from './search/search-pane';
 import { selectionInActiveDoc } from './selection-registry';
 import { selectionSourceFor } from './selection-source';
 import { keepActiveSession, pickAutoSwitch } from './sessions/auto-switch';
@@ -1925,7 +1925,7 @@ function Workbench() {
   );
   // Open global search: ensure the Explorer panel is visible, then focus the Search tab.
   const openGlobalSearch = useCallback(
-    (seed?: string, toggles?: SearchToggles) =>
+    (seed?: string, toggles?: SearchPaneToggles) =>
       runInPane('files', (pane) => pane.openSearch(seed, toggles), true),
     [runInPane],
   );
@@ -6086,6 +6086,7 @@ function Workbench() {
 
   const searchPlaces: Omit<PaletteSearch, 'machines' | 'find'> = {
     agent: activeId ?? undefined,
+    folders: presentFolders(sessions.find((s) => s.id === activeId)),
     openFile: (hit, background) => {
       // An agent elsewhere has to be asked for before a tab can go to it.
       if (!background && hit.session !== activeId && split(hit.session).machine !== null)

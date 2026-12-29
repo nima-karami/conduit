@@ -1,0 +1,32 @@
+// The words of the search bar: one place for the future i18n seam (spec §2).
+
+export const SEARCH_STR = {
+  field: 'Search',
+  results: 'Results',
+  close: 'Close',
+  waiting: 'Searching',
+  noMatch: 'No match',
+  invalid: 'Not a valid expression',
+  kinds: {
+    agents: 'Agents',
+    files: 'Files',
+    text: 'Text in files',
+    terminals: 'Terminals',
+    commands: 'Commands',
+  },
+  recent: 'Recent',
+  machines: 'Machines',
+  machine: 'Machine',
+  machineNamed: (name: string) => `Machine: ${name}`,
+  oneMachine: 'One machine',
+  offline: 'Offline',
+  agent: 'Agent',
+  matchCase: 'Match case',
+  wholeWord: 'Whole word',
+  regex: 'Regular expression',
+  shown: (n: number) => `${n.toLocaleString()} shown`,
+  incomplete: 'Not everything could be searched',
+  failed: (machine: string) => `Couldn't search ${machine}`,
+  needsUpdate: (machine: string) => `Update Conduit on ${machine} to search it`,
+  openInFiles: 'Open in Files',
+} as const;

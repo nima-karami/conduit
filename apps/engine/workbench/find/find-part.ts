@@ -13,7 +13,7 @@ import { presentRoots } from '@conduit/workspace/session-folders';
 import { searchRootAllowed } from '@conduit/workspace/workbench/search-scope';
 import { z } from 'zod';
 import { permitted, resolvedOnce, type WindowScope } from '../git/scope';
-import { type ClientPart, parsed } from '../part';
+import { type ClientPart, type Held, type Outbound, parsed } from '../part';
 import type { ProjectSources } from '../project-part';
 import { fileAccess, readableFiles } from '../search/file-access';
 import { bestNames } from './find-files';
@@ -33,10 +33,16 @@ export interface FindPartDeps {
   sessions(): readonly SessionView[];
   may(action: RemoteAction, session: string): boolean;
   sources(): ProjectSources;
+  /** The asker is at this computer. */
+  local?: boolean;
   /** Absent where this engine keeps no terminals. */
   terminals?: { history: TerminalHistory; search: TerminalSearch };
   /** Whose client this is: the regex searches of one person take turns. */
   person?: string;
+  /** Ends the file or text search of each person, shared by all windows so that each has one at a time. */
+  folderSearches?: Map<string, () => void>;
+  /** How long one search may take; `FIND_LIMITS.ms` when left out. */
+  ms?: number;
   warn(message: string): void;
 }
 
@@ -54,7 +60,11 @@ interface Search {
   seen: Set<string>;
   /** The session of each folder or terminal that could not be searched. */
   failed: string[];
+  /** The search itself failed, so it is not known what was left unsearched. */
+  broke: boolean;
   cut: boolean;
+  /** Some folder was not read to its end for lack of time. */
+  late: boolean;
   end?: FindReply['end'];
   wake: Set<() => void>;
   /** One answer is made at a time. */
@@ -69,6 +79,8 @@ const stopped = (): FindReply => ({ hits: [], end: 'stopped', skipped: 0 });
 export function createFindPart(d: FindPartDeps): ClientPart {
   let current: Search | undefined;
   let closed = false;
+  /** Settles once the last answer with hits has left: one at a time waits to be sent. */
+  let unsent: Promise<void> = Promise.resolve();
   const over = (s: Search) => closed || s !== current || s.end !== undefined;
 
   function wake(s: Search) {
@@ -143,13 +155,14 @@ export function createFindPart(d: FindPartDeps): ClientPart {
       if (cancelled()) return;
       for (const { folder, abs, rel, line, column, text, at } of result.matches) {
         const { root, session } = found[folder];
-        const key = `${folderKey(abs)}\0${line}\0${at[0]}`;
+        const key = `${folderKey(abs)}\0${line}\0${column}`;
         add(s, key, { kind: 'text', session, root, path: abs, rel, line, column, text, at });
       }
       s.cut ||= result.more;
       if (result.failed) found.forEach(failed);
       wake(s);
-      if (result.late) finish(s, 'time');
+      // Not ended here: a folder searched beside this one still has its hits to bring.
+      s.late ||= result.late;
     }
 
     async function load(folder: Folder) {
@@ -205,7 +218,7 @@ export function createFindPart(d: FindPartDeps): ClientPart {
     await findTerminals(
       terminals,
       views,
-      { term, matchCase },
+      { term, matchCase, local: d.local, person: d.person },
       () => over(s),
       (id, result) => {
         if (!result) {
@@ -220,7 +233,25 @@ export function createFindPart(d: FindPartDeps): ClientPart {
     );
   }
 
-  function start(id: string, query: FindQuery) {
+  function takeTurn(s: Search) {
+    const searches = d.folderSearches;
+    if (!searches) return;
+    const person = d.local ? 'local' : `from:${d.person}`;
+    searches.get(person)?.();
+    const end = () => {
+      s.queue = [];
+      finish(s, 'stopped');
+    };
+    searches.set(person, end);
+    // Once it has ended by itself, what it found stays to be asked for.
+    s.wake.add(function over() {
+      if (s.end === undefined) return;
+      s.wake.delete(over);
+      if (searches.get(person) === end) searches.delete(person);
+    });
+  }
+
+  function start(id: string, query: FindQuery, outbound?: Outbound) {
     drop();
     const s: Search = {
       id,
@@ -229,23 +260,27 @@ export function createFindPart(d: FindPartDeps): ClientPart {
       found: 0,
       seen: new Set(),
       failed: [],
+      broke: false,
       cut: false,
+      late: false,
       wake: new Set(),
       turn: Promise.resolve(),
-      until: Date.now() + FIND_LIMITS.ms,
+      until: Date.now() + (d.ms ?? FIND_LIMITS.ms),
     };
     current = s;
-    s.timer = setTimeout(() => finish(s, 'time'), FIND_LIMITS.ms);
+    if (query.kind !== 'terminal') takeTurn(s);
+    s.timer = setTimeout(() => finish(s, 'time'), d.ms ?? FIND_LIMITS.ms);
     const search = query.kind === 'terminal' ? searchTerminals : searchFolders;
     void search(s).then(
-      () => finish(s, s.cut ? 'limit' : 'all'),
+      () => finish(s, s.late ? 'time' : s.cut ? 'limit' : 'all'),
       () => {
         // Without the error, which can quote a path or a line.
         d.warn('A search failed');
+        s.broke = true;
         finish(s, 'all');
       },
     );
-    return answer(s);
+    return answer(s, outbound);
   }
 
   function something(s: Search) {
@@ -262,8 +297,9 @@ export function createFindPart(d: FindPartDeps): ClientPart {
   }
 
   /** The next part. Access is asked again for every hit and every skipped place, as they are now. */
-  async function part(s: Search): Promise<FindReply> {
+  async function part(s: Search, outbound?: Outbound): Promise<FindReply> {
     await something(s);
+    await unsent;
     if (closed || s !== current) return stopped();
     const shown = new Map(d.sessions().map((view) => [view.id, view]));
     const realPath = resolvedOnce();
@@ -291,16 +327,26 @@ export function createFindPart(d: FindPartDeps): ClientPart {
       taken += 1;
     }
     s.queue.splice(0, taken);
-    const skipped = s.failed.filter(
+    if (outbound && hits.length) {
+      unsent = outbound.sent;
+      const held = new Map<string, Held>();
+      for (const { kind, session } of hits) {
+        const action = kind === 'terminal' ? 'view' : 'files.read';
+        held.set(`${action}\0${session}`, { session, action });
+      }
+      outbound.holds([...held.values()]);
+    }
+    const mine = s.failed.filter(
       s.query.kind === 'terminal'
         ? (session) => shown.has(session) && d.may('view', session)
         : readable,
     ).length;
+    const skipped = mine + (s.broke ? 1 : 0);
     return { hits, ...(s.queue.length || s.end === undefined ? {} : { end: s.end }), skipped };
   }
 
-  function answer(s: Search): Promise<FindReply> {
-    const made = s.turn.then(() => part(s));
+  function answer(s: Search, outbound?: Outbound): Promise<FindReply> {
+    const made = s.turn.then(() => part(s, outbound));
     // The caller has the failure. The next answer only waits for this one.
     s.turn = made.catch(() => {});
     return made;
@@ -308,13 +354,13 @@ export function createFindPart(d: FindPartDeps): ClientPart {
 
   return {
     post: () => null,
-    call(name, args) {
+    call(name, args, _reach, outbound) {
       if (name !== 'find') return null;
       return (async () => {
         const [request] = parsed(z.tuple([findRequest]), args);
-        if (request.do === 'start') return start(request.id, request.query);
+        if (request.do === 'start') return start(request.id, request.query, outbound);
         if (current?.id !== request.id) return stopped();
-        if (request.do === 'next') return answer(current);
+        if (request.do === 'next') return answer(current, outbound);
         drop();
         return stopped();
       })();

@@ -685,3 +685,71 @@ describe('multi-line query end to end', () => {
     expect(res.files[0]?.matches).toEqual([{ line: 1, column: 1, lineText: 'const a = 1;' }]);
   });
 });
+
+describe('very long lines and the time budget', () => {
+  const matcher = (text: string, extra: object = {}) => {
+    const built = buildMatcher({ text, ...extra });
+    if ('error' in built) throw new Error(built.error);
+    return built;
+  };
+  const far = (tail: string) => `${'x'.repeat(200_000)}${tail}`;
+
+  it('searches the whole of a long line for a short term', () => {
+    expect(matcher('needle').match(far('needle'))).toEqual([{ col: 200_000, len: 6 }]);
+  });
+
+  it.each([
+    ['literal', {}],
+    ['whole word', { wholeWord: true }],
+  ])('searches only the start of a very long line for a long term: %s', (_, mode) => {
+    const term = 'n'.repeat(1000);
+    const { match } = matcher(term, mode);
+    expect(match(`${term} ${far(` ${term}`)}`)).toEqual([{ col: 0, len: 1000 }]);
+  });
+
+  it('keeps a query over several lines and a regular expression whole', () => {
+    const term = 'n'.repeat(1000);
+    expect(matcher(`${term}\nz`).match(far(`${term}\nz`))).toHaveLength(1);
+    expect(matcher(term, { regex: true }).match(far(term))).toHaveLength(1);
+  });
+
+  it('stops inside a file once the time budget is used up', async () => {
+    const tree: MemTree = {
+      '/p': { a: { content: `${'x'.repeat(100_000)}\n`.repeat(8) + 'needle' } },
+    };
+    let now = 0;
+    const found = await searchContentAsync(
+      '/p',
+      { text: 'needle' },
+      { ...memDepsAsync(tree).deps, now: () => now++ },
+      { perFileCap: 200, totalCap: 200, timeBudgetMs: 2 },
+    );
+    expect(found).toMatchObject({ files: [], truncated: true, truncatedBy: 'time' });
+  });
+});
+
+it('stops the files of one place at what is left of its matches', async () => {
+  const tree: MemTree = {
+    '/p': { a: { content: 'needle\n'.repeat(3) }, b: { content: 'needle\n'.repeat(9) } },
+  };
+  const found = await searchContentAsync(
+    '/p',
+    { text: 'needle' },
+    {
+      ...memDepsAsync(tree).deps,
+      files: ['a', 'b'].map((rel) => ({ rel, abs: `/p/${rel}`, place: 0 })),
+    },
+    { perFileCap: 200, totalCap: 100, timeBudgetMs: 2000, placeCap: 5 },
+  );
+  expect(found.files.map((file) => file.matches.length)).toEqual([3, 2]);
+  expect(found).toMatchObject({ truncated: true, truncatedBy: 'limit' });
+});
+
+it('says that a search was cut short when a line was searched only in part', async () => {
+  const term = 'n'.repeat(2000);
+  const tree: MemTree = { '/p': { a: { content: `${'x'.repeat(100_000)}${term}` } } };
+  const caps = { perFileCap: 200, totalCap: 200, timeBudgetMs: 2000 };
+  const found = await searchContentAsync('/p', { text: term }, memDepsAsync(tree).deps, caps);
+  expect(found).toMatchObject({ files: [], truncated: true, truncatedBy: 'limit' });
+  expect(searchContent('/p', { text: term }, memDeps(tree))).toMatchObject({ truncated: true });
+});

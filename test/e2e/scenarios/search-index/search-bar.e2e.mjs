@@ -1,6 +1,7 @@
 /**
  * search-bar — the search bar by real mouse and keyboard: it opens under the app bar, teaches its
- * signs, searches text in the agent's folder, opens what it finds and hands over to Files.
+ * signs, searches text in the agent's folder, opens what it finds, hands over to Files and goes to
+ * a file of another agent.
  * See docs/specs/2026-12-26-ui-polish-and-search.md §8 and §9.
  */
 
@@ -45,7 +46,10 @@ runScenario('search-bar', async ({ page, log }) => {
     numbered(40, { 7: 'const RetryLimit = 4;', 30: 'retryLimit();' }),
   );
   writeFileSync(join(root, 'many.txt'), 'manyhits\n'.repeat(230));
-  await openSession(page, { path: root });
+  const elsewhere = fixtureMkdtemp('conduit-search-bar-other-');
+  writeFileSync(join(elsewhere, 'gamma.ts'), 'export const gamma = 3;\n');
+  const otherAgent = await openSession(page, { path: elsewhere });
+  const agent = await openSession(page, { path: root });
 
   const field = page.locator('.palette__field');
   const input = page.locator('.palette__input');
@@ -274,4 +278,24 @@ runScenario('search-bar', async ({ page, log }) => {
     'Files has Match case on, as the bar had',
   );
   log('"Open in Files" takes the words and the toggles to Files ✓');
+
+  // ── A file of another agent ──
+  const inFront = (id) =>
+    page.locator(`[data-agent-tree] .session[data-sessionid="${id}"][aria-current="true"]`);
+  await inFront(agent).waitFor();
+  assert((await tab('gamma.ts').count()) === 0, 'gamma.ts is not open yet');
+  await page.keyboard.press('Control+P');
+  await input.waitFor();
+  await page.keyboard.type('~/gamma');
+  await found(['gamma.ts'], 'the file of the other agent');
+  await select('gamma.ts');
+  await page.keyboard.press('Enter');
+  await closed();
+  await middle(inFront(otherAgent), 'the other agent, now in front');
+  await middle(tab('gamma.ts').and(chosen), "the file's tab");
+  await middle(
+    page.locator('.monaco-editor .view-line', { hasText: 'gamma' }),
+    'the line of the file',
+  );
+  log('~/ goes to the agent that has the file ✓');
 });

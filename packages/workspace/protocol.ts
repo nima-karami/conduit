@@ -1607,6 +1607,8 @@ export type WebviewToHost =
   // The pane's colours and cell size, sent before term:start and on a theme or font change: the
   // server passes them to hc on every attach so it can answer a program's display queries.
   | { type: 'term:facts'; sessionId: string; facts: DisplayFacts }
+  /** The pane was emptied, so Search passes over what was shown until now. Only to an engine that `finds`. */
+  | { type: 'term:cleared'; sessionId: string }
   | { type: 'term:resize'; sessionId: string; cols: number; rows: number; claim?: boolean }
   | { type: 'term:dispose'; sessionId: string }
   | { type: 'term:control'; sessionId: string; command: ControlCommand }

@@ -454,6 +454,12 @@ const hostRules = {
     fields: { sessionId: 'session' },
   },
   'term:facts': { owner: 'engine', action: 'type', on: 'fields', fields: { sessionId: 'session' } },
+  'term:cleared': {
+    owner: 'engine',
+    action: 'type',
+    on: 'fields',
+    fields: { sessionId: 'session' },
+  },
   'term:resize': {
     owner: 'engine',
     action: 'view',

@@ -53,3 +53,23 @@ it('counts long lines that show the same as equal', () => {
   const lines = ['a', 'b'].map((end) => `needle${'x'.repeat(FIND_LIMITS.text)}${end}`);
   expect(matchLines(lines, 'needle').matches.map((match) => match.sameBelow)).toEqual([0, 1]);
 });
+
+it('keeps fewer rows the wider the terminal was at its widest', async () => {
+  const fed = (cols: number) =>
+    terminalLines([
+      {
+        data: Array.from({ length: 4100 }, (_, i) => `line ${i}`).join('\r\n'),
+        geometry: { cols: 80, rows: 24 },
+      },
+      { data: '', geometry: { cols, rows: 24 } },
+    ]);
+  // Four million cells: 4000 rows of 1000 columns above the screen.
+  expect(await fed(1000)).toHaveLength(4024);
+  expect(await fed(400)).toHaveLength(4100);
+});
+
+it('says that there is more when a line was searched only in part', () => {
+  const term = 'n'.repeat(1000);
+  const found = matchLines([`${'x'.repeat(100_000)}${term}`], term);
+  expect(found).toEqual({ matches: [], more: true });
+});

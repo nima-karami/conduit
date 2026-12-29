@@ -1,21 +1,33 @@
 import { setImmediate } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import type { WindowsPtyInfo } from '@conduit/workspace/protocol';
-import type { ScrollbackRing } from '../../sessions/scrollback-persistence';
+import type { SearchedRing } from '../../sessions/scrollback-persistence';
 import type { TerminalMatch } from './terminal-lines';
 import type { FromLinesWorker, ToLinesWorker } from './terminal-lines-worker';
+
+/** `launch`: what the current launch wrote, which is all that someone watching the live terminal is sent. */
+export type RingPart = 'all' | 'launch';
+
+export interface TerminalRing {
+  /** Left out: all of it. */
+  part?: RingPart;
+  /** Changes with what `segments` answers. */
+  version: number | string;
+  at?: number;
+  segments(): SearchedRing;
+}
 
 /** What the engine holds of its terminals. */
 export interface TerminalHistory {
   /** Null where nothing was ever shown. `at`: when output last came, in this run of the engine. */
-  read(
-    session: string,
-  ): { version: number; at?: number; segments(): ScrollbackRing } | undefined | null;
+  read(session: string, part?: RingPart): TerminalRing | undefined | null;
   live(session: string): boolean;
   /** "Save terminal scrollback": without it an ended session shows no history, so none is searched. */
   saved(): boolean;
   windowsPty(): WindowsPtyInfo | null | undefined;
   onForgotten(listener: (session: string) => void): void;
+  /** Its pane was emptied: what it holds now is no longer searched. */
+  cleared(session: string): void;
 }
 
 export interface LinesWorker {
@@ -26,12 +38,20 @@ export interface LinesWorker {
 }
 
 export type TerminalFound = { matches: TerminalMatch[]; more: boolean } | null;
+/** Who a terminal is searched for, when their other searches may have to be waited for. */
+export interface Asker {
+  person: string;
+  cancelled(): boolean;
+  /** The ring as it is when their turn comes; nothing when they are no longer shown any of it. */
+  again(): TerminalRing | null | undefined;
+}
 export interface TerminalSearch {
   /** Null when this terminal could not be searched. */
   search(
     session: string,
-    ring: { version: number; segments(): ScrollbackRing },
+    ring: TerminalRing,
     query: { term: string; matchCase?: boolean; windowsPty?: WindowsPtyInfo | null },
+    asker?: Asker,
   ): Promise<TerminalFound>;
   forget(session: string): void;
   close(): void;
@@ -53,8 +73,12 @@ export function createTerminalSearch(d: {
   let next = 0;
   let idle: ReturnType<typeof setTimeout> | undefined;
   /** The version of each ring whose lines the worker keeps, so it is copied over only after new output. */
-  const sent = new Map<string, number>();
+  const sent = new Map<string, TerminalRing['version']>();
+  const keyOf = (session: string, part: RingPart) => `${part}\0${session}`;
   const waiting = new Map<number, (found: TerminalFound) => void>();
+  /** The last search of each person that the worker has or will get. One at a time, so nobody fills it alone. */
+  const turns = new Map<string, Promise<TerminalFound>>();
+  const nothing = { matches: [], more: false };
 
   function stop() {
     clearTimeout(idle);
@@ -83,47 +107,78 @@ export function createTerminalSearch(d: {
     return made;
   }
 
-  return {
-    search(session, ring, query) {
-      if (closed) return Promise.resolve(null);
-      clearTimeout(idle);
-      return new Promise((resolve) => {
-        const id = ++next;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const answer = (found: TerminalFound) => {
-          if (!waiting.delete(id)) return;
-          clearTimeout(timer);
-          if (!found) sent.delete(session);
-          if (!waiting.size && worker) {
-            clearTimeout(idle);
-            idle = setTimeout(stop, IDLE_MS);
-          }
-          resolve(found);
-        };
-        waiting.set(id, answer);
-        try {
-          const to = running();
-          const { version } = ring;
-          const fresh = sent.get(session) !== version;
-          to.postMessage({
-            type: 'search',
-            id,
-            session,
-            ...(fresh ? { ring: ring.segments() } : {}),
-            ...query,
-          });
-          sent.set(session, version);
-          timer = setTimeout(() => {
-            if (worker === to) broke(to);
-          }, ANSWER_MS);
-        } catch {
-          d.failed();
-          answer(null);
+  function post(
+    session: string,
+    ring: TerminalRing,
+    query: Parameters<TerminalSearch['search']>[2],
+  ): Promise<TerminalFound> {
+    if (closed) return Promise.resolve(null);
+    clearTimeout(idle);
+    return new Promise((resolve) => {
+      const id = ++next;
+      const part = ring.part ?? 'all';
+      const key = keyOf(session, part);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const answer = (found: TerminalFound) => {
+        if (!waiting.delete(id)) return;
+        clearTimeout(timer);
+        if (!found) sent.delete(key);
+        if (!waiting.size && worker) {
+          clearTimeout(idle);
+          idle = setTimeout(stop, IDLE_MS);
         }
+        resolve(found);
+      };
+      waiting.set(id, answer);
+      try {
+        const to = running();
+        const { version } = ring;
+        const fresh = sent.get(key) !== version;
+        to.postMessage({
+          type: 'search',
+          id,
+          session,
+          part,
+          ...(fresh ? { ring: ring.segments() } : {}),
+          ...query,
+        });
+        sent.set(key, version);
+        timer = setTimeout(() => {
+          if (worker === to) broke(to);
+        }, ANSWER_MS);
+      } catch {
+        d.failed();
+        answer(null);
+      }
+    });
+  }
+
+  return {
+    search(session, ring, query, asker) {
+      if (!asker) return post(session, ring, query);
+      const { person, cancelled, again } = asker;
+      const before = turns.get(person);
+      const found = !before
+        ? post(session, ring, query)
+        : before.then(() => {
+            if (cancelled()) return nothing;
+            try {
+              const now = again();
+              return now ? post(session, now, query) : nothing;
+            } catch {
+              // The error can quote the output. The asker counts the terminal as skipped.
+              return null;
+            }
+          });
+      turns.set(person, found);
+      void found.then(() => {
+        if (turns.get(person) === found) turns.delete(person);
       });
+      return found;
     },
     forget(session) {
-      if (sent.delete(session)) worker?.postMessage({ type: 'forget', session });
+      const kept = (['all', 'launch'] as const).filter((part) => sent.delete(keyOf(session, part)));
+      if (kept.length) worker?.postMessage({ type: 'forget', session });
     },
     close() {
       closed = true;
@@ -139,18 +194,28 @@ export function createTerminalSearch(d: {
 export async function findTerminals(
   { history, search }: { history: TerminalHistory; search: TerminalSearch },
   sessions: readonly { id: string; lastActiveAt: number }[],
-  query: { term: string; matchCase?: boolean },
+  /** `local`: the asker is at this computer. `person`: who they are elsewhere. */
+  {
+    local = false,
+    person = '',
+    ...query
+  }: { term: string; matchCase?: boolean; local?: boolean; person?: string },
   cancelled: () => boolean,
   found: (session: string, result: TerminalFound) => void,
 ): Promise<void> {
   const saved = history.saved();
+  /** As much of a terminal as this asker is shown when they look at it; nothing where that is none. */
+  function read(session: string) {
+    const live = history.live(session);
+    if (!saved && !live) return null;
+    return history.read(session, live && !(local && saved) ? 'launch' : 'all');
+  }
   const rings: { id: string; newest: number }[] = [];
   for (const { id, lastActiveAt } of sessions) {
     await setImmediate();
     if (cancelled()) return;
-    if (!saved && !history.live(id)) continue;
     try {
-      const ring = history.read(id);
+      const ring = read(id);
       if (ring) rings.push({ id, newest: ring.at ?? lastActiveAt });
     } catch {
       // The error can quote the output. The asker counts the terminal as skipped.
@@ -161,15 +226,19 @@ export async function findTerminals(
   const windowsPty = history.windowsPty();
   for (const { id } of rings) {
     if (cancelled()) return;
-    let ring: ReturnType<TerminalHistory['read']>;
+    let ring: ReturnType<typeof read>;
     try {
-      // Read again: it can have closed, or had output, while the ones before were searched.
-      ring = history.read(id);
+      // Read again: it can have closed, ended, or had output, while the ones before were searched.
+      ring = read(id);
     } catch {
       // The error can quote the output. The asker counts the terminal as skipped.
       found(id, null);
       continue;
     }
-    if (ring) found(id, await search.search(id, ring, { ...query, windowsPty }));
+    if (!ring) continue;
+    const asker = { person: local ? 'local' : `from:${person}`, cancelled, again: () => read(id) };
+    const result = await search.search(id, ring, { ...query, windowsPty }, asker);
+    // A terminal that never showed anything is only seen to be empty once its file is read.
+    if (!result || result.matches.length || result.more) found(id, result);
   }
 }

@@ -26,5 +26,6 @@ export const TERM_LINK_STR = {
   filterFiles: 'Filter files',
   linksOnScreen: 'Links on screen',
   noLinksOnScreen: 'No path links on screen.',
+  lineNotFound: 'Line not found',
   worktree: 'Worktree',
 } as const;

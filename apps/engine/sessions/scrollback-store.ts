@@ -30,9 +30,18 @@ export interface ScrollbackStoreOptions {
 export class ScrollbackStore {
   private readonly rings = new Map<string, RingBuffer>();
   /** The latest submitted snapshot, whether pending or saved, for deduplicating flushes. */
-  private readonly submitted = new Map<string, { version: number; beforeLaunch?: number }>();
+  private readonly submitted = new Map<
+    string,
+    { version: number; beforeLaunch?: number; launchGeneration?: number }
+  >();
   /** Characters of each ring recorded before the session's current launch; trimmed with it. */
   private readonly beforeLaunch = new Map<string, number>();
+  /** The launch each mark in `beforeLaunch` belongs to, where that is known. */
+  private readonly generations = new Map<string, number>();
+  /** Characters of each ring that came from its file; trimmed with it. */
+  private readonly restored = new Map<string, number>();
+  /** Characters of each ring its pane was last emptied after; trimmed with it, and not written to disk. */
+  private readonly cleared = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly send: (sessionId: string, data: string) => void;
   private readonly recording: () => boolean;
@@ -62,10 +71,10 @@ export class ScrollbackStore {
     }
     const had = ring.charCount;
     ring.append(chunk, geometry, this.cap);
-    const before = this.beforeLaunch.get(sessionId);
-    if (before !== undefined) {
-      const trimmed = had + chunk.length - ring.charCount;
-      this.beforeLaunch.set(sessionId, Math.max(0, before - trimmed));
+    const trimmed = had + chunk.length - ring.charCount;
+    for (const marks of [this.beforeLaunch, this.restored, this.cleared]) {
+      const mark = marks.get(sessionId);
+      if (mark !== undefined) marks.set(sessionId, Math.max(0, mark - trimmed));
     }
     this.scheduleCheckpoint(sessionId);
   }
@@ -119,8 +128,10 @@ export class ScrollbackStore {
   }
 
   /** A new launch starts here: what the ring holds now is the launches before it. */
-  markLaunch(sessionId: string, at = this.heldChars(sessionId)): void {
+  markLaunch(sessionId: string, at = this.heldChars(sessionId), generation?: number): void {
     this.beforeLaunch.set(sessionId, at);
+    if (generation === undefined) this.generations.delete(sessionId);
+    else this.generations.set(sessionId, generation);
     if (this.rings.has(sessionId)) this.scheduleCheckpoint(sessionId);
   }
   private heldChars(sessionId: string): number {
@@ -128,15 +139,45 @@ export class ScrollbackStore {
     return ring ? ring.charCount : 0;
   }
 
+  /** What the ring holds now came from its file. */
+  markRestored(sessionId: string): void {
+    this.restored.set(sessionId, this.heldChars(sessionId));
+  }
+
+  /**
+   * Where what the launch of this generation wrote begins. Only its own mark says which part of a file it wrote;
+   * without that, only output of this run counts.
+   */
+  writtenBy(sessionId: string, generation: number | undefined): number {
+    const known = generation !== undefined && this.generations.get(sessionId) === generation;
+    const at = this.launchAt(sessionId);
+    return known ? at : Math.max(at, this.restored.get(sessionId) ?? 0);
+  }
+
+  markCleared(sessionId: string): void {
+    this.cleared.set(sessionId, this.heldChars(sessionId));
+  }
+
+  clearedChars(sessionId: string): number | undefined {
+    return this.cleared.get(sessionId);
+  }
+
+  /**
+   * Where the current launch begins in the ring. With no recorded mark (a file written without one), at the last
+   * relaunch marker.
+   */
+  launchAt(sessionId: string): number {
+    const mark = this.beforeLaunch.get(sessionId);
+    return mark ?? lastRelaunchAt(this.rings.get(sessionId)?.toRing() ?? []) ?? 0;
+  }
+
   /**
    * The ring before the current launch, for a pane attaching to it live: its own output comes from
-   * the core's history instead. With no recorded mark (a file written without one), everything
-   * before the last relaunch marker, so nothing of the live launch is shown twice.
+   * the core's history instead, so nothing of the live launch is shown twice.
    */
   replayBeforeLaunch(sessionId: string): { data: string; runs: ReplayRun[] } | undefined {
     const ring = this.rings.get(sessionId)?.toRing() ?? [];
-    const before = this.beforeLaunch.get(sessionId) ?? lastRelaunchAt(ring) ?? 0;
-    const replay = attachReplay(ringPrefix(ring, before));
+    const replay = attachReplay(ringPrefix(ring, this.launchAt(sessionId)));
     return replay.data ? replay : undefined;
   }
 
@@ -155,9 +196,9 @@ export class ScrollbackStore {
     const ring = this.rings.get(sessionId);
     if (!ring) return;
     const beforeLaunch = this.beforeLaunch.get(sessionId);
-    const last = this.submitted.get(sessionId);
-    if (last && last.version === ring.version && last.beforeLaunch === beforeLaunch) return;
-    const snapshot = { version: ring.version, beforeLaunch };
+    const launchGeneration = this.generations.get(sessionId);
+    if (this.isSubmitted(sessionId, ring.version)) return;
+    const snapshot = { version: ring.version, beforeLaunch, launchGeneration };
     this.submitted.set(sessionId, snapshot);
     const segments = ring.toRing();
     this.persist(
@@ -167,6 +208,7 @@ export class ScrollbackStore {
         sessionId,
         segments,
         ...(beforeLaunch === undefined ? {} : { beforeLaunch }),
+        ...(launchGeneration === undefined ? {} : { launchGeneration }),
       }),
       () => {
         // A late failure must not invalidate a newer snapshot or a replacement ring.
@@ -174,6 +216,15 @@ export class ScrollbackStore {
         this.submitted.delete(sessionId);
         this.scheduleCheckpoint(sessionId);
       },
+    );
+  }
+
+  private isSubmitted(sessionId: string, version: number): boolean {
+    const last = this.submitted.get(sessionId);
+    return (
+      last?.version === version &&
+      last.beforeLaunch === this.beforeLaunch.get(sessionId) &&
+      last.launchGeneration === this.generations.get(sessionId)
     );
   }
 
@@ -191,9 +242,7 @@ export class ScrollbackStore {
     }
     // Output received while disabled is still in the ring, even if the session is idle now.
     for (const [sessionId, ring] of this.rings) {
-      const last = this.submitted.get(sessionId);
-      if (last?.version !== ring.version || last.beforeLaunch !== this.beforeLaunch.get(sessionId))
-        this.scheduleCheckpoint(sessionId);
+      if (!this.isSubmitted(sessionId, ring.version)) this.scheduleCheckpoint(sessionId);
     }
   }
 
@@ -202,6 +251,9 @@ export class ScrollbackStore {
     this.rings.delete(sessionId);
     this.submitted.delete(sessionId);
     this.beforeLaunch.delete(sessionId);
+    this.restored.delete(sessionId);
+    this.generations.delete(sessionId);
+    this.cleared.delete(sessionId);
   }
 
   private cancelTimer(sessionId: string): void {

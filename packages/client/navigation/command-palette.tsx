@@ -1,5 +1,6 @@
 import { FIND_LIMITS, type FindHit } from '@conduit/workspace/contracts/find';
 import { split } from '@conduit/workspace/contracts/machine-id';
+import { folderKey } from '@conduit/workspace/folder-key';
 import { fuzzyScore } from '@conduit/workspace/workbench/fuzzy';
 import type { ComponentType, CSSProperties } from 'react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -19,8 +20,10 @@ import { Waiting } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { glide } from '../motion/gliding-field';
 import { useSurface } from '../motion/surfaces';
+import type { SearchPaneToggles } from '../search/search-pane';
 import { BarOutline, barMenuSurface } from '../shell/bar-menu';
 import { matchCombo } from '../shortcuts';
+import { commandUsed, usedCommands } from './command-use';
 import {
   findAsk,
   type Glyph,
@@ -29,9 +32,9 @@ import {
   type SearchMachine,
   type SearchRow,
   searchResults,
-  type Toggles,
 } from './search-results';
 import { parseSearch, removeSign, type SearchKind, typeInto } from './search-signs';
+import { SEARCH_STR } from './search-strings';
 import { type FindCall, useFind } from './use-find';
 
 export type { PaletteEntry };
@@ -44,10 +47,12 @@ export interface PaletteSearch {
   machines: readonly SearchMachine[];
   /** The open agent. */
   agent?: string;
+  /** The open agent's own folders. */
+  folders?: readonly string[];
   find: FindCall;
   openFile(hit: FileHit, background: boolean): void;
   openTerminal(hit: TerminalHit, words: { term: string; matchCase: boolean }): void;
-  openInFiles(term: string, toggles: Toggles): void;
+  openInFiles(term: string, toggles: SearchPaneToggles): void;
 }
 
 const GLYPHS: Record<Exclude<Glyph, 'none'>, ComponentType<{ size?: number }>> = {
@@ -60,22 +65,20 @@ const GLYPHS: Record<Exclude<Glyph, 'none'>, ComponentType<{ size?: number }>> =
 };
 
 const TOGGLES: readonly {
-  key: keyof Toggles;
+  key: keyof SearchPaneToggles;
   text: string;
   label: string;
   /** With Alt: Tab goes through the results, so the keyboard needs its own way here. */
   code: string;
 }[] = [
-  { key: 'matchCase', text: 'Aa', label: 'Match case', code: 'KeyC' },
-  { key: 'wholeWord', text: 'W', label: 'Whole word', code: 'KeyW' },
-  { key: 'regex', text: '.*', label: 'Regular expression', code: 'KeyR' },
+  { key: 'matchCase', text: 'Aa', label: SEARCH_STR.matchCase, code: 'KeyC' },
+  { key: 'wholeWord', text: 'W', label: SEARCH_STR.wholeWord, code: 'KeyW' },
+  { key: 'regex', text: '.*', label: SEARCH_STR.regex, code: 'KeyR' },
 ];
 const TOGGLES_OF: Partial<Record<SearchKind, typeof TOGGLES>> = {
   '#': TOGGLES,
   $: TOGGLES.slice(0, 1),
 };
-
-const NONE_FOUND: FindCall = () => Promise.reject(new Error('nothing to search'));
 
 /** More of a search is asked for once this little of the list is left below. */
 const NEAR_END_PX = 200;
@@ -221,12 +224,13 @@ export function CommandPalette({
   recentItems?: PaletteEntry[];
   initialQuery?: string;
   quickOpenCombo?: string;
-  search?: PaletteSearch;
+  search: PaletteSearch;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
+  /** The row the person chose. Null: none, and the first one is selected. */
   const [selected, setSelected] = useState<string | null>(null);
-  const [toggles, setToggles] = useState<Toggles>({
+  const [toggles, setToggles] = useState<SearchPaneToggles>({
     matchCase: false,
     wholeWord: false,
     regex: false,
@@ -262,14 +266,14 @@ export function CommandPalette({
 
   const parsed = parseSearch(query);
   const { local, kind, typed, term } = parsed;
-  const machines = search?.machines ?? [];
-  const agent = search?.agent;
+  const { machines, agent } = search;
   const own = agent ? split(agent).machine : machines.some((m) => m.id === null) ? null : undefined;
   const machine = picked !== undefined ? picked : own;
   const picking = machines.length > 0 && (choosing || (local && machine === undefined));
 
-  const ask = search && !picking ? findAsk(parsed, { agent, machine, machines, toggles }) : null;
-  const found = useFind(ask, search?.find ?? NONE_FOUND);
+  const ask = picking ? null : findAsk(parsed, { agent, machine, machines, toggles });
+  const found = useFind(ask, search.find);
+  const [used] = useState(usedCommands);
   const view = searchResults({
     search: parsed,
     items,
@@ -279,12 +283,12 @@ export function CommandPalette({
     agent,
     machine,
     picking,
-    found: search ? found : { ...found, settled: true },
+    found,
+    used,
   });
   const rows = view.groups.flatMap((g) => g.rows);
-  const activeId = rows.some((r) => r.id === selected) ? selected : (rows[0]?.id ?? null);
-  // Held, so that rows arriving above it do not take the selection with them.
-  if (activeId !== selected) setSelected(activeId);
+  const chosen = rows.some((r) => r.id === selected);
+  const activeId = chosen ? selected : (rows[0]?.id ?? null);
   const activeIndex = rows.findIndex((r) => r.id === activeId);
   const listed = view.groups.filter((g) => g.rows.length);
   const offline = view.groups.filter((g) => g.offline);
@@ -295,21 +299,27 @@ export function CommandPalette({
     setChoosing(false);
   };
 
-  const place = useRef<{ query: string; id: string | null; top: number } | null>(null);
+  /** What the list is of: another one starts at its top. */
+  const listOf = JSON.stringify([query, toggles, machine, picking]);
+  const place = useRef<{ of: string; id: string | null; top: number } | null>(null);
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
     const was = place.current;
-    if (was && was.query !== query) list.scrollTop = 0;
+    if (was && was.of !== listOf) list.scrollTop = 0;
     const row = list.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (row && was && was.query === query && was.id === activeId)
+    // Only a chosen row is kept where it is: otherwise the list would leave its top with the first.
+    if (row && chosen && was && was.of === listOf && was.id === activeId)
       list.scrollTop += row.offsetTop - was.top;
-    place.current = { query, id: activeId, top: row?.offsetTop ?? 0 };
+    place.current = { of: listOf, id: activeId, top: row?.offsetTop ?? 0 };
   });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `activeId` is the trigger; the row is read from the DOM
   useEffect(() => {
-    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    if (chosen)
+      listRef.current
+        ?.querySelector('[aria-selected="true"]')
+        ?.scrollIntoView({ block: 'nearest' });
   }, [activeId]);
 
   const { more } = found;
@@ -323,12 +333,20 @@ export function CommandPalette({
 
   const words = term.slice(0, FIND_LIMITS.term);
 
+  /** A hit below one of the open agent's folders opens there, whichever agent found it. */
+  const opened = (hit: FileHit): FileHit => {
+    const root = folderKey(hit.root);
+    return agent && search.folders?.some((folder) => folderKey(folder) === root)
+      ? { ...hit, session: agent }
+      : hit;
+  };
+
   /** What middle-click and Ctrl+Enter do: open the row's target behind, with the bar still open. */
   const behind = (row: SearchRow): (() => void) | null => {
     if (row.act.do === 'run') return row.act.entry.runBackground ?? null;
-    if (row.act.do !== 'found' || row.act.hit.kind === 'terminal' || !search) return null;
+    if (row.act.do !== 'found' || row.act.hit.kind === 'terminal') return null;
     const { hit } = row.act;
-    return () => search.openFile(hit, true);
+    return () => search.openFile(opened(hit), true);
   };
 
   const act = (row: SearchRow, inBackground: boolean) => {
@@ -349,18 +367,32 @@ export function CommandPalette({
         inputRef.current?.focus();
         return;
       case 'run':
+        // Commands are what is left beside agents and documents.
+        if (!['Sessions', 'Files', 'Recent'].includes(does.entry.group)) commandUsed(does.entry.id);
         does.entry.run();
         break;
       case 'found':
-        if (does.hit.kind === 'terminal')
-          search?.openTerminal(does.hit, { term: words, matchCase: toggles.matchCase });
-        else search?.openFile(does.hit, false);
+        // With the words it was found with: the field may say others by now.
+        if (does.hit.kind === 'terminal') search.openTerminal(does.hit, found.words);
+        else search.openFile(opened(does.hit), false);
         break;
       case 'files':
-        search?.openInFiles(words, toggles);
+        search.openInFiles(words, toggles);
     }
     onClose();
   };
+
+  /** Enter before the answer, on a row of the words before or on none, waits for it. */
+  const held = useRef<{ of: string; background: boolean } | null>(null);
+  useEffect(() => {
+    const waiting = held.current;
+    if (!waiting) return;
+    if (waiting.of === listOf && !found.answered) return;
+    held.current = null;
+    const row = rows[activeIndex];
+    if (waiting.of === listOf && !found.stale && row?.act.do === 'found')
+      act(row, waiting.background);
+  });
 
   const step = (by: number) => {
     const next = rows[(activeIndex + by + rows.length) % rows.length];
@@ -368,7 +400,7 @@ export function CommandPalette({
   };
 
   const toggleSet = kind ? TOGGLES_OF[kind] : undefined;
-  const flip = (key: keyof Toggles) => {
+  const flip = (key: keyof SearchPaneToggles) => {
     setToggles((was) => ({ ...was, [key]: !was[key] }));
     setSelected(null);
   };
@@ -402,7 +434,10 @@ export function CommandPalette({
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const row = rows[activeIndex];
-      if (row) act(row, e.ctrlKey || e.metaKey);
+      const background = e.ctrlKey || e.metaKey;
+      const early = row ? row.act.do === 'found' && found.stale : ask && !found.answered;
+      held.current = early ? { of: listOf, background } : null;
+      if (row && !early) act(row, background);
     } else if (e.key === 'Backspace' && typed === '' && (local || kind)) {
       e.preventDefault();
       write(removeSign(query));
@@ -448,9 +483,9 @@ export function CommandPalette({
               <button
                 type="button"
                 className="palette__chip"
-                aria-label={machineName ? `Machine: ${machineName}` : 'Machine'}
+                aria-label={machineName ? SEARCH_STR.machineNamed(machineName) : SEARCH_STR.machine}
                 aria-pressed={picking}
-                title="Machine"
+                title={SEARCH_STR.machine}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   setChoosing((was) => !was);
@@ -467,7 +502,7 @@ export function CommandPalette({
               data-glide="words"
               className="palette__input"
               role="combobox"
-              aria-label="Search"
+              aria-label={SEARCH_STR.field}
               aria-expanded="true"
               aria-autocomplete="list"
               aria-controls={listId}
@@ -476,14 +511,14 @@ export function CommandPalette({
               aria-describedby={found.invalid ? invalidId : undefined}
               autoFocus
               spellCheck={false}
-              placeholder={local || kind ? '' : 'Search'}
+              placeholder={local || kind ? '' : SEARCH_STR.field}
               value={typed}
               onChange={(e) => write(typeInto(query, e.target.value))}
               onKeyDown={onKey}
             />
             {found.invalid && (
               <span id={invalidId} className="palette__invalid" role="status">
-                Not a valid expression
+                {SEARCH_STR.invalid}
               </span>
             )}
             {toggleSet?.map(({ key, text, label, code }) => (
@@ -502,7 +537,12 @@ export function CommandPalette({
               </button>
             ))}
             <IconSearch size={14} className="palette__glass gliding-field__end" />
-            <button type="button" className="palette__close" aria-label="Close" onClick={onClose}>
+            <button
+              type="button"
+              className="palette__close"
+              aria-label={SEARCH_STR.close}
+              onClick={onClose}
+            >
               <IconClose size={16} />
             </button>
           </div>
@@ -510,8 +550,8 @@ export function CommandPalette({
         <div ref={drop} className="palette__drop">
           {hung && <BarOutline />}
           <div className="palette__list" ref={listRef} onScroll={askNearEnd}>
-            {view.noMatch && <div className="palette__empty">No match</div>}
-            <div id={listId} role="listbox" aria-label="Results">
+            {view.noMatch && <div className="palette__empty">{SEARCH_STR.noMatch}</div>}
+            <div id={listId} role="listbox" aria-label={SEARCH_STR.results}>
               {listed.map((group) => (
                 <div
                   className="palette__group"
@@ -560,7 +600,9 @@ export function CommandPalette({
                 </div>
               ))}
             </div>
-            {found.waiting && !picking && <Waiting kind="rows" label="Searching" room={150} />}
+            {found.waiting && !picking && (
+              <Waiting kind="rows" label={SEARCH_STR.waiting} room={150} />
+            )}
             {view.notes.map((note) => (
               <div className="palette__note" key={note}>
                 {note}
@@ -569,7 +611,7 @@ export function CommandPalette({
             {offline.map((group) => (
               <div className="palette__gtitle palette__offline" key={group.key}>
                 {group.title}
-                <span role="img" aria-label="Offline" title="Offline">
+                <span role="img" aria-label={SEARCH_STR.offline} title={SEARCH_STR.offline}>
                   <IconCloudOff size={13} />
                 </span>
               </div>

@@ -1,5 +1,11 @@
 import { ChannelClosed } from '@conduit/protocol/network/channel';
-import type { FindHit, FindKind, FindReply, FindRequest } from '@conduit/workspace/contracts/find';
+import {
+  FIND_LIMITS,
+  type FindHit,
+  type FindKind,
+  type FindReply,
+  type FindRequest,
+} from '@conduit/workspace/contracts/find';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { log } from '../log';
@@ -26,19 +32,38 @@ export interface FindAsk {
 
 export interface Found {
   hits: FindHit[];
-  /** The search stopped at its limit or its time, so there is more than is shown. */
+  /** Something was left unsearched or unsent, so there is more than is shown. */
   partial: boolean;
+  /** A machine searched all it had and found nothing. */
+  complete: boolean;
   invalid: boolean;
   /** Nothing to show yet, and long enough for that to be said. */
   waiting: boolean;
   /** Every machine asked has answered or failed. */
   settled: boolean;
+  /** This question has something to say; until then `hits` are of the one before. */
+  answered: boolean;
+  /** The hits were found for other words than are asked now. */
+  stale: boolean;
+  /** The words the hits were found with. */
+  words: FindWords;
+  /** Machines that can not be reached. */
   offline: (string | null)[];
+  /** Machines that were reached and could not search. */
+  failed: (string | null)[];
   /** Machines that run a Conduit without `find`. */
   old: (string | null)[];
   /** Asks for the next part of what is still being searched. */
   more: () => void;
 }
+
+export interface FindWords {
+  term: string;
+  matchCase: boolean;
+}
+
+/** How long in all a search waits for one machine. The time a person reads is not counted. */
+const MACHINE_MS = 10_000;
 
 /** After the typing has stopped: a search of every machine waits longer than one of a single machine. */
 const TYPING_MS = 120;
@@ -52,10 +77,15 @@ interface Answers {
   /** Which question it answers in kind and place, so that rows of another one are never shown for it. */
   scope: string;
   hits: FindHit[];
+  /** The question and the words that `hits` answer. */
+  from: string;
+  words: FindWords;
   partial: boolean;
+  complete: boolean;
   invalid: boolean;
   settled: boolean;
   offline: (string | null)[];
+  failed: (string | null)[];
   old: (string | null)[];
 }
 
@@ -63,10 +93,14 @@ const NOTHING: Answers = {
   key: '',
   scope: '',
   hits: [],
+  from: '',
+  words: { term: '', matchCase: false },
   partial: false,
+  complete: false,
   invalid: false,
   settled: false,
   offline: [],
+  failed: [],
   old: [],
 };
 
@@ -78,9 +112,21 @@ function marked(machine: string | null, hit: FindHit): FindHit {
     : { ...hit, session, root: qualify(machine, hit.root), path: qualify(machine, hit.path) };
 }
 
-/** Such a machine can be reached: it runs a Conduit without `find`. */
-const isOld = (error: unknown) =>
-  error instanceof ChannelClosed && error.code === 'machine_needs_update';
+const UNREACHABLE = new Set<ChannelClosed['code']>([
+  null,
+  'machine_offline',
+  'remote_off',
+  'cloud_unreachable',
+  'signed_out',
+  'timeout',
+]);
+
+/** Which of the lines the bar says about a machine whose search failed. */
+function failureOf(error: unknown): 'old' | 'offline' | 'failed' {
+  if (!(error instanceof ChannelClosed)) return 'failed';
+  if (error.code === 'machine_needs_update') return 'old';
+  return UNREACHABLE.has(error.code) ? 'offline' : 'failed';
+}
 
 export function useFind(ask: FindAsk | null, find: FindCall): Found {
   const key = ask ? JSON.stringify(ask) : '';
@@ -102,8 +148,27 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
     const { targets, ...query } = ask;
     const id = crypto.randomUUID();
     let current = true;
-    const searching = new Map<FindTarget, { busy: boolean }>();
-    const next: Answers = { ...NOTHING, key, scope, hits: [], offline: [], old: [] };
+    interface Searching {
+      busy: boolean;
+      found: number;
+      skipped: boolean;
+      /** What is left of its time, which runs only while something is asked of it. */
+      left: number;
+      since: number;
+      time?: ReturnType<typeof setTimeout>;
+    }
+    const searching = new Map<FindTarget, Searching>();
+    const next: Answers = {
+      ...NOTHING,
+      key,
+      scope,
+      from: key,
+      words: { term: ask.term, matchCase: !!ask.matchCase },
+      hits: [],
+      offline: [],
+      failed: [],
+      old: [],
+    };
     let left = targets.length;
     setLate('');
     setAnswers((was) => (was.key === key ? { ...was, key: '' } : was));
@@ -115,38 +180,75 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
         settled: left === 0,
         hits: [...next.hits],
         offline: [...next.offline],
+        failed: [...next.failed],
         old: [...next.old],
       };
       // A broken expression finds nothing of its own, and what was there stays.
       setAnswers((was) =>
         answer.invalid && !answer.hits.length && was.scope === scope
-          ? { ...answer, hits: was.hits }
+          ? { ...answer, hits: was.hits, from: was.from, words: was.words }
           : answer,
       );
     };
+    const stop = (target: FindTarget) => {
+      call.current(target.machine, { do: 'stop', id }).catch((error: unknown) => {
+        log.info('network', 'A search could not be stopped', {
+          name: error instanceof Error ? error.name : typeof error,
+        });
+      });
+    };
+    const done = (target: FindTarget) => {
+      clearTimeout(searching.get(target)?.time);
+      searching.delete(target);
+      left -= 1;
+    };
+    /** Ends a search that the machine has not ended itself. What is there stays. */
+    const cut = (target: FindTarget) => {
+      done(target);
+      next.partial = true;
+      stop(target);
+    };
+    const rest = (state: Searching) => {
+      clearTimeout(state.time);
+      state.busy = false;
+      state.left -= performance.now() - state.since;
+    };
     const send = (target: FindTarget, request: FindRequest) => {
       const state = searching.get(target);
-      if (state) state.busy = true;
+      if (!state) return;
+      state.busy = true;
+      state.since = performance.now();
+      state.time = setTimeout(() => {
+        cut(target);
+        show();
+      }, state.left);
       call.current(target.machine, request).then(
         (reply) => {
-          if (!current) return;
-          if (state) state.busy = false;
-          next.hits.push(...reply.hits.map((hit) => marked(target.machine, hit)));
+          if (!current || searching.get(target) !== state) return;
+          rest(state);
+          // What a machine sends is bounded here too, as nothing makes it keep its own limit.
+          const room = FIND_LIMITS.all - state.found;
+          const hits = reply.hits.slice(0, room);
+          state.found += hits.length;
+          state.skipped ||= reply.skipped > 0;
+          next.hits.push(...hits.map((hit) => marked(target.machine, hit)));
+          next.partial ||= reply.skipped > 0 || reply.hits.length > room;
           if (reply.end) {
-            searching.delete(target);
-            left -= 1;
-            next.partial ||= reply.end === 'limit' || reply.end === 'time';
+            done(target);
+            next.partial ||= reply.end !== 'all' && reply.end !== 'invalid';
             next.invalid ||= reply.end === 'invalid';
-          }
+            next.complete ||= reply.end === 'all' && !state.found && !state.skipped;
+          } else if (state.found === FIND_LIMITS.all) cut(target);
           show();
-          // Nothing to fill the list with yet, so nobody will scroll for more.
-          if (!reply.end && !next.hits.length) send(target, { do: 'next', id });
+          // File names are ordered by score, so all of them are wanted. Of lines, only enough to
+          // fill the list, and with none to show nobody will scroll for more.
+          if (!reply.end && (query.kind === 'files' || !next.hits.length))
+            send(target, { do: 'next', id });
         },
         (error: unknown) => {
-          if (!current) return;
-          searching.delete(target);
-          left -= 1;
-          (isOld(error) ? next.old : next.offline).push(target.machine);
+          if (!current || searching.get(target) !== state) return;
+          done(target);
+          next[failureOf(error)].push(target.machine);
           log.info('network', 'A search of a machine failed', {
             name: error instanceof Error ? error.name : typeof error,
           });
@@ -156,7 +258,13 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
     };
     const start = () => {
       for (const target of targets) {
-        searching.set(target, { busy: false });
+        searching.set(target, {
+          busy: false,
+          found: 0,
+          skipped: false,
+          left: MACHINE_MS,
+          since: 0,
+        });
         send(target, {
           do: 'start',
           id,
@@ -174,12 +282,10 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
       current = false;
       clearTimeout(typing);
       clearTimeout(keep);
-      for (const target of searching.keys())
-        call.current(target.machine, { do: 'stop', id }).catch((error: unknown) => {
-          log.info('network', 'A search could not be stopped', {
-            name: error instanceof Error ? error.name : typeof error,
-          });
-        });
+      for (const [target, state] of searching) {
+        clearTimeout(state.time);
+        stop(target);
+      }
     };
   }, [key]);
 
@@ -191,10 +297,15 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
   return {
     hits: shown.hits,
     partial: answered && answers.partial,
+    complete: answered && answers.complete,
+    answered,
+    stale: shown.hits.length > 0 && shown.from !== key,
+    words: shown.words,
     invalid: answered && answers.invalid,
     waiting: key !== '' && !answered && !stale,
     settled: answered && answers.settled,
     offline: answered ? answers.offline : [],
+    failed: answered ? answers.failed : [],
     old: answered ? answers.old : [],
     more: askMore,
   };

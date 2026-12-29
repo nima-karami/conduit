@@ -126,6 +126,13 @@ vi.mock('@xterm/xterm', () => ({
     select(...cells: number[]) {
       gpu.state.selected.push(cells);
     }
+    clear() {}
+    hasSelection() {
+      return false;
+    }
+    getSelection() {
+      return '';
+    }
     dispose() {}
     // Anything else the pane wires up is a no-op subscription (only reached with throwInit off).
     constructor() {
@@ -686,6 +693,24 @@ describe('TerminalPane showing a search hit', () => {
     expect(h.bar()?.value).toBe('needle');
     expect(gpu.state.selected).toEqual([[2, 1, 6]]);
     expect(h.host.textContent).not.toContain('Line not found');
+    await h.close();
+  });
+
+  it('tells the machine once when the terminal is cleared', async () => {
+    const h = await shown('cleared-1', 'a needle');
+    gpu.state.posted.length = 0;
+    await act(async () => {
+      h.host
+        .querySelector('.xterm-screen')
+        ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+    const clear = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+      item.textContent?.startsWith('Clear'),
+    );
+    await act(async () => clear?.click());
+    expect(gpu.state.posted.filter((m) => m.type === 'term:cleared')).toEqual([
+      { type: 'term:cleared', sessionId: 'cleared-1' },
+    ]);
     await h.close();
   });
 

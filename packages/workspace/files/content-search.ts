@@ -73,7 +73,7 @@ export interface ContentSearchCaps {
   placeCap?: number;
 }
 
-export const DEFAULT_CAPS: ContentSearchCaps = {
+const DEFAULT_CAPS: ContentSearchCaps = {
   perFileCap: 200,
   totalCap: 2000,
   timeBudgetMs: 2000,
@@ -90,6 +90,13 @@ const MAX_LINE_TEXT = 300;
  * of advancing execs so a degenerate matcher can't spin a single line forever.
  */
 const MAX_EXEC_PER_LINE = 10_000;
+/**
+ * One `exec` can compare the whole term at every character and can't be interrupted, so a long term is looked for in
+ * the start of a very long line only: at least this much of it, and more for a shorter term. A regular expression
+ * runs in a worker that can be ended, and is not cut.
+ */
+const LONG_LINE = 64 * 1024;
+const LINE_WORK = 64 * 1024 * 1024;
 
 export interface SearchQuery {
   text: string;
@@ -182,7 +189,10 @@ export function pathPasses(rel: string, includes: RegExp[], excludes: RegExp[]):
 
 /** All match starts (0-based offset) + length in `line` — a single line, or the whole file
  * body when the query spans lines (see {@link scanText}); empty when no match. */
-export type LineMatcher = (line: string) => { col: number; len: number }[];
+export type LineMatcher = ((line: string) => { col: number; len: number }[]) & {
+  /** Characters of a line that are looked at; left out, all of it. */
+  reaches?: number;
+};
 
 /**
  * Build a per-line matcher for the query, or return a structured error for an invalid
@@ -213,11 +223,15 @@ export function buildMatcher(
   // `\b` is unreliable for non-ASCII identifiers; for whole-word literal mode we also
   // enforce ASCII word boundaries explicitly so e.g. "cat" doesn't match "category".
   const enforceAsciiBoundary = q.wholeWord && !q.regex;
+  const multiline = text.includes('\n');
+  const searched =
+    q.regex || multiline ? Infinity : Math.max(LONG_LINE, Math.floor(LINE_WORK / text.length));
   const match: LineMatcher = (line) => {
+    const start = line.length > searched ? line.slice(0, searched) : line;
     const hits: { col: number; len: number }[] = [];
     re.lastIndex = 0;
     let execs = 0;
-    let m: RegExpExecArray | null = re.exec(line);
+    let m: RegExpExecArray | null = re.exec(start);
     while (m !== null && execs < MAX_EXEC_PER_LINE) {
       execs++;
       const len = m[0].length;
@@ -227,11 +241,12 @@ export function buildMatcher(
       if (ok) hits.push({ col: m.index, len });
       // Guard against a zero-width match looping forever: always advance ≥1 char.
       re.lastIndex = m.index + (len > 0 ? len : 1);
-      m = re.exec(line);
+      m = re.exec(start);
     }
     return hits;
   };
-  return { match, multiline: text.includes('\n') };
+  match.reaches = searched;
+  return { match, multiline };
 }
 
 /** Trim a line for display and cap its length. */
@@ -317,6 +332,9 @@ function scanSpanning(
  *
  * `multiline` (from {@link buildMatcher}) routes a newline-containing query through
  * {@link scanSpanning}; every other query keeps the cheap per-line scan.
+ *
+ * `late` is asked between lines, so that one file can't use up much more than the time budget; `outOfTime` then
+ * says that the rest of the file was not looked at.
  */
 export function scanText(
   text: string,
@@ -325,15 +343,32 @@ export function scanText(
   caps: Pick<ContentSearchCaps, 'perFileCap' | 'totalCap'> = DEFAULT_CAPS,
   multiline = false,
   around?: number,
-): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number } {
+  late?: () => boolean,
+): {
+  matches: SearchMatch[];
+  fileTruncated: boolean;
+  totalAfter: number;
+  outOfTime?: true;
+  /** A line was searched only in part, so it may hold more. */
+  lineCut?: true;
+} {
   if (multiline) return scanSpanning(text, match, totalSoFar, caps, around);
   const matches: SearchMatch[] = [];
   const lines = text.split('\n');
   let total = totalSoFar;
   let fileTruncated = false;
+  let unchecked = 0;
+  let lineCut: true | undefined;
   for (let i = 0; i < lines.length && !fileTruncated; i++) {
+    // By length, not by line: the clock is asked rarely over short lines and before every long one.
+    unchecked += lines[i].length;
+    if (late && unchecked > LONG_LINE) {
+      unchecked = 0;
+      if (late()) return { matches, fileTruncated, totalAfter: total, outOfTime: true, lineCut };
+    }
     // Strip a trailing CR so column math + display match the visible line.
     const raw = lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i];
+    if (match.reaches !== undefined && raw.length > match.reaches) lineCut = true;
     const hits = match(raw);
     if (hits.length === 0) continue;
     const whole = around === undefined ? matched(raw, 0, 0, around) : undefined;
@@ -350,7 +385,7 @@ export function scanText(
       }
     }
   }
-  return { matches, fileTruncated, totalAfter: total };
+  return { matches, fileTruncated, totalAfter: total, lineCut };
 }
 
 /** Join an absolute dir with a child name using forward slashes (node-free). */
@@ -461,7 +496,7 @@ export function searchContent(
         const scan = scanText(text, match, total, caps, multiline, query.around);
         matches = scan.matches;
         total = scan.totalAfter;
-        if (scan.fileTruncated) truncated = true;
+        if (scan.fileTruncated || scan.lineCut) truncated = true;
       }
     } catch {
       // unreadable file: a name-only hit can still surface it
@@ -579,11 +614,17 @@ export async function searchContentAsync(
         const buf = await readFile(abs);
         if (!isBinary(buf)) {
           const text = buf.toString('utf8');
-          const scan = scanText(text, match, total, caps, multiline, query.around);
+          const late = () => now() - start > caps.timeBudgetMs;
+          const room =
+            caps.placeCap === undefined
+              ? caps
+              : { ...caps, perFileCap: Math.min(caps.perFileCap, caps.placeCap - found) };
+          const scan = scanText(text, match, total, room, multiline, query.around, late);
           matches = scan.matches;
           if (place !== undefined) inPlace.set(place, found + matches.length);
           total = scan.totalAfter;
-          if (scan.fileTruncated) cut('limit');
+          if (scan.fileTruncated || scan.lineCut) cut('limit');
+          if (scan.outOfTime) cut('time', true);
         }
       }
     } catch {
@@ -653,8 +694,9 @@ export function isStaleResponse(responseId: number, latestId: number): boolean {
 }
 
 /**
- * The empty state for a search that returned no files. A truncated empty response can only be
- * the time budget running out (the result cap needs hits, a cancelled reply is dropped as stale),
+ * The empty state for a search that returned no files. A truncated empty response is nearly always
+ * the time budget running out (the result cap needs hits, a cancelled reply is dropped as stale, and
+ * the other cause is a long query in a file with a very long line),
  * and on a cold checkout that happens before most files are read — so it must not claim the
  * query matches nothing.
  */

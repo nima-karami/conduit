@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { ChannelHandler } from '../network/session/accept';
 import { RpcFault } from '../transport/pipe';
 import type { createHost, Files, HostDeps } from './host';
-import { typeOf } from './part';
+import { type Outbound, typeOf } from './part';
 import { refusalFor } from './refusals';
 import { createSendQueue } from './send-queue';
 
@@ -117,10 +117,37 @@ export function openWorkbenchChannel(
     }
   }
 
-  async function call(id: string, name: string, args: unknown[], files: Files) {
+  async function call(
+    id: string,
+    name: string,
+    args: unknown[],
+    files: Files,
+    holds: Outbound['holds'],
+  ) {
+    let left = () => {};
+    const outbound: Outbound = {
+      holds,
+      sent: new Promise<void>((resolve) => {
+        left = resolve;
+      }),
+    };
+    try {
+      await answered(id, name, args, files, outbound);
+    } finally {
+      left();
+    }
+  }
+
+  async function answered(
+    id: string,
+    name: string,
+    args: unknown[],
+    files: Files,
+    outbound: Outbound,
+  ) {
     let answer: object;
     try {
-      const value = await limited(name, args, () => client.call(name, args, files));
+      const value = await limited(name, args, () => client.call(name, args, files, outbound));
       // JSON leaves out `undefined`, and an answer without its value is not one.
       answer = { id, ok: true, value: value ?? null };
     } catch (error) {
@@ -135,7 +162,11 @@ export function openWorkbenchChannel(
     async handle(frame, _who, files, hold) {
       if (ended || frame.kind !== 'workbench') return;
       const { body } = frame;
-      hold('post' in body ? post(body.post, files) : call(body.id, body.call, body.args, files));
+      hold(
+        'post' in body
+          ? post(body.post, files)
+          : call(body.id, body.call, body.args, files, (sessions) => hold.sessions?.(sessions)),
+      );
     },
     /** Every request asks access again, and one that lost it closes the channel in accept.ts. */
     restrict() {},

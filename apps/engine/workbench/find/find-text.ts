@@ -4,6 +4,8 @@ import { searchContentFs } from '@conduit/workspace/workbench/content-search-fs'
 
 /** A worker takes a while to start, and what it found has to be back before it is ended. */
 const WORKER_MARGIN_MS = 400;
+/** A plain search needs no worker, only its result back before the whole search ends. */
+const PLAIN_MARGIN_MS = 200;
 
 export interface TextMatch {
   /** Which of the folders, by position. */
@@ -34,11 +36,12 @@ export async function findText(
       return [{ abs, rel, place }];
     }),
   );
+  const budget = ms - (query.regex ? WORKER_MARGIN_MS : PLAIN_MARGIN_MS);
   const caps = {
     perFileCap: FIND_LIMITS.place,
     totalCap: FIND_LIMITS.all,
     placeCap: FIND_LIMITS.place,
-    timeBudgetMs: query.regex ? ms - WORKER_MARGIN_MS : ms,
+    timeBudgetMs: budget,
   };
   const result = await searchContentFs(
     folders[0]?.root ?? '',

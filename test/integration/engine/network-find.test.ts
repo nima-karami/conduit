@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FindQuery, FindReply } from '@conduit/workspace/contracts/find';
@@ -9,6 +10,23 @@ import { connectAgent, soon, startEngine, workbench } from './network-engine';
 
 /** Every level that shows an agent also reads its files, so the two are only told apart here. */
 const withheld = vi.hoisted(() => ({ files: false }));
+/** Every answer of a search, as the engine makes it. */
+const made = vi.hoisted(() => [] as Promise<unknown>[]);
+
+vi.mock('../../../apps/engine/workbench/find/find-part', async (load) => {
+  const real = await load<typeof import('../../../apps/engine/workbench/find/find-part')>();
+  return {
+    createFindPart(deps: Parameters<typeof real.createFindPart>[0]) {
+      const part = real.createFindPart(deps);
+      const call: typeof part.call = (...args) => {
+        const answer = part.call(...args);
+        if (answer) made.push(answer);
+        return answer;
+      };
+      return { ...part, call };
+    },
+  };
+});
 
 vi.mock('../../../apps/engine/network/access/access-check', async (load) => {
   const real = await load<typeof import('../../../apps/engine/network/access/access-check')>();
@@ -29,6 +47,7 @@ beforeEach(() => {
 });
 
 const LINES = 190;
+const REFUSED = { ok: false, error: 'no_access' };
 
 async function shop(names: readonly string[]) {
   const engine = await startEngine({ listen: true });
@@ -154,7 +173,7 @@ it('gives a guest the lines and files of the one agent shared with them, and no 
       query: { kind, term, session: s.session('theirs') },
     });
     expect(JSON.stringify(named), kind).not.toContain('theirs');
-    expect(named, kind).not.toMatchObject({ value: { hits: [expect.anything()] } });
+    expect(named, kind).toMatchObject(REFUSED);
   }
 }, 90_000);
 
@@ -199,6 +218,9 @@ it.each(QUERIES.slice(1))(
     expect(start.end).toBeUndefined();
     const already = start.hits.filter((hit) => hit.session === s.session(last)).length;
     expect(already).toBeLessThan(LINES);
+    // The engine has heard that the first part arrived once it answers what was sent after that. A part still on its
+    // way would end the channel instead, which the last test here shows.
+    await find(guest, { do: 'stop', id: 'none' });
     s.share(kept);
     // A second window of the guest, so that asking does not end the search under test.
     const probe = await guestOf(s);
@@ -208,7 +230,7 @@ it.each(QUERIES.slice(1))(
         id: 'probe',
         query: { kind: 'terminal', term: 'needle', session: s.session(last) },
       });
-      expect(reply).not.toMatchObject({ value: { hits: [expect.anything()] } });
+      expect(reply).toMatchObject(REFUSED);
     }, soon);
 
     const rest: FindReply['hits'] = [];
@@ -223,3 +245,68 @@ it.each(QUERIES.slice(1))(
   },
   90_000,
 );
+
+/** Frames a channel sends before it waits to hear that they arrived. */
+const FRAMES_UNHEARD = 8;
+
+it('sends nothing of an agent whose access ends while the answer waits to leave', async () => {
+  const s = await shop(['first', 'second']);
+  await printed(s, ['first', 'second']);
+  s.share('first', 'second');
+  const invited = await s.engine.signIn(s.guest.id);
+  const peer = s.engine.cloud.connect(invited.client);
+  await vi.waitFor(() => expect(peer.state()).toBe('online'), soon);
+  const channel = await vi.waitFor(() => peer.open(s.machine, 'rpc', 'workbench'), soon);
+  const received: string[] = [];
+  let take = () => {};
+  // Takes no message until told to, so the engine stops sending after a few.
+  const taken = new Promise<void>((resolve) => {
+    take = resolve;
+  });
+  channel.onMessage((body) => {
+    received.push(body);
+    return taken;
+  });
+  const closed = vi.fn();
+  channel.onClose(closed);
+  const send = (request: object) =>
+    channel.send(JSON.stringify({ id: randomUUID(), call: 'find', args: [request] }));
+  for (let i = 0; i < FRAMES_UNHEARD; i++) await send({ do: 'stop', id: 'none' });
+  made.length = 0;
+  await send({ do: 'start', id: 's', query: { kind: 'terminal', term: 'needle' } });
+  await vi.waitFor(() => expect(made).toHaveLength(1), soon);
+  const answer = z.custom<FindReply>().parse(await made[0]);
+  expect(answer.hits.length).toBeGreaterThan(0);
+  const gone = answer.hits[0].session === s.session('first') ? 'first' : 'second';
+  // Past the steps between the answer and the channel.
+  await new Promise((resolve) => setImmediate(resolve));
+
+  s.share(gone === 'first' ? 'second' : 'first');
+  await vi.waitFor(() => expect(closed).toHaveBeenCalledWith('stale'), soon);
+  take();
+  await new Promise((resolve) => setImmediate(resolve));
+  // What the engine pushed before the access ended is not an answer.
+  const answers = received.filter((body) => !body.startsWith('{"message"')).join();
+  expect(answers).not.toContain('needle');
+  expect(answers).not.toContain(s.session(gone));
+}, 90_000);
+
+it('clears a terminal from Search only for who may type in it', async () => {
+  const s = await shop(['mine']);
+  const own = await printed(s, ['mine']);
+  s.share('mine');
+  const guest = await guestOf(s);
+  const query = { kind: 'terminal', term: 'needle mine' } as const;
+  const found = async (id: string) => (await all(own, query, id)).hits.length;
+  const cleared = { type: 'term:cleared', sessionId: s.session('mine') };
+
+  await guest.post(cleared);
+  // Answered after the post, so the post has been dealt with.
+  await find(guest, { do: 'stop', id: 'none' });
+  expect(await found('still')).toBe(LINES);
+
+  await own.post(cleared);
+  await find(own, { do: 'stop', id: 'none' });
+  // The line the cursor is on stays, as in the pane.
+  expect(await found('gone')).toBe(0);
+}, 90_000);

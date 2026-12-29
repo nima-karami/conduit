@@ -45,9 +45,11 @@ const commandItems = [
 const found = {
   hits: [] as FindHit[],
   partial: false,
+  complete: true,
   invalid: false,
   settled: true,
   offline: [],
+  failed: [],
   old: [],
 };
 
@@ -124,7 +126,7 @@ describe('one sign', () => {
     expect(titles(view('>s'))).toEqual(expect.arrayContaining(['Switch to: Cart page']));
   });
 
-  it('shows the latest used agents and the recent files before a term', () => {
+  it('shows the latest used agents and the recent files before a term, and no line for `#`', () => {
     expect(titles(view('@'))).toEqual(['Checkout refactor', 'Cart page', 'Payment tests']);
     expect(titles(view('/'))).toEqual(['readme.md']);
     expect(titles(view('>'))).toEqual([
@@ -362,5 +364,71 @@ describe('rankEntries', () => {
 
   it('treats a missing keywords array as no keywords', () => {
     expect(rankEntries([ranked('a', 'New session')], 'interval')).toEqual([]);
+  });
+});
+
+describe('what was found', () => {
+  const file = (rel: string, score: number): FindHit => ({
+    kind: 'files',
+    session: 's1',
+    root: '/w',
+    path: `/w/${rel}`,
+    rel,
+    score,
+  });
+
+  it('orders file names by score, best first, however they came', () => {
+    const hits = [file('weak.ts', 1), file('weaker.ts', 0), file('app.ts', 9)];
+    const v = view('~/app', { found: { ...found, hits } });
+    expect(titles(v)).toEqual(['app.ts', 'weak.ts', 'weaker.ts']);
+  });
+
+  it('keeps the id of a row when a better one arrives above it', () => {
+    const ids = (hits: FindHit[]) =>
+      view('~/app', { found: { ...found, hits } }).groups[0]?.rows.map((r) => r.id);
+    const [weak] = ids([file('weak.ts', 1)]) ?? [];
+    expect(ids([file('weak.ts', 1), file('app.ts', 9)])?.[1]).toBe(weak);
+    expect(ids([file('other.ts', 1)])?.[0]).not.toBe(weak);
+  });
+
+  it('groups terminals by machine, the open agent’s first, each in the order it came', () => {
+    const at = (session: string): FindHit => ({
+      kind: 'terminal',
+      session,
+      sameBelow: 0,
+      text: session,
+      at: [0, 1],
+    });
+    const hits = ['a', 'b', 'c', 'd'].map((id, i) => at(qualify(i % 2 ? BENCH : null, id)));
+    const order = (agent: string) =>
+      titles(view('$ab', { agent, found: { ...found, hits } })).map((t) => t.slice(-1));
+    expect(order('s1')).toEqual(['a', 'c', 'b', 'd']);
+    expect(order(qualify(BENCH, 's1'))).toEqual(['b', 'd', 'a', 'c']);
+  });
+
+  it('offers the words elsewhere as they are looked for, not with their backslash', () => {
+    const v = view('\\#zzz');
+    expect(v.noMatch).toBe(true);
+    expect(v.groups.at(-1)?.rows.map((r) => r.act)[0]).toEqual({ do: 'type', query: '@#zzz' });
+  });
+
+  it('puts the commands last run first behind >, then the rest as they are', () => {
+    const v = view('>', { used: ['Settings:Open Settings', 'Agents:Codex'] });
+    expect(titles(v)).toEqual(['Open Settings', 'Codex', 'Word wrap', 'Switch to: Cart page']);
+  });
+
+  it.each([
+    ['@', 'Sessions', 50],
+    ['/', 'Files', 50],
+    ['>', 'Commands', 200],
+  ])('says how many are shown when the list behind %s is cut', (sign, group, limit) => {
+    const many = Array.from({ length: limit + 1 }, (_, i) =>
+      entry(group, `row ${i}`, group === 'Sessions' ? { session: `s${i}` } : {}),
+    );
+    const v = view(sign, { items: many, commandItems: [], recentItems: [] });
+    expect([titles(v).length, v.notes]).toEqual([limit, [`${limit} shown`]]);
+    expect(view(sign, { items: many.slice(1), commandItems: [], recentItems: [] }).notes).toEqual(
+      [],
+    );
   });
 });

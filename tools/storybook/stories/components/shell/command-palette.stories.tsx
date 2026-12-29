@@ -1,3 +1,4 @@
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { FindHit, FindReply } from '@conduit/workspace/contracts/find';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
@@ -6,6 +7,7 @@ import {
   CommandPalette,
   type PaletteSearch,
 } from '../../../../../packages/client/navigation/command-palette';
+import { NO_SEARCH } from '../../../../../packages/client/navigation/palette-search.testing';
 import { LONG_TEXT } from '../../../fixtures/base';
 
 const catalogue = {
@@ -34,6 +36,7 @@ const meta = {
     commandItems: [
       { id: 'settings', title: 'Open settings', group: 'Commands', combo: 'Ctrl + ,', run: fn() },
     ],
+    search: NO_SEARCH,
     onClose: fn(),
   },
 } satisfies Meta<typeof CommandPalette>;
@@ -170,4 +173,17 @@ export const InvalidExpression: Story = {
 };
 export const NoAgentOpen: Story = {
   args: { initialQuery: '#retry', search: searching({ agent: undefined }) },
+};
+export const MachineNeedsUpdate: Story = {
+  args: {
+    initialQuery: '#retry',
+    search: searching({
+      find: () => Promise.reject(new ChannelClosed('machine_needs_update')),
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement.ownerDocument.body).findByText(
+      'Update Conduit on This computer to search it',
+    );
+  },
 };

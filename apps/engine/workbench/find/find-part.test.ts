@@ -7,6 +7,18 @@ import { testTempDir } from '../../../../test/helpers/temp-roots';
 import type { ProjectSources } from '../project-part';
 import { createFindPart, type FindPartDeps } from './find-part';
 
+/** A file named `slow…` takes a while to read. */
+vi.mock('../../../../packages/workspace/files/open-regular', async (load) => {
+  const real = await load<typeof import('../../../../packages/workspace/files/open-regular')>();
+  return {
+    ...real,
+    async readRegular(file: string) {
+      if (file.includes('/slow')) await new Promise((resolve) => setTimeout(resolve, 100));
+      return real.readRegular(file);
+    },
+  };
+});
+
 let base: string;
 beforeEach(() => {
   base = realpathSync.native(testTempDir('conduit-find-part-'));
@@ -36,7 +48,7 @@ function view(id: string, home: string, roots: string[] = []): SessionView {
   };
 }
 
-function setup(sessions: SessionView[], listing?: ProjectSources['listing']) {
+function setup(sessions: SessionView[], listing?: ProjectSources['listing'], ms?: number) {
   const list = vi.fn<ProjectSources['listing']>(
     listing ??
       (async (root) => {
@@ -55,8 +67,9 @@ function setup(sessions: SessionView[], listing?: ProjectSources['listing']) {
     },
     sessions: () => sessions,
     may: () => true,
-    sources: () => ({ sessions: [], ready: () => null, listing: list }),
+    sources: () => ({ ready: () => null, listing: list }),
     warn,
+    ms,
   };
   const part = createFindPart(deps);
   const ask = (request: object) =>
@@ -218,4 +231,80 @@ it('stops reading folders at 1000 hits and still answers what is queued', async 
   expect(found.end).toBe('limit');
   // Five folders hold 1000 lines, and another may already be under way.
   expect(list.mock.calls.length).toBeLessThanOrEqual(6);
+});
+
+it('makes no further answer with hits until the one before has left', async () => {
+  const many = Object.fromEntries(
+    Array.from({ length: 180 }, (_, i) => [`note-${'x'.repeat(200)}-${i}.ts`, '']),
+  );
+  const { part, ask } = setup([view('a', folder('a', many))]);
+  let leave = () => {};
+  const holds = vi.fn();
+  const outbound = {
+    holds,
+    sent: new Promise<void>((resolve) => {
+      leave = resolve;
+    }),
+  };
+  const first = await (part.call(
+    'find',
+    [{ do: 'start', id: 's', query: { kind: 'files', term: 'note' } }],
+    null as never,
+    outbound,
+  ) as Promise<FindReply>);
+  expect(first.hits.length).toBeGreaterThan(0);
+  expect(holds).toHaveBeenCalledExactlyOnceWith([{ session: 'a', action: 'files.read' }]);
+  const next = vi.fn();
+  void ask({ do: 'next', id: 's' }).then(next);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(next).not.toHaveBeenCalled();
+  leave();
+  await vi.waitFor(() => expect(next).toHaveBeenCalled());
+});
+
+it('a plain search that runs out of time answers what it has found, in every folder', async () => {
+  const many = (name: string) =>
+    folder(name, {
+      'first.ts': 'needle\n',
+      ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`slow-${i}.ts`, 'other\n'])),
+    });
+  const listed: ProjectSources['listing'] = async (root) => {
+    const names = ['first.ts', ...Array.from({ length: 40 }, (_, i) => `slow-${i}.ts`)];
+    const files = names.map((rel) => ({ rel, abs: `${root}/${rel}` }));
+    return { files, capped: false, repoSet: null, covered: [] };
+  };
+  const { all } = setup([view('a', many('a')), view('b', many('b'))], listed, 1000);
+  const found = await all({ kind: 'text', term: 'needle' });
+  expect(found.hits.map((hit) => hit.session).sort()).toEqual(['a', 'b']);
+  expect(found.end).toBe('time');
+});
+
+it('answers every match of one long line, however far apart', async () => {
+  const gap = 'x'.repeat(1000);
+  const { all } = setup([view('a', folder('a', { 'a.ts': `${gap}needle${gap}needle${gap}\n` }))]);
+  const found = await all({ kind: 'text', term: 'needle' });
+  expect(found.hits.map((hit) => hit.kind === 'text' && hit.column)).toEqual([1001, 2007]);
+});
+
+it('counts a search that fails as a whole as skipped, without saying what failed', async () => {
+  const { all, deps, warn } = setup([view('a', folder('a', {}))]);
+  deps.sources = () => ({
+    ready: () => Promise.reject(new Error('secret-path')),
+    listing: async () => ({ files: [], capped: false, repoSet: null, covered: [] }),
+  });
+  expect(await all({ kind: 'text', term: 'needle' })).toMatchObject({ hits: [], skipped: 1 });
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
+});
+
+it('counts an expression that could not be run as skipped', async () => {
+  // Outside the built engine there is no worker to run it in.
+  const { all } = setup([view('a', folder('a', { 'a.ts': 'needle\n' }))]);
+  const found = await all({ kind: 'text', term: 'need.e', regex: true });
+  expect(found).toMatchObject({ hits: [], skipped: 1 });
+});
+
+it('ends as cut short when a very long line was searched only in part', async () => {
+  const term = 'n'.repeat(1000);
+  const { all } = setup([view('a', folder('a', { 'a.ts': `${'x'.repeat(100_000)}${term}\n` }))]);
+  expect(await all({ kind: 'text', term })).toMatchObject({ hits: [], end: 'limit' });
 });

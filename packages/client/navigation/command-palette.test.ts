@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { readStyles } from '../../../test/helpers/styles';
 import { CommandPalette, type PaletteEntry } from './command-palette';
+import { NO_SEARCH } from './palette-search.testing';
 
 const entry = (id: string, title: string, keywords?: string[]): PaletteEntry => ({
   id,
@@ -36,6 +37,7 @@ describe('palette badge', () => {
     await act(async () =>
       root.render(
         createElement(CommandPalette, {
+          search: NO_SEARCH,
           items,
           initialQuery: 'u',
           onClose: () => {},
@@ -52,6 +54,7 @@ describe('palette badge', () => {
     await act(async () =>
       root2.render(
         createElement(CommandPalette, {
+          search: NO_SEARCH,
           items,
           initialQuery: 'a.ts',
           onClose: () => {},
@@ -76,6 +79,7 @@ describe('palette match highlight', () => {
     await act(async () =>
       root.render(
         createElement(CommandPalette, {
+          search: NO_SEARCH,
           items: [entry('a', 'Open settings')],
           initialQuery: 'set',
           onClose: () => {},
@@ -101,6 +105,7 @@ describe('palette path title', () => {
     await act(async () =>
       root.render(
         createElement(CommandPalette, {
+          search: NO_SEARCH,
           items: [{ ...entry('f', title), group: 'Files', titleIsPath: true }],
           initialQuery: query,
           onClose: () => {},
@@ -161,6 +166,7 @@ it('cycles the active recent row with the configured Quick Open shortcut', async
     await act(async () =>
       root.render(
         createElement(CommandPalette, {
+          search: NO_SEARCH,
           items: [],
           recentItems: recent,
           quickOpenCombo: 'Alt+F8',

@@ -11,7 +11,7 @@ const stop: FindRequest = { do: 'stop', id: 's' };
 const reply = { hits: [], end: 'all', skipped: 0 };
 
 function setup(answer: unknown = reply) {
-  const sent: { id: string; call: string; args: unknown[] }[] = [];
+  const sent: { id: string; call?: string; args?: unknown[]; post?: { type: string } }[] = [];
   const channels: { say(body: object): void; drop(): void }[] = [];
   const open = vi.fn(async () => {
     let message: (body: string) => void = () => {};
@@ -47,14 +47,15 @@ function setup(answer: unknown = reply) {
     await vi.advanceTimersByTimeAsync(0);
   };
   const settle = () => vi.advanceTimersByTimeAsync(0);
-  const asked = () => sent.map((call) => call.call);
+  const asked = () => sent.flatMap((call) => call.call ?? []);
+  const posted = () => sent.flatMap((call) => call.post?.type ?? []);
   /** What became of a request, without waiting for it. */
   const find = (request: FindRequest = start) =>
     calls.find(request).then(
       (value) => ({ value }),
       (error: unknown) => ({ code: error instanceof ChannelClosed ? error.code : error }),
     );
-  return { session, calls, open, channels, state, settle, asked, find };
+  return { session, calls, open, channels, state, settle, asked, posted, find };
 }
 
 it('waits for the first state of a connection before it asks', async () => {
@@ -135,4 +136,18 @@ it('does not send a search that was stopped while it waited', async () => {
   await s.state();
   expect(await found).toEqual({ value: { hits: [], end: 'stopped', skipped: 0 } });
   expect(s.asked()).toEqual(['lsp:statusSnapshot']);
+});
+
+it.each([
+  ['a machine that can be searched', { finds: true }, 1],
+  ['an older machine', {}, 0],
+])('tells %s that a terminal was cleared', async (_, more, times) => {
+  const s = setup();
+  const found = s.find();
+  await s.settle();
+  await s.state(more);
+  await found;
+  s.session.post({ type: 'term:cleared', sessionId: 't' });
+  await s.settle();
+  expect(s.posted().filter((type) => type === 'term:cleared')).toHaveLength(times);
 });

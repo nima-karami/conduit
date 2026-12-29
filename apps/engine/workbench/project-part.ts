@@ -64,13 +64,11 @@ export interface ProjectPart extends ClientPart {
   onChange(listener: () => void): () => void;
   tellMarks(repos: Marks): void;
   tellReviewNotes(message: ReviewNotes): void;
-  /** The sessions with their repositories, and how their folders are listed. */
+  /** How the folders of the sessions are listed. */
   sources(): ProjectSources;
 }
 
-export type ProjectSources = ReturnType<typeof createWindowProject>['find'] & {
-  sessions: AppSessionView[];
-};
+export type ProjectSources = ReturnType<typeof createWindowProject>['find'];
 
 const visible = z.strictObject({ type: z.literal('visible'), ids: z.array(z.string()) });
 const TYPES = new Set<unknown>(
@@ -240,7 +238,7 @@ export function createProjectPart(
     sources() {
       const { find } = open();
       apply(d.views());
-      return { ...find, sessions: store.list() };
+      return find;
     },
     changed() {
       if (project) apply(d.views());

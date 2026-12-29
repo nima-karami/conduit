@@ -1,6 +1,21 @@
+import type { RemoteAction } from '@conduit/protocol/network/access';
 import type { z } from 'zod';
 import { RpcFault } from '../transport/pipe';
 import type { Reach } from './reach';
+
+/** What an answer to another device holds of one session. */
+export interface Held {
+  session: string;
+  action: RemoteAction;
+}
+
+/** How a call's answer leaves for another device. */
+export interface Outbound {
+  /** Access to these is watched until the answer is sent. */
+  holds(sessions: readonly Held[]): void;
+  /** Settles once the answer has left. */
+  sent: Promise<void>;
+}
 
 /**
  * One kind of work for one client: its files, its folders. It answers null to what isn't its own. `reach` says which
@@ -8,7 +23,7 @@ import type { Reach } from './reach';
  */
 export interface ClientPart {
   post(message: unknown, reach: Reach): Promise<void> | null;
-  call(name: string, args: unknown[], reach: Reach): Promise<unknown> | null;
+  call(name: string, args: unknown[], reach: Reach, outbound?: Outbound): Promise<unknown> | null;
   close(): void;
 }
 

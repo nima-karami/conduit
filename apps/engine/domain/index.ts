@@ -281,6 +281,8 @@ export interface Domain {
   /** A session that nobody but the owner may see, not even the owner's agents. */
   createForOwner(params: Record<string, unknown>): ReturnType<AgentOpsPort['create']>;
   ownersOnly(session: string): boolean;
+  /** Whether it is known yet which terminals of the last run still live. */
+  reconciled(): boolean;
   /** What another machine is shown of a session with no running program; null when it is gone. */
   ended(
     session: string,
@@ -2665,6 +2667,7 @@ export function createDomain(deps: DomainDeps): Domain {
     createForOwner: (params) => createFromApp(params, false, undefined, true),
     ownersOnly,
     ended,
+    reconciled: () => reconciled,
     startedBy(id) {
       const startedBy = (mgr.get(id) as StoredSession | undefined)?.startedBy;
       return typeof startedBy === 'string' ? startedBy : null;

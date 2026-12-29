@@ -7,6 +7,7 @@ import {
   type PersistedScrollback,
   REPLAY_MODE_NEUTRALIZER,
   restoreScrollback,
+  ringFrom,
   SCROLLBACK_CAP_BYTES,
   type ScrollbackRing,
   scrollbackReplayPadding,
@@ -319,4 +320,12 @@ describe('scrollback-persistence', () => {
       expect(scrollbackReplayPadding(-5)).toBe('');
     });
   });
+});
+
+it('keeps the size of the first segment that is left when the ring is cut', () => {
+  const geometry = { cols: 100, rows: 30 };
+  const ring = [{ data: 'abc', geometry }, { data: 'def' }, { data: 'ghi' }];
+  expect(ringFrom(ring, 4)).toEqual([{ data: 'ef', geometry }, { data: 'ghi' }]);
+  expect(ringFrom(ring, 0)).toEqual(ring);
+  expect(ringFrom(ring, 9)).toEqual([]);
 });

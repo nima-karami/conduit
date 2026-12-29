@@ -172,6 +172,18 @@ describe('useFind', () => {
     expect([found.offline, found.old, found.settled]).toEqual([[BENCH], [OLD], true]);
   });
 
+  it.each([
+    ['timeout', 'offline'],
+    ['remote_off', 'offline'],
+    ['no_access', 'failed'],
+    ['limit', 'failed'],
+  ] as const)('reads a search that failed with %s as %s', async (code, as) => {
+    await show(ask('ab', [BENCH]));
+    await wait(120);
+    await asked[0]?.fail(new ChannelClosed(code));
+    expect([found.offline, found.failed]).toEqual(as === 'offline' ? [[BENCH], []] : [[], [BENCH]]);
+  });
+
   it('keeps the old rows and says so for an expression that is not valid', async () => {
     await show({ ...ask('ab'), regex: true });
     await wait(120);
@@ -180,6 +192,82 @@ describe('useFind', () => {
     await wait(120);
     await asked.at(-1)?.answer({ end: 'invalid' });
     expect([texts(), found.invalid, found.waiting]).toEqual([['ab'], true, false]);
+  });
+
+  it('asks for every part of the file names, which are ordered by score', async () => {
+    await show({ ...ask('ab'), kind: 'files' });
+    await wait(120);
+    await asked[0]?.answer({ hits: [hit('weak')] });
+    expect(requests().slice(1)).toEqual([[null, 'next']]);
+  });
+
+  it('gives a machine 10 s in all for answers that hold nothing, and then stops it', async () => {
+    await show(ask('ab'));
+    await wait(120);
+    for (let part = 0; part < 9; part += 1) {
+      await wait(1000);
+      await asked.at(-1)?.answer({});
+    }
+    expect([found.settled, asked.length]).toEqual([false, 10]);
+    await wait(1000);
+    expect([found.settled, found.partial, found.complete]).toEqual([true, true, false]);
+    expect(requests().at(-1)).toEqual([null, 'stop']);
+    const after = asked.length;
+    await asked.at(-2)?.answer({ hits: [hit('late')] });
+    expect([texts(), asked.length]).toEqual([[], after]);
+  });
+
+  it('does not count the time a person reads against the machine', async () => {
+    await show(ask('ab'));
+    await wait(120);
+    await asked[0]?.answer({ hits: [hit('ab one')] });
+    await wait(15_000);
+    await act(async () => found.more());
+    await asked[1]?.answer({ hits: [hit('ab two')], end: 'all' });
+    expect([texts(), found.partial]).toEqual([['ab one', 'ab two'], false]);
+  });
+
+  it('cuts a machine that never answers after 10 s', async () => {
+    await show(ask('ab'));
+    await wait(120);
+    await wait(9_999);
+    expect(found.settled).toBe(false);
+    await wait(1);
+    expect([found.settled, found.partial]).toEqual([true, true]);
+  });
+
+  it('keeps at most 1,000 hits of one machine, and asks it no further', async () => {
+    await show(ask('ab'));
+    await wait(120);
+    await asked[0]?.answer({ hits: Array.from({ length: 999 }, (_, i) => hit(`ab ${i}`)) });
+    await act(async () => found.more());
+    await asked[1]?.answer({ hits: [hit('ab a'), hit('ab b')] });
+    expect([found.hits.length, found.partial, found.settled]).toEqual([1000, true, true]);
+    await act(async () => found.more());
+    expect(requests().slice(2)).toEqual([[null, 'stop']]);
+  });
+
+  it('says of an answer that breaks the maximums that the machine could not search', async () => {
+    await show(ask('ab', [BENCH]));
+    await wait(120);
+    await asked[0]?.fail(new ChannelClosed('invalid'));
+    expect([found.failed, found.offline, found.complete]).toEqual([[BENCH], [], false]);
+  });
+
+  it('counts a place that could not be searched as incomplete', async () => {
+    await show(ask('ab'));
+    await wait(120);
+    await asked[0]?.answer({ end: 'all', skipped: 1 });
+    expect([found.partial, found.complete]).toEqual([true, false]);
+  });
+
+  it('says that the rows before are old, and with which words they were found', async () => {
+    await show(ask('ab'));
+    await wait(120);
+    await asked[0]?.answer({ hits: [hit('ab')], end: 'all' });
+    expect(found.stale).toBe(false);
+    await show(ask('abc'));
+    expect([found.stale, found.words.term]).toEqual([true, 'ab']);
   });
 
   it('drops everything when there is nothing to ask', async () => {

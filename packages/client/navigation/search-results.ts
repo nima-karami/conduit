@@ -5,8 +5,10 @@ import { FIND_LIMITS, type FindHit } from '@conduit/workspace/contracts/find';
 import { split } from '@conduit/workspace/contracts/machine-id';
 import { fuzzyScore } from '@conduit/workspace/workbench/fuzzy';
 import type { ReactNode } from 'react';
+import type { SearchPaneToggles } from '../search/search-pane';
 import type { PaletteBadgeTone } from './palette-state';
 import { type ParsedSearch, SEARCH_KINDS, type SearchKind } from './search-signs';
+import { SEARCH_STR } from './search-strings';
 import type { FindAsk, Found } from './use-find';
 
 export interface PaletteEntry {
@@ -75,11 +77,11 @@ export interface SearchMachine {
 export type Glyph = 'agent' | 'file' | 'text' | 'terminal' | 'command' | 'machine' | 'none';
 
 export const KINDS: Record<SearchKind, { label: string; glyph: Glyph }> = {
-  '@': { label: 'Agents', glyph: 'agent' },
-  '/': { label: 'Files', glyph: 'file' },
-  '#': { label: 'Text in files', glyph: 'text' },
-  $: { label: 'Terminals', glyph: 'terminal' },
-  '>': { label: 'Commands', glyph: 'command' },
+  '@': { label: SEARCH_STR.kinds.agents, glyph: 'agent' },
+  '/': { label: SEARCH_STR.kinds.files, glyph: 'file' },
+  '#': { label: SEARCH_STR.kinds.text, glyph: 'text' },
+  $: { label: SEARCH_STR.kinds.terminals, glyph: 'terminal' },
+  '>': { label: SEARCH_STR.kinds.commands, glyph: 'command' },
 };
 
 export type RowAct =
@@ -134,13 +136,12 @@ export interface SearchInput {
   machine: string | null | undefined;
   /** The machines are listed, to pick one. */
   picking: boolean;
-  found: Pick<Found, 'hits' | 'partial' | 'invalid' | 'settled' | 'offline' | 'old'>;
-}
-
-export interface Toggles {
-  matchCase: boolean;
-  wholeWord: boolean;
-  regex: boolean;
+  found: Pick<
+    Found,
+    'hits' | 'partial' | 'complete' | 'invalid' | 'settled' | 'offline' | 'failed' | 'old'
+  >;
+  /** Ids of the commands last run from the bar, newest first. */
+  used?: readonly string[];
 }
 
 /** `#` and `$` start at two characters. */
@@ -154,7 +155,7 @@ export function findAsk(
     machine,
     machines,
     toggles,
-  }: Pick<SearchInput, 'agent' | 'machine' | 'machines'> & { toggles: Toggles },
+  }: Pick<SearchInput, 'agent' | 'machine' | 'machines'> & { toggles: SearchPaneToggles },
 ): FindAsk | null {
   const term = typed.slice(0, FIND_LIMITS.term);
   if (term.length < needed(kind) || (local && machine === undefined)) return null;
@@ -226,7 +227,7 @@ export function searchResults(input: SearchInput): SearchView {
   const machineRow = (query: string): SearchRow => ({
     id: 'sign:~',
     act: { do: 'type', query },
-    title: (input.machine === undefined ? '' : machineName(input.machine)) || 'One machine',
+    title: (input.machine === undefined ? '' : machineName(input.machine)) || SEARCH_STR.oneMachine,
     glyph: 'machine',
     sign: '~',
   });
@@ -240,10 +241,10 @@ export function searchResults(input: SearchInput): SearchView {
         act: { do: 'machine', machine: m.id },
         title: m.name,
         glyph: 'machine',
-        end: m.online ? undefined : 'Offline',
+        end: m.online ? undefined : SEARCH_STR.offline,
         current: m.id === input.machine,
       })),
-      'Machines',
+      SEARCH_STR.machines,
     );
     return view();
   }
@@ -258,7 +259,7 @@ export function searchResults(input: SearchInput): SearchView {
       ...SEARCH_KINDS.map((sign) => signRow(sign, sign)),
       ...(machines.length ? [machineRow('~')] : []),
     ]);
-    add('recent', [...recentItems, ...[...agents].sort(byLatest)].map(entryRow), 'Recent');
+    add('recent', [...recentItems, ...[...agents].sort(byLatest)].map(entryRow), SEARCH_STR.recent);
     return view();
   }
   if (local && !kind && !term) {
@@ -276,40 +277,56 @@ export function searchResults(input: SearchInput): SearchView {
     return view();
   }
 
+  /** A list that was cut says how many of it are shown. */
+  const cut = (key: string, listed: PaletteEntry[], limit: number) => {
+    add(key, listed.slice(0, limit).map(entryRow));
+    if (listed.length > limit) notes.push(SEARCH_STR.shown(limit));
+  };
+
   if (!kind) {
-    add('agents', rankEntries(agents, term).slice(0, FEW).map(entryRow), 'Agents');
+    add('agents', rankEntries(agents, term).slice(0, FEW).map(entryRow), SEARCH_STR.kinds.agents);
     // The files are the open agent's, so another machine has none of them.
     const open = input.agent ? split(input.agent).machine : null;
     if (!local || input.machine === open)
-      add('files', rankEntries(files, term).slice(0, FEW).map(entryRow), 'Files');
+      add('files', rankEntries(files, term).slice(0, FEW).map(entryRow), SEARCH_STR.kinds.files);
     // Switching to an agent is its own row above.
     const own = commands.filter((c) => !c.id.startsWith('goto:'));
-    add('commands', rankEntries(own, term).slice(0, FEW_COMMANDS).map(entryRow), 'Commands');
+    const best = rankEntries(own, term).slice(0, FEW_COMMANDS);
+    add('commands', best.map(entryRow), SEARCH_STR.kinds.commands);
   } else if (kind === '@') {
     const listed = term ? rankEntries(agents, term) : [...agents].sort(byLatest);
-    add('agents', listed.slice(0, MANY).map(entryRow));
+    cut('agents', listed, MANY);
   } else if (kind === '>') {
-    add('commands', rankEntries(commands, term).slice(0, ALL_COMMANDS).map(entryRow));
+    cut(
+      'commands',
+      term ? rankEntries(commands, term) : latestUsed(commands, input.used ?? []),
+      ALL_COMMANDS,
+    );
   } else if (kind === '/' && !local) {
     const recent = recentItems.filter((i) => i.id.startsWith('recent:file:'));
     const listed = term ? rankEntries(files, term) : recent.length ? recent : files;
-    add('files', listed.slice(0, MANY).map(entryRow));
+    cut('files', listed, MANY);
   }
 
   const asked = term.length >= needed(kind) && (kind === '#' || kind === '$' || kind === '/');
-  if (asked && (kind !== '/' || local)) {
+  const asksMachines = asked && (kind !== '/' || local);
+  if (asksMachines) {
     addFound(input, groups, add);
-    const shown = `${found.hits.length} shown`;
+    const count = found.hits.length;
+    const shown = SEARCH_STR.shown(count);
     const open = kind === '#' && !local;
-    if (found.partial && !open) notes.push(shown);
-    for (const id of found.old) notes.push(`Update Conduit on ${machineName(id)} to search it`);
-    if (open && (found.partial || found.old.length))
+    if (found.partial && !count && found.settled) notes.push(SEARCH_STR.incomplete);
+    else if (found.partial && count && !open) notes.push(shown);
+    for (const id of found.old) notes.push(SEARCH_STR.needsUpdate(machineName(id)));
+    for (const id of found.failed) notes.push(SEARCH_STR.failed(machineName(id)));
+    const more = found.partial && count > 0;
+    if (open && (more || found.old.length))
       add('more', [
         {
           id: 'open-in-files',
           act: { do: 'files' },
-          title: found.old.length ? 'Open in Files' : shown,
-          end: found.old.length ? undefined : 'Open in Files',
+          title: found.old.length ? SEARCH_STR.openInFiles : shown,
+          end: found.old.length ? undefined : SEARCH_STR.openInFiles,
           glyph: 'none',
         },
       ]);
@@ -321,40 +338,64 @@ export function searchResults(input: SearchInput): SearchView {
       groups.push({ key: `offline:${id}`, title: machineName(id), offline: true, rows: [] });
   }
 
-  const asksMachines = asked && (kind !== '/' || local);
+  // Only a machine that searched all it had and found nothing says that there is no match.
+  const nothing = !asksMachines || (found.settled && found.complete && !found.invalid);
   const empty =
-    !!term &&
-    term.length >= needed(kind) &&
-    !(asksMachines && (!found.settled || found.invalid || found.old.length)) &&
-    !groups.some((g) => g.rows.length);
+    !!term && term.length >= needed(kind) && nothing && !groups.some((g) => g.rows.length);
   if (empty)
     add(
       'elsewhere',
       SEARCH_KINDS.filter((sign) => sign !== '>' && (local || sign !== kind)).map((sign) =>
-        signRow(sign, `${sign}${typed}`),
+        signRow(sign, `${sign}${term}`),
       ),
     );
   return view(empty);
 }
 
-/** The hits of the machines, in the order they came, so that nothing moves as more come. */
+/** Without a term: the commands last run come first, the rest as they are listed otherwise. */
+function latestUsed(commands: PaletteEntry[], used: readonly string[]): PaletteEntry[] {
+  const place = (entry: PaletteEntry) => {
+    const at = used.indexOf(entry.id);
+    return at < 0 ? used.length : at;
+  };
+  return rankEntries(commands, '').sort((a, b) => place(a) - place(b));
+}
+
+/** Names a hit among all of a search, so that its row stays itself while others come and go. */
+function hitKey(hit: FindHit): string {
+  if (hit.kind === 'terminal') return `terminal:${hit.session}:${hit.sameBelow}:${hit.text}`;
+  return hit.kind === 'text' ? `text:${hit.path}:${hit.line}:${hit.column}` : `files:${hit.path}`;
+}
+
+/** The hits of the machines: file names best first, lines in the order they came. */
 function addFound(
-  { found, items, machines }: SearchInput,
+  { found, items, machines, agent: openAgent }: SearchInput,
   groups: SearchGroup[],
   add: (key: string, rows: SearchRow[], title?: string) => void,
 ): void {
-  const byKey = new Map<string, { title: string; path?: string; rows: SearchRow[] }>();
-  const into = (key: string, title: string, row: SearchRow, path?: string) => {
-    const group = byKey.get(key) ?? { title, path, rows: [] };
+  interface Group {
+    title: string;
+    path?: string;
+    machine: string | null;
+    rows: SearchRow[];
+  }
+  const byKey = new Map<string, Group>();
+  const into = (key: string, of: Omit<Group, 'rows'>, row: SearchRow) => {
+    const group = byKey.get(key) ?? { ...of, rows: [] };
     group.rows.push(row);
     byKey.set(key, group);
   };
-  const files: SearchRow[] = [];
-  found.hits.forEach((hit, index) => {
-    const id = `found:${index}`;
+  const files: { score: number; row: SearchRow }[] = [];
+  const seen = new Map<string, number>();
+  for (const hit of found.hits) {
+    const key = hitKey(hit);
+    // A machine may send one hit twice, and two rows must not share an id.
+    const twins = seen.get(key) ?? 0;
+    seen.set(key, twins + 1);
+    const id = `found:${key}${twins ? `:${twins}` : ''}`;
     const act = { do: 'found', hit } as const;
     if (hit.kind === 'files') {
-      files.push({
+      const row: SearchRow = {
         id,
         act,
         title: hit.rel,
@@ -363,8 +404,9 @@ function addFound(
         mono: true,
         badge: baseName(split(hit.root).id),
         badgeTitle: split(hit.root).id,
-      });
-      return;
+      };
+      files.push({ score: hit.score, row });
+      continue;
     }
     const lead = hit.text.length - hit.text.trimStart().length;
     const row: SearchRow = {
@@ -374,21 +416,29 @@ function addFound(
       at: [Math.max(0, hit.at[0] - lead), Math.max(0, hit.at[1] - lead)],
       mono: true,
     };
+    const on = split(hit.session).machine;
     if (hit.kind === 'text') {
-      into(hit.path, baseName(hit.rel), { ...row, glyph: 'text', end: String(hit.line) }, hit.rel);
-      return;
+      const of = { title: baseName(hit.rel), path: hit.rel, machine: on };
+      into(hit.path, of, { ...row, glyph: 'text', end: String(hit.line) });
+      continue;
     }
     const agent = items.find((i) => i.session === hit.session);
-    const machine = machines.find((m) => m.id === split(hit.session).machine)?.name;
-    into(hit.session, [agent?.title ?? 'Agent', machine].filter(Boolean).join(' · '), {
-      ...row,
-      icon: agent?.icon,
-      glyph: 'terminal',
+    const machine = machines.find((m) => m.id === on)?.name;
+    const title = [agent?.title ?? SEARCH_STR.agent, machine].filter(Boolean).join(' · ');
+    into(hit.session, { title, machine: on }, { ...row, icon: agent?.icon, glyph: 'terminal' });
+  }
+  if (files.length)
+    groups.push({
+      key: 'found-files',
+      rows: files.sort((a, b) => b.score - a.score).map((f) => f.row),
     });
-  });
-  if (files.length) groups.push({ key: 'found-files', rows: files });
-  const titles = [...byKey.values()].map((g) => g.title);
-  for (const [key, group] of byKey) {
+  // Machine by machine, the open agent's first. The sort keeps each one's order of arrival.
+  const first = openAgent ? split(openAgent).machine : undefined;
+  const rank = ({ machine }: Group) =>
+    machine === first ? -1 : machines.findIndex((m) => m.id === machine);
+  const ordered = [...byKey].sort(([, a], [, b]) => rank(a) - rank(b));
+  const titles = ordered.map(([, g]) => g.title);
+  for (const [key, group] of ordered) {
     // Two files of one name are told apart by their folders.
     const twice = group.path && titles.indexOf(group.title) !== titles.lastIndexOf(group.title);
     add(key, group.rows, twice ? group.path : group.title);

@@ -2544,6 +2544,7 @@ app.whenReady().then(() => {
         case 'plan:load':
         case 'plan:write':
         case 'plan:setComments':
+        case 'term:cleared':
           await workbench.post(senderId, m);
           break;
         case 'html:setNetworkAllowed': {

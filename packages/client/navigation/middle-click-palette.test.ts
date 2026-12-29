@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CommandPalette, type PaletteEntry } from './command-palette';
+import { NO_SEARCH } from './palette-search.testing';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,7 +23,9 @@ async function render(items: PaletteEntry[], onClose: () => void) {
   document.body.append(host);
   root = createRoot(host);
   await act(async () =>
-    root?.render(createElement(CommandPalette, { items, initialQuery: 'b', onClose })),
+    root?.render(
+      createElement(CommandPalette, { items, initialQuery: 'b', search: NO_SEARCH, onClose }),
+    ),
   );
 }
 

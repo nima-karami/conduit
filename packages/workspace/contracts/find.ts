@@ -12,6 +12,9 @@ export const FIND_LIMITS = {
   /** Bytes of one answer. Calls don't take turns with other messages, so a clicked file would wait behind a large one. */
   part: 64 * 1024,
   term: 1000,
+  /** The longest path Windows takes. */
+  path: 32768,
+  session: 128,
 } as const;
 
 export const findKind = z.enum(['files', 'text', 'terminal']);
@@ -40,39 +43,49 @@ export const findRequest = z.discriminatedUnion('do', [
 export type FindRequest = z.infer<typeof findRequest>;
 
 const span = z.tuple([z.int().nonnegative(), z.int().nonnegative()]);
+const session = z.string().max(FIND_LIMITS.session);
+const path = z.string().max(FIND_LIMITS.path);
+const shown = {
+  text: z.string().max(FIND_LIMITS.text),
+  /** Where the match starts and ends in `text`. */
+  at: span,
+};
+const inside = ({ text, at: [from, to] }: { text: string; at: [number, number] }) =>
+  from <= to && to <= text.length;
 const inFile = {
-  session: z.string(),
-  root: z.string(),
+  session,
+  root: path,
   /** Absolute. */
-  path: z.string(),
+  path,
   /** Below `root`, with `/`. */
-  rel: z.string(),
+  rel: path,
 };
 export const findHit = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('files'), ...inFile, score: z.number() }),
-  z.strictObject({
-    kind: z.literal('text'),
-    ...inFile,
-    line: z.int().positive(),
-    /** 1-based, in the file's own line, which `text` may show without its indent. */
-    column: z.int().positive(),
-    text: z.string(),
-    /** Where the match starts and ends in `text`. */
-    at: span,
-  }),
-  z.strictObject({
-    kind: z.literal('terminal'),
-    session: z.string(),
-    /** Lines with the same text below this one, so the pane can pick the same one of several. */
-    sameBelow: z.int().nonnegative(),
-    text: z.string(),
-    at: span,
-  }),
+  z
+    .strictObject({
+      kind: z.literal('text'),
+      ...inFile,
+      line: z.int().positive(),
+      /** 1-based, in the file's own line, which `text` may show without its indent. */
+      column: z.int().positive(),
+      ...shown,
+    })
+    .refine(inside),
+  z
+    .strictObject({
+      kind: z.literal('terminal'),
+      session,
+      /** Lines with the same text below this one, so the pane can pick the same one of several. */
+      sameBelow: z.int().nonnegative(),
+      ...shown,
+    })
+    .refine(inside),
 ]);
 export type FindHit = z.infer<typeof findHit>;
 
 export const findReply = z.strictObject({
-  hits: z.array(findHit),
+  hits: z.array(findHit).max(FIND_LIMITS.all),
   /** Absent while there is more to ask for. `stopped`: another search took its place. */
   end: z.enum(['all', 'limit', 'time', 'stopped', 'invalid']).optional(),
   /** Folders and terminals the asker may read that could not be searched. */

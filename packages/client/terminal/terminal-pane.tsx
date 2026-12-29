@@ -1617,6 +1617,9 @@ export function TerminalPane({
       void pasteToPane({ kind: 'clipboard' });
     } else if (action === 'clear') {
       term.clear();
+      // So that a search no longer finds what was cleared away. The host drops it for a machine
+      // that can't be searched.
+      post({ type: 'term:cleared', sessionId });
     } else if (action === 'findInFiles') {
       onFindInFiles?.(selection || undefined);
     } else if (action === 'find') {
@@ -1938,7 +1941,7 @@ export function TerminalPane({
           onNext={() => dispatchSearch({ type: 'next' })}
           onPrev={() => dispatchSearch({ type: 'prev' })}
           onClose={closeSearch}
-          note={search.shown === 'missing' ? 'Line not found' : undefined}
+          note={search.shown === 'missing' ? TERM_LINK_STR.lineNotFound : undefined}
         />
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { FindHit, FindReply, FindRequest } from '@conduit/workspace/contracts/find';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -12,6 +13,7 @@ let asked: {
   machine: string | null;
   request: FindRequest;
   answer: (reply: Partial<FindReply>) => Promise<void>;
+  fail: (error: Error) => Promise<void>;
 }[];
 const closed = vi.fn();
 const openFile = vi.fn<PaletteSearch['openFile']>();
@@ -25,11 +27,12 @@ const search = (extra: Partial<PaletteSearch> = {}): PaletteSearch => ({
   ],
   agent: 's1',
   find: (machine, request) =>
-    new Promise<FindReply>((resolve) => {
+    new Promise<FindReply>((resolve, reject) => {
       asked.push({
         machine,
         request,
         answer: (reply) => act(async () => resolve({ hits: [], skipped: 0, ...reply })),
+        fail: (error) => act(async () => reject(error)),
       });
     }),
   openFile,
@@ -118,6 +121,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  localStorage.clear();
   asked = [];
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
@@ -170,12 +174,92 @@ describe('the search bar', () => {
     await show('pay', {}, []);
     const list = document.querySelector('.palette__list') as HTMLElement;
     Object.defineProperty(list, 'scrollTop', { value: 0, writable: true });
+    await act(async () => {
+      document
+        .querySelector('[role="option"]')
+        ?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    });
     expect(selected()).toContain('Payment wrap');
     await show('pay', {}, [agent('Payment')]);
     expect(options()[0]).toContain('Payment');
     expect(selected()).toContain('Payment wrap');
     expect(list.scrollTop).toBe(34);
     top.mockRestore();
+  });
+
+  it('selects the first row, whichever that is by now, until one is chosen', async () => {
+    const top = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return [...document.querySelectorAll('[role="option"]')].indexOf(this) * 34;
+    });
+    const intoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    await show('pay', {}, []);
+    const list = document.querySelector('.palette__list') as HTMLElement;
+    Object.defineProperty(list, 'scrollTop', { value: 0, writable: true });
+    await show('pay', {}, [agent('Payment')]);
+    expect(selected()).toBe(options()[0]);
+    expect(selected()).not.toContain('wrap');
+    expect(list.scrollTop).toBe(0);
+    expect(intoView).not.toHaveBeenCalled();
+    top.mockRestore();
+    intoView.mockRestore();
+  });
+
+  it('opens the better file name that arrived after a weaker one', async () => {
+    const named = (rel: string, score: number): FindHit => ({
+      kind: 'files',
+      session: 's1',
+      root: '/w',
+      path: `/w/${rel}`,
+      rel,
+      score,
+    });
+    await show('~/app');
+    await wait(120);
+    await asked[0]?.answer({ hits: [named('weak.ts', 1)] });
+    await asked[1]?.answer({ hits: [named('app.ts', 9)], end: 'all' });
+    await key('Enter');
+    expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ rel: 'app.ts' }), false);
+  });
+
+  it.each([
+    ['at once', 0],
+    ['after the old rows would be gone', 200],
+  ])('holds Enter pressed %s, before there is any row', async (_, ms) => {
+    await show();
+    await type('#');
+    await type('ab');
+    await wait(ms);
+    await key('Enter');
+    await wait(120);
+    expect(openFile).not.toHaveBeenCalled();
+    await asked[0]?.answer({ hits: [textHit('ab one'), textHit('ab two')], end: 'all' });
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: 'ab one' }),
+      false,
+    );
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it('opens nothing and stays for a held Enter when nothing is found', async () => {
+    await show('#ab');
+    await key('Enter');
+    await wait(120);
+    await asked[0]?.answer({ end: 'all' });
+    expect(openFile).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+    expect([chips(), input().value]).toEqual([['Text in files'], 'ab']);
+  });
+
+  it('forgets a held Enter when the words change before there is any row', async () => {
+    await show('#ab');
+    await key('Enter');
+    await type('abc');
+    await wait(120);
+    await asked[0]?.answer({ hits: [textHit('abc')], end: 'all' });
+    expect(openFile).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
   });
 
   it('clears with the first Escape and closes with the second', async () => {
@@ -293,6 +377,147 @@ describe('the search bar', () => {
     await wait(300);
     expect(options()).toEqual(['Build bench']);
     expect(asked).toEqual([]);
+  });
+
+  it('holds Enter on a row of the words before until the answer comes', async () => {
+    await show('$ab');
+    await wait(250);
+    await asked[0]?.answer({ hits: [terminalHit('s1', 'ab old')], end: 'all' });
+    await asked[1]?.answer({ end: 'all' });
+    await type('abc');
+    expect(selected()).toBe('ab old');
+    await key('Enter');
+    await wait(100);
+    expect([openTerminal.mock.calls.length, closed.mock.calls.length]).toEqual([0, 0]);
+    await wait(200);
+    await asked.at(-2)?.answer({ hits: [terminalHit('s1', 'abc new')], end: 'all' });
+    expect(openTerminal).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: 'abc new' }),
+      { term: 'abc', matchCase: false },
+    );
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it('opens nothing for Enter when the words change again before the answer', async () => {
+    await show('#ab');
+    await wait(120);
+    await asked[0]?.answer({ hits: [textHit('ab old')], end: 'all' });
+    await type('abc');
+    await key('Enter', { ctrlKey: true });
+    await type('abcd');
+    await wait(120);
+    await asked.at(-1)?.answer({ hits: [textHit('abcd')], end: 'all' });
+    expect(openFile).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('opens a clicked row of the words before with the words it was found with', async () => {
+    await show('$ab');
+    await wait(250);
+    await asked[0]?.answer({ hits: [terminalHit('s1', 'ab old')], end: 'all' });
+    await asked[1]?.answer({ end: 'all' });
+    await type('abc');
+    await act(async () => document.querySelector<HTMLElement>('[role="option"]')?.click());
+    expect(openTerminal).toHaveBeenCalledWith(expect.objectContaining({ text: 'ab old' }), {
+      term: 'ab',
+      matchCase: false,
+    });
+  });
+
+  const fileHit = (session: string, root: string): FindHit => ({
+    kind: 'files',
+    session,
+    root,
+    path: `${root}/app.ts`,
+    rel: 'app.ts',
+    score: 1,
+  });
+
+  it.each([
+    ['its own folder', '/w', 's1'],
+    ['a folder of another agent', '/other', 's2'],
+  ])('opens a file of %s in the right agent', async (_, root, session) => {
+    await show('~/app', { folders: ['/w'] });
+    await wait(120);
+    await asked[0]?.answer({ hits: [fileHit('s2', root)], end: 'all' });
+    await key('Enter');
+    expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ session }), false);
+  });
+
+  it('opens a file of another machine there, though the path is the same', async () => {
+    await show('~/app', { folders: ['/w'] });
+    await act(async () => button('Machine: This computer')?.click());
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')][1]?.click(),
+    );
+    await wait(120);
+    await asked.at(-1)?.answer({ hits: [fileHit('s2', '/w')], end: 'all' });
+    await key('Enter');
+    expect(openFile).toHaveBeenCalledWith(
+      expect.objectContaining({ session: `machine:${BENCH}:s2` }),
+      false,
+    );
+  });
+
+  const notes = () => [...document.querySelectorAll('.palette__note')].map((n) => n.textContent);
+  const noMatch = () => document.querySelector('.palette__empty')?.textContent;
+
+  it('says no match only of a machine that searched', async () => {
+    await show('~#ab', { machines: [{ id: null, name: 'This computer', online: false }] });
+    await wait(300);
+    expect([noMatch(), asked.length]).toEqual([undefined, 0]);
+    expect(document.querySelector('.palette__offline')?.textContent).toBe('This computer');
+  });
+
+  it('says in a line that not everything could be searched, when nothing was found', async () => {
+    await show('#ab');
+    await wait(120);
+    await asked[0]?.answer({ end: 'all', skipped: 2 });
+    expect([noMatch(), notes(), options()]).toEqual([
+      undefined,
+      ['Not everything could be searched'],
+      [],
+    ]);
+  });
+
+  it('says how many are shown when something was skipped', async () => {
+    await show('~#ab');
+    await wait(120);
+    await asked[0]?.answer({ hits: [textHit('ab here')], end: 'all', skipped: 1 });
+    expect(notes()).toEqual(['1 shown']);
+  });
+
+  it('says that a machine could not be searched, without calling it offline', async () => {
+    await show('#ab');
+    await wait(120);
+    await asked[0]?.fail(new ChannelClosed('invalid'));
+    expect([noMatch(), notes()]).toEqual([undefined, ["Couldn't search This computer"]]);
+    expect(document.querySelector('.palette__offline')).toBeNull();
+  });
+
+  it('lists the command last run first behind >', async () => {
+    const commands = ['First', 'Second'].map((title) => ({
+      id: title,
+      title,
+      group: 'Commands',
+      run: vi.fn(),
+    }));
+    const bar = (open: number) => (
+      <CommandPalette
+        key={open}
+        items={[]}
+        commandItems={commands}
+        initialQuery=">"
+        search={search()}
+        onClose={closed}
+      />
+    );
+    await act(async () => root.render(bar(1)));
+    expect(options()).toEqual(['First', 'Second']);
+    await key('ArrowDown');
+    await key('Enter');
+    await act(async () => root.render(bar(2)));
+    expect(options()).toEqual(['Second', 'First']);
   });
 
   it('stops its search when it goes', async () => {

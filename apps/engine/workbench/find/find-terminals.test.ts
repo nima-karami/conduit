@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ServerScrollback } from '../../scrollback';
-import type { ScrollbackRing } from '../../sessions/scrollback-persistence';
+import {
+  RELAUNCH_MARKER,
+  type ScrollbackRing,
+  serializeScrollback,
+} from '../../sessions/scrollback-persistence';
 import {
   createTerminalSearch,
   findTerminals,
@@ -105,11 +109,12 @@ function history(options: { live: string[]; saved: boolean }) {
     recording: () => false,
   });
   const read: TerminalHistory = {
-    read: (id) => scrollback.read(id),
+    read: (id, part) => scrollback.read(id, part),
     live: (id) => options.live.includes(id),
     saved: () => options.saved,
     windowsPty: () => null,
     onForgotten: (listener) => scrollback.onForgotten(listener),
+    cleared: (id) => scrollback.cleared(id),
   };
   return { scrollback, read };
 }
@@ -171,3 +176,259 @@ it('counts a terminal that fails at its second read as skipped, and searches the
     b: ['needle b'],
   });
 });
+
+/** A session that was relaunched: one line from before, one from the launch that runs or ran last. */
+function relaunched(options: { live: boolean; saved: boolean }) {
+  const { scrollback, read } = history({ live: options.live ? ['a'] : [], saved: options.saved });
+  scrollback.record('a', 'needle earlier\r\n');
+  scrollback.launchStarted('a');
+  scrollback.record('a', 'needle now\r\n');
+  const { search } = setup();
+  return async (local: boolean) => {
+    const found: string[] = [];
+    await findTerminals(
+      { history: read, search },
+      [{ id: 'a', lastActiveAt: 1 }],
+      { term: 'needle', local },
+      () => false,
+      (_, result) => found.push(...(texts(result) ?? [])),
+    );
+    return found;
+  };
+}
+
+const BOTH = ['needle now', 'needle earlier'];
+
+it.each([
+  { live: true, saved: true, local: BOTH, other: ['needle now'] },
+  { live: true, saved: false, local: ['needle now'], other: ['needle now'] },
+  { live: false, saved: true, local: BOTH, other: BOTH },
+  { live: false, saved: false, local: [], other: [] },
+])(
+  'searches what each asker is shown of a relaunched terminal: live $live, saved $saved',
+  async ({ live, saved, local, other }) => {
+    const ownerFirst = relaunched({ live, saved });
+    expect([await ownerFirst(true), await ownerFirst(false), await ownerFirst(true)]).toEqual([
+      local,
+      other,
+      local,
+    ]);
+    const otherFirst = relaunched({ live, saved });
+    expect([await otherFirst(false), await otherFirst(true), await otherFirst(false)]).toEqual([
+      other,
+      local,
+      other,
+    ]);
+  },
+);
+
+it('searches only the last launch of a live terminal that has no recorded mark', async () => {
+  const { scrollback, read } = history({ live: ['a'], saved: true });
+  scrollback.record('a', `needle earlier\r\n${RELAUNCH_MARKER}needle now\r\n`);
+  const { search } = setup();
+  const found: string[] = [];
+  await findTerminals(
+    { history: read, search },
+    [{ id: 'a', lastActiveAt: 1 }],
+    { term: 'needle' },
+    () => false,
+    (_, result) => found.push(...(texts(result) ?? [])),
+  );
+  expect(found).toEqual(['needle now']);
+});
+
+it('reads the saved file of an ended terminal once for two searches', async () => {
+  const blob = serializeScrollback({
+    version: 2,
+    sessionId: 'a',
+    segments: [{ data: 'needle saved', geometry: { cols: 20, rows: 4 } }],
+  });
+  const file = vi.fn(() => blob);
+  const scrollback = new ServerScrollback({
+    files: { read: file, write: () => {}, remove: () => {} },
+    emit: () => {},
+    sizeOf: () => undefined,
+    recording: () => true,
+  });
+  const { search } = setup();
+  const read: TerminalHistory = {
+    read: (id, part) => scrollback.read(id, part),
+    live: () => false,
+    saved: () => true,
+    windowsPty: () => null,
+    onForgotten: () => {},
+    cleared: () => {},
+  };
+  for (const term of ['needle', 'saved']) {
+    const found: string[] = [];
+    await findTerminals(
+      { history: read, search },
+      [{ id: 'a', lastActiveAt: 1 }],
+      { term },
+      () => false,
+      (_, result) => found.push(...(texts(result) ?? [])),
+    );
+    expect(found).toEqual(['needle saved']);
+  }
+  expect(file).toHaveBeenCalledTimes(1);
+});
+
+it('finds nothing of what was cleared from a terminal, and what came after', async () => {
+  const { scrollback, read } = history({ live: ['a'], saved: true });
+  const { search } = setup();
+  const found = async (local: boolean) => {
+    const lines: string[] = [];
+    await findTerminals(
+      { history: read, search },
+      [{ id: 'a', lastActiveAt: 1 }],
+      { term: 'needle', local },
+      () => false,
+      (_, result) => lines.push(...(texts(result) ?? [])),
+    );
+    return lines;
+  };
+  scrollback.record('a', 'needle before launch\r\n');
+  scrollback.launchStarted('a');
+  scrollback.record('a', 'needle cleared\r\n');
+  expect(await found(true)).toEqual(['needle cleared', 'needle before launch']);
+  // Nothing is appended here, and the answer changes all the same.
+  scrollback.cleared('a');
+  expect(await found(true)).toEqual([]);
+  scrollback.record('a', 'needle later\r\n');
+  expect(await found(true)).toEqual(['needle later']);
+  expect(await found(false)).toEqual(['needle later']);
+  // Only Search leaves it out: a terminal opened now is shown all of it.
+  expect(scrollback.replayForView('a')?.data).toContain('needle cleared');
+});
+
+/** A worker that answers only when told to. */
+function held() {
+  let told: (message: FromLinesWorker) => void = () => {};
+  const posted = vi.fn<LinesWorker['postMessage']>();
+  const search = createTerminalSearch({
+    entry: 'worker.js',
+    start: () => ({
+      postMessage: posted,
+      on: (event: string, listener: (message: FromLinesWorker) => void) => {
+        if (event === 'message') told = listener;
+      },
+      terminate: () => {},
+    }),
+    failed: () => {},
+  });
+  const answer = () => {
+    const last = posted.mock.lastCall?.[0];
+    if (last?.type === 'search') told({ id: last.id, matches: [], more: false });
+  };
+  const sessions = () =>
+    posted.mock.calls.map(([message]) => (message.type === 'search' ? message.session : ''));
+  const answerTo = (id: number) => told({ id, matches: [], more: false });
+  return { search, answer, answerTo, sessions };
+}
+
+it('hands the worker one terminal of a person at a time, and none of a search that ended', async () => {
+  const { search, answer, answerTo, sessions } = held();
+  let ended = false;
+  const asker = (person: string, cancelled = () => false) => ({
+    person,
+    cancelled,
+    again: () => ring(1, 'x'),
+  });
+  const query = { term: 'x' };
+  const first = search.search('a', ring(1, 'x'), query, asker('sam'));
+  const second = search.search(
+    'b',
+    ring(1, 'x'),
+    query,
+    asker('sam', () => ended),
+  );
+  const third = search.search('c', ring(1, 'x'), query, asker('sam'));
+  void search.search('d', ring(1, 'x'), query, asker('alex'));
+  expect(sessions()).toEqual(['a', 'd']);
+  ended = true;
+  // The first one posted: `a`.
+  answerTo(1);
+  await first;
+  await second;
+  await vi.waitFor(() => expect(sessions()).toEqual(['a', 'd', 'c']));
+  answer();
+  await third;
+});
+
+/** One engine run after another over the same saved files. `running`: the generation of the live terminal. */
+function engineRuns() {
+  const disk = new Map<string, string>();
+  return (saved: boolean) => {
+    const scrollback = new ServerScrollback({
+      files: {
+        read: (name) => disk.get(name),
+        write: (name, blob) => void disk.set(name, blob),
+        remove: (name) => void disk.delete(name),
+      },
+      emit: () => {},
+      sizeOf: () => ({ cols: 40, rows: 4 }),
+      recording: () => saved,
+    });
+    const { search } = setup();
+    const found = async (running: number, asker: { local?: boolean; person?: string }) => {
+      const lines: string[] = [];
+      await findTerminals(
+        {
+          history: {
+            read: (id, part) => scrollback.read(id, part, running),
+            live: () => true,
+            saved: () => saved,
+            windowsPty: () => null,
+            onForgotten: () => {},
+            cleared: () => {},
+          },
+          search,
+        },
+        [{ id: 'a', lastActiveAt: 1 }],
+        { term: 'needle', ...asker },
+        () => false,
+        (_, result) => lines.push(...(texts(result) ?? [])),
+      );
+      return lines;
+    };
+    return { scrollback, found };
+  };
+}
+
+const ELSEWHERE = [{ person: 'guest' }, { person: 'owner' }];
+
+it('does not take the mark of an earlier launch for the current one', async () => {
+  const run = engineRuns();
+  const first = run(true);
+  first.scrollback.record('a', 'needle before\r\n');
+  first.scrollback.launchStarted('a', 1);
+  first.scrollback.record('a', 'needle first launch\r\n');
+  await first.scrollback.flushPending();
+  const unsaved = run(false);
+  unsaved.scrollback.launchStarted('a', 2);
+  unsaved.scrollback.record('a', 'needle second launch\r\n');
+  await unsaved.scrollback.flushPending();
+  const after = run(true);
+  // Untouched, then with output of this run.
+  for (const asker of ELSEWHERE) expect(await after.found(2, asker)).toEqual([]);
+  after.scrollback.record('a', 'needle live\r\n');
+  for (const asker of ELSEWHERE) expect(await after.found(2, asker)).toEqual(['needle live']);
+});
+
+it.each([true, false])(
+  'finds what the same launch wrote before the engine started again, saving %s',
+  async (saved) => {
+    const run = engineRuns();
+    const first = run(true);
+    first.scrollback.record('a', 'needle before\r\n');
+    first.scrollback.launchStarted('a', 1);
+    first.scrollback.record('a', 'needle of this launch\r\n');
+    await first.scrollback.flushPending();
+    const after = run(saved);
+    for (const asker of ELSEWHERE)
+      expect(await after.found(1, asker)).toEqual(['needle of this launch']);
+    after.scrollback.record('a', 'needle live\r\n');
+    for (const asker of ELSEWHERE)
+      expect(await after.found(1, asker)).toEqual(['needle live', 'needle of this launch']);
+  },
+);

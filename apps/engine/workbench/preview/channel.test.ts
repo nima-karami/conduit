@@ -13,6 +13,7 @@ import { ChannelClosed } from '@conduit/protocol/network/channel';
 import { httpDown } from '@conduit/protocol/network/channel-messages';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../../test/helpers/temp-roots';
+import type { Hold } from '../../network/session/accept';
 import { type Reach, remoteReach, secretsOf } from '../reach';
 import { openPreviewChannel } from './channel';
 import { createPreviewTokens, MAX_PREVIEW_BYTES } from './confine';
@@ -204,7 +205,7 @@ it('stops reading when the page has gone', async () => {
     { kind: 'preview', body: { id: '00000000-0000-4000-8000-000000000001', path: '/big.txt' } },
     ben,
     'filtered',
-    vi.fn(),
+    vi.fn<Hold>(),
   );
   expect(closed.send).toHaveBeenCalledOnce();
 });

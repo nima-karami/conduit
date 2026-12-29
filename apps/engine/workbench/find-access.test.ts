@@ -80,14 +80,15 @@ function setup(homes: Record<string, string>, who: Principal | 'local' = guest) 
 /** A terminal for every session, each with 199 long lines that match, searched in this thread. */
 function terminals(ids: string[]) {
   const history: TerminalHistory = {
-    read: (id) => ({
+    read: (id, part) => ({
       version: 1,
+      part,
       segments: () => [
         {
-          data: Array.from(
-            { length: 199 },
-            (_, i) => `needle of ${id} ${'ü'.repeat(220)}${i}`,
-          ).join('\r\n'),
+          data: Array.from({ length: 199 }, (_, i) => `needle of ${id} ${'ü'.repeat(220)}${i}`)
+            // What the whole ring holds and the current launch does not.
+            .concat(part === 'all' ? ['needle of an earlier launch'] : [])
+            .join('\r\n'),
           geometry: { cols: 300, rows: 24 },
         },
       ],
@@ -96,6 +97,7 @@ function terminals(ids: string[]) {
     saved: () => true,
     windowsPty: () => null,
     onForgotten: () => {},
+    cleared: () => {},
   };
   const search = createTerminalSearch({
     entry: 'worker.js',
@@ -214,6 +216,13 @@ it.each([
   expect(later).not.toContain('b');
 });
 
+it('gives only the owner of this computer what a live terminal holds of earlier launches', async () => {
+  const query = { kind: 'terminal', term: 'earlier launch' } as const;
+  expect((await all(setup(two()), query)).hits).toEqual([]);
+  host.close();
+  expect((await all(setup(two(), 'local'), query)).hits).toHaveLength(2);
+});
+
 it('writes no term, line or path where this computer keeps logs', async () => {
   const homes = two();
   const output = vi.spyOn(process.stderr, 'write');
@@ -226,4 +235,22 @@ it('writes no term, line or path where this computer keeps logs', async () => {
   const written = JSON.stringify([logged, output.mock.calls]);
   output.mockRestore();
   expect(written).not.toMatch(/needle|theirs|mine-note/);
+});
+
+it('runs one file or text search of a person at a time, across windows', async () => {
+  const homes = two();
+  setup(homes, 'local');
+  const phone: Principal = { ...guest, device: 'other' };
+  const first = host.open(guest, async () => {});
+  const second = host.open(phone, async () => {});
+  const query = { kind: 'files', term: 'note' } as const;
+  const started = ask(first, { do: 'start', id: 'one', query });
+  const other = ask(second, { do: 'start', id: 'two', query });
+  expect(await started).toMatchObject({ hits: [], end: 'stopped' });
+  expect(await other).not.toMatchObject({ end: 'stopped' });
+  // Someone else's search goes on.
+  const mine = host.open('local', async () => {});
+  const again = ask(second, { do: 'start', id: 'three', query });
+  await ask(mine, { do: 'start', id: 'four', query });
+  expect(await again).not.toMatchObject({ end: 'stopped' });
 });

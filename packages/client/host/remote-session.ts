@@ -451,7 +451,13 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   function post(message: WebviewToHost) {
     if (stopped) return;
     if (message.type === 'readDiff' && message.maxBytes !== undefined && !readsAhead) return;
-    if (!message.type.startsWith('term:') || message.type === 'term:facts')
+    // A machine without `find` has nothing to forget, and doesn't know the message.
+    if (message.type === 'term:cleared' && !finds) return;
+    if (
+      !message.type.startsWith('term:') ||
+      message.type === 'term:facts' ||
+      message.type === 'term:cleared'
+    )
       return send({ post: numbered(message) }, undefined, message);
     if (!('sessionId' in message) || !message.sessionId) return;
     const id = message.sessionId;
