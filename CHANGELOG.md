@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Large Markdown files open faster: Conduit reads a file once instead of twice.
+
 ## [0.85.5] — 2026-12-29
 
 ### Changed
