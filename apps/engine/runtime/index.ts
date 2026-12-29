@@ -2,6 +2,7 @@ import type { HcClient } from '@conduit/workspace/contracts/hc';
 import { ServerAttention } from '../attention';
 import type { ServerEventSink, TokenStorePort } from '../contracts/server-ports';
 import { diskScrollbackFiles, type ScrollbackFiles, ServerScrollback } from '../scrollback';
+import type { HolderRecords } from './holder-log';
 import { HcTerminalRuntime } from './runtime';
 import { createTyping } from './typing';
 
@@ -19,6 +20,7 @@ export interface RuntimeServicesDeps {
   recording(): boolean;
   sessionName?(sessionId: string): string | undefined;
   log(message: string): void;
+  holder?: HolderRecords;
   files?: ScrollbackFiles;
 }
 
@@ -41,6 +43,7 @@ export function createRuntimeServices(deps: RuntimeServicesDeps) {
     appVersion: deps.appVersion,
     logPath: deps.logPath,
     log: deps.log,
+    holder: deps.holder,
   });
   const attention = new ServerAttention({ runtime, sessionName: deps.sessionName });
   return {

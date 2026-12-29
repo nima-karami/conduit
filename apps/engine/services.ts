@@ -457,6 +457,12 @@ export function createServices(o: ServicesOptions) {
     userData: o.userData,
     recording: () => domain.settings().scrollbackPersistence,
     sessionName: (id): string | undefined => domain.sessions.get(id)?.name,
+    holder: {
+      ended: (end) => log.error('runtime', 'Terminal holder ended', { ...end }),
+      restarted: (end) =>
+        log.info('runtime', 'Terminals ended with a computer restart', { ...end }),
+      core: (ids) => log.info('runtime', 'Terminal core', ids),
+    },
     log: (message) =>
       log.info('runtime', 'runtime notice', {
         // The strings end in the error's text, when there is one.
@@ -1384,6 +1390,7 @@ export function createServices(o: ServicesOptions) {
       dropped: (type) =>
         log.info('network', 'A message from another device was not allowed', { type }),
       warn: () => log.error('network', 'Could not activate the session relay'),
+      peopleUnsaved: () => log.error('network', 'Who is in a space could not be saved'),
       notOpened: (error) =>
         log.error('network', 'Could not open the sessions for other machines', { error }),
       reportRefused: (reason) => {
