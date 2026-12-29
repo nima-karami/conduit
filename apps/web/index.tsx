@@ -128,3 +128,5 @@ void start(element).catch(() => {
   document.getElementById('start')?.dispatchEvent(new Event('still'));
   cannotConnect(startLine() ?? element, () => location.reload());
 });
+
+// A run on GitHub shows which checks this change selects.

@@ -45,3 +45,5 @@ export function prepareBrowser() {
   drawWith(libraryStyles);
   return loadBootFonts(initialSettings);
 }
+
+// A run on GitHub shows which checks this change selects.
