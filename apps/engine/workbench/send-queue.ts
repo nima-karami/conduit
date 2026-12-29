@@ -93,6 +93,8 @@ type Entry = {
   pathsForText: string[];
   /** The file whose text it brings. */
   text: string | null;
+  /** Only a tab waits for it, so nobody does once that is closed. */
+  forTab: boolean;
   /** Whether it tells of other access or other folders, which change what any path means. */
   moves: () => boolean;
   /** Each looks once more at who may have it, so news that became one message is still judged by its parts. */
@@ -106,8 +108,9 @@ const sameSubject = (a: Entry, b: Entry) =>
   a.paths.some((one) => b.paths.some((other) => within(one, other) || within(other, one)));
 function goesBefore(older: Entry, newer: Entry): boolean {
   const { text } = newer;
+  if (newer.class !== 'news' && older.moves()) return true;
   if (text === null) return sameSubject(older, newer);
-  return older.moves() || older.pathsForText.some((path) => within(text, path));
+  return older.pathsForText.some((path) => within(text, path));
 }
 
 /**
@@ -249,11 +252,14 @@ export function createSendQueue(
     send(message: Outgoing, about?: HostToWebview, moves = () => false): Promise<void> {
       const of = about ?? (typeof message === 'function' ? undefined : message);
       let kind: Class = of && READS.has(of.type) ? 'read' : 'news';
+      let forTab = false;
       if (of?.type === 'fileContent' && of.requestId === undefined) {
         const under = reads.get(of.doc.path) ?? [];
         const wanted = under.filter((read) => !read.closed);
         const unwanted = under.length > 0 && !wanted.length;
         if (wanted.some((read) => read.click)) kind = 'click';
+        // The app asks again for what was clicked, but not for a picture it read again by itself.
+        forTab = under.length > 0 && under.every((read) => read.click);
         under.shift();
         if (unwanted) return Promise.resolve();
       }
@@ -265,6 +271,7 @@ export function createSendQueue(
           paths: of ? subjects(of) : [],
           pathsForText: of ? subjectsForText(of) : [],
           text: of?.type === 'fileContent' ? of.doc.path : null,
+          forTab,
           moves,
           makes: [message],
           settled: [{ done, failed }],
@@ -294,9 +301,7 @@ export function createSendQueue(
       const gone = (file: string) => shown.has(file) && !now.has(file);
       for (const [file, under] of reads)
         if (gone(file)) for (const read of under) if (read.click) read.closed = true;
-      const dropped = queue.filter(
-        (one) => one.class === 'click' && one.text !== null && gone(one.text),
-      );
+      const dropped = queue.filter((one) => one.forTab && one.text !== null && gone(one.text));
       queue = queue.filter((one) => !dropped.includes(one));
       for (const { settled } of dropped) for (const { done } of settled) done();
       shown = now;

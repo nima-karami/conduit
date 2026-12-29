@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Directory } from '@conduit/protocol/network/directory';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createAgreements } from './agreements';
 
 const owner = 'owner';
@@ -14,7 +14,7 @@ const space = (id: string, ...people: string[]): Directory['spaces'][number] => 
 
 it('forgets explicit consent when a session leaves its space', () => {
   using db = new DatabaseSync(':memory:');
-  const consents = createAgreements({ db, owner, sees: () => false });
+  const consents = createAgreements({ db, owner, sees: () => false, warn: vi.fn() });
   consents.heard({ spaces: [space('shop', 'sam'), space('studio', 'sam')], people: [] });
   consents.agree('agent', 'shop', ['sam'], ['sam']);
   expect(consents.named('agent', 'shop')).toEqual(['sam']);
@@ -28,7 +28,7 @@ it('forgets explicit consent when a session leaves its space', () => {
 
 it('inherits consent only for people who are still in the space at launch', () => {
   using db = new DatabaseSync(':memory:');
-  const consents = createAgreements({ db, owner, sees: () => false });
+  const consents = createAgreements({ db, owner, sees: () => false, warn: vi.fn() });
   consents.heard({ spaces: [space('shop', 'sam', 'bea')], people: [] });
   consents.agree('opener', 'shop', ['sam', 'bea'], ['sam', 'bea']);
   consents.heard({ spaces: [space('shop', 'bea')], people: [] });
@@ -36,4 +36,20 @@ it('inherits consent only for people who are still in the space at launch', () =
   expect(consents.named('child', 'shop')).toEqual(['bea']);
   consents.heard({ spaces: [space('shop', 'sam', 'bea')], people: [] });
   expect(consents.gains('child', 'shop').map(({ id }) => id)).toEqual(['sam']);
+});
+
+it('says that who is in a space could not be saved, and saves it when it hears it again', () => {
+  using db = new DatabaseSync(':memory:');
+  const warn = vi.fn();
+  const consents = createAgreements({ db, owner, sees: () => false, warn });
+  const list = { spaces: [space('shop', 'sam')], people: [] };
+  db.exec(
+    "CREATE TRIGGER full BEFORE INSERT ON engine_space_people BEGIN SELECT RAISE(ABORT, 'full'); END",
+  );
+  consents.heard(list);
+  expect(warn).toHaveBeenCalledOnce();
+  db.exec('DROP TRIGGER full');
+  consents.heard(list);
+  expect(warn).toHaveBeenCalledOnce();
+  expect(db.prepare('SELECT space FROM engine_space_people').all()).toEqual([{ space: 'shop' }]);
 });

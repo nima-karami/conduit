@@ -69,6 +69,20 @@ describe('collectRuntimeGarbage', () => {
     expect(log).toContain(`rm ${join(ROOT, '0.50.0')}.gc`);
   });
 
+  it('keeps the last Stable, however many Previews came after it', async () => {
+    const preview = (n: number) => `0.85.0-preview.${n}`;
+    const { deps } = fakeFs({
+      [ROOT]: ['0.83.0', '0.84.0', ...[2, 9, 10, 11].map(preview)],
+      [HC]: [],
+    });
+    const { removed } = await collectRuntimeGarbage(
+      ROOT,
+      { appVersion: preview(11), hcVersion: '0.1.23' },
+      deps,
+    );
+    expect(removed.sort()).toEqual(['0.83.0', preview(2), preview(9)].map((v) => join(ROOT, v)));
+  });
+
   it('rename failure keeps dir', async () => {
     const held = join(ROOT, '0.48.0');
     const { deps, log } = fakeFs({ [ROOT]: ['0.48.0', '0.47.0', '0.51.0', '0.52.0'], [HC]: [] }, [

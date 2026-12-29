@@ -398,6 +398,7 @@ export function createSessionLifecycle(d: Deps) {
               ? { kind: 'machine', id: engine }
               : { kind: 'session', machine: engine, session },
           ) ?? false,
+        warn: d.warn,
       });
       let reached = false;
       const reach = {

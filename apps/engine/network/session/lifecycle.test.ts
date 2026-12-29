@@ -195,8 +195,15 @@ it('joins with real keys, advertises a session, hides it on remote-off and stops
   const late = randomUUID();
   const spaces = [{ ...shop, id: late, name: 'Late', people: [guest.id], sessions: [] }];
   cloud.setSpaces(spaces);
-  await vi.waitFor(() => expect(warn).toHaveBeenCalled(), 5000);
-  expect(followed).toHaveBeenCalledWith(expect.objectContaining({ t: 'directory' }));
+  // Whoever joins after the space is in no list without it, so the engine has met the full disk by then.
+  const newcomer = cloud.person('Newcomer');
+  cloud.addMember(owner.network, newcomer.id);
+  await vi.waitFor(() => expect(life.personName(newcomer.id)).toBe('Newcomer'), 5000);
+  expect(warn).toHaveBeenCalled();
+  await vi.waitFor(
+    () => expect(followed).toHaveBeenCalledWith(expect.objectContaining({ t: 'directory' })),
+    5000,
+  );
   disk.exec('DROP TRIGGER full');
   cloud.setSpaces(spaces);
   const saved = disk.prepare('SELECT space FROM engine_space_people');

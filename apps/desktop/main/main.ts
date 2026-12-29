@@ -233,6 +233,7 @@ import {
   checkForUpdate,
   initUpdater,
   quitAndInstall,
+  updateChannelChanged,
   updateStatusForNewWindow,
 } from './updater';
 import { isAppIndexUrl } from './workbench/app-navigation';
@@ -1263,6 +1264,7 @@ app.whenReady().then(() => {
       focused: BrowserWindow.getAllWindows().some((w) => w.isFocused()),
       visible: BrowserWindow.getAllWindows().some((w) => w.isVisible()),
     }),
+    () => settings.updateChannel,
   );
 
   // ── Quit / close / update-relaunch guard (dirty-quit-guard spec §2) ──────────────
@@ -2613,7 +2615,7 @@ app.whenReady().then(() => {
         case 'updateSettings': {
           // Coerce before persisting: drops unknown keys, clamps ranges, whitelists enum strings,
           // and runs the legacy codeBg→surfaceColor migration. Server keys are not this message's.
-          const before = { logging: settings.logging, logLevel: settings.logLevel };
+          const before = settings;
           settings = uiOnly(
             coerceSettings(m.settings as unknown as Record<string, unknown>),
             settings,
@@ -2621,6 +2623,7 @@ app.whenReady().then(() => {
           persistFile(settingsFile(), serializeSettings(settings), 'settings.json');
           windowChrome?.setLook(settings);
           statusItem?.setEnabled(settings.menuBarIcon);
+          if (before.updateChannel !== settings.updateChannel) updateChannelChanged();
           // Push the new diagnostics level to the live logger (no restart). Log AFTER the
           // level update so a just-enabled level captures its own enabling.
           log.setLevel(settings.logging ? settings.logLevel : 'off');

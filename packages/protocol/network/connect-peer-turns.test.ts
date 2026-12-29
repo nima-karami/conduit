@@ -137,7 +137,8 @@ it('lets terminals that never stop hold back neither their own windows nor anoth
   const left = { a: 0, b: 0 };
   for (let step = 1; step <= 60; step++) {
     relay.next();
-    await settle(5);
+    // Counted in frames: a busy computer may need long to send the one that takes the free place.
+    await until(() => relay.waiting() === 8);
     if (order.includes('a')) left.a ||= step;
     if (there[0]?.got.includes('b')) left.b ||= step;
   }
@@ -148,4 +149,76 @@ it('lets terminals that never stop hold back neither their own windows nor anoth
   expect(left.a).toBeLessThanOrEqual(24);
   expect(left.b).toBeGreaterThan(0);
   expect(left.b).toBeLessThanOrEqual(24);
+});
+
+it('opens a window and a terminal on a busy link, and both work', async () => {
+  const { client, a, order } = await mixed();
+  const relay = cloud.stallRelay(laptop.id);
+  const busy = numbers('busy', 8).map((body) => say(a, body));
+  await until(() => relay.waiting() === 6);
+  const window = await client.open(engine.id, 'rpc', 'workbench');
+  const terminal = await client.open(engine.id, 'terminal', 'new');
+  const sent = [say(window, 'window'), say(terminal, 'terminal')];
+  relay.end();
+  expect(await Promise.all([...busy, ...sent])).toEqual(Array(10).fill('arrived'));
+  expect(order).toEqual(expect.arrayContaining(['window', 'terminal']));
+});
+
+it('sends the last message of a terminal and its close, though more came from the other side', async () => {
+  const { loud, quiet, accepted, order } = await mixed();
+  const there = accepted.find(({ channel }) => channel.name === 'quiet');
+  const ended = there && closed(there.channel);
+  const relay = cloud.stallRelay(laptop.id);
+  // They take every place, so what follows waits here.
+  const printed = numbers('loud', 8).map((body) => say(loud, body));
+  await until(() => relay.waiting() === 8);
+  void say(quiet, 'exit');
+  quiet.close();
+  void there?.channel.send('late').catch(() => {});
+  await settle(100);
+  relay.end();
+  expect(await ended).toBeNull();
+  await Promise.all(printed);
+  expect(order).toContain('exit');
+});
+
+it('sends nothing more on a channel once the other side has closed it', async () => {
+  const { a, accepted } = await mixed();
+  const { channel } = accepted[0];
+  const ended = closed(channel);
+  const relay = cloud.stallRelay(engine.id);
+  const sent = numbers('late', 8).map((body) => say(channel, body));
+  await until(() => relay.waiting() === 6);
+  a.close();
+  await ended;
+  for (let i = 0; i < 6; i++) relay.next();
+  await settle(100);
+  expect(relay.waiting()).toBe(0);
+  relay.end();
+  await Promise.all(sent);
+});
+
+it('keeps all its places when asking what may still be sent fails', async () => {
+  const { accepted, order, reopen } = await mixed();
+  let next = await reopen();
+  // More often than there are places.
+  for (let i = 0; i < 9; i++) {
+    const channel = accepted.findLast((one) => one.channel.name === 'workbench')?.channel;
+    if (!channel) throw new Error('Nothing was opened');
+    const relay = cloud.stallRelay(engine.id);
+    const sent = numbers('last', 8).map((body) => say(channel, body));
+    await until(() => relay.waiting() === 6);
+    let asked = false;
+    channel.mayStillSend(() => {
+      asked = true;
+      throw new Error('the check failed');
+    });
+    channel.close();
+    relay.end();
+    await until(() => asked);
+    await Promise.all(sent);
+    next = await reopen();
+  }
+  expect(await say(next.a, 'works')).toBe('arrived');
+  expect(order).toContain('works');
 });

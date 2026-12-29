@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { createCloudCaller, requestAdmission } from '@conduit/protocol/network/cloud-caller';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
 import { createTestCloud } from '@conduit/test-support/network/test-cloud';
+import type { Assignment } from '@conduit/workspace/conduit-mcp/policy-types';
 import { NodeHcClient } from '@conduit/workspace/hc-client';
 import { instanceNames } from '@conduit/workspace/instance-names';
 import type { AgentDefinition } from '@conduit/workspace/types';
@@ -41,11 +42,14 @@ export async function startNetworkEngine(
     form = 'full',
     includeCodex = false,
     log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+    // Agents may open others without a person at the window.
+    policy = { profileId: 'lead', onScreenOnly: false, exceptions: [] },
   }: {
     listen?: boolean;
     form?: 'full' | 'lite';
     includeCodex?: boolean;
     log?: Parameters<typeof createServices>[0]['log'];
+    policy?: Assignment;
   } = {},
 ) {
   const userData = mkdtempSync(join(tmpdir(), 'engine-services-'));
@@ -72,9 +76,7 @@ export async function startNetworkEngine(
       for (const dir of [userData, work]) rmSync(dir, { recursive: true, force: true });
     }
   });
-  // Agents may open others without a person at the window.
   mkdirSync(join(userData, 'conduit-mcp'), { recursive: true });
-  const assignment = { profileId: 'lead', onScreenOnly: false, exceptions: [] };
   writeFileSync(
     join(userData, 'conduit-mcp', 'policy.json'),
     JSON.stringify({
@@ -83,7 +85,7 @@ export async function startNetworkEngine(
       overrides: [],
       migratedFrom: null,
       notes: { onScreenOnlyOffered: [] },
-      assignments: [{ point: { kind: 'default' }, assignment }],
+      assignments: [{ point: { kind: 'default' }, assignment: policy }],
     }),
   );
   function open() {

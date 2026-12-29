@@ -13,7 +13,11 @@ import { link, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { PlanWatcher } from '@conduit/node-support/workbench/plan-watcher';
 import type { Principal } from '@conduit/protocol/network/access';
-import { type Channel, ChannelClosed } from '@conduit/protocol/network/channel';
+import {
+  type AcceptedChannel,
+  type Channel,
+  ChannelClosed,
+} from '@conduit/protocol/network/channel';
 import { workbenchDown } from '@conduit/protocol/network/channel-messages';
 import { MAX_BYTES } from '@conduit/workspace/file-service';
 import type { HostToWebview } from '@conduit/workspace/protocol';
@@ -628,9 +632,15 @@ it('stops telling about a file once its project is no longer shared', async () =
   const { hold, post, messages } = setup({ access });
   await post({ type: 'watchFiles', paths: [at('a.ts')] });
   await hold.mock.calls[0][0];
-  writeFileSync(at('a.ts'), 'one more');
   const change = { type: 'fileChanged', path: at('a.ts') };
-  await vi.waitFor(() => expect(messages()).toContainEqual(change), { timeout: 5000 });
+  // macOS can lose a change in the first milliseconds of a watch, so one write may not show that it is up.
+  await vi.waitFor(
+    () => {
+      writeFileSync(at('a.ts'), 'one more');
+      expect(messages()).toContainEqual(change);
+    },
+    { timeout: 5000, interval: 400 },
+  );
   await new Promise((r) => setTimeout(r, 500));
   const before = messages().length;
   shared = false;
@@ -720,7 +730,7 @@ it.each([
   const slow = new Promise<void>((resolve) => {
     first = resolve;
   });
-  const channel: Channel = {
+  const channel: AcceptedChannel = {
     kind: 'rpc',
     name: 'workbench',
     connectionId: '',
@@ -728,6 +738,7 @@ it.each([
       deliver = listener;
     },
     onClose() {},
+    mayStillSend() {},
     send: async (text) => {
       if (close.mock.calls.length) throw new ChannelClosed('no_access');
       texts.push(text);

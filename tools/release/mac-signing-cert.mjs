@@ -22,16 +22,18 @@ import {
   run,
 } from '../../apps/desktop/packaging/mac-signature.mjs';
 import {
+  assertMainIsProtected,
   createEnvironment,
   describeProtection,
-  ENVIRONMENT,
   environmentState,
+  PREVIEWS,
+  RELEASES,
 } from './mac-environment.mjs';
 import { assertPassword } from './mac-keychain.mjs';
 
 const USAGE = `Usage:
   node tools/release/mac-signing-cert.mjs create --backup <file.p12> [--dry-run]
-  node tools/release/mac-signing-cert.mjs store-secrets --backup <file.p12> [--dry-run]
+  node tools/release/mac-signing-cert.mjs store-secrets --backup <file.p12> [--previews] [--dry-run]
   node tools/release/mac-signing-cert.mjs throwaway --out <file.p12> [--dry-run]`;
 const SECRETS = ['MAC_CSC_LINK', 'MAC_CSC_KEY_PASSWORD'];
 // The system LibreSSL: Homebrew's OpenSSL 3 writes a .p12 that `security import` can refuse.
@@ -137,9 +139,10 @@ function refuseTaken(names, where) {
   if (taken.length) throw new Error(`${taken.join(' and ')} already exist in ${where}`);
 }
 
-async function offerSecrets(p12, password, deps) {
+async function offerSecrets(p12, password, deps, place = RELEASES) {
   const { repo, run, log } = deps;
-  for (const line of describeProtection(repo)) log(line);
+  if (!place.approved) assertMainIsProtected(repo, run);
+  for (const line of describeProtection(repo, place)) log(line);
   const answer = await deps.ask(`Type "store" to do this and save ${SECRETS.join(' and ')}: `);
   if (answer.trim() !== 'store') {
     log('Nothing changed on GitHub. Run store-secrets when you are ready.');
@@ -147,14 +150,14 @@ async function offerSecrets(p12, password, deps) {
   }
   const listed = run('gh', ['secret', 'list', '--repo', repo]);
   refuseTaken(listed, `${repo} itself, where every workflow can read them. Delete them first`);
-  if (environmentState(repo, run) === 'missing') createEnvironment(repo, run);
-  if (environmentState(repo, run) !== 'protected') {
-    throw new Error(`GitHub did not create the environment ${ENVIRONMENT}`);
+  if (environmentState(repo, run, place) === 'missing') createEnvironment(repo, run, place);
+  if (environmentState(repo, run, place) !== 'protected') {
+    throw new Error(`GitHub did not create the environment ${place.name}`);
   }
-  const target = ['--env', ENVIRONMENT, '--repo', repo];
+  const target = ['--env', place.name, '--repo', repo];
   refuseTaken(
     run('gh', ['secret', 'list', ...target]),
-    `the environment ${ENVIRONMENT}. Delete them first`,
+    `the environment ${place.name}. Delete them first`,
   );
 
   const gh = (action, name, input) => run('gh', ['secret', action, name, ...target], { input });
@@ -165,7 +168,7 @@ async function offerSecrets(p12, password, deps) {
     gh('delete', SECRETS[0]);
     throw error;
   }
-  log(`Stored ${SECRETS.join(' and ')} in the environment ${ENVIRONMENT} of ${repo}.`);
+  log(`Stored ${SECRETS.join(' and ')} in the environment ${place.name} of ${repo}.`);
 }
 
 export async function createCertificate({ backup, dryRun }, deps) {
@@ -193,12 +196,13 @@ export async function createCertificate({ backup, dryRun }, deps) {
   await offerSecrets(p12, password, deps);
 }
 
-export async function storeSecrets({ backup, dryRun }, deps) {
+export async function storeSecrets({ backup, dryRun, previews = false }, deps) {
+  const place = previews ? PREVIEWS : RELEASES;
   const p12 = p12Path(backup, deps);
   const { sha256 } = readSigningRecord(signingFileOf(deps));
   if (dryRun) {
     deps.log(`Would check that ${p12} is ${sha256}, then ask before storing it:`);
-    for (const line of describeProtection(deps.repo)) deps.log(line);
+    for (const line of describeProtection(deps.repo, place)) deps.log(line);
     return;
   }
   const password = await deps.askHidden('Password of the certificate: ');
@@ -208,7 +212,7 @@ export async function storeSecrets({ backup, dryRun }, deps) {
       `${p12} is not the certificate recorded in apps/desktop/packaging/mac-signing.json`,
     );
   }
-  await offerSecrets(p12, password, deps);
+  await offerSecrets(p12, password, deps, place);
 }
 
 export function createThrowaway({ out, dryRun }, deps) {
@@ -250,7 +254,10 @@ async function ask(question, { hidden = false } = {}) {
 
 async function main([command, ...rest]) {
   const dryRun = rest.includes('--dry-run');
-  const [flag, path, ...extra] = rest.filter((arg) => arg !== '--dry-run');
+  const previews = rest.includes('--previews') && command === 'store-secrets';
+  const [flag, path, ...extra] = rest.filter(
+    (arg) => arg !== '--dry-run' && !(previews && arg === '--previews'),
+  );
   const expected = { create: '--backup', 'store-secrets': '--backup', throwaway: '--out' }[command];
   if (!expected || flag !== expected || !path || extra.length) throw new Error(USAGE);
 
@@ -266,7 +273,8 @@ async function main([command, ...rest]) {
     repo: `${owner}/${repo}`,
   };
   if (command === 'create') await createCertificate({ backup: path, dryRun }, deps);
-  else if (command === 'store-secrets') await storeSecrets({ backup: path, dryRun }, deps);
+  else if (command === 'store-secrets')
+    await storeSecrets({ backup: path, dryRun, previews }, deps);
   else createThrowaway({ out: path, dryRun }, deps);
 }
 

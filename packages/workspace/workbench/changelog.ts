@@ -1,8 +1,12 @@
+export const isPreview = (version: string): boolean => /^\d+\.\d+\.\d+-preview\.\d+$/.test(version);
+
+/** A Preview has no heading of its own: what it brings is still under `[Unreleased]`. */
 export function changelogSection(markdown: string, version: string): string | null {
+  const name = isPreview(version) ? 'Unreleased' : version;
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const headingIndex = lines.findIndex((line) => {
     const heading = /^## \[([^\]]+)\](?:\s+.*)?$/.exec(line);
-    return heading?.[1] === version;
+    return heading?.[1] === name;
   });
   if (headingIndex < 0) return null;
 

@@ -67,6 +67,11 @@ export interface Channel {
   onClose(listener: (error: NetworkErrorCode | null) => void): void;
   close(error?: NetworkErrorCode): void;
 }
+/** One the other side opened, which gets only what it may have. */
+export interface AcceptedChannel extends Channel {
+  /** Asked after it closed, for each frame that still waits here: whether that may go to the other side. */
+  mayStillSend(check: () => boolean): void;
+}
 
 const encoder = new TextEncoder();
 /** Matches only half a character: with `u`, a whole pair is one code point. */
@@ -91,7 +96,7 @@ function* chunks(body: string): Generator<string> {
 
 type Outgoing = { frame: ChannelFrame & { t: 'data' }; first: boolean; done?: () => void };
 
-class Lane implements Channel {
+class Lane implements AcceptedChannel {
   readonly #queue: Outgoing[] = [];
   readonly #flight: Outgoing[] = [];
   readonly #waiting = new Set<(error: ChannelClosed) => void>();
@@ -111,6 +116,7 @@ class Lane implements Channel {
   #listener?: (body: string, tooLarge?: true) => void | Promise<void>;
   #busy = false;
   #closed: { error: NetworkErrorCode | null } | null = null;
+  #mayStillSend = () => true;
 
   constructor(
     readonly id: number,
@@ -251,9 +257,14 @@ class Lane implements Channel {
     else this.#closing.push(listener);
   }
 
+  mayStillSend(check: () => boolean) {
+    this.#mayStillSend = check;
+  }
+
   close(error?: NetworkErrorCode) {
     if (this.#closed) return;
-    this.post({ t: 'close', ch: this.id, error: error ?? null }, this);
+    const mayGo = () => this.#mayStillSend();
+    this.post({ t: 'close', ch: this.id, error: error ?? null }, { kind: this.kind, mayGo });
     this.end(error ?? null);
   }
 
@@ -294,7 +305,9 @@ export interface Channels {
 export function createChannels(options: {
   first: boolean;
   post: (frame: ChannelFrame, use: FrameUse) => void;
-  accept: (channel: Channel) => void;
+  accept: (channel: AcceptedChannel) => void;
+  /** The other side closed it: what still waits to be sent on it has no reader. */
+  closedThere?: (ch: number) => void;
   /** Only the engine applies request limits. Replies can carry larger snapshots. */
   acceptFrom?: 'client' | 'engine';
   budget?: { used: number };
@@ -365,6 +378,7 @@ export function createChannels(options: {
         options.accept(add(frame.ch, frame.kind, frame.name, opener, options.acceptFrom));
         return;
       }
+      if (frame.t === 'close') options.closedThere?.(frame.ch);
       const lane = lanes.get(frame.ch);
       if (!lane) {
         // Its `open` was lost, or it ended here. Without an answer the sender would wait forever.

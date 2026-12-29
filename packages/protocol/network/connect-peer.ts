@@ -8,6 +8,7 @@ import {
 } from '../reconnect';
 import { parseStrictJson } from '../strict-json';
 import {
+  type AcceptedChannel,
   type Channel,
   ChannelClosed,
   type ChannelFrame,
@@ -179,7 +180,7 @@ type Link = {
 };
 type Handlers = {
   refuse(error: unknown): boolean;
-  accept: (from: DeviceCertificate, channel: Channel) => void;
+  accept: (from: DeviceCertificate, channel: AcceptedChannel) => void;
   event: (event: NetworkEvent) => void;
 };
 type Connection = {
@@ -442,9 +443,14 @@ async function createConnection(
         }
         // Chosen only now: while it waited for its place, a key may have been pressed.
         const release = await place(link);
-        const next = link.round === round && !signal.aborted ? nextFor(link) : undefined;
-        if (next === undefined) release();
-        else await transmit(link, next, release);
+        let next: unknown;
+        try {
+          if (link.round === round && !signal.aborted) next = nextFor(link);
+        } finally {
+          // Also when asking whether it may go fails, or the place would be lost to every link.
+          if (next === undefined) release();
+        }
+        if (next !== undefined) await transmit(link, next, release);
       }
     } catch {
       // A frame that can't be sealed would leave a hole in its channel, so the channels end instead.
@@ -538,6 +544,7 @@ async function createConnection(
         epochs: { mine: epoch, theirs: selected },
         acceptFrom: own.kind === 'engine' ? certificate.value.kind : undefined,
         post: (frame, use) => post(link, frame, use),
+        closedThere: (ch) => link.waiting.drop(ch),
         accept: (channel) => {
           count(link, channel);
           try {
@@ -940,7 +947,7 @@ export const connectNetworkPeer: ConnectNetworkPeer = (options): NetworkPeer => 
   const replay = createReplayGuard();
   const events = new Set<(event: NetworkEvent) => void>();
   const states = new Set<() => void>();
-  let accept: ((from: DeviceCertificate, channel: Channel) => void) | null = null;
+  let accept: ((from: DeviceCertificate, channel: AcceptedChannel) => void) | null = null;
   let state: ReturnType<NetworkPeer['state']> = 'connecting';
   let connection: Connection | null = null;
   function become(next: typeof state) {

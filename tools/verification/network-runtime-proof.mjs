@@ -16,6 +16,7 @@ import { proveNote, proveProfiles } from './network-library-proof.mjs';
 import { observe, proveMessaging, proveOrchestration } from './network-orchestration-proof.mjs';
 import { proveOwnerFallback } from './network-owner-proof.mjs';
 import { proveRevocation } from './network-temporary-proof.mjs';
+import { agentRow, isPhone, showAgents } from './network-view-proof.mjs';
 
 const {
   values: { mode, output },
@@ -596,35 +597,27 @@ async function executeProof() {
     const library = await proveNote({ api, page, account, shot, log });
     if (!libraryOnly) {
       async function openTerminal(target, label, viewer = false) {
-        await target
-          .getByRole('group', { name: 'View', exact: true })
-          .getByRole('button', { name: 'Dashboard', exact: true })
-          .click();
-        if (target.viewportSize().width >= 1024) {
-          await target
-            .getByRole('navigation', { name: 'Dashboard' })
-            .getByRole('button', { name: /^Agents\b/ })
-            .click();
-        }
-        const agentRow = target.getByRole('treeitem').filter({ hasText: label });
+        await showAgents(target);
+        const agent = agentRow(target, label);
         if (viewer) {
-          await agentRow.click({ button: 'right' });
+          await agent.click({ button: 'right' });
           await target.getByRole('menuitem', { name: 'Open', exact: true }).click();
           await shot('viewer-opening', target);
-        } else await agentRow.click();
-        {
+        } else await agent.click();
+        await target.locator('.termhost:visible .xterm').first().waitFor({ timeout: 40000 });
+        if (isPhone(target))
+          await target
+            .locator('.compact-editor__agent')
+            .getByText(label, { exact: true })
+            .waitFor();
+        else {
           const row = target.locator('.session[data-sessionid]:visible').filter({ hasText: label });
-          await target.locator('.termhost:visible .xterm').first().waitFor({ timeout: 40000 });
           await row.locator('.session__name').click();
           await row.and(target.locator('[aria-current=true]')).waitFor();
-          if (target.viewportSize().width < 1024) {
-            await target.keyboard.press('Control+b');
-            await target.keyboard.press('Control+Shift+e');
-          }
         }
         const screen = target.locator('.xterm-rows:visible');
         await screen.getByText('E2E-READY').first().waitFor();
-        await target.locator('.xterm-screen:visible').click();
+        if (!isPhone(target)) await target.locator('.xterm-screen:visible').click();
         return screen;
       }
       for (const { ready } of engines) {

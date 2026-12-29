@@ -132,6 +132,8 @@ export type SessionOpener =
 export interface PendingParent {
   parentId: string | null;
   ended?: true;
+  /** See `Session.parentByOther`. */
+  byOther?: true;
 }
 
 export interface Session extends AgentStatusFacts {
@@ -195,6 +197,8 @@ export interface Session extends AgentStatusFacts {
   /** The parent a person gave it, qualified when on another machine; null is none, absent is the opener. */
   treeParentId?: string | null;
   pendingParent?: PendingParent;
+  /** Someone else than this machine's owner chose treeParentId, so that parent may not close it as its lead. */
+  parentByOther?: true;
   /** Opened with close_when_done: closes once its program exits. Persisted. */
   closeWhenDone?: boolean;
   /** The model the agent's CLI runs with, from open_session (CON-148); effectiveDef adds its flag. Persisted. */

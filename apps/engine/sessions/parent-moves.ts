@@ -20,6 +20,8 @@ export interface ParentMoveDeps {
   parentElsewhere(agent: SessionParent): SessionParent | null;
   /** Its person's agents may reach the session. `by` asked from another device. */
   mayDirect(parent: SessionParent, session: string, by?: Principal): boolean;
+  /** Asked by someone else than this machine's owner. Without `by` it was asked here. */
+  byOther(by?: Principal): boolean;
   moved(change: ParentChange): void;
 }
 
@@ -62,11 +64,15 @@ export function createParentMoves(d: ParentMoveDeps) {
     return false;
   }
 
-  function apply(id: string, to: SessionParent | null) {
+  function apply(id: string, to: SessionParent | null, byOther: boolean) {
     const from = current(id);
     sessions.setPendingParent([id], undefined);
-    if (same(from, to)) return;
-    sessions.setParent(id, written(to));
+    if (same(from, to)) {
+      // The owner agrees with what someone else chose.
+      if (!byOther && sessions.get(id)?.parentByOther) sessions.setParent(id, written(to));
+      return;
+    }
+    sessions.setParent(id, written(to), byOther);
     d.moved({ session: id, from, to });
   }
   /** Only work for a parent that is still there is worth waiting for. */
@@ -91,12 +97,16 @@ export function createParentMoves(d: ParentMoveDeps) {
       if (loops(moving, to)) return { ok: false, reason: 'cycle' };
       if (to?.machine && !ids.every((id) => d.mayDirect(to, id, by)))
         return { ok: false, reason: 'no_access' };
+      const byOther = d.byOther(by);
       const busy =
         when === 'now' ? [] : ids.filter((id) => !same(current(id), to) && interrupts(id));
-      for (const id of ids) if (!busy.includes(id)) apply(id, to);
+      for (const id of ids) if (!busy.includes(id)) apply(id, to, byOther);
       if (busy.length === 0) return { ok: true };
       if (when === undefined) return { ok: false, reason: 'busy', busy };
-      sessions.setPendingParent(busy, { parentId: written(to) });
+      sessions.setPendingParent(busy, {
+        parentId: written(to),
+        ...(byOther ? { byOther } : {}),
+      });
       return { ok: true };
     },
     cancel(ids: readonly string[]) {
@@ -113,7 +123,7 @@ export function createParentMoves(d: ParentMoveDeps) {
         // A loop can have formed since: the parent it waits for was moved under it.
         if (to && (gone(to) || loops(new Set([id]), to)))
           sessions.setPendingParent([id], { ...pendingParent, ended: true });
-        else if (!interrupts(id)) apply(id, to);
+        else if (!interrupts(id)) apply(id, to, pendingParent.byOther === true);
       }
     },
   };

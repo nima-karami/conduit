@@ -22,7 +22,8 @@ export async function proveRevocation({
     const mobile = await signIn(phone);
     await openTerminal(phone, echo.label);
     const screen = phone.locator('.xterm-rows:visible');
-    await phone.keyboard.press('Shift+Q');
+    await phone.getByRole('textbox', { name: 'Terminal message' }).fill('Q');
+    await phone.getByRole('button', { name: 'Send', exact: true }).click();
     await screen.getByText('ECHO:Q').first().waitFor();
     await shot('mobile-control', phone);
     const device = (await mobile('account')).devices.find((d) => d.current);

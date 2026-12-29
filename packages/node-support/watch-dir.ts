@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { folderKey } from '@conduit/workspace/folder-key';
 import { shouldIgnoreWatchPath } from '@conduit/workspace/watch-filter';
 import { createRecursiveWatch, type RecursiveWatch } from './linux-recursive-watch';
+import { macWatches } from './mac-watch';
 
 const watching = channel('conduit.watch');
 function observed(folder: string) {
@@ -94,6 +95,8 @@ export function watchDir(
   if (opts.recursive && (opts.platform ?? process.platform) === 'linux') {
     return watchTree(dir, opts, onEvent, onGone);
   }
+  if (!opts.watch && (opts.platform ?? process.platform) === 'darwin')
+    return watchShared(dir, opts, onEvent, onGone);
   const watch = opts.watch ?? fs.watch;
   const target = resolveWatchDir(dir);
   let closed = false;
@@ -122,6 +125,45 @@ export function watchDir(
   watcher.on('error', (e) => gone(e));
   opts.onReady?.();
   return { close };
+}
+
+/** See `mac-watch.ts`. */
+function watchShared(
+  dir: string,
+  opts: WatchDirOpts,
+  onEvent: (event: string, filename: string | null) => void,
+  onGone: (error?: Error) => void,
+): DirWatch {
+  // Whoever asks is told at once when it can't be opened, as by `fs.watch`.
+  fs.closeSync(fs.openSync(dir, 'r'));
+  let closed = false;
+  const end = () => {
+    if (closed) return false;
+    closed = true;
+    ended?.();
+    return true;
+  };
+  const ended = observed(dir);
+  const watch = macWatches.add(
+    { dir: path.resolve(dir), recursive: opts.recursive ?? false },
+    {
+      event: (event, filename) => {
+        if (!closed) onEvent(event, filename);
+      },
+      gone: (error) => {
+        if (end()) onGone(error);
+      },
+      missed: () => {
+        if (!closed) onEvent('rename', null);
+      },
+    },
+  );
+  opts.onReady?.();
+  return {
+    close() {
+      if (end()) watch.close();
+    },
+  };
 }
 
 function watchTree(

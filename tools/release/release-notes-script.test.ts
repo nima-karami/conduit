@@ -42,6 +42,50 @@ describe('release-notes script', () => {
     expect(existsSync(output)).toBe(false);
   });
 
+  it('gives a Preview the unreleased notes, and a Stable the changes since the last Stable', async () => {
+    const dir = mkdtempSync(join(scratchRoot, 'release-notes-preview-'));
+    trees.push(dir);
+    const git = async (...args: string[]) => {
+      const result = await runGitBin('git', args, { cwd: dir, timeoutMs: 5000 });
+      if (!result.ok) throw new Error(result.stderr || `git exited with ${result.code}`);
+    };
+    const commit = (name: string) => git('commit', '--allow-empty', '-qm', name);
+    const changelog = join(dir, 'CHANGELOG.md');
+    const output = join(dir, 'release-notes.md');
+    const notes = (version: string, markdown: string) => {
+      writeFileSync(changelog, markdown);
+      const args = [scriptPath, version, changelog, output];
+      const run = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
+      expect(run.status, run.stderr).toBe(0);
+      return readFileSync(output, 'utf8');
+    };
+    const link = (from: string, to: string) =>
+      `\n\n[Full changelog](https://github.com/nima-karami/conduit/compare/${from}...${to})\n`;
+    const old = '## [1.2.0] — 2026-10-01\n\nOld notes';
+    await git('init', '-qb', 'main');
+    await git('config', '--local', 'user.name', 'Release Notes Test');
+    await git('config', '--local', 'user.email', 'release-notes-test@example.invalid');
+    await commit('stable');
+    await git('tag', 'v1.2.0');
+    await commit('one');
+
+    // The build comes before the tag, and a second try after it.
+    const first = `- New${link('v1.2.0', 'v1.3.0-preview.1')}`;
+    const unreleased = `## [Unreleased]\n\n- New\n\n${old}`;
+    expect(notes('v1.3.0-preview.1', unreleased)).toBe(first);
+    await git('tag', 'v1.3.0-preview.1');
+    expect(notes('v1.3.0-preview.1', unreleased)).toBe(first);
+
+    await commit('two');
+    expect(notes('v1.3.0-preview.2', `## [Unreleased]\n\n${old}`)).toBe(
+      `Nothing noted since the last release.${link('v1.3.0-preview.1', 'v1.3.0-preview.2')}`,
+    );
+    await git('tag', 'v1.3.0');
+    expect(notes('v1.3.0', `## [1.3.0] — 2026-11-03\n\n- New\n\n${old}`)).toBe(
+      `- New${link('v1.2.0', 'v1.3.0')}`,
+    );
+  }, 30_000);
+
   it('writes the exact section and a compare link to the previous release', async () => {
     const dir = mkdtempSync(join(scratchRoot, 'release-notes-git-'));
     trees.push(dir);

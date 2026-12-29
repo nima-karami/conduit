@@ -3,12 +3,21 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { HostToWebview } from '@conduit/workspace/protocol';
-import { app, autoUpdater as electronAutoUpdater, shell } from 'electron';
+import type { UpdateChannel } from '@conduit/workspace/settings';
+import { app, autoUpdater as electronAutoUpdater, net, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { isPreview } from '../../../packages/workspace/workbench/changelog';
 import { debInstallFailure } from './deb-install-failure';
+import {
+  choosePreview,
+  listReleases,
+  previewFeed,
+  REPOSITORY,
+  updateFileName,
+} from './preview-feed';
 import { relaunchApp } from './relaunch';
 
-const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
+const CHECK_INTERVAL_MS = { stable: 4 * 60 * 60 * 1000, preview: 30 * 60 * 1000 };
 // A release's Mac files are uploaded last (mac-app spec §1), so the feed is often only minutes away.
 const MISSING_FEED_RETRY_MS = 20 * 60 * 1000;
 export const UPDATES_UNAVAILABLE_MSG = "Updates aren't available in this build.";
@@ -93,7 +102,9 @@ function macErrorKind(err: unknown): 'missing-feed' | 'refused' | 'other' {
 /** Its card is about one attempt, so one window hears of it once. */
 const isInstallFailure = (m: UpdateStatus) => m.status === 'error' && m.installing === true;
 
-let lastSend: ((msg: HostToWebview) => void) | null = null;
+let lastSend: ((msg: UpdateStatus) => void) | null = null;
+let lastCheck: (() => void) | null = null;
+let lastSwitch: (() => void) | null = null;
 
 export function cgroupScopeKind(cgroup: string): string {
   const lines = cgroup.trim().split('\n');
@@ -248,6 +259,7 @@ export function initUpdater(
     focused: false,
     visible: false,
   }),
+  channel: () => UpdateChannel = () => 'stable',
 ): () => void {
   // Only the mac-update scenario sets this, with macOS's own updater replaced
   // (test/e2e/helpers/mac-preload-helpers.mjs). A packaged app ignores it.
@@ -255,9 +267,20 @@ export function initUpdater(
     !app.isPackaged && process.env.CONDUIT_E2E === '1' && process.env.CONDUIT_E2E_UPDATER === '1';
   if (!app.isPackaged && !e2e) return () => {};
 
-  const send = (msg: HostToWebview) => {
+  /** An update counts only while the setting asks for its kind; a switch can overtake a download. */
+  const wanted = (version: string | undefined) =>
+    version !== undefined && isPreview(version) === (channel() === 'preview');
+  let notReady: string | undefined;
+
+  const send = (update: UpdateStatus) => {
+    const held = macAccepted && !wanted(macDownload?.version) ? macDownload?.version : undefined;
+    const msg: UpdateStatus = {
+      ...update,
+      // Always both: a repeated status carries those of its first time.
+      notReady: channel() === 'preview' ? notReady : undefined,
+      willInstall: held,
+    };
     const shown = deliver(msg);
-    if (msg.type !== 'updateStatus') return;
     if (isInstallFailure(msg)) {
       untoldFailure = shown ? null : msg;
       lastStatus = null;
@@ -322,6 +345,7 @@ export function initUpdater(
   });
 
   listen('update-available', (info) => {
+    if (!wanted(info.version)) return;
     pendingVersion = info.version;
     macAccepted = false;
     onEvent('available', { version: info.version });
@@ -334,6 +358,7 @@ export function initUpdater(
   });
 
   listen('download-progress', (progress) => {
+    if (!wanted(pendingVersion)) return;
     send({
       type: 'updateStatus',
       status: 'downloading',
@@ -343,6 +368,7 @@ export function initUpdater(
   });
 
   listen('update-downloaded', (info) => {
+    if (!isMac && !wanted(info.version)) return;
     if (info.downloadedFile !== pendingDownloadedFile) autoUpdater.autoInstallOnAppQuit = true;
     pendingDownloadedFile = info.downloadedFile;
     downloadedAt = Date.now();
@@ -361,7 +387,10 @@ export function initUpdater(
   const onMacAccepted = () => {
     macAccepted = true;
     onEvent('accepted', { version: macDownload?.version });
-    if (macDownload) send(macDownload);
+    if (!macDownload) return;
+    if (wanted(macDownload.version)) send(macDownload);
+    // The setting changed while macOS was checking it, and it can't be taken back.
+    else if (lastStatus) send(lastStatus);
   };
   if (isMac) electronAutoUpdater.on('update-downloaded', onMacAccepted);
 
@@ -370,8 +399,7 @@ export function initUpdater(
     send(macAccepted && macDownload ? macDownload : { type: 'updateStatus', status: 'up-to-date' });
     missingFeedTimer ??= setTimeout(() => {
       missingFeedTimer = null;
-      // The updater's `error` event reports it.
-      void autoUpdater.checkForUpdates().catch(() => {});
+      check();
     }, MISSING_FEED_RETRY_MS);
   };
 
@@ -445,15 +473,104 @@ export function initUpdater(
     macInstallRequested = false;
   });
 
-  // The updater's `error` event reports it.
-  void autoUpdater.checkForUpdates().catch(() => {});
+  let feed = 'stable';
+  let download: { cancel: () => void; done: Promise<unknown> } | null = null;
+  let stopped = false;
+  const isReady = () => lastStatus?.status === 'ready';
 
-  intervalId = setInterval(() => {
-    // The updater's `error` event reports it.
-    void autoUpdater.checkForUpdates().catch(() => {});
-  }, CHECK_INTERVAL_MS);
+  /** Its errors arrive as the `error` event. */
+  const askUpdater = async () => {
+    const result = await autoUpdater.checkForUpdates().catch(() => null);
+    if (!result?.downloadPromise) return;
+    const mine = {
+      cancel: () => result.cancellationToken?.cancel(),
+      // The updater's `error` event reports it.
+      done: result.downloadPromise.catch(() => {}),
+    };
+    download = mine;
+    void mine.done.then(() => {
+      if (download === mine) download = null;
+    });
+  };
+
+  const lookForPreview = async () => {
+    // The library ignores a second download, so a newer Preview waits for the next look.
+    if (download) return;
+    if (!isReady()) send({ type: 'updateStatus', status: 'checking' });
+    try {
+      const releases = await listReleases((url, init) => net.fetch(url, init));
+      if (stopped || channel() !== 'preview') return;
+      const file = updateFileName(process.platform, process.arch);
+      const choice = choosePreview(releases, app.getVersion(), file);
+      notReady = choice.notReady;
+      onEvent('preview-choice', { ...choice });
+      if (isReady() && lastStatus && (!choice.offer || choice.offer === lastStatus.version)) {
+        send(lastStatus);
+      } else if (choice.offer) {
+        feed = choice.offer;
+        autoUpdater.setFeedURL(previewFeed(choice.offer));
+        await askUpdater();
+      } else {
+        send({ type: 'updateStatus', status: choice.none ? 'no-preview' : 'up-to-date' });
+      }
+    } catch (error) {
+      onEvent('error', failureFacts(error));
+      if (stopped || isReady()) return;
+      send({ type: 'updateStatus', status: 'error', message: updateErrorMessage(error, false) });
+    }
+  };
+
+  const lookForStable = async () => {
+    if (isPreview(app.getVersion())) {
+      send({ type: 'updateStatus', status: 'preview-kept' });
+      return;
+    }
+    if (feed !== 'stable') {
+      feed = 'stable';
+      autoUpdater.setFeedURL({ provider: 'github', ...REPOSITORY });
+    }
+    // electron-updater turns this on by itself in an app that is a Preview.
+    autoUpdater.allowPrerelease = false;
+    await askUpdater();
+  };
+
+  // One after the other: the updater would answer a second question with the first one's result.
+  let looking: Promise<void> | null = null;
+  const check = () => {
+    if (looking || stopped) return;
+    looking = (channel() === 'preview' ? lookForPreview() : lookForStable()).finally(() => {
+      looking = null;
+    });
+  };
+  const everySoOften = () => {
+    if (intervalId) clearInterval(intervalId);
+    intervalId = setInterval(check, CHECK_INTERVAL_MS[channel()]);
+  };
+  const switched = async () => {
+    const now = channel();
+    if (!isMac) {
+      autoUpdater.autoInstallOnAppQuit = false;
+      // So that the same file counts as new after switching back.
+      pendingDownloadedFile = null;
+    }
+    onEvent('switched', { channel: now });
+    everySoOften();
+    // Takes back an offer of the other kind at once.
+    send({ type: 'updateStatus', status: 'checking' });
+    await looking;
+    download?.cancel();
+    await download?.done;
+    if (channel() === now) check();
+  };
+  lastCheck = check;
+  lastSwitch = () => void switched();
+  check();
+  everySoOften();
 
   return () => {
+    stopped = true;
+    lastCheck = null;
+    lastSwitch = null;
     if (intervalId) {
       clearInterval(intervalId);
       intervalId = null;
@@ -483,7 +600,7 @@ interface UpdaterErrorContext {
   /** The user asked to install, so the renderer shows the failure instead of leaving it in About. */
   installing?: boolean;
   openInstaller?: (file: string) => Promise<string | null>;
-  send: (msg: HostToWebview) => void;
+  send: (msg: UpdateStatus) => void;
   onEvent: (event: string, data?: Record<string, unknown>) => void;
 }
 
@@ -538,8 +655,12 @@ export function checkForUpdate(): void {
     lastSend?.(unsupported);
     return;
   }
-  // The updater's `error` event reports it.
-  void autoUpdater.checkForUpdates().catch(() => {});
+  lastCheck?.();
+}
+
+/** Call after the setting has changed. */
+export function updateChannelChanged(): void {
+  lastSwitch?.();
 }
 
 /**

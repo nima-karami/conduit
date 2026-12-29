@@ -173,6 +173,32 @@ describe.skipIf(!enabled)('--ensure-server (real process)', () => {
       client.close();
     }
 
+    // Going back to an older version: the engine and its supervisor end, a terminal goes on.
+    const hc = hcClient(names, env, () => undefined);
+    try {
+      const agent = await hc.call('terminal.run', {
+        argv: ['/bin/sh', '-c', 'exec sleep 600'],
+        cwd: dir,
+        env: {},
+        name: 'stays',
+        no_parent: true,
+      });
+      const back = await run(['--go-back', '--user-data', dir]);
+      expect(back.code, back.stdout + back.stderr).toBe(0);
+      expect(back.stdout).toContain('Your agents keep running.');
+      await expect(helloPid(names.serverEndpoint, secret ?? '')).rejects.toThrow();
+      const { terminals: left } = await hc.call('terminal.list', {});
+      const live = left.filter((t) => t.state === 'live').map((t) => t.name);
+      expect(live).toEqual(['stays']);
+      await hc.call('terminal.kill', { terminal: agent.address });
+    } finally {
+      hc.close();
+    }
+    // The engine that --go-back ended wrote its last files; a new one must still come up.
+    const third = await run(args);
+    expect(third.code, third.stderr).toBe(0);
+    pid = await helloPid(names.serverEndpoint, readServerSecret(dir) ?? '');
+
     const stop = await run(['--stop-all', '--user-data', dir]);
     expect(stop.code, stop.stderr).toBe(0);
     await expect(helloPid(names.serverEndpoint, readServerSecret(dir) ?? '')).rejects.toThrow();
