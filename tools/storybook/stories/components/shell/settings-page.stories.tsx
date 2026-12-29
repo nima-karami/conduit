@@ -1,5 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn } from 'storybook/test';
+import {
+  installBrowserShell,
+  toggleBrowserNotifications,
+} from '../../../../../packages/client/bridge';
+import { createBrowserNotifications } from '../../../../../packages/client/host/browser-host';
 import { SettingsPage } from '../../../../../packages/client/settings/settings-page';
 import { NetworkStoreContext } from '../../../../../packages/client/shell/seams';
 import { createSignedOutNetwork } from '../../../../../packages/client/shell/signed-out-network';
@@ -42,6 +47,21 @@ const rawFeedError = [
   '    at createHttpError (/Applications/Conduit.app/Contents/Resources/app.asar/out/main.js:1:1)',
 ].join('\n');
 export const General: Story = { args: { mac: false, initialTab: 'general' } };
+export const GeneralNotificationsBlocked: Story = {
+  args: { mac: false, initialTab: 'general' },
+  async beforeEach() {
+    const notifications = createBrowserNotifications(
+      () => 'denied',
+      async () => 'denied',
+      () => {},
+    );
+    const dispose = installBrowserShell('0.0.0', { notifications });
+    await toggleBrowserNotifications();
+    return dispose;
+  },
+  play: async ({ canvas }) =>
+    expect(await canvas.findByText('Blocked in this browser')).toBeVisible(),
+};
 export const PhoneSections: Story = {
   args: { phone: true },
   beforeEach: atWindowSize('phone'),

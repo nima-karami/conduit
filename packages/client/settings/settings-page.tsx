@@ -48,6 +48,7 @@ import { type BackHandler, McpSection } from '../agent-setup/mcp-section';
 import { useAgentSetup } from '../agent-setup/use-agent-setup';
 import { MONO_FONTS, UI_FONTS } from '../appearance/themes';
 import {
+  browserNotificationState,
   callsOn,
   copyDiagnostics,
   fileManagerIntegration,
@@ -58,6 +59,8 @@ import {
   readLogTail,
   revealLogs,
   subscribe,
+  subscribeBrowserNotifications,
+  toggleBrowserNotifications,
 } from '../bridge';
 import { ConfirmDialog, type ConfirmState } from '../components/confirm-dialog';
 import { Segmented } from '../components/segmented';
@@ -1712,6 +1715,10 @@ function General({
   mac: boolean;
 }) {
   const target = useSettingsTarget();
+  const notification = useSyncExternalStore(
+    subscribeBrowserNotifications,
+    browserNotificationState,
+  );
   return (
     <>
       <div className="settcol">
@@ -1786,8 +1793,22 @@ function General({
           <Section
             title="OS notifications when a background session finishes"
             hint={CHROME_STR.settings.osAttention(mac)}
+            status={
+              notification !== undefined && (
+                <span className="set__notification-status" role="status">
+                  {notification === 'blocked' ? CHROME_STR.settings.notificationsBlocked : ''}
+                </span>
+              )
+            }
           >
-            <Toggle value={settings.osAttention} onChange={(v) => update({ osAttention: v })} />
+            <Toggle
+              value={notification === undefined ? settings.osAttention : notification === 'on'}
+              onChange={(v) =>
+                notification === undefined
+                  ? update({ osAttention: v })
+                  : void toggleBrowserNotifications()
+              }
+            />
           </Section>
           {!isBrowserShell() && mac && (
             <Section

@@ -90,25 +90,42 @@ export async function registerBrowser({ cloud, origin, version, keys, person }: 
   return keys.adopt(device.sub);
 }
 
+type BrowserNotificationPermission = NotificationPermission | 'unsupported' | 'failed';
+
 export function createBrowserNotifications(
-  request: () => Promise<boolean>,
+  read: () => NotificationPermission | 'unsupported',
+  request: () => Promise<NotificationPermission>,
   show: (title: string, onClick?: () => void) => void,
 ) {
-  let enabled = false;
-  let generation = 0;
+  let permission: BrowserNotificationPermission = read();
+  let pending: Promise<BrowserNotificationPermission> | undefined;
   return {
-    async enable() {
-      const current = ++generation;
-      const allowed = await request();
-      if (current === generation) enabled = allowed;
-      return enabled;
+    permission: () => permission,
+    refresh() {
+      const current = read();
+      if (current !== 'default' || permission !== 'failed') permission = current;
     },
-    disable() {
-      generation++;
-      enabled = false;
+    async ask() {
+      if (pending) return pending;
+      permission = read();
+      if (permission !== 'default') return permission;
+      // An off/on sequence can happen while the same browser prompt is still open.
+      pending = (async () => {
+        try {
+          permission = await request();
+        } catch {
+          permission = 'failed';
+        }
+        return permission;
+      })();
+      try {
+        return await pending;
+      } finally {
+        pending = undefined;
+      }
     },
     notify(title: string, onClick?: () => void) {
-      if (enabled) show(title, onClick);
+      if (read() === 'granted') show(title, onClick);
     },
   };
 }

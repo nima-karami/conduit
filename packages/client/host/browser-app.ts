@@ -9,6 +9,7 @@ import { loadBootFonts } from '../terminal/terminal-fonts';
 
 export { App } from '../app';
 export {
+  initialSettings,
   installBrowserShell,
   installTransport,
   networkEvents,
