@@ -35,8 +35,10 @@ import { createLinksReplaced } from './config/links-replaced';
 import { createHost, type HostDeps } from './host';
 import { made } from './outbox';
 import { createPreviewTokens } from './preview/confine';
+import * as sendQueue from './send-queue';
 
 vi.mock('node:fs/promises', { spy: true });
+vi.mock('./send-queue', { spy: true });
 
 const ben: Principal = { person: 'ben', device: 'phone', via: 'client' };
 let base: string;
@@ -542,6 +544,8 @@ it('says a file is too large when the channel cannot carry it, and goes on', asy
   const { post, messages, send } = setup();
   send.mockRejectedValueOnce(new ChannelClosed('limit'));
   await post({ type: 'readFile', path: at('a.ts') });
+  // Two reads at once can end in either order, and then only the newest is answered.
+  await vi.waitFor(() => expect(messages()).toHaveLength(1));
   await post({ type: 'readFile', path: at('a.ts') });
   await vi.waitFor(() =>
     expect(messages()).toMatchObject([
@@ -549,6 +553,28 @@ it('says a file is too large when the channel cannot carry it, and goes on', asy
       { doc: { content: 'shared text' } },
     ]),
   );
+});
+
+it('answers only the newest of two reads of one file when the older one ends last', async () => {
+  const { post, messages, hold } = setup();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { stat: real } =
+    await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const before = vi.mocked(stat).mock.calls.length;
+  vi.mocked(stat).mockImplementationOnce(async (...args) => {
+    await held;
+    return real(...args);
+  });
+  await post({ type: 'readFile', path: at('a.ts'), asked: 1 });
+  await vi.waitFor(() => expect(vi.mocked(stat).mock.calls.length).toBeGreaterThan(before));
+  await post({ type: 'readFile', path: at('a.ts'), asked: 2 });
+  await vi.waitFor(() => expect(messages()).toHaveLength(1));
+  release();
+  await Promise.all(hold.mock.calls.map(([work]) => work));
+  expect(messages()).toMatchObject([{ asked: 2, doc: { content: 'shared text' } }]);
 });
 
 it('sends nothing after it has ended', async () => {
@@ -881,16 +907,26 @@ it('sends a clicked file before what the app read again by itself, and none whos
 });
 
 it('never swaps the answers about one file, whatever their size', async () => {
+  const { createSendQueue } = await vi.importActual<typeof import('./send-queue')>('./send-queue');
+  const queued = vi.fn();
+  vi.mocked(sendQueue.createSendQueue).mockImplementationOnce((whole) => {
+    const queue = createSendQueue(whole);
+    return {
+      ...queue,
+      send(...args) {
+        queued();
+        return queue.send(...args);
+      },
+    };
+  });
   const { post, messages, waiting } = slowClient();
   const sizes = [10, 90_000, 20, 30, 70_000, 40, 50, 60, 70, 80, 90, 100];
   const texts = sizes.map((size, i) => `${i}:`.padEnd(size, 'x'));
-  for (const text of texts) {
+  for (const [i, text] of texts.entries()) {
     writeFileSync(at('a.ts'), text);
-    // The read has ended before the file changes again, and its answer waits its turn.
-    const reads = vi.mocked(stat).mock.calls.length;
     await post({ type: 'readFile', path: at('a.ts') });
-    await vi.waitFor(() => expect(vi.mocked(stat).mock.calls.length).toBeGreaterThan(reads));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The read has ended before the file changes again, and its answer waits its turn.
+    await vi.waitFor(() => expect(queued).toHaveBeenCalledTimes(i + 1));
   }
   const contents = () => messages().map((m) => (m as { doc: { content: string } }).doc.content);
   await vi.waitFor(() => {
