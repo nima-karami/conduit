@@ -3,12 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { runWithGh } from '../../helpers/ci-artifact-fixture';
+import { MAX_RESTARTS } from './ci-mac-restart.mjs';
 import { printMainHealth, reportFailure, workflowHealth } from './ci-main-health.mjs';
 
 const repo = 'owner/repo';
 const workflow = 'mac-e2e';
 const run = (id: number, conclusion: string | null) => ({
   id,
+  run_attempt: 1,
   status: conclusion ? 'completed' : 'queued',
   conclusion,
   head_sha: String(id).repeat(40),
@@ -55,7 +57,7 @@ const api =
       ? [{ conclusion: 'failure' }]
       : broken
         ? []
-        : [{ conclusion: 'cancelled', runner_id: 0, steps: [] }];
+        : [{ conclusion: 'cancelled', runner_id: 0, steps: [], labels: ['macos-latest'] }];
     return JSON.stringify([{ jobs }]);
   };
 const inspect = (runs: ReturnType<typeof run>[], broken = false) =>
@@ -73,6 +75,35 @@ it('ignores a replaced run and treats a job waiting for a Mac as pending', () =>
   expect(inspect([replaced, green])).toEqual({ state: 'green', run: green });
   expect(inspect([noMac, replaced, green])).toEqual({ state: 'running', run: noMac });
   expect(inspect([latest, noMac, replaced, green])).toEqual({ state: 'running', run: latest });
+});
+
+it('reports no result when a Mac run has exhausted its restarts', () => {
+  const exhausted = { ...noMac, run_attempt: MAX_RESTARTS + 1 };
+  expect(inspect([exhausted, green])).toEqual({
+    state: 'no result',
+    run: exhausted,
+    reason: 'no machine took the Mac job',
+  });
+  expect(inspect([{ ...noMac, run_attempt: MAX_RESTARTS }, green]).state).toBe('running');
+
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    expect(printMainHealth(repo, { gh: api([exhausted, green]) })).toBe(2);
+    expect(printMainHealth(repo, { warn: true, gh: api([exhausted, green]) })).toBe(2);
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining(
+        '::warning::mac-e2e: no result at 5555555555 https://example.org/runs/5 (no machine took the Mac job)',
+      ),
+    );
+    expect(printMainHealth(repo, { gh: api([exhausted, failed, green]) })).toBe(1);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+it('does not expect a restart when a newer run already took its place', () => {
+  const newer = { ...replaced, id: noMac.id + 1 };
+  expect(inspect([newer, noMac, green]).state).toBe('no result');
 });
 
 it('cannot report green when a failed run did not return its jobs', () => {

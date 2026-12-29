@@ -2,6 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { actionsApi, allPages, runGh } from './ci-artifact.mjs';
 import { failedTest } from './ci-mac-proof.mjs';
+import { gotNoMac, macRestart } from './ci-mac-restart.mjs';
 
 const mainWorkflows = [
   'verify',
@@ -47,16 +48,19 @@ function changes(repo, green, red, gh) {
 
 export function workflowHealth(repo, workflow, gh = runGh) {
   const runs = mainRuns(repo, workflow, gh);
-  let pending;
+  let unresolved;
+  let newest;
   let red;
   let green;
   for (const run of runs) {
+    newest ??= run;
     if (run.conclusion === 'success') {
       green = run;
       break;
     }
     if (run.status !== 'completed') {
-      pending ??= run;
+      if (['queued', 'in_progress', 'pending', 'waiting', 'requested'].includes(run.status))
+        unresolved ??= { state: 'running', run };
       continue;
     }
     if (['skipped', 'neutral'].includes(run.conclusion)) continue;
@@ -64,7 +68,19 @@ export function workflowHealth(repo, workflow, gh = runGh) {
     if (jobs.some(failedTest)) red = run;
     else if (run.conclusion !== 'cancelled') {
       if (!jobs.length) throw Error(`No jobs listed for ${run.html_url}`);
-      pending ??= run;
+      if (!unresolved) {
+        const newer = newest.id > run.id ? [newest] : [];
+        const restart = macRestart(run, jobs, newer);
+        unresolved = restart.job
+          ? { state: 'running', run }
+          : {
+              state: 'no result',
+              run,
+              reason: jobs.some(gotNoMac)
+                ? 'no machine took the Mac job'
+                : 'no job produced a result',
+            };
+      }
     }
   }
   if (red) {
@@ -78,7 +94,7 @@ export function workflowHealth(repo, workflow, gh = runGh) {
       };
     }
   }
-  if (pending) return { state: 'running', run: pending };
+  if (unresolved) return unresolved;
   if (green) return { state: 'green', run: green };
   throw Error('No main push run with a result');
 }
@@ -100,7 +116,13 @@ export function printMainHealth(repo, { warn = false, gh = runGh } = {}) {
         }
       }
       const commits = result.state === 'red' ? ` since ${result.commits.join(', ')}` : '';
-      if (!warn) console.log(`${workflow}: ${result.state} at ${link(result.run)}${commits}`);
+      if (result.state === 'no result') {
+        if (status === 0) status = 2;
+        const message = `${workflow}: no result at ${link(result.run)} (${result.reason})`;
+        if (warn) command('warning', message);
+        else console.log(message);
+      } else if (!warn)
+        console.log(`${workflow}: ${result.state} at ${link(result.run)}${commits}`);
     } catch (error) {
       const message = `${workflow}: main health could not be read (${error.message})`;
       if (status === 0) status = 2;
