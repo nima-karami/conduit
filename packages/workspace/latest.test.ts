@@ -24,6 +24,11 @@ it('takes no answer to a turn at or below its start, however many it has given o
   expect(latest.accept('a', 100)).toBe(false);
   expect(latest.accept('a', turns[0])).toBe(true);
 });
+it('takes no answer to a turn that it never gave out, as after a reload with the clock set back', () => {
+  const latest = createLatest(100);
+  expect(latest.accept('a', 140)).toBe(false);
+  expect(latest.accept('a', latest.ask())).toBe(true);
+});
 it('knows whether an answer was dropped for something written here', () => {
   const latest = createLatest();
   const [first, second] = [latest.ask(), latest.ask()];

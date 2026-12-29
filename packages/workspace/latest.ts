@@ -15,7 +15,8 @@ export function createLatest<Key = string>(start = 0) {
     isLast: (turn: number) => turn === turns,
     /** Whether the answer to that turn still counts. */
     accept(key: Key, turn: number): boolean {
-      if (turn <= start || (newest.get(key) ?? 0) > turn) return false;
+      // Above the last one given out only when the clock was set back over a reload: also from the page before.
+      if (turn <= start || turn > turns || (newest.get(key) ?? 0) > turn) return false;
       newest.set(key, turn);
       written.delete(key);
       return true;
