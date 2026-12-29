@@ -38,11 +38,12 @@ The baseline must contain client, network and server builds. The two-machine pro
 preconfigured disposable server and guest under `.autoloop` and changes their test state.
 Only use these inputs with trusted code. No mode publishes a release.
 
-**CI adoption.** On pull requests and main, the workflow records the proposed selection.
-The existing broad verification compares actual Vitest failures with the plan and warns on
-discrepancies. The merge queue runs broad verification. Nightly comparison records the full
-inventory and looks up scheduled jobs for the same commit. Keep the broad gates until historical
-failures and shadow runs show no misses. Add a regression for each miss before enabling skips.
+**CI adoption.** The pull request plan selects Linux native and Windows/Linux installation checks.
+Broad verification still compares actual Vitest failures with the unit test plan and warns on discrepancies.
+The merge queue runs broad verification. Nightly comparison records the full inventory and looks up
+scheduled jobs for the same commit. Main runs the native and installation workflows after each merge.
+Use `npm run main:status` to see the latest push results for verify and the five platform workflows.
+It exits 1 for a red workflow or 2 if a result cannot be read and none is known to be red.
 Windows scenario and macOS update failures on the same tree still block release. A hosted test-plan pass cannot replace
 release evidence.
 
@@ -80,8 +81,8 @@ images live in `docs/design/reference/`.
 | When | What |
 |---|---|
 | Commit | Lint on staged files |
-| Pull request | Static checks, unit, integration, affected stories, native scenarios when their files change |
-| Main | The same, or the earlier result when the tree is identical |
+| Pull request | Static checks, unit, integration, affected stories, Linux native scenarios and Windows/Linux installation when their inputs change |
+| Main | Broad verification, Linux native, installation on all three systems, and the three Mac workflows |
 | Nightly | Everything: all stories in all themes, all scenarios on Windows, the platform scenarios on Mac and Linux |
 | Release | The earlier results for that exact tree; a fresh dependency audit and secret scan; packaging |
 

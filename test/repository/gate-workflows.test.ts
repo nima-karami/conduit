@@ -97,10 +97,85 @@ describe('verify.yml', () => {
       for (const result of NOT_PASSED) expect(passes({ [job]: result }, 'true'), job).toBe(false);
   });
 
-  it('never turns a failing step into a pass, apart from the advisory hotspots', () => {
+  it('requires a readable PR plan and every job it selected', () => {
+    const github = { event_name: 'pull_request' };
+    const all = { evidence: 'success', fresh: 'success', deployment: 'success', record: 'success' };
+    const gate = { if: jobs['all-checks'].steps[0].env?.PASSED };
+    const names = ['installation', 'linux-native'];
+    const context = (result: string, output: string, selected: string) => ({
+      github,
+      ...results(
+        { ...all, plan: result, installation: selected, 'linux-native': selected },
+        { plan: Object.fromEntries(names.map((name) => [name, output])) },
+      ),
+    });
+    expect(jobRuns(gate, context('success', 'true', 'success'))).toBe(true);
+    expect(jobRuns(gate, context('success', 'false', 'skipped'))).toBe(true);
+    for (const name of names) {
+      expect(jobRuns(jobs[name], context('failure', '', 'skipped'), { cancelled: true })).toBe(
+        false,
+      );
+      for (const outcome of NOT_PASSED) {
+        const selected = context('success', 'true', 'success');
+        selected.needs[name].result = outcome;
+        expect(jobRuns(gate, selected), name).toBe(false);
+      }
+      expect(jobRuns(jobs[name], context('success', 'false', 'skipped'))).toBe(false);
+      for (const [result, output] of [
+        ['failure', 'false'],
+        ['cancelled', 'false'],
+        ['success', ''],
+      ]) {
+        const missing = context(result, output, 'skipped');
+        expect(jobRuns(jobs[name], missing)).toBe(true);
+        expect(jobRuns(gate, missing)).toBe(false);
+      }
+      for (const event_name of [
+        'push',
+        'schedule',
+        'workflow_dispatch',
+        'workflow_call',
+        'merge_group',
+      ])
+        expect(
+          jobRuns(jobs[name], { ...context('success', 'true', 'success'), github: { event_name } }),
+        ).toBe(false);
+    }
+  });
+
+  it('reports a failed main verify gate without masking its exit status', () => {
+    const { steps } = jobs['all-checks'];
+    expect(steps[0].id).toBe('verdict');
+    expect(steps[0].run).toContain('[ "$PASSED" = true ]');
+    const reporter = steps.find(({ run }) => run?.includes('ci-main-health.mjs failure verify'));
+    expect(reporter?.if).toBe(
+      "failure() && steps.verdict.outcome == 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main'",
+    );
+    expect(reporter?.['continue-on-error']).toBe(true);
+  });
+
+  it('only lets advisory steps fail without failing the gate', () => {
     for (const [name, job] of Object.entries(jobs)) {
       expect(job['continue-on-error'], name).toBeUndefined();
-      for (const step of job.steps) {
+      for (const step of job.steps ?? []) {
+        if (
+          name === 'all-checks' &&
+          ['Check out main health reporter', 'Warn if main is red'].includes(step.name ?? '')
+        ) {
+          expect(step['continue-on-error']).toBe(true);
+          expect(step.if).toContain("github.event_name == 'pull_request'");
+          continue;
+        }
+        if (
+          name === 'all-checks' &&
+          ['Check out main failure reporter', 'Report failing main checks'].includes(
+            step.name ?? '',
+          )
+        ) {
+          expect(step['continue-on-error']).toBe(true);
+          expect(step.if).toContain("github.ref == 'refs/heads/main'");
+          continue;
+        }
         const advisory = step.run === 'npx fallow health';
         expect(step['continue-on-error'], step.name ?? step.run).toBe(advisory || undefined);
         // The one step a change may skip: see "what the fresh job of verify.yml checks".
@@ -279,7 +354,7 @@ it.each([
     readFileSync(join(__dirname, `../../.github/workflows/${workflow}.yml`), 'utf8'),
   );
   expect(concurrency.group).toBe(
-    `\${{ inputs.isolated && 'test-plan-' || '' }}${workflow}-\${{ github.ref }}`,
+    `\${{ inputs.isolated && 'test-plan-' || '' }}${workflow}-\${{ github.ref }}\${{ github.event_name == 'push' && '-push' || '' }}`,
   );
   expect(on.workflow_call.inputs.isolated.default).toBe(false);
   expect(jobsOf('test-plan.yml')[job].with?.isolated).toBe(true);

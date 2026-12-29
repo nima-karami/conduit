@@ -144,6 +144,24 @@ describe('a failed signed Mac update test on the tree', () => {
     expect(gate('after', failedIn(key, name)).refused).toBe(true);
   });
 
+  it('ignores a replaced main run with no jobs and still blocks a cancelled job that began', () => {
+    const cancelled = { ...passed, event: 'push', head_branch: 'main', conclusion: 'cancelled' };
+    const main = {
+      [`actions/workflows/mac-update.yml/runs?${since}`]: [{ workflow_runs: [cancelled] }],
+    };
+    expect(
+      gate('before', { ...main, 'actions/runs/7/attempts/1/jobs': [{ jobs: [] }] }).refused,
+    ).toBe(false);
+    expect(
+      gate('before', {
+        ...main,
+        'actions/runs/7/attempts/1/jobs': [
+          { jobs: [{ ...cancelledOnRunner, name: 'mac-update' }] },
+        ],
+      }).refused,
+    ).toBe(true);
+  });
+
   it('refuses a finished test run that lists no jobs', () => {
     const empty = { 'actions/runs/7/attempts/1/jobs': [{ jobs: [] }] };
     expect(gate('after', empty)).toMatchObject({

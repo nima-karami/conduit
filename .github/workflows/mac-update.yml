@@ -13,41 +13,16 @@ on:
         description: Use a test-plan concurrency group
         type: boolean
         default: false
-  # Only the updater and the signing it depends on: this takes far longer than the small Mac job.
-  pull_request:
-    paths:
-      - '.github/workflows/mac-update.yml'
-      - 'apps/desktop/packaging/fetch-runtime.mjs'
-      - 'apps/desktop/packaging/mac-sign*'
-      - 'packages/runtime/runtime-pins.json'
-      - 'apps/desktop/main/deb-install-failure.ts'
-      - 'apps/desktop/main/shell/mac-lifecycle.ts'
-      - 'apps/desktop/main/preview-feed.ts'
-      - 'apps/desktop/main/relaunch.ts'
-      - 'apps/desktop/main/updater.ts'
-      - 'package-lock.json'
-      - 'package.json'
-      - 'apps/desktop/packaging/electron-builder.json'
-      - 'test/e2e/mac-installed-app.mjs'
-      - 'test/e2e/helpers/mac-process-helpers.mjs'
-      - 'test/e2e/mac-signed-update.mjs'
-      - 'test/e2e/proc-table.mjs'
-      - 'tools/release/mac-environment.mjs'
-      - 'tools/release/mac-keychain.mjs'
-      - 'tools/release/mac-signing-cert.mjs'
-      - 'tools/release/mac-test-build.mjs'
-      - 'packages/client/release-notes/update-card.tsx'
-      - 'packages/node-support/start-process.ts'
-      - 'packages/workspace/contracts/version-order.ts'
-      - 'packages/workspace/workbench/changelog.ts'
+  push:
+    branches: [main]
 
 permissions:
   contents: read
+  actions: read
 
-# A test cancelled after it began blocks its tree's Mac files (ci-mac-proof.mjs), so only a pull
-# request, whose newer push brings a new tree, cancels the run before it. The rest wait their turn.
+# A test cancelled after it began blocks its tree's Mac files (ci-mac-proof.mjs).
 concurrency:
-  group: ${{ inputs.isolated && 'test-plan-' || '' }}mac-update-${{ github.ref }}
+  group: ${{ inputs.isolated && 'test-plan-' || '' }}mac-update-${{ github.ref }}${{ github.event_name == 'push' && '-push' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -98,3 +73,8 @@ jobs:
           path: mac-update-artifacts/
           if-no-files-found: warn
           retention-days: 7
+      - name: Report failing main checks
+        if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node test/e2e/ci/ci-main-health.mjs failure mac-update || echo '::warning::Main health could not be read'

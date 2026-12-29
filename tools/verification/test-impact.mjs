@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, posix } from 'node:path';
+import { hasPlatformOwner } from './ci-jobs.mjs';
 import { imports, resolveImport } from './workspace-boundaries.mjs';
 
 const SUITE = /^(?:apps|packages|tools|test)\/.*\.test\.tsx?$/;
@@ -8,7 +9,7 @@ const SCRIPT = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const SOURCE = /^(?:apps|packages|tools|test)\//;
 const MANIFEST = /^(?:(?:apps|packages|tools)\/[^/]+\/)?package\.json$/;
 const GLOBAL =
-  /^(?:\.github\/|tools\/(?:build\/|verification\/(?:test-|verify|workspace-boundaries))|test\/e2e\/ci\/|(?:.*\/)?(?:package-lock\.json|npm-shrinkwrap\.json|tsconfig[^/]*\.json|vitest\.config\.[^/]+|biome\.json|\.npmrc|\.tool-versions)$)/;
+  /^(?:\.github\/|tools\/(?:build\/|verification\/(?:ci-jobs|test-|verify|workspace-boundaries))|test\/e2e\/ci\/|(?:.*\/)?(?:package-lock\.json|npm-shrinkwrap\.json|tsconfig[^/]*\.json|vitest\.config\.[^/]+|biome\.json|\.npmrc|\.tool-versions)$)/;
 const DOC = /^(?:(?:README|CHANGELOG|CLAUDE|AGENTS)\.md$|docs\/(?!design\/reference\/).*\.md$)/;
 const FIXTURE = /^(?:test\/(?:e2e\/)?fixtures\/|tools\/storybook\/fixtures\/)/;
 const STORYBOOK_ENTRIES = [
@@ -162,20 +163,21 @@ function focusPaths(target, tracked) {
 
 /**
  * @param {{files: string[], tracked: string[], focus: boolean, base?: string}} input
- * @returns {{suites: string[], stories: string[], reasons: string[], full: boolean}}
+ * @returns {{suites: string[], stories: string[], reasons: string[], full: boolean, platformFull: boolean}}
  */
 export function selectImpact({ files, tracked, focus, base }) {
   const current = new Set(tracked.map(normalize));
   const targets = new Set([...current].filter((file) => SUITE.test(file) || STORY.test(file)));
   const selected = new Set();
   const reasons = [];
-  const result = (full = false) => {
+  const result = (full = false, platformFull = full, unitReasons = reasons) => {
     const paths = [...(full ? targets : selected)].sort();
     return {
       suites: paths.filter((file) => SUITE.test(file)),
       stories: paths.filter((file) => STORY.test(file)),
-      reasons,
+      reasons: unitReasons,
       full,
+      platformFull,
     };
   };
 
@@ -191,16 +193,20 @@ export function selectImpact({ files, tracked, focus, base }) {
   if (focus && !seeds.length) throw new Error(`No tracked path matches focus ${input[0]}.`);
   if (!seeds.length) return result();
 
+  let platformFull = false;
   for (const file of focus ? [] : seeds) {
     if (!current.has(file)) {
+      platformFull = true;
       reasons.push(
         `Full selection because ${file} is absent from the current tree${base ? ` and its previous consumers at ${base} may differ` : ''}.`,
       );
     } else if (GLOBAL.test(file) || MANIFEST.test(file)) {
+      if (!targets.has(file)) platformFull = true;
       reasons.push(`Full selection because ${file} changes shared build or selection inputs.`);
     }
   }
-  if (reasons.length) return result(true);
+  if (platformFull) return result(true);
+  const unitFallbackReasons = reasons.length ? [...reasons] : undefined;
 
   let reverse;
   try {
@@ -209,7 +215,7 @@ export function selectImpact({ files, tracked, focus, base }) {
     reasons.push(
       `Full selection because the dependency graph could not be built: ${error.message}`,
     );
-    return result(true);
+    return result(true, true, unitFallbackReasons);
   }
 
   let full = false;
@@ -239,6 +245,7 @@ export function selectImpact({ files, tracked, focus, base }) {
     } else if (DOC.test(file)) {
       reasons.push(`${file} is documentation with no known runtime or test consumers.`);
     } else if (!focus) {
+      if (!hasPlatformOwner(file)) platformFull = true;
       full = true;
       reasons.push(`Full selection because ${file} has no mapped suites or stories.`);
     }
@@ -248,5 +255,5 @@ export function selectImpact({ files, tracked, focus, base }) {
     reasons.push(
       `Focus ${input[0]} selects ${selected.size} suites or stories across ${seeds.length} tracked paths.`,
     );
-  return result(full);
+  return result(full || Boolean(unitFallbackReasons), platformFull, unitFallbackReasons);
 }

@@ -40,6 +40,43 @@ env:
   PLAYWRIGHT_VERSION: 1.63.0
 
 jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      installation: ${{ steps.plan.outputs.installation }}
+      linux-native: ${{ steps.plan.outputs.linux-native }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          npm --silent test -- --changed --base "$BASE" --plan --json > "$RUNNER_TEMP/test-plan.json"
+          jq -e -r '
+            .jobs | to_entries[] |
+            if (.value | type) == "boolean" then "\(.key)=\(.value)" else error("Invalid job decision") end
+          ' "$RUNNER_TEMP/test-plan.json" >> "$GITHUB_OUTPUT"
+          jq '{jobs, jobReasons}' "$RUNNER_TEMP/test-plan.json" >> "$GITHUB_STEP_SUMMARY"
+
+  installation:
+    needs: plan
+    if: "!cancelled() && github.event_name == 'pull_request' && (needs.plan.result != 'success' || needs.plan.outputs.installation != 'false')"
+    uses: ./.github/workflows/network-install.yml
+
+  linux-native:
+    needs: plan
+    if: "!cancelled() && github.event_name == 'pull_request' && (needs.plan.result != 'success' || needs.plan.outputs.linux-native != 'false')"
+    uses: ./.github/workflows/linux-native.yml
+
   # Whether these checks already passed for this exact tree (test/e2e/ci/ci-checks-proof.mjs).
   evidence:
     runs-on: ubuntu-latest
@@ -365,17 +402,50 @@ jobs:
   # The one check that a pull request needs (docs/release/previews.md). GitHub takes a skipped check for a
   # passed one, also one skipped because an earlier job failed, so requiring the others would let a failure in.
   all-checks:
-    needs: [evidence, fresh, verify, storybook, storybook-browser, stories, record, deployment]
+    needs: [evidence, fresh, verify, storybook, storybook-browser, stories, record, deployment, plan, installation, linux-native]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - env:
+      - id: verdict
+        env:
           PASSED: >-
             ${{ needs.evidence.result == 'success' &&
             needs.fresh.result == 'success' &&
             needs.deployment.result == 'success' &&
-            (needs.evidence.outputs.reused == 'true' || needs.record.result == 'success') }}
+            (needs.evidence.outputs.reused == 'true' || needs.record.result == 'success') &&
+            (github.event_name != 'pull_request' ||
+              (needs.plan.result == 'success' &&
+               (needs.plan.outputs.installation == 'true' || needs.plan.outputs.installation == 'false') &&
+               (needs.plan.outputs.linux-native == 'true' || needs.plan.outputs.linux-native == 'false') &&
+               (needs.installation.result == 'success' ||
+                (needs.installation.result == 'skipped' && needs.plan.outputs.installation == 'false')) &&
+               (needs.linux-native.result == 'success' ||
+                (needs.linux-native.result == 'skipped' && needs.plan.outputs.linux-native == 'false')))) }}
           RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "$RESULTS"
           [ "$PASSED" = true ]
+      - name: Check out main failure reporter
+        uses: actions/checkout@v5
+        if: failure() && steps.verdict.outcome == 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - name: Report failing main checks
+        if: failure() && steps.verdict.outcome == 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node test/e2e/ci/ci-main-health.mjs failure verify || echo '::warning::Main health could not be read'
+      - name: Check out main health reporter
+        uses: actions/checkout@v5
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - name: Warn if main is red
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node test/e2e/ci/ci-main-health.mjs warn || echo '::warning::Main health could not be read'

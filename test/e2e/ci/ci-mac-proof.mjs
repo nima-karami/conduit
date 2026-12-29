@@ -78,7 +78,12 @@ export function macUpdateFailures(repo, tree, gh = runGh, now = Date.now()) {
         const jobs = allPages(repo, `actions/runs/${run.id}/attempts/${attempt}/jobs`, 'jobs', gh);
         const finished = attempt < run.run_attempt || run.status === 'completed';
         // A finished test run with no job to read could be hiding a failure.
-        if (workflow === 'mac-update.yml' && finished && !jobs.length)
+        const replaced =
+          run.event === 'push' &&
+          run.head_branch === 'main' &&
+          run.conclusion === 'cancelled' &&
+          attempt === run.run_attempt;
+        if (workflow === 'mac-update.yml' && finished && !jobs.length && !replaced)
           throw new Error(`${run.html_url}, attempt ${attempt}, lists no jobs`);
         for (const job of jobs.filter(isTest)) {
           if (failedTest(job))

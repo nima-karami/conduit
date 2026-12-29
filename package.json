@@ -44,6 +44,7 @@
     "pack": "npm run build && node apps/desktop/packaging/fetch-runtime.mjs && npm run tray:build && electron-builder --dir",
     "dist": "npm run build && node apps/desktop/packaging/fetch-runtime.mjs && npm run tray:build && electron-builder --win",
     "dist:linux": "npm run build && node apps/desktop/packaging/fetch-runtime.mjs --platform linux --arch x64 && electron-builder --linux --x64 --publish never",
+    "main:status": "node test/e2e/ci/ci-main-health.mjs",
     "release": "node tools/release/release.mjs",
     "release:minor": "node tools/release/release.mjs minor",
     "release:major": "node tools/release/release.mjs major",

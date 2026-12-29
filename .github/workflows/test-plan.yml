@@ -1,11 +1,8 @@
 name: Test plan
 
 on:
-  pull_request:
   merge_group:
     types: [checks_requested]
-  push:
-    branches: [main]
   # This observes existing nightly jobs and records the plan for this SHA.
   schedule:
     - cron: '29 11 * * *'

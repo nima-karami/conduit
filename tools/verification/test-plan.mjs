@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isE2eIrrelevant } from '../../test/e2e/ci/ci-affected.mjs';
 import { releaseInventory } from '../../test/e2e/ci/ci-full-proof.mjs';
+import { selectJobs } from './ci-jobs.mjs';
 import { isNetworkInput, selectImpact } from './test-impact.mjs';
 
 const help = `npm test -- (--focus <file|folder|feature> | --changed [--base <ref>] | --all)
@@ -92,7 +93,12 @@ function scope(opts) {
   else reason = 'All checks explicitly requested.';
   let impact;
   if (!reason && files.length)
-    impact = selectImpact({ files, tracked, focus: mode === 'focus', base });
+    impact = selectImpact({
+      files,
+      tracked,
+      focus: mode === 'focus',
+      base,
+    });
   const full = Boolean(reason || impact?.full);
   const selected = full ? tracked.filter(suites) : (impact?.suites ?? []);
   const storyFiles = full ? tracked.filter(stories) : (impact?.stories ?? []);
@@ -159,6 +165,7 @@ function scope(opts) {
     base,
     files,
     full,
+    ...selectJobs(files, Boolean(reason || impact?.platformFull)),
     suites: selected,
     stories: storyFiles,
     reasons,

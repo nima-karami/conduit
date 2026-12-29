@@ -8,6 +8,7 @@ import {
   previousReleaseBase,
   releaseDecision,
 } from '../../test/e2e/ci/ci-full-proof.mjs';
+import { printMainHealth } from '../../test/e2e/ci/ci-main-health.mjs';
 
 const UNRELEASED = /^## \[Unreleased\][^\S\r\n]*\r?\n/m;
 const SECTION = /^## \[/m;
@@ -178,6 +179,7 @@ function tagRelease(version) {
   ).trim();
   // First, so a red nightly is known before the tag exists.
   console.log(nightlyStories(repo));
+  printMainHealth(repo);
   const decision = releaseDecision(repo, tree, previousReleaseBase(tag, repo));
   if (decision.status !== 'proven')
     throw new Error(`${tag} was not tagged. ${describeDecision(decision, tree)}`);
