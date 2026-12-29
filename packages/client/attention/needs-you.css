@@ -11,14 +11,16 @@
   line-height: 1;
 }
 .needs-bell:hover {
+  --counted-ground: var(--state-hover-bg);
   background: var(--state-hover-bg);
   color: var(--state-hover-fg);
 }
 /* The count says the same thing, so the amber is not the only sign. */
-.needs-bell:has(> .topbar__badge) {
+.needs-bell:has(.topbar__badge) {
   color: var(--amber);
 }
 .needs-bell[aria-expanded="true"] {
+  --counted-ground: var(--state-sel-bg);
   background: var(--state-sel-bg);
   color: var(--text);
 }

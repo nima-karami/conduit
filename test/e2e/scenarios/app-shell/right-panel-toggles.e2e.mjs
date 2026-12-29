@@ -4,7 +4,7 @@
  * other scenario goes through `showRightView`, whose idempotence is proven here.
  *
  *  1. Contract: three toggles, aria-controls="right-pane", one pressed = the panel's view.
- *  2. Badges: a dirty repo's change count is described (aria-describedby), not in the name.
+ *  2. Badges: a dirty repo's change count is part of the toggle's accessible name.
  *  3. Raw clicks: active closes the panel and the center widens; inactive opens or switches.
  *  4. showRightView: a second call for the shown view clicks nothing; a pressed toggle whose
  *     panel is not visible yet is waited for, never clicked (a click would close it).
@@ -212,25 +212,16 @@ runScenario('right-panel-toggles', async ({ app, page, log }) => {
     )})`,
   );
   const changes = toggle(page, 'changes');
+  const changesName = await changes.getAttribute('aria-label');
   assert(
-    (await changes.getAttribute('aria-label')) === 'Changes',
-    'the badge count is not in the accessible name',
-  );
-  const describedBy = await changes.getAttribute('aria-describedby');
-  assert(describedBy, 'the Changes badge is described via aria-describedby');
-  const description = await page.evaluate(
-    (id) => document.getElementById(id)?.textContent ?? null,
-    describedBy,
+    changesName === `Changes, ${DIRTY.length} changes`,
+    `the Changes name carries the count (got ${JSON.stringify(changesName)})`,
   );
   assert(
-    description === `${DIRTY.length} changes`,
-    `Changes description reads "${DIRTY.length} changes" (got ${JSON.stringify(description)})`,
+    (await toggle(page, 'files').getAttribute('aria-label')) === 'Files',
+    'a toggle without a badge is named by its view alone',
   );
-  assert(
-    (await toggle(page, 'files').getAttribute('aria-describedby')) === null,
-    'a toggle without a badge has no description',
-  );
-  log(`Changes badge ${DIRTY.length}, described not named ✓`);
+  log(`Changes badge ${DIRTY.length}, in the name ✓`);
 
   // ── 3. Raw toggle clicks ──────────────────────────────────────────────────
   const openWidth = await centerWidth(page);
