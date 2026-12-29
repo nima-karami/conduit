@@ -16,9 +16,14 @@ const ENDS_ACCESS: ReadonlySet<NetworkErrorCode> = new Set([
   'stale',
 ]);
 
-/** Frames of a higher class that may go in a row while one of a lower class waits. */
-const URGENT_IN_A_ROW = 8;
-const SMALL_IN_A_ROW = 3;
+/** So much a terminal may say at once and still be small. Seven of these before a key are little, also on a slow line. */
+const SMALL_CHARS = 2048;
+/** Small frames that may go in a row while a terminal waits that prints much. */
+const SMALL_IN_A_ROW = 8;
+/** What may go while a file waits: about as much as one of its frames, and at most eight frames. */
+const PASSED_CHARS = 64 * 1024;
+const PASSED_FRAMES = 8;
+/** Frames of what a person just asked for that may go in a row while another file waits. */
 const FIRSTS_IN_A_ROW = 3;
 
 type Line = {
@@ -29,16 +34,26 @@ type Line = {
   mayGo?: () => boolean;
 };
 
+/** `large`: it takes the line for a while, so it waits until the line is free. */
+export type Turn = { frame: ChannelFrame; large: boolean };
+
+const isSmall = ({ terminal, frames: [head] }: Line) =>
+  terminal && (head.frame.t !== 'data' || head.frame.body.length <= SMALL_CHARS);
+
 /**
- * What waits to be sent to one device, over all its channels. Within a channel the order stays. Confirmations and new
- * channels go first, as the other side waits for them, then terminals, then a channel with something a person just
- * asked for, then the others: each time one frame, the channels in turn. New channels go in the order of their
- * numbers, as the other side takes a lower number for one that is over.
+ * What waits to be sent to one device, over all its channels. Within a channel the order stays, and channels of one
+ * class take turns, one frame each. New channels go in the order of their numbers, as the other side takes a lower
+ * number for one that is over.
  *
- * None of these may wait for ever, as confirmations and terminals can come without end. With n of its own kind waiting,
- * a confirmation or a new channel leaves within 3n frames, a terminal sends one of its frames within 5n, and any other
- * channel within 36n if none of these places is kept for what is small. What a new channel says counts from when that
- * channel has left.
+ * What is small goes first, also while a large frame fills the line: confirmations and new channels, as the other side
+ * waits for them, and what a terminal says in few words, such as a key. All else is large: a terminal that prints much,
+ * and every other channel, where the ones with something a person just asked for go first.
+ *
+ * Each of these can come without end, so none may hold back another for ever. With n of its own kind waiting, one goes
+ * within so many places: a confirmation or a new channel 5n, a small frame of a terminal 3n. A large one goes only in a
+ * place that isn't `kept`, of which there is one whenever no large one is on its way. Of those, a terminal needs
+ * 11n, a channel with something asked for 12n and any other 36n. What a new channel says counts from when that channel
+ * has left.
  */
 export function createTurns() {
   const confirmations: ChannelFrame[] = [];
@@ -46,49 +61,61 @@ export function createTurns() {
   /** Whose turn it is comes first. */
   const lines = new Map<number, Line>();
   let size = 0;
-  let urgents = 0;
   let smalls = 0;
+  let newsLast = false;
+  let passed = 0;
   let firsts = 0;
   let openedLast = false;
 
-  function small(): ChannelFrame | undefined {
+  function confirmationOrOpen(): ChannelFrame | undefined {
     openedLast = !confirmations.length || !openedLast;
     return (openedLast ? opens.shift() : undefined) ?? confirmations.shift() ?? opens.shift();
   }
-  /** The channel whose turn it is, or undefined when it is that of a confirmation or a new channel. */
+  /** The channel whose turn it is, or undefined when it is that of a confirmation or a new channel, or of nobody. */
   function choose(kept: boolean): [number, Line] | undefined {
     // The other side takes nothing on a channel that it doesn't know yet.
     const all = [...lines].filter(([ch]) => !opens.some((open) => open.ch === ch));
-    const terminal = all.find(([, line]) => line.terminal);
-    const others = all.filter(([, line]) => !line.terminal);
-    const smallWaits = confirmations.length + opens.length > 0;
-    if ((terminal || smallWaits) && (kept || !others.length || urgents < URGENT_IN_A_ROW)) {
-      // Those behind a large frame on a slow line don't count, or the next large one would go before a key again.
-      if (!kept) urgents = others.length ? urgents + 1 : 0;
-      const goes = !smallWaits || smalls >= SMALL_IN_A_ROW;
-      smalls = goes || !terminal ? 0 : smalls + 1;
-      return goes ? terminal : undefined;
+    const small = all.find(([, line]) => isSmall(line));
+    const printing = all.find(([, line]) => line.terminal && !isSmall(line));
+    const files = all.filter(([, line]) => !line.terminal);
+    const newsWaits = confirmations.length + opens.length > 0;
+    // Those behind a large frame on a slow line don't count, or the next large one would go before a key again.
+    const pass = (length: number) => {
+      if (kept) return;
+      passed = files.length ? passed + Math.max(length, PASSED_CHARS / PASSED_FRAMES) : 0;
+    };
+    if (kept || !files.length || passed < PASSED_CHARS) {
+      if ((small || newsWaits) && (kept || !printing || smalls < SMALL_IN_A_ROW)) {
+        if (!kept) smalls = printing ? smalls + 1 : 0;
+        pass(0);
+        newsLast = newsWaits && (!small || !newsLast);
+        return newsLast ? undefined : small;
+      }
+      if (kept) return;
+      if (printing) {
+        smalls = 0;
+        const [{ frame }] = printing[1].frames;
+        pass(frame.t === 'data' ? frame.body.length : 0);
+        return printing;
+      }
     }
-    if (kept) return;
-    urgents = 0;
-    const first = others.find(([, line]) => line.firsts > 0);
+    passed = 0;
+    const first = files.find(([, line]) => line.firsts > 0);
     if (first && firsts < FIRSTS_IN_A_ROW) {
       firsts += 1;
       return first;
     }
     firsts = 0;
-    return others[0];
+    return files[0];
   }
 
   return {
     get size() {
       return size;
     },
-    /** Something small waits that others wait for: a confirmation, a new channel or what a terminal says. */
+    /** Something small waits. */
     get urgent() {
-      return (
-        confirmations.length + opens.length > 0 || [...lines.values()].some((line) => line.terminal)
-      );
+      return confirmations.length + opens.length > 0 || [...lines.values()].some(isSmall);
     },
     add(frame: ChannelFrame, { kind, first = false, mayGo = () => true }: FrameUse) {
       if (frame.t === 'ack') {
@@ -123,26 +150,29 @@ export function createTurns() {
       size -= lines.get(ch)?.frames.length ?? 0;
       lines.delete(ch);
     },
-    /** `kept`: the place is only for what is `urgent`, so that a key needn't wait behind files. */
-    next(kept = false): ChannelFrame | undefined {
+    /** `kept`: the place is only for what is small, so nothing may go although something waits. */
+    next(kept: boolean): Turn | undefined {
       const chosen = choose(kept);
       if (!chosen) {
-        const next = small();
-        if (next) size -= 1;
-        return next;
+        // Nobody's turn: a kept place, and all that waits is large.
+        const frame = confirmationOrOpen();
+        if (!frame) return;
+        size -= 1;
+        return { frame, large: false };
       }
       const [ch, line] = chosen;
+      const large = !isSmall(line);
       if (line.mayGo && !line.mayGo()) {
         size -= line.frames.length - 1;
         line.frames = line.frames.slice(-1);
         line.firsts = 0;
       }
-      if (line.frames[0]?.frame.t === 'close') {
+      if (line.frames[0].frame.t === 'close') {
         // Or the other side would take what arrived for lost. No more come once a channel is closed.
         const taken = confirmations.findIndex((frame) => frame.ch === ch);
         if (taken >= 0) {
           size -= 1;
-          return confirmations.splice(taken, 1)[0];
+          return { frame: confirmations.splice(taken, 1)[0], large: false };
         }
       }
       const next = line.frames.shift();
@@ -152,7 +182,7 @@ export function createTurns() {
       // To the end: the others have their turn before it.
       lines.delete(ch);
       if (line.frames.length) lines.set(ch, line);
-      return next.frame;
+      return { frame: next.frame, large };
     },
   };
 }

@@ -8,7 +8,7 @@ function line(speed: number, trip: number) {
   const pace = createPace(() => time);
   const way: { at: number; bytes: number; taken: () => void }[] = [];
   // Connecting has sent something small already.
-  const greeted = pace.sent(300);
+  const greeted = pace.sent(300, false);
   time += trip;
   greeted();
   return {
@@ -24,7 +24,7 @@ function line(speed: number, trip: number) {
         time = Math.max(time, one.at);
         one.taken();
       }
-      const small = pace.sent(300);
+      const small = pace.sent(300, false);
       time += trip;
       small();
     },
@@ -37,7 +37,7 @@ function line(speed: number, trip: number) {
       for (;;) {
         while (way.length < 6 && pace.wait() === 0) {
           free = Math.max(free, time) + frame / speed;
-          way.push({ at: free + trip, bytes: frame, taken: pace.sent(frame) });
+          way.push({ at: free + trip, bytes: frame, taken: pace.sent(frame, true) });
           waits.push(free - time);
         }
         const acked = way[0]?.at ?? Infinity;
@@ -113,13 +113,13 @@ it('never holds back small messages', () => {
 it('does not take a computer that is busy for a moment for a slow line', () => {
   let time = 0;
   const pace = createPace(() => time);
-  const greeted = pace.sent(300);
+  const greeted = pace.sent(300, false);
   time = 100;
   greeted();
   for (let round = 0; round < 50; round++) {
     const taken = Array.from({ length: 6 }, () => {
       expect(pace.wait()).toBe(0);
-      return pace.sent(250_000);
+      return pace.sent(250_000, true);
     });
     // One after another, each with some work of its own.
     time += 100;
@@ -133,14 +133,14 @@ it('does not take a computer that is busy for a moment for a slow line', () => {
 it('holds nothing back on a connection that was idle, whatever small frames came with the large ones', () => {
   let time = 0;
   const pace = createPace(() => time);
-  const greeted = pace.sent(300);
+  const greeted = pace.sent(300, false);
   time = 100;
   greeted();
   for (let round = 0; round < 3; round++) {
     time += 10_000;
-    const small = pace.sent(300);
+    const small = pace.sent(300, false);
     time += 1;
-    const large = pace.sent(20_000);
+    const large = pace.sent(20_000, true);
     time += 100;
     small();
     time += 20;
@@ -148,7 +148,7 @@ it('holds nothing back on a connection that was idle, whatever small frames came
     expect(pace.wait()).toBe(0);
   }
   for (let i = 0; i < 200; i++) {
-    const taken = pace.sent(2000);
+    const taken = pace.sent(2000, false);
     time += 102;
     taken();
   }
@@ -158,16 +158,17 @@ it('holds nothing back on a connection that was idle, whatever small frames came
 it('lets a large frame go when only small ones are on their way, however slow the line is', () => {
   let time = 0;
   const pace = createPace(() => time);
-  const greeted = pace.sent(300);
+  const greeted = pace.sent(300, false);
   time = 20;
   greeted();
-  const first = pace.sent(100_000);
+  const first = pace.sent(100_000, true);
   time = 10_000;
   first();
-  const small = Array.from({ length: 8 }, () => pace.sent(1000));
+  const small = Array.from({ length: 8 }, () => pace.sent(1000, false));
   expect(pace.wait()).toBe(0);
-  const large = pace.sent(100_000);
-  expect(pace.wait()).toBeGreaterThan(5000);
+  // Also one that is too short to tell the speed.
+  const large = pace.sent(8000, true);
+  expect(pace.wait()).toBeGreaterThan(500);
   time = 21_000;
   for (const taken of [...small, large]) taken();
   expect(pace.wait()).toBe(0);
@@ -180,7 +181,7 @@ it('knows the speed also when small frames are always on their way', () => {
   let free = 0;
   const send = (bytes: number) => {
     free = Math.max(free, time) + bytes / 1000;
-    way.push({ at: free + 100, taken: pace.sent(bytes) });
+    way.push({ at: free + 100, taken: pace.sent(bytes, true) });
   };
   for (; time < 20_000; time++) {
     while (way[0]?.at <= time) way.shift()?.taken();
@@ -205,7 +206,7 @@ it('is free once everything has arrived, whatever came before', () => {
     for (let step = 0; step < 200; step++) {
       const large = pick(3) === 0;
       if (way.length < 8 && pick(2) && (!large || pace.wait() === 0))
-        way.push(pace.sent(large ? 16_384 + pick(340_000) : 1 + pick(4000)));
+        way.push(pace.sent(large ? 16_384 + pick(340_000) : 1 + pick(4000), large));
       time += pick(20) ? pick(150) : pick(60_000);
       if (pick(2)) way.shift()?.();
       if (!way.length) expect(pace.wait(), name).toBe(0);

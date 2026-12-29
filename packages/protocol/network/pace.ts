@@ -33,10 +33,10 @@ export function createPace(now: () => number = () => performance.now()) {
   // A little faster than seen while nothing queues, or a connection that became faster would never show it.
   const carries = (bytes: number) => bytes / (best() * (queued ? 1 : 1.25));
   return {
-    /** Milliseconds until the next large one may go. Small ones alone don't hold it: they can come without end. */
+    /** Milliseconds until the next `large` one may go. Small ones alone don't hold it: they can come without end. */
     wait: () => (largeOnTheirWay ? Math.max(0, free - now() - MAY_QUEUE_MS) : 0),
-    /** Returns what to call when the relay has it. */
-    sent(bytes: number): () => void {
+    /** `large`: one that waited for this. Returns what to call when the relay has it. */
+    sent(bytes: number, large: boolean): () => void {
       const at = now();
       const tellsTrip = !onItsWay && bytes <= TELLS_TRIP_BYTES;
       if (!onItsWay) {
@@ -45,7 +45,6 @@ export function createPace(now: () => number = () => performance.now()) {
       }
       const had = arrived;
       const from = busySince;
-      const large = bytes >= TELLS_SPEED_BYTES;
       onItsWay += bytes;
       if (large) largeOnTheirWay += 1;
       if (best()) free = Math.max(free, at) + carries(bytes);
@@ -57,7 +56,7 @@ export function createPace(now: () => number = () => performance.now()) {
         arrived += bytes;
         busySince = time;
         trip = tellsTrip ? took : Math.min(trip, took);
-        if (large) {
+        if (bytes >= TELLS_SPEED_BYTES) {
           if (time - since >= REMEMBER_MS) {
             speedBefore = speed;
             speed = 0;

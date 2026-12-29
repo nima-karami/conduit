@@ -37,7 +37,7 @@ import {
   type ReplayGuard,
   sealFrame,
 } from './seal';
-import { createTurns, type FrameUse, type Turns } from './turns';
+import { createTurns, type FrameUse, type Turn, type Turns } from './turns';
 import { createConnectionKey, verifyConnectionKey, verifyDeviceCertificate } from './verify';
 
 const HANDSHAKE_MS = 15_000;
@@ -50,7 +50,7 @@ const RENEW_RETRY_MS = 5_000;
 /** Judged by progress, not by one frame, so a slow uplink is slow instead of broken. */
 const RELAY_STALL_MS = 30_000;
 const PUBLISHES_AT_ONCE = 8;
-/** The rest is for terminals, confirmations and what keeps the link, so a key needn't wait behind files. */
+/** The rest is for keys, confirmations and what keeps the link, so these needn't wait behind what is large. */
 const BULK_AT_ONCE = 6;
 /** Waiting to be opened, from one device. Only one that ignores `LINK_WINDOW_BYTES` gets this far. */
 const UNREAD_BYTES = 16 * 1024 * 1024;
@@ -302,8 +302,8 @@ async function createConnection(
   let publishing = 0;
   let bulk = 0;
   const pace = createPace();
-  /** `kept`: only for what is urgent. */
-  type Place = { release: () => void; kept: boolean };
+  /** `kept`: only for what is small. `takes` says whether what goes there is large. */
+  type Place = { release: () => void; kept: boolean; takes: (large: boolean) => void };
   /** At most one of each link, so they take turns. */
   const waiters: { link: Link; go: (place: Place) => void }[] = [];
   let stall: ReturnType<typeof setTimeout> | undefined;
@@ -311,7 +311,7 @@ async function createConnection(
   signal.addEventListener('abort', () => {
     clearTimeout(stall);
     clearTimeout(paced);
-    for (const { go } of waiters.splice(0)) go({ release() {}, kept: false });
+    for (const { go } of waiters.splice(0)) go({ release() {}, kept: false, takes() {} });
   });
   const watch = () => {
     clearTimeout(stall);
@@ -333,12 +333,19 @@ async function createConnection(
         if (wait && waiters.length && !signal.aborted) paced = setTimeout(admit, wait);
         return;
       }
-      const large = !urgent(next.link);
+      // Until it is chosen, or places for several links would let too many large ones go.
+      let large = !kept;
       publishing++;
       if (large) bulk++;
       if (publishing === 1) watch();
       next.go({
         kept,
+        takes(isLarge) {
+          if (!large || isLarge) return;
+          large = false;
+          bulk--;
+          admit();
+        },
         release() {
           publishing--;
           if (large) bulk--;
@@ -380,8 +387,13 @@ async function createConnection(
     }
     return true;
   }
+  type Sent = Turn | { frame: LinkMessage; large: false };
   /** In a place of its own, which it gives back once the relay has the frame. */
-  async function transmit(link: Link, payload: unknown, release: () => void): Promise<void> {
+  async function transmit(
+    link: Link,
+    { frame: payload, large }: Sent,
+    release: () => void,
+  ): Promise<void> {
     const { round } = link;
     const dead = () =>
       signal.aborted || links.get(key(link.device, link.epoch)) !== link || link.round !== round;
@@ -415,7 +427,7 @@ async function createConnection(
       link.unopened.push({ sequence, bytes: ciphertext.length });
       sent = true;
       const frame = JSON.stringify({ from: me, epoch: link.epoch, ciphertext });
-      const arrived = pace.sent(frame.length);
+      const arrived = pace.sent(frame.length, large);
       const taken = () => {
         arrived();
         release();
@@ -428,13 +440,15 @@ async function createConnection(
       if (!sent) release();
     }
   }
-  function nextFor(link: Link, kept: boolean): unknown {
+  function nextFor(link: Link, kept: boolean): Sent | undefined {
     if (link.restart !== null && hasNext(link)) {
       const highest = link.restart;
       link.restart = null;
-      return { t: 'restart', highest } satisfies LinkMessage;
+      return { frame: { t: 'restart', highest }, large: false };
     }
-    return link.urgent.shift() ?? (fits(link) ? link.waiting.next(kept) : undefined);
+    const frame = link.urgent.shift();
+    if (frame) return { frame, large: false };
+    return fits(link) ? link.waiting.next(kept) : undefined;
   }
   async function send(link: Link) {
     if (link.sending) return;
@@ -447,15 +461,17 @@ async function createConnection(
           continue;
         }
         // Chosen only now: while it waited for its place, a key may have been pressed.
-        const { release, kept } = await place(link);
-        let next: unknown;
+        const { release, kept, takes } = await place(link);
+        let next: Sent | undefined;
         try {
           if (link.round === round && !signal.aborted) next = nextFor(link, kept);
         } finally {
           // Also when asking whether it may go fails, or the place would be lost to every link.
           if (next === undefined) release();
         }
-        if (next !== undefined) await transmit(link, next, release);
+        if (!next) continue;
+        takes(next.large);
+        await transmit(link, next, release);
       }
     } catch {
       // A frame that can't be sealed would leave a hole in its channel, so the channels end instead.
