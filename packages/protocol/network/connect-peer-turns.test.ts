@@ -151,6 +151,45 @@ it('lets terminals that never stop hold back neither their own windows nor anoth
   expect(left.b).toBeLessThanOrEqual(24);
 });
 
+it('lets a key, a new terminal and a file through while terminals print without end', async () => {
+  const client = cloud.connect(laptop);
+  const host = cloud.connect(engine);
+  const got: string[] = [];
+  let shown = 0;
+  let printing = true;
+  host.accept((_, channel) => {
+    channel.onMessage((body) => {
+      got.push(body);
+    });
+    if (!channel.name.startsWith('busy')) return;
+    // As many as the channel takes, so this window has confirmations to send all the time.
+    const print = () => {
+      if (printing) void channel.send('printed').then(print, () => {});
+    };
+    for (let i = 0; i < 8; i++) print();
+  });
+  await online(client, host);
+  const open = async (name: string, kind: 'terminal' | 'rpc' = 'terminal') => {
+    const channel = await client.open(engine.id, kind, name);
+    channel.onMessage(() => {
+      shown++;
+    });
+    return channel;
+  };
+  const quiet = await open('quiet');
+  const files = await open('workbench', 'rpc');
+  await Promise.all([quiet.send('hello'), files.send('hello')]);
+  cloud.delayRelay(50);
+  for (let i = 0; i < 6; i++) await open(`busy${i}`);
+  await until(() => shown > 200);
+  const sent = [say(quiet, 'key'), say(files, 'file'), say(await open('new'), 'new')];
+  await until(() => ['key', 'file', 'new'].every((body) => got.includes(body)), 3000);
+  const before = shown;
+  await until(() => shown > before + 100, 3000);
+  printing = false;
+  expect(await Promise.all(sent)).toEqual(['arrived', 'arrived', 'arrived']);
+});
+
 it('opens a window and a terminal on a busy link, and both work', async () => {
   const { client, a, order } = await mixed();
   const relay = cloud.stallRelay(laptop.id);

@@ -24,6 +24,7 @@ export function createPace(now: () => number = () => performance.now()) {
   /** The last frame that tells it met others on its way. */
   let queued = false;
   let onItsWay = 0;
+  let largeOnTheirWay = 0;
   let arrived = 0;
   /** The last time something arrived, or was sent while nothing was on its way. */
   let busySince = 0;
@@ -32,8 +33,8 @@ export function createPace(now: () => number = () => performance.now()) {
   // A little faster than seen while nothing queues, or a connection that became faster would never show it.
   const carries = (bytes: number) => bytes / (best() * (queued ? 1 : 1.25));
   return {
-    /** Milliseconds until the next large one may go. */
-    wait: () => (onItsWay ? Math.max(0, free - now() - MAY_QUEUE_MS) : 0),
+    /** Milliseconds until the next large one may go. Small ones alone don't hold it: they can come without end. */
+    wait: () => (largeOnTheirWay ? Math.max(0, free - now() - MAY_QUEUE_MS) : 0),
     /** Returns what to call when the relay has it. */
     sent(bytes: number): () => void {
       const at = now();
@@ -44,16 +45,19 @@ export function createPace(now: () => number = () => performance.now()) {
       }
       const had = arrived;
       const from = busySince;
+      const large = bytes >= TELLS_SPEED_BYTES;
       onItsWay += bytes;
+      if (large) largeOnTheirWay += 1;
       if (best()) free = Math.max(free, at) + carries(bytes);
       return () => {
         const time = now();
         const took = Math.max(1, time - at);
         onItsWay -= bytes;
+        if (large) largeOnTheirWay -= 1;
         arrived += bytes;
         busySince = time;
         trip = tellsTrip ? took : Math.min(trip, took);
-        if (bytes >= TELLS_SPEED_BYTES) {
+        if (large) {
           if (time - since >= REMEMBER_MS) {
             speedBefore = speed;
             speed = 0;
