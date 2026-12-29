@@ -17,6 +17,12 @@ import { BranchSwitcherList } from './branch-switcher-menu';
 
 it('Enter takes the branch that was chosen, also when the list came again with another one', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // The loading icon asks whether motion is allowed.
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
   Element.prototype.scrollIntoView ??= () => {};
   const onSelect = vi.fn();
   const host = document.body.appendChild(document.createElement('div'));
