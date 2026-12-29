@@ -21,7 +21,7 @@ import { patchMain } from '../main-process-patch.mjs';
 import { ensureFixtureRepo } from './fixture-repo.mjs';
 import { assertNothingPersonal } from './mac-app-scenes.mjs';
 
-const LOOK = '.still-water__under canvas, .still-water__logo canvas';
+const LOOK = '.still-water__under canvas, .still-water__logo canvas, .level-water > canvas';
 
 const pane = (page, text) =>
   page.locator('#right-pane').getByText(text, { exact: true }).filter({ visible: true }).first();
@@ -56,7 +56,7 @@ const LOADS = {
   ],
   'loading-folders': [
     ['dirEntries'],
-    '.files-section__tree',
+    '.files__bar',
     // One that was open before shows the list that was kept.
     async (page, { app, unseen }) => {
       // Reading ahead would fill the tree without the reply that is held.

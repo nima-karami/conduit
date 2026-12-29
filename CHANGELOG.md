@@ -13,6 +13,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Changed
 
 - While a terminal connects, still water in the shape of its lines shows where the output will appear.
+- While a folder or a list of changes loads for the first time, its heading fills with water, and the rows then slide out from under it. While a file opens from another machine, the bar with its name does the same, and says how much of a large picture or PDF has arrived.
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
 - Numbers on the bell and on the Changes and Messages buttons sit on the icon's corner and stop at **99+**. A screen reader reads the number as part of the button's name.
 

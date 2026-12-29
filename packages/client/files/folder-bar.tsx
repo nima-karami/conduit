@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { MenuItem, MenuState } from '../components/context-menu';
 import { hangOn } from '../components/menu-button';
 import { IconFolder, IconMore } from '../icons';
@@ -10,6 +10,8 @@ import { TreeChevron } from './tree-chevron';
 export type FolderMenuPlace = Pick<MenuState, 'x' | 'y' | 'keyboard' | 'anchor' | 'trigger'>;
 
 export interface FolderBarProps {
+  /** Behind the bar's words. */
+  water?: ReactNode;
   section: FolderSectionModel;
   collapsed: boolean;
   treeId: string;
@@ -28,6 +30,7 @@ export interface FolderBarProps {
 }
 
 export function FolderBar({
+  water,
   section,
   collapsed,
   treeId,
@@ -78,6 +81,7 @@ export function FolderBar({
         openMenu({ x: e.clientX, y: e.clientY, keyboard: false });
       }}
     >
+      {water}
       <button
         ref={collapseRef}
         type="button"
