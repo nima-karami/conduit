@@ -1,5 +1,6 @@
 import {
   DOWNLOAD_CHUNK_BYTES,
+  FILE_PARTS_AT_ONCE,
   type FirstPart,
   type ReadFileChunk,
 } from '@conduit/workspace/contracts/download';
@@ -15,7 +16,15 @@ import type { FileContentDTO, HostToWebview } from '@conduit/workspace/protocol'
 const ON_THE_LINE_MS = 2000;
 
 type FileContent = Extract<HostToWebview, { type: 'fileContent' }>;
-type Load = {
+type Asked = {
+  /** A person waits for it. */
+  clicked: boolean;
+  /** An older picture of it is on screen. The machine counts the new one as read, so it won't tell of it again. */
+  replaces: boolean;
+  /** Its file changed on the way once already. */
+  again: boolean;
+};
+type Load = Asked & {
   message: FileContent;
   first: FirstPart;
   /** In base64. A part's length divides by three, so they join as they are. */
@@ -40,6 +49,7 @@ function joined(doc: FileContentDTO, parts: string[], bytes: number): FileConten
 /** Another machine says it, so it isn't taken as it comes: the size decides how much room is made here. */
 const usable = ({ size, base64, version }: FirstPart) =>
   typeof version === 'string' &&
+  typeof base64 === 'string' &&
   Number.isSafeInteger(size) &&
   size > 0 &&
   size <= MAX_PDF_BYTES &&
@@ -57,12 +67,12 @@ export function createFileParts(d: {
   /** A part has come: who waits for the file can go on waiting. */
   progress(path: string): void;
   done(message: FileContent): void;
-  /** Reading it whole always answers, also with why it can't be read. */
-  whole(path: string): void;
+  /** Asks for the file again. Reading it whole always answers, also with why it can't be read. */
+  reread(path: string, how: { auto: boolean; parts: boolean }): void;
   now?(): number;
 }) {
   const now = d.now ?? (() => performance.now());
-  /** The file opened last is at the end, and goes first. */
+  /** What a person opened goes first, and of that what was opened last, at the end. */
   let loads: Load[] = [];
   let shown: ReadonlySet<string> = new Set();
   /** What the machine serves at once. */
@@ -70,15 +80,23 @@ export function createFileParts(d: {
   /** What the line carries in time. */
   let fits = 1;
   let asked = 0;
-  /** When a file was asked for whose first part has not come. */
-  const opened = new Map<string, number>();
+  /** Files whose first part has not come. `gone`: its tab was closed meanwhile. */
+  const opened = new Map<string, Asked & { at: number; gone: boolean }>();
   /** No longer wanted, or done. */
   const leave = (load: Load) => {
     loads = loads.filter((one) => one !== load);
   };
 
   function arrived(since: number, among: number) {
-    fits = Math.max(1, Math.floor((ON_THE_LINE_MS * among) / Math.max(1, now() - since)));
+    const took = now() - since;
+    const carries = Math.floor((ON_THE_LINE_MS * among) / Math.max(1, took));
+    // One part alone takes as long over a long way as on a slow line. Two together show which it is.
+    const least = among === 1 && took <= ON_THE_LINE_MS ? 2 : 1;
+    fits = Math.max(least, carries);
+  }
+  function reread(path: string, asked: Asked, parts: boolean) {
+    if (parts) opened.set(path, { ...asked, again: true, at: now(), gone: false });
+    d.reread(path, { auto: !asked.clicked, parts });
   }
 
   async function fetch(load: Load, part: number): Promise<void> {
@@ -94,14 +112,15 @@ export function createFileParts(d: {
     if (answer?.ok) arrived(since, among);
     if (loads.includes(load)) {
       const base64 = answer?.ok && answer.version === version ? answer.base64 : '';
-      if (base64.length === lengthOf(size, part)) {
+      if (typeof base64 === 'string' && base64.length === lengthOf(size, part)) {
         load.parts[part] = base64;
         load.missing -= 1;
         d.progress(path);
         finish(load);
       } else {
         leave(load);
-        d.whole(path);
+        const changed = answer?.ok === false && answer.code === 'changed';
+        reread(path, load, changed && !load.again);
       }
     }
     fill();
@@ -114,7 +133,8 @@ export function createFileParts(d: {
   }
   function fill() {
     while (asked < Math.min(atOnce, fits)) {
-      const load = loads.findLast((one) => one.next < one.parts.length);
+      const waiting = loads.filter((one) => one.next < one.parts.length);
+      const load = waiting.findLast((one) => one.clicked) ?? waiting.at(-1);
       if (!load) return;
       void fetch(load, load.next++);
     }
@@ -123,12 +143,20 @@ export function createFileParts(d: {
   return {
     /** What the machine says it serves at once. */
     allow(count: unknown) {
-      atOnce = typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? count : 0;
+      const serves = typeof count === 'number' && Number.isSafeInteger(count) && count > 0;
+      atOnce = serves ? Math.min(count, FILE_PARTS_AT_ONCE) : 0;
     },
-    /** The person or the app opens this file. True when it may come in parts. */
-    opens(path: string): boolean {
+    /** The person opens this file, or with `auto` the app reads it again. True when it may come in parts. */
+    opens(path: string, auto = false): boolean {
       if (!atOnce || !comesInParts(path)) return false;
-      opened.set(path, now());
+      const before = opened.get(path) ?? loads.find((one) => one.message.doc.path === path);
+      opened.set(path, {
+        clicked: !auto || before?.clicked === true,
+        replaces: auto || before?.replaces === true,
+        again: false,
+        at: opened.get(path)?.at ?? now(),
+        gone: false,
+      });
       return true;
     },
     /** False for an answer that is complete. */
@@ -137,24 +165,30 @@ export function createFileParts(d: {
       const before = loads.find((one) => one.message.doc.path === path);
       const { first } = message;
       if (message.requestId !== undefined) return false;
-      const since = opened.get(path);
+      const asking = opened.get(path);
       opened.delete(path);
       if (before) leave(before);
       if (!first) return false;
+      if (asking?.gone) return true;
+      const how: Asked = {
+        clicked: asking?.clicked === true || before?.clicked === true,
+        replaces: asking?.replaces === true || before?.replaces === true,
+        again: asking?.again === true,
+      };
       if (!usable(first)) {
-        d.whole(path);
+        reread(path, how, false);
         return true;
       }
       // Opened again while it loads, it goes on where it was.
-      if (before?.first.version === first.version) loads.push(before);
+      if (before?.first.version === first.version) loads.push(Object.assign(before, how));
       else {
         const parts = Array<string>(Math.ceil(first.size / DOWNLOAD_CHUNK_BYTES)).fill('');
         parts[0] = first.base64;
-        const load = { message, first, parts, next: 1, missing: parts.length - 1 };
+        const load = { ...how, message, first, parts, next: 1, missing: parts.length - 1 };
         loads.push(load);
         finish(load);
       }
-      if (since !== undefined) arrived(since, asked + 1);
+      if (asking) arrived(asking.at, asked + 1);
       d.progress(path);
       fill();
       return true;
@@ -162,7 +196,9 @@ export function createFileParts(d: {
     /** The files with a tab on screen. One that had a tab and has none now is no longer read. */
     tabs(files: readonly string[]) {
       const now = new Set(files);
-      loads = loads.filter(({ message: { doc } }) => !shown.has(doc.path) || now.has(doc.path));
+      const closed = (path: string) => shown.has(path) && !now.has(path);
+      loads = loads.filter((one) => one.replaces || !closed(one.message.doc.path));
+      for (const [path, asking] of opened) if (!asking.replaces && closed(path)) asking.gone = true;
       shown = now;
     },
     /** The connection is gone. On the next one the app asks for the file again. */

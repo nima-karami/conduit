@@ -62,7 +62,8 @@ export type FileCalls = Pick<
 export interface WindowFiles {
   /** Null when the message is not about files. */
   post(message: WebviewToHost, reach: Reach): Promise<void> | null;
-  calls(reach: Reach): FileCalls;
+  /** `reads`: what this person may open, where `reach` holds only what they may also change. */
+  calls(reach: Reach, reads?: Reach): FileCalls;
   close(): Promise<void>;
 }
 
@@ -72,6 +73,9 @@ const ONLY_OWNER = "Only this machine's owner can delete without the trash.";
 const LOOK_THROUGH = 20_000;
 /** How many files a client on another device may watch. */
 const WATCHED = 2000;
+/** The largest image or PDF that opening it shows, and null for any other file. */
+const longestShown = (file: string) =>
+  mediaKindForPath(file) ? MAX_IMAGE_BYTES : pdfKindForPath(file) ? MAX_PDF_BYTES : null;
 const replaces = (options?: DndOpts) => options?.onConflict === 'replace';
 
 export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
@@ -127,9 +131,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
 
   /** Null for a file that comes whole, and for one that can't be read: reading it whole says why. */
   async function firstPart(file: string, reach: Reach): Promise<FirstPart | null> {
-    const longest = mediaKindForPath(file)
-      ? MAX_IMAGE_BYTES
-      : pdfKindForPath(file) && MAX_PDF_BYTES;
+    const longest = longestShown(file);
     const size = longest
       ? await stat(file).then(
           (s) => s.size,
@@ -289,7 +291,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
           return null;
       }
     },
-    calls: (reach) => ({
+    calls: (reach, reads) => ({
       writeFile: async (file, content, raw) => {
         const options = parseWriteOptions(raw);
         if (reach.here) {
@@ -345,7 +347,8 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
           return { ok: false, code: 'invalid', error: 'Too many parts are being downloaded.' };
         downloads++;
         try {
-          return await readFileChunk(reach, part);
+          const longest = reads && longestShown(part.path);
+          return await readFileChunk(reach, part, longest ? { reach: reads, longest } : undefined);
         } finally {
           downloads--;
         }

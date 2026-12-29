@@ -8,6 +8,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -62,9 +63,9 @@ function open(over: Partial<WindowFilesDeps> = {}) {
     },
     ...over,
   });
-  const as = (reach: Reach) => ({
+  const as = (reach: Reach, reads?: Reach) => ({
     post: (message: WebviewToHost) => made.post(message, reach),
-    calls: made.calls(reach),
+    calls: made.calls(reach, reads),
     close: made.close,
   });
   return {
@@ -844,5 +845,33 @@ describe('opening a large image or PDF in parts', () => {
     const { answers } = await opened(name, bytes, parts);
     expect(answers).toHaveLength(1);
     expect(answers[0]).not.toHaveProperty('first');
+  });
+
+  it('gives who may only look the parts of what opening shows, and no download', async () => {
+    const isSecret = secretsOf(path.join(base, 'profile'));
+    const may = (roots: string[]) =>
+      remoteReach({ roots: () => roots, files: 'filtered', isSecret });
+    const { calls } = open().as(may([]), may([root]));
+    const chunk = async (name: string, size = 6 * 1024 * 1024) => {
+      const file = path.join(root, name);
+      writeFileSync(file, '');
+      truncateSync(file, size);
+      const first = await calls.readFileChunk({ path: file, offset: 0 });
+      if (!first.ok) return first.code;
+      const next = { path: file, offset: DOWNLOAD_CHUNK_BYTES, version: first.version };
+      return (await calls.readFileChunk(next)).ok;
+    };
+    expect(await chunk('a.png')).toBe(true);
+    expect(await chunk('a.pdf', MAX_IMAGE_BYTES + 1)).toBe(true);
+    expect(await chunk('a.bin')).toBe('access');
+    expect(await chunk('large.png', MAX_IMAGE_BYTES + 1)).toBe('access');
+    mkdirSync(path.join(root, '.ssh'));
+    expect(await chunk('.ssh/id.png')).toBe('access');
+    const elsewhere = path.join(outside, 'b.png');
+    writeFileSync(elsewhere, 'x');
+    expect(await calls.readFileChunk({ path: elsewhere, offset: 0 })).toMatchObject({
+      ok: false,
+      code: 'access',
+    });
   });
 });

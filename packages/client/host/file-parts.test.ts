@@ -22,15 +22,18 @@ function setup(atOnce: unknown = 2) {
       }),
     progress: vi.fn(),
     done: vi.fn(),
-    whole: vi.fn(),
+    reread: vi.fn(),
   };
   let time = 0;
   const parts = createFileParts({ ...d, now: () => time });
   parts.allow(atOnce);
   const files = new Map<string, { bytes: Buffer; version: string }>();
-  function open(path: string, bytes: Buffer, version = 'v1', took = 1) {
-    parts.opens(path);
+  function open(path: string, bytes: Buffer, version = 'v1', took = 1, auto = false) {
+    parts.opens(path, auto);
     time += took;
+    return arrive(path, bytes, version);
+  }
+  function arrive(path: string, bytes: Buffer, version = 'v1') {
     files.set(path, { bytes, version });
     const doc = { path, content: '', language: 'plaintext', truncated: false, binary: true };
     const first = { version, size: bytes.length, base64: partOf(bytes, 0) };
@@ -48,7 +51,7 @@ function setup(atOnce: unknown = 2) {
   const pass = (ms: number) => {
     time += ms;
   };
-  return { ...d, pass, parts, asked, open, answer, shown };
+  return { ...d, pass, parts, asked, open, arrive, answer, shown };
 }
 
 it.each([
@@ -69,7 +72,7 @@ it.each([
   });
   expect(s.done.mock.calls[0][0]).not.toHaveProperty('first');
   expect(s.progress).toHaveBeenCalledTimes(4);
-  expect(s.whole).not.toHaveBeenCalled();
+  expect(s.reread).not.toHaveBeenCalled();
 });
 
 it('asks for no more parts at once than the machine serves, for all files together', async () => {
@@ -110,7 +113,6 @@ it('goes on where it was when the file is opened again, and starts over for a ne
 });
 
 it.each<[string, (s: ReturnType<typeof setup>) => void]>([
-  ['changed', (s) => s.asked[0].answer({ ok: false, code: 'changed', error: 'Changed' })],
   ['lost its access', (s) => s.asked[0].answer({ ok: false, code: 'access', error: 'No' })],
   ['lost its answer', (s) => s.asked[0].lose()],
   ['came short', (s) => s.asked[0].answer({ ok: true, version: 'v1', size: 9, base64: 'AAAA' })],
@@ -130,31 +132,36 @@ it.each<[string, (s: ReturnType<typeof setup>) => void]>([
   fail(s);
   s.asked.shift();
   await settled();
-  expect(s.whole.mock.calls).toEqual([['/work/a.png']]);
+  expect(s.reread.mock.calls).toEqual([['/work/a.png', { auto: false, parts: false }]]);
   await s.answer();
   expect(s.asked).toEqual([]);
   expect(s.done).not.toHaveBeenCalled();
 });
 
-it.each([{ size: 1e15 }, { size: -1 }, { size: 1.5 }, { size: 0 }, { base64: 'AAAA' }])(
-  'does not make room for what a machine only claims: %o',
-  (wrong) => {
-    const s = setup();
-    const doc = { content: '', language: 'plaintext', truncated: false, binary: true };
-    const first = {
-      version: 'v1',
-      size: DOWNLOAD_CHUNK_BYTES * 2,
-      base64: partOf(bytesOf(2, 1), 0),
-    };
-    s.parts.take({
-      type: 'fileContent',
-      doc: { ...doc, path: '/work/a.png' },
-      first: { ...first, ...wrong },
-    });
-    expect(s.asked).toEqual([]);
-    expect(s.whole).toHaveBeenCalledOnce();
-  },
-);
+it.each([
+  { size: 1e15 },
+  { size: -1 },
+  { size: 1.5 },
+  { size: 0 },
+  { base64: 'AAAA' },
+  { base64: 7 },
+  { version: 7 },
+])('does not make room for what a machine only claims: %o', (wrong) => {
+  const s = setup();
+  const doc = { content: '', language: 'plaintext', truncated: false, binary: true };
+  const first = {
+    version: 'v1',
+    size: DOWNLOAD_CHUNK_BYTES * 2,
+    base64: partOf(bytesOf(2, 1), 0),
+  };
+  s.parts.take({
+    type: 'fileContent',
+    doc: { ...doc, path: '/work/a.png' },
+    first: { ...first, ...wrong } as typeof first,
+  });
+  expect(s.asked).toEqual([]);
+  expect(s.reread).toHaveBeenCalledOnce();
+});
 
 it('stops for a closed tab, but not for a file whose tab is still to come', async () => {
   const s = setup(1);
@@ -166,7 +173,7 @@ it('stops for a closed tab, but not for a file whose tab is still to come', asyn
   s.parts.tabs([]);
   await s.answer();
   expect(s.asked).toEqual([]);
-  expect(s.whole).not.toHaveBeenCalled();
+  expect(s.reread).not.toHaveBeenCalled();
 });
 
 it('gives way to a whole answer for the same file', async () => {
@@ -180,7 +187,7 @@ it('gives way to a whole answer for the same file', async () => {
 
 it('wants parts only of images and PDFs, and only where the machine serves them', () => {
   const { parts } = setup();
-  expect(['/a.png', '/a.svg', '/a.pdf', '/a.ts'].map(parts.opens)).toEqual([
+  expect(['/a.png', '/a.svg', '/a.pdf', '/a.ts'].map((path) => parts.opens(path))).toEqual([
     true,
     true,
     true,
@@ -208,5 +215,106 @@ it('asks for fewer parts at once on a slow line, and for more when it is faster'
   await s.answer(7);
   expect(s.asked).toHaveLength(7);
   while (s.asked.length > 1) await s.answer();
-  expect(s.whole).not.toHaveBeenCalled();
+  expect(s.reread).not.toHaveBeenCalled();
+});
+
+const lose = async (s: ReturnType<typeof setup>, code: 'changed' | 'access') => {
+  s.asked.shift()?.answer({ ok: false, code, error: code });
+  await settled();
+};
+
+it('asks once more in parts for a file that changed on the way, and then for all of it', async () => {
+  const s = setup(1);
+  s.open('/work/a.png', bytesOf(3, 1));
+  await lose(s, 'changed');
+  s.arrive('/work/a.png', bytesOf(3, 2), 'v2');
+  await lose(s, 'changed');
+  expect(s.reread.mock.calls).toEqual([
+    ['/work/a.png', { auto: false, parts: true }],
+    ['/work/a.png', { auto: false, parts: false }],
+  ]);
+});
+
+it('goes on with a newer picture of an open file while another agent is shown', async () => {
+  const s = setup(1);
+  s.parts.tabs(['/work/a.png']);
+  s.open('/work/a.png', bytesOf(3, 1), 'v2', 1, true);
+  s.parts.tabs([]);
+  await s.answer();
+  await s.answer();
+  expect(s.shown()).toHaveLength(1);
+});
+
+it('goes on with a newer picture also when the agent is changed before its first part, or it changes again', async () => {
+  const s = setup(1);
+  s.parts.tabs(['/work/a.png']);
+  s.parts.opens('/work/a.png', true);
+  s.parts.tabs([]);
+  s.arrive('/work/a.png', bytesOf(2, 1), 'v2');
+  await lose(s, 'changed');
+  expect(s.reread.mock.calls).toEqual([['/work/a.png', { auto: true, parts: true }]]);
+  s.arrive('/work/a.png', bytesOf(2, 3), 'v3');
+  await lose(s, 'access');
+  expect(s.reread.mock.calls.at(-1)).toEqual(['/work/a.png', { auto: true, parts: false }]);
+});
+
+it('leaves a clicked file whose tab is closed before its first part, until it is opened again', async () => {
+  const s = setup(1);
+  s.parts.opens('/work/a.png');
+  s.parts.tabs(['/work/a.png']);
+  s.parts.tabs([]);
+  expect(s.arrive('/work/a.png', bytesOf(3, 1))).toBe(true);
+  expect(s.asked).toEqual([]);
+  expect(s.done).not.toHaveBeenCalled();
+  s.open('/work/a.png', bytesOf(3, 1));
+  expect(s.asked).toHaveLength(1);
+});
+
+it('brings a clicked file before one the app reads again, also when that comes later', async () => {
+  const s = setup(1);
+  s.open('/work/click.png', bytesOf(4, 1));
+  s.open('/work/again.png', bytesOf(4, 2), 'v1', 1, true);
+  while (s.asked.length) await s.answer();
+  expect(s.shown().map(({ path }) => path)).toEqual(['/work/click.png', '/work/again.png']);
+});
+
+it('keeps the parts that are on their way when the file is opened again', async () => {
+  const s = setup(2);
+  s.open('/work/a.png', bytesOf(3, 1), 'v1', 1, true);
+  expect(s.asked).toHaveLength(2);
+  s.open('/work/a.png', bytesOf(3, 1));
+  expect(s.asked).toHaveLength(2);
+  await s.answer();
+  await s.answer();
+  expect(s.shown()).toHaveLength(1);
+});
+
+it('does not take a long way for a slow line', async () => {
+  const s = setup(8);
+  s.open('/work/far.png', bytesOf(40, 1), 'v1', 1300);
+  expect(s.asked).toHaveLength(2);
+  s.pass(1300);
+  await s.answer();
+  await s.answer();
+  expect(s.asked.length).toBeGreaterThan(2);
+  const slow = setup(8);
+  slow.open('/work/slow.png', bytesOf(40, 1), 'v1', 2400);
+  expect(slow.asked).toHaveLength(1);
+});
+
+it('asks for no more parts at once than this app knows', () => {
+  const s = setup(500);
+  s.open('/work/a.png', bytesOf(40, 1));
+  expect(s.asked).toHaveLength(8);
+});
+
+it('keeps a newer picture that is on its way when the file is clicked and another agent is shown', async () => {
+  const s = setup(1);
+  s.parts.tabs(['/work/a.png']);
+  s.open('/work/a.png', bytesOf(3, 1), 'v2', 1, true);
+  s.parts.opens('/work/a.png');
+  s.parts.tabs([]);
+  s.arrive('/work/a.png', bytesOf(3, 1), 'v2');
+  while (s.asked.length) await s.answer();
+  expect(s.shown()).toHaveLength(1);
 });

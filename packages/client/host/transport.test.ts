@@ -2932,3 +2932,32 @@ it('opens a large image in parts only on a machine that serves them, and waits w
   expect(shown()).toHaveLength(1);
   s.transport.close();
 });
+
+it('asks for an image on a new connection once the list has told how, and not when its tab is closed', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const s = setup();
+  const at = (path: string) => qualify(machine, path);
+  const posts = () =>
+    s.received.mock.calls.flatMap(([{ post }]) => (post?.type === 'readFile' ? [post] : []));
+  const read = (path: string) => s.transport.post({ type: 'readFile', path: at(path) });
+  s.transport.post({ type: 'visible', ids: [sessionId] });
+  for (const path of ['/a.png', '/closed.png', '/a.md']) read(path);
+  s.transport.post({ type: 'watchFiles', paths: ['/a.png', '/a.md'].map(at) });
+  await vi.waitFor(() => expect(posts()).toEqual([{ type: 'readFile', path: '/a.md' }]));
+  const channel: Channel = s.received.mock.calls[0][1];
+  const state = { type: 'state', sessions: [{ id: 'one' }], fileParts: 8 };
+  await channel.send(JSON.stringify({ message: state }));
+  await vi.waitFor(() => expect(posts()).toHaveLength(2));
+  expect(posts()[1]).toEqual({ type: 'readFile', path: '/a.png', parts: true });
+
+  s.closeChannels();
+  s.received.mockClear();
+  await vi.advanceTimersByTimeAsync(1000);
+  read('/late.png');
+  await vi.waitFor(() => expect(s.received).toHaveBeenCalled());
+  expect(posts().some(({ path }) => path === '/late.png')).toBe(false);
+  await vi.advanceTimersByTimeAsync(2000);
+  await vi.waitFor(() => expect(posts()).toContainEqual({ type: 'readFile', path: '/late.png' }));
+  s.transport.close();
+});

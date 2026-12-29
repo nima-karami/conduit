@@ -20,9 +20,9 @@ export function createFilesPart(d: FilesPartDeps): ClientPart {
       if (!taken) throw new RpcFault('invalid', 'Unknown workbench message');
       return taken;
     },
-    call(name, args, reach) {
+    call(name, args, reach, reads) {
       if (!isFileCall(name)) return null;
-      return callFiles(files.calls(reach), name, args).then((result) => {
+      return callFiles(files.calls(reach, reads), name, args).then((result) => {
         // An upload and a file in parts have a call for each part, and nobody asks for a tree.
         const goesOn =
           name === 'readFileChunk' &&
