@@ -105,7 +105,7 @@ it('clips only the overlay top to bottom and removes all work when done', async 
   expect(dispose).toHaveBeenCalledOnce();
 });
 
-it.each(['keydown', 'pointerdown', 'click', 'wheel', 'scroll', 'selection'])(
+it.each(['keydown', 'pointerdown', 'click', 'wheel', 'selection'])(
   'ends the reveal on %s without consuming the event',
   async (type) => {
     await show('waiting');
@@ -125,6 +125,15 @@ it.each(['keydown', 'pointerdown', 'click', 'wheel', 'scroll', 'selection'])(
     if (type !== 'selection') expect(observed).toHaveBeenCalledOnce();
   },
 );
+
+it('goes on when the terminal scrolls by itself', async () => {
+  await show('waiting');
+  paint();
+  await show('output');
+  await act(async () => host.querySelector('textarea')?.dispatchEvent(new Event('scroll')));
+  expect(water()).not.toBeNull();
+  expect(cancel).not.toHaveBeenCalled();
+});
 
 it.each([
   { animationsEnabled: false, reduceMotion: false },
