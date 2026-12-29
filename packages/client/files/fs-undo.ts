@@ -111,3 +111,51 @@ export function applyRedo(state: FsUndoState): { state: FsUndoState; op: FsOp | 
   const op: FsOp = redo.shift() as FsOp;
   return { state: { undo: [...state.undo, op], redo }, op };
 }
+
+/**
+ * The window's file operations that can be undone. Undo and redo run one at a time: a second press would find the
+ * same operation while the first is still under way. Each changes the list as it is when it is done, which may
+ * have got another operation meanwhile.
+ */
+export function createUndoHistory(d: {
+  /** False when it failed, which the person has been told. */
+  run(actions: InverseAction[]): Promise<boolean>;
+  done(op: FsOp): void;
+  nothingTo(what: 'undo' | 'redo'): void;
+  /** Whether there is something to undo and to redo now. */
+  changed(can: { undo: boolean; redo: boolean }): void;
+}) {
+  let state: FsUndoState = { undo: [], redo: [] };
+  let last = Promise.resolve();
+  function become(next: FsUndoState) {
+    state = next;
+    d.changed({ undo: next.undo.length > 0, redo: next.redo.length > 0 });
+  }
+  async function step(what: 'undo' | 'redo') {
+    const { op } = what === 'undo' ? applyUndo(state) : applyRedo(state);
+    if (!op) return d.nothingTo(what);
+    const before = state;
+    const ok = await d.run(what === 'undo' ? invert(op) : redoActions(op));
+    const without = (ops: FsOp[]) => ops.filter((one) => one !== op);
+    const undo = without(state.undo);
+    const redo = without(state.redo);
+    // One that failed is not tried again. A new operation ends what could be redone.
+    if (ok && what === 'redo') undo.push(op);
+    else if (ok && state === before) redo.unshift(op);
+    become({ undo, redo });
+    if (ok) d.done(op);
+  }
+  const next = (what: 'undo' | 'redo') => {
+    const mine = last.then(() => step(what));
+    // One whose machine went away doesn't stop the next.
+    last = mine.catch(() => {});
+    return mine;
+  };
+  return {
+    record(op: FsOp) {
+      become(pushOp(state, op));
+    },
+    undo: () => next('undo'),
+    redo: () => next('redo'),
+  };
+}
