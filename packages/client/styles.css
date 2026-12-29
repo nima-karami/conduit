@@ -3438,6 +3438,12 @@ body.gh-resizing {
 .term-paused {
   background: color-mix(in srgb, var(--term-bg) 70%, transparent);
 }
+.term-reopens {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  background: var(--term-bg);
+}
 .term-paused__label {
   padding: 8px 14px;
   border-radius: var(--r-float);

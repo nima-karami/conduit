@@ -211,6 +211,8 @@ export function createTerminalHost(d: TerminalHostDeps) {
         return;
       }
       pane.viewed = false;
+      // It shows a live program now, so a later server treats it like any other.
+      pane.mode = 'run';
       // Before the history shows: the program is live, so what is typed under it must reach it.
       pane.generation = r.generation;
       if (r.prelude) writePaint(sessionId, r.prelude);

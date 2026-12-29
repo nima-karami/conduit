@@ -17,8 +17,14 @@ const gpu = vi.hoisted(() => {
     posted: [] as WebviewToHost[],
     listeners: new Set<(message: HostToWebview) => void>(),
     replayWrites: [] as (() => void)[],
+    written: [] as string[],
     resizeCallbacks: [] as (() => void)[],
-    term: null as { cols: number; rows: number; resize(cols: number, rows: number): void } | null,
+    term: null as {
+      cols: number;
+      rows: number;
+      resize(cols: number, rows: number): void;
+      _core: { _writeBuffer: { _innerWrite(): void } };
+    } | null,
     input: null as ((data: string) => void) | null,
     fontRefresh: undefined as (() => void) | undefined,
     fitCols: 100,
@@ -73,6 +79,13 @@ vi.mock('@xterm/xterm', () => ({
     cols = 80;
     rows = 24;
     modes = { bracketedPasteMode: false };
+    _core = {
+      _writeBuffer: {
+        _innerWrite() {
+          throw new TypeError('a line is missing');
+        },
+      },
+    };
     parser = {
       registerCsiHandler: () => ({ dispose() {} }),
       registerOscHandler: () => ({ dispose() {} }),
@@ -106,7 +119,8 @@ vi.mock('@xterm/xterm', () => ({
       gpu.state.input = listener;
       return { dispose() {} };
     }
-    write(_data: string, done?: () => void) {
+    write(data: string, done?: () => void) {
+      gpu.state.written.push(data);
       if (done) gpu.state.replayWrites.push(done);
     }
     onWriteParsed() {
@@ -122,7 +136,7 @@ vi.mock('@xterm/xterm', () => ({
           k in t
             ? (t as Record<string | symbol, unknown>)[k]
             : k === 'buffer'
-              ? { active: { viewportY: 0, baseY: 0, type: 'normal' } }
+              ? { active: { viewportY: 0, baseY: 0, type: 'normal', getLine: () => undefined } }
               : () => ({ dispose() {} }),
       });
     }
@@ -492,6 +506,98 @@ describe('TerminalPane sizing wiring', () => {
         expect.objectContaining({ sessionId: id, cols: 109, rows: 40 }),
       ]);
     } finally {
+      await h.close();
+    }
+  });
+
+  it('a terminal that broke is started again, and its program is not told that it closed', async () => {
+    const h = await mount();
+    const told = (type: string) => gpu.state.posted.filter((m) => m.type === type).length;
+    try {
+      const first = gpu.state.term;
+      expect(told('term:start')).toBe(1);
+      await act(async () => {
+        first?._core._writeBuffer._innerWrite();
+        await new Promise((done) => setTimeout(done, 20));
+      });
+      expect(gpu.state.term).not.toBe(first);
+      // A plain start would launch a program that ended just as its terminal broke.
+      expect(
+        gpu.state.posted.flatMap((m) => (m.type === 'term:start' ? [m.mode ?? 'run'] : [])),
+      ).toEqual(['run', 'view']);
+      expect(told('term:dispose')).toBe(0);
+    } finally {
+      await h.close();
+    }
+    expect(told('term:dispose')).toBe(1);
+  });
+
+  it('one that breaks while hidden and closes before it is shown still says that it closed', async () => {
+    const h = await mount();
+    const told = (type: string) => gpu.state.posted.filter((m) => m.type === type).length;
+    try {
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(0);
+      await act(async () => {
+        gpu.state.term?._core._writeBuffer._innerWrite();
+        await new Promise((done) => setTimeout(done, 20));
+      });
+      expect(told('term:start')).toBe(1);
+    } finally {
+      await h.close();
+    }
+    expect(told('term:dispose')).toBe(1);
+  });
+
+  it('nothing is kept for a broken terminal, and the next one shows all of it once', async () => {
+    const h = await mount();
+    const send = (data: string, replay?: { length: number }[]) =>
+      act(async () => {
+        for (const callback of gpu.state.listeners)
+          callback({ type: 'term:data', sessionId: id, data, ...(replay && { replay }) });
+      });
+    try {
+      gpu.state.written.length = 0;
+      await act(async () => {
+        gpu.state.term?._core._writeBuffer._innerWrite();
+        for (const callback of gpu.state.listeners)
+          callback({ type: 'term:data', sessionId: id, data: 'late' });
+        expect(gpu.state.written).toEqual([]);
+        await new Promise((done) => setTimeout(done, 20));
+      });
+      await send('on its way');
+      await send('all', [{ length: 3 }]);
+      await send(' and more', [{ length: 9 }]);
+      expect(gpu.state.written.filter(Boolean).join('|')).toMatch(
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: the reset is what is looked for.
+        /^on its way\|\x1bc\|(?!.*\x1bc).*all.* and more/s,
+      );
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('shows that it loads while a terminal that breaks again and again waits', async () => {
+    const h = await mount();
+    const loads = () =>
+      document.querySelector('.term-reopens + .term-connecting [aria-busy="true"]') !== null;
+    const breaks = (ms: number) =>
+      act(async () => {
+        gpu.state.term?._core._writeBuffer._innerWrite();
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await breaks(1);
+      expect(loads()).toBe(false);
+      const second = gpu.state.term;
+      await breaks(500);
+      expect(loads()).toBe(true);
+      expect(gpu.state.term).toBe(second);
+      await act(async () => vi.advanceTimersByTimeAsync(600));
+      expect(loads()).toBe(false);
+      expect(gpu.state.term).not.toBe(second);
+    } finally {
+      vi.useRealTimers();
       await h.close();
     }
   });
