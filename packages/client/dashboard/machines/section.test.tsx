@@ -1003,6 +1003,21 @@ describe('a machine’s page', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('a change is not taken back by a read that was asked for before it', async () => {
+    await show(at(MACHINES.workstation));
+    await click(named('Settings'));
+    const before = named('Start with the computer').getAttribute('aria-checked');
+    const late = Promise.withResolvers<void>();
+    calls.held.until = late.promise;
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    calls.held.until = null;
+    await click(named('Start with the computer'));
+    const after = named('Start with the computer').getAttribute('aria-checked');
+    expect(after).not.toBe(before);
+    await act(async () => late.resolve());
+    expect(named('Start with the computer').getAttribute('aria-checked')).toBe(after);
+  });
+
   it('remote access that went off without an answer is off', async () => {
     vi.useFakeTimers();
     const network = await show(at(MACHINES.workstation));

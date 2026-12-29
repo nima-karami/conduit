@@ -12,6 +12,7 @@ All notable user-facing changes to Conduit. Format follows
 - When you close a tab with **Save** and type while it is still saving, Conduit asks again instead of closing without the last words.
 - Undo and redo in Files run one after the other. Pressing **Undo** twice quickly undoes two steps, and a file you create meanwhile can still be undone.
 - A preference you change while Conduit is still starting no longer flips back.
+- A machine's settings no longer show the old value for a while after you change one.
 - When Conduit has to start its background service, your sessions often show about a quarter of a second sooner. Before, Conduit could look for the service just before it was ready, and then waited half a second to look again.
 - The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
 - The moving icons in the Agents list no longer start over when an agent moves up or down in the list.
