@@ -2192,6 +2192,8 @@ it.each(['no_access', 'remote_off'] as const)(
     expect(unsent(s).join('')).toBe('kept');
     s.received.mockClear();
     letsIn(s);
+    // The answer to the question that the refusal made this window ask the Cloud.
+    s.transport.refresh(shared());
     await vi.advanceTimersByTimeAsync(5000);
     const asked = s.received.mock.calls.map(([m]) => m.t ?? m.post.type);
     expect(asked).toEqual(expect.arrayContaining(['attach', 'visible', 'changes:subscribe']));
@@ -2819,6 +2821,40 @@ async function switchedOff(code: 'remote_off' | 'no_access' = 'remote_off') {
 const repo: WebviewToHost = { type: 'openRepo', path: qualify(machine, '/w'), agentId: 'shell' };
 const sentTo = (s: ReturnType<typeof setup>) =>
   s.received.mock.calls.map(([body]) => body.post?.type ?? body.call);
+it.each([
+  ['is off', 'remote_off', true, 1],
+  ['is off, at the first try', 'remote_off', false, 1],
+  ['has no access for them, after it had let them in', 'no_access', true, 40],
+  ['has no access for them, at the first try', 'no_access', false, 12],
+] as const)(
+  'a machine that says it %s is not dialled more often for views that go on asking',
+  async (_label, code, letInBefore, most) => {
+    vi.useFakeTimers();
+    const s = letInBefore ? await switchedOff(code) : setup();
+    s.open.mockRejectedValue(new ChannelClosed(code));
+    if (!letInBefore) s.transport.refresh(shared());
+    const calls = s.transport.calls(machine);
+    const views = () => {
+      s.transport.post({ type: 'visible', ids: [sessionId] });
+      s.transport.post({ type: 'readDir', path: qualify(machine, '/w'), auto: true });
+      void calls.folders.list({ path: null, hidden: false });
+      void calls.machine.settings().catch(() => {});
+      void calls.config({ op: 'launchers.get' });
+      void calls.permissions({ op: 'native.get' });
+    };
+    for (let second = 0; second < 600; second += 2) {
+      views();
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(s.open.mock.calls.length).toBeLessThanOrEqual(most);
+    // News of the machine is another matter.
+    const before = s.open.mock.calls.length;
+    s.transport.refresh(shared());
+    await vi.advanceTimersByTimeAsync(1);
+    if (code === 'remote_off') expect(s.open).toHaveBeenCalledTimes(before + 1);
+    s.transport.close();
+  },
+);
 it('sends New agent to a machine that had said it was off', async () => {
   const s = await switchedOff();
   s.transport.post(repo);
@@ -3166,6 +3202,8 @@ describe('a code that is answered once and never again', () => {
       letsIn(s);
       terminal.close(code);
       workbench.close(code);
+      await vi.advanceTimersByTimeAsync(1000);
+      s.transport.refresh(shared());
       await vi.advanceTimersByTimeAsync(10 * 60_000);
       const asked = s.received.mock.calls.map(([m]) => m.t ?? m.post?.type);
       expect(asked).toEqual(expect.arrayContaining(['attach', 'visible']));

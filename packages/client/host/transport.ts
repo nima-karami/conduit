@@ -355,6 +355,7 @@ export function createTransport({
     if (state) deliver(state, machine);
   }
   function hangUp(machine: string) {
+    resting.delete(machine);
     wasIn.delete(machine);
     forget(machine);
     background.delete(machine);
@@ -459,6 +460,7 @@ export function createTransport({
   function revoke(machine: string, code: 'no_access' | 'remote_off' = 'no_access') {
     if (revoked.has(machine)) return;
     revoked.set(machine, code);
+    resting.delete(machine);
     wasIn.delete(machine);
     asking.delete(machine);
     background.delete(machine);
@@ -481,10 +483,18 @@ export function createTransport({
   /** Those of them that had let the person in. Whoever was at work there is not left waiting for a change. */
   const wasIn = new Set<string>();
   /**
+   * Machines that are asked again only at news of them, or for a person: never because a view repeats its question.
+   * With what they said, for whoever asks meanwhile.
+   */
+  const resting = new Map<string, NetworkErrorCode>();
+  const whyNot = (machine: string) =>
+    revoked.get(machine) ?? resting.get(machine) ?? offlineReason();
+  /**
    * A machine hears of new access from the Cloud a little later than the person who was given it. While the
    * directory lets them in, a first refusal is taken for that, and the machine is asked again. After a while
    * it is asked only when something changes, or now and then where the person had been let in: a machine that has
-   * just started or slept can say no for a while. What was on screen stays, and nothing newer comes.
+   * just started or slept can say no for a while. What was on screen stays, and nothing newer comes. "Off" is a
+   * setting of the machine itself, so no time makes it ask again: turning it on is news in the directory.
    */
   function notHeardYet(machine: string, unsure: Unsure, code: NetworkErrorCode) {
     if (!refusing.has(machine)) askDirectory?.();
@@ -496,11 +506,12 @@ export function createTransport({
       if (split(key).machine === machine) request.lastFailure = code;
     // Said as plainly as this, a click has its answer now. The machine is asked again all the same.
     if (code === 'remote_off') failOpening(machine, code);
-    if (Date.now() - refusal.since >= HEARD_MS) {
-      if (back) schedule(machine, retry);
+    if (code === 'remote_off' || Date.now() - refusal.since >= HEARD_MS) {
+      if (back && code !== 'remote_off') schedule(machine, retry);
       else {
         cancel(machine);
         retry.add(machine);
+        resting.set(machine, word);
       }
       const unsaid = !refusal.told && visibleAt(machine).length > 0;
       refusal.told = true;
@@ -535,7 +546,8 @@ export function createTransport({
   function personAsks(machine: string, session?: string) {
     if (!knownAccess(machine, session)) return;
     revoked.delete(machine);
-    if (wasIn.has(machine)) cancel(machine);
+    resting.delete(machine);
+    if (refusing.has(machine)) cancel(machine);
   }
   function canDial(machine: string) {
     return (!machineAccess.has(machine) && sessionAccess.has(machine)) || online(machine);
@@ -570,7 +582,7 @@ export function createTransport({
     let session = sessions.get(machine);
     if (!session) {
       // It said no a moment ago. Its next turn comes by itself, or when a person asks.
-      if (wasIn.has(machine) && timers.has(machine)) return;
+      if (resting.has(machine) || (refusing.has(machine) && timers.has(machine))) return;
       known.add(machine);
       let previousRefusal: string | undefined;
       let reported = false;
@@ -816,6 +828,7 @@ export function createTransport({
       for (const [id, up] of availability) {
         known.add(id);
         revoked.delete(id);
+        resting.delete(id);
         if (up !== false) offline.delete(id);
         else presence(id, false);
       }
@@ -855,6 +868,7 @@ export function createTransport({
   }
   function presence(machine: string, up: boolean) {
     if (up) {
+      resting.delete(machine);
       if (offline.delete(machine)) refusing.delete(machine);
       refresh();
     } else {
@@ -876,6 +890,7 @@ export function createTransport({
     if (peer.state() === 'online') refresh();
     else {
       refusing.clear();
+      resting.clear();
       for (const session of sessions.values()) session.close(code);
     }
     for (const key of held) if (terminalRetry.has(key)) holdTerminal(key);
@@ -1206,7 +1221,7 @@ export function createTransport({
         if (!revoked.has(machine)) terminalRetry.add(key);
         terminal?.(key, {
           t: 'refused',
-          error: revoked.get(machine) ?? offlineReason(),
+          error: whyNot(machine),
         });
         return;
       }
@@ -1214,7 +1229,7 @@ export function createTransport({
     if (session && message.type === 'openRepo') return launch(machine, session, message);
     const request = awaitAnswer(machine, input, message);
     if (session) return session.post(message);
-    const code = revoked.get(machine) ?? offlineReason();
+    const code = whyNot(machine);
     const why = reason(code);
     // Only here is it certain that the answer never left.
     if (input.type === 'mcp:requestAnswer') {
@@ -1276,7 +1291,7 @@ export function createTransport({
         const session = machine === null ? undefined : remote(machine);
         return session
           ? session.invoke(name, args)
-          : Promise.reject(new ChannelClosed((machine && revoked.get(machine)) || offlineReason()));
+          : Promise.reject(new ChannelClosed(machine ? whyNot(machine) : offlineReason()));
       });
     },
     control(
