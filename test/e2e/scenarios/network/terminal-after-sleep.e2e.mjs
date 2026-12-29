@@ -13,6 +13,8 @@ import { publishedAgent, twoEngines } from '../../helpers/two-engines.mjs';
 
 // Longer than the relay, a ping or a call waits. The admission is ended by hand: it lasts five minutes.
 const ASLEEP_MS = 45_000;
+// Longer than the half minute in which a refusal passes for access that is not known yet.
+const REFUSED_MS = 60_000;
 
 let code = 0;
 try {
@@ -77,6 +79,21 @@ try {
           process.kill(pid, 'SIGCONT');
         }
         await comesBack('sleep');
+
+        phase('the app sleeps, and the machine refuses it for a while after the line is back');
+        process.kill(pid, 'SIGSTOP');
+        try {
+          await new Promise((resolve) => setTimeout(resolve, ASLEEP_MS));
+          endAdmission();
+          cloud.unknownToMachines(devices[0].id);
+        } finally {
+          process.kill(pid, 'SIGCONT');
+        }
+        assert(await pollUntil(() => paused.count(), 60_000), 'The machine did not refuse');
+        await new Promise((resolve) => setTimeout(resolve, REFUSED_MS));
+        assert(await paused.count(), 'The terminal came back while the machine refused it');
+        cloud.unknownToMachines(null);
+        await comesBack('refused');
       }
     },
     { cloudOptions: { closesExpired: false } },
