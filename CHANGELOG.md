@@ -16,6 +16,8 @@ All notable user-facing changes to Conduit. Format follows
 - In Files, a file or folder you had just made or renamed could vanish for a moment and come back, so a click or drag could land on the wrong row.
 - A terminal on another machine opens at the size of your window. Before, it opened at that machine's size and changed a moment later, so an agent's input box folded and letters typed in that moment were hidden. The machine that runs the terminal needs this version.
 - Agents at work no longer turn idle for a moment, and change places in the list, when Conduit's background service restarts. An agent that has stopped meanwhile turns idle once.
+- On a slower computer, open terminals stay open when Conduit's background service restarts. Before, they could show **Session not running** for a moment and were then opened again.
+- An agent just opened on another machine shows that machine's name at once, in the list and under **Move under…**. Before, it looked like one on this computer for a moment.
 
 ## [0.85.4] — 2026-12-29
 
