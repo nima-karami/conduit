@@ -462,18 +462,37 @@ export function installBrowserShell(version: string, options: BrowserServices = 
       (event.key !== settings.key && event.key !== null)
     )
       return;
-    const next = settings.load();
-    if (next.osAttention !== initialSettings.osAttention) {
+    const { osAttention } = settings.load();
+    if (osAttention !== initialSettings.osAttention) {
       notificationRequest = undefined;
       notificationAttempted = false;
+      initialSettings = { ...initialSettings, osAttention };
     }
-    initialSettings = next;
     refreshNotifications();
-    emitBrowserState();
   };
+  let disposed = false;
+  let permissionStatus: PermissionStatus | undefined;
+  async function watchNotificationPermission() {
+    let status: PermissionStatus | undefined;
+    try {
+      status = await globalThis.navigator?.permissions?.query?.({ name: 'notifications' });
+    } catch {
+      // Focus still refreshes permission in browsers that reject this Permissions API query.
+      return;
+    }
+    if (!status || disposed) return;
+    permissionStatus = status;
+    status.addEventListener('change', refreshNotifications);
+    refreshNotifications();
+  }
   if (settings.key) globalThis.window?.addEventListener('storage', syncSettings);
-  if (options.notifications) globalThis.window?.addEventListener('focus', refreshNotifications);
+  if (options.notifications) {
+    globalThis.window?.addEventListener('focus', refreshNotifications);
+    void watchNotificationPermission();
+  }
   return () => {
+    disposed = true;
+    permissionStatus?.removeEventListener('change', refreshNotifications);
     if (settings.key) globalThis.window?.removeEventListener('storage', syncSettings);
     if (options.notifications)
       globalThis.window?.removeEventListener('focus', refreshNotifications);

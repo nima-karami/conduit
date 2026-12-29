@@ -185,7 +185,7 @@ it('refuses remote shell identifiers with a message', async () => {
   expect(listener).toHaveBeenCalledTimes(2);
 });
 async function browserNotifications(
-  permission: NotificationPermission | 'unsupported' = 'default',
+  permission: () => NotificationPermission | 'unsupported' = () => 'default',
   stored = false,
 ) {
   const window = new EventTarget();
@@ -199,18 +199,21 @@ async function browserNotifications(
   const settings = browserSettings('person');
   settings.save({ ...settings.load(), osAttention: stored });
   const request = vi.fn<() => Promise<NotificationPermission>>();
-  const notifications = createBrowserNotifications(() => permission, request, vi.fn());
+  const notifications = createBrowserNotifications(permission, request, vi.fn());
   const bridge = await import('../bridge');
   const dispose = bridge.installBrowserShell('1.0', { person: 'person', notifications });
   const storageEvent = (key: string | undefined) =>
     window.dispatchEvent(Object.assign(new Event('storage'), { key, storageArea: storage }));
-  return { bridge, request, settings, dispose, storageEvent };
+  return { bridge, request, settings, dispose, storageEvent, window };
 }
 
 it.each(['granted', 'default', 'denied', 'unsupported'] as const)(
   'restores saved opt-in with %s permission without prompting or rewriting it',
   async (permission) => {
-    const { bridge, request, settings, dispose } = await browserNotifications(permission, true);
+    const { bridge, request, settings, dispose } = await browserNotifications(
+      () => permission,
+      true,
+    );
     expect(bridge.browserNotificationState()).toBe(
       permission === 'granted' ? 'on' : permission === 'default' ? 'off' : 'blocked',
     );
@@ -223,7 +226,10 @@ it.each(['granted', 'default', 'denied', 'unsupported'] as const)(
 it.each(['denied', 'default', 'failed', 'granted'] as const)(
   'settles and saves the switch after a %s response',
   async (permission) => {
-    const { bridge, request, settings, dispose } = await browserNotifications('default', true);
+    const { bridge, request, settings, dispose } = await browserNotifications(
+      () => 'default',
+      true,
+    );
     if (permission === 'failed') request.mockRejectedValue(new Error('Request failed'));
     else request.mockResolvedValue(permission);
     await bridge.toggleBrowserNotifications();
@@ -242,7 +248,10 @@ it.each(['denied', 'default', 'failed', 'granted'] as const)(
 );
 
 it('saves off for an unsupported browser without making a request', async () => {
-  const { bridge, request, settings, dispose } = await browserNotifications('unsupported', true);
+  const { bridge, request, settings, dispose } = await browserNotifications(
+    () => 'unsupported',
+    true,
+  );
   await bridge.toggleBrowserNotifications();
   expect(bridge.browserNotificationState()).toBe('blocked');
   expect(settings.load().osAttention).toBe(false);
@@ -271,17 +280,85 @@ it.each([false, true])(
 );
 
 it('applies another tab’s changes for the same person without asking for permission', async () => {
-  const { bridge, request, settings, dispose, storageEvent } = await browserNotifications();
+  const { bridge, request, settings, dispose, storageEvent } = await browserNotifications(
+    () => 'granted',
+  );
+  const listener = vi.fn();
+  const unsubscribe = bridge.subscribe(listener);
   settings.save({ ...settings.load(), osAttention: true, wordWrap: true });
   storageEvent(browserSettings('someone-else').key);
   expect(bridge.initialSettings.osAttention).toBe(false);
   expect(bridge.initialSettings.wordWrap).toBe(false);
   storageEvent(settings.key);
   expect(bridge.initialSettings.osAttention).toBe(true);
-  expect(bridge.initialSettings.wordWrap).toBe(true);
-  expect(bridge.browserNotificationState()).toBe('off');
+  expect(bridge.initialSettings.wordWrap).toBe(false);
+  expect(bridge.browserNotificationState()).toBe('on');
+  expect(listener).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+  bridge.post({
+    type: 'updateSettings',
+    settings: { ...bridge.initialSettings, sidebarCollapsed: true },
+    changed: ['sidebarCollapsed'],
+  });
+  expect(settings.load()).toMatchObject({
+    osAttention: true,
+    wordWrap: true,
+    sidebarCollapsed: true,
+  });
+  unsubscribe();
+  dispose();
+});
+
+it('updates the switch on permission changes and removes the listener on dispose', async () => {
+  const status = new EventTarget();
+  const remove = vi.spyOn(status, 'removeEventListener');
+  const query = vi.fn(async () => status);
+  vi.stubGlobal('navigator', { permissions: { query } });
+  let permission: NotificationPermission = 'granted';
+  const { bridge, request, dispose } = await browserNotifications(() => permission, true);
+  expect(query).toHaveBeenCalledWith({ name: 'notifications' });
+  expect(bridge.browserNotificationState()).toBe('on');
+  permission = 'denied';
+  status.dispatchEvent(new Event('change'));
+  expect(bridge.browserNotificationState()).toBe('blocked');
+  permission = 'granted';
+  status.dispatchEvent(new Event('change'));
+  expect(bridge.browserNotificationState()).toBe('on');
   expect(request).not.toHaveBeenCalled();
   dispose();
+  expect(remove).toHaveBeenCalledWith('change', expect.any(Function));
+});
+
+it.each(['unavailable', 'rejected'] as const)(
+  'refreshes on focus when the permissions query is %s',
+  async (kind) => {
+    const query = vi.fn().mockRejectedValue(new Error('Permissions query unavailable'));
+    const permissions = vi.fn(() => (kind === 'unavailable' ? undefined : { query }));
+    vi.stubGlobal('navigator', Object.defineProperty({}, 'permissions', { get: permissions }));
+    let permission: NotificationPermission = 'granted';
+    const { bridge, request, dispose, window } = await browserNotifications(() => permission, true);
+    expect(permissions).toHaveBeenCalled();
+    expect(query).toHaveBeenCalledTimes(kind === 'rejected' ? 1 : 0);
+    permission = 'denied';
+    window.dispatchEvent(new Event('focus'));
+    expect(bridge.browserNotificationState()).toBe('blocked');
+    expect(request).not.toHaveBeenCalled();
+    dispose();
+  },
+);
+
+it('never attaches a permission listener if its query resolves after disposal', async () => {
+  const answer = Promise.withResolvers<EventTarget>();
+  const query = vi.fn(() => answer.promise);
+  vi.stubGlobal('navigator', { permissions: { query } });
+  const { dispose } = await browserNotifications();
+  expect(query).toHaveBeenCalledWith({ name: 'notifications' });
+  const status = new EventTarget();
+  const add = vi.spyOn(status, 'addEventListener');
+  dispose();
+  answer.resolve(status);
+  await answer.promise;
+  expect(add).not.toHaveBeenCalled();
 });
 it('routes every Library operation to the selected workbench', async () => {
   const { bridge, local, invoke } = await setup();

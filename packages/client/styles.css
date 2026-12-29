@@ -6871,6 +6871,9 @@ body.gh-resizing {
   font-size: calc(11.5px * var(--font-scale));
   color: var(--text-dim);
 }
+.set__desc:has(> .set__notification-status:empty) {
+  position: absolute;
+}
 .set__control {
   flex: 0 0 auto;
   display: flex;

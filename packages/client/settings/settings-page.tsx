@@ -1795,7 +1795,7 @@ function General({
             hint={CHROME_STR.settings.osAttention(mac)}
             status={
               notification !== undefined && (
-                <span role="status">
+                <span className="set__notification-status" role="status">
                   {notification === 'blocked' ? CHROME_STR.settings.notificationsBlocked : ''}
                 </span>
               )
