@@ -20,6 +20,7 @@ All notable user-facing changes to Conduit. Format follows
 - In the branch menu, **Enter** switches to the branch you chose, also when the list changes just before.
 - Agent settings, such as the default agent, no longer flip back for a moment after you change them.
 - A machine that goes offline while the list of machines loads no longer shows as online.
+- When a timed message goes out while you edit it, the dialog says so, and offers to send it again instead of saving.
 - When Conduit has to start its background service, your sessions often show about a quarter of a second sooner. Before, Conduit could look for the service just before it was ready, and then waited half a second to look again.
 - The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
 - The moving icons in the Agents list no longer start over when an agent moves up or down in the list.
