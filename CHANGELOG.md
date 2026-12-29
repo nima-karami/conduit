@@ -47,6 +47,10 @@ All notable user-facing changes to Conduit. Format follows
 - The load and icons of your machines, and the list of Library changes to approve, no longer stay missing after one request that failed. An agent on a machine that needed an update comes back within five minutes of it.
 - Conduit in the browser now has a **Reload** button when it could not connect. An invite that is over or declined has a button to open Conduit, and after too many wrong codes you can try again on the same page. The view you last had open is saved again if saving it failed.
 - Conduit's background service no longer stops when a language server or another program can't be started, for example because the computer has too many files open. Code help then shows that its server stopped.
+- A short piece of a program's output can no longer take up gigabytes of memory, or hold up Conduit's background service.
+- Conduit no longer stops when a terminal with long lines is resized.
+- A full-screen program, such as an editor, Claude Code or Codex, keeps all its rows when you change the size of the window. Before, its terminal could show wrong lines or stop until you opened the window again.
+- A terminal that can no longer draw is opened again by itself, with the text that Conduit has kept of it. What you had selected and how far you had scrolled up are lost then.
 
 ## [0.85.5] — 2026-12-29
 

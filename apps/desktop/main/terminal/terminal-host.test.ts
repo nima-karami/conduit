@@ -575,6 +575,15 @@ describe('terminal-host', () => {
       expect(r.attaches).toHaveLength(1);
     });
 
+    it('a view that attached to a live program starts like any other with the next server', async () => {
+      const r = rig([live(), live()]);
+      await r.host.start(VIEW);
+      r.attaches[0].events.closed('disconnected', null, true);
+      r.host.serverConnected();
+      await flush();
+      expect(r.params).toEqual([{ sessionId: 's1', mode: 'view' }, { sessionId: 's1' }]);
+    });
+
     it('a view pane mounted while down asks for a view on serverConnected', async () => {
       const r = rig([viewed(7)], { connected: false });
       r.setViews([exited]);
