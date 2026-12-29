@@ -16,7 +16,7 @@ import {
 } from 'react';
 import { paletteKey } from '../appearance/themes';
 import { clipboardPathText } from '../files/clipboard-paths';
-import { LogoWaiting } from '../loading/loading';
+import { TerminalWater } from '../loading/terminal-water';
 import '@xterm/xterm/css/xterm.css';
 import type { DisplayFacts } from '@conduit/workspace/contracts/frames';
 import { split } from '@conduit/workspace/contracts/machine-id';
@@ -383,6 +383,7 @@ export function TerminalPane({
   const visibleRef = useRef(visible);
   /** Something of this terminal is on the screen already. */
   const drawnRef = useRef(false);
+  const [attach, setAttach] = useState<{ id: string; reveal: boolean } | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const { settings, update } = useSettings();
   const palette = paletteKey(settings);
@@ -1245,11 +1246,21 @@ export function TerminalPane({
             });
           });
         } else writer.inOrder(() => writeAndStick(data));
+        if (!drawnRef.current)
+          setAttach((before) =>
+            before?.id === sessionId ? before : { id: sessionId, reveal: !!data },
+          );
         drawnOnce();
+      } else if (msg.type === 'term:attach-complete' && msg.sessionId === sessionId) {
+        // A silent program or an attach failure may never send xterm bytes.
+        setAttach((before) =>
+          msg.attached && before?.id === sessionId ? before : { id: sessionId, reveal: false },
+        );
       } else if (msg.type === 'term:size' && msg.sessionId === sessionId) {
         applyTerminalGrid(replayRef.current, msg, serverGrid);
         scheduleFactsAfterFit();
       } else if (msg.type === 'term:exit' && msg.sessionId === sessionId) {
+        setAttach({ id: sessionId, reveal: false });
         const { code } = msg;
         writer.exit(() =>
           writeAndStick(`\r\n\x1b[2m[process exited with code ${code}]\x1b[0m\r\n`),
@@ -1773,6 +1784,16 @@ export function TerminalPane({
   );
   const [mountedPhoneInput, mountPhoneInput] = useState(phone && visible);
   if (phone && visible && !mountedPhoneInput) mountPhoneInput(true);
+  const attached = attach?.id === sessionId ? attach : null;
+  const waterPhase =
+    !visible ||
+    exited ||
+    (attached && !attached.reveal) ||
+    (paused !== null && paused !== CONNECTING)
+      ? 'off'
+      : attached
+        ? 'output'
+        : 'waiting';
   return (
     <div className="termpane-wrap">
       {visible && split(sessionId).machine !== null && <TerminalViewAccess sessionId={sessionId} />}
@@ -1863,11 +1884,7 @@ export function TerminalPane({
         ready={paused === null && !needsControl}
         onSent={focusTerminal}
       />
-      {paused === CONNECTING && (
-        <div className="term-connecting">
-          <LogoWaiting label={CONNECTING} />
-        </div>
-      )}
+      <TerminalWater key={sessionId} phase={waterPhase} terminal={termRef} />
       {paused !== null && paused !== CONNECTING && (
         <div className="term-paused" role="status">
           <span className="term-paused__label">{paused}</span>

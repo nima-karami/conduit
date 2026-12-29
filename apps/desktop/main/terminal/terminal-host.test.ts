@@ -227,6 +227,11 @@ describe('terminal-host', () => {
     const started = r.host.start(START);
     r.host.show('s1', 'CANT');
     await started;
+    expect(r.sent.at(-1)).toEqual({
+      type: 'term:attach-complete',
+      sessionId: 's1',
+      attached: false,
+    });
     r.host.show('s1', 'LATER');
     expect(r.trace.filter((t) => !t.startsWith('notify'))).toEqual([
       'call:sessions.start',
@@ -244,6 +249,23 @@ describe('terminal-host', () => {
     expect(r.trace.filter((t) => !t.startsWith('notify'))).toEqual([
       'call:sessions.start',
       'data:CANT',
+    ]);
+  });
+
+  it('settles presentation after a silent attach or a link failure without writing bytes', async () => {
+    const silent = rig([live()], { firstPaint: '' });
+    await silent.host.start(START);
+    expect(silent.sent).toEqual([
+      { type: 'term:attach-complete', sessionId: 's1', attached: true },
+    ]);
+    const failed = rig([live()], {
+      attachWaitsFor: async () => {
+        throw new Error('no observer link');
+      },
+    });
+    await failed.host.start(START);
+    expect(failed.sent).toEqual([
+      { type: 'term:attach-complete', sessionId: 's1', attached: false },
     ]);
   });
 
@@ -552,6 +574,7 @@ describe('terminal-host', () => {
       await r.host.start(VIEW);
       expect(r.sent).toEqual([
         { type: 'term:data', sessionId: 's1', data: '\r\n\x1b[2m[process exited]\x1b[0m\r\n' },
+        { type: 'term:attach-complete', sessionId: 's1', attached: false },
       ]);
     });
 

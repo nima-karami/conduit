@@ -38,6 +38,7 @@ const EVENTS = [
   'showNeedsYou',
   'state',
   'suppressAutoSwitch',
+  'term:attach-complete',
   'term:control',
   'term:data',
   'term:exit',

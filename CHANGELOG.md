@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Changed
 
+- While a terminal connects, still water in the shape of its lines shows where the output will appear.
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
 
 ### Fixed
