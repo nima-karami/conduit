@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { type SessionAddress, sessionAddress } from './directory';
 import { fileChange } from './library';
 import { attachmentManifest, attachmentPart } from './message-attachments';
@@ -8,35 +8,35 @@ import { id, name, time } from './result';
 export const TASK_CHAIN_MAX = 8;
 export const task = z.strictObject({
   id,
-  chain: z
-    .array(sessionAddress)
-    .min(1)
-    .max(TASK_CHAIN_MAX)
-    .refine(
+  chain: z.array(sessionAddress).check(
+    z.minLength(1),
+    z.maxLength(TASK_CHAIN_MAX),
+    z.refine(
       (chain) => new Set(chain.map((s) => `${s.machine}/${s.session}`)).size === chain.length,
       'a session appears once in a chain',
     ),
+  ),
   state: z.enum(['active', 'done', 'cancelled']),
 });
 export type Task = z.infer<typeof task>;
 
 /** As sent, in JSON: a character can take up to six bytes there. A whole call has to fit in 2 MiB. */
 const TEXT_BYTES = 1.5 * 1024 * 1024;
-const text = z
-  .string()
-  .max(1024 * 1024)
-  .refine(
+const text = z.string().check(
+  z.maxLength(1024 * 1024),
+  z.refine(
     (value) => new TextEncoder().encode(JSON.stringify(value)).length <= TEXT_BYTES,
     'The text is too long',
-  );
-const parentTask = z.union([id, z.literal('none')]).optional();
+  ),
+);
+const parentTask = z.optional(z.union([id, z.literal('none')]));
 export const openSessionArgs = z.strictObject({
-  path: z.string().min(1).max(32_768),
-  agent: z.string().min(1).max(64),
-  model: z.string().max(64).optional(),
-  label: name.optional(),
-  message: text.optional(),
-  space: id.optional(),
+  path: z.string().check(z.minLength(1), z.maxLength(32_768)),
+  agent: z.string().check(z.minLength(1), z.maxLength(64)),
+  model: z.optional(z.string().check(z.maxLength(64))),
+  label: z.optional(name),
+  message: z.optional(text),
+  space: z.optional(id),
 });
 export type OpenSessionArgs = z.infer<typeof openSessionArgs>;
 
@@ -54,19 +54,19 @@ export type RoutedTool = z.infer<typeof routedTool>;
 export const agentCall = z.strictObject({
   /** The same id again returns the first outcome. */
   id,
-  task: task.nullable(),
+  task: z.nullable(task),
   from: sessionAddress,
   body: z.discriminatedUnion('tool', [
     z.strictObject({
       tool: z.literal('open_session'),
       args: openSessionArgs,
-      confirmed: z.array(id).max(1000).optional(),
+      confirmed: z.optional(z.array(id).check(z.maxLength(1000))),
     }),
     z.strictObject({
       tool: z.literal('send_message'),
       to: sessionAddress,
       text,
-      attachments: z.strictObject({ expiresAt: time, files: attachmentManifest }).optional(),
+      attachments: z.optional(z.strictObject({ expiresAt: time, files: attachmentManifest })),
     }),
     z.strictObject({
       tool: z.literal('send_message_part'),
@@ -93,53 +93,53 @@ export type CallOutcome =
   | { ok: true; value: unknown }
   | { ok: false; error: NetworkErrorCode; message: string };
 
-const libraryPath = z.string().min(1).max(1024);
+const libraryPath = z.string().check(z.minLength(1), z.maxLength(1024));
 /** What the agent itself passes. The engine fills the chain; an unknown field is refused. */
 export const agentToolArgs = {
-  open_session: openSessionArgs.extend({
-    machine: z.string().max(128).optional(),
+  open_session: z.extend(openSessionArgs, {
+    machine: z.optional(z.string().check(z.maxLength(128))),
     parentTask,
-    requestId: id.optional(),
+    requestId: z.optional(id),
   }),
-  send_message: z.strictObject({ parentTask, requestId: id.optional() }),
+  send_message: z.strictObject({ parentTask, requestId: z.optional(id) }),
   submit_worker_report: z.strictObject({ task: id, text, requestId: id }),
   cancel_task: z.strictObject({ task: id }),
   browse_library: z.strictObject({
-    network: name.optional(),
-    collection: name.optional(),
-    path: libraryPath.optional(),
-    cursor: z.string().max(256).optional(),
+    network: z.optional(name),
+    collection: z.optional(name),
+    path: z.optional(libraryPath),
+    cursor: z.optional(z.string().check(z.maxLength(256))),
   }),
   search_library: z.strictObject({
-    network: name.optional(),
-    query: z.string().trim().min(1).max(256),
-    collection: name.optional(),
-    kind: z.enum(['skill', 'instructions', 'doc', 'folder']).optional(),
+    network: z.optional(name),
+    query: z.string().check(z.trim(), z.minLength(1), z.maxLength(256)),
+    collection: z.optional(name),
+    kind: z.optional(z.enum(['skill', 'instructions', 'doc', 'folder'])),
   }),
   read_library: z.strictObject({
-    network: name.optional(),
+    network: z.optional(name),
     path: libraryPath,
-    offset: z.int().nonnegative().optional(),
-    limit: z.int().min(1).max(2000).optional(),
+    offset: z.optional(z.int().check(z.nonnegative())),
+    limit: z.optional(z.int().check(z.gte(1), z.lte(2000))),
   }),
   /** `version` is what the read tools returned: the version the change was made against. */
   submit_library_proposal: z.strictObject({
-    network: name.optional(),
+    network: z.optional(name),
     version: time,
-    files: z.array(fileChange).min(1).max(4096),
-    reason: z.string().trim().min(1).max(2000),
+    files: z.array(fileChange).check(z.minLength(1), z.maxLength(4096)),
+    reason: z.string().check(z.trim(), z.minLength(1), z.maxLength(2000)),
     requestId: id,
   }),
   /** Only for when a person asks about friction. */
   read_friction: z.strictObject({
-    network: name.optional(),
-    before: id.optional(),
-    handled: z.boolean().optional(),
+    network: z.optional(name),
+    before: z.optional(id),
+    handled: z.optional(z.boolean()),
   }),
   record_friction: z.strictObject({
-    what: z.string().trim().min(1).max(4000),
-    project: name.optional(),
-    causes: z.string().max(4000).optional(),
+    what: z.string().check(z.trim(), z.minLength(1), z.maxLength(4000)),
+    project: z.optional(name),
+    causes: z.optional(z.string().check(z.maxLength(4000))),
     requestId: id,
   }),
 } as const;
@@ -153,7 +153,7 @@ export const sealedMail = z.strictObject({
   to: id,
   keySerial: id,
   expiresAt: time,
-  sealed: z.string().max(3 * 1024 * 1024),
+  sealed: z.string().check(z.maxLength(3 * 1024 * 1024)),
 });
 export type SealedMail = z.infer<typeof sealedMail>;
 export type { SessionAddress };

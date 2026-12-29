@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { grant, invitePreview, level, resource, role, roleDraft } from './access';
 import {
   connection,
@@ -28,26 +28,28 @@ import { compactJws, digest, id, name, sessionId, snapshotJws, time } from './re
 import { sealedMail } from './tasks';
 
 const none = z.strictObject({});
-const assertion = z.strictObject({ assertion: webauthnJson.optional() });
+const assertion = z.strictObject({ assertion: z.optional(webauthnJson) });
 
 export const deviceEntry = z.strictObject({
   id,
   kind: deviceKind,
   name,
-  system: system.nullable(),
+  system: z.nullable(system),
   lastSeen: time,
   current: z.boolean(),
 });
 export const account = z.strictObject({
   id,
   name,
-  email: z.email().max(320),
-  picture: z.url().max(2048).optional(),
-  providers: z.array(z.enum(['github', 'google'])).max(2),
-  passkeys: z.array(z.strictObject({ id: z.string().max(1024), name, addedAt: time })).max(50),
-  devices: z.array(deviceEntry).max(50),
+  email: z.email().check(z.maxLength(320)),
+  picture: z.optional(z.url().check(z.maxLength(2048))),
+  providers: z.array(z.enum(['github', 'google'])).check(z.maxLength(2)),
+  passkeys: z
+    .array(z.strictObject({ id: z.string().check(z.maxLength(1024)), name, addedAt: time }))
+    .check(z.maxLength(50)),
+  devices: z.array(deviceEntry).check(z.maxLength(50)),
   /** Networks that must be handed over or deleted before this account can be. */
-  owned: z.array(z.strictObject({ id, name, members: time })).max(100),
+  owned: z.array(z.strictObject({ id, name, members: time })).check(z.maxLength(100)),
 });
 export type Account = z.infer<typeof account>;
 
@@ -55,18 +57,18 @@ const share = z.strictObject({ on: resource, level, agentsToo: z.boolean() });
 export const invite = z.strictObject({
   id,
   role: id,
-  email: z.email().max(320).nullable(),
-  shares: z.array(share).max(100),
+  email: z.nullable(z.email().check(z.maxLength(320))),
+  shares: z.array(share).check(z.maxLength(100)),
   expiresAt: time,
   state: z.enum(['pending', 'confirm']),
   /** Who used a copied link that includes Control and now waits for the inviter. */
-  waiting: z.strictObject({ id, name, email: z.email().max(320) }).nullable(),
+  waiting: z.nullable(z.strictObject({ id, name, email: z.email().check(z.maxLength(320)) })),
 });
 /** Typed facts only. There is no free text, so content can't be recorded by mistake. */
 export const activityEntry = z.strictObject({
   id,
   at: time,
-  who: id.nullable(),
+  who: z.nullable(id),
   what: z.enum([
     'invited',
     'joined',
@@ -88,10 +90,10 @@ export const activityEntry = z.strictObject({
     'library-approved',
     'library-erased',
   ]),
-  person: id.optional(),
-  on: resource.optional(),
-  level: level.optional(),
-  role: id.optional(),
+  person: z.optional(id),
+  on: z.optional(resource),
+  level: z.optional(level),
+  role: z.optional(id),
 });
 export type ActivityEntry = z.infer<typeof activityEntry>;
 export const accessRequest = z.strictObject({
@@ -99,21 +101,22 @@ export const accessRequest = z.strictObject({
   from: id,
   on: resource,
   at: time,
-  level: level.optional(),
+  level: z.optional(level),
 });
 
-const heartbeatSession = sessionEntry
-  .omit({ machine: true, access: true, agents: true, machineName: true })
-  .extend({
+const heartbeatSession = z.extend(
+  z.omit(sessionEntry, { machine: true, access: true, agents: true, machineName: true }),
+  {
     session: sessionId,
     /** The Cloud filters these people out before sending the row to clients. */
-    refused: z.array(id).max(1000).optional(),
-  });
+    refused: z.optional(z.array(id).check(z.maxLength(1000))),
+  },
+);
 export const heartbeat = z.strictObject({
   machine: z.strictObject({
     name,
     form: z.enum(['full', 'lite']),
-    version: z.string().max(64),
+    version: z.string().check(z.maxLength(64)),
     remoteAccess: z.boolean(),
     agents: machineEntry.shape.agents,
     asks: machineEntry.shape.asks,
@@ -121,21 +124,27 @@ export const heartbeat = z.strictObject({
   /** Pages of one report share `report`; sessions missing after the last page have ended. */
   report: id,
   last: z.boolean(),
-  sessions: z.array(heartbeatSession).max(500),
+  sessions: z.array(heartbeatSession).check(z.maxLength(500)),
   /**
    * Who the owner agreed may see these sessions through their space. The Cloud leaves a session out of a space that has
    * anyone else in it. Grouped, because the sessions of one space mostly share one list.
    */
-  agreed: z
-    .array(z.strictObject({ people: z.array(id).max(1000), sessions: z.array(sessionId).max(500) }))
-    .max(500)
-    .optional(),
-  connections: z.array(connection).max(1000),
+  agreed: z.optional(
+    z
+      .array(
+        z.strictObject({
+          people: z.array(id).check(z.maxLength(1000)),
+          sessions: z.array(sessionId).check(z.maxLength(500)),
+        }),
+      )
+      .check(z.maxLength(500)),
+  ),
+  connections: z.array(connection).check(z.maxLength(1000)),
 });
 
 /** Who may call: a signed-in client, an engine, either, or anybody. An engine token fails on every other route. */
 type By = 'client' | 'engine' | 'device' | 'anyone';
-const route = <B extends z.ZodType, R extends z.ZodType>(by: By, body: B, result: R) => ({
+const route = <B extends z.ZodMiniType, R extends z.ZodMiniType>(by: By, body: B, result: R) => ({
   by,
   body,
   result,
@@ -167,10 +176,10 @@ export const cloudRoutes = {
       system,
       startedAt: time,
       expiresAt: time,
-      from: z.strictObject({ address: z.string().max(64), same: z.boolean() }),
+      from: z.strictObject({ address: z.string().check(z.maxLength(64)), same: z.boolean() }),
     }),
   ),
-  'POST join/:code/options': route('client', none, webauthnJson.nullable()),
+  'POST join/:code/options': route('client', none, z.nullable(webauthnJson)),
   'POST join/:code/connect': route('client', assertion, z.strictObject({ machine: id })),
   'POST join/:code/refuse': route('client', none, none),
   /** Desktop keeps the PKCE verifier, so a code seen in the browser is useless elsewhere. */
@@ -179,29 +188,29 @@ export const cloudRoutes = {
     z.strictObject({
       codeChallenge: digest,
       client: deviceRequest,
-      engine: engineRequest.nullable(),
+      engine: z.nullable(engineRequest),
     }),
-    z.strictObject({ id, url: z.url().max(2048), expiresAt: time }),
+    z.strictObject({ id, url: z.url().check(z.maxLength(2048)), expiresAt: time }),
   ),
   'GET desktop/:id': route(
     'client',
     none,
     z.strictObject({ name, system, expiresAt: time, addsMachine: z.boolean() }),
   ),
-  'POST desktop/:id/options': route('client', none, webauthnJson.nullable()),
+  'POST desktop/:id/options': route('client', none, z.nullable(webauthnJson)),
   /** `open` is the conduit:// link; `code` is the same proof to type when the link can't open. */
   'POST desktop/:id/approve': route(
     'client',
     assertion,
     z.strictObject({
-      code: z.string().max(64),
-      open: z.string().startsWith('conduit://').max(512),
+      code: z.string().check(z.maxLength(64)),
+      open: z.string().check(z.startsWith('conduit://'), z.maxLength(512)),
     }),
   ),
   'POST desktop/finish': route(
     'anyone',
-    z.strictObject({ id, verifier: digest, code: z.string().max(64) }),
-    z.strictObject({ client: compactJws, engine: compactJws.nullable() }),
+    z.strictObject({ id, verifier: digest, code: z.string().check(z.maxLength(64)) }),
+    z.strictObject({ client: compactJws, engine: z.nullable(compactJws) }),
   ),
 
   'POST devices': route('client', deviceRequest, z.strictObject({ certificate: compactJws })),
@@ -220,8 +229,10 @@ export const cloudRoutes = {
     none,
     z.strictObject({
       certificate: compactJws,
-      epoch: id.nullable(),
-      connections: z.array(z.strictObject({ epoch: id, proof: connectionProof })).max(10),
+      epoch: z.nullable(id),
+      connections: z
+        .array(z.strictObject({ epoch: id, proof: connectionProof }))
+        .check(z.maxLength(10)),
       revoked: z.boolean(),
     }),
   ),
@@ -231,15 +242,19 @@ export const cloudRoutes = {
    * Of the machines the reader may open; for a machine, those its agents may use. Asking also has them
    * report their load for the next 15 seconds.
    */
-  'GET machines': route('device', none, z.object({ machines: z.array(machineFacts).max(1000) })),
+  'GET machines': route(
+    'device',
+    none,
+    z.object({ machines: z.array(machineFacts).check(z.maxLength(1000)) }),
+  ),
   'PUT machines/:id/icon': route('client', z.strictObject({ icon: machineIcon }), none),
   'PUT engine-capacity': route('engine', machineCapacity, none),
   'POST engine-load': route('engine', machineLoad, z.object({ wanted: z.boolean() })),
   'GET preferences': route('client', none, preferences),
-  'PATCH preferences': route('client', preferences.partial(), preferences),
+  'PATCH preferences': route('client', z.partial(preferences), preferences),
   'GET account': route('client', none, account),
   'PATCH account': route('client', z.strictObject({ name }), account),
-  'POST account/delete-options': route('client', none, webauthnJson.nullable()),
+  'POST account/delete-options': route('client', none, z.nullable(webauthnJson)),
   'DELETE account': route('client', assertion, none),
 
   'PATCH networks/:id': route('client', z.strictObject({ name }), none),
@@ -261,13 +276,13 @@ export const cloudRoutes = {
   ),
   'POST networks/:id/confirm-members': route(
     'client',
-    z.strictObject({ people: z.array(id).min(1).max(1000) }),
+    z.strictObject({ people: z.array(id).check(z.minLength(1), z.maxLength(1000)) }),
     none,
   ),
   'POST networks/:id/leave': route('client', none, none),
   'POST networks/:id/machines': route(
     'client',
-    z.strictObject({ machines: z.array(id).max(50) }),
+    z.strictObject({ machines: z.array(id).check(z.maxLength(50)) }),
     none,
   ),
   'POST networks/:id/hand-over': route('client', z.strictObject({ to: id }), none),
@@ -276,7 +291,9 @@ export const cloudRoutes = {
   'GET hand-overs': route(
     'client',
     none,
-    z.array(z.strictObject({ network: id, name, from: id, to: id, at: time })).max(100),
+    z
+      .array(z.strictObject({ network: id, name, from: id, to: id, at: time }))
+      .check(z.maxLength(100)),
   ),
   'POST networks/:id/hand-over/answer': route(
     'client',
@@ -286,33 +303,40 @@ export const cloudRoutes = {
   'GET networks/:id/people/:person/effect': route(
     'client',
     none,
-    z.strictObject({ machines: z.int().nonnegative(), people: z.int().nonnegative() }),
+    z.strictObject({
+      machines: z.int().check(z.nonnegative()),
+      people: z.int().check(z.nonnegative()),
+    }),
   ),
   'PATCH networks/:id/people/:person': route(
     'client',
-    z.strictObject({ role: id, revision: time.optional() }),
+    z.strictObject({ role: id, revision: z.optional(time) }),
     none,
   ),
   'DELETE networks/:id/people/:person': route('client', none, none),
   'GET networks/:id/roles': route('client', none, z.array(role)),
   'POST networks/:id/roles': route('client', roleDraft, role),
-  'PUT networks/:id/roles/:role': route('client', roleDraft.extend({ revision: time }), role),
+  'PUT networks/:id/roles/:role': route('client', z.extend(roleDraft, { revision: time }), role),
   'DELETE networks/:id/roles/:role': route(
     'client',
-    z.strictObject({ replacement: id.optional() }),
+    z.strictObject({ replacement: z.optional(id) }),
     none,
   ),
-  'GET networks/:id/activity': route('client', none, z.array(activityEntry).max(200)),
+  'GET networks/:id/activity': route(
+    'client',
+    none,
+    z.array(activityEntry).check(z.maxLength(200)),
+  ),
   'GET networks/:id/invites': route('client', none, z.array(invite)),
   'POST networks/:id/invites': route(
     'client',
-    invite.pick({ role: true, email: true, shares: true }).extend({ id: id.optional() }),
-    z.strictObject({ invite, url: z.url().max(2048), mailed: z.boolean() }),
+    z.extend(z.pick(invite, { role: true, email: true, shares: true }), { id: z.optional(id) }),
+    z.strictObject({ invite, url: z.url().check(z.maxLength(2048)), mailed: z.boolean() }),
   ),
   'POST networks/:id/invites/:invite/link': route(
     'client',
     none,
-    z.strictObject({ url: z.url().max(2048) }),
+    z.strictObject({ url: z.url().check(z.maxLength(2048)) }),
   ),
   'POST networks/:id/invites/:invite/confirm': route(
     'client',
@@ -324,43 +348,46 @@ export const cloudRoutes = {
   'POST invites/:token/answer': route(
     'client',
     z.strictObject({ accept: z.boolean() }),
-    z.strictObject({ network: id.nullable(), waiting: z.boolean() }),
+    z.strictObject({ network: z.nullable(id), waiting: z.boolean() }),
   ),
 
   'GET grants': route('client', none, z.array(grant)),
-  'PUT grants': route('client', share.extend({ network: id, to: id }), grant),
+  'PUT grants': route('client', z.extend(share, { network: id, to: id }), grant),
   'DELETE grants/:id': route('client', none, none),
   'GET access-requests': route('client', none, z.array(accessRequest)),
   'POST access-requests': route(
     'client',
-    z.strictObject({ on: resource, level: level.optional() }),
+    z.strictObject({ on: resource, level: z.optional(level) }),
     accessRequest,
   ),
   'DELETE access-requests/:id': route('client', none, none),
   'POST access-requests/:id/answer': route(
     'client',
-    z.strictObject({ level: level.nullable() }),
+    z.strictObject({ level: z.nullable(level) }),
     none,
   ),
 
   'POST spaces': route(
     'client',
-    z.strictObject({ id: id.optional(), name, network: id }),
+    z.strictObject({ id: z.optional(id), name, network: id }),
     spaceEntry,
   ),
   'PATCH spaces/:id': route('client', z.strictObject({ name }), spaceEntry),
   'DELETE spaces/:id': route('client', none, none),
   'PUT spaces/:id/people': route(
     'client',
-    z.strictObject({ people: z.array(id).max(1000) }),
+    z.strictObject({ people: z.array(id).check(z.maxLength(1000)) }),
     spaceEntry,
   ),
   'PUT spaces/:id/sessions': route(
     'client',
     z.discriminatedUnion('in', [
       /** `people` is who the owner agreed to. `conflict` when anyone else is in the space by now. */
-      sessionAddress.extend({ in: z.literal(true), people: z.array(id).max(1000) }),
-      sessionAddress.extend({ in: z.literal(false) }),
+      z.extend(sessionAddress, {
+        in: z.literal(true),
+        people: z.array(id).check(z.maxLength(1000)),
+      }),
+      z.extend(sessionAddress, { in: z.literal(false) }),
     ]),
     none,
   ),
@@ -370,7 +397,7 @@ export const cloudRoutes = {
    */
   'POST spaces/adopt': route(
     'engine',
-    z.strictObject({ name, was: id.optional() }),
+    z.strictObject({ name, was: z.optional(id) }),
     z.union([z.strictObject({ id }), z.strictObject({ gone: z.literal(true) })]),
   ),
 
@@ -406,18 +433,26 @@ export const cloudRoutes = {
           why: z.enum(['key_changed', 'expired', 'removed', 'delivered', 'refused']),
         }),
       )
-      .max(1000),
+      .check(z.maxLength(1000)),
   ),
   /** At most 4 MB, in the order in which it first came. */
-  'GET mail': route('engine', none, z.array(sealedMail.extend({ from: id })).max(1000)),
+  'GET mail': route(
+    'engine',
+    none,
+    z.array(z.extend(sealedMail, { from: id })).check(z.maxLength(1000)),
+  ),
   /** The same, for what came after that letter of the asker's own mailbox: letters may stay, and more follow them. */
-  'GET mail/after/:id': route('engine', none, z.array(sealedMail.extend({ from: id })).max(1000)),
+  'GET mail/after/:id': route(
+    'engine',
+    none,
+    z.array(z.extend(sealedMail, { from: id })).check(z.maxLength(1000)),
+  ),
   'POST mail/ack': route(
     'device',
     z.strictObject({
-      ids: z.array(id).max(1000),
+      ids: z.array(id).check(z.maxLength(1000)),
       /** Mail that its receiver will not carry out. Its sender hears that, and never why. */
-      refused: z.array(id).max(1000).optional(),
+      refused: z.optional(z.array(id).check(z.maxLength(1000))),
     }),
     z.strictObject({ removed: time }),
   ),

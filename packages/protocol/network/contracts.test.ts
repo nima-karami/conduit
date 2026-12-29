@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accessSnapshot, grant } from './access';
+import { accessSnapshot, grant, permission, roleDraft } from './access';
 import {
   CHANNEL_CHUNK_BYTES,
   CHANNEL_WINDOW,
@@ -20,6 +20,15 @@ import { SNAPSHOT_CHARS } from './result';
 import { agentCall, agentToolArgs, task } from './tasks';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+it('role drafts admit every published permission except the owner-only permission', () => {
+  const draft = { name: 'Review', maxLevel: 'view' };
+  for (const value of permission.options) {
+    expect(roleDraft.safeParse({ ...draft, permissions: [value] }).success).toBe(
+      value !== 'network.manage',
+    );
+  }
+});
 
 function pair() {
   const frames: ChannelFrame[] = [];

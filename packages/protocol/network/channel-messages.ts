@@ -1,18 +1,25 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { networkErrorCode, sessionId, time } from './result';
 import { agentCall } from './tasks';
 
 export const channelKind = z.enum(['rpc', 'events', 'terminal', 'preview', 'localhost']);
 export type ChannelKind = z.infer<typeof channelKind>;
 const requestId = z.uuid();
-const headers = z.record(z.string().max(256), z.string().max(16_384));
+const headers = z.record(z.string().check(z.maxLength(256)), z.string().check(z.maxLength(16_384)));
 const base64 = z.base64();
-const cells = { cols: z.int().min(1).max(1000), rows: z.int().min(1).max(1000) };
+const cells = {
+  cols: z.int().check(z.gte(1), z.lte(1000)),
+  rows: z.int().check(z.gte(1), z.lte(1000)),
+};
 
 /** `workbench` bodies stay `unknown` here: their types live in packages/workspace, which owns their checks. */
 export const workbenchUp = z.union([
   z.strictObject({ post: z.unknown() }),
-  z.strictObject({ id: requestId, call: z.string().max(64), args: z.array(z.unknown()).max(8) }),
+  z.strictObject({
+    id: requestId,
+    call: z.string().check(z.maxLength(64)),
+    args: z.array(z.unknown()).check(z.maxLength(8)),
+  }),
 ]);
 export const workbenchDown = z.union([
   z.strictObject({ message: z.unknown() }),
@@ -26,7 +33,7 @@ export const agentDown = z.union([
     id: requestId,
     ok: z.literal(false),
     error: networkErrorCode,
-    message: z.string().max(2000),
+    message: z.string().check(z.maxLength(2000)),
   }),
 ]);
 export const eventsUp = z.strictObject({ cancel: z.literal(true) });
@@ -45,11 +52,11 @@ export type TerminalSubmitStatus = z.infer<typeof terminalSubmitStatus>;
 
 export const terminalUp = z.discriminatedUnion('t', [
   z.strictObject({ t: z.literal('attach'), ...cells }),
-  z.strictObject({ t: z.literal('input'), data: z.string().max(1024 * 1024) }),
+  z.strictObject({ t: z.literal('input'), data: z.string().check(z.maxLength(1024 * 1024)) }),
   z.strictObject({
     t: z.literal('submit'),
-    requestId: z.int().positive(),
-    data: z.string().min(1).max(TERMINAL_INPUT_CHARS),
+    requestId: z.int().check(z.positive()),
+    data: z.string().check(z.minLength(1), z.maxLength(TERMINAL_INPUT_CHARS)),
   }),
   z.strictObject({ t: z.literal('resize'), ...cells }),
   z.strictObject({ t: z.literal('ask') }),
@@ -60,31 +67,31 @@ export const terminalUp = z.discriminatedUnion('t', [
 export const terminalDown = z.discriminatedUnion('t', [
   z.strictObject({
     t: z.literal('submitted'),
-    requestId: z.int().positive(),
+    requestId: z.int().check(z.positive()),
     status: terminalSubmitStatus,
   }),
   z.strictObject({ t: z.literal('snapshot'), data: z.string(), ...cells }),
   z.strictObject({ t: z.literal('output'), data: z.string() }),
   z.strictObject({ t: z.literal('size'), ...cells }),
   /** `you` says whether this client may type; `person` is null when nobody else has control. */
-  z.strictObject({ t: z.literal('control'), person: z.uuid().nullable(), you: z.boolean() }),
+  z.strictObject({ t: z.literal('control'), person: z.nullable(z.uuid()), you: z.boolean() }),
   z.strictObject({ t: z.literal('asked'), person: z.uuid(), until: time }),
   z.strictObject({ t: z.literal('refused'), error: networkErrorCode }),
-  z.strictObject({ t: z.literal('ended'), code: z.int().nullable() }),
+  z.strictObject({ t: z.literal('ended'), code: z.nullable(z.int()) }),
 ]);
 
 export const previewUp = z.strictObject({
   id: requestId,
-  path: z.string().max(32_768),
-  range: z.string().max(128).optional(),
+  path: z.string().check(z.maxLength(32_768)),
+  range: z.optional(z.string().check(z.maxLength(128))),
 });
 export const httpDown = z.union([
   z.strictObject({
     id: requestId,
-    status: z.int().min(100).max(599),
+    status: z.int().check(z.gte(100), z.lte(599)),
     headers,
     // Its own list: cookies cannot be joined into one header value.
-    setCookie: z.array(z.string().max(16_384)).max(64).optional(),
+    setCookie: z.optional(z.array(z.string().check(z.maxLength(16_384))).check(z.maxLength(64))),
   }),
   z.strictObject({ id: requestId, body: base64, more: z.boolean() }),
   z.strictObject({ id: requestId, error: networkErrorCode }),
@@ -98,22 +105,22 @@ const wsData = z.strictObject({
 const wsClose = z.strictObject({
   t: z.literal('ws-close'),
   id: requestId,
-  code: z.int().min(1000).max(4999),
+  code: z.int().check(z.gte(1000), z.lte(4999)),
   /** A close frame has room for 123 bytes. */
-  reason: z.string().max(123).optional(),
+  reason: z.optional(z.string().check(z.maxLength(123))),
 });
 /** Until this arrives the socket is connecting; a `ws-close` before it means it never opened. */
 const wsOpened = z.strictObject({
   t: z.literal('ws-opened'),
   id: requestId,
-  protocol: z.string().max(256),
+  protocol: z.string().check(z.maxLength(256)),
 });
 export const localhostUp = z.discriminatedUnion('t', [
   z.strictObject({
     t: z.literal('http'),
     id: requestId,
-    method: z.string().regex(/^[A-Z]{1,16}$/),
-    path: z.string().startsWith('/').max(32_768),
+    method: z.string().check(z.regex(/^[A-Z]{1,16}$/)),
+    path: z.string().check(z.startsWith('/'), z.maxLength(32_768)),
     headers,
   }),
   z.strictObject({ t: z.literal('http-body'), id: requestId, body: base64, more: z.boolean() }),
@@ -122,9 +129,9 @@ export const localhostUp = z.discriminatedUnion('t', [
   z.strictObject({
     t: z.literal('ws-open'),
     id: requestId,
-    path: z.string().startsWith('/').max(32_768),
-    protocols: z.array(z.string().max(256)).max(16),
-    cookie: z.string().max(16_384).optional(),
+    path: z.string().check(z.startsWith('/'), z.maxLength(32_768)),
+    protocols: z.array(z.string().check(z.maxLength(256))).check(z.maxLength(16)),
+    cookie: z.optional(z.string().check(z.maxLength(16_384))),
   }),
   wsData,
   wsClose,
@@ -136,6 +143,6 @@ export const channelName = {
   rpc: z.enum(['workbench', 'agent']),
   events: z.uuid(),
   terminal: sessionId,
-  preview: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),
-  localhost: z.string().regex(/^[A-Za-z0-9_-]{1,128}\/[0-9]{1,5}$/),
-} as const satisfies Record<ChannelKind, z.ZodType>;
+  preview: z.string().check(z.regex(/^[A-Za-z0-9_-]{16,128}$/)),
+  localhost: z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}\/[0-9]{1,5}$/)),
+} as const satisfies Record<ChannelKind, z.ZodMiniType>;

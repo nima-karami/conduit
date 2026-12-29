@@ -1,8 +1,8 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { compactJws, digest, id, name, time } from './result';
 
 /** 32 bytes. The last character has two spare bits; they must be zero, or one key would have several spellings. */
-const point = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
+const point = z.string().check(z.regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/));
 export const publicJwk = z.strictObject({
   kty: z.literal('EC'),
   crv: z.literal('P-256'),
@@ -23,7 +23,7 @@ export const JOIN_LIFETIME_MS = 10 * 60_000;
 
 /** Payload of the JWS the Cloud signs for one device. Times are in milliseconds. */
 export const deviceCertificate = z.strictObject({
-  iss: z.url().max(2048),
+  iss: z.url().check(z.maxLength(2048)),
   sub: id,
   person: id,
   kind: deviceKind,
@@ -36,10 +36,7 @@ export const deviceCertificate = z.strictObject({
 export type DeviceCertificate = z.infer<typeof deviceCertificate>;
 
 export const cloudKeys = z.strictObject({
-  keys: z
-    .array(publicJwk.extend({ kid: digest }))
-    .min(1)
-    .max(4),
+  keys: z.array(z.extend(publicJwk, { kid: digest })).check(z.minLength(1), z.maxLength(4)),
 });
 export type CloudKeys = z.infer<typeof cloudKeys>;
 
@@ -50,7 +47,7 @@ export const challengeProof = z.strictObject({
   challenge: id,
   nonce: digest,
   device: id,
-  origin: z.url().max(2048),
+  origin: z.url().check(z.maxLength(2048)),
   use: z.enum(['admission', 'certificate']),
 });
 export const admission = z.strictObject({
@@ -64,7 +61,7 @@ export type Admission = z.infer<typeof admission>;
 export const REGISTRATION_TYPE = 'conduit-registration+jws';
 /** What a new device signs with its own `sign` key, so nobody can register a key they don't hold. */
 export const registrationProof = z.strictObject({
-  origin: z.url().max(2048),
+  origin: z.url().check(z.maxLength(2048)),
   encrypt: publicJwk,
   at: time,
 });
@@ -74,18 +71,18 @@ export const deviceRequest = z.strictObject({
   /** A JWS of `registrationProof`. */
   proof: compactJws,
   name,
-  system: system.nullable(),
-  version: z.string().max(64),
+  system: z.nullable(system),
+  version: z.string().check(z.maxLength(64)),
 });
-export const engineRequest = deviceRequest.extend({ system, form: z.enum(['full', 'lite']) });
+export const engineRequest = z.extend(deviceRequest, { system, form: z.enum(['full', 'lite']) });
 
 /** `secret` stays with the engine that asked; the code is the only part a person sees. */
 export const joinCode = z.strictObject({
-  code: z.string().regex(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/),
+  code: z.string().check(z.regex(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/)),
   secret: digest,
-  verifyUrl: z.url().max(2048),
+  verifyUrl: z.url().check(z.maxLength(2048)),
   expiresAt: time,
-  pollMs: z.int().min(1000).max(30_000),
+  pollMs: z.int().check(z.gte(1000), z.lte(30_000)),
 });
 export type JoinCode = z.infer<typeof joinCode>;
 export const joinState = z.discriminatedUnion('state', [
