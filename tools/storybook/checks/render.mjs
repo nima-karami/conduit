@@ -14,14 +14,7 @@ import { auditAppearancePicker } from './appearance-picker.mjs';
 import { auditControlFont } from './control-font.mjs';
 import { auditInkClip } from './ink-clip.mjs';
 import { judgeVisit, storyMedia, visitProblemDetail } from './render-judge.mjs';
-import {
-  checksSceneShaders,
-  mergeProblems,
-  planRender,
-  renderJobs,
-  renderOptions,
-  shardJobs,
-} from './render-plan.mjs';
+import { mergeProblems, planRender, renderJobs, renderOptions, shardJobs } from './render-plan.mjs';
 import { renderPool, renderPoolSize } from './render-pool.mjs';
 import { checkSceneShaders } from './scene-shaders.mjs';
 
@@ -88,7 +81,7 @@ async function requestedRender() {
   const plan = values.plan
     ? JSON.parse(await readFile(values.plan, 'utf8'))
     : await planRender(values, positionals);
-  const jobs = renderJobs(plan.ids);
+  const jobs = renderJobs(plan.ids, plan.base);
   if (values.shard && !values.report) throw new Error('--shard needs --report <file>');
   return {
     plan,
@@ -301,7 +294,7 @@ async function main() {
     const origin = `http://127.0.0.1:${server.address().port}`;
     const { chromium } = loadPlaywright();
     // The scene stories also cover fallback on hosts where software drawing is intentionally off.
-    const sceneJob = jobs.find(checksSceneShaders);
+    const sceneJob = jobs.find(({ checkSceneShaders }) => checkSceneShaders);
     if (sceneJob) {
       console.log(`Checking scene shaders with ${sceneJob.id} [${sceneJob.theme}]`);
       await checkSceneShaders(chromium);
@@ -365,6 +358,7 @@ async function main() {
         console.log(`  ${(duration / 1000).toFixed(2)} s  ${label}`);
       }
       const visits = {
+        sceneShadersChecked: Boolean(sceneJob),
         visited: results.map(({ label }) => label),
         renderedComponentIds: [
           ...new Set(results.flatMap(({ renderedComponentIds }) => renderedComponentIds)),

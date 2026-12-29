@@ -84,10 +84,12 @@ export async function planRender(values, positionals = []) {
     files = storiesToVisit({ stories, preview, build, changed: changed ?? [], all });
   }
   const ids = indexedStoryIds(entries, Object.keys(stories), files, all);
+  const base = all ? 'all' : (values.base ?? null);
+  sceneShaderStory(ids, base);
   // The catalogue is built with the site so the render runner needs no parser.
   const privateIds = all ? readJson(resolve(site, 'private-components.json')) : [];
   return {
-    base: all ? 'all' : (values.base ?? null),
+    base,
     ids,
     privateIds,
   };
@@ -104,12 +106,22 @@ export function shardCount(stories) {
 export const shardNames = (count) =>
   Array.from({ length: count }, (_, index) => `${index + 1}/${count}`);
 
-export function renderJobs(ids) {
-  return themes.flatMap((theme) => ids.map((id) => ({ id, theme })));
+function sceneShaderStory(ids, base) {
+  const story = ids.find((id) => id.startsWith('surfaces-theme-scene--'));
+  if (base === 'all' && !story)
+    throw new Error(
+      'A full Storybook render needs at least one theme scene story for the shader check',
+    );
+  return story;
 }
 
-export const checksSceneShaders = ({ id, theme }) =>
-  id === 'surfaces-theme-scene--magenta' && theme === DEFAULT_THEME;
+export function renderJobs(ids, base = null) {
+  const scene = sceneShaderStory(ids, base);
+  const jobs = themes.flatMap((theme) => ids.map((id) => ({ id, theme })));
+  const sceneJob = jobs.find(({ id, theme }) => id === scene && theme === DEFAULT_THEME);
+  if (sceneJob) sceneJob.checkSceneShaders = true;
+  return jobs;
+}
 
 export function shardJobs(jobs, shard) {
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
@@ -121,15 +133,18 @@ export function shardJobs(jobs, shard) {
 /** Problems only the whole render can show: a visit no runner made, or a component no story drew. */
 export function mergeProblems(plan, reports) {
   const visited = new Set(reports.flatMap((report) => report.visited));
-  const missing = renderJobs(plan.ids)
-    .map(label)
-    .filter((visit) => !visited.has(visit));
+  const jobs = renderJobs(plan.ids, plan.base);
+  const missing = jobs.map(label).filter((visit) => !visited.has(visit));
+  const missingShaders =
+    jobs.some(({ checkSceneShaders }) => checkSceneShaders) &&
+    !reports.some(({ sceneShadersChecked }) => sceneShadersChecked === true);
   const unseen = unseenPrivateComponents(
     plan.privateIds.map((id) => ({ id, exported: false })),
     reports.map((report) => report.renderedComponentIds),
   );
   return [
     ...missing.map((visit) => `${visit} was planned but never visited`),
+    ...(missingShaders ? ['The planned theme scene shader check was not run'] : []),
     ...unseen.map((id) => `Private component never rendered: ${id}`),
   ];
 }
