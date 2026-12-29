@@ -128,6 +128,7 @@ async function withEngines(
     prepareHome,
     engineDirectory,
     createCloud,
+    cloudOptions,
     prepareDesktop,
     appDirectory,
     peerAgents = [],
@@ -143,7 +144,7 @@ async function withEngines(
   try {
     prepareHome?.(other.homeDir, other.env);
     const fixture = createCloud ? null : await localCloud(userDataDir);
-    cloud = await (createCloud ? createCloud(userDataDir) : fixture.createTestCloud());
+    cloud = await (createCloud ? createCloud(userDataDir) : fixture.createTestCloud(cloudOptions));
     const owner = await cloud.person('Owner');
     const common = {
       CONDUIT_CLOUD_ORIGIN: cloud.origin,

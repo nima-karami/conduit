@@ -1,4 +1,4 @@
-import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { SessionGlyph } from '../icons';
 import { type Film, startFilm } from './film';
@@ -34,8 +34,8 @@ let born = 0;
 
 const f = (n: number) => n.toFixed(2);
 
-const figureOf = (icon: ResolvedSessionIcon): MarkFigure =>
-  icon.type !== 'lucide' && (icon.kind === 'claude' || icon.kind === 'codex') ? icon.kind : 'plain';
+const figureOf = (icon: SessionIconKind): MarkFigure =>
+  icon === 'claude' || icon === 'codex' ? icon : 'plain';
 
 const written = new WeakMap<Element, Map<string, string>>();
 
@@ -124,7 +124,7 @@ function draw(host: Element, figure: MarkFigure, size: number, o: Pose): void {
   css(cursor, 'opacity', f((1 - o.tick) * (o.ln > 0.05 ? 1 : 0)));
 }
 
-function Figure({ icon, size }: { icon: ResolvedSessionIcon; size: number }) {
+function Figure({ icon, size }: { icon: SessionIconKind; size: number }) {
   const figure = figureOf(icon);
   if (figure === 'plain') {
     return (
@@ -141,7 +141,7 @@ function Figure({ icon, size }: { icon: ResolvedSessionIcon; size: number }) {
 }
 
 /** The same figure standing still, for a program that is named rather than running. */
-export function ProgramMark({ icon, size = 24 }: { icon: ResolvedSessionIcon; size?: number }) {
+export function ProgramMark({ icon, size = 24 }: { icon: SessionIconKind; size?: number }) {
   return (
     <span
       className="live-mark"
@@ -200,7 +200,7 @@ export function LiveMark({
   label = MARK_WORDS[state],
   className,
 }: {
-  icon: ResolvedSessionIcon;
+  icon: SessionIconKind;
   state: MarkState;
   size?: number;
   label?: string;
@@ -253,6 +253,7 @@ export function LiveMark({
         }
         return arrived && !settling ? holds(figure, now.state, seconds + phase) : 0;
       },
+      seen: (inView) => film.current?.seen(inView),
       still() {
         endFilm();
         shown.current = stillPose(figure, target.current.state);

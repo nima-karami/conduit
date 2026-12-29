@@ -1,4 +1,5 @@
 import type { RemoteAction, Resource } from '@conduit/protocol/network/access';
+import { FILE_PARTS_AT_ONCE } from '@conduit/workspace/contracts/download';
 import type { AppSessionView, SessionView } from '@conduit/workspace/contracts/server-protocol';
 import { isInsideAnyRoot } from '@conduit/workspace/path-guard';
 import type { HostToWebview, WindowsPtyInfo } from '@conduit/workspace/protocol';
@@ -41,7 +42,6 @@ function forOthers(s: SessionView): SessionView {
     stuckReason: s.stuckReason,
     completions: s.completions,
     appIcon: s.appIcon,
-    iconOverride: s.iconOverride,
     // A terminal can stand in a folder that nobody shared.
     cwd: s.cwd !== undefined && isInsideAnyRoot(s.cwd, folders) ? s.cwd : undefined,
     exitCode: s.exitCode,
@@ -110,6 +110,8 @@ export function shownState(
     sessionsLoaded: true,
     terminalSubmit: true,
     readsAhead: true,
+    readsAsked: true,
+    fileParts: FILE_PARTS_AT_ONCE,
     windowsPty: all.windowsPty,
     windowFocus: true,
     projects: all.projects

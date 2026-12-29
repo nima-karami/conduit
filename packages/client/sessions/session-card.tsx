@@ -1,7 +1,7 @@
 import type { PersonEntry } from '@conduit/protocol/network/directory';
 import type { AgentTreeRow } from '@conduit/workspace/agent-tree';
 import { split } from '@conduit/workspace/contracts/machine-id';
-import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import { formatStateAge } from '@conduit/workspace/sidebar-state';
 import type { AgentStatusText, Session } from '@conduit/workspace/types';
 import { EyeOff as IconEyeOff, CornerDownRight as IconMove, RotateCw } from 'lucide-react';
@@ -85,7 +85,7 @@ export function AgentRow({
 }: {
   session: Pick<Session, 'id' | 'name' | 'status' | 'homeMissing'>;
   row: AgentRowModel;
-  icon: ResolvedSessionIcon;
+  icon: SessionIconKind;
   label: string;
   tooltip: string;
   parentNote?: string;
@@ -404,7 +404,7 @@ export function AgentRowPreview() {
       <AgentRow
         session={sample.session}
         row={sample.row}
-        icon={{ type: 'kind', kind: 'claude' }}
+        icon="claude"
         label={SIDEBAR_STR.rowLabel({
           name: sample.session.name,
           state: 'working',

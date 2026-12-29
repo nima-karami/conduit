@@ -259,6 +259,45 @@ it('does not bind an engine certificate carrying different public keys', async (
   expect(f.identity.certificate()).toBeNull();
 });
 
+it('gets one new admission for all callers when the Cloud takes the old one no more', async ({
+  onTestFinished,
+}) => {
+  const f = await fixture();
+  onTestFinished(f.close);
+  await f.identity.handle('network.adopt', { origin, certificate: f.certificate }, 1);
+  const connection = f.identity.connection();
+  if (!connection) throw Error('No connection');
+  let admissions = 0;
+  let valid = 1;
+  const token = (n: number) => String(n).repeat(43);
+  const done = vi.fn();
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit) => {
+    const { pathname } = new URL(String(input));
+    const expiresAt = Date.now() + 300000;
+    if (pathname === '/v2/challenges')
+      return Response.json({
+        ok: true,
+        value: { nonce: 'a'.repeat(43), id: randomUUID(), expiresAt },
+      });
+    if (pathname === '/v2/admissions') {
+      const value = { token: token(++admissions), person: f.owner, device: f.machine, expiresAt };
+      return Response.json({ ok: true, value });
+    }
+    if (new Headers(init.headers).get('authorization') !== `Bearer ${token(valid)}`)
+      return Response.json({ ok: false, error: 'signed_out' });
+    done();
+    return Response.json({ ok: true, value: {} });
+  });
+  const call = () =>
+    connection.cloud.call('POST engine-activity', {
+      body: { id: randomUUID(), session: 'abc', who: f.owner, what: 'control-given' },
+    });
+  expect((await call()).ok).toBe(true);
+  valid = 2;
+  expect((await Promise.all([call(), call(), call()])).every((r) => r.ok)).toBe(true);
+  expect(admissions).toBe(2);
+  expect(done).toHaveBeenCalledTimes(4);
+});
 it('shares a single admission across callers and drops it immediately on leave', async ({
   onTestFinished,
 }) => {

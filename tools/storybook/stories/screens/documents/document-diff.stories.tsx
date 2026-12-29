@@ -1,7 +1,12 @@
 import type { Meta } from '@storybook/react-vite';
 import { App } from '../../../../../packages/client/app';
 import { reviewDiff } from '../../../fixtures/review';
-import { diffHost, openChangedFile, showDocumentNotice } from '../../../fixtures/screens-work';
+import {
+  diffHost,
+  openChangedFile,
+  showDocumentNotice,
+  showDocumentWaiting,
+} from '../../../fixtures/screens-work';
 import { screenStory } from '../../../lib/screen-story';
 
 const meta = {
@@ -19,8 +24,8 @@ export const Populated = screenStory('document-diff/populated', {
 
 export const Loading = screenStory('document-diff/loading', {
   host: diffHost(null),
-  open: [openChangedFile, showDocumentNotice('Loading diff…')],
-  settled: '.docpanel .viewer__notice',
+  open: [openChangedFile, showDocumentWaiting('Loading diff…')],
+  settled: '.docpanel .still-water__under',
 });
 
 export const Missing = screenStory('document-diff/missing', {

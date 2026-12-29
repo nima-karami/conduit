@@ -5,7 +5,7 @@ import {
   clientPolicy,
   previewBootstrapPolicy,
 } from '../../packages/protocol/network/content-security-policy.mjs';
-import { buildBrowserClient } from './browser-client.mjs';
+import { buildBrowserClient, buildStartScripts } from './browser-client.mjs';
 import { bundleBoundaries } from './bundle-boundaries.mjs';
 
 const [component, flag, out, only] = process.argv.slice(2);
@@ -16,7 +16,10 @@ const app = only !== '--without-app';
 await mkdir(out, { recursive: true });
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 if (component === 'client') {
-  for (const { path, contents } of app ? (await buildBrowserClient({ version, out })).files : []) {
+  const built = app
+    ? (await buildBrowserClient({ version, out })).files
+    : (await buildStartScripts({ version, out })).outputFiles;
+  for (const { path, contents } of built) {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, contents);
   }

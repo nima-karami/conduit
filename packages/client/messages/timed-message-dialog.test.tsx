@@ -116,6 +116,38 @@ it('says a message may not have arrived, and sends it again when asked', async (
   }
 });
 
+it('says that a message went out while it was edited, and only then offers to send it again', async () => {
+  const row: TimedMessage = {
+    id: 'tm-1',
+    sessionId: 's1',
+    message: 'Run the tests',
+    kind: 'once',
+    nextAt: Date.now() + 60_000,
+    maxRepeats: 1,
+    firedCount: 0,
+    state: 'armed',
+    origin: 'manual',
+    createdAt: 0,
+  };
+  rows.push(row);
+  const composer = () => q<HTMLElement>('.tmdlg__composer').textContent;
+  try {
+    await render();
+    const edit = [...q('.tmdlg__row').querySelectorAll('button')].find(
+      (b) => b.textContent === 'Edit',
+    );
+    await act(async () => edit?.click());
+    expect(composer()).toContain('Save');
+    expect(composer()).not.toContain('was sent');
+    rows[0] = { ...row, state: 'done', firedCount: 1 };
+    await typeInto(messageBox(), 'Run all tests');
+    expect(composer()).toContain('This was sent while you edited it.');
+    expect(composer()).toContain('Send again');
+  } finally {
+    rows.length = 0;
+  }
+});
+
 async function typeInto(el: HTMLTextAreaElement | HTMLInputElement, value: string) {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
   const setter = Object.getOwnPropertyDescriptor(proto.prototype, 'value')?.set;

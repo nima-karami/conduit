@@ -764,7 +764,9 @@ describe('prepare/run (spec 2026-10-30-conduit-mcp-tool-policy §3.3)', () => {
       call(await c.prepareOpenSession(caller(2 + (i % 3)), sessionArgs(), NO_MOVE));
     const r = await c.prepareOpenSession(caller(99), sessionArgs(), NO_MOVE);
     expect(code(r)).toBe('rate_limited');
-    expect(r.ok ? '' : r.error.message).toBe('too many actions in Conduit this minute');
+    expect(r.ok ? '' : r.error.message).toBe(
+      'too many actions in Conduit this minute; try again in 60 seconds',
+    );
   });
 
   it('show budget', async () => {
@@ -838,8 +840,47 @@ describe('act budget label', () => {
       await c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE);
     const r = await c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE);
     expect(r.ok ? '' : r.error.message).toBe(
-      `more than ${ACT_RATE_PER_CALLER} actions in a minute`,
+      `more than ${ACT_RATE_PER_CALLER} actions in a minute; try again in 60 seconds`,
     );
+  });
+
+  it('says when the next one is possible, and it is then', async () => {
+    const h = harness();
+    let now = 1_000_000;
+    h.deps.now = () => now;
+    const c = createControlHandlers(h.deps);
+    const open = async (n = 1) => {
+      const r = await c.prepareOpenSession(caller(n), sessionArgs(), ctxOf());
+      return r.ok ? 'ok' : r.error.message.replace(/.*; /, '');
+    };
+    expect(await open()).toBe('ok');
+    now += 20_000;
+    for (let i = 1; i < ACT_RATE_PER_CALLER; i++) expect(await open()).toBe('ok');
+    now += 100;
+    expect(await open()).toBe('try again in 40 seconds');
+    now = 1_059_999;
+    expect(await open()).toBe('try again in 1 second');
+    now = 1_060_000;
+    expect(await open()).toBe('ok');
+    expect(await open()).toBe('try again in 20 seconds');
+  });
+
+  it('says it for the limit of all agents together too', async () => {
+    const h = harness();
+    let now = 1_000_000;
+    h.deps.now = () => now;
+    const c = createControlHandlers(h.deps);
+    const open = async (n: number) => {
+      const r = await c.prepareOpenSession(caller(n), sessionArgs(), ctxOf());
+      return r.ok ? 'ok' : r.error.message.replace(/.*; /, '');
+    };
+    expect(await open(2)).toBe('ok');
+    now += 10_000;
+    for (let i = 0; i < ACT_RATE_PER_CALLER; i++) expect(await open(1)).toBe('ok');
+    now += 10_000;
+    for (let i = 11; i < ACT_RATE_GLOBAL; i++) expect(await open(3)).toBe('ok');
+    expect(await open(1)).toBe('try again in 50 seconds');
+    expect(await open(4)).toBe('try again in 40 seconds');
   });
 });
 

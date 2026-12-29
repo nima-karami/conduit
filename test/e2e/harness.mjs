@@ -1120,7 +1120,8 @@ export async function openFileSearch(page) {
   const box = page.locator('.search__inputbox textarea').first();
   await box.waitFor({ state: 'attached', timeout: 15000 });
   if (!(await box.isVisible())) {
-    await page.locator('#right-pane button[aria-label="Search in files"]').click();
+    await page.locator('#right-pane button[aria-label="More for Files"]').click();
+    await page.getByRole('menuitem', { name: 'Search in files', exact: true }).click();
   }
   await box.waitFor({ state: 'visible', timeout: 5000 });
   return box;
@@ -1152,14 +1153,31 @@ export async function selectSpace(page, key) {
   );
 }
 
-/** Reveal the sidebar's Filter sessions input through Search agents and fill it. */
-export async function filterAgents(page, text) {
+/** The ⋯ of the sidebar's Agents heading; its name says when the view was changed. */
+export const agentsMenuButton = (page) =>
+  page.locator('.sidebar button[aria-label^="Agents view options"]');
+
+/** Bring out the sidebar's Filter sessions input through the Agents heading's ⋯ menu. */
+export async function searchAgents(page) {
   const input = page.locator('input.sessbar__filter');
   if (!(await input.isVisible())) {
-    await page.getByRole('button', { name: 'Search agents', exact: true }).click();
+    await agentsMenuButton(page).click();
+    await page.getByRole('menuitem', { name: 'Search agents', exact: true }).click();
     await input.waitFor({ state: 'visible', timeout: 5000 });
   }
-  await input.fill(text);
+  return input;
+}
+
+/** Bring out the sidebar's Filter sessions input and fill it. */
+export async function filterAgents(page, text) {
+  await (await searchAgents(page)).fill(text);
+}
+
+/** The Timed messages window of the agent whose bar is in view, from the agent's ⋯ menu. */
+export async function openTimedMessages(page) {
+  await page.locator('.session-bar__session:visible').first().click();
+  await page.getByRole('menuitem', { name: /^Timed message…/ }).click();
+  await page.locator('.tmdlg').waitFor({ state: 'visible', timeout: 10000 });
 }
 
 /** The parent chain of a session, outermost first, from the renderer's own state. */
@@ -1893,6 +1911,15 @@ export function logicalLines(page, sessionId) {
     }
     return out;
   }, sessionId);
+}
+
+/**
+ * Whether the session's terminal shows `text`, wherever it folds. On Windows the picture that `hc` gives of a terminal
+ * opened again has a line break at each fold, so nothing marks the row as continued: spaces and folds are ignored.
+ */
+export async function showsText(page, sessionId, text) {
+  const plain = (s) => s.replace(/\s/g, '').toLowerCase();
+  return plain((await logicalLines(page, sessionId))?.join('') ?? '').includes(plain(text));
 }
 
 /**

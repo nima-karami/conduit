@@ -193,10 +193,10 @@ describe('opening', () => {
     const fake = createFakeMachine();
     const release = fake.hold('list');
     await show(fake);
-    expect(q('.fb-skeleton')).not.toBeNull();
+    expect(q('.fb__wait')).not.toBeNull();
     release();
     await settle();
-    expect(q('.fb-skeleton')).toBeNull();
+    expect(q('.fb__wait')).toBeNull();
     expect(names()).toContain('shop');
   });
 
@@ -732,7 +732,7 @@ describe('replies that come late', () => {
     await pass(400);
     expect(q('.fb__main')?.getAttribute('aria-busy')).toBe('true');
     expect(names()).toEqual([]);
-    expect(q('.fb-skeleton')).not.toBeNull();
+    expect(q('.fb__wait')).not.toBeNull();
     expect(host.textContent).not.toContain('Nothing matches');
     await release(held, 0);
     expect(q('.fb__main')?.getAttribute('aria-busy')).toBe('false');

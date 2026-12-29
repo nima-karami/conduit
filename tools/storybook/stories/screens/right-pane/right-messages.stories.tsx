@@ -45,7 +45,7 @@ export const Empty = screenStory('right-messages/empty', {
 export const Loading = screenStory('right-messages/loading', {
   host: workHost({ mcp: { ...messagingMcpState, loading: true } }),
   open,
-  settled: '#right-pane .bones',
+  settled: '#right-pane .still-water__under',
 });
 
 export const Unavailable = screenStory('right-messages/error', {

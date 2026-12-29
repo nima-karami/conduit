@@ -1,19 +1,18 @@
-import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { LiveMark, type MarkState } from '../../../../packages/client/agent-marks/live-mark';
 
 const STATES: MarkState[] = ['working', 'needs_you', 'idle', 'done', 'offline', 'ended'];
-const PROGRAMS: [string, ResolvedSessionIcon][] = [
-  ['Claude Code', { type: 'kind', kind: 'claude' }],
-  ['Codex', { type: 'kind', kind: 'codex' }],
-  ['OpenCode', { type: 'kind', kind: 'opencode' }],
-  ['Cursor', { type: 'kind', kind: 'cursor' }],
-  ['Gemini', { type: 'kind', kind: 'gemini' }],
-  ['Agent', { type: 'kind', kind: 'agent' }],
-  ['Terminal', { type: 'kind', kind: 'terminal' }],
-  ['PowerShell', { type: 'kind', kind: 'powershell' }],
-  ['Picked', { type: 'lucide', name: 'bot' }],
+const PROGRAMS: [string, SessionIconKind][] = [
+  ['Claude Code', 'claude'],
+  ['Codex', 'codex'],
+  ['OpenCode', 'opencode'],
+  ['Cursor', 'cursor'],
+  ['Gemini', 'gemini'],
+  ['Agent', 'agent'],
+  ['Terminal', 'terminal'],
+  ['PowerShell', 'powershell'],
 ];
 
 function Sheet({ size }: { size: number }) {

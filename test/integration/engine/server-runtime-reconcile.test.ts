@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type Harness,
   runtimeHarness as harness,
@@ -145,6 +145,34 @@ describe('TerminalRuntime reconcile', () => {
     expect(calls('terminal.read')).toHaveLength(0);
     expect(calls('terminal.rm')).toHaveLength(0);
     expect(h.tokens.calls).toEqual([`revoke ${gone.launchId}`]);
+  });
+
+  it('tells once that the holder of several terminals ended, and each session why', async () => {
+    const holder = { ended: vi.fn(), restarted: vi.fn(), core: vi.fn() };
+    h = await harness({ holder });
+    const now = Date.now();
+    for (const n of [1, 2]) {
+      const ids = launch(n);
+      h.tokens.add(`s${n}`, ids, 'live', `a-${n}`);
+      terminal(`a-${n}`, ids.launchId, hcLabelsFor(`s${n}`, ids), {
+        state: 'finished',
+        reason: 'holder_lost',
+        created_ms: now - 1000,
+        finished_ms: now,
+      });
+    }
+    h.fake.onCall('terminal.read', () => ({ text: '', complete: true, how: 'screen' }));
+    await h.runtime.start();
+    expect(holder.ended).toHaveBeenCalledExactlyOnceWith({
+      reason: 'holder_lost',
+      sessions: 2,
+      endedAt: new Date(now).toISOString(),
+    });
+    expect(h.events.filter((e) => e.type === 'exit')).toMatchObject([
+      { sessionId: 's1', reason: 'lost', cause: 'holder_lost' },
+      { sessionId: 's2', reason: 'lost', cause: 'holder_lost' },
+    ]);
+    await vi.waitFor(() => expect(holder.core).toHaveBeenCalledWith({ corePid: process.pid }));
   });
 
   it('an already-unconfirmed row hc doesn’t list stays and is announced on every reconcile', async () => {

@@ -83,7 +83,7 @@ async function render(flashTabId: string | null) {
         activeId: 'file:/a.ts',
         previewIds: new Set<string>(),
         terminalLabel: 'Terminal',
-        terminalIcon: { kind: 'terminal' } as never,
+        terminalIcon: 'terminal',
         onSelect: () => {},
         onClose,
         flashTabId,

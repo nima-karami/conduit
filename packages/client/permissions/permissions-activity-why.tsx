@@ -2,6 +2,7 @@ import type { ActivityEntry } from '@conduit/workspace/conduit-mcp/activity-log'
 import type { Reason, Scope } from '@conduit/workspace/conduit-mcp/policy-types';
 import type { ToolName } from '@conduit/workspace/conduit-mcp/tool-policy';
 import { useEffect, useId, useRef, useState } from 'react';
+import { IconWorking } from '../loading/loading';
 import { useDisplayHandle } from '../messages/display-handle';
 
 function pointLabel(
@@ -156,9 +157,11 @@ export function PermissionsActivityWhy({
               type="button"
               className="btn btn--sm"
               disabled={pending || result === 'allowed'}
+              aria-busy={pending || undefined}
               onClick={() => void allow()}
             >
-              {pending ? 'Checking…' : 'Allow this once'}
+              {pending && <IconWorking size={12} />}
+              Allow this once
             </button>
           )}
           {canEditException && trace?.reason.by !== 'floor' && exactScope && facts && (

@@ -1,4 +1,5 @@
 import type { Resource } from '@conduit/protocol/network/access';
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { AttentionEntry } from '@conduit/workspace/attention';
 import {
   needYouEntries,
@@ -138,6 +139,7 @@ import { leftDropTarget, pointerInsertionIndex } from './drag-drop/reorder-drop'
 import { AUTO_SAVE_COPY } from './editor/auto-save-copy';
 import { afterCloseSave, type CloseStep, dirtyCloseStep } from './editor/auto-save-policy';
 import { closeAllIds, closeOthersIds } from './editor/bulk-close';
+import { closeAfterSave } from './editor/close-after-save';
 import { sessionExitAction, shouldConfirmClose } from './editor/close-decision';
 import { type ClosedTab, nextReopenTarget, pushClosedTab, toClosedTab } from './editor/closed-tabs';
 import { clearDirty, getDirtySnapshot, subscribeDirty } from './editor/dirty-store';
@@ -230,20 +232,11 @@ import { canUseLocalFileManager, clearBrowserDownloads, downloadFile } from './f
 import { shouldReplaceContent } from './files/file-freshness';
 import { type FileOpenRequest, planFileOpen } from './files/file-open-request';
 import { buildRowChangeMap } from './files/file-tree';
-import {
-  affectedDirs,
-  applyRedo,
-  applyUndo,
-  type FsOp,
-  type FsUndoState,
-  type InverseAction,
-  invert,
-  pushOp,
-  redoActions,
-} from './files/fs-undo';
+import { affectedDirs, createUndoHistory, type FsOp, type InverseAction } from './files/fs-undo';
 import { createReconnectRereads } from './files/reconnect-rereads';
 import { shownFilePaths } from './files/watched-files';
 import { subscribeAccessAnswers } from './host/access-request-events';
+import { droppedForSave, isNewestRead } from './host/file-reads';
 import { subscribeMachineBack, subscribeMachineStatus } from './host/machine-store';
 import { reason } from './host/remote-session';
 import { createStateMerger } from './host/router';
@@ -316,14 +309,16 @@ import {
   refuseMenuKeys,
   runHistoryCommand,
 } from './menu-bridge';
-import { MCP_STR } from './messages/conduit-mcp-strings';
 import { displayHandle } from './messages/display-handle';
+import { MCP_FIRST } from './messages/mcp-first-strings';
 import { formatMention } from './messages/mention';
 import { setMentionSink } from './messages/mention-bus';
 import { pickedFilter, unreadNotListed } from './messages/messages-scope';
 import {
   cancelTimedMessage,
+  describeArmed,
   getTimerSnapshot,
+  nextArmedFor,
   renewTimedMessage,
   subscribeTimerEvents,
   waitingCountFor,
@@ -520,6 +515,7 @@ import { diffTabKey } from './source-control/diff-tab-scope';
 import { requestHistoryReveal } from './source-control/history-reveal';
 import { historyRepoFor, orderRepos, repoLabel, repoSetKey } from './source-control/repo-display';
 import { useGitActions } from './source-control/use-git-actions';
+import { Start } from './start/start';
 import {
   hasRegisteredTerminal,
   openDetectedLinkIn,
@@ -687,7 +683,6 @@ const SESSION_MENU_ICONS: Record<SessionMenuAction | 'mcpTools', React.ReactNode
   setupMcp: <IconSettings size={14} />,
   pin: <IconPin size={14} />,
   rename: <IconPencil size={14} />,
-  setIcon: <IconSparkle size={14} />,
   duplicate: <IconDuplicate size={14} />,
   moveSpace: <IconFolder size={14} />,
   copyHome: <IconCopy size={14} />,
@@ -771,9 +766,6 @@ const CommandPalette = onDemandDialog(() =>
 const WhatsNewDialog = onDemandDialog(() =>
   import('./release-notes/whats-new-dialog').then((m) => m.WhatsNewDialog),
 );
-const IconPickerModal = onDemandDialog(() =>
-  import('./settings/icon-picker-modal').then((m) => m.IconPickerModal),
-);
 const TimedMessageDialog = onDemandDialog(() =>
   import('./messages/timed-message-dialog').then((m) => m.TimedMessageDialog),
 );
@@ -854,6 +846,7 @@ export function App({ network = SIGNED_OUT }: { network?: NetworkStore }) {
     <NetworkStoreContext value={network}>
       {page ? <page.Page /> : locked ? <SignInPage /> : <Workbench />}
       {locked && <ToastStack />}
+      {(page || locked) && <Start ready />}
       {drops && <drops.BrowserDropDialog />}
     </NetworkStoreContext>
   );
@@ -1128,8 +1121,6 @@ function Workbench() {
     },
     [updateSidebarUi],
   );
-  // D3: session icon-picker modal state. `null` = closed; non-null = picker open for session.id.
-  const [iconPickerSessionId, setIconPickerSessionId] = useState<string | null>(null);
   const [movePicker, setMovePicker] = useState<{
     sessionId: string;
     at: { x: number; y: number };
@@ -1357,10 +1348,7 @@ function Workbench() {
   );
 
   // ---- App-level undo/redo for file-explorer operations ----
-  const [fsUndoState, setFsUndoState] = useState<FsUndoState>({ undo: [], redo: [] });
-  // Keep undo state in a ref so the async executor can always read the latest value.
-  const fsUndoRef = useRef(fsUndoState);
-  fsUndoRef.current = fsUndoState;
+  const [fsCan, setFsCan] = useState({ undo: false, redo: false });
 
   // Subscribe to the shared dirty set so we can check dirty state on tab close.
   const dirtySet = useSyncExternalStore(subscribeDirty, getDirtySnapshot, getDirtySnapshot);
@@ -1411,6 +1399,11 @@ function Workbench() {
         setSnapshots((prev) => applyRepoDelta(prev, msg, visibleIdsRef.current));
       } else if (msg.type === 'fileContent') {
         if (msg.requestId !== undefined) return;
+        if (!isNewestRead(msg)) {
+          if (droppedForSave(msg.doc.path))
+            post({ type: 'readFile', path: msg.doc.path, auto: true });
+          return;
+        }
         // K3 dirty-buffer protection: a fresh disk read must NOT replace the map entry
         // for a path whose Monaco buffer is dirty — CodeViewer's seed effect is keyed on
         // `doc.content`, so re-seeding would destroy the user's unsaved edits. A clean
@@ -2426,7 +2419,7 @@ function Workbench() {
   const landToolOpen = useCallback(
     (
       sessionId: string,
-      what: Parameters<typeof MCP_STR.opened>[1],
+      what: Parameters<typeof MCP_FIRST.opened>[1],
       opened: (d: OpenDoc) => boolean,
       open: (group: GroupIndex) => void,
     ) => {
@@ -2440,7 +2433,7 @@ function Workbench() {
       const handle =
         mcpSessionsRef.current?.[sessionId]?.handle ??
         sessionsRef.current.find((s) => s.id === sessionId)?.name;
-      announceToolOpen(MCP_STR.opened(handle, what));
+      announceToolOpen(MCP_FIRST.opened(handle, what));
     },
     [announceToolOpen],
   );
@@ -3496,7 +3489,7 @@ function Workbench() {
       menuStateOf({
         shortcuts: settings.shortcuts,
         focused: document.activeElement,
-        explorer: { undo: fsUndoState.undo.length > 0, redo: fsUndoState.redo.length > 0 },
+        explorer: fsCan,
         unavailable: {
           openShell: !plainShellTarget(state?.repos ?? [], agents, settings.defaultAgentId),
           reopenClosedTab: closedTabsRef.current.length === 0,
@@ -3689,8 +3682,8 @@ function Workbench() {
 
   // Tell the host the active cwd moved (it arms the watch and rescans repos).
   // activeCwd(active) prefers the live cd-tracked dir (cwd) over home.
-  // Depend on home + cwd (not the whole session object) so a rename or
-  // icon change does NOT retrigger a potentially-expensive project reload.
+  // Depend on home + cwd (not the whole session object) so a rename
+  // does NOT retrigger a potentially-expensive project reload.
   // biome-ignore lint/correctness/useExhaustiveDependencies: intentional fine-grained dep
   useEffect(() => {
     if (active)
@@ -3739,11 +3732,6 @@ function Workbench() {
   });
 
   // ---- FS undo/redo: record, execute, and refresh ----
-
-  /** Record a successful fs op into the undo stack (called by FilesView on success). */
-  const recordFsOp = useCallback((op: FsOp) => {
-    setFsUndoState((s) => pushOp(s, op));
-  }, []);
 
   /**
    * Execute a list of InverseActions sequentially via the bridge.
@@ -3796,41 +3784,30 @@ function Workbench() {
       });
   }, []);
 
-  const doUndo = useCallback(async () => {
-    const { state: next, op } = applyUndo(fsUndoRef.current);
-    if (!op) {
-      pushToast({ message: 'Nothing to undo.', variant: 'info' });
-      return;
-    }
-    const ok = await execActions(invert(op));
-    if (ok) {
-      setFsUndoState(next);
-      refreshAfterFsOp(op);
-    }
-    // On failure: execActions already toasted; discard the entry so we don't retry.
-    else {
-      setFsUndoState(next);
-    }
-  }, [execActions, refreshAfterFsOp]);
-
-  const doRedo = useCallback(async () => {
-    const { state: next, op } = applyRedo(fsUndoRef.current);
-    if (!op) {
-      pushToast({ message: 'Nothing to redo.', variant: 'info' });
-      return;
-    }
-    const ok = await execActions(redoActions(op));
-    if (ok) {
-      setFsUndoState(next);
-      refreshAfterFsOp(op);
-    } else {
-      setFsUndoState(next);
-    }
-  }, [execActions, refreshAfterFsOp]);
+  const [fsHistory] = useState(() =>
+    createUndoHistory({
+      run: execActions,
+      failed: (error) =>
+        pushToast({
+          message:
+            error instanceof ChannelClosed
+              ? reason(error.code ?? 'machine_offline')
+              : error instanceof Error
+                ? error.message
+                : String(error),
+          variant: 'error',
+        }),
+      done: refreshAfterFsOp,
+      nothingTo: (what) => pushToast({ message: `Nothing to ${what}.`, variant: 'info' }),
+      changed: setFsCan,
+    }),
+  );
+  /** Record a successful fs op into the undo stack (called by FilesView on success). */
+  const recordFsOp = fsHistory.record;
 
   // Wire the stable refs so actionMap's undo/redo delegates hit the latest handlers.
-  doUndoRef.current = () => void doUndo();
-  doRedoRef.current = () => void doRedo();
+  doUndoRef.current = () => void fsHistory.undo();
+  doRedoRef.current = () => void fsHistory.redo();
 
   // Auto-refresh the change list when the window regains focus or becomes visible again
   // (R5.3). While the app is in the background an edit, an agent, or a terminal command
@@ -4143,10 +4120,11 @@ function Workbench() {
               close();
               return;
             }
-            void entry.save().then((ok) => {
-              // On failure: the save store already surfaced it — do not close.
-              if (ok) close();
-              else resolve(false);
+            void closeAfterSave(entry, {
+              unsaved: () => getDirtySnapshot().has(path),
+              close,
+              askAgain: () => prompt(null),
+              stay: () => resolve(false),
             });
           },
         });
@@ -5124,6 +5102,7 @@ function Workbench() {
     const badge = mcp.state?.sessions[s.id];
     const notConnected = mcp.state?.notConnected[s.id];
     const pinned = sidebarUi.pinnedIds.includes(s.id);
+    const armed = nextArmedFor(getTimerSnapshot(), s.id);
     const items = buildSessionMenu({
       revealFolder: canUseLocalFileManager(s.home),
       remote,
@@ -5146,6 +5125,7 @@ function Workbench() {
         Date.now(),
       ),
       waitingTimers: waitingCountFor(getTimerSnapshot(), s.id),
+      timedNext: armed ? describeArmed(armed, Date.now()) : undefined,
       // Messaging (spec §9 card menu): only a session with a handle can be messaged or paused.
       hasMcp: badge !== undefined,
       mcpHandle: badge?.handle ?? null,
@@ -5213,7 +5193,6 @@ function Workbench() {
           setActiveId(s.id);
           setRenamingId(s.id);
         },
-        setIcon: () => setIconPickerSessionId(s.id),
         duplicate: () => post({ type: 'duplicate', id: s.id }),
         // Beside the row it was picked from (12e); a bare call has only the right-click point.
         moveSpace: (a) =>
@@ -5431,12 +5410,6 @@ function Workbench() {
           ...unavailable(control),
           icon: <IconPencil size={14} />,
           onClick: () => setRenamingId(s.id),
-        },
-        {
-          label: 'Set icon…',
-          ...unavailable(control),
-          icon: <IconSparkle size={14} />,
-          onClick: () => setIconPickerSessionId(s.id),
         },
         {
           label: 'Timed message…',
@@ -6669,7 +6642,7 @@ function Workbench() {
       },
       {
         id: 'set:mcp',
-        title: MCP_STR.install.setupCommand,
+        title: MCP_FIRST.setupCommand,
         keywords: ['mcp', 'claude', 'codex', 'opencode', 'cursor'],
         group: 'Settings',
         icon: <IconSettings size={14} />,
@@ -7476,6 +7449,7 @@ function Workbench() {
               )}
               <ThemeGround />
               <MotionStage />
+              <Start ready={sessionsLoaded} />
               {/* Each keyed child's key starts with its kind: shell-keys.test.ts. */}
               <div
                 className="shell"
@@ -7799,22 +7773,6 @@ function Workbench() {
                     onClose={closeMovePicker}
                   />
                 )}
-                {iconPickerSessionId &&
-                  (() => {
-                    const pickerSession = sessions.find((s) => s.id === iconPickerSessionId);
-                    return pickerSession ? (
-                      <IconPickerModal
-                        currentIcon={pickerSession.iconOverride}
-                        onSelect={(name) =>
-                          post({ type: 'setSessionIcon', id: pickerSession.id, icon: name })
-                        }
-                        onClear={() =>
-                          post({ type: 'setSessionIcon', id: pickerSession.id, icon: null })
-                        }
-                        onClose={() => setIconPickerSessionId(null)}
-                      />
-                    ) : null;
-                  })()}
                 {timedMessageFor &&
                   (() => {
                     const target = sessions.find((s) => s.id === timedMessageFor);

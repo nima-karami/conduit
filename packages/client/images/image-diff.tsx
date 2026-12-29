@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { Segmented } from '../components/segmented';
 import { IconCheck, IconClose, IconPencil } from '../icons';
+import { Waiting } from '../loading/loading';
 import { usePanZoomStage } from '../use-pan-zoom-stage';
 import { ImageZoomControls, rotatedNatural } from './image-stage';
 
@@ -373,6 +374,11 @@ function ImageComparison({
       >
         {head && layer('original', head, completeOriginal)}
         {work && layer('changed', work, completeChanged)}
+        {!view.ready && !loadError && (
+          <div className="imgdiff__wait">
+            <Waiting kind="picture" label="Loading images" />
+          </div>
+        )}
         {loadError && <div className="viewer__notice">Could not render image.</div>}
         {wiping && <SwipeDivider position={swipe} stageRef={view.stageRef} onChange={setSwipe} />}
       </div>

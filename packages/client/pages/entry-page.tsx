@@ -4,6 +4,7 @@ import type { PasskeyError } from '../shell/passkey';
 import { ThemeGround } from '../themes/theme-ground';
 import { ENTRY_STR } from './entry-strings';
 import './entry-page.css';
+import { LogoWaiting } from '../loading/loading';
 
 /** One question on a page of its own: sign in, connect a machine, answer an invite. */
 export function EntryPage({
@@ -91,14 +92,15 @@ export function EntryWaiting({
 }) {
   if (!error)
     return (
-      <main className="entry" aria-busy="true" aria-label={ENTRY_STR.loading}>
+      <main className="entry">
         <ThemeGround />
-        <div className="entry__card entry__card--empty" />
+        <LogoWaiting label={ENTRY_STR.loading} />
       </main>
     );
   return (
     <EntryPage title={problem(error, own) ?? ENTRY_STR.failed} tab="Conduit">
-      {!own[error] && (
+      {/* A code that is over stays over. A limit passes. */}
+      {!(own[error] && error === 'expired') && (
         <div className="entry__actions">
           <button type="button" className="btn btn--page" onClick={retry}>
             {ENTRY_STR.retry}

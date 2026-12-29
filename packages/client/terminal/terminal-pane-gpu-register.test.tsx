@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HostToWebview, ServerUiState, WebviewToHost } from '../../workspace/protocol';
 import { installTransport, networkEvents } from '../bridge';
+import { untilSaid } from '../loading/said.testing';
 import { TerminalPane } from './terminal-pane';
 
 const gpu = vi.hoisted(() => {
@@ -215,9 +216,17 @@ describe('TerminalPane GPU registration', () => {
     const tell = (event: Parameters<typeof networkEvents.terminal>[1], to = id) =>
       act(async () => networkEvents.terminal(to, event));
     const snapshot = { t: 'snapshot', data: '', cols: 80, rows: 24 } as const;
+    // Not connected yet: the logo waits, and no veil speaks of a reconnection.
+    const connecting = () => host.querySelector('.term-connecting [role="status"]') !== null;
+    expect(said()).toBeNull();
+    expect(connecting()).toBe(true);
+    await untilSaid('Connecting…');
+    await tell({ t: 'refused', error: 'machine_offline' });
     expect(said()).toBe('Reconnecting — input paused');
+    expect(connecting()).toBe(false);
     await tell(snapshot);
     expect(said()).toBeNull();
+    expect(connecting()).toBe(false);
     await tell({ t: 'refused', error: 'controlled_by_other' });
     await tell({ t: 'refused', error: 'machine_offline' }, 'another');
     expect(said()).toBeNull();
@@ -227,6 +236,27 @@ describe('TerminalPane GPU registration', () => {
     expect(said()).toBeNull();
     await tell({ t: 'refused', error: 'timeout' });
     expect(said()).toBe('The machine took too long to respond');
+    host.remove();
+  });
+
+  it('says it is connecting until the service was first there, and reconnecting after', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const r = createRoot(host);
+    root = r;
+    const show = (state: 'connecting' | 'connected') =>
+      act(async () =>
+        r.render(<TerminalPane sessionId="s1" rootsSig="" visible serverState={{ state }} />),
+      );
+    await show('connecting');
+    await untilSaid('Connecting…');
+    expect(host.textContent).not.toContain('input paused');
+    await show('connected');
+    expect(host.textContent).not.toContain('Connecting…');
+    // A restart of the service says 'connecting' again.
+    await show('connecting');
+    expect(host.textContent).toContain('Reconnecting — input paused');
+    expect(host.querySelector('.term-connecting')).toBeNull();
     host.remove();
   });
 

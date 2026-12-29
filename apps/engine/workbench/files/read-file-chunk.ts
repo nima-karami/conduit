@@ -20,6 +20,8 @@ const versionOf = ({ dev, ino, size, mtimeNs, ctimeNs }: BigIntStats) =>
 export async function readFileChunk(
   reach: Reach,
   request: DownloadChunk,
+  /** Who may only look has no downloads, and gets the parts of what opening the file would show them whole. */
+  opening?: { reach: Reach; longest: number },
 ): Promise<DownloadChunkResult> {
   const { path: fileName, offset, version } = request;
   if (
@@ -32,8 +34,11 @@ export async function readFileChunk(
     return invalid('This file or range cannot be downloaded.');
 
   let file: FileHandle;
+  let from = reach;
+  let longest = Number.POSITIVE_INFINITY;
   try {
-    file = await reach.open(fileName, 'person', 1);
+    if (opening && !(await reach.opens(fileName))) ({ reach: from, longest } = opening);
+    file = await from.open(fileName, 'person', 1);
   } catch (error) {
     if (error instanceof Error && error.message === NO_ACCESS) return denied;
     if (version) return changed;
@@ -42,6 +47,7 @@ export async function readFileChunk(
   try {
     const info = await file.stat({ bigint: true });
     if (!info.isFile()) return invalid('Only regular files can be downloaded.');
+    if (info.size > longest) return denied;
     const actualVersion = versionOf(info);
     if (version && version !== actualVersion) return changed;
     if (info.size > BigInt(FILE_UPLOAD_LIMIT))
@@ -55,7 +61,7 @@ export async function readFileChunk(
       if (!bytesRead) return changed;
       filled += bytesRead;
     }
-    if (!(await reach.opens(fileName))) return denied;
+    if (!(await from.opens(fileName))) return denied;
     const named = await stat(fileName, { bigint: true }).catch(() => null);
     if (
       !named ||

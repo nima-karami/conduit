@@ -1,6 +1,7 @@
 import type { ImgHTMLAttributes } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { post, subscribe } from '../bridge';
+import { Waiting } from '../loading/loading';
 import { remoteImageHost, resolveMdImage } from './md-links';
 
 // Monotonic id so each in-flight md:image request matches only its own reply (multiple
@@ -74,8 +75,8 @@ export function MarkdownImage({
   }
   if (state.status === 'loading') {
     return (
-      <span className="markdown-img-status" role="img" aria-label={alt || 'Loading image'}>
-        {alt || 'Loading image…'}
+      <span className="markdown-img-wait">
+        <Waiting kind="picture" label={alt || 'Loading image'} room={135} inline />
       </span>
     );
   }

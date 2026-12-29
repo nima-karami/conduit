@@ -13,6 +13,7 @@ import { openedFrom, pressControl } from './surface-origin';
 /** How a row was activated — its rect, so an item can anchor what it opens beside the row. */
 export interface MenuActivation {
   rect: Rect;
+  byMouse: boolean;
 }
 
 /** Matches `.ctxmenu`'s `min-width` in styles.css — the floor when no anchor supplies a width. */
@@ -273,7 +274,7 @@ export function ContextMenu({
         const rect = row?.getBoundingClientRect();
         // What the entry opens comes from the entry.
         if (row) pressControl(row);
-        item.onClick(rect ? { rect } : undefined);
+        item.onClick(rect ? { rect, byMouse: !keyboard } : undefined);
         dismiss();
       }
     },

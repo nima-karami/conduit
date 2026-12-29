@@ -85,8 +85,10 @@ export const Saving: Story = {
   },
   play: async (context) => {
     await editFile(context);
-    await userEvent.click(context.canvas.getByRole('button', { name: 'Save' }));
-    await expect(await context.canvas.findByRole('button', { name: 'Saving…' })).toBeDisabled();
+    const button = context.canvas.getByRole('button', { name: 'Save' });
+    await userEvent.click(button);
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-busy', 'true');
   },
 };
 export const Conflict: Story = {

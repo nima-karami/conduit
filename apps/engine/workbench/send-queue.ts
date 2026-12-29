@@ -1,5 +1,7 @@
 import { CHANNEL_WINDOW } from '@conduit/protocol/network/channel';
+import { isTimed } from '@conduit/workspace/contracts/load-times';
 import type { HostToWebview } from '@conduit/workspace/protocol';
+import { stopwatch } from './load-times';
 import { mergeNews, newsKey } from './merge-news';
 import { made, type Outgoing } from './outbox';
 
@@ -98,6 +100,9 @@ type Entry = {
   /** Each looks once more at who may have it, so news that became one message is still judged by its parts. */
   makes: Outgoing[];
   settled: { done(): void; failed(error: unknown): void }[];
+  waited: () => number | null;
+  /** What had left when it came, without what was still on its way. */
+  arrivedBefore: number;
 };
 const sameSubject = (a: Entry, b: Entry) =>
   a.paths.some((one) => b.paths.some((other) => within(one, other) || within(other, one)));
@@ -128,6 +133,8 @@ export function createSendQueue(
   let kept = 0;
   let clicks = 0;
   let others = 0;
+  /** Only what this window got, so a guest learns nothing from the count about what it may not see. */
+  let gone = 0;
 
   function close() {
     closed = true;
@@ -167,6 +174,14 @@ export function createSendQueue(
     return news ? { entry: firstFor(news), kept: false } : null;
   }
 
+  function withWait(message: HostToWebview, entry: Entry): HostToWebview {
+    if (!isTimed(message) || !message.times) return message;
+    const waited = entry.waited();
+    if (waited === null) return message;
+    const queue = { queueMs: Math.round(waited), ahead: gone - entry.arrivedBefore };
+    return { ...message, times: { ...message.times, ...queue } };
+  }
+
   async function leave(entry: Entry, inKept: boolean): Promise<void> {
     try {
       let message: HostToWebview | null = null;
@@ -175,6 +190,8 @@ export function createSendQueue(
         if (one) message = message ? mergeNews(message, one) : one;
       }
       if (message) {
+        message = withWait(message, entry);
+        gone += 1;
         const text = JSON.stringify({ message });
         const size = inKept ? 0 : Buffer.byteLength(text);
         if (inKept) kept = Buffer.byteLength(text);
@@ -219,6 +236,9 @@ export function createSendQueue(
           one.paths = [...new Set([...one.paths, ...entry.paths])];
           one.pathsForText = [...new Set([...one.pathsForText, ...entry.pathsForText])];
           one.settled.push(...entry.settled);
+          // The times it brings are those of the newest.
+          one.waited = entry.waited;
+          one.arrivedBefore = entry.arrivedBefore;
           return;
         }
         // Joined to an older one, it would pass this.
@@ -255,6 +275,8 @@ export function createSendQueue(
           moves,
           makes: [message],
           settled: [{ done, failed }],
+          waited: stopwatch(),
+          arrivedBefore: gone - under - (kept ? 1 : 0),
         });
         fill();
       });

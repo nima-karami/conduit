@@ -1,11 +1,12 @@
 import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
-import { LoaderCircle, Pencil, TriangleAlert, WifiOff } from 'lucide-react';
+import { Pencil, TriangleAlert, WifiOff } from 'lucide-react';
 import { type MouseEvent, useRef, useState } from 'react';
 import { ProgramMark } from '../../agent-marks/live-mark';
 import { ContextMenu, type MenuEntry, type MenuState } from '../../components/context-menu';
 import { PersonMark } from '../../components/person-mark';
 import { pressedAfresh } from '../../components/pressed-afresh';
 import { IconMore } from '../../icons';
+import { IconWorking } from '../../loading/loading';
 import { LoadBar, memoryPercent, memoryText } from '../../machines/load-bar';
 import { useMachineFacts, useSetMachineIcon } from '../../machines/machine-facts';
 import { MachineMark } from '../../machines/machine-mark';
@@ -78,10 +79,7 @@ function Cell({ column, row }: { column: ColumnId; row: MachineRow }) {
           title={label}
           aria-label={label}
         >
-          <ProgramMark
-            icon={{ type: 'kind', kind: agentIconKindFromText(cli) ?? 'terminal' }}
-            size={20}
-          />
+          <ProgramMark icon={agentIconKindFromText(cli) ?? 'terminal'} size={20} />
         </span>
       );
     });
@@ -372,7 +370,7 @@ export function MachineTable({
                     title={MACHINES_STR.updating}
                     aria-label={MACHINES_STR.updating}
                   >
-                    <LoaderCircle size={14} aria-hidden />
+                    <IconWorking size={14} />
                   </span>
                 )}
                 {notUpdated !== null && (

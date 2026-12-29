@@ -4,6 +4,7 @@ import type {
   LibraryUiState,
   SourceCheck,
 } from '@conduit/workspace/contracts/library';
+import { createLatest } from '@conduit/workspace/latest';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLibraryBridge, subscribe } from '../bridge';
 import { pushToast } from '../overlays/toast-store';
@@ -18,7 +19,7 @@ export function libraryError(error: unknown): string {
 
 export function useLibraryState(api = getLibraryBridge()) {
   const latest = useRef<LibraryUiState | null>(null);
-  const broadcasts = useRef(0);
+  const states = useRef(createLatest());
   const pending = useRef(false);
   const lastEdit = useRef<Edit | null>(null);
   const [state, setState] = useState<LibraryUiState | null>(null);
@@ -37,9 +38,9 @@ export function useLibraryState(api = getLibraryBridge()) {
   const refresh = useCallback(
     async (isActive: () => boolean = () => true) => {
       if (!api) return;
-      const sequence = broadcasts.current;
+      const turn = states.current.ask();
       const next = await api.get();
-      if (isActive() && sequence === broadcasts.current) accept(next);
+      if (isActive() && states.current.accept('state', turn)) accept(next);
     },
     [accept, api],
   );
@@ -49,7 +50,7 @@ export function useLibraryState(api = getLibraryBridge()) {
     let active = true;
     const unsubscribe = subscribe((msg) => {
       if (msg.type !== 'library:state') return;
-      broadcasts.current++;
+      states.current.wrote('state');
       accept(msg.state);
     });
     const reload = () => {

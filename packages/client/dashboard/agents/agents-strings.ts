@@ -56,7 +56,6 @@ export const AGENTS_STR = {
   firstMachine: 'Add your first machine',
   newAgent: 'New agent',
   newAgentIn: (space: string) => `New agent in ${space}`,
-  shareSpace: (space: string) => `Share ${space}`,
   spaceGone: 'This space is gone',
   libraryFailed: 'Couldn’t load the Library',
   tryAgain: 'Try again',

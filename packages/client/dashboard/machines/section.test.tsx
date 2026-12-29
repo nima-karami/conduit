@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../../components/loading-dom.testing';
 import type { Directory } from '@conduit/protocol/network/directory';
 import type {
   LinksReplaced,
@@ -8,6 +9,7 @@ import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { untilSaid } from '../../loading/said.testing';
 
 const h = vi.hoisted(() => ({
   machine: null as null | ((id: string | null) => unknown),
@@ -295,8 +297,10 @@ describe('the list', () => {
 
   it('groups by person', async () => {
     await show();
-    await click(named('Group'));
-    await click(named('Person', menu()));
+    await click(named('Sort and group'));
+    const group = [...menu().querySelectorAll('.viewmenu__section')][1] as HTMLElement;
+    expect(group.querySelector('.viewmenu__label')?.textContent).toBe('Group');
+    await click(named('Person', group));
     expect([...document.querySelectorAll('.dtable__group h2')].map(text)).toEqual(['Sam', 'You']);
     expect(cell('Mac', 'person')).toBeNull();
   });
@@ -627,11 +631,11 @@ describe('the list', () => {
     await show();
     expect(updating('Mac')).toBe(true);
     await click(row('Mac'));
-    expect(text(main().querySelector('dl'))).toContain('Updating');
+    expect(text(main().querySelector('dl button[aria-busy="true"]'))).toBe('Update');
     expect(calls.asked.some(([, what]) => what === 'update')).toBe(false);
     calls.set(MACHINES.mac, { updating: undefined, update: null });
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(text(main())).not.toContain('Updating');
+    expect(main().querySelector('dl button[aria-busy="true"]')).toBeNull();
   });
 
   it('trying again after a failure shows the new try, not the old failure', async () => {
@@ -771,8 +775,7 @@ describe('the list', () => {
 
   it('nothing matches, and Clear filters brings them back', async () => {
     await show();
-    await click(named('More', main()));
-    await click(named('Search', menu()));
+    await click(named('Search', main()));
     await type(document.querySelector('.dash input') as HTMLElement, 'zzz');
     expect(text(main())).toContain('Nothing matches');
     await click(named('Clear filters'));
@@ -1003,6 +1006,21 @@ describe('a machine’s page', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('a change is not taken back by a read that was asked for before it', async () => {
+    await show(at(MACHINES.workstation));
+    await click(named('Settings'));
+    const before = named('Start with the computer').getAttribute('aria-checked');
+    const late = Promise.withResolvers<void>();
+    calls.held.until = late.promise;
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    calls.held.until = null;
+    await click(named('Start with the computer'));
+    const after = named('Start with the computer').getAttribute('aria-checked');
+    expect(after).not.toBe(before);
+    await act(async () => late.resolve());
+    expect(named('Start with the computer').getAttribute('aria-checked')).toBe(after);
+  });
+
   it('remote access that went off without an answer is off', async () => {
     vi.useFakeTimers();
     const network = await show(at(MACHINES.workstation));
@@ -1103,9 +1121,9 @@ describe('a machine’s page', () => {
       return demoCloud(route, request);
     };
     await show(at(MACHINES.workstation), createFakeNetwork({ cloud }));
-    expect(main().querySelector('[aria-label="Loading who has access"]')).not.toBeNull();
+    await untilSaid('Loading who has access');
     await open();
-    expect(main().querySelector('[aria-label="Loading who has access"]')).toBeNull();
+    expect(text(main())).not.toContain('Loading who has access');
     expect(text(main())).toContain('Payment tests');
   });
 
@@ -1115,7 +1133,7 @@ describe('a machine’s page', () => {
     calls.slow.add(MACHINES.mac);
     await click(named('More'));
     await click(named('Update'));
-    expect(text(main().querySelector('dl'))).toContain('Updating');
+    expect(text(main().querySelector('dl button[aria-busy="true"]'))).toBe('Update');
   });
 
   it('nothing running is just not there, and each section is named by its heading', async () => {

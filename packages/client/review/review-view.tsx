@@ -241,6 +241,8 @@ import {
 // Shared syntax palette (also imported by markdown-viewer; esbuild dedupes). Explicit here so
 // review rows keep their token colours even if markdown-viewer's import ever changes (spec D2).
 import '../appearance/hljs-theme.css';
+import { IconWorking, Loading } from '../loading/loading';
+import '../components/loading-places.css';
 
 /**
  * R3 — Review mode. One scrollable view stacking ALL working-tree changes as hunk-level
@@ -687,6 +689,16 @@ export function ReviewView({
         : allFiles.filter((c) => fileFilterMatches(c.path, fileFilter)),
     [allFiles, fileFilter],
   );
+  const waitingFor =
+    files.length > 0 || allFiles.length > 0 || preloadError
+      ? null
+      : preloadLoading
+        ? rangeMode
+          ? 'Loading comparison…'
+          : 'Loading commit changes…'
+        : !rangeMode && !commitMode && treeRead.state === 'loading'
+          ? 'Loading…'
+          : null;
 
   // Every per-file key below is the file's ABSOLUTE path (K1): two repos changing the same
   // relative path must never share a card, mark, fold or anchor.
@@ -1738,8 +1750,6 @@ export function ReviewView({
     if (!scrollerRef.current?.contains(e.relatedTarget as Node | null)) setFocusedPath(null);
   }, []);
 
-  const anyInFlight = mountedFiles.some((f) => !effectiveDiffs.get(reviewFileKey(f)));
-
   // ── Search in diff (spec §2 Lane C) ────────────────────────────────────────────────────────
   // The corpus is the LOADED FileReview data, never the DOM: a collapsed card, a row past the
   // 40-row cap and a card the windower hasn't mounted all hold matches the user must reach.
@@ -2477,164 +2487,155 @@ export function ReviewView({
         }}
         onFocus={onFocusCapture}
         onBlur={onBlurCapture}
-        aria-busy={anyInFlight}
       >
-        {files.length === 0 ? (
-          allFiles.length > 0 ? (
-            <EmptyState
-              variant="pane"
-              icon={<IconReview size={28} />}
-              title="No files match the filter"
-              action={
-                <button type="button" className="btn" onClick={() => setFileFilter('')}>
-                  Clear filter
-                </button>
-              }
-            />
-          ) : preloadError ? (
-            <EmptyState
-              variant="pane"
-              icon={<IconReview size={28} />}
-              title={
-                rangeError
-                  ? `Couldn't compare: ${rangeError}`
-                  : `Couldn't load this commit: ${preloadError}`
-              }
-              action={
-                sessionId ? (
+        <Loading ready={waitingFor === null} kind="review" label={waitingFor ?? ''}>
+          {files.length === 0 ? (
+            allFiles.length > 0 ? (
+              <EmptyState
+                variant="pane"
+                icon={<IconReview size={28} />}
+                title="No files match the filter"
+                action={
+                  <button type="button" className="btn" onClick={() => setFileFilter('')}>
+                    Clear filter
+                  </button>
+                }
+              />
+            ) : preloadError ? (
+              <EmptyState
+                variant="pane"
+                icon={<IconReview size={28} />}
+                title={
+                  rangeError
+                    ? `Couldn't compare: ${rangeError}`
+                    : `Couldn't load this commit: ${preloadError}`
+                }
+                action={
+                  sessionId ? (
+                    <button
+                      type="button"
+                      className="btn btn--primary"
+                      onClick={() =>
+                        rangeMode && source?.kind === 'range'
+                          ? retryRangeDiff(sessionId, source.base, source.head, source.repoRoot)
+                          : commitMode && source?.kind === 'commit'
+                            ? retryCommitDiff(sessionId, source.sha, source.repoRoot)
+                            : undefined
+                      }
+                    >
+                      Retry
+                    </button>
+                  ) : undefined
+                }
+              />
+            ) : rangeMode ? (
+              <EmptyState
+                variant="pane"
+                icon={<IconReview size={28} />}
+                title={`No differences between ${endpointLabel(source.base)} and ${endpointLabel(source.head)}`}
+              />
+            ) : commitMode ? (
+              <EmptyState
+                variant="pane"
+                icon={<IconReview size={28} />}
+                title="No changes in this commit"
+              />
+            ) : treeRead.state === 'failed' ? (
+              <EmptyState
+                variant="pane"
+                icon={<IconReview size={28} />}
+                title={gitErrorText(treeRead.failure)}
+                role="alert"
+                action={
                   <button
                     type="button"
                     className="btn btn--primary"
-                    onClick={() =>
-                      rangeMode && source?.kind === 'range'
-                        ? retryRangeDiff(sessionId, source.base, source.head, source.repoRoot)
-                        : commitMode && source?.kind === 'commit'
-                          ? retryCommitDiff(sessionId, source.sha, source.repoRoot)
-                          : undefined
-                    }
+                    onClick={() => {
+                      for (const root of treeRead.roots) onRetryRepo?.(root);
+                    }}
                   >
                     Retry
                   </button>
-                ) : undefined
-              }
-            />
-          ) : preloadLoading ? (
-            <EmptyState
-              variant="pane"
-              icon={<IconReview size={28} />}
-              title={rangeMode ? 'Loading comparison…' : 'Loading commit changes…'}
-              role="status"
-            />
-          ) : rangeMode ? (
-            <EmptyState
-              variant="pane"
-              icon={<IconReview size={28} />}
-              title={`No differences between ${endpointLabel(source.base)} and ${endpointLabel(source.head)}`}
-            />
-          ) : commitMode ? (
-            <EmptyState
-              variant="pane"
-              icon={<IconReview size={28} />}
-              title="No changes in this commit"
-            />
-          ) : treeRead.state === 'failed' ? (
-            <EmptyState
-              variant="pane"
-              icon={<IconReview size={28} />}
-              title={gitErrorText(treeRead.failure)}
-              role="alert"
-              action={
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  onClick={() => {
-                    for (const root of treeRead.roots) onRetryRepo?.(root);
-                  }}
-                >
-                  Retry
-                </button>
-              }
-            />
-          ) : treeRead.state === 'loading' ? (
-            <EmptyState
-              variant="pane"
-              icon={<IconReview size={28} />}
-              title="Loading…"
-              role="status"
-            />
+                }
+              />
+            ) : (
+              <EmptyState
+                variant="pane"
+                icon={<IconReview size={28} />}
+                title="Nothing to review"
+              />
+            )
           ) : (
-            <EmptyState variant="pane" icon={<IconReview size={28} />} title="Nothing to review" />
-          )
-        ) : (
-          <>
-            <div className="review__pad" style={{ height: view.padTop }} aria-hidden />
-            {mounted.map((it) => {
-              if (it.kind === 'group') {
-                const g = groups[it.groupIndex];
-                return <ReviewGroupHead key={`g:${folderKey(g.root)}`} group={g} />;
-              }
-              const c = files[it.fileIndex];
-              const key = fileKeys[it.fileIndex];
-              const diff = effectiveDiffs.get(key);
-              return (
-                <ReviewFileCard
-                  // A card seeds its UI state from the cache ONCE, at mount. Keying by path alone
-                  // would keep a file present in both changesets mounted across a source change,
-                  // holding the previous diff's folds and writing them back over the cleared
-                  // cache on its next edit. A different changeset is a different card.
-                  key={`${viewKey}\u0000${key}`}
-                  change={c}
-                  abs={key}
-                  linesPending={linesPendingRoots.has(folderKey(c.repoRoot))}
-                  diff={diff}
-                  uiCache={uiCacheRef.current}
-                  onUiChange={setCardUi}
-                  onMeasure={onMeasure}
-                  onRequestOnce={requestOnce}
-                  onRetryDiff={retryDiff}
-                  onJumpToHunk={onJumpToHunk}
-                  mode={hunkButtonMode(
-                    scope,
-                    stagedSide.has(key),
-                    conflictedSide.has(key) || diff?.unmerged === true,
-                    ignoreWhitespace,
-                  )}
-                  hunkOpsAvailable={hunkOpsAvailable}
-                  onHunkOp={runHunkOp}
-                  onOpenDiff={patchMode || !onOpenDiff ? undefined : openDiffAtScope}
-                  allowDiskOpen={!patchMode}
-                  showMarks={!patchMode}
-                  notesEnabled={!patchMode}
-                  reviewed={reviewed.has(key)}
-                  canMark={canMark(c)}
-                  onToggleReviewed={onToggleReviewed}
-                  revealNonce={reveal.path === key ? reveal.nonce : 0}
-                  revealShowAll={reveal.showAll}
-                  bulkCollapsed={bulk.collapsed}
-                  bulkNonce={bulk.nonce}
-                  ignoreWhitespace={ignoreWhitespace}
-                  isCurrentFile={key === currentPath}
-                  currentHunkIndex={key === currentPath ? (current?.hunkIndex ?? -1) : -1}
-                  onSetCurrent={setCurrentFromCard}
-                  onHunkCount={reportHunkCount}
-                  onTurn={turned}
-                  notes={notesByKey.get(key) ?? EMPTY_NOTES}
-                  notesReady={notesLoaded(notesSnapshot, normalizeRoot(c.repoRoot))}
-                  composer={composer?.key === key ? composer : null}
-                  refusedMessage={refusedFor(c.repoRoot)}
-                  onAddNote={openComposer}
-                  onSaveNote={saveNote}
-                  onCancelNote={requestCloseComposer}
-                  onEditNote={editNote}
-                  onResolveNote={resolveNote}
-                  onDeleteNote={deleteNote}
-                  onComposerDirty={onComposerDirty}
-                />
-              );
-            })}
-            <div className="review__pad" style={{ height: view.padBottom }} aria-hidden />
-          </>
-        )}
+            <>
+              <div className="review__pad" style={{ height: view.padTop }} aria-hidden />
+              {mounted.map((it) => {
+                if (it.kind === 'group') {
+                  const g = groups[it.groupIndex];
+                  return <ReviewGroupHead key={`g:${folderKey(g.root)}`} group={g} />;
+                }
+                const c = files[it.fileIndex];
+                const key = fileKeys[it.fileIndex];
+                const diff = effectiveDiffs.get(key);
+                return (
+                  <ReviewFileCard
+                    // A card seeds its UI state from the cache ONCE, at mount. Keying by path alone
+                    // would keep a file present in both changesets mounted across a source change,
+                    // holding the previous diff's folds and writing them back over the cleared
+                    // cache on its next edit. A different changeset is a different card.
+                    key={`${viewKey}\u0000${key}`}
+                    change={c}
+                    abs={key}
+                    linesPending={linesPendingRoots.has(folderKey(c.repoRoot))}
+                    diff={diff}
+                    uiCache={uiCacheRef.current}
+                    onUiChange={setCardUi}
+                    onMeasure={onMeasure}
+                    onRequestOnce={requestOnce}
+                    onRetryDiff={retryDiff}
+                    onJumpToHunk={onJumpToHunk}
+                    mode={hunkButtonMode(
+                      scope,
+                      stagedSide.has(key),
+                      conflictedSide.has(key) || diff?.unmerged === true,
+                      ignoreWhitespace,
+                    )}
+                    hunkOpsAvailable={hunkOpsAvailable}
+                    onHunkOp={runHunkOp}
+                    onOpenDiff={patchMode || !onOpenDiff ? undefined : openDiffAtScope}
+                    allowDiskOpen={!patchMode}
+                    showMarks={!patchMode}
+                    notesEnabled={!patchMode}
+                    reviewed={reviewed.has(key)}
+                    canMark={canMark(c)}
+                    onToggleReviewed={onToggleReviewed}
+                    revealNonce={reveal.path === key ? reveal.nonce : 0}
+                    revealShowAll={reveal.showAll}
+                    bulkCollapsed={bulk.collapsed}
+                    bulkNonce={bulk.nonce}
+                    ignoreWhitespace={ignoreWhitespace}
+                    isCurrentFile={key === currentPath}
+                    currentHunkIndex={key === currentPath ? (current?.hunkIndex ?? -1) : -1}
+                    onSetCurrent={setCurrentFromCard}
+                    onHunkCount={reportHunkCount}
+                    onTurn={turned}
+                    notes={notesByKey.get(key) ?? EMPTY_NOTES}
+                    notesReady={notesLoaded(notesSnapshot, normalizeRoot(c.repoRoot))}
+                    composer={composer?.key === key ? composer : null}
+                    refusedMessage={refusedFor(c.repoRoot)}
+                    onAddNote={openComposer}
+                    onSaveNote={saveNote}
+                    onCancelNote={requestCloseComposer}
+                    onEditNote={editNote}
+                    onResolveNote={resolveNote}
+                    onDeleteNote={deleteNote}
+                    onComposerDirty={onComposerDirty}
+                  />
+                );
+              })}
+              <div className="review__pad" style={{ height: view.padBottom }} aria-hidden />
+            </>
+          )}
+        </Loading>
         <div className="sr-only" role="status" aria-live="polite">
           {announce}
         </div>
@@ -2681,6 +2682,7 @@ export function ReviewView({
                 aria-busy={bulkBusy || undefined}
                 onClick={() => void onStageAll()}
               >
+                {bulkBusy && <IconWorking size={12} />}
                 Stage all
               </button>
             )}
@@ -3034,6 +3036,13 @@ const ReviewFileCard = memo(function ReviewFileCard({
   const dir = parts.join('/');
 
   const collapsed = ui.collapsed;
+  const waitingForDiff =
+    !review &&
+    diff?.error === undefined &&
+    !diff?.unmerged &&
+    !diff?.image &&
+    !diff?.oversize &&
+    !diff?.binary;
   // Collapsing UNMOUNTS the body, so aria-controls would dangle at a missing id — only set it
   // while expanded; aria-expanded carries the state either way (spec §10).
   const bodyId = useId();
@@ -3129,86 +3138,87 @@ const ReviewFileCard = memo(function ReviewFileCard({
       </header>
 
       {!collapsed && (
-        <div id={bodyId}>
-          {notesEnabled && (
-            <DetachedNotes
-              notes={anchored.detached}
-              disabled={!notesReady}
-              onResolve={onResolveNote}
-              onDelete={onDeleteNote}
-            />
-          )}
-          {diff?.error !== undefined ? (
-            <div className="rcard__notice">
-              {DIFF_READ_ERROR_NOTICE}{' '}
-              <button
-                type="button"
-                className="btn viewer__notice-action"
-                onClick={() => onRetryDiff(abs)}
-              >
-                Retry
-              </button>
-            </div>
-          ) : diff?.unmerged ? (
-            <div className="rcard__notice">
-              Conflicted file — review it under All scope. A conflict has no staged version to
-              compare against.
-            </div>
-          ) : diff?.image ? (
-            <ImageDiff doc={diff} />
-          ) : diff?.oversize ? (
-            <div className="rcard__notice rcard__notice--oversize">
-              This file is too large to diff ({(diff.oversize.bytes / (1024 * 1024)).toFixed(1)}{' '}
-              MB). Use “Open file” above to view it.
-            </div>
-          ) : diff?.binary ? (
-            <div className="rcard__notice">Binary file — no diff preview.</div>
-          ) : !review ? (
-            <div className="rcard__notice rcard__notice--loading">Loading diff…</div>
-          ) : review.hunks.length === 0 ? (
-            <div className="rcard__notice">
-              {change.kind === 'A'
-                ? 'empty file added'
-                : change.kind === 'D'
-                  ? 'empty file deleted'
-                  : 'No textual changes.'}
-            </div>
-          ) : (
-            <>
-              {review.approx && (
-                <div className="rcard__notice rcard__notice--oversize">
-                  This file changed too much to line-match — showing it as a whole-file replacement.
-                </div>
-              )}
-              <HunkList
-                review={review}
-                abs={abs}
-                change={change}
-                mode={mode}
-                hunkOpsAvailable={hunkOpsAvailable}
-                onHunkOp={onHunkOp}
-                ui={ui}
-                setUi={setUi}
-                onJumpToHunk={onJumpToHunk}
-                allowDiskOpen={allowDiskOpen}
-                notesEnabled={notesEnabled}
-                hljsLang={hljsLang}
-                currentHunkIndex={currentHunkIndex}
-                onSetCurrent={(hunkIndex) => onSetCurrent(abs, hunkIndex)}
-                notesByLine={anchored.byLine}
-                notesReady={notesReady}
-                composer={composer}
-                refusedMessage={refusedMessage}
-                onAddNoteAt={addNoteAt}
-                onSaveNote={onSaveNote}
-                onCancelNote={onCancelNote}
-                onEditNote={onEditNote}
-                onResolveNote={onResolveNote}
-                onDeleteNote={onDeleteNote}
-                onComposerDirty={onComposerDirty}
+        <div id={bodyId} className="rcard__body">
+          <Loading ready={!waitingForDiff} kind="review" label="Loading diff…" room={102}>
+            {notesEnabled && (
+              <DetachedNotes
+                notes={anchored.detached}
+                disabled={!notesReady}
+                onResolve={onResolveNote}
+                onDelete={onDeleteNote}
               />
-            </>
-          )}
+            )}
+            {diff?.error !== undefined ? (
+              <div className="rcard__notice">
+                {DIFF_READ_ERROR_NOTICE}{' '}
+                <button
+                  type="button"
+                  className="btn viewer__notice-action"
+                  onClick={() => onRetryDiff(abs)}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : diff?.unmerged ? (
+              <div className="rcard__notice">
+                Conflicted file — review it under All scope. A conflict has no staged version to
+                compare against.
+              </div>
+            ) : diff?.image ? (
+              <ImageDiff doc={diff} />
+            ) : diff?.oversize ? (
+              <div className="rcard__notice rcard__notice--oversize">
+                This file is too large to diff ({(diff.oversize.bytes / (1024 * 1024)).toFixed(1)}{' '}
+                MB). Use “Open file” above to view it.
+              </div>
+            ) : diff?.binary ? (
+              <div className="rcard__notice">Binary file — no diff preview.</div>
+            ) : !review ? null : review.hunks.length === 0 ? (
+              <div className="rcard__notice">
+                {change.kind === 'A'
+                  ? 'empty file added'
+                  : change.kind === 'D'
+                    ? 'empty file deleted'
+                    : 'No textual changes.'}
+              </div>
+            ) : (
+              <>
+                {review.approx && (
+                  <div className="rcard__notice rcard__notice--oversize">
+                    This file changed too much to line-match — showing it as a whole-file
+                    replacement.
+                  </div>
+                )}
+                <HunkList
+                  review={review}
+                  abs={abs}
+                  change={change}
+                  mode={mode}
+                  hunkOpsAvailable={hunkOpsAvailable}
+                  onHunkOp={onHunkOp}
+                  ui={ui}
+                  setUi={setUi}
+                  onJumpToHunk={onJumpToHunk}
+                  allowDiskOpen={allowDiskOpen}
+                  notesEnabled={notesEnabled}
+                  hljsLang={hljsLang}
+                  currentHunkIndex={currentHunkIndex}
+                  onSetCurrent={(hunkIndex) => onSetCurrent(abs, hunkIndex)}
+                  notesByLine={anchored.byLine}
+                  notesReady={notesReady}
+                  composer={composer}
+                  refusedMessage={refusedMessage}
+                  onAddNoteAt={addNoteAt}
+                  onSaveNote={onSaveNote}
+                  onCancelNote={onCancelNote}
+                  onEditNote={onEditNote}
+                  onResolveNote={onResolveNote}
+                  onDeleteNote={onDeleteNote}
+                  onComposerDirty={onComposerDirty}
+                />
+              </>
+            )}
+          </Loading>
         </div>
       )}
     </section>

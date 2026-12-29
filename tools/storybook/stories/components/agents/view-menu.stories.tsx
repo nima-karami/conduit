@@ -48,4 +48,14 @@ export const Open: Story = {
     await waitFor(() => expect(menu).toBeVisible());
   },
 };
+export const WithActions: Story = {
+  args: { actions: [{ label: 'Search agents', run: fn() }] },
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /^Agents view/ }));
+    const preview = within(canvasElement.ownerDocument.body);
+    await waitFor(() =>
+      expect(preview.getByRole('menuitem', { name: 'Search agents' })).toBeVisible(),
+    );
+  },
+};
 export const Customized: Story = { ...Open, args: { model: { ...model, reset: fn() } } };

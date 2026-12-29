@@ -45,14 +45,6 @@ async function sessionMenu(canvasElement: HTMLElement, item: string) {
   await userEvent.click(await body(canvasElement).findByRole('menuitem', { name: item }));
 }
 
-export const SetIcon: Story = {
-  parameters: { host: workHost() },
-  play: async ({ canvasElement }) => {
-    await sessionMenu(canvasElement, 'Set icon…');
-    await expect(await dialog(canvasElement)).toHaveTextContent('Choose icon');
-  },
-};
-
 export const MoveToSpace: Story = {
   parameters: { host: workHost() },
   play: async ({ canvasElement }) => {

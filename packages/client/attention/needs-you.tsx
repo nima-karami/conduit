@@ -11,7 +11,7 @@ import { callsOn, isBrowserShell, personAsks, subscribe } from '../bridge';
 import { Popover } from '../components/popover';
 import { pressedAfresh } from '../components/pressed-afresh';
 import { mapShape } from '../host/qualify-message';
-import { MCP_STR } from '../messages/conduit-mcp-strings';
+import { MCP_FIRST } from '../messages/mcp-first-strings';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { useSurface } from '../motion/surfaces';
 import { useSwing } from '../motion/swing';
@@ -28,27 +28,24 @@ import { BAR_INSET, BarOutline, barMenuSurface, hangFromBar } from '../shell/bar
 import { whenIdle } from '../when-idle';
 import type { NeedsYouProps } from './needs-you-list';
 import './needs-you.css';
+import { Waiting } from '../loading/loading';
 
 const loadList = () => import('./needs-you-list').then((m) => m.NeedsYouList);
-const NeedsYouList = onDemandView(loadList);
+const NeedsYouList = onDemandView(loadList, () => (
+  <Waiting kind="rows" label="Loading requests" room={162} />
+));
 
-/** Loads the list before it is asked for. True once it is here or can't be, which the list says itself. */
-function useListLoaded(open: boolean): boolean {
-  const [settled, setSettled] = useState(hasEverything);
+/** Loads the list before it is asked for. That it can't be is what the list says itself. */
+function useListAhead(open: boolean): void {
   useEffect(() => {
-    if (settled) return;
-    let live = true;
-    const done = () => {
-      if (live) setSettled(true);
-    };
-    const load = () => void loadList().then(done, done);
-    const cancel = open ? load() : whenIdle(load);
-    return () => {
-      live = false;
-      cancel?.();
-    };
-  }, [open, settled]);
-  return settled;
+    if (hasEverything()) return;
+    const load = () =>
+      void loadList().catch(() => {
+        // The list says so itself once it is opened.
+      });
+    if (!open) return whenIdle(load);
+    load();
+  }, [open]);
 }
 
 const DIALOG_WIDTH = 380;
@@ -177,7 +174,7 @@ export function NeedsYou({
   /** Where it hangs from the app bar; null where there is none to hang from. */
   const [hung, setHung] = useState<{ x: number; y: number } | null>(null);
   const bellMark = useRef<HTMLSpanElement>(null);
-  const loaded = useListLoaded(open);
+  useListAhead(open);
   const { rows: agentAttention, count } = projectBellNeeds(list);
   const urgent = list.needs.requests?.open.some((r) => r.waiting || r.priority === 'urgent');
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
@@ -233,7 +230,6 @@ export function NeedsYou({
           className={hung ? 'needs-dialog bar-hung bar-hung--down' : 'needs-dialog'}
           role="dialog"
           aria-label={REQ_STR.panelTitle}
-          aria-busy={!loaded}
           tabIndex={-1}
           {...(hung ? { at: hung } : { anchor })}
           stays
@@ -279,7 +275,7 @@ function permissionView(r: OwnerPermissionView): RequestView {
     space: r.space,
     lead: r.lead,
     machine: r.machine,
-    title: MCP_STR.ask.wants[r.tool],
+    title: MCP_FIRST.wants[r.tool],
     body: '',
     options: [],
     multi: false,

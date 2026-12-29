@@ -14,6 +14,19 @@ import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
+// Raw mode: on Windows Node learns of a new size only while it reads the console.
+const BOX_AGENT = {
+  id: 'e2e-box',
+  label: 'Box',
+  command: process.execPath,
+  args: [
+    '-e',
+    String.raw`const draw=()=>{const line='='.repeat(process.stdout.columns);process.stdout.write('\x1b[H\x1b[2J'+line+'\r\nBOX\r\n'+line)};draw();process.stdin.setRawMode(true).resume();process.stdout.on('resize',draw);setInterval(()=>{},1e6)`,
+  ],
+  icon: 'terminal',
+  color: 'green',
+  cwdStrategy: 'workspaceFolder',
+};
 const LATENCY_MS = 50;
 const TERMINAL_BUDGET_MS = 2_000;
 
@@ -33,6 +46,27 @@ async function observeTerminalOpening(page, id, session, machine) {
     { id, session, machine },
   );
   return () => page.evaluate(() => window.__conduitTerminalTiming);
+}
+
+/** Notes every picture that a new terminal gets, from its first moment on. */
+function notePictures() {
+  window.__pictures = {};
+  window.__terms = new Proxy(window.__terms, {
+    set(terms, id, term) {
+      const seen = [];
+      window.__pictures[id] = seen;
+      term.onWriteParsed(() => {
+        const { active } = term.buffer;
+        const line = (y) => active.getLine(active.baseY + y)?.translateToString(true) ?? '';
+        if (!line(0).startsWith('=')) return;
+        const { cols, rows } = term;
+        const whole = line(0) === '='.repeat(cols) && line(1) === 'BOX';
+        seen.push({ at: performance.now(), cols, rows, whole });
+      });
+      terms[id] = term;
+      return true;
+    },
+  });
 }
 
 function relayTurns(deliveries, click, firstByte) {
@@ -242,8 +276,72 @@ try {
           }
         }
       }
+
+      phase('a program that fills the width has the size of this window from its first picture on');
+      await page.evaluate(notePictures);
+      for (const trip of [20, 100, 200]) {
+        cloud.delayRelay(0);
+        await showMachines(page);
+        const name = `Box ${trip}`;
+        const { sessionId } = await peer.c2.call('sessions.create', {
+          agentId: BOX_AGENT.id,
+          home: peer.work,
+          name,
+        });
+        assert((await peer.c2.call('sessions.start', { sessionId })).ok);
+        const drawn = await pollUntil(() => {
+          const active = hcTerminalOf(peer.userData, sessionId);
+          return active && ownHc(peer.userData, ['read', active.address]).out.includes('BOX');
+        }, 8_000);
+        assert(drawn, 'The box was never drawn');
+        await openMachine(content, bName);
+        const box = runningAgent(content, name);
+        await box.waitFor();
+        cloud.delayRelay(trip / 2);
+        await page.evaluate(() => {
+          addEventListener('click', () => (window.__clicked = performance.now()), {
+            capture: true,
+            once: true,
+          });
+        });
+        await box.click();
+        const id = `machine:${remote}:${sessionId}`;
+        const take = page.getByRole('button', { name: 'Take control', exact: true });
+        assert(
+          await pollUntil(
+            () => page.evaluate((id) => window.__pictures[id]?.length, id),
+            5_000,
+            20,
+          ),
+          'The box never came on screen',
+        );
+        // Long enough for a second size, which is what must not come.
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        assert.equal(await take.isVisible(), false, 'The window did not get control');
+        const { pictures, size } = await page.evaluate((id) => {
+          const { cols, rows } = window.__terms[id];
+          const pictures = window.__pictures[id].map((p) => ({
+            ...p,
+            at: p.at - window.__clicked,
+          }));
+          return { pictures, size: { cols, rows } };
+        }, id);
+        const own = pictures.find((p) => p.whole && p.cols === size.cols && p.rows === size.rows);
+        console.log(
+          `[terminal-on-open] ${trip} ms trip: first picture ${pictures[0].cols}x${pictures[0].rows} after ${Math.round(pictures[0].at)} ms, at ${size.cols}x${size.rows} after ${Math.round(own?.at ?? -1)} ms`,
+        );
+        assert.notDeepEqual(
+          size,
+          { cols: 200, rows: 120 },
+          'The window has the size it started with',
+        );
+        assert.equal(pictures[0], own, `Another size came first: ${JSON.stringify(pictures)}`);
+      }
     },
-    { appDirectory: process.env.CONDUIT_E2E_TIMING_APP },
+    {
+      peerAgents: [BOX_AGENT],
+      appDirectory: process.env.CONDUIT_E2E_TIMING_APP,
+    },
   );
 } catch (error) {
   console.error(error);

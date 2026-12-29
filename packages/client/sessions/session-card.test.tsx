@@ -37,7 +37,7 @@ it('a click in the row’s gaps or on its marks selects the agent; its own butto
           childState: null,
           folded: false,
         }}
-        icon={{ type: 'kind', kind: 'terminal' }}
+        icon="terminal"
         label="near"
         tooltip=""
         now={0}

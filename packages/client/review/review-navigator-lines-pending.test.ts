@@ -45,7 +45,7 @@ function model(added: number, source: ReviewNavModel['source']): ReviewNavModel 
   };
 }
 
-async function render(navModel: ReviewNavModel, repoChanges: RepoChanges[]) {
+async function render(navModel: ReviewNavModel | null, repoChanges: RepoChanges[]) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -133,4 +133,10 @@ describe('ReviewNavigator header total while a repo is counting (engine runtime 
       '+3',
     );
   });
+});
+
+it('waits like every other place until Review has said what it shows', async () => {
+  await render(null, [repo(true)]);
+  expect(host.querySelector('.still-water[aria-busy="true"]')).not.toBeNull();
+  expect(host.textContent).not.toContain('…');
 });

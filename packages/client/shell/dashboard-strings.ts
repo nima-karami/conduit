@@ -12,6 +12,7 @@ export const DASHBOARD_STR = {
   view: 'View',
   sort: 'Sort',
   group: 'Group',
+  sortAndGroup: 'Sort and group',
   share: 'Share',
   more: 'More',
   waiting: (n: number) => `${n.toLocaleString()} waiting`,

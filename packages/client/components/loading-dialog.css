@@ -1,4 +1,4 @@
-/* Takes clicks and keys at once, but shows itself only when the wait gets long. */
+/* Takes clicks and keys at once, before there is anything to see. */
 .loading-dialog__backdrop {
   position: fixed;
   inset: 0;
@@ -13,29 +13,8 @@
 .confirm.loading-dialog {
   padding-block: 8px 20px;
 }
-.loading-dialog--waiting {
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--border-2);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  opacity: 0;
-  animation:
-    loading-dialog-show calc(0.2s * var(--motion)) ease 0.6s forwards,
-    loading-dialog-turn calc(0.9s * var(--motion)) linear infinite;
-}
 .loading-dialog__actions {
   display: flex;
   justify-content: center;
   gap: 8px;
-}
-@keyframes loading-dialog-show {
-  to {
-    opacity: 1;
-  }
-}
-@keyframes loading-dialog-turn {
-  to {
-    transform: rotate(1turn);
-  }
 }

@@ -97,6 +97,8 @@ export const CheckPending: Story = {
   },
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: 'Allow this once' }));
-    await expect(canvas.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+    const button = canvas.getByRole('button', { name: 'Allow this once' });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-busy', 'true');
   },
 };

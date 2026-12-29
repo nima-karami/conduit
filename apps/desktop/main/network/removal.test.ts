@@ -17,8 +17,7 @@ it.each(['leave', 'lookup', 'revoked', 'person', 'changed', 'shown', 'automatic'
       person = crypto.randomUUID(),
       id = crypto.randomUUID();
     const keys = createDesktopKeys({ storage: null, file: 'unused' });
-    await keys.create('client');
-    const identity = await keys.adopt(id);
+    const identity = await keys.adopt(id, await keys.create('client'));
     let connected = true,
       deleted = false,
       restarted = false,
@@ -71,6 +70,7 @@ it.each(['leave', 'lookup', 'revoked', 'person', 'changed', 'shown', 'automatic'
           },
           create: vi.fn(),
           adopt: vi.fn(),
+          discard: vi.fn(),
         },
         open: vi.fn(),
         cloud: { call } as unknown as CloudCaller,
@@ -185,8 +185,7 @@ it.each([
     client = crypto.randomUUID(),
     origin = 'https://cloud.test';
   const keys = createDesktopKeys({ storage: null, file: 'unused' });
-  await keys.create('client');
-  await keys.adopt(client);
+  await keys.adopt(client, await keys.create('client'));
   let offline = true;
   let current = machine;
   const call = vi.fn(async (route: string) => {

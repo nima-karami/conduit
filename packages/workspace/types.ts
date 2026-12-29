@@ -88,6 +88,11 @@ export interface AgentStatusFacts {
 /** The server's runtime attention facts (ServerAttention); never persisted. */
 export interface SessionAttentionFacts extends AgentStatusFacts {
   attentionReason: AttentionReason;
+  /**
+   * The server started while this terminal was running, and can't tell yet whether it is at work: `busy` and the reason
+   * say nothing then. An older server never says so.
+   */
+  activityUnknown?: true;
   /** Why a `stuck` session needs the human, in the words the sidebar shows. Absent otherwise. */
   stuckReason?: string;
   /** Qualifying run ends this server lifetime; monotonic per session until it is forgotten. */
@@ -174,11 +179,6 @@ export interface Session extends AgentStatusFacts {
   // plain shell sets a Claude title → Claude glyph). Once set it persists across a
   // later /rename. Absent → fall back to the agent-metadata icon (iconForAgent).
   appIcon?: SessionIconKind;
-  // User-set icon override: a Lucide icon name in kebab-case (e.g. "rocket"). When
-  // present it takes top priority over appIcon and the agent-derived icon (D3).
-  // Persisted in sessions.json via the existing spread in persistence.ts (parseSessions
-  // spreads ...s so all fields round-trip). Cleared by setting to undefined.
-  iconOverride?: string;
   // Conduit MCP handle (`claude-1`): assigned at the first launch with a messaging adapter and
   // never reused (docs/specs/archive/2026-10-25-conduit-mcp-server.md §3.1). Persisted.
   mcpHandle?: string;

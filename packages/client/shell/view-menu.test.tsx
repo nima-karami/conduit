@@ -417,3 +417,31 @@ it('unticks a selected machine chip', () => {
   chip?.onSelect();
   expect(onChange).toHaveBeenCalledWith({ ...saved, machines: ['m-two'] });
 });
+
+describe('actions above the choices', () => {
+  it('come first, close the menu when run, and say whether the mouse did it', async () => {
+    const run = vi.fn();
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () =>
+      root?.render(
+        createElement(ViewMenu, {
+          label: 'Agents view options',
+          model: buildAgentsViewMenu(DEFAULT_AGENTS_VIEW, COUNTS, [], () => {}),
+          actions: [{ label: 'Search agents', run }],
+        }),
+      ),
+    );
+    const press = (el: Element | undefined, detail: number) =>
+      act(async () => el?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail })));
+    await press(trigger(), 0);
+    expect(document.activeElement).toBe(item('Search agents'));
+    await press(item('Search agents'), 0);
+    expect(run).toHaveBeenLastCalledWith(false);
+    expect(q('[role="menu"]')).toBeNull();
+    await press(trigger(), 1);
+    await press(item('Search agents'), 1);
+    expect(run).toHaveBeenLastCalledWith(true);
+  });
+});

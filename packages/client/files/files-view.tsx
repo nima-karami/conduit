@@ -52,7 +52,7 @@ import { TERMINAL_PATH_MIME } from '../terminal/terminal-drop';
 import { type DroppedPath, mapDropItems, type OsDropPlan, planOsDrop } from '../workbench/os-drop';
 import { rendererPlatform } from '../workbench/platform-words';
 import { subscribeToBrowserDrops, useBrowserDrop } from './browser-drop';
-import { clipboardPathText } from './clipboard-paths';
+import { afterPaste, clipboardPathText, type FilesClipboard } from './clipboard-paths';
 import type { DeleteOutcome } from './delete-confirm';
 import { canUseLocalFileManager } from './download-file';
 import { fileNameOf, isSearchActive, joinPath, parentDir } from './file-tree';
@@ -104,6 +104,11 @@ declare global {
 export interface FilesViewHandle {
   /** Expand the owning folder's tree down to `absPath`, loading dirs as needed, and highlight it. */
   revealInTree(absPath: string): void;
+  refresh(): void;
+  /** In the folder that was used last, or the first. Absent where there is no folder. */
+  create?(kind: 'file' | 'dir'): void;
+  /** Absent where folders cannot be added. */
+  attach?(): void;
 }
 
 /** Outlives this view and a session switch. `collapsed` holds folder keys. */
@@ -208,11 +213,12 @@ export function FilesView({
     resolve: (r: ConflictResolution) => void;
   } | null>(null);
   // In-app cut/copy clipboard of paths (keyboard drag-alternative, WCAG 2.5.7). Not the OS clipboard.
-  const [clipboard, setClipboard] = useState<{ op: 'move' | 'copy'; paths: string[] } | null>(null);
+  const [clipboard, setClipboard] = useState<FilesClipboard>(null);
   const liveRef = useRef<HTMLDivElement>(null);
   const [, setLayoutTick] = useState(0);
 
   const handles = useRef(new Map<string, FolderSectionHandle>());
+  const lastUsed = useRef<string | null>(null);
   const handleRefs = useRef(new Map<string, (h: FolderSectionHandle | null) => void>());
   const handleRefFor = (key: string) => {
     let fn = handleRefs.current.get(key);
@@ -311,20 +317,6 @@ export function FilesView({
       window.__conduitFilesPerf = { mountedRowCount, totalRowCount };
     },
     [],
-  );
-
-  useImperativeHandle(
-    filesPaneRef,
-    () => ({
-      revealInTree(absPath: string) {
-        // A search overlay hides the tree — clear it (both the SearchPane's own state and
-        // our mirror) so the revealed file is actually visible in the tree below.
-        searchPaneRef.current?.clear();
-        setSearchText('');
-        setPendingReveal({ sessionId, path: absPath });
-      },
-    }),
-    [searchPaneRef, sessionId],
   );
 
   // The pane queue can drain before this session's folder sections have mounted.
@@ -604,7 +596,7 @@ export function FilesView({
       if (!clipboard) return;
       const cb = clipboard;
       void moveOrCopyInto(cb.paths, targetDir, { ctrl: cb.op === 'copy' }).then(() => {
-        if (cb.op === 'move') setClipboard(null);
+        setClipboard((now) => afterPaste(now, cb));
       });
     },
     clearClipboard: () => setClipboard(null),
@@ -612,25 +604,27 @@ export function FilesView({
     scrollTo,
     menuButton,
     closeMenu: () => setMenu(null),
-    openFolderMenu(section, at) {
+    openFolderMenu(section, at, first) {
+      const items = buildFolderMenuItems(
+        section,
+        {
+          makeHome: mayAdd ? () => void actions.makeHome(section) : undefined,
+          reveal: canUseLocalFileManager(section.path) ? () => revealPath(section.path) : undefined,
+          copyPath: () => {
+            copyToClipboard(clipboardPathText(section.path));
+            announce(STR.copiedPath);
+          },
+          remove: () => void removeFolder(section),
+          addFolder: mayAdd ? addFolder : undefined,
+        },
+        rendererPlatform,
+      );
       setMenu({
         ...at,
-        items: buildFolderMenuItems(
-          section,
-          {
-            makeHome: mayAdd ? () => void actions.makeHome(section) : undefined,
-            reveal: canUseLocalFileManager(section.path)
-              ? () => revealPath(section.path)
-              : undefined,
-            copyPath: () => {
-              copyToClipboard(clipboardPathText(section.path));
-              announce(STR.copiedPath);
-            },
-            remove: () => void removeFolder(section),
-            addFolder: mayAdd ? addFolder : undefined,
-          },
-          rendererPlatform,
-        ),
+        items: [
+          ...first,
+          ...items.map((it, n) => (n === 0 ? { ...it, separatorBefore: true } : it)),
+        ],
       });
     },
   };
@@ -736,8 +730,35 @@ export function FilesView({
 
   // Focus follows a folder the user just added or located, once its section arrives with the
   // next `state` (spec §10); a remove moves it to a neighbouring section's chevron.
-  const [addingThere, setAddingThere] = useState<{ replacing?: string } | null>(null);
-  const addFolder = () => (elsewhere ? setAddingThere({}) : void actions.add().then(onOutcome));
+  const [addingThere, setAddingThere] = useState<{ session: string; replacing?: string } | null>(
+    null,
+  );
+  const addFolder = () =>
+    elsewhere ? setAddingThere({ session: sessionId }) : void actions.add().then(onOutcome);
+  /** Search hides the tree: its own state and our mirror go, so what comes next is in sight. */
+  const showTree = () => {
+    searchPaneRef.current?.clear();
+    setSearchText('');
+  };
+  useImperativeHandle(filesPaneRef, () => ({
+    revealInTree(absPath: string) {
+      showTree();
+      setPendingReveal({ sessionId, path: absPath });
+    },
+    refresh() {
+      for (const section of handles.current.values()) section.refreshAll();
+    },
+    create:
+      homePath === undefined
+        ? undefined
+        : (kind) => {
+            const used =
+              lastUsed.current === null ? undefined : handles.current.get(lastUsed.current);
+            showTree();
+            (used ?? handles.current.get(folderKey(homePath)))?.create(kind);
+          },
+    attach: mayAdd ? addFolder : undefined,
+  }));
   const [pendingFocusKey, setPendingFocusKey] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sections is the re-trigger; handles are refs
   useEffect(() => {
@@ -808,6 +829,10 @@ export function FilesView({
         ref={setScrollerRef}
         hidden={searchActive}
         className="rightpane__scroll rightpane__scroll--files"
+        onFocusCapture={(e) => {
+          const used = e.target.closest<HTMLElement>('.files-section')?.dataset.row;
+          if (used !== undefined) lastUsed.current = used;
+        }}
         onScroll={() => {
           const el = scrollerRef.current;
           if (el) setScrollTop(el.scrollTop);
@@ -854,7 +879,7 @@ export function FilesView({
                 !mayAdd
                   ? undefined
                   : elsewhere
-                    ? () => setAddingThere({ replacing: section.path })
+                    ? () => setAddingThere({ session: sessionId, replacing: section.path })
                     : () => void actions.locate(section).then(onOutcome)
               }
               onRemove={section.kind === 'attached' ? () => void removeFolder(section) : undefined}
@@ -891,10 +916,12 @@ export function FilesView({
       <div ref={liveRef} className="sr-only" aria-live="polite" role="status" />
       {addingThere && (
         <RemoteAddFolder
-          sessionId={sessionId}
+          sessionId={addingThere.session}
           replacing={addingThere.replacing}
           onAdded={(path) => {
             setAddingThere(null);
+            // The list in front is another agent's by now.
+            if (addingThere.session !== sessionId) return;
             const kind = addingThere.replacing === undefined ? 'added' : 'located';
             onOutcome({ kind, key: folderKey(path), name: repoBaseName(path) });
           }}

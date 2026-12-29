@@ -13,6 +13,7 @@ import type { NativeModes } from '@conduit/workspace/contracts/native-launch';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Segmented } from '../components/segmented';
 import { SelectField } from '../components/select-field';
+import { IconWorking } from '../loading/loading';
 import type { PolicySaveResult } from '../messages/use-conduit-mcp';
 import { PermissionsDrawer } from './permissions-drawer';
 import { groupCounts, groupState, groupText } from './permissions-role-summary';
@@ -157,8 +158,15 @@ export function PermissionsProfileEditor({
           <button className="btn" type="button" disabled={pending} onClick={onCancel}>
             Cancel
           </button>
-          <button className="btn btn--primary" type="button" disabled={disabled} onClick={save}>
-            {oneStep ? (pending ? 'Saving…' : 'Save') : pending ? 'Reviewing…' : 'Review and save'}
+          <button
+            className="btn btn--primary"
+            type="button"
+            disabled={disabled}
+            aria-busy={pending || undefined}
+            onClick={save}
+          >
+            {pending && <IconWorking size={14} />}
+            {oneStep ? 'Save' : 'Review and save'}
           </button>
         </>
       }

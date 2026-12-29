@@ -10,6 +10,8 @@ pollutes context; see ADR 0003). New specs are `YYYY-MM-DD-<slug>.md` with
 
 | Date | Spec |
 |------|------|
+| 2026-12-29 | [large-files-in-parts](2026-12-29-large-files-in-parts.md) — an image or PDF of 4 MB or more from another machine comes in parts, so a file clicked meanwhile opens at once. Built, not released. (LITE) |
+| 2026-12-26 | [ui-polish-and-search](2026-12-26-ui-polish-and-search.md) — CON-188: the design inventory for the last look-and-feel round: shared parts and the side panel, one liquid loading look, Settings in three groups, a first run, mark all read, and one search bar with signs for agents, files, text and terminals, with the engine work behind it. Proposed; drawings on the canvas page "UI polish". (FULL) |
 | 2026-12-26 | [observability](2026-12-26-observability.md) — CON-193: what Conduit logs today, measured, and what it needs: one record shape, ids that follow an action across app, server and machines, grouped errors, fixed sizes, and a list of what is never logged. Compares OpenTelemetry, Google Cloud Logging, VictoriaLogs, OpenObserve, Sentry and local files. Proposed; one owner decision open. (FULL) |
 | 2026-12-26 | [preview-and-stable](2026-12-26-preview-and-stable.md) — two kinds of release: a Preview built from every merge to `main`, which the owner's machines follow, and a Stable made from a Preview that was used first. One app with one setting, and a way back |
 | 2026-12-26 | [smooth-remote-typing](2026-12-26-smooth-remote-typing.md) — letters typed in a terminal on another machine show at once and are corrected by what that machine draws; keys join into one message only when the line is slow; passwords are never drawn. Built, not released. (LITE) |

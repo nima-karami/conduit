@@ -31,7 +31,6 @@ import type { AgentDefinition, Project, Session } from '@conduit/workspace/types
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -45,6 +44,7 @@ import { EmptyState } from '../components/empty-state';
 import { useRemovable } from '../components/row-removal';
 import { requestHost } from '../host-request';
 import { IconClose, IconPencil, IconPlus, IconSearch, IconTrash } from '../icons';
+import { Waiting } from '../loading/loading';
 import { MACHINES_STR } from '../machines/machines-strings';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useDisplayHandle } from '../messages/display-handle';
@@ -55,7 +55,7 @@ import { pushToast } from '../overlays/toast-store';
 import { type MoveSession, moveToProject, projectAnnouncer } from '../project-announcer';
 import type { RefusalChipData } from '../requests/refusal-chip';
 import { computeWindow } from '../review/review-window';
-import { focusOpened, isMouseClick } from '../shell/dashboard-pointer-focus';
+import { focusOpened } from '../shell/dashboard-pointer-focus';
 import { type MoveGrip, panelMoveDragProps } from '../shell/panel-move-grip';
 import { ViewMenu } from '../shell/view-menu';
 import { buildAgentsPaneMenu } from '../sort-filter-menu';
@@ -273,11 +273,9 @@ export function Sidebar({
   const tree = useSidebarTreeState();
   const { ui, runtime, askSessionIds, bindings, updateUi, reportVisibleIds } = tree;
   const { agentsView, spacesView, setAgentsView, setSpacesView } = tree;
-  const baseId = useId();
-  const filterId = `${baseId}-filter`;
   const treeRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLButtonElement>(null);
+  const agentsMenuRef = useRef<HTMLButtonElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const newAgentRef = useRef<HTMLButtonElement>(null);
   const spacesRef = useRef<HTMLDivElement>(null);
@@ -335,14 +333,21 @@ export function Sidebar({
       ...sessions.map((session) => {
         const node = withParentElsewhere<AgentNode>(session, thisMachine);
         const listed = directoryById.get(session.id);
-        if (!listed) return node;
+        if (!listed) {
+          // The directory lists a new agent a little later, and drops one that ended.
+          const { machine: machineId } = split(session.id);
+          const at = machineId === null ? undefined : remoteOf?.(session.id);
+          if (machineId === null || !at) return node;
+          const { machine: machineName, offline = false } = at;
+          return { ...node, remote: { machineId, machineName, offline } };
+        }
         // Someone else's machine doesn't say which agent of yours is the parent. The Cloud does.
         const { remote, treeParentId } = listed;
         return { ...node, remote, ...(node.treeParentId === undefined && { treeParentId }) };
       }),
       ...(directoryAgents?.filter(({ id }) => !attached.has(id)) ?? []),
     ];
-  }, [sessions, directoryAgents, directoryById, thisMachine]);
+  }, [sessions, directoryAgents, directoryById, thisMachine, remoteOf]);
   const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const treeParentOf = (id: string) => {
     const node = nodesById.get(id);
@@ -1278,9 +1283,8 @@ export function Sidebar({
     const row = model.rows[f.id];
     if (!row) return null;
     const preview = directoryById.get(f.id);
-    const machineMark = preview?.remote
-      ? { name: preview.remote.machineName, form: preview.form }
-      : undefined;
+    const at = nodesById.get(f.id)?.remote;
+    const machineMark = at && { name: at.machineName, form: preview?.form };
     const person = preview?.person;
     if (!s) {
       if (!preview) return null;
@@ -1290,7 +1294,7 @@ export function Sidebar({
           key={preview.id}
           session={preview}
           machine={machineMark}
-          remoteOffline={preview.remote?.offline}
+          remoteOffline={at?.offline}
           person={person}
           row={row}
           icon={preview.icon}
@@ -1338,7 +1342,7 @@ export function Sidebar({
         machine={machineMark}
         person={person}
         remote={remoteOf?.(s.id)}
-        remoteOffline={preview?.remote?.offline}
+        remoteOffline={at?.offline}
         refusal={refusalsBySession?.[s.id]}
         onRefusal={onRefusalClick ? (latest) => onRefusalClick(s.id, latest) : undefined}
         row={row}
@@ -1416,15 +1420,7 @@ export function Sidebar({
   const shown = model.groups.length > 0;
 
   let empty: React.ReactNode = null;
-  if (!sessionsLoaded)
-    empty = (
-      <div className="agents__bones" role="status">
-        <span className="sr-only">{SIDEBAR_STR.loading}</span>
-        <span className="agents__bone" aria-hidden />
-        <span className="agents__bone" aria-hidden />
-        <span className="agents__bone" aria-hidden />
-      </div>
-    );
+  if (!sessionsLoaded) empty = <Waiting kind="rows" label={SIDEBAR_STR.loading} room={132} />;
   else if (nodes.length === 0)
     empty = (
       <EmptyState
@@ -1468,12 +1464,6 @@ export function Sidebar({
       <div className="panel-head" {...panelMoveDragProps(moveGrip)}>
         <span className="panel-title">{SIDEBAR_STR.spaces}</span>
         <div className="sidebar__actions">
-          <span className="sidebar__more">
-            <ViewMenu
-              label={SIDEBAR_STR.viewMenu.spacesLabel}
-              model={buildSpacesViewMenu(spacesView, setSpacesView)}
-            />
-          </span>
           <button
             type="button"
             className="iconbtn iconbtn--sm"
@@ -1486,6 +1476,10 @@ export function Sidebar({
           >
             <IconPlus size={15} />
           </button>
+          <ViewMenu
+            label={SIDEBAR_STR.viewMenu.spacesLabel}
+            model={buildSpacesViewMenu(spacesView, setSpacesView)}
+          />
         </div>
       </div>
       <div ref={spacesRef} className="spaces">
@@ -1541,25 +1535,6 @@ export function Sidebar({
           </span>
         )}
         <div className="sidebar__actions">
-          <span className="sidebar__more">
-            <ViewMenu label={SIDEBAR_STR.viewMenu.agentsLabel} model={agentsMenu} />
-          </span>
-          <button
-            ref={searchRef}
-            type="button"
-            className="iconbtn iconbtn--sm"
-            title={SIDEBAR_STR.searchAgents}
-            aria-label={SIDEBAR_STR.searchAgents}
-            aria-expanded={showFilter}
-            aria-controls={showFilter ? filterId : undefined}
-            // Keeps the filter's blur from hiding it before this click decides.
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) =>
-              showFilter && filter === '' ? setFilterOpen(false) : revealFilter(isMouseClick(e))
-            }
-          >
-            <IconSearch size={14} />
-          </button>
           <button
             ref={newAgentRef}
             type="button"
@@ -1570,11 +1545,17 @@ export function Sidebar({
           >
             <IconPlus size={15} />
           </button>
+          <ViewMenu
+            label={SIDEBAR_STR.viewMenu.agentsLabel}
+            model={agentsMenu}
+            actions={[{ label: SIDEBAR_STR.searchAgents, run: revealFilter }]}
+            buttonRef={agentsMenuRef}
+          />
         </div>
       </div>
 
       {showFilter && (
-        <div className="sessbar" id={filterId}>
+        <div className="sessbar">
           <div className="searchbox">
             <IconSearch size={14} />
             <input
@@ -1591,7 +1572,7 @@ export function Sidebar({
                 e.stopPropagation();
                 setFilter('');
                 setFilterOpen(false);
-                searchRef.current?.focus();
+                agentsMenuRef.current?.focus();
               }}
             />
             {filter && (

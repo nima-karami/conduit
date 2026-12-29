@@ -38,6 +38,7 @@ import {
   profileDir,
   removeDir,
   runCommand,
+  searchAgents,
   showRightView,
   tapBridge,
 } from '../harness.mjs';
@@ -109,13 +110,9 @@ const SCENES = {
       throw new Error('rail: no Space row for the long project');
     await c.shot('ctx-space');
     await c.dismiss();
-    // The filter is revealed by Search agents; a long query that matches nothing stresses the
-    // input and the "No sessions match" empty state together.
-    await c.page.getByRole('button', { name: 'Search agents', exact: true }).click();
-    await c.page
-      .locator('input.sessbar__filter')
-      .first()
-      .waitFor({ state: 'visible', timeout: 5000 });
+    // A long query that matches nothing stresses the input and the "No sessions match" empty state
+    // together.
+    await searchAgents(c.page);
     await c.type(LONG_PROJECT.replace(/ /g, '_'));
     await sleep(600);
     await c.shot('rail-search');

@@ -62,6 +62,7 @@ function setup() {
     agentWork: { deliver: vi.fn() } as unknown as Deps['agentWork'],
     tasksChanged: vi.fn(),
     warn: vi.fn(),
+    peopleUnsaved: vi.fn(),
     notCleared: vi.fn(),
     notOpened: vi.fn(),
   } satisfies Partial<Deps>;

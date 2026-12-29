@@ -83,8 +83,10 @@ const pick = async (
   group: string,
 ) => {
   localStorage.removeItem('conduit.agents.view');
-  await userEvent.click(await canvas.findByRole('button', { name: 'Group' }));
-  await userEvent.click(await screen.findByRole('menuitemradio', { name: group }));
+  await userEvent.click(await canvas.findByRole('button', { name: 'Sort and group' }));
+  // Sort comes first and has some of the same words.
+  const [choice] = (await screen.findAllByRole('menuitemradio', { name: group })).slice(-1);
+  await userEvent.click(choice);
 };
 export const BySpace: Story = {
   play: ({ canvas, userEvent }) => pick(canvas, userEvent, 'Space'),
@@ -100,8 +102,7 @@ export const ColumnsMenu: Story = {
 };
 export const NothingMatches: Story = {
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'More' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Search' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Search' }));
     await userEvent.keyboard('zzz');
     await expect(await canvas.findByText('Nothing matches')).toBeVisible();
   },

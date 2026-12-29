@@ -5,7 +5,7 @@
  * its `openedBy` and its inherited Space are the host's.
  *   - All / one Space / No space show exactly their members; the dim "· Space" detail and the
  *     ", Space" in a row's name appear only under All;
- *   - Search agents reveals the filter; Escape clears and hides it and returns focus to Search;
+ *   - Search agents in the ⋯ menu brings out the filter; Escape clears and hides it and returns focus to the ⋯;
  *     a non-empty query stays visible on blur;
  *   - New agent defaults to the selected Space, and under All to the last focused agent's;
  *   - dragging a parent onto a Space moves only it (All is no target), and Move to space… does
@@ -19,6 +19,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  agentsMenuButton,
   assert,
   closeApp,
   createProject,
@@ -26,6 +27,7 @@ import {
   phase,
   removeDir,
   runScenario,
+  searchAgents,
   selectSpace,
   shutdownApp,
   tapBridge,
@@ -184,27 +186,13 @@ runScenario(
 
     phase('search reveal');
     await selectSpace(page, 'all');
-    const search = page
-      .locator('.sidebar')
-      .getByRole('button', { name: 'Search agents', exact: true });
+    const menu = agentsMenuButton(page);
     const filter = page.locator('input.sessbar__filter');
-    assert((await search.getAttribute('aria-expanded')) === 'false', 'Search starts collapsed');
     assert((await filter.count()) === 0, 'no filter input until Search');
-    await search.click();
-    await filter.waitFor({ state: 'visible', timeout: 5_000 });
+    await searchAgents(page);
     assert(
       await filter.evaluate((el) => document.activeElement === el),
       'the revealed filter takes focus',
-    );
-    assert((await search.getAttribute('aria-expanded')) === 'true', 'Search reads expanded');
-    const controls = await search.getAttribute('aria-controls');
-    assert(
-      controls &&
-        (await page.evaluate(
-          (id) => !!document.getElementById(id)?.querySelector('input.sessbar__filter'),
-          controls,
-        )),
-      `Search's aria-controls (${controls}) names the filter's container`,
     );
     assert((await filter.getAttribute('aria-label')) === 'Filter sessions', 'filter label');
     await filter.fill(lName);
@@ -212,14 +200,16 @@ runScenario(
     await page.keyboard.press('Escape');
     await filter.waitFor({ state: 'detached', timeout: 5_000 });
     assert(
-      await search.evaluate((el) => document.activeElement === el),
-      'Escape returns focus to Search agents',
+      await menu.evaluate((el) => document.activeElement === el),
+      'Escape returns focus to the menu it came from',
     );
-    assert((await search.getAttribute('aria-expanded')) === 'false', 'Search collapses');
     await waitRows(page, [p, c, l], 'Escape clears the query');
-    await search.click();
+    // The keyboard alone: the menu opens on its first row, which is Search agents.
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'Search agents', exact: true }).waitFor();
+    await page.keyboard.press('Enter');
     await filter.waitFor({ state: 'visible', timeout: 5_000 });
-    await filter.fill(lName);
+    await page.keyboard.type(lName);
     await page.evaluate(() => document.activeElement?.blur());
     // Bounded negative check: blur must not collapse a non-empty query within the window.
     const collapsed = await page
@@ -238,7 +228,7 @@ runScenario(
     await page.keyboard.press('Escape');
     await filter.waitFor({ state: 'detached', timeout: 5_000 });
     await waitRows(page, [p, c, l], 'cleared again');
-    log('Search agents reveals, Escape clears + hides + refocuses Search ✓');
+    log('Search agents reveals by mouse and keyboard, Escape clears + hides + refocuses the ⋯ ✓');
 
     phase('default Space for a new agent');
     await selectSpace(page, beta);

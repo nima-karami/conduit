@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import type { Directory } from '@conduit/protocol/network/directory';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { MACHINES, PEOPLE } from '../dashboard/network.fake';
@@ -93,14 +94,16 @@ it('waits for the inviter when a copied link gives Control', async () => {
     }),
   );
   await page.press('Join');
-  expect(page.text()).toBe('Waiting for AlexYou’re in once Alex confirms it’s you.');
+  expect(page.text()).toBe('Waiting for AlexYou’re in once Alex confirms it’s you.Open Conduit');
 });
 
 it('says when the invite is over, and when it is for another account', async () => {
   const over = createPeopleCloud(answers);
   over.refusals.set('GET invites/:token', { ok: false, error: 'expired' });
   await show(over);
-  expect(page.text()).toBe('This invite can’t be used any moreAsk for a new one.');
+  expect(page.text()).toBe('This invite can’t be used any moreAsk for a new one.Open Conduit');
+  await page.press('Open Conduit');
+  expect(open).toHaveBeenCalledTimes(1);
 
   const other = createPeopleCloud(answers);
   other.refusals.set('POST invites/:token/answer', { ok: false, error: 'no_access' });
@@ -119,7 +122,7 @@ it('declines', async () => {
   );
   await page.press('Decline');
   expect(asked[0].body).toEqual({ accept: false });
-  expect(page.text()).toBe('Nothing was joined');
+  expect(page.text()).toBe('Nothing was joinedOpen Conduit');
 });
 
 it('declining signed out tells the Cloud nothing', async () => {

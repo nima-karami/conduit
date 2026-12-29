@@ -5,11 +5,11 @@ import { ProgramMark } from '../../../../packages/client/agent-marks/live-mark';
 const meta = {
   title: 'Primitives/ProgramMark',
   component: ProgramMark,
-  args: { icon: { type: 'kind', kind: 'claude' }, size: 24 },
+  args: { icon: 'claude', size: 24 },
 } satisfies Meta<typeof ProgramMark>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Claude: Story = {};
-export const Codex: Story = { args: { icon: { type: 'kind', kind: 'codex' } } };
-export const Other: Story = { args: { icon: { type: 'kind', kind: 'gemini' } } };
+export const Codex: Story = { args: { icon: 'codex' } };
+export const Other: Story = { args: { icon: 'gemini' } };
