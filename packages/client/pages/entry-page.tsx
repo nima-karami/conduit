@@ -98,7 +98,8 @@ export function EntryWaiting({
     );
   return (
     <EntryPage title={problem(error, own) ?? ENTRY_STR.failed} tab="Conduit">
-      {!own[error] && (
+      {/* A code that is over stays over. A limit passes. */}
+      {!(own[error] && error === 'expired') && (
         <div className="entry__actions">
           <button type="button" className="btn btn--page" onClick={retry}>
             {ENTRY_STR.retry}

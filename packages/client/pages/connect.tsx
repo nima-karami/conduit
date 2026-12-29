@@ -83,12 +83,17 @@ export function ConnectPage({ code: given }: { code?: string }) {
       return null;
     });
 
-  if (done === 'cancelled') return <EntryPage title={STR.cancelled} tab="Conduit" />;
-  if (done === 'connected')
+  if (done)
     return (
-      <EntryPage title={STR.connected(join.name)} tab="Conduit">
+      <EntryPage
+        title={done === 'connected' ? STR.connected(join.name) : STR.cancelled}
+        tab="Conduit"
+      >
         <div className="entry__actions">
-          <a className="btn btn--primary btn--page" href="/">
+          <a
+            className={done === 'connected' ? 'btn btn--primary btn--page' : 'btn btn--page'}
+            href="/"
+          >
             {STR.open}
           </a>
         </div>
