@@ -140,7 +140,7 @@ jobs:
           ./gitleaks git . ${RANGE:+--log-opts="$RANGE"} --redact --no-banner --exit-code 1
           rm -f gitleaks gitleaks.tar.gz
 
-  verify:
+  static:
     needs: evidence
     if: needs.evidence.outputs.reused != 'true'
     runs-on: ubuntu-latest
@@ -175,24 +175,6 @@ jobs:
       - name: Build (bundle main + preload + renderer)
         run: npm run build
 
-      - name: Build Cloud and Web
-        run: npm run build:network:server && npm run build:network:client
-
-      # Built here as well as in `storybook`: waiting for that job would take longer than the build.
-      - name: Build Storybook
-        run: npm run storybook:build
-
-      - name: Unit tests
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'HEAD^' }}
-        run: |
-          status=0
-          npm run test:unit -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json" || status=$?
-          if ! npm test -- --changed --base "$BASE" --shadow "$RUNNER_TEMP/vitest.json"; then
-            echo "::warning::Test selection diverged or could not be measured. Inspect the unit log."
-          fi
-          exit "$status"
-
       - name: Rust tray helper checks
         run: npm run tray:check
 
@@ -202,6 +184,82 @@ jobs:
       - name: Complexity hotspots (Fallow health, advisory)
         continue-on-error: true
         run: npx fallow health
+
+  unit:
+    needs: evidence
+    if: needs.evidence.outputs.reused != 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/storybook/package-lock.json
+
+      - run: npm ci
+      - run: npm ci --prefix tools/storybook
+      # Several suites read the generated output during collection or execution.
+      - run: npm run build
+      - run: npm run build:network:server && npm run build:network:client
+      - run: npm run storybook:build
+
+      - name: Unit tests
+        env:
+          PART: ${{ matrix.part }}
+        run: npm run test:unit -- --shard="$PART/4" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/unit-$PART.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-report-${{ matrix.part }}
+          path: ${{ runner.temp }}/unit-${{ matrix.part }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  unit-results:
+    needs: [evidence, unit]
+    if: ${{ !cancelled() && needs.evidence.result == 'success' && needs.evidence.outputs.reused != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unit-report-*
+          path: reports
+          merge-multiple: true
+
+      - name: Account for every discovered unit test file
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'HEAD^' }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+        run: |
+          npx vitest list --filesOnly --json "$RUNNER_TEMP/unit-inventory.json"
+          node tools/verification/merge-unit-reports.mjs "$RUNNER_TEMP/unit-inventory.json" reports "$RUNNER_TEMP/vitest.json"
+          if ! npm test -- --changed --base "$BASE" --shadow "$RUNNER_TEMP/vitest.json"; then
+            echo "::warning::Test selection diverged or could not be measured. Inspect the unit log."
+          fi
+          jq -e .success "$RUNNER_TEMP/vitest.json" >/dev/null
+          [ "$UNIT_RESULT" = success ]
 
   storybook:
     needs: evidence
@@ -339,14 +397,17 @@ jobs:
 
   # Also where a full render proves that every private component was drawn by some runner.
   record:
-    needs: [evidence, verify, storybook, storybook-browser, stories]
+    needs: [evidence, static, unit, unit-results, storybook, storybook-browser, stories]
     if: >-
       ${{ !cancelled() &&
       needs.evidence.outputs.reused != 'true' &&
-      needs.verify.result == 'success' &&
+      needs.static.result == 'success' &&
+      needs.unit.result == 'success' &&
+      needs.unit-results.result == 'success' &&
       needs.storybook.result == 'success' &&
       needs.storybook-browser.result == 'success' &&
-      (needs.stories.result == 'success' || needs.stories.result == 'skipped') }}
+      (needs.stories.result == 'success' ||
+       (needs.stories.result == 'skipped' && needs.storybook.outputs.shards == '[]')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -402,7 +463,7 @@ jobs:
   # The one check that a pull request needs (docs/release/previews.md). GitHub takes a skipped check for a
   # passed one, also one skipped because an earlier job failed, so requiring the others would let a failure in.
   all-checks:
-    needs: [evidence, fresh, verify, storybook, storybook-browser, stories, record, deployment, plan, installation, linux-native]
+    needs: [evidence, fresh, static, unit, unit-results, storybook, storybook-browser, stories, record, deployment, plan, installation, linux-native]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -412,7 +473,22 @@ jobs:
             ${{ needs.evidence.result == 'success' &&
             needs.fresh.result == 'success' &&
             needs.deployment.result == 'success' &&
-            (needs.evidence.outputs.reused == 'true' || needs.record.result == 'success') &&
+            ((needs.evidence.outputs.reused == 'true' &&
+              needs.static.result == 'skipped' &&
+              needs.unit.result == 'skipped' &&
+              needs.unit-results.result == 'skipped' &&
+              needs.storybook.result == 'skipped' &&
+              needs.storybook-browser.result == 'skipped' &&
+              needs.stories.result == 'skipped' &&
+              needs.record.result == 'skipped') ||
+             (needs.static.result == 'success' &&
+              needs.unit.result == 'success' &&
+              needs.unit-results.result == 'success' &&
+              needs.storybook.result == 'success' &&
+              needs.storybook-browser.result == 'success' &&
+              (needs.stories.result == 'success' ||
+               (needs.stories.result == 'skipped' && needs.storybook.outputs.shards == '[]')) &&
+              needs.record.result == 'success')) &&
             (github.event_name != 'pull_request' ||
               (needs.plan.result == 'success' &&
                (needs.plan.outputs.installation == 'true' || needs.plan.outputs.installation == 'false') &&

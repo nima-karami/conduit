@@ -39,7 +39,8 @@ preconfigured disposable server and guest under `.autoloop` and changes their te
 Only use these inputs with trusted code. No mode publishes a release.
 
 **CI adoption.** The pull request plan selects Linux native and Windows/Linux installation checks.
-Broad verification still compares actual Vitest failures with the unit test plan and warns on discrepancies.
+Four Vitest shards run the complete inventory in CI. The unit results job checks that each discovered
+file appears in exactly one report, then compares failures with the test plan and warns on discrepancies.
 The merge queue runs broad verification. Nightly comparison records the full inventory and looks up
 scheduled jobs for the same commit. Main runs the native and installation workflows after each merge.
 Use `npm run main:status` to see the latest push results for verify and the five platform workflows.
@@ -86,7 +87,8 @@ images live in `docs/design/reference/`.
 | Nightly | Everything: all stories in all themes, all scenarios on Windows, the platform scenarios on Mac and Linux |
 | Release | The earlier results for that exact tree; a fresh dependency audit and secret scan; packaging |
 
-A missing, partial, expired or failed earlier result never counts: the checks run again. A full
+An earlier Linux result must record complete unit coverage for the same tree. A missing, partial,
+expired or failed result makes the checks run again. A full
 Storybook render doesn't hold up a release, because Storybook isn't in the app people install.
 
 Local Vitest runs and Storybook browser checks use at most 80% of available CPU slots, rounded down with a minimum of one worker.
