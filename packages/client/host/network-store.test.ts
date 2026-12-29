@@ -246,6 +246,15 @@ it('ends offline when a read from before the presence notice answers after it', 
   s.answers[1](false);
   await vi.waitFor(() => expect(shown(s.store)).toBe(false));
 });
+it('keeps who went offline while an older directory was on its way', async () => {
+  const s = await heldReads();
+  s.event({ t: 'access', revision: 2 });
+  await vi.waitFor(() => expect(s.answers).toHaveLength(1));
+  s.event({ t: 'presence', machine: s.id, online: false, at: 20 });
+  s.answers[0](true);
+  await new Promise((done) => setTimeout(done, 20));
+  expect(shown(s.store)).toBe(false);
+});
 it('does not read again without a notice, however long a change goes untold', async () => {
   vi.useFakeTimers();
   const s = setup();
