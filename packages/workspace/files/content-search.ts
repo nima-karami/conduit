@@ -289,10 +289,10 @@ export type LineMatcher = (line: string) => { col: number; len: number }[];
 
 /**
  * A literal is looked for with an expression while that takes at most this many comparisons at worst, as it is quick
- * over ordinary terms and lines; past it, and for a term too long for an expression, with `literalMatcher`.
+ * over ordinary terms and lines; past it with `literalMatcher`. With no term longer than its line, this also keeps every
+ * term far below the length that an expression can't take.
  */
 const EXPRESSION_WORK = 1024 * 1024;
-const EXPRESSION_TERM = 32 * 1024 - 1;
 
 /** What a `gi` expression without `u` compares two code units as. */
 function foldCase(code: number): number {
@@ -401,10 +401,9 @@ export function buildMatcher(
   };
   let linear: LineMatcher | undefined;
   const match: LineMatcher = (line) => {
-    if (
-      !q.regex &&
-      (text.length > EXPRESSION_TERM || text.length * line.length > EXPRESSION_WORK)
-    ) {
+    // A literal takes as many code units as it has, in any case mode.
+    if (!q.regex && text.length > line.length) return [];
+    if (!q.regex && text.length * line.length > EXPRESSION_WORK) {
       linear ??= literalMatcher(text, q);
       return linear(line);
     }
