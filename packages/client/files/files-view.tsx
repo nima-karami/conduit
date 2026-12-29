@@ -104,6 +104,11 @@ declare global {
 export interface FilesViewHandle {
   /** Expand the owning folder's tree down to `absPath`, loading dirs as needed, and highlight it. */
   revealInTree(absPath: string): void;
+  refresh(): void;
+  /** In the folder that was used last, or the first. Absent where there is no folder. */
+  create?(kind: 'file' | 'dir'): void;
+  /** Absent where folders cannot be added. */
+  attach?(): void;
 }
 
 /** Outlives this view and a session switch. `collapsed` holds folder keys. */
@@ -213,6 +218,7 @@ export function FilesView({
   const [, setLayoutTick] = useState(0);
 
   const handles = useRef(new Map<string, FolderSectionHandle>());
+  const lastUsed = useRef<string | null>(null);
   const handleRefs = useRef(new Map<string, (h: FolderSectionHandle | null) => void>());
   const handleRefFor = (key: string) => {
     let fn = handleRefs.current.get(key);
@@ -311,20 +317,6 @@ export function FilesView({
       window.__conduitFilesPerf = { mountedRowCount, totalRowCount };
     },
     [],
-  );
-
-  useImperativeHandle(
-    filesPaneRef,
-    () => ({
-      revealInTree(absPath: string) {
-        // A search overlay hides the tree — clear it (both the SearchPane's own state and
-        // our mirror) so the revealed file is actually visible in the tree below.
-        searchPaneRef.current?.clear();
-        setSearchText('');
-        setPendingReveal({ sessionId, path: absPath });
-      },
-    }),
-    [searchPaneRef, sessionId],
   );
 
   // The pane queue can drain before this session's folder sections have mounted.
@@ -740,6 +732,30 @@ export function FilesView({
   // next `state` (spec §10); a remove moves it to a neighbouring section's chevron.
   const [addingThere, setAddingThere] = useState<{ replacing?: string } | null>(null);
   const addFolder = () => (elsewhere ? setAddingThere({}) : void actions.add().then(onOutcome));
+  /** Search hides the tree: its own state and our mirror go, so what comes next is in sight. */
+  const showTree = () => {
+    searchPaneRef.current?.clear();
+    setSearchText('');
+  };
+  useImperativeHandle(filesPaneRef, () => ({
+    revealInTree(absPath: string) {
+      showTree();
+      setPendingReveal({ sessionId, path: absPath });
+    },
+    refresh() {
+      for (const section of handles.current.values()) section.refreshAll();
+    },
+    create:
+      homePath === undefined
+        ? undefined
+        : (kind) => {
+            const used =
+              lastUsed.current === null ? undefined : handles.current.get(lastUsed.current);
+            showTree();
+            (used ?? handles.current.get(folderKey(homePath)))?.create(kind);
+          },
+    attach: mayAdd ? addFolder : undefined,
+  }));
   const [pendingFocusKey, setPendingFocusKey] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sections is the re-trigger; handles are refs
   useEffect(() => {
@@ -810,6 +826,10 @@ export function FilesView({
         ref={setScrollerRef}
         hidden={searchActive}
         className="rightpane__scroll rightpane__scroll--files"
+        onFocusCapture={(e) => {
+          const used = e.target.closest<HTMLElement>('.files-section')?.dataset.row;
+          if (used !== undefined) lastUsed.current = used;
+        }}
         onScroll={() => {
           const el = scrollerRef.current;
           if (el) setScrollTop(el.scrollTop);

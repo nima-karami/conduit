@@ -155,6 +155,18 @@ describe('right pane Changes tab', () => {
 });
 
 describe('right pane Files tab', () => {
+  it('has Refresh, New and its menu in the title row', async () => {
+    await render('files', 's1');
+    const names = [...(host?.querySelectorAll('.panel-head button') ?? [])].map((b) =>
+      b.getAttribute('aria-label'),
+    );
+    expect(names).toEqual(['Refresh files', 'New file or folder', 'More for Files']);
+    const add = host?.querySelector<HTMLButtonElement>('[aria-label="New file or folder"]');
+    await act(async () => add?.click());
+    const rows = [...document.querySelectorAll('.ctxmenu__item')].map((row) => row.textContent);
+    expect(rows).toEqual(['New file', 'New folder', 'Attach directory…']);
+  });
+
   it('keeps the search field away until its title’s menu asks, and puts it back on Escape', async () => {
     await render('files', 's1');
     const button = host?.querySelector<HTMLButtonElement>('[aria-label="More for Files"]');

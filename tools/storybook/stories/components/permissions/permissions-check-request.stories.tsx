@@ -69,7 +69,9 @@ export const Checking: Story = {
   args: { previewPolicy: fn(() => new Promise<PreviewResult | null>(() => {})) },
   play: async ({ canvas }) => {
     await check(canvas);
-    await expect(canvas.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+    const button = canvas.getByRole('button', { name: 'Check request' });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-busy', 'true');
   },
 };
 export const Unavailable: Story = {

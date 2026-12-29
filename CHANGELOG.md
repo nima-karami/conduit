@@ -10,6 +10,15 @@ All notable user-facing changes to Conduit. Format follows
 
 - Search in the top bar also finds text in files and in terminals, and agents and files on your other machines. Start with a sign to search one kind: `@` agents, `/` files, `#` text in files, `$` terminals, `>` commands, and `~` before any of them for one machine only. Clearing a terminal empties only your own view of it, so people you share the agent with can still find and see that text.
 
+### Fixed
+
+- Searching in Files with include or exclude patterns stays fast, whatever the pattern.
+- Searching in Files for long text, such as a selection of many lines, stays fast and works at any length up to 262,144 characters. A longer one is refused with a message.
+- Output of a program can no longer hold up Conduit.
+- Conduit no longer stops when a terminal with long lines is resized.
+
+## [0.85.5] — 2026-12-29
+
 ### Changed
 
 - Conduit starts out of its logo: the logo runs into the top bar and the panels follow one after another, in 1.7 seconds. You can click and type from the first moment. A reload, a second window and reduced motion get a short fade.
@@ -18,21 +27,24 @@ All notable user-facing changes to Conduit. Format follows
 - The buttons in a heading are always in sight, and only what you use often has one. The rest is in its **⋯** menu:
   - **Agents**, **Machines** and **People** in Dashboard have a Search button, and one **Sort and group** menu. **Share** for a space is in the space's menu.
   - **Search agents** is in the menu of the Agents panel, and **Search in files** in the one of Files.
-  - A folder in Files has **+** for a new file. **New folder** and **Refresh** are in its menu.
+  - **Files** has **Refresh** and **+** in its heading. **+** makes a new file or folder where you last were, or attaches a directory. A folder's own actions are in its menu.
 - **Timed message…** is in an agent's **⋯** menu, which also says when the next one is sent. The bar shows a clock only while a message is waiting to be sent.
 - A terminal that connects for the first time shows Conduit's logo instead of saying "Reconnecting".
 
 ### Fixed
 
-- Searching in Files with include or exclude patterns stays fast, whatever the pattern.
-- Searching in Files for long text, such as a selection of many lines, stays fast and works at any length up to 262,144 characters. A longer one is refused with a message.
+- A menu has the colour of what it opens from again. The **Sort and group**, **Filter** and panel menus were lighter.
 - **Jump to latest** in a terminal has a solid background, so the output under it no longer mixes with its words.
-- Output of a program can no longer hold up Conduit.
-- Conduit no longer stops when a terminal with long lines is resized.
 
 ### Removed
 
 - **Set icon…** for an agent. An agent always shows its program's icon, also where you chose another one before.
+
+## [0.85.4] — 2026-12-29
+
+### Fixed
+
+- With several busy agents open from another machine, keys you type, new terminals and files get through again. In 0.85.3 they could wait for as long as the agents kept printing.
 
 ## [0.85.3] — 2026-12-29
 
