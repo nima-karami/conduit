@@ -93,9 +93,9 @@ try {
   }, sid);
   await resizeTerminal(SHORT);
   await typeLine(page, sid, 'node editor.mjs');
-  await status();
-  for (const height of [TALL, SHORT, TALL]) {
-    await resizeTerminal(height);
+  // Outside Windows the first larger size takes stray lines back in, so the first look comes before it.
+  for (const height of [null, TALL, SHORT, TALL]) {
+    if (height) await resizeTerminal(height);
     await status();
     const shown = await screen();
     log(JSON.stringify(shown));
