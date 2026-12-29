@@ -138,6 +138,7 @@ import { leftDropTarget, pointerInsertionIndex } from './drag-drop/reorder-drop'
 import { AUTO_SAVE_COPY } from './editor/auto-save-copy';
 import { afterCloseSave, type CloseStep, dirtyCloseStep } from './editor/auto-save-policy';
 import { closeAllIds, closeOthersIds } from './editor/bulk-close';
+import { closeAfterSave } from './editor/close-after-save';
 import { sessionExitAction, shouldConfirmClose } from './editor/close-decision';
 import { type ClosedTab, nextReopenTarget, pushClosedTab, toClosedTab } from './editor/closed-tabs';
 import { clearDirty, getDirtySnapshot, subscribeDirty } from './editor/dirty-store';
@@ -4144,10 +4145,11 @@ function Workbench() {
               close();
               return;
             }
-            void entry.save().then((ok) => {
-              // On failure: the save store already surfaced it — do not close.
-              if (ok) close();
-              else resolve(false);
+            void closeAfterSave(entry, {
+              unsaved: () => getDirtySnapshot().has(path),
+              close,
+              askAgain: () => prompt(null),
+              stay: () => resolve(false),
             });
           },
         });
