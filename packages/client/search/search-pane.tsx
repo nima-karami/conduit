@@ -571,7 +571,7 @@ export function SearchPane({
       ) : !single && groups.length > 0 ? (
         <FolderGroups groups={groups} labelOf={labelOf} query={query} onOpenMatch={onOpenMatch} />
       ) : results.length === 0 ? (
-        <EmptyState {...noResultsMessage(text, truncated)} />
+        <EmptyState {...noResultsMessage(text, truncated, truncatedBy)} />
       ) : (
         <>
           <div className="search__summary">

@@ -63,6 +63,8 @@ interface Search {
   queue: FindHit[];
   found: number;
   seen: Set<string>;
+  /** What each hit is seen as. */
+  keys: WeakMap<FindHit, string>;
   /** The session of each folder or terminal that could not be searched. */
   failed: string[];
   /** For each terminal with hits: whether a search would still find them. */
@@ -108,8 +110,19 @@ export function createFindPart(d: FindPartDeps): ClientPart {
     finish(old, 'stopped');
   }
   function add(s: Search, key: string, hit: FindHit) {
-    if (over(s) || s.seen.has(key)) return;
+    if (over(s)) return;
+    if (s.seen.has(key)) {
+      // A folder inside another scores the same file higher, so the better one waits in its place.
+      if (hit.kind !== 'files') return;
+      const at = s.queue.findIndex((waiting) => s.keys.get(waiting) === key);
+      const waiting = s.queue[at];
+      if (waiting?.kind !== 'files' || waiting.score >= hit.score) return;
+      s.queue[at] = hit;
+      s.keys.set(hit, key);
+      return;
+    }
     s.seen.add(key);
+    s.keys.set(hit, key);
     s.found += 1;
     s.queue.push(hit);
     // Ends the search here, so no further folder or terminal is read. Not for file names: a better one can come from
@@ -191,7 +204,8 @@ export function createFindPart(d: FindPartDeps): ClientPart {
         s.queue.sort(
           (a, b) => (b.kind === 'files' ? b.score : 0) - (a.kind === 'files' ? a.score : 0),
         );
-        if (s.queue.length > FIND_LIMITS.all) s.queue.length = FIND_LIMITS.all;
+        // What is left out here may come again from another folder, with a better score.
+        for (const left of s.queue.splice(FIND_LIMITS.all)) s.seen.delete(s.keys.get(left) ?? '');
         s.cut ||= more || s.found > FIND_LIMITS.all;
         wake(s);
         return;
@@ -269,6 +283,7 @@ export function createFindPart(d: FindPartDeps): ClientPart {
       queue: [],
       found: 0,
       seen: new Set(),
+      keys: new WeakMap(),
       failed: [],
       covered: new Map(),
       broke: false,

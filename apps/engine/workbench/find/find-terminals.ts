@@ -13,7 +13,7 @@ export interface TerminalRing {
   part?: RingPart;
   /** The launch that a `launch` part is of. */
   launch?: number;
-  /** How often the asker has cleared this terminal. */
+  /** Changes when the asker clears this terminal. */
   clears?: number;
   /** Changes with what `segments` answers. */
   version: number | string;
@@ -32,6 +32,8 @@ export interface TerminalHistory {
   onForgotten(listener: (session: string) => void): void;
   /** `asker` emptied their pane: what it holds now is no longer searched for them. */
   cleared(session: string, asker: string): void;
+  /** Drops the asker's Clear marks of the sessions that `keep` says no to. */
+  keepCleared(asker: string, keep: (session: string) => boolean): void;
 }
 
 export interface LinesWorker {

@@ -97,6 +97,8 @@ const MAX_EXEC_PER_LINE = 10_000;
  */
 const LONG_LINE = 64 * 1024;
 const LINE_WORK = 64 * 1024 * 1024;
+// A query over several lines reads a whole file as one, and is often a long selection to be found anywhere in it.
+const SPANNING_WORK = 8 * LINE_WORK;
 
 export interface SearchQuery {
   text: string;
@@ -224,8 +226,8 @@ export function buildMatcher(
   // enforce ASCII word boundaries explicitly so e.g. "cat" doesn't match "category".
   const enforceAsciiBoundary = q.wholeWord && !q.regex;
   const multiline = text.includes('\n');
-  // Over one line, or over the whole text for a query that spans lines: the same work either way.
-  const searched = q.regex ? Infinity : Math.max(LONG_LINE, Math.floor(LINE_WORK / text.length));
+  const work = multiline ? SPANNING_WORK : LINE_WORK;
+  const searched = q.regex ? Infinity : Math.max(LONG_LINE, Math.floor(work / text.length));
   const match: LineMatcher = (line) => {
     const start = line.length > searched ? line.slice(0, searched) : line;
     const hits: { col: number; len: number }[] = [];
@@ -698,20 +700,21 @@ export function isStaleResponse(responseId: number, latestId: number): boolean {
 }
 
 /**
- * The empty state for a search that returned no files. A truncated empty response is nearly always
- * the time budget running out (the result cap needs hits, a cancelled reply is dropped as stale, and
- * the other cause is a long query in a file with a very long line),
- * and on a cold checkout that happens before most files are read — so it must not claim the
- * query matches nothing.
+ * The empty state for a search that returned no files. A truncated one must not claim that the query matches
+ * nothing: the time budget can run out before most files of a cold checkout are read, and a size limit leaves files,
+ * or parts of long ones, unsearched. Only the first is worth a retry.
  */
 export function noResultsMessage(
   text: string,
   truncated: boolean,
+  truncatedBy?: TruncatedBy,
 ): { title: string; hint: string } {
-  return truncated
-    ? {
-        title: 'Search stopped early',
-        hint: `No matches for "${text}" in the files read before the time limit. Search again to retry.`,
-      }
-    : { title: 'No results', hint: `Nothing matches "${text}".` };
+  if (!truncated) return { title: 'No results', hint: `Nothing matches "${text}".` };
+  return {
+    title: 'Search stopped early',
+    hint:
+      truncatedBy === 'limit'
+        ? `No matches for "${text}" before the size limit.`
+        : `No matches for "${text}" in the files read before the time limit. Search again to retry.`,
+  };
 }

@@ -153,14 +153,16 @@ it('goes through every folder for file names, and keeps the best 1000 that wait'
   );
   const roots = Array.from({ length: 8 }, (_, i) => folder(`f${i}`, weak));
   const last = folder('z', { needle: '' });
-  const { start, ask } = setup(
+  const { start, ask, deps } = setup(
     [...roots, last].map((root, i) => view(`s${i}`, root)),
     undefined,
     60_000,
   );
+  const running = new Map<string, () => void>();
+  deps.folderSearches = running;
   const first = await start({ kind: 'files', term: 'needle' });
-  // Time for every folder to be searched before the rest is asked for.
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  // A search that has ended by itself leaves: every folder is searched before the rest is asked for.
+  await vi.waitFor(() => expect(running.size).toBe(0), { timeout: 30_000 });
   let reply = first;
   const rest = [];
   while (!reply.end) {
@@ -172,6 +174,67 @@ it('goes through every folder for file names, and keeps the best 1000 that wait'
   expect(scores).toEqual([...scores].sort((a, b) => b - a));
   expect(rest).toHaveLength(FIND_LIMITS.all);
   expect(reply.end).toBe('limit');
+});
+
+/**
+ * A folder, one inside it that another agent has, and others around them. Nothing but the first folder is listed
+ * before the first answer, so what the other two find waits together.
+ */
+async function nested(outerFiles: Record<string, string>, before: Record<string, string>[]) {
+  const first = folder('first', { needle: '' });
+  const others = before.map((files, i) => folder(`before${i}`, files));
+  const outer = folder('outer', {});
+  const inner = folder('outer/inner', { 'xnxexexdxlxe.ts': '' });
+  const last = folder('last', {});
+  for (const [file, content] of Object.entries(outerFiles))
+    writeFileSync(`${outer}/${file}`, content);
+  const gate = Promise.withResolvers<void>();
+  const reachedLast = Promise.withResolvers<void>();
+  const { start, ask, deps } = setup(
+    [first, ...others, outer, inner, last].map((root, i) => view(`s${i}`, root)),
+    async (root) => {
+      const { readdirSync } = await import('node:fs');
+      if (root !== first) await gate.promise;
+      // The inner folder comes once the outer one is done with.
+      if (root === inner) await reachedLast.promise;
+      if (root === last) reachedLast.resolve();
+      const names =
+        root === outer ? [...Object.keys(outerFiles), 'inner/xnxexexdxlxe.ts'] : readdirSync(root);
+      const files = names.map((rel) => ({ rel: String(rel), abs: `${root}/${rel}` }));
+      return { files, capped: false, repoSet: null, covered: [] };
+    },
+    60_000,
+  );
+  const running = new Map<string, () => void>();
+  deps.folderSearches = running;
+  let reply = await start({ kind: 'files', term: 'needle' });
+  gate.resolve();
+  await vi.waitFor(() => expect(running.size).toBe(0), { timeout: 30_000 });
+  const rest = [];
+  while (!reply.end) {
+    reply = await ask({ do: 'next', id: 's' });
+    rest.push(...reply.hits);
+  }
+  return { rest, inner };
+}
+
+const inside = (rest: FindReply['hits']) =>
+  rest.filter((hit) => hit.kind === 'files' && hit.path.endsWith('/xnxexexdxlxe.ts'));
+
+it('gives a file of two folders with the better of its two scores', async () => {
+  const { rest, inner } = await nested({}, []);
+  expect(inside(rest)).toMatchObject([{ root: inner, rel: 'xnxexexdxlxe.ts' }]);
+});
+
+it('takes a file again that was left out of the best 1000 and then scores better', async () => {
+  // Names that score between the two: longer than the file's name in the inner folder, and in the basename, unlike
+  // its path from the outer one.
+  const between = Object.fromEntries(
+    Array.from({ length: FIND_LIMITS.place }, (_, i) => [`xnxexexdxlxe-${100 + i}.ts`, '']),
+  );
+  const { rest, inner } = await nested({}, Array(5).fill(between));
+  expect(rest).toHaveLength(FIND_LIMITS.all);
+  expect(inside(rest)).toMatchObject([{ root: inner }]);
 });
 
 it('looks at two folders at a time', async () => {

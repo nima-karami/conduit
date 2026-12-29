@@ -118,6 +118,7 @@ function history(options: { live: string[]; saved: boolean; generation?: number 
     windowsPty: () => null,
     onForgotten: (listener) => scrollback.onForgotten(listener),
     cleared: (id, person) => scrollback.cleared(id, person),
+    keepCleared: (asker, may) => scrollback.keepCleared(asker, may),
   };
   return { scrollback, read };
 }
@@ -262,6 +263,7 @@ it('reads the saved file of an ended terminal once for two searches', async () =
     windowsPty: () => null,
     onForgotten: () => {},
     cleared: () => {},
+    keepCleared: () => {},
   };
   for (const term of ['needle', 'saved']) {
     const found: string[] = [];
@@ -399,6 +401,14 @@ it.each([
     true,
     (run: ReturnType<typeof history>) => run.scrollback.cleared('a', 'local'),
   ],
+  [
+    'a Clear of the asker has come and its mark gone',
+    true,
+    (run: ReturnType<typeof history>) => {
+      run.scrollback.cleared('a', 'local');
+      run.scrollback.keepCleared('local', () => false);
+    },
+  ],
 ] as const)('sends none of the waiting hits once %s', async (_, local, change) => {
   const { later, skipped } = await between(local, change as never);
   expect({ later, skipped }).toEqual({ later: 0, skipped: 1 });
@@ -496,6 +506,7 @@ function engineRuns() {
             windowsPty: () => null,
             onForgotten: () => {},
             cleared: () => {},
+            keepCleared: () => {},
           },
           search,
         },

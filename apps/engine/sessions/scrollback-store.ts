@@ -27,6 +27,9 @@ export interface ScrollbackStoreOptions {
  * Every session's scrollback ring (T2) and its disk checkpoints. A segment's geometry is
  * stamped when its bytes arrive, so a flush never has to ask a PTY that may already be gone.
  */
+/** People whose Clear marks a terminal keeps. */
+const CLEARERS = 64;
+
 export class ScrollbackStore {
   private readonly rings = new Map<string, RingBuffer>();
   /** The latest submitted snapshot, whether pending or saved, for deduplicating flushes. */
@@ -41,10 +44,13 @@ export class ScrollbackStore {
   /** Characters of each ring that came from its file; trimmed with it. */
   private readonly restored = new Map<string, number>();
   /**
-   * For each person who cleared a terminal: the characters it held then, trimmed with the ring, and how often they
-   * did. Not written to disk.
+   * For each person who cleared a terminal, the latest `CLEARERS` of them: the characters it held then, trimmed with
+   * the ring, and a stamp that no other Clear gets. Not written to disk.
    */
-  private readonly cleared = new Map<string, Map<string, { at: number; times: number }>>();
+  private readonly cleared = new Map<string, Map<string, { at: number; stamp: number }>>();
+  /** For each terminal that has lost a mark: a stamp from when it last did. */
+  private readonly unmarked = new Map<string, number>();
+  private stamps = 0;
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly send: (sessionId: string, data: string) => void;
   private readonly recording: () => boolean;
@@ -160,14 +166,36 @@ export class ScrollbackStore {
   }
 
   markCleared(sessionId: string, asker: string): void {
-    const marks = this.cleared.get(sessionId) ?? new Map<string, { at: number; times: number }>();
+    const marks = this.cleared.get(sessionId) ?? new Map<string, { at: number; stamp: number }>();
     this.cleared.set(sessionId, marks);
-    const times = (marks.get(asker)?.times ?? 0) + 1;
-    marks.set(asker, { at: this.heldChars(sessionId), times });
+    // Set anew, so that the map stays in the order of the latest Clear.
+    marks.delete(asker);
+    marks.set(asker, { at: this.heldChars(sessionId), stamp: ++this.stamps });
+    const [oldest] = marks.keys();
+    if (marks.size > CLEARERS && oldest !== undefined) this.unmark(sessionId, oldest);
   }
 
-  clearMark(sessionId: string, asker: string): { at: number; times: number } | undefined {
+  /** Drops the asker's marks of the terminals that `keep` says no to. */
+  keepCleared(asker: string, keep: (sessionId: string) => boolean): void {
+    for (const [sessionId, marks] of this.cleared)
+      if (marks.has(asker) && !keep(sessionId)) this.unmark(sessionId, asker);
+  }
+
+  private unmark(sessionId: string, asker: string): void {
+    this.cleared.get(sessionId)?.delete(asker);
+    this.unmarked.set(sessionId, ++this.stamps);
+  }
+
+  clearMark(sessionId: string, asker: string): { at: number; stamp: number } | undefined {
     return this.cleared.get(sessionId)?.get(asker);
+  }
+
+  /**
+   * Differs from what it was before every later Clear of this asker, also once that mark has gone. Without a mark,
+   * it differs after any mark of the terminal has gone.
+   */
+  clearStamp(sessionId: string, asker: string): number {
+    return this.clearMark(sessionId, asker)?.stamp ?? this.unmarked.get(sessionId) ?? 0;
   }
 
   /**
@@ -262,6 +290,7 @@ export class ScrollbackStore {
     this.restored.delete(sessionId);
     this.generations.delete(sessionId);
     this.cleared.delete(sessionId);
+    this.unmarked.delete(sessionId);
   }
 
   private cancelTimer(sessionId: string): void {

@@ -1476,6 +1476,7 @@ export function createServices(o: ServicesOptions) {
       windowsPty: currentWindowsPty,
       onForgotten: (listener) => scrollback.onForgotten(listener),
       cleared: (id, asker) => scrollback.cleared(id, asker),
+      keepCleared: (asker, keep) => scrollback.keepCleared(asker, keep),
     },
     suspect(sessionId, folder) {
       const params = { sessionId, path: folder };

@@ -658,6 +658,14 @@ describe('noResultsMessage', () => {
     expect(m.title).toBe('Search stopped early');
     expect(m.hint).not.toMatch(/Nothing matches/);
     expect(m.hint).toMatch(/time limit/);
+    expect(noResultsMessage('foo', true, 'time')).toEqual(m);
+  });
+
+  it('names the size limit, and offers no retry, when a limit cut the search short', () => {
+    expect(noResultsMessage('foo', true, 'limit')).toEqual({
+      title: 'Search stopped early',
+      hint: 'No matches for "foo" before the size limit.',
+    });
   });
 });
 
@@ -715,13 +723,23 @@ describe('very long lines and the time budget', () => {
   it('searches a query over several lines as far into a text as a long term is searched', async () => {
     const term = `${'n'.repeat(1000)}\nz`;
     const { match } = matcher(term);
-    expect(match(`${term} ${far(` ${term}`)}`)).toEqual([{ col: 0, len: term.length }]);
+    expect(match(`${term} ${'x'.repeat(600_000)} ${term}`)).toEqual([{ col: 0, len: term.length }]);
 
-    const tree: MemTree = { '/p': { a: { content: far(term) } } };
+    const tree: MemTree = { '/p': { a: { content: `${'x'.repeat(600_000)}${term}` } } };
     const caps = { perFileCap: 200, totalCap: 200, timeBudgetMs: 2000 };
     const found = await searchContentAsync('/p', { text: term }, memDepsAsync(tree).deps, caps);
     expect(found).toMatchObject({ files: [], truncated: true, truncatedBy: 'limit' });
     expect(searchContent('/p', { text: term }, memDeps(tree))).toMatchObject({ truncated: true });
+  });
+
+  it('finds a long selection of several lines near the end of a large file', () => {
+    const selection = Array.from({ length: 40 }, (_, i) => `const value${i} = ${i};`).join('\n');
+    const long = `${selection}\n${'y'.repeat(1000 - selection.length - 1)}`;
+    const before = 'const other = 0;\n'.repeat(20_000);
+    const tree: MemTree = { '/p': { a: { content: `${before}${long}` } } };
+    const found = searchContent('/p', { text: long }, memDeps(tree));
+    expect(found.truncated).toBe(false);
+    expect(found.files[0]?.matches[0]?.line).toBe(20_001);
   });
 
   it('reads a query over several lines whole while its text is within reach', () => {

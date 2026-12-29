@@ -230,12 +230,25 @@ export function createHost(d: HostDeps) {
   const accessChanged = () => {
     for (const project of projects) project.accessChanged();
   };
+  /** Who has cleared a terminal from elsewhere, also once they are gone. */
+  const clearers = new Map<string, Principal>();
+  /** A Clear mark goes when its person loses the agent, and stays while that can't be told. */
+  function dropLostClears() {
+    const machine = d.machine();
+    if (!machine) return;
+    for (const [asker, who] of clearers)
+      d.terminals?.history.keepCleared(asker, (session) => {
+        const answer = d.access?.decide(who, 'view', { kind: 'session', machine, session });
+        return answer?.ok !== false || answer.error !== 'no_access';
+      });
+  }
   // The language servers listen to access themselves.
   const stops = [
     d.shown.onChanged(sessionsChanged),
     d.shown.onChanged(projectsChanged),
     d.access?.onChanged(documents.sync),
     d.access?.onChanged(accessChanged),
+    d.access?.onChanged(dropLostClears),
     d.shown.onChanged(stateChanged),
     d.access?.onChanged(stateChanged),
     d.access?.onChanged(timersChanged),
@@ -395,6 +408,7 @@ export function createHost(d: HostDeps) {
         if (typeOf(message) === 'term:cleared') {
           const { sessionId } = parsed(clearedMessage, message);
           const asker = askerKey(who === 'local', who === 'local' ? undefined : who.person);
+          if (who !== 'local' && who.via === 'client') clearers.set(asker, who);
           return (async () => d.terminals?.history.cleared(sessionId, asker))();
         }
         if (typeOf(message) !== 'term:facts') return null;

@@ -124,7 +124,7 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
     return {
       part,
       launch: part === 'launch' ? generation : undefined,
-      clears: mark()?.times ?? 0,
+      clears: asker === undefined ? 0 : this.store.clearStamp(sessionId, asker),
       version: `${ring.version}:${from()}:${mark()?.at ?? ''}`,
       at: this.outputAt.get(sessionId),
       segments: (): SearchedRing => {
@@ -140,6 +140,11 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   /** `asker` emptied their pane: their searches pass over what the ring holds now. Nothing is deleted. */
   cleared(sessionId: string, asker: string): void {
     if (this.hydrate(sessionId)) this.store.markCleared(sessionId, asker);
+  }
+
+  /** Drops the asker's Clear marks of the sessions that `keep` says no to. */
+  keepCleared(asker: string, keep: (sessionId: string) => boolean): void {
+    this.store.keepCleared(asker, keep);
   }
 
   /** `read` of a session this run has not touched: its file, which then doesn't change until it is. */

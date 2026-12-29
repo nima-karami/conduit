@@ -14,6 +14,9 @@ import { hostDeps } from './host-deps.fake';
 const guest: Principal = { person: 'guest', device: 'phone', via: 'client' };
 let base: string;
 let host: ReturnType<typeof createHost>;
+/** What the engine was told to keep of each asker's Clear marks, with what it was told of agents a and b. */
+let kept: [string, boolean, boolean][];
+let accessChanges: (() => void)[];
 /** The sessions the guest has, changed by a test while a search runs. */
 let shares: Set<string>;
 let logged: unknown[];
@@ -31,6 +34,8 @@ beforeEach(() => {
   mkdirSync(path.join(base, 'profile'));
   shares = new Set(['a']);
   logged = [];
+  kept = [];
+  accessChanges = [];
 });
 afterEach(() => host.close());
 
@@ -43,7 +48,10 @@ function setup(homes: Record<string, string>, who: Principal | 'local' = guest) 
         : { ok: false, error: 'no_access' };
     },
     apply: async () => ({ ok: true, value: undefined }),
-    onChanged: () => () => {},
+    onChanged: (listener) => {
+      accessChanges.push(listener);
+      return () => {};
+    },
   };
   const sessions = Object.entries(homes).map(
     ([id, home]): SessionView => ({
@@ -98,6 +106,7 @@ function terminals(ids: string[]) {
     windowsPty: () => null,
     onForgotten: () => {},
     cleared: () => {},
+    keepCleared: (asker, may) => void kept.push([asker, may('a'), may('b')]),
   };
   const search = createTerminalSearch({
     entry: 'worker.js',
@@ -166,6 +175,15 @@ it.each(['files', 'text', 'terminal'] as const)(
     expect(found).toMatchObject({ hits: [], end: 'all', skipped: 0 });
   },
 );
+
+it("drops a person's Clear mark where they lose the agent", async () => {
+  shares = new Set(['a', 'b']);
+  const client = setup(two());
+  await client.post({ type: 'term:cleared', sessionId: 'b' });
+  shares.delete('b');
+  for (const changed of accessChanges) changed();
+  expect(kept).toEqual([['from:guest', true, false]]);
+});
 
 it('the owner of this computer gets both', async () => {
   const client = setup(two(), 'local');
