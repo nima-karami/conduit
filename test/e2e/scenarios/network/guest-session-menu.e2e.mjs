@@ -48,8 +48,7 @@ try {
     phase('View on the session and terminal tab');
     for (const target of [row, tab]) {
       await target.click({ button: 'right' });
-      for (const name of ['Rename', 'Set icon…', 'Timed message…', 'Duplicate agent'])
-        await blocked(name);
+      for (const name of ['Rename', 'Timed message…', 'Duplicate agent']) await blocked(name);
       assert.equal(await item('Move to new window').count(), 0);
       if (target === row)
         for (const name of ['Permissions', 'Move to space…', 'Close', 'Close all'])

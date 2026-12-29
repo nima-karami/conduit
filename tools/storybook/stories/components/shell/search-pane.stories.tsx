@@ -51,7 +51,9 @@ export const Loading: Story = {
   parameters: { host: { on: { contentSearch: fn() } } satisfies StoryHostSpec },
   play: async ({ canvas }) => {
     await userEvent.type(canvas.getByPlaceholderText('Search in files'), 'orchard');
-    await expect(await canvas.findByRole('status')).toHaveTextContent('Searching');
+    await expect(
+      await canvas.findByText('Searching…', undefined, { timeout: 3000 }),
+    ).toHaveAttribute('role', 'status');
   },
 };
 export const NoMatches: Story = {

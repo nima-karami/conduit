@@ -1,7 +1,7 @@
 // Where the motion's floating panels come from and go back to (../motion/surfaces.ts).
 
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef } from 'react';
-import { originPaint } from '../motion/paint';
+import { hostPaint, originPaint } from '../motion/paint';
 import type { Paint } from '../motion/shapes';
 import { type Popping, type Removal, useSurface } from '../motion/surfaces';
 import type { Rect } from '../workbench/menu-position';
@@ -15,11 +15,16 @@ const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 /** Longer than a dialog takes to load, shorter than the wait for something the app raises. */
 const FRESH_MS = 1500;
 
-let press: { control: Element; rect: DOMRect; at: number } | null = null;
+let press: { control: Element; rect: DOMRect; paint: Paint; at: number } | null = null;
 
 /** For a control activated without a click: a menu row chosen from the keyboard. */
 export function pressControl(control: Element): void {
-  press = { control, rect: control.getBoundingClientRect(), at: performance.now() };
+  press = {
+    control,
+    rect: control.getBoundingClientRect(),
+    paint: hostPaint(control),
+    at: performance.now(),
+  };
 }
 
 // A press stands only until something else is done, so that what a shortcut, a right click or the
@@ -103,6 +108,12 @@ export function poppedFrom(): Popping {
         ? { control: root, joined: goesBack }
         : null,
   };
+}
+
+/** What a menu opens out of. A button already looks open by the time its menu is placed. */
+export function restingPaint(control: Element): Paint {
+  const isFresh = press?.control === control && performance.now() - press.at <= FRESH_MS;
+  return press && isFresh ? press.paint : hostPaint(control);
 }
 
 /** The control pressed just now, if it stands at `rect`. */

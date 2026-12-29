@@ -1,4 +1,4 @@
-import { resolveSessionIcon } from '@conduit/workspace/session-icon';
+import { iconForSession } from '@conduit/workspace/session-icon';
 import type { AgentDefinition, Session } from '@conduit/workspace/types';
 import { LiveMark } from '../agent-marks/live-mark';
 import { markStateIn, type SeenState } from '../agent-marks/use-mark-state';
@@ -19,7 +19,7 @@ export function sessionRow(
   return {
     icon: (
       <LiveMark
-        icon={resolveSessionIcon(session, agents)}
+        icon={iconForSession(session, agents)}
         state={markStateIn(session, seen)}
         size={18}
       />

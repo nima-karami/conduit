@@ -1,13 +1,5 @@
-import { ArrowUpDown, Funnel, StretchHorizontal, UserPlus } from 'lucide-react';
-import {
-  type AnimationEvent,
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { ArrowUpDown, Funnel, UserPlus } from 'lucide-react';
+import { type AnimationEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import type { MenuEntry } from '../components/context-menu';
 import { MenuButton, useMenuButton } from '../components/menu-button';
 import { PersonMark } from '../components/person-mark';
@@ -29,62 +21,24 @@ const searched = ({ title, tabs }: SectionHeader) =>
 /** Or it would play again each time a hidden page is shown. */
 const arrived = (e: AnimationEvent, mark: string) => e.currentTarget.removeAttribute(mark);
 
-type SearchProps = { title: string } & Required<Pick<SectionHeader, 'search'>>;
-
-function Search(props: SearchProps) {
+/** The icon, or the field it opens into. */
+function Search({ title, search }: { title: string } & Required<Pick<SectionHeader, 'search'>>) {
   const [asked, setAsked] = useState(false);
-  return <SearchField {...props} asked={asked} setAsked={setAsked} />;
-}
-
-/** The icon, or the field it opens into. `back` stands in for the icon where a menu asks. */
-function SearchField({
-  title,
-  search,
-  asked,
-  setAsked,
-  back,
-}: SearchProps & {
-  asked: boolean;
-  setAsked: (asked: boolean) => void;
-  back?: RefObject<HTMLButtonElement | null>;
-}) {
   const byMouse = useRef(false);
   const field = useRef<HTMLInputElement>(null);
-  // The field grows out of what asked for it and goes back there (./dashboard-frame.css).
+  // The field grows out of its icon and goes back there (./dashboard-frame.css).
   const grown = useRef(false);
-  const seek = useRef<CSSProperties>({});
   useLayoutEffect(() => {
     const input = field.current;
     const box = input?.parentElement;
     if (!asked || !box || document.activeElement === input) return;
     grown.current = true;
-    const more = back?.current;
-    if (more) {
-      const way = more.getBoundingClientRect().right - box.getBoundingClientRect().right;
-      seek.current = { '--seek-from': `${way}px` } as CSSProperties;
-      box.style.setProperty('--seek-from', `${way}px`);
-    }
-    box.dataset.grows = more ? 'back' : '';
+    box.dataset.grows = '';
     focusOpened(input, byMouse.current);
-  }, [asked, back]);
+  }, [asked]);
   const icon = useRef<HTMLButtonElement>(null);
   const focusIcon = useRef(false);
   if (!asked && search.text === '') {
-    if (back)
-      // What is left of the field on its way back into "…".
-      return grown.current ? (
-        <span
-          key="back"
-          className="dash__search dash__search--back"
-          style={seek.current}
-          aria-hidden
-          onAnimationEnd={(e) => {
-            e.currentTarget.hidden = true;
-          }}
-        >
-          <IconSearch size={14} />
-        </span>
-      ) : null;
     return (
       <button
         ref={(el) => {
@@ -129,7 +83,6 @@ function SearchField({
           }
           focusIcon.current = true;
           setAsked(false);
-          back?.current?.focus();
         }}
       />
     </span>
@@ -179,7 +132,10 @@ const filters = (filter: Filter): ViewMenuSection[] =>
     ],
   }));
 
-const viewSections = ({ sort, group }: SectionHeader): ViewMenuSection[] => [
+const viewSections = ({
+  sort,
+  group,
+}: Pick<SectionHeader, 'sort' | 'group'>): ViewMenuSection[] => [
   ...choices('sort', DASHBOARD_STR.sort, sort),
   ...choices('group', DASHBOARD_STR.group, group),
 ];
@@ -278,7 +234,7 @@ function More({ menu }: { menu: SectionHeader['menu'] }) {
   return <MenuButton label={DASHBOARD_STR.more} icon={<IconMore size={ICON} />} items={menu} />;
 }
 
-/** The icons of a page that is a table: filter, group, new, and the rest under "…". */
+/** The icons of a page that is a table: what is used often, and the rest under "…". */
 function TableTools({
   header,
   table,
@@ -288,49 +244,29 @@ function TableTools({
   table: NonNullable<SectionHeader['table']>;
   filter: ReactNode;
 }) {
-  const [searching, setSearching] = useState(false);
-  const { group, columns } = table;
-  const items = (): MenuEntry[] => {
-    const rest: MenuEntry[] = [
-      { label: DASHBOARD_STR.search, onClick: () => setSearching(true) },
-      ...(header.menu ?? []),
-    ];
-    return [
-      ...columns.options.map((column, i) => ({
-        label: column.label,
-        key: column.value,
-        heading: i === 0 ? columns.heading : undefined,
-        checked: column.shown,
-        keepOpen: true,
-        onClick: () => columns.toggle(column.value),
-      })),
-      { ...rest[0], heading: table.more },
-      ...rest.slice(1),
-    ];
-  };
+  const { columns } = table;
+  const items = (): MenuEntry[] => [
+    ...columns.options.map((column, i) => ({
+      label: column.label,
+      key: column.value,
+      heading: i === 0 ? columns.heading : undefined,
+      checked: column.shown,
+      keepOpen: true,
+      onClick: () => columns.toggle(column.value),
+    })),
+    ...(header.menu ?? []).map((entry, i) =>
+      i === 0 ? { ...entry, heading: entry.heading ?? table.more } : entry,
+    ),
+  ];
   const more = useMenuButton(items, undefined, true);
   return (
     <>
-      {header.search && (
-        <SearchField
-          title={searched(header)}
-          search={header.search}
-          asked={searching}
-          setAsked={setSearching}
-          back={more.trigger}
-        />
-      )}
+      {header.search && <Search title={searched(header)} search={header.search} />}
       {filter}
-      <MenuButton
-        label={DASHBOARD_STR.group}
-        icon={<StretchHorizontal size={ICON} aria-hidden />}
-        className={group.value === 'none' ? 'iconbtn' : 'iconbtn iconbtn--on'}
-        items={group.options.map(({ value, label }) => ({
-          label,
-          radio: true,
-          checked: value === group.value,
-          onClick: () => group.pick(value),
-        }))}
+      <ViewMenu
+        label={DASHBOARD_STR.sortAndGroup}
+        icon={<ArrowUpDown size={ICON} aria-hidden />}
+        model={{ sections: viewSections(table), reset: null }}
       />
       <Actions header={header} />
       {header.add && <Add add={header.add} />}

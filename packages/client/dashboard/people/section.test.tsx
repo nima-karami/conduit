@@ -101,10 +101,7 @@ const phone = () => {
     }) as unknown as MediaQueryList;
 };
 async function search(text: string) {
-  if (!page.get('Search People')) {
-    await page.press('More');
-    await page.press('Search');
-  }
+  if (!page.get('Search People')) await page.press('Search');
   await page.type('Search People', text);
 }
 const sam = { person: PEOPLE.sam };
@@ -839,7 +836,18 @@ it('keeps its tabs beside one person, except on a phone', async () => {
 
 const sortBy = (column: string) =>
   act(async () => document.querySelector<HTMLElement>(`[title="Sort by ${column}"]`)?.click());
-const group = (by: string) => page.pick('Group', by);
+const group = async (by: string) => {
+  await page.press('Sort and group');
+  const choices = [...document.querySelectorAll('.viewmenu__section')].find(
+    (el) => el.querySelector('.viewmenu__label')?.textContent === 'Group',
+  );
+  const found = [...(choices?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])].find(
+    (el) => el.textContent === by,
+  );
+  if (!found) throw new Error(`no group ${by}`);
+  await act(async () => found.click());
+  await page.press('Sort and group');
+};
 
 it('sorts by any column, with who waits first and unused invites last', async () => {
   const [invite] = demoPeopleAnswers['GET networks/:id/invites'] as object[];

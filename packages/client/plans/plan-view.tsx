@@ -23,6 +23,7 @@ import type { OpenDoc } from '../editor/docs';
 import { tabStateKey, useEditorGroup } from '../editor/editor-group-context';
 import { useFocusTargetRef } from '../editor/focus-targets';
 import { clipboardPathText } from '../files/clipboard-paths';
+import { Waiting } from '../loading/loading';
 import { monacoOverflowHost } from '../monaco/monaco-overflow-host';
 import { codeFontFamily, ensureTheme } from '../monaco/monaco-theme';
 import { SLIM_SCROLLBAR } from '../monaco/scrollbar';
@@ -492,12 +493,7 @@ export function PlanView({ doc, viewStateId, root, sessionId, file, onClose }: P
   if (state === undefined || state.status === 'loading') {
     return (
       <div className="plan">
-        <div className="plan__state" role="status" aria-busy="true" aria-label="Loading plan">
-          <span className="plan__skel plan__skel--head" />
-          <span className="plan__skel" />
-          <span className="plan__skel" />
-          <span className="plan__skel plan__skel--short" />
-        </div>
+        <Waiting kind="text" label="Loading plan" />
       </div>
     );
   }

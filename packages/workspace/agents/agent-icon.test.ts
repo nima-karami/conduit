@@ -51,56 +51,33 @@ describe('agentIconKindFromText', () => {
 });
 
 describe('resolveAgentIcon precedence', () => {
-  it('user override first', () => {
-    const session = S({ iconOverride: 'rocket', appIcon: 'codex' });
-    expect(resolveAgentIcon({ session, agents, boundCli: 'claude' })).toEqual({
-      type: 'lucide',
-      name: 'rocket',
-    });
-  });
-
-  it('then the MCP CLI binding, then the handle prefix', () => {
+  it('the MCP CLI binding first, then the handle prefix', () => {
     const session = S({ appIcon: 'claude', agentId: 'cx' });
-    expect(resolveAgentIcon({ session, agents, boundCli: 'gemini', handle: 'codex-2' })).toEqual({
-      type: 'kind',
-      kind: 'gemini',
-    });
-    expect(resolveAgentIcon({ session, agents, handle: 'opencode-2' })).toEqual({
-      type: 'kind',
-      kind: 'opencode',
-    });
+    expect(resolveAgentIcon({ session, agents, boundCli: 'gemini', handle: 'codex-2' })).toEqual(
+      'gemini',
+    );
+    expect(resolveAgentIcon({ session, agents, handle: 'opencode-2' })).toEqual('opencode');
   });
 
   it('then the detected title app, then the configured command', () => {
-    expect(resolveAgentIcon({ session: S({ appIcon: 'cursor', agentId: 'cx' }), agents })).toEqual({
-      type: 'kind',
-      kind: 'cursor',
-    });
-    expect(resolveAgentIcon({ session: S({ agentId: 'cx' }), agents })).toEqual({
-      type: 'kind',
-      kind: 'codex',
-    });
-    expect(resolveAgentIcon({ session: S({ agentId: 'pw' }), agents })).toEqual({
-      type: 'kind',
-      kind: 'powershell',
-    });
+    expect(resolveAgentIcon({ session: S({ appIcon: 'cursor', agentId: 'cx' }), agents })).toEqual(
+      'cursor',
+    );
+    expect(resolveAgentIcon({ session: S({ agentId: 'cx' }), agents })).toEqual('codex');
+    expect(resolveAgentIcon({ session: S({ agentId: 'pw' }), agents })).toEqual('powershell');
   });
 
   it('reads a custom command session through its own command', () => {
     const session = S({ agentId: COMMAND_AGENT_ID, command: { command: 'gemini', args: [] } });
-    expect(resolveAgentIcon({ session, agents })).toEqual({ type: 'kind', kind: 'gemini' });
+    expect(resolveAgentIcon({ session, agents })).toEqual('gemini');
   });
 
   it('falls back to terminal, ignoring flag args and unknown bindings', () => {
-    expect(resolveAgentIcon({ session: S(), agents })).toEqual({ type: 'kind', kind: 'terminal' });
-    expect(resolveAgentIcon({ session: S({ agentId: 'gone' }), agents, handle: 'x-1' })).toEqual({
-      type: 'kind',
-      kind: 'terminal',
-    });
+    expect(resolveAgentIcon({ session: S(), agents })).toEqual('terminal');
+    expect(resolveAgentIcon({ session: S({ agentId: 'gone' }), agents, handle: 'x-1' })).toEqual(
+      'terminal',
+    );
     const flagged = [def('b', 'bash', ['--cursor-shape=block'])];
-    expect(resolveAgentIcon({ session: S({ agentId: 'b' }), agents: flagged })).toEqual({
-      type: 'kind',
-      kind: 'terminal',
-    });
+    expect(resolveAgentIcon({ session: S({ agentId: 'b' }), agents: flagged })).toEqual('terminal');
   });
 });

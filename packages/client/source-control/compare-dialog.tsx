@@ -25,12 +25,14 @@ import { ModalLayer } from '../components/modal-layer';
 import { Popover } from '../components/popover';
 import type { ReviewSource } from '../editor/docs';
 import { IconClose, IconCompare, IconSwap } from '../icons';
+import { IconWorking } from '../loading/loading';
 import { log } from '../log';
 import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { relativeTime } from '../relative-time';
 import { filterCommitsForPicker, isPastedSha } from '../review/review-commit';
 import { workingSource } from '../review/review-scope';
 import type { Rect } from '../workbench/menu-position';
+import '../components/loading-places.css';
 
 const STR = {
   title: 'Compare changes',
@@ -634,7 +636,8 @@ export function CompareDialog({
 
             <div className="compare-dialog__actions">
               {(refsPhase === 'loading' || historyPhase === 'loading') && (
-                <span className="compare-dialog__loading">
+                <span className="compare-dialog__loading drop-line">
+                  <IconWorking size={12} />
                   {refsPhase === 'loading' ? STR.loading : STR.loadingCommits}
                 </span>
               )}

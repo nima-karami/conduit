@@ -99,8 +99,9 @@ async function wheelDrawsLaterRows(page, origin) {
 
 async function dragToAnotherSpace(page, origin) {
   await open(page, origin, `${agents}all`);
-  await button(page, 'Group').click();
-  await menuItemRadio(page, 'Space').click();
+  await button(page, 'Sort and group').click();
+  await menuItemRadio(page, 'Space').last().click();
+  await page.keyboard.press('Escape');
   await row(page, 'Docs site').dragTo(page.getByRole('row', { name: 'shop', exact: true }));
   const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
   await dialog.getByText('Everyone in shop can view this').waitFor();

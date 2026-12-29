@@ -26,7 +26,6 @@ const ACTIONS: SessionMenuAction[] = [
   'setupMcp',
   'pin',
   'rename',
-  'setIcon',
   'duplicate',
   'moveSpace',
   'copyHome',
@@ -78,7 +77,6 @@ const HEAD = ['Go to', 'Pin to top'];
 const ATTENTION = ['Timed message…'];
 const TAIL = [
   'Rename',
-  'Set icon…',
   'Duplicate agent',
   'Move to space…',
   'Copy home path',
@@ -178,6 +176,13 @@ describe('buildSessionMenu — entries, order and separators', () => {
       find(buildSessionMenu(input({ waitingTimers: 2 }).value), 'Timed message…')?.detail,
     ).toBe('2 waiting');
     expect(find(buildSessionMenu(input().value), 'Timed message…')?.detail).toBeUndefined();
+  });
+
+  it('Timed message says when the next one is sent, unless some wait', () => {
+    const detail = (over: Parameters<typeof input>[0]) =>
+      find(buildSessionMenu(input(over).value), 'Timed message…')?.detail;
+    expect(detail({ timedNext: 'in 42m' })).toBe('in 42m');
+    expect(detail({ timedNext: 'in 42m', waitingTimers: 1 })).toBe('1 waiting');
   });
 
   it('keeps Permissions in its place, off, until the machine has said its rules', () => {
@@ -284,7 +289,7 @@ describe('buildSessionMenu — entries, order and separators', () => {
       (i): i is MenuItem => !i.disabled && i.onClick !== undefined,
     );
     const rect = { left: 1, top: 2, right: 3, bottom: 4, width: 2, height: 2 };
-    for (const item of items) item.onClick({ rect });
+    for (const item of items) item.onClick({ rect, byMouse: true });
     expect(calls.map((c) => c.action)).toEqual([
       'select',
       'pin',
@@ -297,7 +302,6 @@ describe('buildSessionMenu — entries, order and separators', () => {
       'pauseMcp',
       'setupMcp',
       'rename',
-      'setIcon',
       'duplicate',
       'moveSpace',
       'copyHome',
@@ -310,7 +314,7 @@ describe('buildSessionMenu — entries, order and separators', () => {
     ]);
     // Every SessionMenuAction has an entry, so nothing the card carried is unreachable.
     expect([...new Set(calls.map((c) => c.action))].sort()).toEqual([...ACTIONS].sort());
-    expect(calls.find((c) => c.action === 'moveSpace')?.arg).toEqual({ rect });
+    expect(calls.find((c) => c.action === 'moveSpace')?.arg).toEqual({ rect, byMouse: true });
     expect(items.map((i) => i.icon)).toEqual(calls.map((c) => `icon:${c.action}`));
   });
 
@@ -492,7 +496,6 @@ describe('session menus on another machine', () => {
     const items = menu('view');
     for (const label of [
       'Rename',
-      'Set icon…',
       'Duplicate agent',
       'Relaunch',
       'Timed message…',
@@ -514,7 +517,6 @@ describe('session menus on another machine', () => {
     const items = menu('control');
     for (const label of [
       'Rename',
-      'Set icon…',
       'Timed message…',
       'Move under',
       'Close all',

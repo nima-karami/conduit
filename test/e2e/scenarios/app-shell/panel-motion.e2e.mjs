@@ -112,7 +112,8 @@ await runScenario('panel-motion', async ({ app, page }) => {
   }, session);
 
   assert(await pressAndLook(files(page)), 'the right panel moves as it opens');
-  await page.getByRole('button', { name: 'Search in files', exact: true }).click();
+  await page.getByRole('button', { name: 'More for Files', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Search in files', exact: true }).click();
   const search = page.getByPlaceholder('Search in files');
   const lit = () =>
     page.evaluate(() => {

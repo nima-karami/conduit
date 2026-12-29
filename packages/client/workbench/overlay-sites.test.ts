@@ -33,7 +33,6 @@ const DIALOG_FILES = [
   'source-control/conflict-dialog',
   'new-session/new-session-modal',
   'web/web-prompt-modal',
-  'settings/icon-picker-modal',
   'navigation/command-palette',
   'source-control/compare-dialog',
   'messages/timed-message-dialog',

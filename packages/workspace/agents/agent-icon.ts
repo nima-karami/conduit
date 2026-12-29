@@ -1,5 +1,4 @@
 import { effectiveDef } from '../sessions/session-command';
-import type { ResolvedSessionIcon } from '../sessions/session-icon';
 import type { AgentDefinition, Session, SessionIconKind } from '../types';
 
 /**
@@ -51,7 +50,7 @@ function kindOfDef(def: AgentDefinition | undefined): SessionIconKind | null {
 }
 
 /**
- * Precedence (§6): user iconOverride > MCP CLI binding / handle prefix > detected title app >
+ * Precedence (§6): MCP CLI binding / handle prefix > detected title app >
  * effective command (custom command sessions included) > terminal.
  */
 export function resolveAgentIcon(input: {
@@ -59,14 +58,13 @@ export function resolveAgentIcon(input: {
   agents: readonly AgentDefinition[];
   boundCli?: string;
   handle?: string;
-}): ResolvedSessionIcon {
+}): SessionIconKind {
   const { session, agents } = input;
-  if (session.iconOverride) return { type: 'lucide', name: session.iconOverride };
-  const kind =
+  return (
     (input.boundCli ? agentIconKindFromText(input.boundCli) : null) ??
     (input.handle ? agentIconKindFromText(input.handle) : null) ??
     session.appIcon ??
     kindOfDef(effectiveDef(session, { get: (id) => agents.find((a) => a.id === id) })) ??
-    'terminal';
-  return { type: 'kind', kind };
+    'terminal'
+  );
 }

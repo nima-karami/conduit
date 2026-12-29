@@ -265,50 +265,6 @@
     translate: -106px;
   }
 }
-/* Asked for in "…": it leaves from there, over the icons in between, and takes no room at first. */
-.dash__search[data-grows="back"] {
-  position: relative;
-  z-index: 1;
-  animation-name: dash-search-leaves;
-}
-@keyframes dash-search-leaves {
-  from {
-    flex-basis: 28px;
-    margin-inline-start: -32px;
-    padding-inline: 6px;
-    translate: var(--seek-from, 0px);
-    background-color: var(--panel);
-  }
-  70% {
-    background-color: var(--panel);
-  }
-}
-/* Sized by `width`: the tools take their width from what their items hold, not from a basis. */
-.dash__search--back {
-  position: relative;
-  z-index: 1;
-  flex: none;
-  width: 240px;
-  overflow: hidden;
-  pointer-events: none;
-  animation: dash-search-returns calc(0.3s * var(--motion)) ease-in-out forwards;
-}
-.dash__search--back[hidden] {
-  display: none;
-}
-@keyframes dash-search-returns {
-  from {
-    background-color: var(--panel);
-  }
-  to {
-    width: 28px;
-    margin-inline-start: -32px;
-    padding-inline: 6px;
-    translate: var(--seek-from, 0px);
-    opacity: 0;
-    background-color: var(--panel);
-  }
-}
 .dash__head .viewmenu__trigger[data-on]::after {
   content: "";
   position: absolute;

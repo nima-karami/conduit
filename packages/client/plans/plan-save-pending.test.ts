@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import { createTimer } from '@milkdown/kit/ctx';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { act, createElement, type RefObject } from 'react';

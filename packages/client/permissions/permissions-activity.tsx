@@ -8,9 +8,10 @@ import type { BackHandler } from '../agent-setup/mcp-section';
 import { subscribe } from '../bridge';
 import { ComboField } from '../components/combo-field';
 import { SelectField } from '../components/select-field';
+import { Loading } from '../loading/loading';
 import { useDisplayHandle } from '../messages/display-handle';
-import { Loading } from '../motion/loading';
 import { type ActivityExceptionSource, PermissionsActivityWhy } from './permissions-activity-why';
+import '../components/loading-places.css';
 
 export interface ActivityScope {
   sessionId?: string;
@@ -289,15 +290,8 @@ export function PermissionsActivity({
       {!writable && (
         <p role="status">Activity recording is unavailable; the history may have gaps.</p>
       )}
-      {loading &&
-        (rows.length > 0 ? (
-          <StatusMessage>Loading activity…</StatusMessage>
-        ) : (
-          <span className="sr-only" role="status">
-            Loading activity…
-          </span>
-        ))}
-      <Loading ready={!loading || rows.length > 0} rows={6}>
+      {loading && rows.length > 0 && <StatusMessage>Loading activity…</StatusMessage>}
+      <Loading ready={!loading || rows.length > 0} kind="rows" label="Loading activity…" room={240}>
         {error && <p role="alert">{error}</p>}
         {!loading && !error && rows.length === 0 && <p>No activity found.</p>}
         {rows.length > 0 && (

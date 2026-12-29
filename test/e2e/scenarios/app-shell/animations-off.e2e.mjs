@@ -1,8 +1,16 @@
 /**
  * With Settings > Appearance > Animations off, no animation runs: not while a menu or a dialog
- * opens, a page changes or a spinner is up. Every frame is asked, so a short one is seen too.
+ * opens, a page changes or something loads. Every frame is asked, so a short one is seen too.
  */
-import { assert, openSession, runScenario, settingsGone, showRightView } from '../../harness.mjs';
+import {
+  assert,
+  openHistory,
+  openSession,
+  runScenario,
+  settingsGone,
+  showRightView,
+} from '../../harness.mjs';
+import { holdReplies } from '../../helpers/hold-replies.mjs';
 import { sampleProject } from '../../helpers/sample-project.mjs';
 import { systemMotion } from '../../helpers/still.mjs';
 
@@ -27,7 +35,19 @@ const settled = (page) =>
     for (let i = 0; i < 30; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
   });
 
-await runScenario('animations-off', async ({ page }) => {
+/** What a loading look draws, over half a second: script moves a canvas, which no animation tells. */
+const drawn = (page) =>
+  page.evaluate(async () => {
+    const looks = new Set();
+    for (const end = performance.now() + 500; performance.now() < end; ) {
+      const canvas = document.querySelector('.still-water__under canvas');
+      if (canvas) looks.add(`${canvas.style.opacity} ${canvas.toDataURL()}`);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return [...looks];
+  });
+
+await runScenario('animations-off', async ({ app, page }) => {
   await systemMotion(page, 'no-preference');
   await openSession(page, { path: sampleProject() });
   const openSettings = async () => {
@@ -68,18 +88,19 @@ await runScenario('animations-off', async ({ page }) => {
   await nothing('closing a dialog');
   await openSettings();
   await nothing('changing pages');
-  // Spinners are up only while something loads, so one of each is put up to be asked about.
-  await page.evaluate(() => {
-    for (const name of [
-      'spinner',
-      'session-bar__spin',
-      'confirm loading-dialog loading-dialog--waiting',
-      'bones__row',
-    ]) {
-      const element = document.createElement('div');
-      element.className = name;
-      document.body.append(element);
-    }
-  });
-  await nothing('spinners');
+
+  await page.locator('.settings-page__back').click();
+  await settingsGone(page);
+  const letGo = await holdReplies(app, 'git:historyResult');
+  await openHistory(page);
+  await page.waitForFunction(
+    () => document.querySelector('.still-water__under canvas')?.style.opacity === '1',
+  );
+  const looks = await drawn(page);
+  assert(looks.length === 1, `a loading look stands still, not ${looks.length} different frames`);
+  await letGo();
+  await page.locator('.gh__row').first().waitFor({ state: 'visible' });
+  const left = await page.locator('.still-water__under, .still-water__content[style]').count();
+  assert(left === 0, 'what was waited for is there at once');
+  await nothing('loading');
 });

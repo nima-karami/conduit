@@ -1,4 +1,5 @@
 import type { AppSettings } from '@conduit/workspace/settings';
+import { REDUCED } from './system';
 
 /**
  * The one place that decides how much moves. The answer is on <html> as `data-motion` for the
@@ -8,7 +9,6 @@ export type MotionLevel = 'full' | 'reduced' | 'off';
 
 type Asked = Pick<AppSettings, 'animationsEnabled' | 'reduceMotion'>;
 
-const REDUCED = '(prefers-reduced-motion: reduce)';
 /** The phone's pages are one surface, edge to edge: there are no panels to move. */
 const PHONE = '(max-width: 599px)';
 

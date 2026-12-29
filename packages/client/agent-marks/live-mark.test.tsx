@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,10 +9,10 @@ import { loopOf, type MarkFigure, type Pose, pose, samePose, stillPose } from '.
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const CLAUDE: ResolvedSessionIcon = { type: 'kind', kind: 'claude' };
-const CODEX: ResolvedSessionIcon = { type: 'kind', kind: 'codex' };
-const OTHER: ResolvedSessionIcon = { type: 'kind', kind: 'opencode' };
-const figureOf = (icon: ResolvedSessionIcon): MarkFigure =>
+const CLAUDE: SessionIconKind = 'claude';
+const CODEX: SessionIconKind = 'codex';
+const OTHER: SessionIconKind = 'opencode';
+const figureOf = (icon: SessionIconKind): MarkFigure =>
   icon === CLAUDE ? 'claude' : icon === CODEX ? 'codex' : 'plain';
 const STATES: MarkState[] = ['working', 'needs_you', 'idle', 'done', 'offline'];
 

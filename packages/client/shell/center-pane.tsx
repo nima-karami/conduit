@@ -12,7 +12,7 @@ import type {
 } from '@conduit/workspace/protocol';
 import type { RepoInfo } from '@conduit/workspace/repo-scan';
 import { effectiveDef } from '@conduit/workspace/session-command';
-import { resolveSessionIcon } from '@conduit/workspace/session-icon';
+import { iconForSession } from '@conduit/workspace/session-icon';
 import type { RightPaneTab } from '@conduit/workspace/settings';
 import type { AgentDefinition, GitInfo, Session } from '@conduit/workspace/types';
 import type { ReactNode } from 'react';
@@ -676,9 +676,7 @@ export function CenterPane({
               activeId={view.activeDocId}
               previewIds={view.previewIds}
               terminalLabel={active?.name ?? 'Terminal'}
-              terminalIcon={
-                active ? resolveSessionIcon(active, agents) : { type: 'kind', kind: 'terminal' }
-              }
+              terminalIcon={active ? iconForSession(active, agents) : 'terminal'}
               terminalState={active && markStateOf(active)}
               terminalAgent={active?.id}
               onSelect={(id) => onSelectDoc(id, g)}

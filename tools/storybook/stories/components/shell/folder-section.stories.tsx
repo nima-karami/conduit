@@ -71,8 +71,8 @@ export const SelectedFile: Story = {
 export const CreatingFile: Story = {
   play: async ({ canvas }) => {
     // By keyboard: a story's pointer is not a real one, and the row draws its actions on hover.
-    (await canvas.findByRole('button', { name: 'New file at root of orchard' })).focus();
-    await userEvent.keyboard('{Enter}');
+    (await canvas.findByRole('button', { name: 'Folder actions for orchard' })).focus();
+    await userEvent.keyboard('{Enter}{Enter}');
     await expect(await canvas.findByRole('textbox')).toHaveFocus();
   },
 };

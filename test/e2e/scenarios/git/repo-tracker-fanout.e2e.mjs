@@ -157,10 +157,12 @@ runScenario('repo-tracker-fanout', async ({ app, page, log }) => {
       const byId = (id) => (window.__sessions || []).find((s) => s.id === id);
       const gitKeys = (s) => Object.keys(s?.repoGit ?? {}).length;
       const heads = document.querySelectorAll('.repo-head').length;
-      const loading = Array.from(
-        document.querySelectorAll('.repo-head__empty, .changes__header-count'),
-        (el) => el.textContent,
-      ).includes('Loading…');
+      const loading =
+        document.querySelector('#right-pane .still-water[aria-busy="true"]') !== null ||
+        Array.from(
+          document.querySelectorAll('.changes__header-count'),
+          (el) => el.textContent,
+        ).includes('Loading…');
       return (
         (byId(p)?.repos?.length ?? 0) === 3 &&
         gitKeys(byId(p)) >= 3 &&

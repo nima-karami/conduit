@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import '../components/loading-dom.testing';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ import { expectNoMachineAddresses, remoteHandle } from '../../../test/helpers/di
 import type { PolicySource } from '../../workspace/conduit-mcp/tool-policy';
 import type { AskSummary } from '../../workspace/conduit-mcp/ui-types';
 import type { HostToWebview } from '../../workspace/protocol';
+import { untilSaid } from '../loading/said.testing';
 
 const bridge = vi.hoisted(() => ({
   listeners: [] as ((m: HostToWebview) => void)[],
@@ -206,11 +208,11 @@ const answerPosts = () =>
 const answered = () => answerPosts().map((m) => (m as { requestId: string }).requestId);
 
 describe('ApprovalCard', () => {
-  it('offers no mutation while owner options are loading', () => {
+  it('offers no mutation while owner options are loading', async () => {
     owner.loaded = false;
     mount();
     emit(ask('a1'));
-    expect(region()?.textContent).toContain('Loading permission options');
+    await untilSaid('Loading permission options…');
     expect(region()?.textContent).not.toContain('Allow once');
     expect(answerPosts()).toEqual([]);
   });

@@ -59,7 +59,9 @@ export const AttachFolder: Story = {
 export const LoadingOwnerOptions: Story = {
   parameters: { host: askHost(true) },
   play: async ({ canvas }) =>
-    waitFor(() => expect(canvas.getByText('Loading permission options…')).toBeVisible()),
+    waitFor(() => expect(canvas.getByText('Loading permission options…')).toBeVisible(), {
+      timeout: 3000,
+    }),
 };
 export const MultipleRequests: Story = {
   parameters: { host: askHost(false, true) },

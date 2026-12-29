@@ -258,23 +258,14 @@ button.agents-page__space-name {
 .agents-page__tools {
   display: flex;
   gap: 4px;
-  margin-inline-start: auto;
 }
 .agents-page__people {
   display: flex;
   gap: 5px;
+  margin-inline: auto 8px;
 }
 .agents-page__people .person-mark {
   --person-size: 22px;
-}
-@media (hover: hover) {
-  .agents-page__tools {
-    opacity: 0;
-  }
-  .dtable__group:hover .agents-page__tools,
-  .agents-page__tools:is(:focus-within, :has(> [aria-expanded="true"])) {
-    opacity: 1;
-  }
 }
 
 /* ---------- a space ---------- */

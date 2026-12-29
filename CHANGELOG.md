@@ -19,6 +19,29 @@ All notable user-facing changes to Conduit. Format follows
 - On a slower computer, open terminals stay open when Conduit's background service restarts. Before, they could show **Session not running** for a moment and were then opened again.
 - An agent just opened on another machine shows that machine's name at once, in the list and under **Move under…**. Before, it looked like one on this computer for a moment.
 
+## [0.85.5] — 2026-12-29
+
+### Changed
+
+- Conduit starts out of its logo: the logo runs into the top bar and the panels follow one after another, in 1.7 seconds. You can click and type from the first moment. A reload, a second window and reduced motion get a short fade.
+- Everything that loads looks the same: a soft outline of what is coming, under still water, that your content then rises through. A quick load shows nothing at all, and any click or key ends the effect at once.
+- A button that is busy keeps its words and shows a moving drop.
+- The buttons in a heading are always in sight, and only what you use often has one. The rest is in its **⋯** menu:
+  - **Agents**, **Machines** and **People** in Dashboard have a Search button, and one **Sort and group** menu. **Share** for a space is in the space's menu.
+  - **Search agents** is in the menu of the Agents panel, and **Search in files** in the one of Files.
+  - **Files** has **Refresh** and **+** in its heading. **+** makes a new file or folder where you last were, or attaches a directory. A folder's own actions are in its menu.
+- **Timed message…** is in an agent's **⋯** menu, which also says when the next one is sent. The bar shows a clock only while a message is waiting to be sent.
+- A terminal that connects for the first time shows Conduit's logo instead of saying "Reconnecting".
+
+### Fixed
+
+- A menu has the colour of what it opens from again. The **Sort and group**, **Filter** and panel menus were lighter.
+- **Jump to latest** in a terminal has a solid background, so the output under it no longer mixes with its words.
+
+### Removed
+
+- **Set icon…** for an agent. An agent always shows its program's icon, also where you chose another one before.
+
 ## [0.85.4] — 2026-12-29
 
 ### Fixed

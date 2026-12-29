@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import '../components/loading-dom.testing';
 import { GIT_REFS_REPLY_TIMEOUT_MS } from '@conduit/protocol/git';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -44,6 +45,7 @@ function mountDialog() {
     'ResizeObserver',
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   );

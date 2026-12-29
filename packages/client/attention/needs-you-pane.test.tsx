@@ -348,7 +348,7 @@ describe('NeedsYouPane', () => {
     host?.remove();
 
     const loading = render(props({ requests: null }));
-    expect(loading.querySelectorAll('.bones__row')).toHaveLength(3);
+    expect(loading.querySelector('[aria-busy="true"] .still-water__under')).not.toBeNull();
     expect(loading.querySelector('[role="listbox"]')).toBeNull();
   });
 

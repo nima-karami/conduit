@@ -16,8 +16,14 @@ try {
         .getByRole('button', { name: /^Agents\s*500$/ })
         .waitFor();
       phase('group by lead');
-      await content.getByRole('button', { name: 'Group', exact: true }).click();
-      await page.getByRole('menuitemradio', { name: 'Parent', exact: true }).click();
+      const view = content.getByRole('button', { name: 'Sort and group', exact: true });
+      await view.click();
+      await page
+        .getByRole('group', { name: 'Group', exact: true })
+        .getByRole('menuitemradio', { name: 'Parent', exact: true })
+        .click();
+      await page.keyboard.press('Escape');
+      await page.getByRole('menu').waitFor({ state: 'hidden' });
       const tree = content.getByRole('treegrid', { name: 'Agents', exact: true });
       const rows = tree.locator('.agent-row');
       const title = (name) => tree.locator('.agent-row__title').getByText(name, { exact: true });
@@ -46,8 +52,7 @@ try {
         await parent.getAttribute('id'),
       );
       phase('measure input to filtered results inside the renderer');
-      await content.getByRole('button', { name: 'More', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Search', exact: true }).click();
+      await content.getByRole('button', { name: 'Search', exact: true }).click();
       const search = content.getByRole('textbox', { name: 'Search Agents' });
       await search.evaluate((field) => {
         field.addEventListener(

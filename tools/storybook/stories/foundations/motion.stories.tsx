@@ -1,22 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useRef, useState } from 'react';
-import { Spinner } from '../../../../packages/client/components/spinner';
 import { IconPlus } from '../../../../packages/client/icons';
 import { useSettings } from '../../../../packages/client/settings/settings';
 
 function MotionSamples() {
   const { settings } = useSettings();
   const button = useRef<HTMLButtonElement>(null);
-  const working = useRef<HTMLSpanElement>(null);
-  const [timing, setTiming] = useState({ transition: '', animation: '' });
+  const [transition, setTransition] = useState('');
   useEffect(() => {
-    const spinner = working.current?.firstElementChild;
-    if (button.current && spinner) {
-      setTiming({
-        transition: getComputedStyle(button.current).transition,
-        animation: getComputedStyle(spinner).animation,
-      });
-    }
+    if (button.current) setTransition(getComputedStyle(button.current).transition);
   }, [settings]);
   return (
     <dl>
@@ -32,16 +24,7 @@ function MotionSamples() {
           <IconPlus />
         </button>
         <div>
-          <code>{timing.transition}</code>
-        </div>
-      </dd>
-      <dt>Loading animation</dt>
-      <dd>
-        <span ref={working}>
-          <Spinner />
-        </span>
-        <div>
-          <code>{timing.animation}</code>
+          <code>{transition}</code>
         </div>
       </dd>
     </dl>

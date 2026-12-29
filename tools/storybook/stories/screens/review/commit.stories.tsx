@@ -27,8 +27,8 @@ export const Loading = screenStory('commit/loading', {
     openProjectHistory,
     selectProjectCommit,
     async (page) => {
-      await within(page).findByText('Loading changed files…');
+      await within(page).findByText('Loading changed files…', undefined, { timeout: 3000 });
     },
   ],
-  settled: '.gh .commitview .gh__files-notice',
+  settled: '.gh .commitview .gh__files .still-water__under',
 });

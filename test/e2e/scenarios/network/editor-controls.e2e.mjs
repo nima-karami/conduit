@@ -3,7 +3,16 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { evaluateMain, finishScenario, fixtureMkdtemp, phase, pollUntil } from '../../harness.mjs';
+import {
+  agentsMenuButton,
+  evaluateMain,
+  finishScenario,
+  fixtureMkdtemp,
+  openTimedMessages,
+  phase,
+  pollUntil,
+  searchAgents,
+} from '../../harness.mjs';
 import {
   agentRow,
   button,
@@ -101,10 +110,8 @@ async function agentList(page, local, remote) {
       (await sidebar.locator('button[data-space-id="all"] .space__count').innerText()) === '2',
     'the All count does not say 2',
   );
-  const search = button(sidebar, 'Search agents');
-  await visibleControl(page, search, 'Search agents');
-  await search.click();
-  const filter = sidebar.getByRole('textbox', { name: 'Filter sessions', exact: true });
+  await visibleControl(page, agentsMenuButton(page), 'Agents menu');
+  const filter = await searchAgents(page);
   await filter.fill(remote.name);
   await agentRow(page, local.id).waitFor({ state: 'detached' });
   await agentRow(page, remote.id).waitFor();
@@ -140,17 +147,6 @@ async function rowMenu(page, app, agent) {
   await input.fill(agent.name);
   await input.press('Enter');
   await eventually(async () => !(await shows(renamed)), `${agent.tag} menu Rename`);
-
-  await menuOn(page, row, 'Set icon…');
-  const picker = page.getByRole('dialog', { name: 'Choose session icon', exact: true });
-  await picker.getByRole('textbox', { name: 'Search icons', exact: true }).fill('rocket');
-  const before = await row.innerHTML();
-  await picker.locator('.iconpicker__cell[aria-label="rocket"]').click();
-  await picker.waitFor({ state: 'hidden' });
-  await eventually(
-    async () => (await row.innerHTML()) !== before,
-    `${agent.tag} Set icon changed nothing on the row`,
-  );
 
   await setClip(app, 'nothing');
   await menuOn(page, row, 'Copy home path');
@@ -200,21 +196,19 @@ async function agentBar(page, agent) {
   await drawer.waitFor({ state: 'hidden' });
 
   const schedule = bar.locator('.session-bar__schedule');
-  await visibleControl(page, schedule, 'Timed messages');
-  await schedule.click();
+  assert.equal(await schedule.count(), 0, 'Nothing is scheduled, yet the bar has a notice');
+  await openTimedMessages(page);
   const dialog = page.locator('.tmdlg:visible');
   await dialog.locator('.tmdlg__input').fill(`later-${agent.tag}`);
   await dialog.getByRole('button', { name: 'Schedule', exact: true }).click();
-  await eventually(
-    async () => (await schedule.getAttribute('data-mode')) === 'armed',
-    `${agent.tag} timed message did not arm the clock`,
-  );
+  await page.locator('.session-bar:visible .session-bar__schedule[data-mode="armed"]').waitFor();
+  await visibleControl(page, schedule, 'Notice of a timed message');
   if (await dialog.isVisible()) await pressEscape(page);
   await dialog.waitFor({ state: 'hidden' });
   await schedule.click();
   await item(page, 'Cancel this message').click();
   await eventually(
-    async () => (await schedule.getAttribute('data-mode')) === 'idle',
+    async () => (await schedule.count()) === 0,
     `${agent.tag} Cancel did not remove the timed message`,
   );
 

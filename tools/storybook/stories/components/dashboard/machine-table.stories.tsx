@@ -137,7 +137,7 @@ const press = async ({ canvas, userEvent }: Play, name: string) =>
 export const ByState: Story = {
   render: stage(designed()),
   play: async (context) => {
-    await press(context, 'Group');
+    await press(context, 'Sort and group');
     await context.userEvent.click(await screen.findByRole('menuitemradio', { name: 'State' }));
   },
 };
@@ -185,8 +185,7 @@ export const Removing: Story = {
 };
 export const NothingMatches: Story = {
   play: async (context) => {
-    await press(context, 'More');
-    await context.userEvent.click(await screen.findByRole('menuitem', { name: 'Search' }));
+    await press(context, 'Search');
     await context.userEvent.keyboard('zzz');
     await expect(await context.canvas.findByText('Nothing matches')).toBeVisible();
   },

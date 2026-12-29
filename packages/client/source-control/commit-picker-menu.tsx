@@ -15,6 +15,7 @@ import { post, subscribe } from '../bridge';
 import { Popover } from '../components/popover';
 import type { ReviewSource } from '../editor/docs';
 import { IconCheck, IconCompare, IconReview } from '../icons';
+import { IconWorking } from '../loading/loading';
 import { HIGHLIGHT, useSlidingFill } from '../motion/sliding-fill';
 import { useHoverGate } from '../overlays/hover-gate';
 import { relativeTime } from '../relative-time';
@@ -341,6 +342,7 @@ export function CommitPickerMenu({
     if (phase === 'loading') {
       return (
         <div className="ctxmenu__item commit-picker__status" aria-disabled>
+          <IconWorking size={14} />
           {STR.loading}
         </div>
       );
