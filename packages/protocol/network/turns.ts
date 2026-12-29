@@ -17,7 +17,8 @@ const ENDS_ACCESS: ReadonlySet<NetworkErrorCode> = new Set([
 ]);
 
 /** Frames of a higher class that may go in a row while one of a lower class waits. */
-const TERMINALS_IN_A_ROW = 8;
+const URGENT_IN_A_ROW = 8;
+const SMALL_IN_A_ROW = 3;
 const FIRSTS_IN_A_ROW = 3;
 
 type Line = {
@@ -29,11 +30,15 @@ type Line = {
 };
 
 /**
- * What waits to be sent to one device, over all its channels. Within a channel the order stays. Confirmations go
- * first, as the other side waits for them. Then new channels in the order of their numbers, as the other side takes
- * a lower number for one that is over. Then terminals, then a channel with something a person just asked for,
- * then the others: each time one frame, the channels in turn. With n channels waiting, each sends one of its frames
- * within 36n.
+ * What waits to be sent to one device, over all its channels. Within a channel the order stays. Confirmations and new
+ * channels go first, as the other side waits for them, then terminals, then a channel with something a person just
+ * asked for, then the others: each time one frame, the channels in turn. New channels go in the order of their
+ * numbers, as the other side takes a lower number for one that is over.
+ *
+ * None of these may wait for ever, as confirmations and terminals can come without end. With n of its own kind waiting,
+ * a confirmation or a new channel leaves within 3n frames, a terminal sends one of its frames within 5n, and any other
+ * channel within 36n if none of these places is kept for what is small. What a new channel says counts from when that
+ * channel has left.
  */
 export function createTurns() {
   const confirmations: ChannelFrame[] = [];
@@ -41,18 +46,31 @@ export function createTurns() {
   /** Whose turn it is comes first. */
   const lines = new Map<number, Line>();
   let size = 0;
-  let terminals = 0;
+  let urgents = 0;
+  let smalls = 0;
   let firsts = 0;
+  let openedLast = false;
 
-  function choose(): [number, Line] | undefined {
-    const all = [...lines];
+  function small(): ChannelFrame | undefined {
+    openedLast = !confirmations.length || !openedLast;
+    return (openedLast ? opens.shift() : undefined) ?? confirmations.shift() ?? opens.shift();
+  }
+  /** The channel whose turn it is, or undefined when it is that of a confirmation or a new channel. */
+  function choose(kept: boolean): [number, Line] | undefined {
+    // The other side takes nothing on a channel that it doesn't know yet.
+    const all = [...lines].filter(([ch]) => !opens.some((open) => open.ch === ch));
     const terminal = all.find(([, line]) => line.terminal);
     const others = all.filter(([, line]) => !line.terminal);
-    if (terminal && (!others.length || terminals < TERMINALS_IN_A_ROW)) {
-      terminals = others.length ? terminals + 1 : 0;
-      return terminal;
+    const smallWaits = confirmations.length + opens.length > 0;
+    if ((terminal || smallWaits) && (kept || !others.length || urgents < URGENT_IN_A_ROW)) {
+      // Those behind a large frame on a slow line don't count, or the next large one would go before a key again.
+      if (!kept) urgents = others.length ? urgents + 1 : 0;
+      const goes = !smallWaits || smalls >= SMALL_IN_A_ROW;
+      smalls = goes || !terminal ? 0 : smalls + 1;
+      return goes ? terminal : undefined;
     }
-    terminals = 0;
+    if (kept) return;
+    urgents = 0;
     const first = others.find(([, line]) => line.firsts > 0);
     if (first && firsts < FIRSTS_IN_A_ROW) {
       firsts += 1;
@@ -74,8 +92,13 @@ export function createTurns() {
     },
     add(frame: ChannelFrame, { kind, first = false, mayGo = () => true }: FrameUse) {
       if (frame.t === 'ack') {
-        size += 1;
-        confirmations.push(frame);
+        // It covers all before it, so each channel has at most one that waits, in the place of its oldest.
+        const waits = confirmations.findIndex((one) => one.ch === frame.ch);
+        if (waits >= 0) confirmations[waits] = frame;
+        else {
+          size += 1;
+          confirmations.push(frame);
+        }
         return;
       }
       if (frame.t === 'open') {
@@ -100,19 +123,27 @@ export function createTurns() {
       size -= lines.get(ch)?.frames.length ?? 0;
       lines.delete(ch);
     },
-    next(): ChannelFrame | undefined {
-      const small = confirmations.shift() ?? opens.shift();
-      if (small) {
-        size -= 1;
-        return small;
+    /** `kept`: the place is only for what is `urgent`, so that a key needn't wait behind files. */
+    next(kept = false): ChannelFrame | undefined {
+      const chosen = choose(kept);
+      if (!chosen) {
+        const next = small();
+        if (next) size -= 1;
+        return next;
       }
-      const chosen = choose();
-      if (!chosen) return;
       const [ch, line] = chosen;
       if (line.mayGo && !line.mayGo()) {
         size -= line.frames.length - 1;
         line.frames = line.frames.slice(-1);
         line.firsts = 0;
+      }
+      if (line.frames[0]?.frame.t === 'close') {
+        // Or the other side would take what arrived for lost. No more come once a channel is closed.
+        const taken = confirmations.findIndex((frame) => frame.ch === ch);
+        if (taken >= 0) {
+          size -= 1;
+          return confirmations.splice(taken, 1)[0];
+        }
       }
       const next = line.frames.shift();
       if (!next) return;

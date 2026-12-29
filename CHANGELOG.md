@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- With several busy agents open from another machine, keys you type, new terminals and files get through again. In 0.85.3 they could wait for as long as the agents kept printing.
 - A terminal on another machine opens at the size of your window. Before, it opened at that machine's size and changed a moment later, so an agent's input box folded and letters typed in that moment were hidden. The machine that runs the terminal needs this version.
 
 ## [0.85.3] — 2026-12-29

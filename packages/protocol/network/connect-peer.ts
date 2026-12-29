@@ -302,14 +302,16 @@ async function createConnection(
   let publishing = 0;
   let bulk = 0;
   const pace = createPace();
+  /** `kept`: only for what is urgent. */
+  type Place = { release: () => void; kept: boolean };
   /** At most one of each link, so they take turns. */
-  const waiters: { link: Link; go: (giveBack: () => void) => void }[] = [];
+  const waiters: { link: Link; go: (place: Place) => void }[] = [];
   let stall: ReturnType<typeof setTimeout> | undefined;
   let paced: ReturnType<typeof setTimeout> | undefined;
   signal.addEventListener('abort', () => {
     clearTimeout(stall);
     clearTimeout(paced);
-    for (const { go } of waiters.splice(0)) go(() => {});
+    for (const { go } of waiters.splice(0)) go({ release() {}, kept: false });
   });
   const watch = () => {
     clearTimeout(stall);
@@ -324,7 +326,8 @@ async function createConnection(
     clearTimeout(paced);
     while (publishing < PUBLISHES_AT_ONCE) {
       const wait = pace.wait();
-      const at = waiters.findIndex(({ link }) => (bulk < BULK_AT_ONCE && !wait) || urgent(link));
+      const kept = bulk >= BULK_AT_ONCE || wait > 0;
+      const at = waiters.findIndex(({ link }) => !kept || urgent(link));
       const [next] = at < 0 ? [] : waiters.splice(at, 1);
       if (!next) {
         if (wait && waiters.length && !signal.aborted) paced = setTimeout(admit, wait);
@@ -334,16 +337,18 @@ async function createConnection(
       publishing++;
       if (large) bulk++;
       if (publishing === 1) watch();
-      next.go(() => {
-        publishing--;
-        if (large) bulk--;
-        watch();
-        admit();
+      next.go({
+        kept,
+        release() {
+          publishing--;
+          if (large) bulk--;
+          watch();
+          admit();
+        },
       });
     }
   }
-  /** Answers what gives the place back. */
-  function place(link: Link): Promise<() => void> {
+  function place(link: Link): Promise<Place> {
     return new Promise((go) => {
       waiters.push({ link, go });
       admit();
@@ -423,13 +428,13 @@ async function createConnection(
       if (!sent) release();
     }
   }
-  function nextFor(link: Link): unknown {
+  function nextFor(link: Link, kept: boolean): unknown {
     if (link.restart !== null && hasNext(link)) {
       const highest = link.restart;
       link.restart = null;
       return { t: 'restart', highest } satisfies LinkMessage;
     }
-    return link.urgent.shift() ?? (fits(link) ? link.waiting.next() : undefined);
+    return link.urgent.shift() ?? (fits(link) ? link.waiting.next(kept) : undefined);
   }
   async function send(link: Link) {
     if (link.sending) return;
@@ -442,10 +447,10 @@ async function createConnection(
           continue;
         }
         // Chosen only now: while it waited for its place, a key may have been pressed.
-        const release = await place(link);
+        const { release, kept } = await place(link);
         let next: unknown;
         try {
-          if (link.round === round && !signal.aborted) next = nextFor(link);
+          if (link.round === round && !signal.aborted) next = nextFor(link, kept);
         } finally {
           // Also when asking whether it may go fails, or the place would be lost to every link.
           if (next === undefined) release();

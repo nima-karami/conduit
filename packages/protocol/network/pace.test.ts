@@ -155,6 +155,24 @@ it('holds nothing back on a connection that was idle, whatever small frames came
   expect(pace.wait()).toBe(0);
 });
 
+it('lets a large frame go when only small ones are on their way, however slow the line is', () => {
+  let time = 0;
+  const pace = createPace(() => time);
+  const greeted = pace.sent(300);
+  time = 20;
+  greeted();
+  const first = pace.sent(100_000);
+  time = 10_000;
+  first();
+  const small = Array.from({ length: 8 }, () => pace.sent(1000));
+  expect(pace.wait()).toBe(0);
+  const large = pace.sent(100_000);
+  expect(pace.wait()).toBeGreaterThan(5000);
+  time = 21_000;
+  for (const taken of [...small, large]) taken();
+  expect(pace.wait()).toBe(0);
+});
+
 it('knows the speed also when small frames are always on their way', () => {
   let time = 0;
   const pace = createPace(() => time);

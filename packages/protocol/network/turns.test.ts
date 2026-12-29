@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ChannelFrame } from './channel';
 import { createTurns } from './turns';
 
@@ -70,6 +70,99 @@ it('lets every channel send within its bound, whatever terminals and clicks do',
     if (channels.includes(ch)) left.set(ch, sent);
     expect(sent).toBeLessThanOrEqual(36 * 4);
   }
+});
+
+describe('while confirmations, new channels, terminals and clicks never stop', () => {
+  /** Tells after how many frames each of these has left. */
+  function framesUntil(wanted: ChannelFrame[], kind: 'terminal' | 'rpc', loud = 4) {
+    const { turns } = setup();
+    let seq = 0;
+    let opened = 1001;
+    const more = () => {
+      for (let i = 0; i < loud; i++) {
+        turns.add({ t: 'ack', ch: 101 + i, seq: ++seq }, { kind: 'terminal' });
+        turns.add(data(101 + i, ++seq), { kind: 'terminal' });
+      }
+      opened += 2;
+      turns.add({ t: 'open', ch: opened, kind: 'rpc', name: 'x', protocol: 1 }, { kind: 'rpc' });
+      turns.add(data(201, ++seq), { kind: 'rpc', first: true });
+    };
+    for (let i = 0; i < 20; i++) more();
+    for (const frame of wanted) turns.add(frame, { kind });
+    const names = wanted.map(name);
+    const left: number[] = [];
+    for (let sent = 1; left.length < wanted.length && sent <= 1000; sent++) {
+      const at = names.indexOf(name(turns.next()));
+      if (at >= 0) left[at] = sent;
+      more();
+    }
+    return left;
+  }
+
+  it('sends a key within 5 frames for each terminal', () => {
+    const [key] = framesUntil([data(1, 1)], 'terminal');
+    expect(key).toBeLessThanOrEqual(5 * 5);
+  });
+  it('sends a file within 36 frames for each channel', () => {
+    const [file] = framesUntil([data(1, 1)], 'rpc');
+    expect(file).toBeLessThanOrEqual(36 * 2);
+  });
+  it('opens a channel, and only then sends what it says', () => {
+    const open = { t: 'open', ch: 1, kind: 'terminal', name: 'x', protocol: 1 } as const;
+    const [opened, said] = framesUntil([open, data(1, 1)], 'terminal');
+    expect(opened).toBeLessThanOrEqual(4);
+    expect(said).toBeGreaterThan(opened);
+    expect(said).toBeLessThanOrEqual(opened + 5 * 5);
+  });
+  it('confirms within 3 frames for each confirmation that waits', () => {
+    const { turns } = setup();
+    for (let i = 0; i < 10; i++) turns.add({ t: 'ack', ch: 1 + i, seq: 1 }, { kind: 'terminal' });
+    let sent = 0;
+    for (let left = 0, seq = 0; left < 10; sent++) {
+      expect(sent).toBeLessThan(3 * 10);
+      turns.add(data(101, ++seq), { kind: 'terminal' });
+      turns.add(data(201, seq), { kind: 'rpc', first: true });
+      const open = { t: 'open', ch: 1001 + 2 * seq, kind: 'rpc', name: 'x', protocol: 1 } as const;
+      turns.add(open, { kind: 'rpc' });
+      if (turns.next()?.t === 'ack') left++;
+    }
+  });
+});
+
+it('gives no file a place kept for what is small, and does not count those places', () => {
+  const { turns } = setup();
+  turns.add(data(1, 1), { kind: 'rpc', first: true });
+  for (let seq = 1; seq <= 40; seq++) {
+    turns.add({ t: 'ack', ch: 101, seq }, { kind: 'terminal' });
+    turns.add(data(101, seq), { kind: 'terminal' });
+    expect(name(turns.next(true))).toContain(' 101');
+  }
+  const names = Array.from({ length: 9 }, () => name(turns.next()));
+  expect(names.indexOf('data 1.1')).toBe(8);
+});
+
+it('confirms with one frame all that a channel took meanwhile', () => {
+  const { turns, all } = setup();
+  for (const [ch, seq] of [
+    [1, 1],
+    [3, 1],
+    [1, 2],
+    [1, 5],
+  ])
+    turns.add({ t: 'ack', ch, seq }, { kind: 'terminal' });
+  expect(turns.size).toBe(2);
+  expect(all()).toEqual(['ack 1.5', 'ack 3.1']);
+  expect(turns.size).toBe(0);
+});
+
+it('confirms what a channel took before it says that the channel is closed', () => {
+  const { turns, all } = setup();
+  for (let ch = 11; ch <= 19; ch++) turns.add({ t: 'ack', ch, seq: 1 }, { kind: 'terminal' });
+  turns.add({ t: 'ack', ch: 1, seq: 1 }, { kind: 'terminal' });
+  turns.add({ t: 'close', ch: 1, error: null }, { kind: 'terminal' });
+  const names = all();
+  expect(names).toHaveLength(11);
+  expect(names.indexOf('ack 1.1')).toBeLessThan(names.indexOf('close 1'));
 });
 
 it('lets a quiet terminal pass a loud one', () => {
