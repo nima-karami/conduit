@@ -151,6 +151,53 @@ it('children: true reaches its own subagents on every machine, and no further', 
   expect(has(b, below.agent.session)).toBe(true);
 }, 120_000);
 
+it('closes what it leads after the limit on actions is used up, on both machines', async () => {
+  const anything = { decision: 'allow', when: 'always', reach: 'any' } as const;
+  const free = chose(anything);
+  free.exceptions.push({
+    tool: 'attach_folder',
+    scope: { kind: 'anywhere' },
+    rule: { decision: 'allow', when: 'always', reach: 'opened' },
+  });
+  const { engines, add, address, under, knows } = await setup([free, free]);
+  const [a, b] = engines;
+  const lead = await add(a);
+  const [near, deep, stranger] = [await add(a), await add(a), await add(a)];
+  const [far, farStranger] = [await add(b), await add(b)];
+  await under(near, lead);
+  await under(deep, near);
+  await under(far, lead);
+  for (const one of [far, farStranger]) await knows(a, one);
+  const wait = {
+    code: 'rate_limited',
+    message: expect.stringMatching(/try again in \d+ seconds?$/),
+  };
+  // Attaching the folder it already has works, and counts.
+  for (const [target, path] of [
+    [lead.agent.session, a.work],
+    [address(far), b.work],
+  ]) {
+    const attach = async () =>
+      answered.parse(await lead.agent.call('attach_folder', { session: target, path }))
+        .structuredContent;
+    for (let i = 0; i < 10; i++) expect(await attach()).not.toHaveProperty('error');
+    expect(await attach()).toMatchObject({ error: wait });
+  }
+  expect(await close(lead.agent, { session: stranger.agent.session })).toMatchObject({
+    error: wait,
+  });
+  expect(await close(lead.agent, { session: address(farStranger) })).toMatchObject({ error: wait });
+  expect(
+    await close(lead.agent, { sessions: [deep.agent.session, stranger.agent.session] }),
+  ).toMatchObject({ results: [{ closed: true }, { closed: false, error: wait }] });
+  expect(await close(lead.agent, { session: near.agent.session })).toHaveProperty('closed');
+  expect(await close(lead.agent, { session: address(far) })).toHaveProperty('closed');
+  expect([stranger, farStranger].map(({ on, agent }) => has(on, agent.session))).toEqual([
+    true,
+    true,
+  ]);
+}, 120_000);
+
 it('goes through the machine in between, which has to be there', async () => {
   const { engines, add, address, under, knows } = await setup([worker, worker, worker]);
   const [a, b, c] = engines;

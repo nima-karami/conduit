@@ -164,6 +164,8 @@ function context(
     stillCurrent?: () => boolean;
     reach?: Reach;
     move?: Move;
+    below?: readonly string[];
+    close?: ControlCallContext['close'];
     answer?: (a: McpUiAction) => Result<McpUiResult>;
   } = {},
 ) {
@@ -187,6 +189,8 @@ function context(
     stillCurrent: o.stillCurrent ?? (() => true),
     move: o.move,
     reach: o.reach,
+    isBelow: (id) => o.below?.includes(id) ?? false,
+    ...(o.close ? { close: o.close } : {}),
     signal: new AbortController().signal,
     ui: async (w, routed, action) => {
       calls.push({ w, routed, action });
@@ -815,6 +819,109 @@ describe('close_session list forms', () => {
       },
     });
     await budgetIntact(app, 'act');
+  });
+});
+
+describe('closing what is below the caller', () => {
+  type App = AppControlHandlers;
+  const spend = async (app: App, times: number) => {
+    const { ctx } = context({ reach: 'any' });
+    for (let i = 0; i < times; i++)
+      ok(await runIt(app.prepareCloseSession(caller(), { session: 'codex-1' }, ctx)));
+  };
+  const results = (r: Result<unknown>) =>
+    (
+      ok(r) as { results: { session: string; closed: boolean; error?: { code: string } }[] }
+    ).results.map((x) => [x.session, x.closed, x.error?.code ?? null]);
+  const away = (depth: number, close = async () => ({ ok: true as const, value: {} })) => ({
+    leads: () => false,
+    named: (name: string) =>
+      name.includes('@')
+        ? { name, depth, below: new Set<string>(), away: { at: 'far', close } }
+        : undefined,
+    childrenAway: [],
+  });
+
+  it.each([
+    ['by handle', { session: 'claude-2' }],
+    ['by id', { session: 'opened-1' }],
+    ['in a list', { sessions: ['claude-2'] }],
+    ['as its children', { children: true }],
+  ])('is never refused by a limit that is used up, %s', async (_how, args) => {
+    const h = harness();
+    const app = build(h);
+    await spend(app, ACT_RATE_PER_CALLER);
+    const { ctx, calls } = context({ reach: 'any', below: ['opened-1'] });
+    for (let i = 0; i < 3; i++) ok(await runIt(app.prepareCloseSession(caller(), args, ctx)));
+    expect(calls.map((c) => c.routed)).toEqual(['opened-1', 'opened-1', 'opened-1']);
+  });
+
+  it('is not counted', async () => {
+    const app = build(harness());
+    const { ctx } = context({ reach: 'any', below: ['opened-1'] });
+    for (let i = 0; i < ACT_RATE_GLOBAL; i++) {
+      ok(await runIt(app.prepareCloseSession(caller(), { session: 'claude-2' }, ctx)));
+      ok(await runIt(app.prepareCloseSession(caller(), { sessions: ['claude-2'] }, ctx)));
+    }
+    await budgetIntact(app, 'act');
+  });
+
+  it('works for an agent on another machine', async () => {
+    const app = build(harness());
+    const capabilities = { messaging: true, monitor: true, drive: true };
+    const remote = { kind: 'remote', handle: 'lead', machineId: 'far', trust: 'own' } as const;
+    const who: Caller = {
+      handle: 'lead@far',
+      sessionId: null,
+      remote: { ...remote, controller: true, capabilities, granted: true },
+    };
+    const { ctx } = context({ reach: 'any', below: ['opened-1'] });
+    const close = async (session: string) =>
+      code(await runIt(app.prepareCloseSession(who, { session }, ctx)));
+    for (let i = 0; i < ACT_RATE_PER_CALLER; i++) expect(await close('codex-1')).toBe('ok');
+    expect(await close('codex-1')).toBe('rate_limited');
+    expect(await close('claude-2')).toBe('ok');
+  });
+
+  it('in a list, spends the limit only on the others', async () => {
+    const app = build(harness());
+    await spend(app, ACT_RATE_PER_CALLER - 1);
+    const { ctx } = context({ reach: 'any', below: ['opened-1'] });
+    const sessions = ['claude-2', 'codex-1', 'codex-2'];
+    const close = () => runIt(app.prepareCloseSession(caller(), { sessions }, ctx));
+    expect(results(await close())).toEqual([
+      ['claude-2', true, null],
+      ['codex-1', true, null],
+      ['codex-2', false, 'rate_limited'],
+    ]);
+    expect(results(await close())).toEqual([
+      ['claude-2', true, null],
+      ['codex-1', false, 'rate_limited'],
+      ['codex-2', false, 'rate_limited'],
+    ]);
+  });
+
+  it('is not counted on another machine either, where any other session is', async () => {
+    const app = build(harness());
+    await spend(app, ACT_RATE_PER_CALLER);
+    const args = { sessions: ['a@far', 'claude-2'] };
+    const led = context({ reach: 'any', close: away(2) }).ctx;
+    expect(results(await runIt(app.prepareCloseSession(caller(), args, led)))).toEqual([
+      ['a@far', true, null],
+      ['claude-2', false, 'rate_limited'],
+    ]);
+    const other = context({ reach: 'any', close: away(0) }).ctx;
+    expect(code(await runIt(app.prepareCloseSession(caller(), args, other)))).toBe('rate_limited');
+  });
+
+  it('gives no reach', async () => {
+    const h = harness();
+    const app = build(h);
+    const { ctx, calls } = context({ reach: 'self', below: ['opened-1'] });
+    expect(code(await runIt(app.prepareCloseSession(caller(), { session: 'claude-2' }, ctx)))).toBe(
+      'out_of_reach',
+    );
+    expect(calls).toEqual([]);
   });
 });
 
