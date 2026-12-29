@@ -41,6 +41,10 @@ describe.each(offered.map(({ id }) => id))('%s', (id) => {
     expect(used.length).toBeGreaterThan(0);
   });
 
+  it('uses no floating-point sine hash for scene geometry', () => {
+    expect(shader).not.toMatch(/\bhash\s*\(/);
+  });
+
   it('orders constant smoothstep edges from low to high', () => {
     const number = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
     const edges = new RegExp(`\\bsmoothstep\\(\\s*(${number})\\s*,\\s*(${number})\\s*,`, 'g');

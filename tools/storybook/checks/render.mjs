@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { availableParallelism } from 'node:os';
-import { resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -295,9 +295,21 @@ async function main() {
     const { chromium } = loadPlaywright();
     // The scene stories also cover fallback on hosts where software drawing is intentionally off.
     const sceneJob = jobs.find(({ checkSceneShaders }) => checkSceneShaders);
+    let sceneShadersChecked = false;
+    let shaderProblem;
     if (sceneJob) {
       console.log(`Checking scene shaders with ${sceneJob.id} [${sceneJob.theme}]`);
-      await checkSceneShaders(chromium);
+      const diagnostics = resolve(
+        report ? dirname(report) : resolve(site, '..'),
+        'scene-diagnostics',
+      );
+      try {
+        await checkSceneShaders(chromium, diagnostics);
+        sceneShadersChecked = true;
+      } catch (error) {
+        shaderProblem = error instanceof Error ? error.message : String(error);
+        console.error(shaderProblem);
+      }
     }
     const axe = await readFile(resolve(site, 'axe.min.js'), 'utf8');
     const browser = await chromium.launch({
@@ -358,7 +370,7 @@ async function main() {
         console.log(`  ${(duration / 1000).toFixed(2)} s  ${label}`);
       }
       const visits = {
-        sceneShadersChecked: Boolean(sceneJob),
+        sceneShadersChecked,
         visited: results.map(({ label }) => label),
         renderedComponentIds: [
           ...new Set(results.flatMap(({ renderedComponentIds }) => renderedComponentIds)),
@@ -368,7 +380,7 @@ async function main() {
       if (report) writeFileSync(report, JSON.stringify(visits));
       const incomplete = report ? [] : mergeProblems(plan, [visits]);
       for (const problem of incomplete) console.error(problem);
-      if (incomplete.length || results.some(({ problems }) => problems.length))
+      if (shaderProblem || incomplete.length || results.some(({ problems }) => problems.length))
         process.exitCode = 1;
     } finally {
       await browser.close();

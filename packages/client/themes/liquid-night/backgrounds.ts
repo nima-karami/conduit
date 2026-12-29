@@ -1,3 +1,5 @@
+import { starHashGLSL } from './star-hash';
+
 /** What a scene is drawn from. Its name and the colours on offer are in the registry, by the same ids. */
 export interface Background {
   /** From the ground to the light, then the second hue. */
@@ -132,18 +134,24 @@ return c;}`,
       { rate: 1 / 16, period: TURN },
       { rate: 1 / 22, period: 256 },
     ],
-    shader: `
-float ring(float r,float a,float w,float s,out float h){
-float q=r/w,i=floor(q);h=hash(vec2(i,s));float u=hash(vec2(s,i+7.)),n=1.+floor(r/210.+h*2.);
+    shader: `${starHashGLSL}
+float ring(float r,float a,uint width,int salt,out float h){
+float w=float(width),q=r/w,f=fract(q);uint i=uint(q);
+uint bits=starHash(ivec2(int(i),salt),STAR_SEED),diameter=(2u*i+1u)*width;
+// Ring counts come from the ring centre, so a moving pixel cannot change an arc's count.
+float n=1.+float(diameter/420u+(diameter%420u*65536u+840u*bits)/(420u*65536u));
+h=float(bits)/65536.;float u=starNoise(ivec2(salt,int(i)+7),STAR_SEED);
 float k=fract(a*n+u-P[0]*n),l=.2*n*(.75+.5*u);l=min(l,.86);
-float b=smoothstep(0.,.02*n,k)*(1.-smoothstep(l-.05*n,l,k))*(.45+.55*k/l),d=(q-i-.5+.075*(w-7.)*(u-.5))*w;
+float b=smoothstep(0.,.02*n,k)*(1.-smoothstep(l-.05*n,l,k))*(.45+.55*k/l),d=(f-.5+.075*(w-7.)*(u-.5))*w;
 b*=.8+.2*sin(P[1]*floor(8.+16.*u)+h*40.+a*60.);
-return b*exp(-d*d*.42)*(.12+.95*h*h*h*h);}
+// A last-digit disagreement in the ring index is invisible at its dark boundary.
+return b*exp(-d*d*.42)*(.12+.95*h*h*h*h)*smoothstep(0.,.02,min(f,1.-f));}
 vec3 scene(vec2 p,vec2 S){
 vec2 q=p-vec2(S.x*.2,-S.y*.16);float r=length(q),a=atan(q.y,q.x)*.1591549+.5,h,g;
 float y=p.y/S.y+.5;vec3 c=mix(C[0],C[1],smoothstep(.1,1.1,y)*.9)+C[4]*.4*smoothstep(.6,1.2,y+.05*sin(p.x/420.));
-float A=ring(r,a,11.,1.,h),B=ring(r+4.,a,7.,5.,g)*.5;
-float n=floor(P[2]),k=fract(P[2])*11.,j=hash(vec2(n,3.)),v=mix(.35,.8,hash(vec2(n,8.)));
+float A=ring(r,a,11u,1,h),B=ring(r+4.,a,7u,5,g)*.5;
+int n=int(floor(P[2]));float k=fract(P[2])*11.;
+float j=starNoise(ivec2(n,3),METEOR_SEED),v=mix(.35,.8,starNoise(ivec2(n,8),METEOR_SEED));
 vec2 w=vec2(cos(v),sin(v)),e=p-S*vec2(j*.7-.5,j*.25-.45)-w*k*620.;float b=dot(e,w),x=e.x*w.y-e.y*w.x;
 c+=C[3]*exp(-x*x*.5)*smoothstep(-230.,0.,b)*(1.-smoothstep(0.,5.,b))*smoothstep(0.,.15,k)*(1.-smoothstep(.7,1.15,k));
 return c+A*mix(C[2]*1.6,C[3],h*h)*.72+B*mix(C[2]*1.3,C[3],g*.5);}`,

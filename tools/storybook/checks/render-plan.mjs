@@ -160,7 +160,9 @@ async function main() {
     allowPositionals: true,
   });
   if (values.merge && values.plan) {
-    const reports = readdirSync(values.merge).map((file) => readJson(join(values.merge, file)));
+    const reports = readdirSync(values.merge, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map(({ name }) => readJson(join(values.merge, name)));
     const problems = mergeProblems(readJson(values.plan), reports);
     for (const problem of problems) console.error(problem);
     if (problems.length) process.exitCode = 1;
