@@ -114,8 +114,8 @@ export async function rawDevice(
       { sub: target.id, sign: target.sign, encrypt: target.encrypt },
       { origin, epoch: connection.epoch, now: Date.now() },
     );
-    if (!verified) throw Error('Invalid target connection');
-    recipient = { epoch: connection.epoch, encrypt: verified.encrypt };
+    if (!verified.ok) throw Error('Invalid target connection');
+    recipient = { epoch: connection.epoch, encrypt: verified.value.encrypt };
     return recipient;
   }
   let sequence = 0;

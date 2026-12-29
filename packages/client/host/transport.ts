@@ -1,6 +1,7 @@
 import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { terminalUp } from '@conduit/protocol/network/channel-messages';
 import type { Directory, MachineEntry, SessionEntry } from '@conduit/protocol/network/directory';
+import { finality } from '@conduit/protocol/network/result';
 import { isCountedInput } from '@conduit/workspace/conduit-mcp/draft-input';
 import type {
   HostCallName,
@@ -549,10 +550,7 @@ export function createTransport({
             }
             if (event.error === 'no_access' || event.error === 'session_ended')
               endSession(machine, id, event.error);
-            else if (
-              (event.error === 'machine_offline' || event.error === 'cloud_unreachable') &&
-              starts.has(key)
-            )
+            else if (finality(event.error, 'call') === 'passing' && starts.has(key))
               schedule(key, terminalRetry);
           }
           terminal?.(
@@ -616,7 +614,7 @@ export function createTransport({
           }
           abandon(machine, code, unsure);
           if (code === 'no_access' || code === 'remote_off') return revoke(machine);
-          if (disposed || code === 'signed_out') return;
+          if (disposed) return;
           machineStatus(machine, 'offline');
           retry.add(machine);
           holdTerminals(machine);

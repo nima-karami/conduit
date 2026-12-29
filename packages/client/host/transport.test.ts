@@ -15,6 +15,7 @@ function setup(
   here: string | null = null,
   machineListed = true,
   owner = false,
+  log?: Parameters<typeof createTransport>[0]['log'],
 ) {
   let event: (e: NetworkEvent) => void = () => {};
   const received = vi.fn();
@@ -47,6 +48,7 @@ function setup(
     offEvent = vi.fn();
   let change = () => {};
   const transport = createTransport({
+    log,
     terminal,
     closeSession,
     left,
@@ -983,6 +985,77 @@ it('retries only the lost terminal and keeps the healthy channel', async () => {
   await vi.waitFor(() => expect(s.open).toHaveBeenCalledTimes(3));
   expect(s.open).toHaveBeenLastCalledWith(machine, 'terminal', 'one');
   s.transport.close();
+});
+describe('after a sleep, while the person is still signed in', () => {
+  const attaches = (s: ReturnType<typeof setup>) =>
+    s.received.mock.calls.filter(([m]) => m.t === 'attach').length;
+  it.each(['signed_out', 'timeout', 'stale', 'limit', 'expired'] as const)(
+    'a terminal refused with %s comes back by itself',
+    async (code) => {
+      vi.useFakeTimers();
+      const s = setup();
+      s.open.mockRejectedValueOnce(new ChannelClosed(code));
+      s.transport.post({ ...start, sessionId });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(attaches(s)).toBe(0);
+      expect(s.terminal).not.toHaveBeenCalledWith(sessionId, { t: 'refused', error: 'signed_out' });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(attaches(s)).toBe(1);
+      s.transport.close();
+    },
+  );
+  it('a terminal that was still opening comes back when its workbench is refused', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    const opening = Promise.withResolvers<Channel>();
+    s.open.mockImplementationOnce(() => opening.promise);
+    s.transport.post({ ...start, sessionId });
+    s.open.mockRejectedValueOnce(new ChannelClosed('signed_out'));
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(1);
+    opening.reject(new ChannelClosed('signed_out'));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(attaches(s)).toBe(1);
+    expect(errorsOf(s)).toEqual([]);
+    expect(s.received.mock.calls.some(([m]) => m.post?.type === 'visible')).toBe(true);
+    s.transport.close();
+  });
+  it('writes once why the line to a machine went, and who said so', async () => {
+    vi.useFakeTimers();
+    const log = { info: vi.fn(), warn: vi.fn(), debug: vi.fn() };
+    const s = setup(true, null, true, false, log);
+    s.open.mockRejectedValueOnce(new ChannelClosed('signed_out'));
+    s.open.mockRejectedValueOnce(new ChannelClosed('signed_out'));
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(3000);
+    const lost = 'The connection to another machine was lost';
+    expect(log.warn.mock.calls).toEqual([
+      ['network', lost, { connectionId: undefined, result: 'signed_out', by: 'opening' }],
+    ]);
+    expect(log.debug).toHaveBeenCalledOnce();
+    const ch: Channel = s.received.mock.calls[0][1];
+    ch.close('remote_off');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log.warn.mock.lastCall).toEqual([
+      'network',
+      'The connection to another machine ended',
+      { connectionId: ch.connectionId, result: 'remote_off', by: 'channel' },
+    ]);
+    s.transport.close();
+  });
+  it('a real sign-out closes everything at once and nothing comes back', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    s.transport.post({ ...start, sessionId });
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(1);
+    const opened = s.open.mock.calls.length;
+    s.event({ t: 'signed-out' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.closed).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(s.open).toHaveBeenCalledTimes(opened);
+  });
 });
 it('retries workbench alone after 500 ms and backs off on failure', async () => {
   const s = setup();
@@ -2688,7 +2761,7 @@ it('keeps a machine the directory removed blocked for what a person asks', async
   await s.answered();
   s.transport.close();
 });
-it.each(['remote_off', 'no_access', 'signed_out'] as const)(
+it.each(['remote_off', 'no_access'] as const)(
   'raises a dialog over an unanswered folder read at %s only when a person asked for it',
   async (code) => {
     for (const auto of [true, false]) {

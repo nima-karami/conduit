@@ -68,6 +68,11 @@ it('signs in through the test Cloud, exchanges a sealed message and signs out wi
       const channel = await desktop.peer()?.open(machine.id, 'rpc', 'workbench');
       await channel?.send('hello');
       expect(received).toHaveBeenCalledWith('hello');
+      const device = await keys.load();
+      if (!device) throw Error('No device');
+      cloud.endAdmissions(device.id);
+      expect((await desktop.cloud.call('GET directory')).ok).toBe(true);
+      expect(desktop.status().state).toBe('signed-in');
       await desktop.signOut();
       expect(desktop.status().state).toBe('signed-out');
       expect(await keys.load()).toBeNull();

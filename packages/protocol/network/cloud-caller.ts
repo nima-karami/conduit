@@ -106,10 +106,14 @@ async function readAnswer(response: Response, progress: () => void): Promise<unk
 
 /**
  * `token` gives an admission token for engines and Desktop. A browser returns null: its cookie goes along
- * instead, and only to the page's own origin.
+ * instead, and only to the page's own origin. It is asked again with the token the Cloud refused: that is a
+ * sign-out only if the Cloud admits the device no more. An admission also ends while a computer sleeps.
  */
 export function createCloudCaller(
-  options: { origin: string; token: () => Promise<string | null> } & CloudCallerHooks,
+  options: {
+    origin: string;
+    token: (refused?: string) => Promise<string | null>;
+  } & CloudCallerHooks,
 ): CloudCaller {
   if (!isCloudOrigin(options.origin)) throw new Error('Not a Conduit Cloud origin');
 
@@ -132,41 +136,61 @@ export function createCloudCaller(
     for (const [name, value] of Object.entries((search?.data as object | undefined) ?? {}))
       if (value !== undefined) url.searchParams.set(name, String(value));
 
-    const deadline = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const allow = (ms: number) => {
-      clearTimeout(timer);
-      timer = setTimeout(() => deadline.abort(), ms);
-    };
+    async function exchange(token: string | null): Promise<NetworkResult<unknown>> {
+      const deadline = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const allow = (ms: number) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => deadline.abort(), ms);
+      };
+      try {
+        allow(ANSWER_WAIT_MS);
+        const response = await fetch(url, {
+          method,
+          credentials: token ? 'omit' : 'same-origin',
+          redirect: 'error',
+          cache: 'no-store',
+          signal: signal ? AbortSignal.any([deadline.signal, signal]) : deadline.signal,
+          headers: {
+            ...options.headers?.(),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
+          },
+          body: method === 'GET' ? undefined : JSON.stringify(input.data),
+        });
+        allow(ANSWER_STALL_MS);
+        const answer = await readAnswer(response, () => allow(ANSWER_STALL_MS));
+        const failure = networkFailure.safeParse(answer);
+        if (failure.success) return failure.data;
+        const success = z
+          .strictObject({ ok: z.literal(true), value: table.result })
+          .safeParse(answer);
+        return success.success ? success.data : { ok: false, error: 'invalid' };
+      } catch {
+        return { ok: false, error: deadline.signal.aborted ? 'timeout' : 'cloud_unreachable' };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const token = async (refused?: string) => (open ? null : await options.token(refused));
+    async function renewed(refused: string) {
+      try {
+        const next = await token(refused);
+        return next === refused ? null : next;
+      } catch (error) {
+        if (error instanceof ChannelClosed && error.code === 'no_access') return null;
+        throw error;
+      }
+    }
     try {
-      const token = open ? null : await options.token();
-      allow(ANSWER_WAIT_MS);
-      const response = await fetch(url, {
-        method,
-        credentials: token ? 'omit' : 'same-origin',
-        redirect: 'error',
-        cache: 'no-store',
-        signal: signal ? AbortSignal.any([deadline.signal, signal]) : deadline.signal,
-        headers: {
-          ...options.headers?.(),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }),
-        },
-        body: method === 'GET' ? undefined : JSON.stringify(input.data),
-      });
-      allow(ANSWER_STALL_MS);
-      const answer = await readAnswer(response, () => allow(ANSWER_STALL_MS));
-      const failure = networkFailure.safeParse(answer);
-      if (failure.success) return failure.data;
-      const success = z
-        .strictObject({ ok: z.literal(true), value: table.result })
-        .safeParse(answer);
-      return success.success ? success.data : { ok: false, error: 'invalid' };
+      const first = await token();
+      const answer = await exchange(first);
+      if (!first || answer.ok || answer.error !== 'signed_out' || signal?.aborted) return answer;
+      const next = await renewed(first);
+      return next ? await exchange(next) : answer;
     } catch (error) {
       if (error instanceof ChannelClosed && error.code) return { ok: false, error: error.code };
-      return { ok: false, error: deadline.signal.aborted ? 'timeout' : 'cloud_unreachable' };
-    } finally {
-      clearTimeout(timer);
+      return { ok: false, error: 'cloud_unreachable' };
     }
   }
 

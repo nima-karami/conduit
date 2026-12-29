@@ -67,18 +67,24 @@ export function createDesktopNetwork(options: Options) {
   const cloud = createCloudCaller({
     ...options.cloudHooks,
     origin,
-    token: async () => {
+    token: async (refused) => {
       if (closed) throw new ChannelClosed('signed_out');
       const attempt = generation;
       const saved = await keys.load();
       if (!saved) throw new ChannelClosed('signed_out');
       if (
         !admission ||
+        admission.token === refused ||
         admission.device !== saved.id ||
         admission.expiresAt <= Date.now() + 30000
       ) {
         const result = await requestAdmission(publicCloud, origin, saved);
-        if (closed || attempt !== generation) throw new ChannelClosed('signed_out');
+        if (closed) throw new ChannelClosed('signed_out');
+        // Without a sign-out only the connection was replaced, and the next call gets its own admission.
+        if (attempt !== generation)
+          throw new ChannelClosed(
+            session.state() === 'signed-in' ? 'cloud_unreachable' : 'signed_out',
+          );
         if (!result.ok && ['no_access', 'signed_out'].includes(result.error))
           revoke(attempt, result.error);
         admission = unwrap(result);

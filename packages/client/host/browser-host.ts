@@ -183,9 +183,9 @@ export async function createBrowserHost({
   const { signal } = abort;
   const cloud = createCloudCaller({
     origin,
-    token: async () => {
+    token: async (refused) => {
       if (signal.aborted) throw new ChannelClosed('signed_out');
-      if (!admission || admission.expiresAt <= Date.now() + 30000) {
+      if (!admission || admission.token === refused || admission.expiresAt <= Date.now() + 30000) {
         const result = await requestAdmission(cookie, origin, identity, signal);
         if (signal.aborted) throw new ChannelClosed('signed_out');
         if (

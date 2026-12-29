@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- After this computer slept for more than a few minutes, an agent on another machine could stay behind "You are signed out" until you restarted Conduit, although you were still signed in. It now comes back by itself. The same goes for one that stopped because the machine or Conduit Cloud took too long to answer.
+
 ## [0.85.3] — 2026-12-29
 
 ### Added
