@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { loadBackgroundRenderer, swiftShaderArgs } from '../../design/background-stills.mjs';
 
 const stills = new URL('../../../packages/client/themes/liquid-night/stills/', import.meta.url);
+const sceneCheck = new URL('../out/site/scene-check.js', import.meta.url);
 
 async function checkTransition(page) {
   await page.evaluate(() => {
@@ -67,14 +67,18 @@ async function checkTransition(page) {
 
 export async function checkSceneShaders(chromium) {
   const started = performance.now();
+  const source = await readFile(sceneCheck, 'utf8').catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    throw new Error('Missing scene-check.js. Run npm run storybook:build.', { cause: error });
+  });
   const browser = await chromium.launch({
     headless: true,
     channel: process.env.CONDUIT_CHROMIUM_CHANNEL,
-    args: swiftShaderArgs,
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
   try {
     const page = await browser.newPage();
-    await loadBackgroundRenderer(page);
+    await page.addScriptTag({ content: source });
     await checkTransition(page);
     const looks = await page.evaluate(() => window.looks);
     await page.evaluate(() => {

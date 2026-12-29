@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { THEMES } from '../../../packages/workspace/themes/registry';
 import {
   changedSince,
+  checksSceneShaders,
   mergeProblems,
   planRender,
   renderJobs,
@@ -21,6 +22,17 @@ it('rejects an empty exact selection', async () => {
 });
 
 describe('splitting the render', () => {
+  it.each([1, 2, 3, 4])('checks scene shaders once across %i shards', (total) => {
+    const scene = 'surfaces-theme-scene--magenta';
+    const otherScenes = ['surfaces-theme-scene--mist', 'surfaces-theme-scene--paper'];
+    const jobs = renderJobs([...ids.slice(0, 5), scene, ...otherScenes, ...ids.slice(5)]);
+    const assigned = shardNames(total).flatMap((shard) =>
+      shardJobs(jobs, shard).filter(checksSceneShaders),
+    );
+    expect(assigned).toEqual([{ id: scene, theme: 'liquid-night' }]);
+    expect(renderJobs(otherScenes).some(checksSceneShaders)).toBe(false);
+  });
+
   it.each([1, 2, 4])('%i runners visit every story in every theme exactly once', (total) => {
     const jobs = renderJobs(ids);
     const split = shardNames(total).map((shard) => shardJobs(jobs, shard));

@@ -84,12 +84,12 @@ export async function planRender(values, positionals = []) {
     files = storiesToVisit({ stories, preview, build, changed: changed ?? [], all });
   }
   const ids = indexedStoryIds(entries, Object.keys(stories), files, all);
-  // A runner with only this plan has no parser installed, so the catalogue is read here.
-  const components = all ? (await import('./components.mjs')).catalogue(repo) : [];
+  // The catalogue is built with the site so the render runner needs no parser.
+  const privateIds = all ? readJson(resolve(site, 'private-components.json')) : [];
   return {
     base: all ? 'all' : (values.base ?? null),
     ids,
-    privateIds: components.filter(({ exported }) => !exported).map(({ id }) => id),
+    privateIds,
   };
 }
 
@@ -107,6 +107,9 @@ export const shardNames = (count) =>
 export function renderJobs(ids) {
   return themes.flatMap((theme) => ids.map((id) => ({ id, theme })));
 }
+
+export const checksSceneShaders = ({ id, theme }) =>
+  id === 'surfaces-theme-scene--magenta' && theme === DEFAULT_THEME;
 
 export function shardJobs(jobs, shard) {
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);

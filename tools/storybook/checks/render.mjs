@@ -14,7 +14,14 @@ import { auditAppearancePicker } from './appearance-picker.mjs';
 import { auditControlFont } from './control-font.mjs';
 import { auditInkClip } from './ink-clip.mjs';
 import { judgeVisit, storyMedia, visitProblemDetail } from './render-judge.mjs';
-import { mergeProblems, planRender, renderJobs, renderOptions, shardJobs } from './render-plan.mjs';
+import {
+  checksSceneShaders,
+  mergeProblems,
+  planRender,
+  renderJobs,
+  renderOptions,
+  shardJobs,
+} from './render-plan.mjs';
 import { renderPool, renderPoolSize } from './render-pool.mjs';
 import { checkSceneShaders } from './scene-shaders.mjs';
 
@@ -294,8 +301,11 @@ async function main() {
     const origin = `http://127.0.0.1:${server.address().port}`;
     const { chromium } = loadPlaywright();
     // The scene stories also cover fallback on hosts where software drawing is intentionally off.
-    if (jobs.some(({ id }) => id.startsWith('surfaces-theme-scene--')))
+    const sceneJob = jobs.find(checksSceneShaders);
+    if (sceneJob) {
+      console.log(`Checking scene shaders with ${sceneJob.id} [${sceneJob.theme}]`);
       await checkSceneShaders(chromium);
+    }
     const axe = await readFile(resolve(site, 'axe.min.js'), 'utf8');
     const browser = await chromium.launch({
       headless: true,
