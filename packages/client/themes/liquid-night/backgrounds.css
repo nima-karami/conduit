@@ -1,0 +1,238 @@
+/* What each background and its colour change: the accents and the still picture. The first background
+   in its first colour is what theme.css states. */
+
+/* Under a scene that has not drawn yet, or cannot: calmer than the default ground, whose folds of
+   colour belong to one background. */
+:root[data-theme="liquid-night"][data-opt-background]:not([data-opt-background="liquid-night"]) {
+  --ground:
+    linear-gradient(transparent 40%, color-mix(in srgb, var(--accent-fill) 9%, transparent)),
+    var(--bg);
+}
+
+/* Where nothing can draw the scene its still picture stands in, and it is fetched only then. */
+[data-scene="off"][data-still],
+.themepic {
+  background-position: center;
+  background-size: cover;
+}
+
+.themepic {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+/* ---- Liquid Night ---- */
+.themepic[data-still="liquid-night-magenta"] {
+  background-image: url("./stills/liquid-night-magenta.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="liquid-night"][data-opt-colour="violet"] {
+  --accent: #b6a0ff;
+  --accent-fill: #9a7bff;
+  --hot: 154, 123, 255;
+  --cool: #0d3f8c;
+  --code-cursor: #9a7bff;
+  --code-selection: rgba(154, 123, 255, 0.26);
+}
+.themepic[data-still="liquid-night-violet"] {
+  background-image: url("./stills/liquid-night-violet.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="liquid-night"][data-opt-colour="ember"] {
+  --accent: #ffa271;
+  --accent-fill: #ff8446;
+  --hot: 255, 132, 70;
+  --cool: #5a1046;
+  --code-cursor: #ff8446;
+  --code-selection: rgba(255, 132, 70, 0.26);
+}
+.themepic[data-still="liquid-night-ember"] {
+  background-image: url("./stills/liquid-night-ember.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="liquid-night"][data-opt-colour="lagoon"] {
+  --accent: #7be3d3;
+  --accent-fill: #4fd8c5;
+  --hot: 79, 216, 197;
+  --cool: #1b2f92;
+  --code-cursor: #4fd8c5;
+  --code-selection: rgba(79, 216, 197, 0.26);
+}
+.themepic[data-still="liquid-night-lagoon"] {
+  background-image: url("./stills/liquid-night-lagoon.avif");
+}
+
+/* ---- Mist on the ridges ---- */
+:root[data-theme="liquid-night"][data-opt-background="mist"][data-opt-colour="dusk"] {
+  --accent: #d4a8c8;
+  --accent-fill: #c58ab4;
+  --hot: 197, 138, 180;
+  --cool: #4a3a63;
+  --code-cursor: #c58ab4;
+  --code-selection: rgba(197, 138, 180, 0.26);
+}
+[data-scene="off"][data-still="mist-dusk"],
+.themepic[data-still="mist-dusk"] {
+  background-image: url("./stills/mist-dusk.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="mist"][data-opt-colour="blue-hour"] {
+  --accent: #a0b8e8;
+  --accent-fill: #7f9fe0;
+  --hot: 127, 159, 224;
+  --cool: #34507a;
+  --code-cursor: #7f9fe0;
+  --code-selection: rgba(127, 159, 224, 0.26);
+}
+[data-scene="off"][data-still="mist-blue-hour"],
+.themepic[data-still="mist-blue-hour"] {
+  background-image: url("./stills/mist-blue-hour.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="mist"][data-opt-colour="first-light"] {
+  --accent: #f4b48b;
+  --accent-fill: #f09a62;
+  --hot: 240, 154, 98;
+  --cool: #5c3a3e;
+  --code-cursor: #f09a62;
+  --code-selection: rgba(240, 154, 98, 0.26);
+}
+[data-scene="off"][data-still="mist-first-light"],
+.themepic[data-still="mist-first-light"] {
+  background-image: url("./stills/mist-first-light.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="mist"][data-opt-colour="pine"] {
+  --accent: #9ed3bc;
+  --accent-fill: #7cc3a4;
+  --hot: 124, 195, 164;
+  --cool: #2f5a52;
+  --code-cursor: #7cc3a4;
+  --code-selection: rgba(124, 195, 164, 0.26);
+}
+[data-scene="off"][data-still="mist-pine"],
+.themepic[data-still="mist-pine"] {
+  background-image: url("./stills/mist-pine.avif");
+}
+
+/* ---- Night dunes ---- */
+:root[data-theme="liquid-night"][data-opt-background="dunes"][data-opt-colour="rust"] {
+  --accent: #e89d7b;
+  --accent-fill: #e07a4c;
+  --hot: 224, 122, 76;
+  --cool: #2a1836;
+  --code-cursor: #e07a4c;
+  --code-selection: rgba(224, 122, 76, 0.26);
+}
+[data-scene="off"][data-still="dunes-rust"],
+.themepic[data-still="dunes-rust"] {
+  background-image: url("./stills/dunes-rust.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="dunes"][data-opt-colour="moon"] {
+  --accent: #b8c5dc;
+  --accent-fill: #9fb0d0;
+  --hot: 159, 176, 208;
+  --cool: #1c1a3c;
+  --code-cursor: #9fb0d0;
+  --code-selection: rgba(159, 176, 208, 0.26);
+}
+[data-scene="off"][data-still="dunes-moon"],
+.themepic[data-still="dunes-moon"] {
+  background-image: url("./stills/dunes-moon.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="dunes"][data-opt-colour="rose"] {
+  --accent: #ee97b4;
+  --accent-fill: #e8739a;
+  --hot: 232, 115, 154;
+  --cool: #241a4a;
+  --code-cursor: #e8739a;
+  --code-selection: rgba(232, 115, 154, 0.26);
+}
+[data-scene="off"][data-still="dunes-rose"],
+.themepic[data-still="dunes-rose"] {
+  background-image: url("./stills/dunes-rose.avif");
+}
+
+/* ---- Star trails ---- */
+:root[data-theme="liquid-night"][data-opt-background="star-trails"][data-opt-colour="indigo"] {
+  --accent: #acb6ff;
+  --accent-fill: #8f9cff;
+  --hot: 143, 156, 255;
+  --cool: #4a2350;
+  --code-cursor: #8f9cff;
+  --code-selection: rgba(143, 156, 255, 0.26);
+}
+[data-scene="off"][data-still="star-trails-indigo"],
+.themepic[data-still="star-trails-indigo"] {
+  background-image: url("./stills/star-trails-indigo.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="star-trails"][data-opt-colour="ember"] {
+  --accent: #ffb48e;
+  --accent-fill: #ff9a66;
+  --hot: 255, 154, 102;
+  --cool: #3c1a4a;
+  --code-cursor: #ff9a66;
+  --code-selection: rgba(255, 154, 102, 0.26);
+}
+[data-scene="off"][data-still="star-trails-ember"],
+.themepic[data-still="star-trails-ember"] {
+  background-image: url("./stills/star-trails-ember.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="star-trails"][data-opt-colour="teal"] {
+  --accent: #94dcd9;
+  --accent-fill: #6fd0cc;
+  --hot: 111, 208, 204;
+  --cool: #1c2a5c;
+  --code-cursor: #6fd0cc;
+  --code-selection: rgba(111, 208, 204, 0.26);
+}
+[data-scene="off"][data-still="star-trails-teal"],
+.themepic[data-still="star-trails-teal"] {
+  background-image: url("./stills/star-trails-teal.avif");
+}
+
+/* ---- Paper lantern ---- */
+:root[data-theme="liquid-night"][data-opt-background="paper"][data-opt-colour="coral"] {
+  --accent: #ff9f91;
+  --accent-fill: #ff7d6a;
+  --hot: 255, 125, 106;
+  --cool: #1e1238;
+  --code-cursor: #ff7d6a;
+  --code-selection: rgba(255, 125, 106, 0.26);
+}
+[data-scene="off"][data-still="paper-coral"],
+.themepic[data-still="paper-coral"] {
+  background-image: url("./stills/paper-coral.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="paper"][data-opt-colour="blue"] {
+  --accent: #9dbaff;
+  --accent-fill: #7aa2ff;
+  --hot: 122, 162, 255;
+  --cool: #1c1040;
+  --code-cursor: #7aa2ff;
+  --code-selection: rgba(122, 162, 255, 0.26);
+}
+[data-scene="off"][data-still="paper-blue"],
+.themepic[data-still="paper-blue"] {
+  background-image: url("./stills/paper-blue.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="paper"][data-opt-colour="moss"] {
+  --accent: #bcd69b;
+  --accent-fill: #a5c878;
+  --hot: 165, 200, 120;
+  --cool: #0c2430;
+  --code-cursor: #a5c878;
+  --code-selection: rgba(165, 200, 120, 0.26);
+}
+[data-scene="off"][data-still="paper-moss"],
+.themepic[data-still="paper-moss"] {
+  background-image: url("./stills/paper-moss.avif");
+}
+:root[data-theme="liquid-night"][data-opt-background="paper"][data-opt-colour="plum"] {
+  --accent: #d6aaff;
+  --accent-fill: #c78cff;
+  --hot: 199, 140, 255;
+  --cool: #101a4a;
+  --code-cursor: #c78cff;
+  --code-selection: rgba(199, 140, 255, 0.26);
+}
+[data-scene="off"][data-still="paper-plum"],
+.themepic[data-still="paper-plum"] {
+  background-image: url("./stills/paper-plum.avif");
+}

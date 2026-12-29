@@ -22,7 +22,7 @@ export const common = (version) => ({
   target: 'es2022',
   jsx: 'automatic',
   define: { CONDUIT_VERSION: JSON.stringify(version), 'process.env.NODE_ENV': '"production"' },
-  loader: { '.ttf': 'file', '.woff': 'file', '.woff2': 'file' },
+  loader: { '.avif': 'file', '.ttf': 'file', '.woff': 'file', '.woff2': 'file' },
   minify: true,
   legalComments: 'linked',
   metafile: true,

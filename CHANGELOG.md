@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Four more animated backgrounds: Mist on the ridges, Night dunes, Star trails and Paper lantern. Choose one in **Settings > Appearance > Background**, each in its own colours.
+
 ### Changed
 
 - Large Markdown files open faster: Conduit reads a file once instead of twice.

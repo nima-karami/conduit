@@ -6880,7 +6880,7 @@ body.gh-resizing {
   align-items: center;
   gap: 10px;
 }
-.set__control:has(> .selectfield, > .settings-launcher-form) {
+.set__control:has(> .selectfield, > .settings-launcher-form, > .segmented[data-size="picture"]) {
   flex-shrink: 1;
   min-width: 0;
 }
@@ -6959,15 +6959,6 @@ body.gh-resizing {
   border-radius: 14px;
 }
 
-.themeopt {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.themeopt__label {
-  font-size: calc(11px * var(--font-scale));
-  color: var(--text-dim);
-}
 /* shortcuts list */
 .shortcuts {
   display: flex;

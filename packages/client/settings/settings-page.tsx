@@ -23,7 +23,7 @@ import type {
   IconPack,
 } from '@conduit/workspace/settings';
 import { AUTO_SAVE_MODES } from '@conduit/workspace/settings';
-import { themeById } from '@conduit/workspace/themes';
+import { themeById, themePicks } from '@conduit/workspace/themes';
 import type { AgentDefinition, Session } from '@conduit/workspace/types';
 import { isPreview } from '@conduit/workspace/workbench/changelog';
 import type { FileManagerStatus } from '@conduit/workspace/workbench/os-integration/status';
@@ -112,7 +112,7 @@ import {
   useSettingsTargetDetail,
 } from './settings-target';
 import { ShortcutsTab } from './shortcuts-tab';
-import { ThemeOptionPickers } from './theme-options';
+import { ThemeOptionPicker } from './theme-options';
 import '../components/loading-places.css';
 
 export type SettingsTab =
@@ -1257,20 +1257,17 @@ function Appearance({
   // Routes a control id into its section; the controls keep their own labels/bindings.
   const renderControl = (id: AppearanceControlId): React.ReactNode => {
     switch (id) {
-      case 'theme': {
-        // A theme with one pick is named by it.
-        const only = themeDef.options.length === 1;
-        return (
-          <Section key={id} title={only ? themeDef.options[0].label : 'Theme'}>
-            <ThemeOptionPickers
+      case 'theme':
+        return themePicks(themeDef, settings.themeOptions).map((pick) => (
+          <Section key={pick.option.id} title={pick.option.label}>
+            <ThemeOptionPicker
               theme={themeDef}
               stored={settings.themeOptions}
-              labelled={!only}
+              pick={pick}
               onChange={(themeOptions) => update({ themeOptions })}
             />
           </Section>
-        );
-      }
+        ));
       case 'fontUi':
         return (
           <Section key={id} title="Interface font">

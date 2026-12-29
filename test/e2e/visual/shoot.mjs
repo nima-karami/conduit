@@ -151,6 +151,19 @@ async function seedLibraryScene({ page, libraryHome }, missing) {
   if (missing) rmSync(join(libraryHome, 'moved-notes'), { recursive: true });
 }
 
+async function captureBackground({ page, shot, dismiss }, id, name) {
+  await dismiss();
+  await openAccountSettings(page);
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('radio', { name, exact: true }).click();
+  await page.locator('.settings-page__back').click();
+  await settingsGone(page);
+  await motionAtRest(page, 'the workbench');
+  await page.locator('[data-scene="drawn"], [data-scene="off"]').waitFor({ state: 'attached' });
+  await page.mouse.move(0, 0);
+  await shot(`background-${id}`);
+}
+
 async function captureLibrary(ctx, scene) {
   const { page, app, shot, libraryHome } = ctx;
   const viewAs = scene === 'settings-library-view-as';
@@ -616,6 +629,20 @@ const SCENES = {
     await clickText('.settings__navitem', 'Release notes');
     await nap(1500);
     await shot('settings-release-notes');
+  },
+
+  // The app over each background: the scene, or its still picture where there is no GPU.
+  async 'background-mist'(ctx) {
+    await captureBackground(ctx, 'mist', 'Mist on the ridges');
+  },
+  async 'background-dunes'(ctx) {
+    await captureBackground(ctx, 'dunes', 'Night dunes');
+  },
+  async 'background-star-trails'(ctx) {
+    await captureBackground(ctx, 'star-trails', 'Star trails');
+  },
+  async 'background-paper'(ctx) {
+    await captureBackground(ctx, 'paper', 'Paper lantern');
   },
 
   // Real presses: a list opens where its control was pressed, and only for a control that was.
