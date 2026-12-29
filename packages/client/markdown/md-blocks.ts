@@ -1,4 +1,4 @@
-import type { RootContent } from 'mdast';
+import type { Root, RootContent } from 'mdast';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -73,6 +73,11 @@ function shapeOf(node: RootContent, source: string): string {
 }
 
 export function splitMarkdown(text: string): MdBlock[] {
+  return blocksOf(text, processor.parse(text));
+}
+
+/** The same from a tree that somebody else parsed out of `text`, in this dialect and not changed since. */
+export function blocksOf(text: string, tree: Root): MdBlock[] {
   // Micromark drops the BOM before counting offsets.
   const bom = text.startsWith('\uFEFF') ? 1 : 0;
   const rangeOf = (node: Node): MdItem => {
@@ -85,7 +90,7 @@ export function splitMarkdown(text: string): MdBlock[] {
   };
 
   const source = bom ? text.slice(bom) : text;
-  return processor.parse(text).children.map((node, index) => ({
+  return tree.children.map((node, index) => ({
     ...rangeOf(node),
     index,
     kind: kindOf(node),

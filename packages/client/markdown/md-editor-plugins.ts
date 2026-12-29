@@ -9,7 +9,7 @@ import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/
 import { $prose, getMarkdown } from '@milkdown/kit/utils';
 import { SlugFactory } from '../slugify';
 import { emitMarkdown, type MarkdownBase, markdownBase } from './md-editor-emit';
-import { mdTopLevelNodes } from './md-editor-schema';
+import { mdParsed, mdTopLevelNodes } from './md-editor-schema';
 
 export const markdownHeadingIds = $prose(
   () =>
@@ -106,7 +106,8 @@ export function markdownEmission(options: EmissionOptions) {
     return new Plugin({
       state: {
         init(_config, state) {
-          base = markdownBase(options.text(), state.doc);
+          base = markdownBase(options.text(), state.doc, ctx.get(mdParsed.key));
+          ctx.set(mdParsed.key, null);
           loaded = { doc: state.doc, base };
           versions.length = 0;
           options.baseChanged(base);
