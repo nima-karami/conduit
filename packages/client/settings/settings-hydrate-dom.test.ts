@@ -77,8 +77,19 @@ describe('SettingsProvider hydrate vs live DOM', () => {
   it('a rejected server patch cannot keep the UI settings echo gate closed', async () => {
     const seen = await mount();
     await act(async () => seen.update?.({ conduitMcp: false }));
+    await act(async () => seen.settleServerPatch?.(1, false, DEFAULT_SETTINGS));
     await act(async () => seen.hydrate?.({ ...clone(DEFAULT_SETTINGS), conduitMcp: true }));
     expect(seen.settings?.conduitMcp).toBe(true);
+  });
+
+  it('keeps an edit of a server setting while a state from before it arrives', async () => {
+    const seen = await mount();
+    await act(async () => seen.hydrate?.({ ...clone(DEFAULT_SETTINGS), conduitMcp: false }));
+    await act(async () => seen.update?.({ conduitMcp: true }));
+    await act(async () =>
+      seen.hydrate?.({ ...clone(DEFAULT_SETTINGS), conduitMcp: false, sidebarCollapsed: true }),
+    );
+    expect(seen.settings).toMatchObject({ conduitMcp: true, sidebarCollapsed: true });
   });
 
   it('mixed patch rejection settles independently and later host changes still hydrate', async () => {

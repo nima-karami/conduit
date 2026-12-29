@@ -211,7 +211,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     // changed spares every settings consumer a re-render per broadcast.
     if (!apply) return;
     base.current = s;
-    setSettings((prev) => (jsonEqual(prev, s) ? prev : s));
+    // Until the server has answered this window's change, its keys may be from before it.
+    const waiting = latestServerPatch.current !== null;
+    setSettings((prev) => {
+      const next = waiting ? mirrorServerKeys(s, serverPatchOf(prev) as ServerSettings) : s;
+      return jsonEqual(prev, next) ? prev : next;
+    });
   }, []);
 
   const resetAll = useCallback(() => {
