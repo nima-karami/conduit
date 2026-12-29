@@ -215,7 +215,12 @@ export function createNetworkIdentity(options: Options) {
     connection ??= createEngineConnection(
       cloud,
       origin,
-      { id: cert.sub, signKey: pending.signKey, decryptKey: pending.decryptKey },
+      {
+        id: cert.sub,
+        signKey: pending.signKey,
+        decryptKey: pending.decryptKey,
+        frames: pending.frames,
+      },
       cert.person,
       signal,
       () => active,

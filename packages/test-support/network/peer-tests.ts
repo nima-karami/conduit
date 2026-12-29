@@ -6,6 +6,7 @@ import type { DeviceCertificate } from '@conduit/protocol/network/identity';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
 import { relayTopics } from '@conduit/protocol/network/relay';
 import { type FrameHeader, sealFrame } from '@conduit/protocol/network/seal';
+import { webEncrypter, webSigner } from '@conduit/protocol/network/signed-encrypted';
 import { createConnectionKey, verifyConnectionKey } from '@conduit/protocol/network/verify';
 import { connectAsync, MqttClient } from 'mqtt';
 import { vi } from 'vitest';
@@ -155,7 +156,12 @@ export async function rawDevice(
         ...over,
       };
       const { encrypt } = recipient?.epoch === epoch ? recipient : await locate(epoch);
-      const ciphertext = await sealFrame(header, frame, device.keys.signKey, encrypt);
+      const ciphertext = await sealFrame(
+        header,
+        frame,
+        webSigner(device.keys.signKey),
+        webEncrypter(encrypt),
+      );
       await deliver(ciphertext, epoch);
       return ciphertext;
     },

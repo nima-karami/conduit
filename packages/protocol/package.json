@@ -33,6 +33,7 @@
     "./network/result": "./network/result.ts",
     "./network/seal": "./network/seal.ts",
     "./network/seal-mail": "./network/seal-mail.ts",
+    "./network/signed-encrypted": "./network/signed-encrypted.ts",
     "./network/tasks": "./network/tasks.ts",
     "./network/verify": "./network/verify.ts"
   },

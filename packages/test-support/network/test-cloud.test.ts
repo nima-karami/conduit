@@ -10,6 +10,7 @@ import type { NetworkEvent } from '@conduit/protocol/network/directory';
 import type { DeviceKeys } from '@conduit/protocol/network/identity';
 import { relayFrame, relayTopics } from '@conduit/protocol/network/relay';
 import { openFrame } from '@conduit/protocol/network/seal';
+import { webOpener } from '@conduit/protocol/network/signed-encrypted';
 import { MAIL_LIFETIME_MS } from '@conduit/protocol/network/tasks';
 import {
   createConnectionKey,
@@ -509,11 +510,13 @@ describe('the relay', () => {
             skew: 0,
           }),
       };
-      expect(await openFrame(frame.ciphertext, expected, target.decrypt)).toMatchObject({
+      expect(await openFrame(frame.ciphertext, expected, webOpener(target.decrypt))).toMatchObject({
         ok: true,
         value: { payload: { t: 'open' } },
       });
-      expect((await openFrame(frame.ciphertext, expected, engine.keys.decryptKey)).ok).toBe(false);
+      expect(
+        (await openFrame(frame.ciphertext, expected, webOpener(engine.keys.decryptKey))).ok,
+      ).toBe(false);
     });
     it('delivers to the connection a frame names, and to no other', async () => {
       const [from, to] = [await socket(laptop), await socket(engine)];

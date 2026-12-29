@@ -1,5 +1,6 @@
 import { lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { nodeFrameKeys } from '@conduit/node-support/frame-keys';
 import {
   type DeviceKeyStore,
   type NewDeviceKeys,
@@ -63,7 +64,7 @@ async function openKeys(data: Stored): Promise<NewDeviceKeys> {
       throw new DamagedDeviceKeys('Invalid device key data', { cause: error });
     throw error;
   });
-  return { sign, encrypt, signKey, decryptKey };
+  return { sign, encrypt, signKey, decryptKey, frames: nodeFrameKeys(data.sign) };
 }
 export interface EngineKeyStore extends DeviceKeyStore {
   validate(): Promise<void>;
@@ -136,7 +137,7 @@ export function createEngineKeyStore(dir: string): EngineKeyStore {
   async function adopt(device: string, certificate?: string, membership?: Stored['membership']) {
     const data = read();
     if (!data || (data.id && data.id !== device)) throw new Error('Engine identity mismatch');
-    const { signKey, decryptKey } = await openKeys(data);
+    const { signKey, decryptKey, frames } = await openKeys(data);
     // Persist the binding and certificate together so a crash cannot leave half an enrollment.
     save({
       ...data,
@@ -144,7 +145,7 @@ export function createEngineKeyStore(dir: string): EngineKeyStore {
       membership: membership ?? data.membership,
       certificate: certificate ?? data.certificate,
     });
-    return { id: device, signKey, decryptKey };
+    return { id: device, signKey, decryptKey, frames };
   }
   return {
     validate: () =>
@@ -156,8 +157,8 @@ export function createEngineKeyStore(dir: string): EngineKeyStore {
       serialize(async () => {
         const data = read();
         if (!data?.id) return null;
-        const { signKey, decryptKey } = await openKeys(data);
-        return { id: data.id, signKey, decryptKey };
+        const { signKey, decryptKey, frames } = await openKeys(data);
+        return { id: data.id, signKey, decryptKey, frames };
       }),
     create: (kind) =>
       serialize(async () => {

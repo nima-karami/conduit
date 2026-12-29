@@ -11,6 +11,7 @@ import {
   openFrame,
   sealFrame,
 } from './seal';
+import { webEncrypter, webOpener, webSigner } from './signed-encrypted';
 
 const now = 1_800_000_000_000;
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -54,7 +55,7 @@ const header = (over: Partial<FrameHeader> = {}): FrameHeader => ({
   ...over,
 });
 const seal = (over?: Partial<FrameHeader>, key = sender.privateKey) =>
-  sealFrame(header(over), { hello: 1 }, key, reader.publicKey);
+  sealFrame(header(over), { hello: 1 }, webSigner(key), webEncrypter(reader.publicKey));
 async function open(ciphertext: string, over: Partial<FrameExpectation> = {}) {
   const result = await openFrame(
     ciphertext,
@@ -69,7 +70,7 @@ async function open(ciphertext: string, over: Partial<FrameExpectation> = {}) {
       }),
       ...over,
     },
-    reader.privateKey,
+    webOpener(reader.privateKey),
   );
   return result.ok ? result.value.payload : result.error;
 }

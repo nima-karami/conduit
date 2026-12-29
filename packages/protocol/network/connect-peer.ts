@@ -36,9 +36,11 @@ import {
   openFrame,
   type ReplayGuard,
   sealFrame,
+  webFrameKeys,
 } from './seal';
+import type { Encrypter } from './signed-encrypted';
 import { createTurns, type FrameUse, type Turn, type Turns } from './turns';
-import { createConnectionKey, verifyConnectionKey, verifyDeviceCertificate } from './verify';
+import { connectionKeyOf, verifyConnectionKey, verifyDeviceCertificate } from './verify';
 
 const HANDSHAKE_MS = 15_000;
 const WAKE_GAP_MS = 5000;
@@ -149,7 +151,7 @@ type Link = {
   device: string;
   epoch: string;
   certificate: DeviceCertificate;
-  encrypt: CryptoKey;
+  encrypter: Encrypter;
   keyExpiresAt: number;
   channels: Channels;
   open: number;
@@ -239,8 +241,11 @@ async function createConnection(
   const frameClock = options.frameClock ?? (() => Date.now());
   const epoch = crypto.randomUUID();
   const address = own.kind === 'client' ? `${me}:${page.id}` : me;
-  let liveKey: Awaited<ReturnType<typeof createConnectionKey>> | undefined =
-    await createConnectionKey();
+  const frameKeys = keys.frames ?? webFrameKeys(keys.signKey);
+  const connection = await frameKeys.connection();
+  let liveKey:
+    | (ReturnType<typeof connectionKeyOf> & Pick<typeof connection, 'opener'>)
+    | undefined = { ...connectionKeyOf(connection.encrypt), opener: connection.opener };
   const proof = await liveKey.record(origin, me, epoch, admission.expiresAt, keys.signKey);
   stop.throwIfAborted();
   const username = [proof, epoch, ...page.previous].join(':');
@@ -417,8 +422,8 @@ async function createConnection(
           ...(link.shown === shown ? {} : { certificate: shown }),
         },
         payload,
-        keys.signKey,
-        link.encrypt,
+        frameKeys.signer,
+        link.encrypter,
       );
       if (dead()) return;
       if (own.exp <= Date.now()) return end();
@@ -557,7 +562,7 @@ async function createConnection(
       device,
       epoch: selected,
       certificate: certificate.value,
-      encrypt,
+      encrypter: frameKeys.encrypter(encrypt),
       keyExpiresAt,
       channels: createChannels({
         first: me < device,
@@ -680,7 +685,7 @@ async function createConnection(
           return link ? { ok: true, value: link.certificate } : { ok: false, error: 'no_access' };
         },
       },
-      liveKey.decrypt,
+      liveKey.opener,
     );
     if (!opened.ok || signal.aborted) return;
     const { header, payload, certificate } = opened.value;

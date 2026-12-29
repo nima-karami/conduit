@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- What you type to an agent on another machine arrives much sooner while that machine is busy, for example while several agents print a lot. Each message between two machines waited there several times before it could be read.
+
 ## [0.85.4] — 2026-12-29
 
 ### Fixed

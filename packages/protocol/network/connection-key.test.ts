@@ -3,6 +3,7 @@ import { importWireKey } from '../public-key';
 import { CLOCK_SKEW_MS } from './channel';
 import { ADMISSION_LIFETIME_MS, publicJwk } from './identity';
 import { openFrame, sealFrame } from './seal';
+import { webEncrypter, webOpener, webSigner } from './signed-encrypted';
 import { createConnectionKey, verifyConnectionKey } from './verify';
 
 it('binds a non-exportable live key to the signed device, origin, epoch and expiry', async () => {
@@ -61,8 +62,8 @@ it('binds a non-exportable live key to the signed device, origin, epoch and expi
       expiresAt: now + 30000,
     },
     'live',
-    pair.privateKey,
-    await importWireKey(live.encrypt, false),
+    webSigner(pair.privateKey),
+    webEncrypter(await importWireKey(live.encrypt, false)),
   );
   const read = (key: CryptoKey) =>
     openFrame(
@@ -86,7 +87,7 @@ it('binds a non-exportable live key to the signed device, origin, epoch and expi
           },
         }),
       },
-      key,
+      webOpener(key),
     );
   expect((await read(live.decrypt)).ok).toBe(true);
   expect((await read(other.decrypt)).ok).toBe(false);

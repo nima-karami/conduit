@@ -14,6 +14,7 @@ it('persists pending keys across restart and binds only once', async ({ onTestFi
   expect(concurrent.sign).toEqual(keys.sign);
   expect(keys.signKey.extractable).toBe(false);
   expect(keys.decryptKey.extractable).toBe(false);
+  expect(keys.frames).toBeDefined();
   expect(keys.sign).not.toEqual(keys.encrypt);
   expect(await store.load()).toBeNull();
   const reopened = createEngineKeyStore(dir);
@@ -21,6 +22,7 @@ it('persists pending keys across restart and binds only once', async ({ onTestFi
   const id = randomUUID();
   expect((await reopened.adopt(id)).id).toBe(id);
   expect((await createEngineKeyStore(dir).load())?.id).toBe(id);
+  expect((await createEngineKeyStore(dir).load())?.frames).toBeDefined();
   await expect(reopened.adopt(randomUUID())).rejects.toThrow();
   if (process.platform !== 'win32')
     expect(statSync(join(dir, readdirSync(dir)[0])).mode & 0o777).toBe(0o600);

@@ -29,6 +29,7 @@ it('uses the system keyring across restarts but never writes plaintext', async (
     const loaded = await store().load();
     expect(loaded?.id).toBe(id);
     expect(loaded?.signKey.extractable).toBe(false);
+    expect(loaded?.frames).toBeDefined();
     await store().clear();
     expect(await store().load()).toBeNull();
   } finally {

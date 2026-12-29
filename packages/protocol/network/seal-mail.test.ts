@@ -7,7 +7,7 @@ import {
 import { importWireKey } from '../public-key';
 import { createCloudCaller, requestAdmission } from './cloud-caller';
 import { openMail, sealMail } from './seal-mail';
-import { signedEncrypted } from './signed-encrypted';
+import { signedEncrypted, webEncrypter, webSigner } from './signed-encrypted';
 import type { SealedMail } from './tasks';
 
 const hour = 3_600_000;
@@ -120,8 +120,8 @@ describe('sealed mail', () => {
     const text = JSON.stringify({ header: {}, body: 1 });
     const frame = await signedEncrypted('conduit-channel').seal(
       text,
-      from.keys.signKey,
-      await importWireKey(to.encrypt, false),
+      webSigner(from.keys.signKey),
+      webEncrypter(await importWireKey(to.encrypt, false)),
     );
     expect(await open({ ...mail, sealed: frame })).toBe('invalid');
   });
@@ -139,18 +139,22 @@ describe('sealed mail', () => {
     expect(await seal({}, now + 25 * hour)).toMatchObject({ ok: false, error: 'expired' });
     // A sender that skips its own check: the reader finds the same.
     const ended = await cloud.forgeCertificate(from.id, { iat: now - 48 * hour, exp: now - day });
-    const key = await importWireKey(to.encrypt, false);
+    const key = webEncrypter(await importWireKey(to.encrypt, false));
     const { from: _, ...envelope } = await sent();
     const { sealed: __, ...rest } = envelope;
     const header = { ...rest, from: from.id, sentAt: now, certificate: ended };
     const sealed = await signedEncrypted('conduit-mail').seal(
       JSON.stringify({ header, body: 1 }),
-      from.keys.signKey,
+      webSigner(from.keys.signKey),
       key,
     );
     expect(await open({ ...rest, from: from.id, sealed })).toBe('expired');
     const good = JSON.stringify({ header: { ...header, certificate }, body: 1 });
-    const accepted = await signedEncrypted('conduit-mail').seal(good, from.keys.signKey, key);
+    const accepted = await signedEncrypted('conduit-mail').seal(
+      good,
+      webSigner(from.keys.signKey),
+      key,
+    );
     expect(await open({ ...rest, from: from.id, sealed: accepted })).toBe(1);
   });
 
@@ -159,8 +163,8 @@ describe('sealed mail', () => {
     const write = async (over: object) => {
       const header = { ...envelope, sentAt: now, certificate, ...over };
       const text = JSON.stringify({ header, body: 1 });
-      const key = await importWireKey(to.encrypt, false);
-      return signedEncrypted('conduit-mail').seal(text, from.keys.signKey, key);
+      const key = webEncrypter(await importWireKey(to.encrypt, false));
+      return signedEncrypted('conduit-mail').seal(text, webSigner(from.keys.signKey), key);
     };
     // Everything matches but the device: the same signing key, certified for another one.
     const elsewhere = await cloud.forgeCertificate(from.id, { sub: crypto.randomUUID() });

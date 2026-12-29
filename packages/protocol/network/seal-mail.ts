@@ -4,7 +4,7 @@ import { parseStrictJson } from '../strict-json';
 import { CLOCK_SKEW_MS } from './channel';
 import type { CloudKeys, DeviceCertificate, DeviceKeys } from './identity';
 import { compactJws, id, type NetworkResult, time } from './result';
-import { signedEncrypted } from './signed-encrypted';
+import { signedEncrypted, webEncrypter, webOpener, webSigner } from './signed-encrypted';
 import { MAIL_LIFETIME_MS, type SealedMail, sealedMail } from './tasks';
 import { verifyDeviceCertificate } from './verify';
 
@@ -86,8 +86,8 @@ export async function sealMail(
     parseStrictJson(text, MAIL_CHARS);
     const sealed = await mailSeal.seal(
       text,
-      sender.keys.signKey,
-      await importWireKey(to.value.encrypt, false),
+      webSigner(sender.keys.signKey),
+      webEncrypter(await importWireKey(to.value.encrypt, false)),
     );
     if (!sealedMail.shape.sealed.safeParse(sealed).success) return { ok: false, error: 'limit' };
     return { ok: true, value: sealedMail.parse({ ...envelope, sealed }) };
@@ -123,7 +123,7 @@ export async function openMail(
   },
 ): Promise<NetworkResult<OpenedMail>> {
   try {
-    const { content, verify } = await mailSeal.open(mail.sealed, reader.decryptKey);
+    const { content, verify } = await mailSeal.open(mail.sealed, webOpener(reader.decryptKey));
     const { header, body } = mailContent.parse(content);
     if (
       header.to !== reader.id ||

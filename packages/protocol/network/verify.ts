@@ -195,8 +195,11 @@ export async function createConnectionKey() {
   ]);
   const { kty, crv, x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
   const encrypt = publicJwk.parse({ kty, crv, x, y });
+  return { decrypt: pair.privateKey, ...connectionKeyOf(encrypt) };
+}
+/** What a connection says of its key, signed by its device. */
+export function connectionKeyOf(encrypt: PublicJwk) {
   return {
-    decrypt: pair.privateKey,
     encrypt,
     record(origin: string, device: string, epoch: string, expiresAt: number, sign: CryptoKey) {
       return signJws(

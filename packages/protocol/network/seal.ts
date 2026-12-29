@@ -1,9 +1,18 @@
 import * as z from 'zod';
 import { CLOCK_SKEW_MS } from './channel';
-import type { DeviceCertificate } from './identity';
+import type { DeviceCertificate, PublicJwk } from './identity';
 import { compactJwe, FRAME_CHARS } from './relay';
 import { compactJws, id, type NetworkResult, time } from './result';
-import { signedEncrypted } from './signed-encrypted';
+import {
+  type Encrypter,
+  type Opener,
+  type Signer,
+  signedEncrypted,
+  webEncrypter,
+  webOpener,
+  webSigner,
+} from './signed-encrypted';
+import { createConnectionKey } from './verify';
 
 export const FRAME_LIFETIME_MS = 30_000;
 export const FRAME_DELAY_MS = 10_000;
@@ -27,14 +36,34 @@ const sealedFrame = z.strictObject({
 });
 const channelSeal = signedEncrypted('conduit-channel');
 
+/**
+ * The keys that frames are sealed and opened with. WebCrypto answers each step in another turn of the event loop, four
+ * or five for a frame, so where that loop is busy a key waits for seconds. Node has the same steps without waiting.
+ */
+export interface FrameKeys {
+  signer: Signer;
+  /** To this connection of the other side. */
+  encrypter(to: CryptoKey): Encrypter;
+  /** Of one connection of this side. Only `encrypt` leaves memory. */
+  connection(): Promise<{ encrypt: PublicJwk; opener: Opener }>;
+}
+export const webFrameKeys = (sign: CryptoKey): FrameKeys => ({
+  signer: webSigner(sign),
+  encrypter: webEncrypter,
+  async connection() {
+    const { encrypt, decrypt } = await createConnectionKey();
+    return { encrypt, opener: webOpener(decrypt) };
+  },
+});
+
 export async function sealFrame(
   header: FrameHeader,
   payload: unknown,
-  sign: CryptoKey,
-  encrypt: CryptoKey,
+  signer: Signer,
+  encrypter: Encrypter,
 ): Promise<string> {
   const text = JSON.stringify(sealedFrame.parse({ header, payload }));
-  const ciphertext = await channelSeal.seal(text, sign, encrypt);
+  const ciphertext = await channelSeal.seal(text, signer, encrypter);
   if (ciphertext.length > FRAME_CHARS) throw new Error('Frame exceeds limit');
   return ciphertext;
 }
@@ -79,11 +108,11 @@ export type OpenedFrame = {
 export async function openFrame(
   ciphertext: string,
   expected: FrameExpectation,
-  decrypt: CryptoKey,
+  opener: Opener,
 ): Promise<NetworkResult<OpenedFrame>> {
   try {
     compactJwe.parse(ciphertext);
-    const { content, verify } = await channelSeal.open(ciphertext, decrypt);
+    const { content, verify } = await channelSeal.open(ciphertext, opener);
     const { header, payload } = sealedFrame.parse(content);
     if (
       header.from !== expected.from ||

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { nodeFrameKeys } from '@conduit/node-support/frame-keys';
 import { ChannelClosed } from '@conduit/protocol/network/channel';
 import { type DeviceKeyStore, publicJwk } from '@conduit/protocol/network/identity';
 import { id as deviceId } from '@conduit/protocol/network/result';
@@ -69,7 +70,7 @@ async function importPair({ sign, encrypt }: Saved) {
     false,
     ['deriveBits'],
   );
-  return { signKey, decryptKey };
+  return { signKey, decryptKey, frames: nodeFrameKeys(sign) };
 }
 export function createDesktopKeys({
   storage,

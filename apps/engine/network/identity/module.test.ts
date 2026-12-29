@@ -291,6 +291,7 @@ it('shares a single admission across callers and drops it immediately on leave',
   expect((await Promise.all([call(), call(), call()])).every((r) => r.ok)).toBe(true);
   expect(fetcher).toHaveBeenCalledTimes(5);
   expect(connection.keys.signKey.extractable).toBe(false);
+  expect(connection.keys.frames).toBeDefined();
   await f.identity.leave();
   expect(connection.signal.aborted).toBe(true);
   expect(f.identity.connection()).toBeNull();

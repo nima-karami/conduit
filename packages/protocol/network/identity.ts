@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { compactJws, digest, id, name, time } from './result';
+import type { FrameKeys } from './seal';
 
 /** 32 bytes. The last character has two spare bits; they must be zero, or one key would have several spellings. */
 const point = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
@@ -101,6 +102,8 @@ export interface DeviceKeys {
   id: string;
   signKey: CryptoKey;
   decryptKey: CryptoKey;
+  /** Where there is something faster than WebCrypto for frames. */
+  frames?: FrameKeys;
 }
 /** Made on the device before the Cloud has given it an id. */
 export interface NewDeviceKeys {
@@ -108,6 +111,7 @@ export interface NewDeviceKeys {
   encrypt: PublicJwk;
   signKey: CryptoKey;
   decryptKey: CryptoKey;
+  frames?: FrameKeys;
 }
 export interface DeviceKeyStore {
   /** Null until `adopt`. */

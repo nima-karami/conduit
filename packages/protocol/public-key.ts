@@ -14,7 +14,8 @@ const publicKey = z.strictObject({
   use: z.enum(['sig', 'enc']).optional(),
 });
 
-export async function importWireKey(input: JsonWebKey, signing: boolean): Promise<CryptoKey> {
+/** The bare key, once nothing about it is unusual. Throws otherwise. */
+export function readWireKey(input: JsonWebKey, signing: boolean) {
   const { kty, crv, x, y, key_ops, alg, use } = publicKey.parse(input);
   for (const coordinate of [x, y]) {
     if (base64url.encode(base64url.decode(coordinate)) !== coordinate)
@@ -27,11 +28,16 @@ export async function importWireKey(input: JsonWebKey, signing: boolean): Promis
   ) {
     throw new Error('Invalid public key purpose');
   }
+  return { kty, crv, x, y };
+}
+
+export async function importWireKey(input: JsonWebKey, signing: boolean): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     'jwk',
-    { kty, crv, x, y },
+    readWireKey(input, signing),
     { name: signing ? 'ECDSA' : 'ECDH', namedCurve: 'P-256' },
-    false,
+    // Public, so there is nothing to hide, and Node's own crypto can take it over.
+    true,
     signing ? ['verify'] : [],
   );
 }
