@@ -13,6 +13,18 @@ vi.mock('../bridge', async (orig) => ({
   post: (m: WebviewToHost) => posted.push(m),
 }));
 
+const dialogs = vi.hoisted(() => vi.fn());
+vi.mock('../folder-browser/remote-add-folder', async (orig) => {
+  const real = await orig<typeof import('../folder-browser/remote-add-folder')>();
+  return {
+    ...real,
+    RemoteAddFolder(props: Parameters<typeof real.RemoteAddFolder>[0]) {
+      dialogs(props);
+      return real.RemoteAddFolder(props);
+    },
+  };
+});
+
 import type { MenuItem, MenuState } from '../components/context-menu';
 import { createTreeStore } from '../prewarm/tree-store';
 import type { FolderSectionModel } from '../sessions/session-sections';
@@ -138,6 +150,13 @@ it("on another machine, browses that machine's folders", async () => {
   expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe(
     'Choose a folder',
   );
+});
+
+it('adds to the agent it was opened for, also when another one is in front by then', async () => {
+  await show(qualify(MAC, 's1'));
+  await act(async () => add()?.onClick?.());
+  await show(qualify(MAC, 's2'));
+  expect(dialogs.mock.lastCall?.[0].sessionId).toBe(qualify(MAC, 's1'));
 });
 
 it("is not offered on somebody else's machine", async () => {

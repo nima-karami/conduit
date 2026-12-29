@@ -52,7 +52,7 @@ import { TERMINAL_PATH_MIME } from '../terminal/terminal-drop';
 import { type DroppedPath, mapDropItems, type OsDropPlan, planOsDrop } from '../workbench/os-drop';
 import { rendererPlatform } from '../workbench/platform-words';
 import { subscribeToBrowserDrops, useBrowserDrop } from './browser-drop';
-import { clipboardPathText } from './clipboard-paths';
+import { afterPaste, clipboardPathText, type FilesClipboard } from './clipboard-paths';
 import type { DeleteOutcome } from './delete-confirm';
 import { canUseLocalFileManager } from './download-file';
 import { fileNameOf, isSearchActive, joinPath, parentDir } from './file-tree';
@@ -208,7 +208,7 @@ export function FilesView({
     resolve: (r: ConflictResolution) => void;
   } | null>(null);
   // In-app cut/copy clipboard of paths (keyboard drag-alternative, WCAG 2.5.7). Not the OS clipboard.
-  const [clipboard, setClipboard] = useState<{ op: 'move' | 'copy'; paths: string[] } | null>(null);
+  const [clipboard, setClipboard] = useState<FilesClipboard>(null);
   const liveRef = useRef<HTMLDivElement>(null);
   const [, setLayoutTick] = useState(0);
 
@@ -604,7 +604,7 @@ export function FilesView({
       if (!clipboard) return;
       const cb = clipboard;
       void moveOrCopyInto(cb.paths, targetDir, { ctrl: cb.op === 'copy' }).then(() => {
-        if (cb.op === 'move') setClipboard(null);
+        setClipboard((now) => afterPaste(now, cb));
       });
     },
     clearClipboard: () => setClipboard(null),
@@ -736,8 +736,11 @@ export function FilesView({
 
   // Focus follows a folder the user just added or located, once its section arrives with the
   // next `state` (spec §10); a remove moves it to a neighbouring section's chevron.
-  const [addingThere, setAddingThere] = useState<{ replacing?: string } | null>(null);
-  const addFolder = () => (elsewhere ? setAddingThere({}) : void actions.add().then(onOutcome));
+  const [addingThere, setAddingThere] = useState<{ session: string; replacing?: string } | null>(
+    null,
+  );
+  const addFolder = () =>
+    elsewhere ? setAddingThere({ session: sessionId }) : void actions.add().then(onOutcome);
   const [pendingFocusKey, setPendingFocusKey] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sections is the re-trigger; handles are refs
   useEffect(() => {
@@ -854,7 +857,7 @@ export function FilesView({
                 !mayAdd
                   ? undefined
                   : elsewhere
-                    ? () => setAddingThere({ replacing: section.path })
+                    ? () => setAddingThere({ session: sessionId, replacing: section.path })
                     : () => void actions.locate(section).then(onOutcome)
               }
               onRemove={section.kind === 'attached' ? () => void removeFolder(section) : undefined}
@@ -891,10 +894,12 @@ export function FilesView({
       <div ref={liveRef} className="sr-only" aria-live="polite" role="status" />
       {addingThere && (
         <RemoteAddFolder
-          sessionId={sessionId}
+          sessionId={addingThere.session}
           replacing={addingThere.replacing}
           onAdded={(path) => {
             setAddingThere(null);
+            // The list in front is another agent's by now.
+            if (addingThere.session !== sessionId) return;
             const kind = addingThere.replacing === undefined ? 'added' : 'located';
             onOutcome({ kind, key: folderKey(path), name: repoBaseName(path) });
           }}
