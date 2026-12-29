@@ -23,7 +23,7 @@ const DEFAULT_SIZE: TermGeometry = { cols: 200, rows: 120 };
 export class ServerScreens implements ScreenPort {
   private readonly models = createSessionScreens({
     onBroken: (id) => {
-      this.deps.log(`runtime: a resize broke the screen model of ${id}`);
+      this.deps.log('runtime: a resize broke a screen model; its session is painted again');
       this.discard(id);
     },
     onUnknownXterm: () => {

@@ -2,7 +2,7 @@
 import { Terminal as Headless } from '@xterm/headless';
 import { Terminal as Browser } from '@xterm/xterm';
 import { describe, expect, it, vi } from 'vitest';
-import { boundTerminalMemory, CELL_LENGTH } from './terminal-memory';
+import { boundTerminalMemory, CELL_LENGTH, LINK_PLACES, PAYLOAD_LENGTH } from './terminal-memory';
 
 const CSI = '\x1b[';
 const MARK = '\u0301';
@@ -40,6 +40,64 @@ describe.each([
     expect(cells(term)[0]?.[0]).toBe(`e${MARK.repeat(CELL_LENGTH - 1)}`);
     await write('z');
     expect(cells(term)[0]?.[1]).toBe('z');
+  });
+
+  it.each([0, 1])('keeps no half character at the limit, after %i marks', async (marks) => {
+    const { term, write } = open();
+    const tag = '\u{e0067}';
+    await write(`e${MARK.repeat(marks)}${tag.repeat(20)}`);
+    const text = cells(term)[0]?.[0] ?? '';
+    expect(text.isWellFormed()).toBe(true);
+    expect(text).toBe(
+      `e${MARK.repeat(marks)}${tag.repeat(Math.floor((CELL_LENGTH - 1 - marks) / 2))}`,
+    );
+  });
+
+  it('drops the oldest links and keeps their text', async () => {
+    const { term, write } = open();
+    const link = (at: number) => `\x1b]8;;https://example.com/${at}\x07x\x1b]8;;\x07\r`;
+    const links = Reflect.get(Reflect.get(term, '_core'), '_oscLinkService');
+    const kept: Map<number, { data: { uri: string } }> = Reflect.get(links, '_dataByLinkId');
+    const first = Array.from({ length: LINK_PLACES }, (_, at) => link(at)).join('');
+    await write(first);
+    expect(kept.size).toBe(LINK_PLACES);
+    await write(link(LINK_PLACES) + link(LINK_PLACES + 1));
+    expect(kept.size).toBe(LINK_PLACES);
+    const uris = [...kept.values()].map(({ data }) => data.uri);
+    expect(uris[0]).toBe('https://example.com/2');
+    expect(uris.at(-1)).toBe(`https://example.com/${LINK_PLACES + 1}`);
+    expect(cells(term)[0]?.[0]).toBe('x');
+  });
+
+  it('looks through the lines of a link once for each line, not for each character', async () => {
+    const { term, write } = open();
+    const marker = vi.spyOn(Array.prototype, 'every');
+    await write(`\x1b]8;;https://example.com\x07${'x'.repeat(5 * SIZE.cols)}\x1b]8;;\x07`);
+    const looks = marker.mock.contexts.filter(
+      (list) => Reflect.get(Object(list)[0] ?? {}, 'line') !== undefined,
+    );
+    marker.mockRestore();
+    expect(looks.length).toBeLessThanOrEqual(5);
+    expect(
+      cells(term)
+        .flat()
+        .filter((cell) => cell === 'x'),
+    ).toHaveLength(5 * SIZE.cols);
+  });
+
+  it('drops a title that is too long, also one that never ends', async () => {
+    const { term, write } = open();
+    const titles: string[] = [];
+    term.onTitleChange((title) => titles.push(title));
+    const parser = Reflect.get(Reflect.get(Reflect.get(term, '_core'), '_inputHandler'), '_parser');
+    const [handler] = Reflect.get(Reflect.get(parser, '_oscParser'), '_handlers')[0];
+    await write(`\x1b]0;${'t'.repeat(PAYLOAD_LENGTH)}`);
+    expect(handler._data.length).toBe(PAYLOAD_LENGTH);
+    await write('t'.repeat(10));
+    expect(handler._data).toBe('');
+    await write('\x07\x1b]0;next\x07after');
+    expect(titles).toEqual(['next']);
+    expect(cells(term)[0]?.slice(0, 5).join('')).toBe('after');
   });
 
   it('leaves text with a few marks alone', async () => {
@@ -82,7 +140,8 @@ it('says so when a terminal is built differently, and still takes no large repea
     registerCsiHandler: (_id: unknown, handler: (params: number[]) => boolean) =>
       handlers.push(handler),
   };
-  const term = { cols: 10, rows: 5, parser };
+  const active = { baseY: 0, cursorX: 0, cursorY: 0, getLine: () => undefined };
+  const term = { cols: 10, rows: 5, parser, buffer: { active } };
   expect(boundTerminalMemory(term as never)).toBe('unknown');
   expect(handlers[0]?.([20])).toBe(false);
   expect(handlers[0]?.([100_000])).toBe(true);

@@ -226,6 +226,8 @@ export function createSessionScreens(
       const size = seed?.size ?? { cols, rows };
       const term = new Terminal({ ...size, allowProposedApi: true, scrollback });
       if (boundTerminalMemory(term) === 'unknown') opts.onUnknownXterm?.();
+      // Nobody clicks a link in a model, so it keeps none.
+      term.parser.registerOscHandler(8, () => true);
       terms.set(sessionId, term);
       const input = modelInput(sessionId, term, size);
       inputs.set(term, input);
