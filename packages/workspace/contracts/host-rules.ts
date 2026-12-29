@@ -681,6 +681,7 @@ export const EMIT_RULES: EmitRules = {
   'term:control': { to: 'shell', fields: { sessionId: 'session' } },
   'term:submitted': { to: 'shell', fields: {} },
   'term:data': { to: 'subject', fields: { sessionId: 'session' } },
+  'term:attach-complete': { to: 'subject', fields: { sessionId: 'session' } },
   'term:exit': { to: 'subject', fields: { sessionId: 'session' } },
   dirEntries: { to: 'reply', fields: { path: 'path', entries: 'nested' } },
   fileContent: { to: 'reply', fields: { doc: 'nested' } },

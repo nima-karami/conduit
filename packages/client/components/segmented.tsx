@@ -1,4 +1,4 @@
-import type { FocusEvent, KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, FocusEvent, KeyboardEvent, ReactNode } from 'react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { DROP, useSlidingFill } from '../motion/sliding-fill';
 import './segmented.css';
@@ -33,7 +33,8 @@ export interface SegmentedProps<T extends string> {
   onChange: (next: T) => void;
   /** `radio` picks a setting or a filter, `tabs` switches the panel shown. */
   variant?: 'radio' | 'tabs';
-  size?: 'regular' | 'small';
+  /** `picture` options are their `icon`, a picture that fills them, with the words on it. */
+  size?: 'regular' | 'small' | 'picture';
   /** Takes the width of its container, shared equally between the options. */
   fullWidth?: boolean;
   disabled?: boolean;
@@ -118,6 +119,11 @@ export function Segmented<T extends string>({
       className={className ? `segmented ${className}` : 'segmented'}
       data-size={size}
       data-full-width={fullWidth || undefined}
+      style={
+        size === 'picture'
+          ? ({ '--seg-picture-count': options.length } as CSSProperties)
+          : undefined
+      }
       onKeyDown={onKeyDown}
       onBlur={selectOnArrow ? undefined : onBlur}
     >
@@ -147,7 +153,11 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.id)}
           >
             {o.swatch && <span className="segmented__swatch" style={{ background: o.swatch }} />}
-            {o.icon}
+            {size === 'picture' && o.icon ? (
+              <span className="segmented__picture">{o.icon}</span>
+            ) : (
+              o.icon
+            )}
             {!o.iconOnly && <span className="segmented__label">{o.label}</span>}
             {o.count !== undefined && <span className="segmented__count">{o.count}</span>}
           </button>

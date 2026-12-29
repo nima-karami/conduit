@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { compactJws, id } from './result';
 
 // docs/architecture/network-relay.md
@@ -7,14 +7,16 @@ export const FRAME_CHARS = 900 * 1024;
 
 export const compactJwe = z
   .string()
-  .max(FRAME_CHARS)
-  .regex(/^[A-Za-z0-9_-]{1,1024}\.\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{22}$/);
+  .check(
+    z.maxLength(FRAME_CHARS),
+    z.regex(/^[A-Za-z0-9_-]{1,1024}\.\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{22}$/),
+  );
 
 /** What a device publishes. `from` and `epoch` are for routing; the reader checks both against the sealed header. */
 export const relayFrame = z.strictObject({
   from: id,
   epoch: id,
-  senderEpoch: id.optional(),
+  senderEpoch: z.optional(id),
   ciphertext: compactJwe,
 });
 /** What the relay sends back to the sender when it can't deliver. `epoch` is the one the frame named. */
@@ -24,9 +26,9 @@ export const relayRefusal = z.strictObject({
   epoch: id,
 });
 // The relay stores the opaque signed record. The other device verifies it.
-export const connectionProof = compactJws.max(4096);
+export const connectionProof = compactJws.check(z.maxLength(4096));
 export const admissionRenewal = z.strictObject({
-  token: z.string().max(256),
+  token: z.string().check(z.maxLength(256)),
   proof: connectionProof,
 });
 export const relayTopics = {

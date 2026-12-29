@@ -4,6 +4,7 @@ import { heartbeat } from '@conduit/protocol/network/cloud-api';
 import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import { reconnectDelay } from '@conduit/protocol/reconnect';
+import * as z from 'zod';
 
 type Page = ReturnType<typeof heartbeat.parse>;
 type Entry = Page['sessions'][number];
@@ -13,8 +14,8 @@ type DirectorySession = Omit<Entry, 'session' | 'title'> & {
   /** Who its owner agreed may see it through its space. */
   agreed?: readonly string[];
 };
-const sessionsMax = heartbeat.shape.sessions.toJSONSchema().maxItems;
-const connectionsMax = heartbeat.shape.connections.toJSONSchema().maxItems;
+const sessionsMax = z.toJSONSchema(heartbeat.shape.sessions).maxItems;
+const connectionsMax = z.toJSONSchema(heartbeat.shape.connections).maxItems;
 const QUESTIONS_MAX = 1000;
 function title(value: string) {
   const text = value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim();

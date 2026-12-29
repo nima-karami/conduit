@@ -585,6 +585,7 @@ export type HostToWebview =
     }
   | { type: 'term:data'; sessionId: string; data: string; replay?: ReplayRun[] }
   | { type: 'term:exit'; sessionId: string; code: number }
+  | { type: 'term:attach-complete'; sessionId: string; attached: boolean }
   /** `error`: the folder could not be asked for, which says nothing about what is in it. `unread`: it was, and can't be read. */
   | {
       type: 'dirEntries';

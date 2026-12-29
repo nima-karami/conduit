@@ -24,6 +24,14 @@ const right = (shapes: Segment[]) => Math.max(...shapes.map(([x, , width]) => x 
 const bottom = (shapes: Segment[]) => Math.max(...shapes.map(([, y, , height]) => y + height));
 
 describe('skeleton', () => {
+  it.each(BOXES)('keeps terminal lines at the top of a %i by %i pane', (width, height) => {
+    const lines = skeleton('terminal', width, height);
+    expect(lines).toHaveLength(height < 200 ? 5 : 11);
+    expect(right(lines)).toBeLessThan(width);
+    expect(bottom(lines)).toBeLessThanOrEqual(Math.min(height - 8, 224));
+    expect(lines.map(([, y]) => y)).toEqual(lines.map(([, y]) => y).sort((a, b) => a - b));
+    expect(skeleton('terminal', 24, 100)).toEqual([]);
+  });
   it.each(CASES)('$kind at $width×$height is the same every time, and fills its box', (box) => {
     const { kind, width, height } = box;
     const shapes = skeleton(kind, width, height);

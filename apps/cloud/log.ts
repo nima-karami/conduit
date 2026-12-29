@@ -240,7 +240,7 @@ export function createCloudLog(o: {
   }
 
   const known = ({ type, code }: { type: string; code?: string | number }) => ({
-    type: TYPES.includes(type) ? type : 'Error',
+    type: type === '$ZodError' ? 'ZodError' : TYPES.includes(type) ? type : 'Error',
     code: CODES.test(String(code)) ? String(code) : 'UNKNOWN',
   });
 

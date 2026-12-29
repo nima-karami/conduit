@@ -11,6 +11,8 @@ export interface Scene {
   resize(width: number, height: number): void;
   draw(seconds: number): void;
   update(state: SceneState): void;
+  /** Whether the last frame is the picture it was asked for, and not one on the way to it. */
+  settled(): boolean;
   dispose(): void;
 }
 
@@ -21,6 +23,9 @@ export type SceneThemeId = ThemeId;
 export function hasScene(themeId: string): themeId is SceneThemeId {
   return THEMES.some((theme) => theme.id === themeId && theme.traits.ground === 'scene');
 }
+
+/** What the still picture of a look is called, in the theme's stylesheet and folder. */
+export const stillName = (options: Record<string, string>) => Object.values(options).join('-');
 
 /**
  * Canvas pixels per CSS pixel, whatever the screen's density. A scene sizes its shapes by it, so

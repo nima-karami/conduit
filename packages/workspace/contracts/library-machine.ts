@@ -5,7 +5,7 @@ import type {
   LibraryVersion,
   treeEntry,
 } from '@conduit/protocol/network/library';
-import { z } from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 export type Harness = AppliedState['harness'];
 export type Choice = { harness: Harness; path: string; choice: 'mine' | 'library' };
 export type Preview = {
@@ -39,11 +39,11 @@ export type LocalStatus = {
 const network = z.uuid(),
   token = z.uuid(),
   harness = z.enum(['claude', 'codex']),
-  path = z.string().min(1).max(4096),
+  path = z.string().check(z.minLength(1), z.maxLength(4096)),
   prefix = path;
 const choice = z.enum(['mine', 'library']);
 const decision = z.strictObject({ path, harness, choice });
-const choices = z.array(decision).max(4096);
+const choices = z.array(decision).check(z.maxLength(4096));
 type Content = { text: string } | { base64: string };
 /** Both sides of a connected folder's conflict; null where the file is missing on that side. */
 export type FolderComparison =
@@ -56,12 +56,12 @@ export const libraryMachineRequests = {
   /** `root`: a folder on that machine that the client chose itself, with the folder browser. */
   folder: z.strictObject({
     network,
-    existing: z.string().min(1).max(128).optional(),
-    root: path.optional(),
+    existing: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+    root: z.optional(path),
   }),
   connect: z.strictObject({ network, token, collection: z.uuid() }),
   disconnect: z.strictObject({ network, prefix }),
-  locate: z.strictObject({ network, prefix, root: path.optional() }),
+  locate: z.strictObject({ network, prefix, root: z.optional(path) }),
   resolveFolder: z.strictObject({ network, prefix, path, choice }),
   folderCompare: z.strictObject({ network, prefix, path }),
   preview: z.strictObject({ network, choices }),
@@ -104,7 +104,7 @@ export type LibraryCopy = {
   entries: z.infer<typeof treeEntry>[];
 };
 export const libraryCopyRequests = {
-  copy: z.strictObject({ network: network.optional() }),
+  copy: z.strictObject({ network: z.optional(network) }),
   copyFile: z.strictObject({ network, path }),
 } as const;
 type CopyRequest<K extends keyof typeof libraryCopyRequests> = z.infer<

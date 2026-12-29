@@ -1,0 +1,17 @@
+.terminal-water {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.terminal-water[data-phase="output"] {
+  background: var(--term-bg);
+}
+
+.terminal-water canvas {
+  /* The water highlights are pale from the dark board and need contrast on light terminals. */
+  filter: drop-shadow(0 0 0 light-dark(var(--text), transparent));
+}

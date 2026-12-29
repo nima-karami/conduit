@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 
 // One search over every agent of a machine that the asker may use. See docs/plans/2026-12-28-search.plan.md.
 
@@ -25,16 +25,12 @@ export type FindKind = z.infer<typeof findKind>;
 export const findQuery = z.strictObject({
   kind: findKind,
   // One line: no hit spans lines, and a term that does would be matched against whole files.
-  term: z
-    .string()
-    .min(1)
-    .max(FIND_LIMITS.term)
-    .regex(/^[^\r\n]*$/),
+  term: z.string().check(z.minLength(1), z.maxLength(FIND_LIMITS.term), z.regex(/^[^\r\n]*$/)),
   /** Only this agent. Without it, every agent on the machine that the asker may use. */
-  session: z.string().min(1).optional(),
-  matchCase: z.boolean().optional(),
-  wholeWord: z.boolean().optional(),
-  regex: z.boolean().optional(),
+  session: z.optional(z.string().check(z.minLength(1))),
+  matchCase: z.optional(z.boolean()),
+  wholeWord: z.optional(z.boolean()),
+  regex: z.optional(z.boolean()),
 });
 export type FindQuery = z.infer<typeof findQuery>;
 
@@ -43,17 +39,21 @@ export type FindQuery = z.infer<typeof findQuery>;
  * time, so a slow connection is never sent hits that nobody wants any more.
  */
 export const findRequest = z.discriminatedUnion('do', [
-  z.strictObject({ do: z.literal('start'), id: z.string().min(1).max(64), query: findQuery }),
-  z.strictObject({ do: z.literal('next'), id: z.string().min(1).max(64) }),
-  z.strictObject({ do: z.literal('stop'), id: z.string().min(1).max(64) }),
+  z.strictObject({
+    do: z.literal('start'),
+    id: z.string().check(z.minLength(1), z.maxLength(64)),
+    query: findQuery,
+  }),
+  z.strictObject({ do: z.literal('next'), id: z.string().check(z.minLength(1), z.maxLength(64)) }),
+  z.strictObject({ do: z.literal('stop'), id: z.string().check(z.minLength(1), z.maxLength(64)) }),
 ]);
 export type FindRequest = z.infer<typeof findRequest>;
 
-const span = z.tuple([z.int().nonnegative(), z.int().nonnegative()]);
-const session = z.string().max(FIND_LIMITS.session);
-const path = z.string().max(FIND_LIMITS.path);
+const span = z.tuple([z.int().check(z.nonnegative()), z.int().check(z.nonnegative())]);
+const session = z.string().check(z.maxLength(FIND_LIMITS.session));
+const path = z.string().check(z.maxLength(FIND_LIMITS.path));
 const shown = {
-  text: z.string().max(FIND_LIMITS.text),
+  text: z.string().check(z.maxLength(FIND_LIMITS.text)),
   /** Where the match starts and ends in `text`. */
   at: span,
 };
@@ -73,30 +73,30 @@ export const findHit = z.discriminatedUnion('kind', [
     .strictObject({
       kind: z.literal('text'),
       ...inFile,
-      line: z.int().positive(),
+      line: z.int().check(z.positive()),
       /** 1-based, in the file's own line, which `text` may show without its indent. */
-      column: z.int().positive(),
+      column: z.int().check(z.positive()),
       ...shown,
     })
-    .refine(inside),
+    .check(z.refine(inside)),
   z
     .strictObject({
       kind: z.literal('terminal'),
       session,
       /** Lines with the same text below this one, so the pane can pick the same one of several. */
-      sameBelow: z.int().nonnegative(),
+      sameBelow: z.int().check(z.nonnegative()),
       ...shown,
     })
-    .refine(inside),
+    .check(z.refine(inside)),
 ]);
 export type FindHit = z.infer<typeof findHit>;
 
 export const findReply = z.strictObject({
-  hits: z.array(findHit).max(FIND_LIMITS.all),
+  hits: z.array(findHit).check(z.maxLength(FIND_LIMITS.all)),
   /** Absent while there is more to ask for. `stopped`: another search took its place. */
-  end: z.enum(['all', 'limit', 'time', 'stopped', 'invalid']).optional(),
+  end: z.optional(z.enum(['all', 'limit', 'time', 'stopped', 'invalid'])),
   /** Folders and terminals the asker may read that could not be searched. */
-  skipped: z.int().nonnegative(),
+  skipped: z.int().check(z.nonnegative()),
 });
 export type FindReply = z.infer<typeof findReply>;
 

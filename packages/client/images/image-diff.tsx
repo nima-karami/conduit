@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Segmented } from '../components/segmented';
+import { formatBytes } from '../files/format-bytes';
 import { IconCheck, IconClose, IconPencil } from '../icons';
 import { Waiting } from '../loading/loading';
 import { usePanZoomStage } from '../use-pan-zoom-stage';
@@ -68,12 +69,6 @@ type Side = 'original' | 'changed';
 interface MeasuredImage {
   src: string;
   size: { w: number; h: number } | null;
-}
-
-function fmtBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function signed(value: number, format: (n: number) => string = String): string {
@@ -388,7 +383,7 @@ function ImageComparison({
             <>
               Change {signed(changedSize.w - originalSize.w)} ×{' '}
               {signed(changedSize.h - originalSize.h)} px ·{' '}
-              {signed(work.bytes - head.bytes, fmtBytes)}
+              {signed(work.bytes - head.bytes, formatBytes)}
             </>
           )}
         </div>
@@ -435,7 +430,7 @@ function SideDetails({
       <span className="imgdiff__side-name">{name}</span>
       <span>
         {size ? `${size.w} × ${size.h} px · ` : ''}
-        {fmtBytes(bytes)}
+        {formatBytes(bytes)}
       </span>
     </>
   );

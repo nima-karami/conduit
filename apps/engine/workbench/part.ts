@@ -1,5 +1,4 @@
 import type { RemoteAction } from '@conduit/protocol/network/access';
-import type { z } from 'zod';
 import { RpcFault } from '../transport/pipe';
 import type { Reach } from './reach';
 
@@ -37,7 +36,10 @@ export interface ClientPart {
 export const typeOf = (message: unknown) =>
   typeof message === 'object' && message !== null && 'type' in message ? message.type : null;
 
-export function parsed<T>(schema: z.ZodType<T>, value: unknown): T {
+export function parsed<T>(
+  schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } },
+  value: unknown,
+): T {
   const result = schema.safeParse(value);
   // The issue can quote a path, and faults are logged.
   if (!result.success) throw new RpcFault('invalid', 'Invalid workbench arguments');

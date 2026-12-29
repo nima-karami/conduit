@@ -1,8 +1,8 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 
-const path = z.string().min(1).max(32_768);
+const path = z.string().check(z.minLength(1), z.maxLength(32_768));
 export const folderEntry = z.strictObject({
-  name: z.string().min(1).max(1024),
+  name: z.string().check(z.minLength(1), z.maxLength(1024)),
   path,
   access: z.enum(['ok', 'denied', 'blocked']),
 });
@@ -17,10 +17,10 @@ export const FOLDER_SEARCH = { depth: 8, results: 200, ms: 10_000 } as const;
 
 export const folderListing = z.strictObject({
   path,
-  parent: path.nullable(),
+  parent: z.nullable(path),
   home: path,
-  roots: z.array(path).max(64),
-  entries: z.array(folderEntry).max(FOLDER_LIST_MAX),
+  roots: z.array(path).check(z.maxLength(64)),
+  entries: z.array(folderEntry).check(z.maxLength(FOLDER_LIST_MAX)),
   truncated: z.boolean(),
 });
 export type FolderListing = z.infer<typeof folderListing>;
@@ -38,17 +38,20 @@ export type FolderReply<T, E extends string = FolderError> =
   | { ok: false; error: E };
 
 export const folderRequests = {
-  list: z.strictObject({ path: path.nullable(), hidden: z.boolean() }),
+  list: z.strictObject({ path: z.nullable(path), hidden: z.boolean() }),
   recent: z.strictObject({}),
-  details: z.strictObject({ paths: z.array(path).max(64) }),
+  details: z.strictObject({ paths: z.array(path).check(z.maxLength(64)) }),
   search: z.strictObject({
     id: z.uuid(),
     under: path,
-    text: z.string().trim().min(1).max(256),
+    text: z.string().check(z.trim(), z.minLength(1), z.maxLength(256)),
     hidden: z.boolean(),
   }),
   cancelSearch: z.strictObject({ id: z.uuid() }),
-  create: z.strictObject({ parent: path, name: z.string().min(1).max(255) }),
+  create: z.strictObject({
+    parent: path,
+    name: z.string().check(z.minLength(1), z.maxLength(255)),
+  }),
 } as const;
 type Q<K extends keyof typeof folderRequests> = z.infer<(typeof folderRequests)[K]>;
 

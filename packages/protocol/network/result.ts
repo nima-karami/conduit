@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 
 export const networkErrorCode = z.enum([
   'signed_out',
@@ -80,8 +80,8 @@ export type NetworkResult<T> = { ok: true; value: T } | NetworkFailure;
 export const networkFailure = z.strictObject({
   ok: z.literal(false),
   error: networkErrorCode,
-  retryAt: z.int().nonnegative().optional(),
-  current: z.unknown().optional(),
+  retryAt: z.optional(z.int().check(z.nonnegative())),
+  current: z.optional(z.unknown()),
 });
 /** Every JSON answer is a NetworkResult. The status only helps proxies and logs; callers read `error`. */
 export function httpStatus(result: NetworkResult<unknown>): number {
@@ -103,17 +103,15 @@ export function httpStatus(result: NetworkResult<unknown>): number {
 /** Cloud-made ids: people, networks, devices, spaces, grants, changes. */
 export const id = z.uuid();
 /** An engine's own session id. It is unique only beside its machine. */
-export const sessionId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-export const time = z.int().nonnegative();
-export const name = z.string().trim().min(1).max(80);
+export const sessionId = z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/));
+export const time = z.int().check(z.nonnegative());
+export const name = z.string().check(z.trim(), z.minLength(1), z.maxLength(80));
 export const compactJws = z
   .string()
-  .max(256 * 1024)
-  .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+  .check(z.maxLength(256 * 1024), z.regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/));
 /** An access snapshot can list thousands of grants, so it gets more room than other signed documents. */
 export const SNAPSHOT_CHARS = 4 * 1024 * 1024;
 export const snapshotJws = z
   .string()
-  .max(SNAPSHOT_CHARS)
-  .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
-export const digest = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+  .check(z.maxLength(SNAPSHOT_CHARS), z.regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/));
+export const digest = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/));

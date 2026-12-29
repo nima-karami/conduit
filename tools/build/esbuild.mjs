@@ -67,9 +67,9 @@ export const webBuild = (out = 'out') => ({
   // Without this esbuild bundles React's development build, which also runs the profiler on every
   // commit (performance.measure per render) and keeps per-fiber debug stacks.
   define: { 'process.env.NODE_ENV': '"production"' },
-  // .ttf = Monaco's codicon font and our bundled faces (packages/client/appearance/fonts.css); .woff/.woff2 = KaTeX
+  // .ttf = Monaco's codicon font and our bundled faces (packages/client/appearance/fonts.css); .avif = the backgrounds' still pictures; .woff/.woff2 = KaTeX
   // math fonts (referenced by katex.min.css). Without these loaders esbuild errors on the url()s.
-  loader: { '.ttf': 'file', '.woff': 'file', '.woff2': 'file' },
+  loader: { '.avif': 'file', '.ttf': 'file', '.woff': 'file', '.woff2': 'file' },
 });
 const web = webBuild();
 

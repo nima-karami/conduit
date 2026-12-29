@@ -151,6 +151,19 @@ async function seedLibraryScene({ page, libraryHome }, missing) {
   if (missing) rmSync(join(libraryHome, 'moved-notes'), { recursive: true });
 }
 
+async function captureBackground({ page, shot, dismiss }, id, name) {
+  await dismiss();
+  await openAccountSettings(page);
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('radio', { name, exact: true }).click();
+  await page.locator('.settings-page__back').click();
+  await settingsGone(page);
+  await motionAtRest(page, 'the workbench');
+  await page.locator('[data-scene="drawn"], [data-scene="off"]').waitFor({ state: 'attached' });
+  await page.mouse.move(0, 0);
+  await shot(`background-${id}`);
+}
+
 async function captureLibrary(ctx, scene) {
   const { page, app, shot, libraryHome } = ctx;
   const viewAs = scene === 'settings-library-view-as';
@@ -685,6 +698,36 @@ const SCENES = {
     await shot('history');
   },
 
+  // Every state a divider draws itself in, on the side panel's edge.
+  async dividers({ page, dismiss, shot, nap }) {
+    await dismiss();
+    const separator = page.getByRole('separator', { name: 'Resize the side panel' });
+    const box = await separator.boundingBox();
+    assert(box, 'the side panel has no divider');
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await shot('dividers-rest');
+    await page.mouse.move(at.x, at.y);
+    await nap(600);
+    await shot('dividers-near');
+    await page.mouse.down();
+    await page.mouse.move(at.x - 60, at.y, { steps: 6 });
+    await nap(600);
+    await shot('dividers-held');
+    await page.mouse.move(at.x - 600, at.y, { steps: 6 });
+    await nap(600);
+    await shot('dividers-limit');
+    await page.mouse.move(at.x + 500, at.y, { steps: 6 });
+    await nap(600);
+    await shot('dividers-closing');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await separator.press('ArrowLeft');
+    await nap(600);
+    await shot('dividers-focused');
+    await separator.press('ArrowRight');
+  },
+
   // Overlay scenes dismiss whatever the previous scene left open first: `click` here is a
   // synthetic .click(), which fires no mousedown, so a context menu or modal backdrop never
   // sees the outside-click that would close it and ends up stacked in the next shot.
@@ -713,6 +756,20 @@ const SCENES = {
     await clickText('.settings__navitem', 'Release notes');
     await nap(1500);
     await shot('settings-release-notes');
+  },
+
+  // The app over each background: the scene, or its still picture where there is no GPU.
+  async 'background-mist'(ctx) {
+    await captureBackground(ctx, 'mist', 'Mist on the ridges');
+  },
+  async 'background-dunes'(ctx) {
+    await captureBackground(ctx, 'dunes', 'Night dunes');
+  },
+  async 'background-star-trails'(ctx) {
+    await captureBackground(ctx, 'star-trails', 'Star trails');
+  },
+  async 'background-paper'(ctx) {
+    await captureBackground(ctx, 'paper', 'Paper lantern');
   },
 
   // Real presses: a list opens where its control was pressed, and only for a control that was.

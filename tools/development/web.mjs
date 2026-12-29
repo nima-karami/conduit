@@ -37,6 +37,7 @@ let demo;
 let vite;
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const types = {
+  '.avif': 'image/avif',
   '.js': 'text/javascript',
   '.css': 'text/css',
   '.html': 'text/html',

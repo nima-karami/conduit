@@ -1,26 +1,28 @@
 import type { NetworkResult } from '@conduit/protocol/network/result';
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 
-const text = z.string().max(200);
+const text = z.string().check(z.maxLength(200));
 
 /** What the old machine and person links left behind, for the one notice in Machines. No keys, addresses or tokens. */
 export const linksReplaced = z.strictObject({
-  machines: z.array(z.strictObject({ id: text, name: text, system: text.nullable() })).max(1000),
-  people: z.array(z.strictObject({ id: text, name: text })).max(1000),
+  machines: z
+    .array(z.strictObject({ id: text, name: text, system: z.nullable(text) }))
+    .check(z.maxLength(1000)),
+  people: z.array(z.strictObject({ id: text, name: text })).check(z.maxLength(1000)),
   undelivered: z
     .array(
       z.strictObject({
         to: text,
-        text: z.string().max(65536),
-        subject: text.optional(),
-        attachmentNames: z.array(text).max(100).optional(),
+        text: z.string().check(z.maxLength(65536)),
+        subject: z.optional(text),
+        attachmentNames: z.optional(z.array(text).check(z.maxLength(100))),
       }),
     )
-    .max(1000),
+    .check(z.maxLength(1000)),
   /** Agent rules that named a machine and were removed. */
-  rules: z.array(text).max(1000),
+  rules: z.array(text).check(z.maxLength(1000)),
   /** Old files that couldn't be read. They are kept beside their name. */
-  unreadable: z.array(text).max(10),
+  unreadable: z.array(text).check(z.maxLength(10)),
 });
 export type LinksReplaced = z.infer<typeof linksReplaced>;
 

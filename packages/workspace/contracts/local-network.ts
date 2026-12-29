@@ -1,6 +1,6 @@
 import type { engineRequest, JoinCode } from '@conduit/protocol/network/identity';
 import type { NetworkResult } from '@conduit/protocol/network/result';
-import type { z } from 'zod';
+import type * as z from '@conduit/protocol/zod-mini';
 
 export type LocalNetworkState = { removalWarning?: string } & (
   | {

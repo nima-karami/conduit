@@ -1,4 +1,8 @@
 const LINUX_STANDARD_SCENES = new Set([
+  'background-mist',
+  'background-dunes',
+  'background-star-trails',
+  'background-paper',
   'dropdowns',
   'sidebar-session-tree',
   'terminal-unsent',
@@ -43,7 +47,7 @@ export const LOADING_SCENES = [
   'loading-changes',
   'loading-folders',
   'loading-settings',
-  'loading-dialog',
+  'loading-terminal',
   'loading-rows',
   'start-waiting',
   'start-panels',

@@ -6,7 +6,7 @@
  * Two launches share ONE user-data dir (like editor-tabs-persist.e2e.mjs):
  *   1. Open a session in a temp git repo with commits, open the History tab from the git
  *      indicator, select a commit to reveal the detail pane (defaults to 300px), drag the
- *      `.gh__resizer` seam UP to enlarge it, and confirm the live height grew. Close the app
+ *      "Resize commit detail" separator UP to enlarge it, and confirm the live height grew. Close the app
  *      (settings flush-on-unload persists historyDetailHeight).
  *   2. Relaunch on the SAME user-data dir. Open the History tab fresh, select a commit, and
  *      assert the detail pane seeds at the dragged height — NOT the 300px default.
@@ -109,12 +109,10 @@ try {
   assert(Math.abs(startH - 300) < 2, `expected the first-run detail height ~300, got ${startH}`);
 
   // Drag the seam UP to enlarge the detail pane (it sits below the resizer; moving the seam up
-  // grows it). Window-level pointer listeners drive the resize; release persists the height.
-  const box = await page1.evaluate(() => {
-    const r = document.querySelector('.gh__resizer')?.getBoundingClientRect();
-    return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
-  });
-  assert(box, 'no .gh__resizer to drag');
+  // grows it). The separator captures the pointer; release persists the height.
+  const seam = await page1.getByRole('separator', { name: 'Resize commit detail' }).boundingBox();
+  assert(seam, 'no commit detail separator to drag');
+  const box = { x: seam.x + seam.width / 2, y: seam.y + seam.height / 2 };
   await page1.mouse.move(box.x, box.y);
   await page1.mouse.down();
   await page1.mouse.move(box.x, box.y - 60, { steps: 6 });

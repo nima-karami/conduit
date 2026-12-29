@@ -16,6 +16,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { callsOn, isBrowserShell, personAsks, subscribe } from '../bridge';
+import { Counted } from '../components/count-badge';
 import { Popover } from '../components/popover';
 import { pressedAfresh } from '../components/pressed-afresh';
 import { mapShape } from '../host/qualify-message';
@@ -249,17 +250,11 @@ export function NeedsYou({
         onMouseDown={(e) => pressedAfresh(e.currentTarget)}
         onClick={() => onOpenChange(!open)}
       >
-        <span ref={bellMark} className="needs-bell__mark">
-          <Bell size={15} aria-hidden />
-        </span>
-        {count > 0 && (
-          <span
-            className={`topbar__badge${urgent ? ' topbar__badge--urgent' : ''}`}
-            aria-hidden="true"
-          >
-            {count > 99 ? '99+' : count}
+        <Counted count={count} urgent={urgent}>
+          <span ref={bellMark} className="needs-bell__mark">
+            <Bell size={15} aria-hidden />
           </span>
-        )}
+        </Counted>
         {dot && <span className="needs-bell__dot" aria-hidden="true" />}
       </button>
       {anchor && (

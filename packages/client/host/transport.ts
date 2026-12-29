@@ -17,6 +17,7 @@ import { awaited, documentReadKey, noAnswer } from '@conduit/workspace/contracts
 import { sentBy } from '@conduit/workspace/contracts/sent-by';
 import { reviewWriteId } from '@conduit/workspace/contracts/workbench-replies';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
+import { reportFileBytes } from '../files/file-progress';
 import { refuseAction } from './browser-actions';
 import { machineBack, machineStatus } from './machine-store';
 import {
@@ -611,6 +612,7 @@ export function createTransport({
         left: (message, connection) => left?.(machine, message, connection),
         owner: () => owner?.(machine) ?? false,
         progress: (path) => readOf(machine, path).request?.goesOn(),
+        loaded: (path, bytes) => reportFileBytes(qualify(machine, path), bytes),
         emit(event) {
           const shown = owner?.(machine) ? event : unobtrusive(event);
           if (shown) emit(qualifyMessage(machine, shown), machine);

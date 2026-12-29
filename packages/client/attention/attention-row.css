@@ -98,12 +98,12 @@
   pointer-events: auto;
 }
 @media (hover: hover) and (min-width: 600px) {
-  .attention-row:has(.attention-row__actions):is(:hover, :focus-within) .attention-row__time {
+  .attention-row:has(> .attention-row__actions):is(:hover, :focus-within) .attention-row__time {
     visibility: hidden;
   }
 }
 @media (hover: none), (max-width: 599px) {
-  .attention-row:not(:has(.attention-row__actions)) .attention-row__time {
+  .attention-row:not(:has(> .attention-row__actions)) .attention-row__time {
     margin-inline-end: calc(44px + 8px);
   }
   .attention-row__mark {

@@ -6,7 +6,6 @@ import {
   libraryCopyRequests,
   libraryMachineRequests,
 } from '@conduit/workspace/contracts/client-host';
-import { z } from 'zod';
 import { RpcFault } from '../transport/pipe';
 import { type ClientPart, parsed } from './part';
 
@@ -30,8 +29,8 @@ export function createLibraryPart(
   // Kept for the client's life: a preview and its confirmation belong together.
   const calls = library?.(who);
   async function run<K extends Name>(name: K, args: unknown[]) {
-    const schema: z.ZodType<object> = requests[name];
-    const [request] = parsed(z.tuple([schema]), args);
+    if (args.length !== 1) throw new RpcFault('invalid', 'Invalid workbench arguments');
+    const request = parsed(requests[name], args[0]);
     if (!calls) throw new RpcFault('unavailable', 'Sign in to use Library.');
     const checked =
       'root' in request && typeof request.root === 'string'

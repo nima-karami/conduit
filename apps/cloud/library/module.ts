@@ -34,7 +34,7 @@ type Route = keyof typeof libraryRoutes;
 type Params = { network: string; id?: string; n?: number };
 const params = z.strictObject({
   network: id,
-  id: id.optional(),
+  id: z.optional(id),
   n: z.coerce.number().int().nonnegative().optional(),
 });
 async function dispatch(

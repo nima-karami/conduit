@@ -41,7 +41,10 @@ describe('a theme added to the registry', () => {
 
   it('keeps the colour picked in the other mode of its family', () => {
     expect(coerceThemeOptions(picked)).toEqual(picked);
-    expect(themeOptionValues(themeById(day.id), picked)).toEqual({ colour: 'ember' });
+    expect(themeOptionValues(themeById(day.id), picked)).toEqual({
+      background: 'liquid-night',
+      colour: 'ember',
+    });
   });
 
   it('reaches <html> as attributes its theme.css selects on', () => {

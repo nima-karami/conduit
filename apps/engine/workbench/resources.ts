@@ -6,7 +6,7 @@ import type {
   Resource,
 } from '@conduit/protocol/network/access';
 import type { FieldKind } from '@conduit/workspace/contracts/client-host';
-import { findRequest } from '@conduit/workspace/contracts/find';
+import { type FindRequest, findRequest } from '@conduit/workspace/contracts/find';
 import { CALL_RULES, HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import { split } from '@conduit/workspace/contracts/machine-id';
 import { parseLspMessage } from '@conduit/workspace/lsp-protocol';
@@ -45,6 +45,7 @@ function textsOf(value: unknown): string[] {
   return list.every(isText) ? list : deny();
 }
 const one = <T extends z.ZodType>(schema: T) => z.tuple([schema]);
+const findArgs = one(z.custom<FindRequest>((arg) => findRequest.safeParse(arg).success));
 
 /** The ids and paths in the arguments of each call that acts on a session's files. */
 const callValues: Record<string, (args: unknown[]) => Values> = {
@@ -74,7 +75,7 @@ const callValues: Record<string, (args: unknown[]) => Values> = {
   pasteFiles: (args) => ({ session: [z.tuple([text]).rest(z.unknown()).parse(args)[0]] }),
   previewOrigin: (args) => ({ path: [one(text).parse(args)[0]] }),
   find(args) {
-    const [q] = one(findRequest).parse(args);
+    const [q] = findArgs.parse(args);
     // Without a session it names nothing: the handler goes over only those this client is shown.
     return q.do === 'start' && q.query.session ? { session: [q.query.session] } : {};
   },

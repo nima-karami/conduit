@@ -6,15 +6,21 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Four more animated backgrounds: Mist on the ridges, Night dunes, Star trails and Paper lantern. Choose one in **Settings > Appearance > Background**, each in its own colours.
+
+- Search in the top bar also finds text in files and in terminals, and agents and files on your other machines. Start with a sign to search one kind: `@` agents, `/` files, `#` text in files, `$` terminals, `>` commands, and `~` before any of them for one machine only. Clearing a terminal empties only your own view of it, so people you share the agent with can still find and see that text.
+
 ### Changed
 
 - The bell lists what needs you first, with unread news below it. Turn on History to see read conversations and answered requests. Use Mark all read in the bell or Messages, with five seconds to undo.
 - Messages puts New message and the Unread, Urgent and This agent filters above the list. Open the menu on a row to snooze or mute it where your machine supports it.
+- While a terminal connects, still water in the shape of its lines shows where the output will appear.
+- While a folder or a list of changes loads for the first time, its heading fills with water, and the rows then slide out from under it. While a file opens from another machine, the bar with its name does the same, and says how much of a large picture or PDF has arrived.
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
-
-### Added
-
-- Search in the top bar also finds text in files and in terminals, and agents and files on your other machines. Start with a sign to search one kind: `@` agents, `/` files, `#` text in files, `$` terminals, `>` commands, and `~` before any of them for one machine only. Clearing a terminal empties only your own view of it, so people you share the agent with can still find and see that text.
+- Numbers on the bell and on the Changes and Messages buttons sit on the icon's corner and stop at **99+**. A screen reader reads the number as part of the button's name.
+- The edges you drag (the side panels, two editors and History) look and behave the same. They light up near the pointer, work with the keyboard, and go back to their default size on a double-click. Escape cancels a drag, and dragging a side panel well under its smallest width closes it.
 
 ### Fixed
 

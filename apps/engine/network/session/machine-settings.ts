@@ -11,7 +11,7 @@ import {
 } from '@conduit/workspace/contracts/machine-settings';
 import { z } from 'zod';
 
-const saved = machineSettings.pick({ name: true, remoteAccess: true });
+const saved = z.strictObject(machineSettings.shape).pick({ name: true, remoteAccess: true });
 const invalid = { ok: false, error: 'invalid' } as const;
 const refused = { ok: false, error: 'no_access' } as const;
 const unsupported = { ok: false, error: 'machine_needs_update' } as const;
@@ -44,7 +44,7 @@ export function createMachineSettings(o: Options) {
     } catch (error) {
       // Only a new profile defaults to enabled. A damaged file must not undo a previous opt-out.
       const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-      return { name: saved.shape.name.catch('Engine').parse(o.name), remoteAccess: missing };
+      return { name: z.catch(saved.shape.name, 'Engine').parse(o.name), remoteAccess: missing };
     }
   }
   let value = load();

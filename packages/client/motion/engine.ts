@@ -16,7 +16,7 @@ import { Travel } from './travel';
 const MAX_STEP_S = 0.05;
 
 /** A panel being dragged wider follows the pointer, and nothing else. */
-const beingDragged = () => !!document.querySelector('body.resizing, [data-resizing]');
+const beingDragged = () => document.documentElement.dataset.dividing !== undefined;
 
 const change = (layer: Layer, next: ReadonlyMap<string, Found>) => layer.change(next);
 const leave = (layer: Layer, surface: Surface) => layer.leaving(surface);
