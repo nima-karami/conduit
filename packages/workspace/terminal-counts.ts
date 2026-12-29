@@ -18,10 +18,6 @@ const PIECE_SEQUENCES = 32;
 const PIECE_LENGTH = 4096;
 /** A repeat of more characters than this is work enough for a piece of its own. */
 const LONG_REPEAT = 1000;
-/** Characters in one cell, marks included, up to which any repeat of it is written. */
-const SHORT_CELL = 8;
-/** Characters a repeat of a longer cell may write. */
-const LONG_CELL_REPEAT = 2000;
 
 const ESC = 0x1b;
 const CSI = 0x9b;
@@ -38,8 +34,13 @@ const IGNORE = 5;
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 /** The count to send in place of `count`, with the same screen, cursor and history after it. */
-function sameAs(final: string, count: number, size: TerminalSize, tallest: number): number {
-  const { rows, scrollback } = size;
+export function usefulCount(
+  final: string,
+  count: number,
+  /** `lines`: the most the terminal can hold, history included. */
+  size: { cols: number; rows: number; lines: number },
+): number {
+  const { rows, lines } = size;
   // xterm has no terminal narrower than this, whatever it is asked for.
   const cols = Math.max(size.cols, 2);
   // A cursor at the last (or first) tab stop stays there.
@@ -48,8 +49,7 @@ function sameAs(final: string, count: number, size: TerminalSize, tallest: numbe
   if (final !== 'b') return Math.min(count, rows);
   // A repeat also writes history. Once that and the screen are full of the character, only the place
   // in the line is left of the count. A line holds cols or floor(cols / 2) of them.
-  // xterm's second screen can keep as many lines as the terminal ever had rows.
-  const full = (Math.max(rows + scrollback, tallest) + 2) * cols;
+  const full = (lines + 2) * cols;
   const half = Math.max(1, Math.floor(cols / 2));
   const cycle = (cols / gcd(cols, half)) * half;
   return count < full + cycle ? count : full + ((count - full) % cycle);
@@ -128,7 +128,9 @@ export function createCountCap(start: TerminalSize): CountCap {
         if (state !== IGNORE && plain) {
           const final = chunk[i] as string;
           if ('bILMSTZ'.includes(final)) {
-            const same = sameAs(final, count, size, tallest);
+            // xterm's second screen can keep as many lines as the terminal ever had rows.
+            const lines = Math.max(size.rows + size.scrollback, tallest);
+            const same = usefulCount(final, count, { ...size, lines });
             // Ends this piece at the next sequence.
             if (final === 'b' && same > LONG_REPEAT) sequences = PIECE_SEQUENCES;
             if (same < count) {
@@ -171,37 +173,4 @@ export function createCountCap(start: TerminalSize): CountCap {
 /** `createCountCap` for output that is all there at once. */
 export function capCounts(text: string, size: TerminalSize): string[] {
   return createCountCap(size).cap(text);
-}
-
-interface Cells {
-  parser: {
-    registerCsiHandler(
-      id: { final: string },
-      handler: (params: (number | number[])[]) => boolean,
-    ): unknown;
-  };
-  buffer: {
-    active: {
-      baseY: number;
-      cursorX: number;
-      cursorY: number;
-      getLine(y: number): { getCell(x: number): { getChars(): string } | undefined } | undefined;
-    };
-  };
-}
-
-/**
- * A repeat copies whole cells, so its count alone does not bound the work: next to an over-long cell
- * a large one is left out, and there the screen differs on purpose.
- */
-export function refuseHugeRepeats(term: Cells): void {
-  term.parser.registerCsiHandler({ final: 'b' }, ([count]) => {
-    const buffer = term.buffer.active;
-    const line = buffer.getLine(buffer.baseY + buffer.cursorY);
-    // Which of these xterm repeats depends on the width of the last character, which it keeps to itself.
-    const longest = Math.max(
-      ...[-2, -1, 0].map((at) => line?.getCell(buffer.cursorX + at)?.getChars().length ?? 0),
-    );
-    return longest > SHORT_CELL && longest * Math.max(Number(count), 1) > LONG_CELL_REPEAT;
-  });
 }

@@ -4,7 +4,8 @@ import {
   STYLE_PLAIN,
 } from '@conduit/workspace/conduit-mcp/screen-verdict';
 import { keepSecondScreenInSize, lacksLines } from '@conduit/workspace/second-screen';
-import { createCountCap, refuseHugeRepeats } from '@conduit/workspace/terminal-counts';
+import { createCountCap } from '@conduit/workspace/terminal-counts';
+import { boundTerminalMemory } from '@conduit/workspace/terminal-memory';
 import { type IBufferLine, Terminal } from '@xterm/headless';
 
 /** Spec §2.4 D6: a lazy model replays this much of the output it missed. */
@@ -157,7 +158,7 @@ export function createSessionScreens(
     tailBytes?: number;
     /** A resize broke this session's model, which is gone: only a full paint makes a right one. */
     onBroken?(sessionId: string): void;
-    /** This xterm is built differently, so its second screen isn't kept in size. */
+    /** This xterm is built differently, so its second screen isn't kept in size or its memory isn't bounded. */
     onUnknownXterm?(): void;
   } = {},
 ): SessionScreens {
@@ -224,7 +225,9 @@ export function createSessionScreens(
       dispose(sessionId);
       const size = seed?.size ?? { cols, rows };
       const term = new Terminal({ ...size, allowProposedApi: true, scrollback });
-      refuseHugeRepeats(term);
+      if (boundTerminalMemory(term) === 'unknown') opts.onUnknownXterm?.();
+      // Nobody clicks a link in a model, so it keeps none.
+      term.parser.registerOscHandler(8, () => true);
       terms.set(sessionId, term);
       const input = modelInput(sessionId, term, size);
       inputs.set(term, input);

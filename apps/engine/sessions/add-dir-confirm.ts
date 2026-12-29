@@ -21,7 +21,7 @@ const LINES: ReadonlyArray<readonly [string, AddDirOutcome]> = [
 ];
 const RESULT_MARK = '\u23BF';
 
-/** Longer than any line above with a 260-character path in it. */
+/** Longer than any line above with a 260-character path in it, and than any sequence claude sends. */
 const TEXT_CARRY = 1024;
 
 export interface AddDirScanState {
@@ -125,7 +125,10 @@ export function scanAddDirOutput(
   }
   const rest = text.slice(consumed);
   return {
-    state: { text: rest.length > TEXT_CARRY ? rest.slice(-TEXT_CARRY) : rest, raw },
+    state: {
+      text: rest.length > TEXT_CARRY ? rest.slice(-TEXT_CARRY) : rest,
+      raw: raw.length > TEXT_CARRY ? '' : raw,
+    },
     matches,
   };
 }
