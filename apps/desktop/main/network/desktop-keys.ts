@@ -143,6 +143,7 @@ export function createDesktopKeys({
       // Only a sign-in that is finished replaces a key that can't be read.
       const current = memory ?? (await read(file).catch(() => undefined));
       if (current?.id) throw Error('Already signed in');
+      // One that was begun and can't be read is begun again.
       const begun = pending ?? (await read(pendingFile).catch(() => undefined));
       const keys = begun ?? { sign: await generate('ECDSA'), encrypt: await generate('ECDH') };
       if (!begun && !(await save(pendingFile, keys))) pending = keys;
@@ -159,9 +160,10 @@ export function createDesktopKeys({
       const keys = await importPair(begun);
       const adopted = { ...begun, id };
       memory = (await save(file, adopted)) ? undefined : adopted;
-      // Signed in by now. What is left over is cleared by the next sign-out.
-      await discard().catch(() => {});
-      await clearBackups().catch(() => {});
+      await discard()
+        .then(clearBackups)
+        // Signed in by now. What is left over is cleared by the next sign-out.
+        .catch(() => {});
       return { id, ...keys };
     },
     async clear() {

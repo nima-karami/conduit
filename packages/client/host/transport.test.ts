@@ -1,5 +1,6 @@
 import { type Channel, ChannelClosed, createChannels } from '@conduit/protocol/network/channel';
 import type { NetworkEvent } from '@conduit/protocol/network/directory';
+import { networkErrorCode } from '@conduit/protocol/network/result';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import type { WebviewToHost } from '@conduit/workspace/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -3024,4 +3025,39 @@ it('asks only a machine that is connected and can for a tree, and never connects
   expect(s.emit.mock.calls.map(([message]) => message.type)).not.toContain('error');
   expect(s.emit.mock.calls.map(([message]) => message.type)).not.toContain('fileDiff');
   s.transport.close();
+});
+
+describe('a code that is answered once and never again', () => {
+  // The machine speaks for its own agent, and with the last one the terminal is still attached.
+  const says = networkErrorCode.options.filter(
+    (code) => code !== 'session_ended' && code !== 'controlled_by_other',
+  );
+  it.each(says)(
+    '%s: the terminal and the workbench come back, and nothing is lost',
+    async (code) => {
+      vi.useFakeTimers();
+      const s = setup();
+      letsIn(s);
+      s.transport.refresh(shared());
+      s.transport.post({ type: 'visible', ids: [sessionId] });
+      s.transport.post({ ...start, sessionId });
+      await vi.advanceTimersByTimeAsync(1);
+      const [, workbench] = s.received.mock.calls.find(([m]) => m.post) ?? [];
+      const [, terminal] = s.received.mock.calls.find(([m]) => m.t === 'attach') ?? [];
+      silent(s);
+      s.transport.post({ type: 'term:input', sessionId, data: 'kept' });
+      await vi.advanceTimersByTimeAsync(1);
+      s.received.mockClear();
+      letsIn(s);
+      terminal.close(code);
+      workbench.close(code);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      const asked = s.received.mock.calls.map(([m]) => m.t ?? m.post?.type);
+      expect(asked).toEqual(expect.arrayContaining(['attach', 'visible']));
+      expect(unsent(s).join('')).toBe('kept');
+      expect(s.closeViews).not.toHaveBeenCalled();
+      expect(s.closeSession).not.toHaveBeenCalled();
+      s.transport.close();
+    },
+  );
 });

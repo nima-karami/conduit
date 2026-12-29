@@ -831,9 +831,10 @@ export function createRemoteCalls(raw: Invoke): HostCalls {
       } catch (error) {
         const why = failure(error);
         const code =
-          why === 'no_access' || why === 'session_ended' || why === 'signed_out'
+          why === 'no_access' || why === 'session_ended'
             ? 'access'
             : why === 'machine_offline' ||
+                why === 'signed_out' ||
                 why === 'cloud_unreachable' ||
                 why === 'remote_off' ||
                 why === 'timeout' ||

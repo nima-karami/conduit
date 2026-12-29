@@ -60,7 +60,7 @@ const READ_MS = 30_000;
 const HEARD_MS = 30_000;
 const HEARD_PAUSE_MS = 4000;
 /** An update takes a person or a restart, and most often shows as the machine going away and coming back. */
-const NEEDS_UPDATE_RETRY_MS = 5 * 60_000;
+const SLOW_RETRY_MS = 5 * 60_000;
 const ATTACH_MS = 30_000;
 const READS = new Set<WebviewToHost['type']>(['readFile', 'readDir', 'readDiff']);
 /** The rules of these are for this computer. A terminal's own channel also wants the right to type for a new size. */
@@ -410,6 +410,11 @@ export function createTransport({
       }, delay),
     );
   }
+  function scheduleSlowly(key: string, queue: Set<string>) {
+    if (timers.has(key)) return;
+    delays.set(key, SLOW_RETRY_MS);
+    schedule(key, queue, SLOW_RETRY_MS);
+  }
   /** Since when a machine that lets the person in has refused one terminal. */
   const refusedAlone = new Map<string, number>();
   function stopTerminal(key: string) {
@@ -595,6 +600,9 @@ export function createTransport({
               endSession(machine, id, event.error);
             else if (finality(event.error, 'call') === 'passing' && starts.has(key))
               schedule(key, terminalRetry);
+            // With `controlled_by_other` it is still attached.
+            else if (event.error !== 'controlled_by_other' && starts.has(key))
+              scheduleSlowly(key, terminalRetry);
           }
           terminal?.(
             key,
@@ -637,8 +645,7 @@ export function createTransport({
             cancel(machine);
             retry.delete(machine);
             if (!hasWorkbenchDemand(machine)) return;
-            delays.set(machine, NEEDS_UPDATE_RETRY_MS);
-            schedule(machine, retry, NEEDS_UPDATE_RETRY_MS);
+            scheduleSlowly(machine, retry);
             return;
           }
           if (!wasOpening || hasWorkbenchDemand(machine)) schedule(machine, retry);
