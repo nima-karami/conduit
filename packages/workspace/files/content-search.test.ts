@@ -113,11 +113,12 @@ describe('globMatcher', () => {
     expect(globMatcher(glob).test(path)).toBe(matches);
   });
 
-  it('answers a pattern of many pairs on a long path soon', () => {
-    const long = 'a'.repeat(100);
+  it('answers a long pattern on a long path soon', () => {
+    const path = 'part-'.repeat(60);
     const start = performance.now();
-    expect(globMatcher(`${'*a'.repeat(5)}*!`).test(long)).toBe(false);
-    expect(globMatcher(`${'*a'.repeat(5)}*`).test(long)).toBe(true);
+    expect(globMatcher(`${'*part-'.repeat(30)}*`).test(path)).toBe(true);
+    expect(globMatcher(`${'*part-'.repeat(30)}*.ts`).test(path)).toBe(false);
+    expect(globMatcher(`${'*part?'.repeat(30)}*.ts`).test(path)).toBe(false);
     expect(performance.now() - start).toBeLessThan(1000);
   });
 });

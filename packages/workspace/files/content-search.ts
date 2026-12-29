@@ -211,8 +211,8 @@ function partsMatch(parts: readonly string[], path: string): boolean {
 
 /**
  * A matcher for one glob over a whole forward-slash, project-relative path: `*` is any run, `/` included, `?` is one
- * character, neither takes a line break, and everything else is itself. No regular expression: one backtracks over
- * several `*` without bound, and this runs on the engine's loop.
+ * character, neither takes a line break, and everything else is itself. Matched by hand and not by an expression, so
+ * that the time follows the length of the pattern and the path: this runs on the engine's loop.
  */
 export function globMatcher(glob: string): GlobMatcher {
   const pattern = glob.trim();
