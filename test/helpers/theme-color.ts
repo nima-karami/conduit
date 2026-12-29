@@ -1,4 +1,4 @@
-import { THEMES } from '../../packages/workspace/themes/registry';
+import { THEMES, type ThemeOption } from '../../packages/workspace/themes/registry';
 import { readStyles } from './styles';
 
 /**
@@ -48,25 +48,40 @@ export function blockCount(selector: string): number {
 const ROOT = tokensFor(':root');
 
 /**
- * :root carries the default theme, so a theme block only states what it changes, and an option's
- * choice what it changes on top of that.
+ * :root carries the default theme, so a theme block only states what it changes, and a set of picks
+ * what it changes on top of that.
  */
 export function theme(id: string, options: Record<string, string> = {}): Record<string, string> {
   const own = `:root[data-theme="${id}"]`;
-  const picked = Object.entries(options).map(
-    ([key, choice]) => `${own}[data-opt-${key}="${choice}"]`,
-  );
-  const blocks = [own, ...picked].filter((selector) => blockCount(selector) > 0).map(tokensFor);
+  const picked = Object.entries(options).map(([key, choice]) => `[data-opt-${key}="${choice}"]`);
+  const blocks = [own, own + picked.join('')]
+    .filter((selector) => blockCount(selector) > 0)
+    .map(tokensFor);
   return Object.assign({ ...ROOT }, ...blocks);
+}
+
+/** Every set of picks the options allow, with the ones a choice brings. */
+function looks(options: readonly ThemeOption[]): Record<string, string>[] {
+  return options.reduce<Record<string, string>[]>(
+    (sets, option) =>
+      sets.flatMap((set) =>
+        option.choices.flatMap((choice) =>
+          looks(choice.options ?? []).map((inner) => ({
+            ...set,
+            [option.id]: choice.id,
+            ...inner,
+          })),
+        ),
+      ),
+    [{}],
+  );
 }
 
 /** Every theme in every choice of its options: what a contrast check has to cover. */
 export const VARIANTS = THEMES.flatMap((t) => {
-  const choices = t.options.flatMap((option) =>
-    option.choices.map((choice) => ({ [option.id]: choice.id })),
-  );
-  return (choices.length ? choices : [{}]).map((options) => ({
+  return looks(t.options).map((options) => ({
     id: t.id,
+    options,
     name: [t.id, ...Object.values(options)].join(' '),
     tokens: theme(t.id, options),
   }));

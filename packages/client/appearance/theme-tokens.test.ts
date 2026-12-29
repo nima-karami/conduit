@@ -11,7 +11,7 @@ import {
   VARIANTS,
 } from '../../../test/helpers/theme-color';
 import { DEFAULT_SETTINGS } from '../../workspace/settings';
-import { DEFAULT_THEME, THEMES } from '../../workspace/themes/registry';
+import { DEFAULT_THEME, THEMES, themeById, themePicks } from '../../workspace/themes/registry';
 import { coupleThemeDefaults, MONO_FONTS, UI_FONTS } from './themes';
 
 /**
@@ -137,13 +137,13 @@ describe('theme registry', () => {
   });
 
   it('paints each choice of an option in the colour its swatch shows', () => {
-    for (const t of THEMES) {
-      for (const option of t.options) {
-        for (const choice of option.choices) {
-          const tokens = theme(t.id, { [option.id]: choice.id });
-          expect(resolve(tokens, '--accent-fill'), choice.id).toBe(choice.swatch);
-        }
-      }
+    for (const { id, name, options, tokens } of VARIANTS) {
+      const picks = themePicks(themeById(id), { [themeById(id).family]: options });
+      const background = picks.find(({ option }) => option.id === 'background')?.value;
+      const colours = picks.find(({ option }) => option.id === 'colour')?.option.choices;
+      const swatch = colours?.find((choice) => choice.id === options.colour)?.swatch;
+      expect(background, name).toBe(options.background);
+      expect(resolve(tokens, '--accent-fill'), name).toBe(swatch);
     }
   });
 });

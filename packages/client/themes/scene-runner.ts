@@ -23,6 +23,7 @@ export function createSceneRunner(
   let resized = true;
   let changed = true;
   let running = false;
+  let snap = false;
   let visible = false;
   let state: SceneState = { options: {}, still: false };
   let over = false;
@@ -66,7 +67,7 @@ export function createSceneRunner(
     timer = undefined;
     if (!scene || !canvas) return;
     const now = performance.now();
-    const moving = running && !state.still;
+    const moving = running && !state.still && !snap;
     if (moving && movedAt !== null) seconds += Math.min((now - movedAt) / 1000, MAX_STEP_S);
     movedAt = moving ? now : null;
     drawnAt = now;
@@ -78,7 +79,12 @@ export function createSceneRunner(
         scene.resize(size.width, size.height);
       }
       resized = changed = false;
-      scene.draw(seconds);
+      // Where nothing may move, the picture is the scene's chosen moment, not where it stopped.
+      scene.draw(state.still || snap ? 0 : seconds);
+      if (snap) {
+        snap = false;
+        if (running) apply();
+      }
     } catch (error) {
       fail(error);
       return;
@@ -89,14 +95,14 @@ export function createSceneRunner(
   }
 
   // A single frame has no later ones to ease over, so it takes the new state at once.
-  const apply = () => scene?.update(running ? state : { ...state, still: true });
+  const apply = () => scene?.update(running && !snap ? state : { ...state, still: true });
 
   function start(message: Extract<ToScene, { type: 'start' }>) {
     canvas = message.canvas;
     size = { width: message.width, height: message.height };
     ({ running, visible, state } = message);
     gl = openContext(canvas, false, () => off('context lost', true));
-    scene = scenes[message.themeId](gl, message.state);
+    scene = scenes[message.themeId](gl, running ? state : { ...state, still: true });
     schedule();
   }
 
@@ -117,6 +123,7 @@ export function createSceneRunner(
         case 'state':
           state = message.state;
           changed = true;
+          if (!running) snap = true;
           apply();
           halt();
           schedule();
@@ -125,7 +132,8 @@ export function createSceneRunner(
           ({ running, visible } = message);
           // The time spent paused is not the picture's time.
           movedAt = null;
-          if (!running && changed) apply();
+          if (scene && !scene.settled()) changed = true;
+          apply();
           halt();
           schedule();
           break;

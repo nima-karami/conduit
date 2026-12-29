@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Four more animated backgrounds: Mist on the ridges, Night dunes, Star trails and Paper lantern. Choose one in **Settings > Appearance > Background**, each in its own colours.
+
 ### Changed
 
 - While a terminal connects, still water in the shape of its lines shows where the output will appear.

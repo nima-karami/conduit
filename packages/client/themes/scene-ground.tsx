@@ -1,6 +1,6 @@
 import { type CSSProperties, type JSX, useEffect, useLayoutEffect, useRef } from 'react';
 import { onDemand, useOnDemand } from '../on-demand';
-import { hasScene, type SceneThemeId } from './scene';
+import { hasScene, type SceneThemeId, stillName } from './scene';
 import type { SceneHandle, SceneProps } from './scene-host';
 
 // Only themes with a scene pay for it.
@@ -44,5 +44,5 @@ function Ground({ themeId, options }: SceneProps & { themeId: SceneThemeId }) {
     };
   }, [loaded, themeId]);
 
-  return <div ref={ground} aria-hidden="true" style={GROUND} />;
+  return <div ref={ground} aria-hidden="true" data-still={stillName(options)} style={GROUND} />;
 }
