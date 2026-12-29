@@ -144,6 +144,10 @@ export function createNetworkStore(
     );
     await refresh();
   }
+  /** One made while this was on its way wins. */
+  function keepUnsaved(change: Partial<Preferences>) {
+    unsaved = { ...change, ...unsaved };
+  }
   async function save(signal: AbortSignal) {
     if (saving) return;
     saving = true;
@@ -157,8 +161,7 @@ export function createNetworkStore(
           preferences = result.value;
           cache?.save(preferences);
         } else if (['passing', 'slow'].includes(finality(result.error, 'call'))) {
-          // A newer choice wins.
-          unsaved = { ...change, ...unsaved };
+          keepUnsaved(change);
           clearTimeout(saveAgain);
           saveAgain = setTimeout(() => void save(signal), SAVE_AGAIN_MS);
           return notify();
