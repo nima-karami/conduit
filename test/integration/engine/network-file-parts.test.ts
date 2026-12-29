@@ -23,8 +23,12 @@ async function openedThere(as: 'owner' | 'guest' = 'owner') {
   onTestFinished(() => peer.close());
   await vi.waitFor(() => expect(peer.state()).toBe('online'), soon);
   const heard: HostToWebview[] = [];
+  let onChange = (_path: string) => {};
   const session = createRemoteSession(machine, peer, {
-    emit: (message) => heard.push(message),
+    emit(message) {
+      heard.push(message);
+      if (message.type === 'fileChanged') onChange(message.path);
+    },
     owner: () => as === 'owner',
     workbench() {},
     end() {},
@@ -36,7 +40,10 @@ async function openedThere(as: 'owner' | 'guest' = 'owner') {
   await vi.waitFor(() => expect(heard.map(({ type }) => type)).toContain('state'), soon);
   const docs = (): FileContentDTO[] =>
     heard.flatMap((message) => (message.type === 'fileContent' ? [message.doc] : []));
-  return { host, session, docs };
+  const changed = (listen: typeof onChange) => {
+    onChange = listen;
+  };
+  return { host, session, docs, changed };
 }
 
 it.each(['owner', 'guest'] as const)(
@@ -60,3 +67,18 @@ it.each(['owner', 'guest'] as const)(
     expect(same).toBe(true);
   },
 );
+
+it('shows an image that is written again and again', async () => {
+  const { host, session, docs, changed } = await openedThere();
+  const image = join(host.work, 'plot.png');
+  const write = (fill: number) => writeFileSync(image, Buffer.alloc(6 * 1024 * 1024, fill));
+  write(0);
+  host.cloud.delayRelay(100);
+  changed((path) => session.post({ type: 'readFile', path, auto: true }));
+  session.post({ type: 'readFile', path: image });
+  session.post({ type: 'watchFiles', paths: [image] });
+  let last = 0;
+  const writing = setInterval(() => write(++last % 250), 500);
+  onTestFinished(() => clearInterval(writing));
+  await vi.waitFor(() => expect(docs().length).toBeGreaterThan(1), { ...soon, timeout: 12_000 });
+}, 30_000);

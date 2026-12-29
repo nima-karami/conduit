@@ -155,10 +155,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     read: (request) => invoke('readFileChunk', [request], PART_MS),
     progress: (path) => sink.progress?.(path),
     done: (message) => sink.emit(message),
-    reread: (path, { auto, parts }) =>
-      send({
-        post: { type: 'readFile', path, ...(auto && { auto }), ...(parts && { parts }) },
-      }),
+    whole: (path, auto) => send({ post: { type: 'readFile', path, ...(auto && { auto }) } }),
   });
   type ReadFile = Extract<WebviewToHost, { type: 'readFile' }>;
   /** Images asked for on a new connection before its list came. Null once it has, or when none is on its way. */

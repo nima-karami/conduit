@@ -23,9 +23,9 @@ machine was on its way waited for all of it: 2.1 s on a 20 ms trip, 3.9 s on a 2
 2. What a person opened goes before what the app reads again by itself, and of that the file opened last. Opened again while
    it loads, a file goes on where it was.
 3. A smaller file, any other kind of file and a file on this computer open exactly as before.
-4. All parts are from one version of the file. When it changes on the way, it is asked for in parts once more. When it changes
-   again, loses its access, or a part fails or comes short, it is read whole, as before. That also gives the reason when it
-   can't be read.
+4. All parts are from one version of the file. When it changes on the way, loses its access, or a part fails or comes short, it
+   is read whole, as before, until one such read has come. An image that is written again and again would never come in parts.
+   Reading it whole also gives the reason when it can't be read.
 5. A closed tab ends the load of a file a person opened, also before its first part. A newer picture of an open file goes on
    while another agent is shown: the machine counts it as read and won't tell of it again.
 6. A lost connection ends it. On the next one the app asks again, once the list of agents has come, as that says whether the
@@ -72,3 +72,10 @@ less than a second.
 **The extra time.** One trip is the answer that starts it. The rest, up to 0.7 s for 24 MB, is not explained. It is not the
 reading: without a network, whole and in parts take the same 0.2 s. It is not the number at once: 12 and 16 gave the same
 times, and a click then waited 0.3 to 0.6 s.
+
+## 5. Known limits
+
+- On a trip of more than 2 s the app asks for one part at a time, so a large file is slow there.
+- A newer picture of an open file goes on loading also when its tab is really closed: the app can't tell that from another
+  agent being shown.
+- While a file that changed on the way is read whole, a click waits for all of it, as before.
