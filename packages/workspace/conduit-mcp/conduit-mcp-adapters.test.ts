@@ -97,8 +97,14 @@ describe('Codex questions block notices', () => {
   });
 
   it('allows notices when ordinary output contains words from the question screens', () => {
-    const lines = ['  Question 1/2', '  press enter to submit', '  API key', '› '];
-    expect(screenVerdict(codex, snap(lines, 3))).toBe('empty-input');
+    const lines = [
+      '  Question 1/2 is about names',
+      'See Question 1/2',
+      '  press enter to submit',
+      '  API key',
+      '› ',
+    ];
+    expect(screenVerdict(codex, snap(lines, 4))).toBe('empty-input');
   });
 });
 

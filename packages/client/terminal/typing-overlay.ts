@@ -136,14 +136,14 @@ export function bindTypingOverlay(
   let viewportY = 0;
   function look() {
     const { cols, rows } = term;
-    const at = cursorLine(term);
+    const input = prompt();
+    const at = rows < (input?.row?.minPredictionRows ?? 0) ? null : cursorLine(term);
     viewportY = term.buffer.active.viewportY;
     if (!at) {
       line = null;
       return;
     }
     const rowAt = rowViews(term);
-    const input = prompt();
     const agentBox = cursorInInputBox(rowAt, at, { cols, rows, prompt: input });
     line =
       agentBox || !hasBlockingScreen(rowAt, viewportY, viewportY + rows, input?.blocking)

@@ -41,7 +41,8 @@ above other traffic between two machines.
 5. **What was typed never goes back while the program is only late.** Letters go when the program shows something else:
    - at once and for good when the cursor is no longer in the agent's input box, or another prompt stands there (a permission
      question, a menu, a request for a password). Codex's questions, server forms and Bedrock and AWS sign-in screens replace
-     its usual input box and stop early drawing while they are on screen.
+     its usual input box and stop early drawing while they are on screen. A Codex pane below 13 rows also waits for the machine
+     because a question can lose both its heading and its footer.
      What is typed until the box is back is not drawn early, then or later, and
      what is typed after that waits until the program has shown a letter again;
    - at once, in a shell too, when the text before the cursor is no beginning of what was or will be there, as when a question comes;
@@ -125,6 +126,7 @@ that took over the age of the oldest one; and a line taken for current 40 ms aft
   The same can happen later if the password contains that sign and the person pressed Left or the connection stalled.
   Rule 3 knows the usual signs from the start.
 - An agent or screen Conduit doesn't know can ask for a password behind only its prompt sign, which looks like ordinary typing.
+- In a Codex pane below 13 rows, all letters wait for the machine, including in its normal input box.
 - After Enter, a partial redraw through an empty box can take the letters away for one picture before the line returns.
 - When Tab completes one letter and the person types the same letter, that letter is drawn a round trip later.
 - When an agent ends and leaves a shell in the same terminal, that shell shows letters only when the machine does.

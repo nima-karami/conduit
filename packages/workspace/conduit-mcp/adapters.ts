@@ -24,7 +24,7 @@ export interface ScreenPatterns {
    * Where the input box starts, for keeping it out of terminal link detection, when `inputRow`
    * doesn't already say (spec 2026-10-27-input-box-links §3).
    */
-  inputBox?: { pattern: RegExp; maxAbove: number };
+  inputBox?: { pattern: RegExp; maxAbove: number; minPredictionRows?: number };
   /**
    * The first row of a submitted prompt echoed into history, matched when its first cell is dim; the
    * echo runs on through the indented rows below it (spec 2026-10-27-input-box-links §2).
@@ -101,11 +101,12 @@ export const MCP_ADAPTERS: readonly McpAdapter[] = [
         /enter continue · esc quit/i,
         /enter to confirm or esc to cancel/i,
         // The answer row uses the composer's prompt sign, even when the composer is gone.
-        /^\s*Question \d+\/\d+(?: \(\d+ unanswered\)(?: · .+)?| · .+)\s*$/,
+        /^\s*Question \d+\/\d+(?: \(.*| ·(?: .*)?)?\s*$/,
+        /^\s*page \d+\/\d+ ·(?: .*)?\s*$/,
         new RegExp(
           String.raw`^\s*(?:option \d+/\d+ \| )?(?:tab(?: or esc)? to (?:add|clear) notes \| )?(?:(?:enter|${CODEX_MODIFIED_KEY}) )+to submit (?:answer|all)(?: \| .+)?\s*$`,
         ),
-        /^\s*Field \d+\/\d+ \(\d+ required unanswered\)\s*$/,
+        /^\s*Field \d+\/\d+(?: \(.*| ·(?: .*)?)?\s*$/,
         new RegExp(
           String.raw`^\s*(?:(?:(?:enter|${CODEX_MODIFIED_KEY}) )+to submit(?: answer| all)? \| |\S+ / \S+ change field \| )?(?:f\d+|${CODEX_MODIFIED_KEY}) to decline(?: \| .+)?\s*$`,
         ),
@@ -118,7 +119,8 @@ export const MCP_ADAPTERS: readonly McpAdapter[] = [
       emptyInput: [/^\s*›\s*$/],
       placeholder: 'dim',
       // A multi-line draft moves the cursor below the `›` row.
-      inputBox: { pattern: /^\s*›/, maxAbove: 8 },
+      // Short panes can hide both markers of a question whose answer looks like the composer.
+      inputBox: { pattern: /^\s*›/, maxAbove: 8, minPredictionRows: 13 },
       // Measured: an echo's `›` is dim, the live composer's is not, and agent rows start `•`.
       promptEcho: /^›\s/,
     },

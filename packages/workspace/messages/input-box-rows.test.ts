@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MCP_ADAPTERS } from '../conduit-mcp/adapters';
+import { screenVerdict } from '../conduit-mcp/screen-verdict';
 import {
   cursorInInputBox,
   type InputBoxOpts,
@@ -304,8 +305,42 @@ describe('cursorInInputBox', () => {
   });
 
   it('keeps the normal Codex input box when question words are ordinary output', () => {
-    const lines = ['  Question 1/2', '  press enter to submit', '  API key', '› '];
-    expect(at('codex', lines, 3, 2)).toBe(true);
+    const lines = [
+      '  Question 1/2 is about names',
+      'See Question 1/2',
+      '  press enter to submit',
+      '  API key',
+      '› ',
+    ];
+    expect(at('codex', lines, 4, 2)).toBe(true);
+  });
+
+  it.each([
+    'Question 1/2 (2 unanswered)',
+    'Question 1/2 (2 unans',
+    'Question 1/2 (',
+    'Question 1/2 (2 unanswered) · auto-resolves in',
+    'Question 1/2 ·',
+    'Question 1/2',
+    'Field 1/2 (2 required unanswered)',
+    'Field 1/2 (2 required una',
+    'Field 1/2 (',
+    'Field 2/2',
+    'page 2/4 · Q1/2',
+    'page 2/4 · auto-resolves in 1m 00s',
+  ])('recognizes the Codex heading %s without its footer', (heading) => {
+    for (const answer of ['  › ', '  › ***']) {
+      const lines = [`  ${heading}`, answer];
+      expect(at('codex', lines, 1, answer.length)).toBe(false);
+      expect(
+        screenVerdict(screenOf('codex'), {
+          lines,
+          cursorY: 1,
+          cursorX: answer.length,
+          cursorRowStyles: '.'.repeat(answer.length),
+        }),
+      ).toBe('blocking');
+    }
   });
 
   // A CLI that ended leaves its last rows on screen, and whatever runs next can ask for a password.

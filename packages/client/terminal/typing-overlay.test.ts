@@ -19,15 +19,27 @@ vi.stubGlobal(
   },
 );
 
-async function setup({ agent = '', cols = 20, rows = 5 } = {}) {
+async function setup({
+  agent = '',
+  cols = 20,
+  rows,
+}: {
+  agent?: string;
+  cols?: number;
+  rows?: number;
+} = {}) {
   const prompt = inputBoxPrompt(MCP_ADAPTERS.find(({ id }) => id === agent)?.screen);
-  const term = new Terminal({ cols, rows, allowProposedApi: true });
+  const term = new Terminal({
+    cols,
+    rows: rows ?? (agent === 'codex' ? 16 : 5),
+    allowProposedApi: true,
+  });
   const element = document.createElement('div');
   element.innerHTML = '<div class="xterm-screen"><canvas></canvas></div>';
   const screen = element.firstElementChild as HTMLElement;
   Object.defineProperties(screen, {
     clientWidth: { value: 200, configurable: true },
-    clientHeight: { value: 100, configurable: true },
+    clientHeight: { value: term.rows * 20, configurable: true },
   });
   let render = () => {};
   const onRender = (listener: () => void) => {
@@ -181,6 +193,36 @@ it('keeps letters out of the overlay while Codex draws a question answer mask', 
 });
 
 const bedrock = '  Enter your Amazon Bedrock API key.\r\n  Bedrock API key: ';
+
+it('waits for both letters in a Codex form whose only cue is its bare heading', async () => {
+  const t = await setup({ agent: 'codex', cols: 54 });
+  await t.write(paint('  Field 2/2\r\n  › '));
+  t.type('a');
+  expect(t.layer.hidden).toBe(true);
+  t.typed();
+  await t.write('*');
+  t.type('b');
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+it('waits for the echo in a 12-row Codex pane', async () => {
+  const t = await setup({ agent: 'codex', rows: 12 });
+  await t.write(paint('› '));
+  t.type('a');
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+it('draws the first letter when a Codex pane grows to 13 rows', async () => {
+  const t = await setup({ agent: 'codex', rows: 12 });
+  await t.write(paint('› '));
+  t.term.resize(20, 13);
+  await t.write(paint('› '));
+  t.type('a');
+  expect(t.layer.textContent).toBe('a ');
+  t.dispose();
+});
 
 it.each([
   ['Bedrock API key', bedrock],
@@ -491,7 +533,7 @@ const LEFTOVER = {
 it.each(Object.entries(LEFTOVER))(
   'never draws a password below the box that %s left behind',
   async (agent, left) => {
-    const t = await setup({ agent, rows: 8 });
+    const t = await setup({ agent, rows: agent === 'codex' ? 16 : 8 });
     await t.write(paint(`${left}$ `));
     t.type('\r');
     t.typed();
@@ -619,7 +661,7 @@ describe.each(['claude', 'codex'] as const)('in the box of %s after it was used'
     ['once it is empty again', undefined],
     ['after a key nobody can foresee', '\x1bb'],
   ])('never draws a password asked for there %s', async (_, key) => {
-    const t = await setup({ agent, rows: 8 });
+    const t = await setup({ agent, rows: agent === 'codex' ? 16 : 8 });
     await t.write(EMPTY[agent]);
     await enterLine(t, 'ask');
     await t.write(EMPTY[agent]);
@@ -635,7 +677,7 @@ describe.each(['claude', 'codex'] as const)('in the box of %s after it was used'
   });
 
   it('never draws a password asked for in the first picture after Enter', async () => {
-    const t = await setup({ agent, rows: 8 });
+    const t = await setup({ agent, rows: agent === 'codex' ? 16 : 8 });
     await t.write(EMPTY[agent]);
     await enterLine(t, 'ask');
     await t.write(`${EMPTY[agent]}Password: `);
@@ -644,7 +686,7 @@ describe.each(['claude', 'codex'] as const)('in the box of %s after it was used'
   });
 
   it('never puts a sent message back when its pictures come before the word that the keys arrived', async () => {
-    const t = await setup({ agent, rows: 8 });
+    const t = await setup({ agent, rows: agent === 'codex' ? 16 : 8 });
     await t.write(EMPTY[agent]);
     t.type('o');
     t.type('k');
@@ -660,7 +702,7 @@ describe.each(['claude', 'codex'] as const)('in the box of %s after it was used'
   });
 
   it('draws the first letter of the next message', async () => {
-    const t = await setup({ agent, rows: 8 });
+    const t = await setup({ agent, rows: agent === 'codex' ? 16 : 8 });
     await t.write(EMPTY[agent]);
     await enterLine(t, 'ask');
     await t.write(EMPTY[agent]);
@@ -679,7 +721,7 @@ it.each([
 ])(
   'never draws a password that a shell asks for in the old box of %s',
   async (agent, old, asks) => {
-    const t = await setup({ agent, rows: 8 });
+    const t = await setup({ agent, rows: agent === 'codex' ? 16 : 8 });
     await t.write(paint(old));
     await enterLine(t, 'sudo ls');
     await t.write(asks);
