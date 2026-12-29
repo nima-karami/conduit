@@ -1,7 +1,8 @@
 import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
-import type { Directory, Preferences } from '@conduit/protocol/network/directory';
+import type { Directory, NetworkEvent, Preferences } from '@conduit/protocol/network/directory';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
 import { finality } from '@conduit/protocol/network/result';
+import { createLatest } from '@conduit/workspace/latest';
 import type {
   PendingLibraryChange,
   pendingLibraryChanges,
@@ -21,6 +22,7 @@ export function createNetworkStore(
 ) {
   let directory: Directory | null = null;
   let preferences: Preferences | null = null;
+  const choices = createLatest();
   let status: ReturnType<NetworkStore['status']> = 'signed-out';
   const listeners = new Set<() => void>();
   let controller: AbortController | undefined;
@@ -56,6 +58,16 @@ export function createNetworkStore(
     preferences = cache?.load() ?? null;
     let fetched = false;
     let loadingApprovals = false;
+    /** Who came and went while the directory was on its way, which it may be older than. */
+    let heard: Extract<NetworkEvent, { t: 'presence' }>[] = [];
+    const withPresence = (of: Directory, event: (typeof heard)[number]): Directory => ({
+      ...of,
+      machines: of.machines.map((m) =>
+        m.id === event.machine && m.access !== 'locked' && m.lastSeen <= event.at
+          ? { ...m, online: event.online, lastSeen: event.at }
+          : m,
+      ),
+    });
     function loadApprovals() {
       if (loadingApprovals || !directory?.networks.length) return;
       loadingApprovals = true;
@@ -92,6 +104,8 @@ export function createNetworkStore(
         notify();
         return;
       }
+      const turn = choices.ask();
+      heard = [];
       const [result, prefs] = await Promise.all([
         cloud.call('GET directory', { signal }),
         fetched ? null : cloud.call('GET preferences', { signal }),
@@ -102,11 +116,13 @@ export function createNetworkStore(
         status = 'offline';
         retry = setTimeout(refresh, 5000);
       } else {
-        directory = result.value;
+        directory = heard.reduce(withPresence, result.value);
         if (prefs) {
-          preferences = prefs.value;
           fetched = true;
-          cache?.save(preferences);
+          if (choices.accept('preferences', turn)) {
+            preferences = prefs.value;
+            cache?.save(preferences);
+          }
         }
         status = 'online';
         loadApprovals();
@@ -121,16 +137,10 @@ export function createNetworkStore(
       if (event.t === 'signed-out') return disconnect();
       if (event.t === 'library') approvals?.notice(event.network);
       if (event.t === 'presence' && directory) {
-        directory = {
-          ...directory,
-          machines: directory.machines.map((m) =>
-            m.id === event.machine && m.access !== 'locked' && m.lastSeen <= event.at
-              ? { ...m, online: event.online, lastSeen: event.at }
-              : m,
-          ),
-        };
+        directory = withPresence(directory, event);
         notify();
       }
+      if (event.t === 'presence') heard.push(event);
       if (event.t === 'access' || event.t === 'directory') void refresh();
     });
     signal.addEventListener(
@@ -158,6 +168,7 @@ export function createNetworkStore(
         const result = await cloud.call('PATCH preferences', { body: change, signal });
         if (signal.aborted) return;
         if (result.ok) {
+          choices.wrote('preferences');
           preferences = result.value;
           cache?.save(preferences);
         } else if (['passing', 'slow'].includes(finality(result.error, 'call'))) {

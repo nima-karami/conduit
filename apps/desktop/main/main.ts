@@ -125,9 +125,9 @@ import type {
 } from '../../../packages/workspace/workbench/git-actions';
 
 import {
+  mergeSettings,
   mirrorServerKeys,
   serverPatchOf,
-  uiOnly,
 } from '../../../packages/workspace/workbench/settings-mirror';
 
 import {
@@ -2622,8 +2622,9 @@ app.whenReady().then(() => {
           // Coerce before persisting: drops unknown keys, clamps ranges, whitelists enum strings,
           // and runs the legacy codeBg→surfaceColor migration. Server keys are not this message's.
           const before = settings;
-          settings = uiOnly(
+          settings = mergeSettings(
             coerceSettings(m.settings as unknown as Record<string, unknown>),
+            m.changed,
             settings,
           );
           persistFile(settingsFile(), serializeSettings(settings), 'settings.json');

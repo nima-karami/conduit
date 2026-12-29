@@ -2,6 +2,7 @@ import type { DirEntryDTO } from '@conduit/workspace/protocol';
 import { folderCost, folderEntries, folderText, listsFolder } from '@conduit/workspace/tree-text';
 import { LRUCache } from 'lru-cache';
 import { joinPath, type TreeNode } from '../files/file-tree';
+import { folderReads } from '../host/file-reads';
 
 // The project trees this window keeps: see docs/specs/2026-12-26-session-prewarm.md §5.
 
@@ -21,6 +22,8 @@ interface Tree {
   since: Set<string> | null;
   /** When each folder was last read on its own, by `now()`. */
   readAt: Map<string, number>;
+  /** When what a walk found of a folder that changed was asked for. */
+  filledAt: Map<string, number>;
 }
 /** A folder of a project, by its path inside it, below which something may be unknown. */
 type Unknown = (root: string, rel: string) => void;
@@ -43,7 +46,6 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
   const unknowns = new Set<Unknown>();
   let listed: ReadonlySet<string> | null = null;
   let heldBytes = 0;
-  let reads = 0;
 
   const find = (root: string) => held.get(root)?.tree ?? rest.peek(root);
   function told(tree: Tree) {
@@ -76,6 +78,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
       if (gone(rel)) {
         tree.folders.delete(rel);
         tree.readAt.delete(rel);
+        tree.filledAt.delete(rel);
         count(tree, -folderCost(rel, text));
       }
     for (const rel of tree.expanded) if (gone(rel)) tree.expanded.delete(rel);
@@ -143,6 +146,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
           nodes: null,
           since: null,
           readAt: new Map(),
+          filledAt: new Map(),
         };
         entry = { tree, holds: 0 };
         held.set(root, entry);
@@ -162,6 +166,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
         mine.tree.nodes = null;
         mine.tree.since = null;
         mine.tree.readAt.clear();
+        mine.tree.filledAt.clear();
         if (mine.tree.bytes > 0 && (!listed || listed.has(root))) rest.set(root, mine.tree);
         fit();
       };
@@ -188,12 +193,13 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
       const text = rel === null || rel === undefined ? undefined : tree?.folders.get(rel);
       return text === undefined ? undefined : folderEntries(text);
     },
-    /** `null`: the folder could not be read, so it is unknown again. */
-    set(root: string, dir: string, entries: readonly DirEntryDTO[] | null): void {
+    /** `null`: the folder could not be read, so it is unknown again. `asked`: missing from an older Engine. */
+    set(root: string, dir: string, entries: readonly DirEntryDTO[] | null, asked?: number): void {
       const added: string[] = [];
       change(root, dir, (tree, rel) => {
+        if (asked !== undefined && (tree.filledAt.get(rel) ?? 0) > asked) return false;
         tree.since?.add(rel);
-        if (entries) tree.readAt.set(rel, ++reads);
+        if (entries) tree.readAt.set(rel, folderReads.ask());
         return put(tree, rel, entries && folderText(entries), added);
       });
       tell(root, added);
@@ -216,7 +222,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
         }
     },
     /** For `fill`: the moment something is asked for. */
-    now: () => reads,
+    now: () => folderReads.ask(),
     /**
      * What a walk found, by path inside the project. `asked`: when it was read because it changed, so newer than any
      * walk. Returns the folders that were also read on their own meanwhile, with another list. Either can be the
@@ -235,6 +241,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
             continue;
           }
           tree.since?.add(rel);
+          if (fresh) tree.filledAt.set(rel, asked);
           if (put(tree, rel, text, fresh ? added : undefined)) shown ||= isShown(tree, rel);
         }
         return shown;

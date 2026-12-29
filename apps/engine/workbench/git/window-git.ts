@@ -28,7 +28,7 @@ import { readHeadBlob } from '@conduit/workspace/head-blob';
 import { isEnginePathDenied } from '@conduit/workspace/network/fs-deny';
 import { isInsideAnyRealRoot, isInsideRoot } from '@conduit/workspace/path-guard';
 import { placeOf, samePlace } from '@conduit/workspace/place';
-import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
+import type { BlameLine, HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { resolveRangePreset } from '@conduit/workspace/range-preset';
 import { repoFilePath } from '@conduit/workspace/repo-file';
 import { normalizeRoot, type ReviewMark } from '@conduit/workspace/review-marks';
@@ -494,31 +494,28 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
           break;
         }
         case 'git:blame': {
-          const session = sessionFor(m.sessionId);
+          const { sessionId, path, asked } = m;
+          const answer = (found: { lines: BlameLine[]; root?: string; error?: string }) =>
+            replyHere({
+              type: 'git:blameResult',
+              sessionId,
+              path,
+              ...found,
+              ...(asked === undefined ? {} : { asked }),
+            });
+          const session = sessionFor(sessionId);
           if (!session) break;
 
           subject = m.path;
           if (!valid()) break;
           const root = cwd;
           if (!root) {
-            replyHere({
-              type: 'git:blameResult',
-              sessionId: m.sessionId,
-              path: m.path,
-              lines: [],
-              error: 'Not a git repository.',
-            });
+            answer({ lines: [], error: 'Not a git repository.' });
             break;
           }
           const rel = repoFilePath(root, m.path);
           if (rel === null) {
-            replyHere({
-              type: 'git:blameResult',
-              sessionId: m.sessionId,
-              path: m.path,
-              lines: [],
-              error: 'File is outside the repository.',
-            });
+            answer({ lines: [], error: 'File is outside the repository.' });
             break;
           }
           const tracked =
@@ -526,11 +523,11 @@ export function createWindowGit(d: WindowGitDeps, changes: ReturnType<Changes['o
               await git(['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', rel], root)
             ).trim() !== '';
           if (!tracked) {
-            replyHere({ type: 'git:blameResult', sessionId: m.sessionId, path: m.path, lines: [] });
+            answer({ lines: [] });
             break;
           }
           const lines = await getBlame(root, rel, {});
-          replyHere({ type: 'git:blameResult', sessionId: m.sessionId, path: m.path, lines, root });
+          answer({ lines, root });
           break;
         }
         case 'git:headBlob': {

@@ -17,8 +17,10 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   return { ui, server };
 }
 
-export function uiSettingsEqual(a: AppSettings, b: AppSettings): boolean {
-  const left = splitSettingsPatch(a).ui;
-  const right = splitSettingsPatch(b).ui;
-  return jsonEqual(left, right);
+/** The keys of the interface settings that differ. The server's keys go their own way. */
+export function changedSettings(before: AppSettings, after: AppSettings): (keyof AppSettings)[] {
+  const left = splitSettingsPatch(before).ui;
+  const right = splitSettingsPatch(after).ui;
+  const keys = Object.keys({ ...left, ...right }) as (keyof AppSettings)[];
+  return keys.filter((key) => !jsonEqual(left[key], right[key]));
 }

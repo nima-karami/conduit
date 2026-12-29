@@ -8,6 +8,20 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- A file you had just saved could show its older text again for a moment, and typing right then could undo the save. When a picture changed twice in a row, its tab could stay on the older one.
+- When you close a tab with **Save** and type while it is still saving, Conduit asks again instead of closing without the last words.
+- Undo and redo in Files run one after the other. Pressing **Undo** twice quickly undoes two steps, and a file you create meanwhile can still be undone.
+- A preference you change while Conduit is still starting no longer flips back.
+- A machine's settings no longer show the old value for a while after you change one.
+- With two windows open, changing a setting in one no longer undoes what you changed in the other.
+- Add folder and Locate for an agent on another machine act on the agent you opened them for, also when you switch to another agent meanwhile.
+- When you cut files while an earlier paste is still running, the new cut stays.
+- The author shown beside a line of code can no longer come from an older version of the file.
+- In the branch menu, **Enter** switches to the branch you chose, also when the list changes just before.
+- Agent settings, such as the default agent, no longer flip back for a moment after you change them.
+- A machine that goes offline while the list of machines loads no longer shows as online.
+- When a timed message goes out while you edit it, the dialog says so, and offers to send it again instead of saving.
+- An agent can always close the agents below it, here and on your other machines. Before, it had to wait after ten closes in a minute. When Conduit does tell an agent to wait, it now says for how many seconds.
 - When Conduit has to start its background service, your sessions often show about a quarter of a second sooner. Before, Conduit could look for the service just before it was ready, and then waited half a second to look again.
 - The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
 - The moving icons in the Agents list no longer start over when an agent moves up or down in the list.

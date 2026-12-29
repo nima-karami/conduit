@@ -95,6 +95,14 @@ export const PreviewKept = screenStory('settings-about/preview-kept', {
 
 export const PreviewHeld = screenStory('settings-about/preview-held', {
   host: answering({ status: 'up-to-date', willInstall: '0.86.0-preview.12' }),
-  open: [about, pick('Preview'), pick('Stable')],
+  open: [
+    about,
+    pick('Preview'),
+    // Going back before Preview is saved leaves nothing to save, and then the host says nothing.
+    async (page) => {
+      await within(page).findByText(/0\.86\.0-preview\.12/, { selector: '[role="status"] p' });
+    },
+    pick('Stable'),
+  ],
   settled: '.about__channel [role="status"] p',
 });

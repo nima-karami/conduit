@@ -1,4 +1,5 @@
 import type { DirEntryDTO } from '@conduit/workspace/protocol';
+import { folderText } from '@conduit/workspace/tree-text';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { visibleOrder } from '../files/file-tree';
 import { createTreeStore } from './tree-store';
@@ -27,6 +28,17 @@ describe('one tree', () => {
     expect(visibleOrder(trees.nodes('/p'))).toContain('/p/src/b.ts');
     trees.collapse('/p', '/p/src');
     expect(visibleOrder(trees.nodes('/p'))).toHaveLength(3);
+  });
+
+  it('drops a list of a folder that was asked for before what is known of it', () => {
+    const { trees } = open();
+    const single = trees.now();
+    const walk = trees.now();
+    trees.fill('/p', [['src', folderText(files('new.ts'))]], walk);
+    trees.set('/p', '/p/src', files('old.ts'), single);
+    expect(trees.entries('/p', '/p/src')).toMatchObject([{ name: 'new.ts' }]);
+    trees.set('/p', '/p/src', files('newest.ts'), trees.now());
+    expect(trees.entries('/p', '/p/src')).toMatchObject([{ name: 'newest.ts' }]);
   });
 
   it('keeps what is open below a folder that closes, until all of it closes', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../workspace/settings';
-import { splitSettingsPatch, uiSettingsEqual } from './settings-hydration';
+import { changedSettings, splitSettingsPatch } from './settings-hydration';
 
 describe('settings hydration channels', () => {
   it('keeps server-only optimistic patches outside the UI echo gate', () => {
@@ -9,9 +9,10 @@ describe('settings hydration channels', () => {
     expect(patch.ui).toEqual({ sidebarCollapsed: true });
   });
 
-  it('matches the UI echo even when the server rejects a key in the same edit', () => {
-    const posted = { ...DEFAULT_SETTINGS, conduitMcp: false, sidebarCollapsed: true };
-    const rejected = { ...DEFAULT_SETTINGS, conduitMcp: true, sidebarCollapsed: true };
-    expect(uiSettingsEqual(rejected, posted)).toBe(true);
+  it('names what a window changed, without the keys of the server', () => {
+    const before = { ...DEFAULT_SETTINGS, conduitMcp: true, sidebarCollapsed: false };
+    const after = { ...before, conduitMcp: false, sidebarCollapsed: true };
+    expect(changedSettings(before, after)).toEqual(['sidebarCollapsed']);
+    expect(changedSettings(before, before)).toEqual([]);
   });
 });
