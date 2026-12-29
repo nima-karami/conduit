@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { ATTACHMENT_ITEMS, ATTACHMENT_PARTS } from './message-attachments';
 import { id } from './result';
 import { sealedMail } from './tasks';
@@ -10,15 +10,16 @@ export const mailBatch = z
     batch: id,
     envelopes: z
       .array(sealedMail)
-      .min(2)
-      .max(ATTACHMENT_PARTS + ATTACHMENT_ITEMS + 1),
+      .check(z.minLength(2), z.maxLength(ATTACHMENT_PARTS + ATTACHMENT_ITEMS + 1)),
   })
-  .refine(({ batch, envelopes }) => {
-    const final = envelopes.at(-1);
-    return (
-      final?.id === batch &&
-      new Set(envelopes.map((item) => item.id)).size === envelopes.length &&
-      envelopes.every((item) => item.to === final.to && item.expiresAt === final.expiresAt)
-    );
-  });
+  .check(
+    z.refine(({ batch, envelopes }) => {
+      const final = envelopes.at(-1);
+      return (
+        final?.id === batch &&
+        new Set(envelopes.map((item) => item.id)).size === envelopes.length &&
+        envelopes.every((item) => item.to === final.to && item.expiresAt === final.expiresAt)
+      );
+    }),
+  );
 export type MailBatch = z.infer<typeof mailBatch>;

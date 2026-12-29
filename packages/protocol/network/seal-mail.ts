@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { importWireKey } from '../public-key';
 import { parseStrictJson } from '../strict-json';
 import { CLOCK_SKEW_MS } from './channel';
@@ -23,9 +23,9 @@ const mailContent = z.strictObject({
     sentAt: time,
     expiresAt: time,
     /** The sender may be offline, with a newer certificate, by the time this is read. */
-    certificate: compactJws.max(8192),
+    certificate: compactJws.check(z.maxLength(8192)),
   }),
-  body: z.unknown().refine((value) => value !== undefined),
+  body: z.unknown().check(z.refine((value) => value !== undefined)),
 });
 
 export type MailTrust = {

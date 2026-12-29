@@ -1,9 +1,10 @@
 // By their own paths: the index brings all of the library's encryption into the browser's first load.
+
+import * as z from '@conduit/protocol/zod-mini';
 import * as base64url from 'jose/base64url';
 import { decodeProtectedHeader } from 'jose/decode/protected_header';
 import { CompactSign } from 'jose/jws/compact/sign';
 import { compactVerify } from 'jose/jws/compact/verify';
-import * as z from 'zod';
 import { importWireKey, samePublicKey } from '../public-key';
 import { parseStrictJson } from '../strict-json';
 import { type AccessSnapshot, accessSnapshot, SNAPSHOT_TYPE } from './access';
@@ -62,7 +63,7 @@ async function readJws(jws: string, type: string, key: CryptoKey, kid?: string):
 async function readCloudJws<T>(
   jws: string,
   type: string,
-  schema: z.ZodType<T>,
+  schema: z.ZodMiniType<T>,
   keys: CloudKeys,
 ): Promise<T> {
   (type === SNAPSHOT_TYPE ? snapshotJws : compactJws).parse(jws);
@@ -181,7 +182,7 @@ export async function verifyRegistration(
 
 const connectionType = 'conduit-connection-v1+jws';
 const connectionRecord = z.strictObject({
-  origin: z.url().max(2048),
+  origin: z.url().check(z.maxLength(2048)),
   device: id,
   epoch: id,
   expiresAt: time,

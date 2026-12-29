@@ -1,6 +1,6 @@
 import { type CloudCaller, createCloudCaller } from '@conduit/protocol/network/cloud-caller';
 import { id, type NetworkErrorCode } from '@conduit/protocol/network/result';
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import type { Place } from './seams';
 
 /**
@@ -92,26 +92,26 @@ export async function remove(passkey: string): Promise<PasskeyResult<void>> {
 
 const RETURN_PLACE = 'conduit.return-place';
 const returnPlace = z.union([
-  z.strictObject({ view: z.literal('editor'), session: z.string().nullable() }),
+  z.strictObject({ view: z.literal('editor'), session: z.nullable(z.string()) }),
   z.strictObject({
     view: z.literal('dashboard'),
     section: z.literal('agents'),
-    space: id.optional(),
+    space: z.optional(id),
   }),
   z.strictObject({
     view: z.literal('dashboard'),
     section: z.literal('machines'),
-    machine: id.optional(),
+    machine: z.optional(id),
   }),
   z.strictObject({
     view: z.literal('dashboard'),
     section: z.literal('people'),
-    page: z.union([z.enum(['roles', 'activity']), z.strictObject({ person: id })]).optional(),
+    page: z.optional(z.union([z.enum(['roles', 'activity']), z.strictObject({ person: id })])),
   }),
   z.strictObject({
     view: z.literal('dashboard'),
     section: z.literal('library'),
-    page: z.enum(['changes', 'history', 'machines', 'friction']).optional(),
+    page: z.optional(z.enum(['changes', 'history', 'machines', 'friction'])),
   }),
   z.strictObject({
     view: z.literal('settings'),
@@ -128,7 +128,7 @@ const returnPlace = z.union([
       'about',
     ]),
   }),
-]) satisfies z.ZodType<Place>;
+]) satisfies z.ZodMiniType<Place>;
 
 /**
  * For a page that is about to go. The browser may ask the person first, and doesn't tell when they

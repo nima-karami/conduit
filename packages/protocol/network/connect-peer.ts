@@ -1,5 +1,5 @@
+import * as z from '@conduit/protocol/zod-mini';
 import { connect } from 'mqtt';
-import * as z from 'zod';
 import {
   RECOVERY_TIMEOUT_MS,
   reconnectDelay,
@@ -71,14 +71,14 @@ const PING_ANSWER_MS = 120_000;
 /** Between the two ends of a link, beside the frames of its channels. */
 const linkMessage = z.discriminatedUnion('t', [
   z.strictObject({ t: z.literal('ping') }),
-  z.strictObject({ t: z.literal('pong'), probe: z.uuid().optional() }),
+  z.strictObject({ t: z.literal('pong'), probe: z.optional(z.uuid()) }),
   /** Every frame up to this one has been opened. */
-  z.strictObject({ t: z.literal('opened'), sequence: z.int().positive() }),
+  z.strictObject({ t: z.literal('opened'), sequence: z.int().check(z.positive()) }),
   /** First after a refusal: this side has ended its channels, so what was lost before doesn't matter. */
   z.strictObject({
     t: z.literal('restart'),
-    probe: z.uuid().optional(),
-    highest: z.int().nonnegative(),
+    probe: z.optional(z.uuid()),
+    highest: z.int().check(z.nonnegative()),
   }),
 ]);
 type LinkMessage = z.infer<typeof linkMessage>;

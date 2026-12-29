@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { type ChannelKind, channelKind, channelName } from './channel-messages';
 import type { NetworkErrorCode } from './result';
 import { networkErrorCode } from './result';
@@ -30,19 +30,19 @@ export const CHANNELS_MAX = 256;
 /** Allowed either way between the clocks of two devices. */
 export const CLOCK_SKEW_MS = 120_000;
 
-const ch = z.int().positive();
-const seq = z.int().positive();
+const ch = z.int().check(z.positive());
+const seq = z.int().check(z.positive());
 export const channelFrame = z.discriminatedUnion('t', [
   z.strictObject({
     t: z.literal('open'),
     ch,
     kind: channelKind,
-    name: z.string().max(140),
+    name: z.string().check(z.maxLength(140)),
     protocol: z.literal(1),
   }),
   z.strictObject({ t: z.literal('data'), ch, seq, more: z.boolean(), body: z.string() }),
   z.strictObject({ t: z.literal('ack'), ch, seq }),
-  z.strictObject({ t: z.literal('close'), ch, error: networkErrorCode.nullable() }),
+  z.strictObject({ t: z.literal('close'), ch, error: z.nullable(networkErrorCode) }),
 ]);
 export type ChannelFrame = z.infer<typeof channelFrame>;
 

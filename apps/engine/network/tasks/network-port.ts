@@ -48,7 +48,7 @@ const presence = {
   ended: 'exited',
   checking: 'idle',
 } as const satisfies Record<SessionEntry['state'], OwnRemoteEntry['presence']>;
-const openArgs = agentToolArgs.open_session.omit({ machine: true });
+const openArgs = z.strictObject(agentToolArgs.open_session.shape).omit({ machine: true });
 const opened = z.object({ session: z.string(), task: z.string() });
 const sent = z.object({ task: z.string().optional(), waiting: z.literal(true).optional() });
 
