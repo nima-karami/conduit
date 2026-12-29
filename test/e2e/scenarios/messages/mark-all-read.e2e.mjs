@@ -38,7 +38,10 @@ try {
   await showRightView(page, 'messages');
   await page.getByRole('button', { name: 'Filter messages' }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Unread (1)' }).click();
-  const row = page.locator('.attention-row').filter({ hasText: 'Release notes' });
+  // The row comes back while the copy of it still fades.
+  const row = page
+    .locator('.attention-row:not([data-farewell], [data-farewell] *)')
+    .filter({ hasText: 'Release notes' });
   await row.waitFor();
   await row.locator('.attention-row__open').focus();
   await page.keyboard.press('Shift+E');
