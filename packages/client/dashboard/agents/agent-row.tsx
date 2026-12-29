@@ -129,7 +129,7 @@ function AgentMark({ row, size }: { row: Row; size: number }) {
   const offline = row.machine.online === false;
   return (
     <LiveMark
-      icon={{ type: 'kind', kind: agentIconKindFromText(row.session.harness) ?? 'terminal' }}
+      icon={agentIconKindFromText(row.session.harness) ?? 'terminal'}
       state={directoryMarkState(row.session.state, offline)}
       size={size}
       label={offline ? AGENTS_STR.offline(row.machine.name) : AGENTS_STR.states[row.session.state]}

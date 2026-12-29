@@ -123,7 +123,9 @@ runScenario('split-diff-map', async ({ app, page, log }) => {
   await page.waitForFunction(
     () => {
       const c = document.querySelector('.review .rcard[data-path="wide.ts"]');
-      return !!c && !/Loading diff/i.test(c.textContent ?? '') && !!c.querySelector('.rline');
+      return (
+        !!c && !c.querySelector('.still-water[aria-busy="true"]') && !!c.querySelector('.rline')
+      );
     },
     null,
     { timeout: 25000 },

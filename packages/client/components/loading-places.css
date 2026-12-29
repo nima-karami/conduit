@@ -1,0 +1,45 @@
+/* While it arrives the content is a box, which has to stack as its pane does. */
+:is(.needs-pane, .mcpmsg, .gh) > .still-water > .still-water__content {
+  display: flex;
+  flex-direction: column;
+}
+/* At rest the loading wrapper has no box: the pane lays out as it would without it. */
+:is(
+  .needs-pane,
+  .mcpmsg,
+  .mcpmsg__scroll,
+  .repo-head__list,
+  .permissions-activity,
+  .session-permissions__section,
+  .review__scroll,
+  .rcard__body,
+  .gh
+) > .still-water:not(:has(> .still-water__under)),
+:is(
+    .needs-pane,
+    .mcpmsg,
+    .mcpmsg__scroll,
+    .repo-head__list,
+    .permissions-activity,
+    .session-permissions__section,
+    .review__scroll,
+    .rcard__body,
+    .gh
+  )
+  > .still-water:not(:has(> .still-water__under))
+  > .still-water__content {
+  display: contents;
+}
+/* A list is as tall as its rows, so that what follows it does not move to the bottom first. */
+.needs-pane > .still-water {
+  flex: 0 1 auto;
+}
+.review__scroll > .still-water {
+  height: 100%;
+}
+/* A line that says it is at work. */
+.drop-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

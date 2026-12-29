@@ -666,7 +666,9 @@ function createWindow(opts: {
     opts.onClosed(w.id);
   });
 
-  void w.loadFile(indexHtml);
+  // Only the app's first window plays the entrance (packages/client/start/start-screen.ts).
+  const further = windowOrdinal.get(w.id) !== 1;
+  void w.loadFile(indexHtml, further ? { query: { window: 'more' } } : undefined);
   return w;
 }
 
@@ -2574,9 +2576,6 @@ app.whenReady().then(() => {
               (answer) => replyOp(replyHere, m, answer),
               (err) => log.warn('session', 'rename failed', { sessionId: m.id, error: err }),
             );
-          break;
-        case 'setSessionIcon':
-          await mutateSession(m.id, { op: 'setIconOverride', icon: m.icon });
           break;
         case 'session:relaunchBatch': {
           const sessionIds = Array.isArray(m.sessionIds)

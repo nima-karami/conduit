@@ -66,7 +66,9 @@ export const Loading: StoryObj<typeof meta> = {
     return () => mock.mockRestore();
   },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText('Loading PDF…')).toBeVisible();
+    await expect(
+      await canvas.findByText('Loading PDF…', undefined, { timeout: 3000 }),
+    ).toBeVisible();
   },
 };
 

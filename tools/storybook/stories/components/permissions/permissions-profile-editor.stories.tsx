@@ -37,7 +37,9 @@ export const Saving: Story = {
   args: { onSave: fn<Save>(() => new Promise(() => {})) },
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: 'Review and save' }));
-    await expect(canvas.getByRole('button', { name: 'Reviewing…' })).toBeDisabled();
+    const button = canvas.getByRole('button', { name: 'Review and save' });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-busy', 'true');
   },
 };
 export const StalePolicy: Story = {

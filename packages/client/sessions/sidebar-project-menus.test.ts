@@ -85,7 +85,7 @@ const remote: DirectoryAgent = {
   lastActiveAt: 0,
   projectId: 'p-a',
   remote: { machineId: 'm-studio', machineName: 'Studio', offline: true },
-  icon: { type: 'kind', kind: 'terminal' },
+  icon: 'terminal',
   harness: 'shell',
 };
 const sharedProjects = [{ ...projects[0], sharedIds: ['shared-a'] }, projects[1]];

@@ -105,10 +105,7 @@ export function NewSpaceDialog({
                     setChosen(next);
                   }}
                 />
-                <ProgramMark
-                  icon={{ type: 'kind', kind: agentIconKindFromText(entry.harness) ?? 'terminal' }}
-                  size={18}
-                />
+                <ProgramMark icon={agentIconKindFromText(entry.harness) ?? 'terminal'} size={18} />
                 <span className="agent-row__title">{entry.title}</span>
                 <span className="new-space__from">{entry.space && spaces.get(entry.space)}</span>
               </label>

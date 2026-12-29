@@ -100,7 +100,7 @@ Renderer components live under `packages/client/` by feature. Shared components 
 ## 4. Icons and imagery
 
 - **Chrome icons:** the custom set in `packages/client/icons.tsx`: 16-grid, currentColor stroke; Neon swaps
-  in angular variants. Lucide covers a few glyphs and the session icon picker.
+  in angular variants. Lucide covers a few glyphs.
 - **Agent marks:** `--mark-*` per CLI (`packages/workspace/agents/agent-icon.ts`). File-type icons: none, minimal or coloured.
 - **Backgrounds** use a still theme gradient. Neon adds static scanlines.
 - The three request-type icons have distinct silhouettes `[evidence: packages/client/requests/request-type-icon.tsx]`.

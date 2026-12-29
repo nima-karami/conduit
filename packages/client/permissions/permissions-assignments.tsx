@@ -21,6 +21,7 @@ import type { Session } from '@conduit/workspace/types';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BackHandler } from '../agent-setup/mcp-section';
 import { SelectField } from '../components/select-field';
+import { IconWorking } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { ConflictLine } from '../source-control/conflict-line';
@@ -221,8 +222,15 @@ function ReplayPreview({
     <section aria-label="Seven-day policy replay">
       <h3>Over the last seven days</h3>
       <p>Compare this draft with current policy using recorded facts. No requests are run.</p>
-      <button type="button" className="btn btn--sm" disabled={pending} onClick={() => void run()}>
-        {pending ? 'Checking…' : 'Compare Activity'}
+      <button
+        type="button"
+        className="btn btn--sm"
+        disabled={pending}
+        aria-busy={pending || undefined}
+        onClick={() => void run()}
+      >
+        {pending && <IconWorking size={12} />}
+        Compare Activity
       </button>
       <div role="status" aria-live="polite">
         {result?.ok && (

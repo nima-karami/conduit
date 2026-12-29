@@ -8,8 +8,10 @@ import type {
   ProjectSetupResult,
 } from '@conduit/workspace/conduit-mcp/setup-types';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { IconWorking } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useMovingRows } from '../motion/moving-rows';
+import '../components/loading-places.css';
 
 const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
@@ -137,12 +139,13 @@ function ProjectCli({
       )}
       {cli === 'codex' && <span className="mcp-project__note">{S.codexTrustNote}</span>}
       <span
-        className="mcp-project__status"
+        className={pending ? 'mcp-project__status drop-line' : 'mcp-project__status'}
         role="status"
         aria-live="polite"
         aria-atomic="true"
         title={failure?.code}
       >
+        {pending && <IconWorking size={12} />}
         {pending ? S.state.pending : failure ? S.actionFailed(failure.path, failure.code) : ''}
       </span>
     </div>

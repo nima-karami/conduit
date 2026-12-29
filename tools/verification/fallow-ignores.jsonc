@@ -3,5 +3,10 @@
   // not a test as production.
   "ignoreDependencies": ["electron-updater", "dompurify", "oxc-parser", "oxc-resolver"],
   // Built for the web client and served by Conduit Cloud at these paths; no source file has them.
-  "ignoreUnresolvedImports": ["/client.css", "/libraries.css", "/__conduit/bootstrap.js"]
+  "ignoreUnresolvedImports": [
+    "/client.css",
+    "/libraries.css",
+    "/start.js",
+    "/__conduit/bootstrap.js"
+  ]
 }

@@ -6,7 +6,7 @@ import { useId, useRef, useState } from 'react';
 import { ProgramMark } from '../../agent-marks/live-mark';
 import { PersonMark } from '../../components/person-mark';
 import { IconCheck, IconPlus } from '../../icons';
-import { Bones } from '../../motion/loading';
+import { Waiting } from '../../loading/loading';
 import { cliName } from '../../new-session/new-session-strings';
 import type { CloudValue } from '../../sharing/cloud-values';
 import { DashPanel } from '../../shell/dashboard-panel';
@@ -48,10 +48,7 @@ function Programs({ machine, setUp }: { machine: OpenMachine; setUp: SetUp | nul
           const missing = state === 'not_installed';
           return (
             <li key={cli} className="machine__program">
-              <ProgramMark
-                icon={{ type: 'kind', kind: agentIconKindFromText(cli) ?? 'terminal' }}
-                size={22}
-              />
+              <ProgramMark icon={agentIconKindFromText(cli) ?? 'terminal'} size={22} />
               <span>{cliName(cli)}</span>
               {version && <span className="machine__dim">{version}</span>}
               <span className="machine__end">
@@ -151,14 +148,7 @@ function Access({
         })}
       </ul>
       {mine && !grants.error && !grants.value && (
-        <div
-          className="machine__loading"
-          role="img"
-          aria-label={MACHINES_STR.accessLoading}
-          title={MACHINES_STR.accessLoading}
-        >
-          <Bones rows={1} />
-        </div>
+        <Waiting kind="rows" label={MACHINES_STR.accessLoading} room={54} />
       )}
       {mine && grants.error && !grants.value && (
         <p className="agents-page__problem" role="alert">

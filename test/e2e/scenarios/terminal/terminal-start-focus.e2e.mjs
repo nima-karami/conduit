@@ -1,7 +1,13 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, defaultShellAgent, fixtureMkdtemp, runScenario } from '../../harness.mjs';
+import {
+  assert,
+  defaultShellAgent,
+  fixtureMkdtemp,
+  openTimedMessages,
+  runScenario,
+} from '../../harness.mjs';
 import {
   fakeAgentProfile,
   openFake,
@@ -165,7 +171,7 @@ runScenario(
     log('A lost agent left the keyboard to nobody');
 
     const delayed = await openDeferredTerminal(page);
-    await page.locator('.session-bar__schedule:visible').click();
+    await openTimedMessages(page);
     const input = page.locator('.tmdlg__input');
     await input.click();
     assert(await input.evaluate((el) => el === document.activeElement), 'Dialog input owns focus');

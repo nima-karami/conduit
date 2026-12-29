@@ -125,7 +125,9 @@ const listAtRest = async (page) => {
   let same = 0;
   const rests = await pollUntil(async () => {
     const now = await page.$eval('.review__scroll', (el) => el.scrollHeight);
-    const loading = await page.locator('.review .rcard__notice--loading').count();
+    const loading = await page
+      .locator('.review .rcard__body > .still-water[aria-busy="true"]')
+      .count();
     same = now === last && loading === 0 ? same + 1 : 0;
     last = now;
     return same >= 10;

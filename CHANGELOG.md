@@ -12,10 +12,12 @@ All notable user-facing changes to Conduit. Format follows
 - The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
 - The moving icons in the Agents list no longer start over when an agent moves up or down in the list.
 - When all terminals end at once because the program that holds them stopped, Conduit's log now says so in one line, with the time and the number of sessions.
-- A file on another machine opens at once while a large image or PDF from there is still loading. Before, it waited for all of it, for seconds. The large file itself can take up to 0.7 seconds longer. Both machines need this version.
+- A file on another machine opens at once while a large image or PDF from there is still loading. Before, it waited for all of it, for seconds. The large file itself can take up to about a second longer. Both machines need this version.
 - In Files, a file or folder you had just made or renamed could vanish for a moment and come back, so a click or drag could land on the wrong row.
 - A terminal on another machine opens at the size of your window. Before, it opened at that machine's size and changed a moment later, so an agent's input box folded and letters typed in that moment were hidden. The machine that runs the terminal needs this version.
 - Agents at work no longer turn idle for a moment, and change places in the list, when Conduit's background service restarts. An agent that has stopped meanwhile turns idle once.
+- On a slower computer, open terminals stay open when Conduit's background service restarts. Before, they could show **Session not running** for a moment and were then opened again.
+- An agent just opened on another machine shows that machine's name at once, in the list and under **Move under…**. Before, it looked like one on this computer for a moment.
 - When Conduit's background service takes too long to answer, for example right after your computer wakes, Conduit tries again by itself. Before, your terminals stayed paused until you clicked **Retry**.
 - After this computer slept for more than a few minutes, an agent on another machine could stay behind "You are signed out" until you restarted Conduit, although you were still signed in. It now comes back by itself. The same goes for one that stopped because the machine or Conduit Cloud took too long to answer.
 - One refused answer from Conduit Cloud no longer signs the whole window out. In a browser it also removed this browser from your account's devices.
@@ -24,6 +26,29 @@ All notable user-facing changes to Conduit. Format follows
 - After your computer wakes, Conduit notices sooner that a connection to other machines has died, and connects again.
 - The load and icons of your machines, and the list of Library changes to approve, no longer stay missing after one request that failed. An agent on a machine that needed an update comes back within five minutes of it.
 - Conduit in the browser now has a **Reload** button when it could not connect. An invite that is over or declined has a button to open Conduit, and after too many wrong codes you can try again on the same page. The view you last had open is saved again if saving it failed.
+
+## [0.85.5] — 2026-12-29
+
+### Changed
+
+- Conduit starts out of its logo: the logo runs into the top bar and the panels follow one after another, in 1.7 seconds. You can click and type from the first moment. A reload, a second window and reduced motion get a short fade.
+- Everything that loads looks the same: a soft outline of what is coming, under still water, that your content then rises through. A quick load shows nothing at all, and any click or key ends the effect at once.
+- A button that is busy keeps its words and shows a moving drop.
+- The buttons in a heading are always in sight, and only what you use often has one. The rest is in its **⋯** menu:
+  - **Agents**, **Machines** and **People** in Dashboard have a Search button, and one **Sort and group** menu. **Share** for a space is in the space's menu.
+  - **Search agents** is in the menu of the Agents panel, and **Search in files** in the one of Files.
+  - **Files** has **Refresh** and **+** in its heading. **+** makes a new file or folder where you last were, or attaches a directory. A folder's own actions are in its menu.
+- **Timed message…** is in an agent's **⋯** menu, which also says when the next one is sent. The bar shows a clock only while a message is waiting to be sent.
+- A terminal that connects for the first time shows Conduit's logo instead of saying "Reconnecting".
+
+### Fixed
+
+- A menu has the colour of what it opens from again. The **Sort and group**, **Filter** and panel menus were lighter.
+- **Jump to latest** in a terminal has a solid background, so the output under it no longer mixes with its words.
+
+### Removed
+
+- **Set icon…** for an agent. An agent always shows its program's icon, also where you chose another one before.
 
 ## [0.85.4] — 2026-12-29
 

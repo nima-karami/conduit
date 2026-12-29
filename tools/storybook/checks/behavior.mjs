@@ -511,6 +511,8 @@ async function tokenParity(browser, storybookOrigin, appOrigin) {
             const html = document.documentElement;
             // The app's report on this computer's graphics, which turns blur off. Not a setting.
             delete html.dataset.softwareRendering;
+            // How the app's own start screen begins: Storybook has none.
+            delete html.dataset.start;
             const data = { ...html.dataset };
             delete data.storyReady;
             delete data.storyError;

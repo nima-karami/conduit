@@ -184,7 +184,7 @@ const SCENES = {
 };
 
 /** A picture for sign-off must not say whose machine took it. */
-async function assertNothingPersonal(page, name) {
+export async function assertNothingPersonal(page, name) {
   const text = await page.evaluate(() => {
     const terminals = Object.values(window.__terms ?? {}).map((term) => {
       const { active } = term.buffer;

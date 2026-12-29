@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import '../components/loading-dom.testing';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
@@ -95,6 +96,40 @@ it('reports stale policy and ignores an outdated response', async () => {
   await act(async () => host.querySelector<HTMLButtonElement>('button:not(.selectfield)')?.click());
   await act(async () => resolve({ ok: false, error: 'conflict' }));
   expect(host.textContent).toContain('Policy changed');
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it('says a running check is busy, under the label it was pressed with', async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  let resolve!: (value: PreviewResult | null) => void;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <PermissionsCheckRequest
+        sessions={[{ id: 's1', label: 'First' }]}
+        draft={null}
+        expectedToken="v1"
+        previewPolicy={() =>
+          new Promise<PreviewResult | null>((done) => {
+            resolve = done;
+          })
+        }
+      />,
+    ),
+  );
+  for (const name of ['Session', 'Target session'])
+    await pickOption(selectField(host, name), 'First');
+  const button = host.querySelector<HTMLButtonElement>('button:not(.selectfield)');
+  await act(async () => button?.click());
+  expect(button?.textContent).toBe('Check request');
+  expect(button?.getAttribute('aria-busy')).toBe('true');
+  expect(button?.querySelector('.drop-mark')).not.toBeNull();
+  await act(async () => resolve(null));
+  expect(button?.hasAttribute('aria-busy')).toBe(false);
+  expect(button?.querySelector('.drop-mark')).toBeNull();
   await act(async () => root.unmount());
   host.remove();
 });

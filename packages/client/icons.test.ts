@@ -9,7 +9,7 @@ import type { SessionIconKind } from '../workspace/types';
 import { type FileIconKind, fileIconKind } from './files/file-icon';
 import { FileTypeIcon } from './files/file-icons';
 import * as ICON_EXPORTS from './icons';
-import { CHROME_ICONS, everyIcon, SessionGlyph } from './icons';
+import { CHROME_ICONS, SessionGlyph } from './icons';
 
 /**
  * The chrome icon set is theme-coupled through CSS, not through per-theme components: the
@@ -72,9 +72,7 @@ describe('chrome icon tokens', () => {
 });
 
 /**
- * The content tier is sharpened by CSS alone, because the family is a persisted contract:
- * `iconOverride` writes Lucide names into sessions.json (packages/workspace/sessions/session-icon.ts), so swapping a
- * component would break every saved icon. Both halves need pinning — the names, and the
+ * The content tier is sharpened by CSS alone. Both halves need pinning — the glyph names, and the
  * `.lucide` class the CSS hooks onto, which comes from lucide-react and not from us.
  *
  * Keyed by kind, so a new FileIconKind fails typecheck until it names its glyph here. The
@@ -105,21 +103,11 @@ describe('content icon tier', () => {
       expect(html).toContain(lucide);
     });
   }
-
-  it('a persisted session icon name resolves to the same Lucide glyph', async () => {
-    await everyIcon.load();
-    const html = renderToStaticMarkup(
-      createElement(SessionGlyph, { icon: { type: 'lucide', name: 'rocket' }, size: 15 }),
-    );
-    expect(html).toContain('lucide-rocket');
-  });
 });
 
 describe('session identity marks', () => {
   it("SessionGlyph renders the agent mark for kind 'agent'", () => {
-    const html = renderToStaticMarkup(
-      createElement(SessionGlyph, { icon: { type: 'kind', kind: 'agent' }, size: 15 }),
-    );
+    const html = renderToStaticMarkup(createElement(SessionGlyph, { icon: 'agent', size: 15 }));
     expect(html).toContain('agent-mark--agent');
     expect(html).toContain('cx="9.5"');
     expect(html).toContain('cx="14.5"');
@@ -129,8 +117,8 @@ describe('session identity marks', () => {
   it('two Gemini marks rendered together have different gradient ids', () => {
     const html = renderToStaticMarkup(
       createElement('div', null, [
-        createElement(SessionGlyph, { key: 'a', icon: { type: 'kind', kind: 'gemini' } }),
-        createElement(SessionGlyph, { key: 'b', icon: { type: 'kind', kind: 'gemini' } }),
+        createElement(SessionGlyph, { key: 'a', icon: 'gemini' }),
+        createElement(SessionGlyph, { key: 'b', icon: 'gemini' }),
       ]),
     );
     const ids = [...html.matchAll(/linearGradient id="([^"]+)"/g)].map((m) => m[1]);
@@ -151,9 +139,7 @@ it('legacy appIcon literals stay valid kinds and every kind has a glyph', () => 
     'agent',
   ];
   for (const kind of kinds) {
-    const html = renderToStaticMarkup(
-      createElement(SessionGlyph, { icon: { type: 'kind', kind } }),
-    );
+    const html = renderToStaticMarkup(createElement(SessionGlyph, { icon: kind }));
     expect(html, kind).toMatch(/<svg/);
   }
 });

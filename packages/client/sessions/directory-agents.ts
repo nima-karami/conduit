@@ -3,14 +3,14 @@ import { id as networkId } from '@conduit/protocol/network/result';
 import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
 import type { AgentNode } from '@conduit/workspace/agent-node';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
-import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import { parentOf } from '@conduit/workspace/session-parent';
 import type { Project } from '@conduit/workspace/types';
 import { sessionMachine } from './session-machine';
 import { SIDEBAR_STR } from './sidebar-strings';
 
 export interface DirectoryAgent extends AgentNode {
-  icon: ResolvedSessionIcon;
+  icon: SessionIconKind;
   harness: string;
   form?: 'full' | 'lite';
   /** The person may only look at it. */
@@ -69,7 +69,7 @@ export function directoryAgents(
         machineName: device.name ?? SIDEBAR_STR.anotherMachine,
         offline: device.online === false,
       },
-      icon: { type: 'kind', kind: agentIconKindFromText(session.harness) ?? 'terminal' },
+      icon: agentIconKindFromText(session.harness) ?? 'terminal',
       harness: session.harness,
       form: device.form,
       viewOnly: session.access === 'view',

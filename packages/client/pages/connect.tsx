@@ -2,6 +2,7 @@ import type { CloudAnswer } from '@conduit/protocol/network/cloud-api';
 import { Key as IconKey } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { IconWarning } from '../icons';
+import { IconWorking } from '../loading/loading';
 import { assert } from '../shell/passkey';
 import { useNetworkStore } from '../shell/seams';
 import { EntryPage, EntryWaiting, problem, useLoaded } from './entry-page';
@@ -39,7 +40,7 @@ export function ConnectPage({ code: given }: { code?: string }) {
     [cloud, code],
   );
   const { value, error, retry } = useLoaded(load);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'connect' | 'cancel' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [done, setDone] = useState<'connected' | 'cancelled' | null>(null);
 
@@ -49,14 +50,14 @@ export function ConnectPage({ code: given }: { code?: string }) {
   const { join, passkeys } = value;
   const params = { code };
 
-  async function run(work: () => Promise<string | null>) {
-    setBusy(true);
+  async function run(which: 'connect' | 'cancel', work: () => Promise<string | null>) {
+    setBusy(which);
     setFailure(null);
     setFailure(await work());
-    setBusy(false);
+    setBusy(null);
   }
   const connect = () =>
-    run(async () => {
+    run('connect', async () => {
       const options = await cloud.call('POST join/:code/options', { params });
       const asked =
         options.ok && options.value
@@ -75,7 +76,7 @@ export function ConnectPage({ code: given }: { code?: string }) {
       return null;
     });
   const cancel = () =>
-    run(async () => {
+    run('cancel', async () => {
       const refused = await cloud.call('POST join/:code/refuse', { params });
       // An expired code connects nothing either.
       if (!refused.ok && refused.error !== 'expired') return problem(refused.error, own);
@@ -116,18 +117,25 @@ export function ConnectPage({ code: given }: { code?: string }) {
         <button
           type="button"
           className="btn btn--primary btn--page"
-          disabled={busy}
+          disabled={busy !== null}
+          aria-busy={busy === 'connect' || undefined}
           onClick={() => void connect()}
         >
-          {passkeys.length > 0 && <IconKey size={16} aria-hidden />}
+          {busy === 'connect' ? (
+            <IconWorking />
+          ) : (
+            passkeys.length > 0 && <IconKey size={16} aria-hidden />
+          )}
           {STR.connect}
         </button>
         <button
           type="button"
           className="btn btn--page"
-          disabled={busy}
+          disabled={busy !== null}
+          aria-busy={busy === 'cancel' || undefined}
           onClick={() => void cancel()}
         >
+          {busy === 'cancel' && <IconWorking />}
           {STR.cancel}
         </button>
       </div>

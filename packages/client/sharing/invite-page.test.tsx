@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import type { Directory } from '@conduit/protocol/network/directory';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { MACHINES, PEOPLE } from '../dashboard/network.fake';

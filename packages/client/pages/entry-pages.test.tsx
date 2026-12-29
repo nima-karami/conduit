@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';

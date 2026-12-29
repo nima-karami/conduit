@@ -6,6 +6,7 @@ import {
   missingDocument,
   openDocument,
   showDocumentNotice,
+  showDocumentWaiting,
   showTruncatedDocumentBanner,
 } from '../../../fixtures/screens-work';
 import { markdownDoc as file } from '../../../fixtures/viewers';
@@ -28,8 +29,8 @@ export const Populated = screenStory('document-markdown/populated', {
 
 export const Loading = screenStory('document-markdown/loading', {
   host: documentHost(file.path, null),
-  open: [open, showDocumentNotice('Loading…')],
-  settled: '.docpanel .viewer__notice',
+  open: [open, showDocumentWaiting('Loading…')],
+  settled: '.docpanel .still-water__under',
 });
 
 export const Missing = screenStory('document-markdown/missing', {

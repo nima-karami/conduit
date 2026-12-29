@@ -35,7 +35,7 @@ export const Empty = screenStory('right-needs-you/empty', {
 export const Loading = screenStory('right-needs-you/loading', {
   host: workHost(),
   open,
-  settled: '.bones',
+  settled: '.still-water__under',
 });
 
 export const Unavailable = screenStory('right-needs-you/error', {

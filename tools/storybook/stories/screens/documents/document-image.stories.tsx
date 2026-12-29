@@ -7,6 +7,7 @@ import {
   missingDocument,
   openDocument,
   showDocumentNotice,
+  showDocumentWaiting,
 } from '../../../fixtures/screens-work';
 import { screenStory } from '../../../lib/screen-story';
 
@@ -35,8 +36,8 @@ export const Populated = screenStory('document-image/populated', {
 
 export const Loading = screenStory('document-image/loading', {
   host: documentHost(file.path, null),
-  open: [open, showDocumentNotice('Loading…')],
-  settled: '.docpanel .viewer__notice',
+  open: [open, showDocumentWaiting('Loading…')],
+  settled: '.docpanel .still-water__under',
 });
 
 export const Missing = screenStory('document-image/missing', {

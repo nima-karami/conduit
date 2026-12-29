@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { isWhole, wearOpen } from '../motion/host';
 import { hostRadius, onPixel } from '../motion/joint';
-import { hostPaint, paintOf } from '../motion/paint';
+import { paintOf } from '../motion/paint';
 import type { Paint } from '../motion/shapes';
 import { type SurfaceSpec, useSurface } from '../motion/surfaces';
 import { useOverlayEntry } from '../overlays/use-overlay-entry';
@@ -18,7 +18,14 @@ import {
   type Rect,
 } from '../workbench/menu-position';
 import { controlRadius, frameStyle, type Joint, Seam } from './seam';
-import { inPaint, type Origin, pressedAt, standsAt, useMenuOf } from './surface-origin';
+import {
+  inPaint,
+  type Origin,
+  pressedAt,
+  restingPaint,
+  standsAt,
+  useMenuOf,
+} from './surface-origin';
 
 export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   /** Exactly one of `at` (a raw viewport point) or `anchor` (a trigger's rect) is given. */
@@ -85,7 +92,7 @@ type Host = Pick<Joint, 'control' | 'host' | 'hostRadius' | 'paint'>;
 function hostAt(anchor: Rect, trigger: Element | null | undefined): Host | null {
   const control = controlAt(anchor, trigger);
   if (!control) return null;
-  const paint = hostPaint(control);
+  const paint = restingPaint(control);
   return { control, host: snapped(anchor), hostRadius: hostRadius(control), paint };
 }
 
