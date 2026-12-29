@@ -323,6 +323,7 @@ describe('ServerAttention — completions and reasons (sidebar-agent-tree spec �
 
   it('an untracked session reads neutral facts', () => {
     setup();
+    attention.found();
     expect(attention.statusOf('nobody')).toEqual({
       busy: false,
       needsAttention: false,
@@ -717,5 +718,92 @@ describe('ServerAttention — stuck screens (CON-151)', () => {
     attention.setStuck('a', null);
     attention.setStuck('a', null);
     expect(changes).toBe(3);
+  });
+});
+
+describe('after a start of the server, for a terminal that was running before', () => {
+  const found = (sessionId = 'a') =>
+    emit({
+      type: 'spawned',
+      sessionId,
+      generation: 1,
+      size: { cols: 80, rows: 24 },
+      resumed: true,
+    });
+  const unknown = (id = 'a') => attention.statusOf(id).activityUnknown === true;
+
+  it('says that it does not know yet, until all terminals are found', () => {
+    setup();
+    expect(unknown('b')).toBe(true);
+    found('b');
+    attention.found();
+    expect(unknown('b')).toBe(true);
+    expect(unknown('ended meanwhile')).toBe(false);
+  });
+
+  it('knows a program that it started itself', () => {
+    setup();
+    expect(unknown()).toBe(false);
+  });
+
+  it.each<[string, () => void, boolean]>([
+    ['prints', () => data('hello'), true],
+    ['reports that it works', () => status({ state: 'working' }), true],
+    ['reports that it waits', () => status({ state: 'idle' }), false],
+    [
+      'exits',
+      () => emit({ type: 'exit', sessionId: 'a', generation: 1, code: 0, reason: 'exited' }),
+      false,
+    ],
+  ])('knows it as soon as the program %s, and says so', (_, act, busy) => {
+    setup();
+    found();
+    attention.found();
+    const changed = vi.fn();
+    attention.onChange(changed);
+    act();
+    expect(attention.statusOf('a').busy).toBe(busy);
+    expect(unknown()).toBe(false);
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it('still does not know it after a report of nothing, or a redraw that says nothing', () => {
+    setup();
+    found();
+    attention.found();
+    status(null);
+    expect(unknown()).toBe(true);
+  });
+
+  it('takes a program that stays quiet for idle after 1.5 s, and says so', () => {
+    setup();
+    found();
+    attention.found();
+    const changed = vi.fn();
+    attention.onChange(changed);
+    at(1400);
+    attention.sweep();
+    expect(unknown()).toBe(true);
+    expect(changed).not.toHaveBeenCalled();
+    at(1500);
+    attention.sweep();
+    expect(unknown()).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait forever for terminals that cannot be looked up', () => {
+    setup();
+    at(10_000);
+    attention.sweep();
+    expect(unknown('b')).toBe(false);
+  });
+
+  it('tells at once that a program waits for the person', () => {
+    setup();
+    found();
+    status({ state: 'blocked', kind: 'question' });
+    expect(attention.statusOf('a').attentionReason).toBe('blocked');
+    expect(edges).toHaveLength(1);
+    expect(unknown()).toBe(false);
   });
 });

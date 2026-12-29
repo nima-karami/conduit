@@ -16,6 +16,7 @@ All notable user-facing changes to Conduit. Format follows
 - A file on another machine opens at once while a large image or PDF from there is still loading. Before, it waited for all of it, for seconds. The large file itself can take up to 0.7 seconds longer. Both machines need this version.
 - In Files, a file or folder you had just made or renamed could vanish for a moment and come back, so a click or drag could land on the wrong row.
 - A terminal on another machine opens at the size of your window. Before, it opened at that machine's size and changed a moment later, so an agent's input box folded and letters typed in that moment were hidden. The machine that runs the terminal needs this version.
+- Agents at work no longer turn idle for a moment, and change places in the list, when Conduit's background service restarts. An agent that has stopped meanwhile turns idle once.
 
 ## [0.85.3] — 2026-12-29
 

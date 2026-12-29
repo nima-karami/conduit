@@ -1211,6 +1211,7 @@ export function createServices(o: ServicesOptions) {
           log.error('runtime', 'reconcile failed', { error });
         }
         domain.adopted(adopted);
+        attention.found();
         server.resumeAdopted(adopted);
         adoptedOnce = true;
       }

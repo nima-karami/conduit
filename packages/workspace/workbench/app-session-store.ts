@@ -62,6 +62,22 @@ const sameRepos = (a: RepoInfo[] | undefined, b: RepoInfo[]) =>
     return o?.root === r.root && o.tag === r.tag && o.folder === r.folder;
   });
 
+/** What the server can't tell yet after a restart stays as it was, or every agent at work would be idle for a moment. */
+function withLastKnown(view: SessionView, last: SessionView | undefined): SessionView {
+  const { activityUnknown, ...now } = view;
+  if (!activityUnknown || now.status !== 'running' || last?.status !== 'running') return now;
+  const { statusText, blockedStatusText, finishedMessage } = last.runtime;
+  return {
+    ...now,
+    busy: last.busy,
+    needsAttention: now.needsAttention || last.needsAttention,
+    ...(now.attentionReason
+      ? {}
+      : { attentionReason: last.attentionReason, stuckReason: last.stuckReason }),
+    runtime: { statusText, blockedStatusText, finishedMessage, ...now.runtime },
+  };
+}
+
 /**
  * The app's session list: the server's views with the D39 overlay (repo fields the app derives)
  * merged on.
@@ -83,7 +99,10 @@ export class AppSessionStore {
   /** No onChange: the caller broadcasts once per server list, with the diff in hand. */
   applyServer(sessions: SessionView[]): SessionDiff[] {
     // The engine's session manager appends roots in place, so the previous list must own its copy.
-    const views = sessions.map((s) => ({ ...s, roots: [...s.roots] }));
+    const views = sessions.map((s) => ({
+      ...withLastKnown(s, this.byId.get(s.id)),
+      roots: [...s.roots],
+    }));
     const diffs: SessionDiff[] = [];
     const next = new Map(views.map((v) => [v.id, v]));
     for (const v of views) {
