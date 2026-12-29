@@ -1,9 +1,4 @@
-import {
-  capCounts,
-  createCountCap,
-  refuseHugeRepeats,
-  type TerminalSize,
-} from '@conduit/workspace/terminal-counts';
+import { capCounts, createCountCap, type TerminalSize } from '@conduit/workspace/terminal-counts';
 import { Terminal } from '@xterm/headless';
 import { describe, expect, it } from 'vitest';
 
@@ -247,31 +242,5 @@ describe('terminal counts', () => {
     const pieces = capCounts(data, SIZE);
     for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(4096);
     expect(pieces.join('')).toBe(data);
-  });
-
-  it('leaves out only a large repeat of an over-long cell', async () => {
-    const long = (marks: number) => `e${'\u0301'.repeat(marks)}`;
-    const after = async (data: string, refuse = true) => {
-      const term = open({ ...SIZE, cols: 90 });
-      if (refuse) refuseHugeRepeats(term);
-      await write(term, data);
-      return state(term);
-    };
-    const kept = [
-      `${long(2)}${CSI}60b`,
-      `${long(7)}${CSI}60b`,
-      `${long(8)}${CSI}3b`,
-      `${long(8)}a${CSI}60b`,
-      `x${long(8)}\ra${CSI}60b`,
-      `${long(900)}${CSI}b`,
-    ];
-    for (const data of kept) expect(await after(data)).toEqual(await after(data, false));
-    const refused = [
-      `${long(5000)}${CSI}b`,
-      `${long(100)}${CSI}60b`,
-      `${long(100)}a\u4e00\b\b${CSI}60b`,
-    ];
-    for (const data of refused)
-      expect(await after(data)).toEqual(await after(data.slice(0, data.lastIndexOf(ESC))));
   });
 });

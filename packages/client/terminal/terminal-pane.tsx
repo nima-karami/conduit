@@ -30,6 +30,7 @@ import type {
   TermGeometry,
   TermStartMode,
 } from '@conduit/workspace/protocol';
+import { boundTerminalMemory } from '@conduit/workspace/terminal-memory';
 import { withTimeout } from '@conduit/workspace/with-timeout';
 import { FILE_INDEX_TTL_MS } from '@conduit/workspace/workbench/file-index-ttl';
 import {
@@ -696,6 +697,7 @@ export function TerminalPane({
         },
       });
       termRef.current = term;
+      boundTerminalMemory(term);
       registerTerminalQuerySwallowHandlers(term);
       const kittyState = new KittyKeyboardState();
       kittyParserDisposables = registerKittyKeyboardHandlers(term, kittyState);

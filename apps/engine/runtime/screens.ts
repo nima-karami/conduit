@@ -29,7 +29,9 @@ export class ServerScreens implements ScreenPort {
     onUnknownXterm: () => {
       if (this.xtermUnknown) return;
       this.xtermUnknown = true;
-      this.deps.log('runtime: this xterm keeps its second screen elsewhere; resizes can break it');
+      this.deps.log(
+        'runtime: this xterm is built differently; output or a resize can break its screens',
+      );
     },
   });
   private xtermUnknown = false;
