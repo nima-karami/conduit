@@ -119,6 +119,7 @@ on B, unless noted.
    The request also names the agents it already crossed. Each machine on the way judges it by the strictest of its rules for
    all of them, so a way through more machines never allows more than the direct one.
 4. A way has at most as many steps as a task chain. A loop, or a machine of another person, ends it.
+   The limit on actions per minute doesn't count these closes, and never refuses one.
 5. A parent that another person chose gives no right to close. The session keeps that mark until its owner moves it.
 6. A list closes the deepest session first and answers in the order asked. `children: true` means direct subagents only. A
    result names the sessions below that stay open. Machines are asked side by side. A session waits for the answers about
