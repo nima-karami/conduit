@@ -42,6 +42,7 @@ import { reviewWriteId } from '@conduit/workspace/contracts/workbench-replies';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import * as z from 'zod';
 import { CLOUD_UNREACHABLE } from './cloud-strings';
+import { comesInParts, createFileParts } from './file-parts';
 import { createReplies, promised } from './reply';
 import { watchWindowFocus } from './window-focus';
 
@@ -78,6 +79,10 @@ export const UNKNOWN = 'The connection was lost. What you did last may not have 
 export class Unanswered extends ChannelClosed {}
 /** Nobody waits longer for the answer to something they did. */
 const PROMISE_MS = 30_000;
+/** For a file that opens in parts: several are on their way at once, and share a slow line. A download shows its own wait. */
+const PART_MS = 120_000;
+/** How long an image waits for the list of agents, which says whether this machine serves files in parts. */
+const LIST_MS = 2000;
 export const READING = new Set<string>(['list', 'view', 'files.read']);
 type Typed = { data: string; seq: number; sent: boolean };
 /** Of the channel's window, so a key held down leaves room for a resize or for giving up control. */
@@ -107,6 +112,8 @@ type Sink = {
   log?: TerminalLog;
   left?(message: WebviewToHost, connection: string): void;
   emit(message: HostToWebview): void;
+  /** Part of a file has come, the whole is still on its way. */
+  progress?(path: string): void;
   owner(): boolean;
   workbench(ready: boolean, code?: NetworkErrorCode, unsure?: Unsure): void;
   end(code: NetworkErrorCode, unsure: Unsure): void;
@@ -144,6 +151,25 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   let stopped: NetworkErrorCode | undefined;
   let supportsSubmit: boolean | undefined;
   let readsAhead = false;
+  const fileParts = createFileParts({
+    read: (request) => invoke('readFileChunk', [request], PART_MS),
+    progress: (path) => sink.progress?.(path),
+    done: (message) => sink.emit(message),
+    whole: (path, auto) => send({ post: { type: 'readFile', path, ...(auto && { auto }) } }),
+  });
+  type ReadFile = Extract<WebviewToHost, { type: 'readFile' }>;
+  /** Images asked for on a new connection before its list came. Null once it has, or when none is on its way. */
+  let early: ReadFile[] | null = null;
+  let listLate: ReturnType<typeof setTimeout> | undefined;
+  function forgetEarly() {
+    clearTimeout(listLate);
+    early = null;
+  }
+  function release() {
+    const messages = early ?? [];
+    forgetEarly();
+    for (const message of messages) post(message);
+  }
   let unwatchFocus: (() => void) | undefined;
   function forgetWindow() {
     unwatchFocus?.();
@@ -196,6 +222,8 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (stopped) return;
     stopped = code;
     forgetWindow();
+    forgetEarly();
+    fileParts.clear();
     for (const call of pending.values()) call.lost(code);
     replies.clear();
     terminals.clear();
@@ -236,7 +264,11 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         supportsSubmit = event.terminalSubmit === true;
         for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: true });
       }
-      if (event.type === 'state') readsAhead = event.readsAhead === true;
+      if (event.type === 'state') {
+        readsAhead = event.readsAhead === true;
+        fileParts.allow(event.fileParts);
+        release();
+      }
       if (event.type === 'state' && event.windowFocus === true)
         unwatchFocus ??= watchWindowFocus((focused) => post({ type: 'window:focus', focused }));
       if (to === 'reply' && !replies.accept(event)) return;
@@ -244,6 +276,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         const answer = JSON.stringify([event.type, event.requestId]);
         for (const press of presses) if (press.answer.includes(answer)) presses.delete(press);
       }
+      if (event.type === 'fileContent' && fileParts.take(event)) return;
       sink.emit(event);
     } else {
       const call = pending.get(reply.id);
@@ -257,6 +290,8 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     rpc = undefined;
     supportsSubmit = undefined;
     readsAhead = false;
+    fileParts.clear();
+    forgetEarly();
     forgetWindow();
     for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: false });
     const old = workbench;
@@ -347,7 +382,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         if (code !== 'limit') disconnected(opening, code);
       });
   }
-  function invoke<T>(call: HostCallName, args: unknown[]): Promise<T> {
+  function invoke<T>(call: HostCallName, args: unknown[], longest = 30_000): Promise<T> {
     if (stopped) return Promise.reject(new ChannelClosed(stopped));
     // Nobody asked for a tree, so it neither opens a connection nor waits for one.
     if (call === 'readTree' && !readsAhead)
@@ -359,7 +394,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
           ? FOLDER_SEARCH.ms + 2000
           : call.startsWith('folders.')
             ? FOLDER_REPLY_MS
-            : 30000;
+            : longest;
       let left = false;
       const timeout = () => pending.get(id)?.lost('timeout');
       let timer = setTimeout(timeout, delay);
@@ -394,6 +429,19 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   function post(message: WebviewToHost) {
     if (stopped) return;
     if (message.type === 'readDiff' && message.maxBytes !== undefined && !readsAhead) return;
+    if (message.type === 'visible' && supportsSubmit === undefined) early ??= [];
+    if (message.type === 'watchFiles') {
+      fileParts.tabs(message.paths);
+      early &&= early.filter(({ path, auto }) => auto || message.paths.includes(path));
+    }
+    const opens = message.type === 'readFile' && message.requestId === undefined;
+    if (opens && early && comesInParts(message.path)) {
+      if (!early.length) listLate = setTimeout(release, LIST_MS);
+      early.push(message);
+      return;
+    }
+    if (opens && fileParts.opens(message.path, message.auto))
+      return send({ post: { ...message, parts: true } }, undefined, message);
     if (!message.type.startsWith('term:') || message.type === 'term:facts')
       return send({ post: numbered(message) }, undefined, message);
     if (!('sessionId' in message) || !message.sessionId) return;

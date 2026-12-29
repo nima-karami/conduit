@@ -2,7 +2,14 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { HostCalls } from '@conduit/workspace/contracts/client-host';
 import {
+  DOWNLOAD_READ_AHEAD,
+  FILE_PARTS_AT_ONCE,
+  FILE_PARTS_FROM_BYTES,
+  type FirstPart,
+} from '@conduit/workspace/contracts/download';
+import {
   listDir,
+  MAX_IMAGE_BYTES,
   parseWriteOptions,
   readDir,
   readFile,
@@ -10,6 +17,7 @@ import {
   writeFile,
 } from '@conduit/workspace/file-service';
 import { langFromPath } from '@conduit/workspace/lang';
+import { MAX_PDF_BYTES, mediaKindForPath, pdfKindForPath } from '@conduit/workspace/media-kind';
 import { gitWriteDenied } from '@conduit/workspace/network/fs-deny';
 import type { FileContentDTO, HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { createGrantStore, hostCanonical } from '@conduit/workspace/read-grants';
@@ -54,7 +62,8 @@ export type FileCalls = Pick<
 export interface WindowFiles {
   /** Null when the message is not about files. */
   post(message: WebviewToHost, reach: Reach): Promise<void> | null;
-  calls(reach: Reach): FileCalls;
+  /** `reads`: what this person may open, where `reach` holds only what they may also change. */
+  calls(reach: Reach, reads?: Reach): FileCalls;
   close(): Promise<void>;
 }
 
@@ -64,6 +73,9 @@ const ONLY_OWNER = "Only this machine's owner can delete without the trash.";
 const LOOK_THROUGH = 20_000;
 /** How many files a client on another device may watch. */
 const WATCHED = 2000;
+/** The largest image or PDF that opening it shows, and null for any other file. */
+const longestShown = (file: string) =>
+  mediaKindForPath(file) ? MAX_IMAGE_BYTES : pdfKindForPath(file) ? MAX_PDF_BYTES : null;
 const replaces = (options?: DndOpts) => options?.onConflict === 'replace';
 
 export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
@@ -117,9 +129,32 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     d.emit({ type: 'dirEntries', path: folder, entries, ...(!found && { unread: true }) });
   }
 
-  async function read(file: string, reach: Reach, requestId?: number): Promise<void> {
-    const answer = (doc: FileContentDTO) =>
-      d.emit({ type: 'fileContent', doc, ...(requestId === undefined ? {} : { requestId }) });
+  /** Null for a file that comes whole, and for one that can't be read: reading it whole says why. */
+  async function firstPart(file: string, reach: Reach): Promise<FirstPart | null> {
+    const longest = longestShown(file);
+    const size = longest
+      ? await stat(file).then(
+          (s) => s.size,
+          () => 0,
+        )
+      : 0;
+    if (!longest || size < FILE_PARTS_FROM_BYTES || size > longest) return null;
+    const part = await readFileChunk(reach, { path: file, offset: 0 });
+    if (!part.ok || part.size > longest) return null;
+    return { version: part.version, size: part.size, base64: part.base64 };
+  }
+
+  async function read(
+    { path: file, requestId, parts }: Extract<WebviewToHost, { type: 'readFile' }>,
+    reach: Reach,
+  ): Promise<void> {
+    const answer = (doc: FileContentDTO, first?: FirstPart | null) =>
+      d.emit({
+        type: 'fileContent',
+        doc,
+        ...(requestId === undefined ? {} : { requestId }),
+        ...(first && { first }),
+      });
     if (!(await reach.opens(file))) {
       const nothing = { content: '', truncated: false, binary: false };
       const doc = { path: file, language: langFromPath(file), ...nothing, error: NO_ACCESS };
@@ -128,11 +163,14 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     const watched = watching.has(file);
     // Before the read: a write during it then counts as newer than what was read.
     const before = await signature(file);
-    const doc = await readFile(file, undefined, (p) => reach.open(p, 'person'));
+    const first = parts && requestId === undefined ? await firstPart(file, reach) : null;
+    const doc = first
+      ? { path: file, language: langFromPath(file), content: '', truncated: false, binary: true }
+      : await readFile(file, undefined, (p) => reach.open(p, 'person'));
     // Leave to save exactly this file: a definition or a recent file can be outside every root. See read-grants.ts.
     const hash = reach.here ? undefined : writableFileHash(doc);
     if (!doc.error && !doc.binary && (reach.here || hash !== undefined)) await grants.add(file);
-    answer(hash === undefined ? doc : { ...doc, hash });
+    answer(hash === undefined ? doc : { ...doc, hash }, first);
     // A read with a request id is a check on the side; the tab keeps what it had.
     if (requestId !== undefined) return;
     readAs.set(file, before);
@@ -244,7 +282,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
         case 'readDir':
           return list(message.path, reach);
         case 'readFile':
-          return read(message.path, reach, message.requestId);
+          return read(message, reach);
         case 'md:image':
           return image(message.requestId, message.path, reach);
         case 'watchFiles':
@@ -253,7 +291,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
           return null;
       }
     },
-    calls: (reach) => ({
+    calls: (reach, reads) => ({
       writeFile: async (file, content, raw) => {
         const options = parseWriteOptions(raw);
         if (reach.here) {
@@ -305,11 +343,12 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
           replaces(options) ? [from, to] : [from],
         ),
       async readFileChunk(part) {
-        if (downloads >= 4)
+        if (downloads >= DOWNLOAD_READ_AHEAD + FILE_PARTS_AT_ONCE)
           return { ok: false, code: 'invalid', error: 'Too many parts are being downloaded.' };
         downloads++;
         try {
-          return await readFileChunk(reach, part);
+          const longest = reads && longestShown(part.path);
+          return await readFileChunk(reach, part, longest ? { reach: reads, longest } : undefined);
         } finally {
           downloads--;
         }
