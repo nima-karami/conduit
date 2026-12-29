@@ -26,6 +26,7 @@ All notable user-facing changes to Conduit. Format follows
 - After your computer wakes, Conduit notices sooner that a connection to other machines has died, and connects again.
 - The load and icons of your machines, and the list of Library changes to approve, no longer stay missing after one request that failed. An agent on a machine that needed an update comes back within five minutes of it.
 - Conduit in the browser now has a **Reload** button when it could not connect. An invite that is over or declined has a button to open Conduit, and after too many wrong codes you can try again on the same page. The view you last had open is saved again if saving it failed.
+- Conduit's background service no longer stops when a language server or another program can't be started, for example because the computer has too many files open. Code help then shows that its server stopped.
 
 ## [0.85.5] — 2026-12-29
 

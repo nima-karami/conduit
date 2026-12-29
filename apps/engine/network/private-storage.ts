@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   closeSync,
@@ -12,6 +12,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { execFile } from '@conduit/node-support/start-process';
 import { reconnectDelay } from '@conduit/protocol/reconnect';
 import { powershellEnv } from '../windows-powershell';
 
