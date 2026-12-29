@@ -287,6 +287,7 @@ describe('server ports', () => {
     >();
     expectTypeOf<SessionAttentionFacts>().toEqualTypeOf<{
       attentionReason: AttentionReason;
+      activityUnknown?: true;
       stuckReason?: string;
       completions: number;
       statusText?: AgentStatusText;

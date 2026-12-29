@@ -8,7 +8,8 @@ import type { Reach } from './reach';
  */
 export interface ClientPart {
   post(message: unknown, reach: Reach): Promise<void> | null;
-  call(name: string, args: unknown[], reach: Reach): Promise<unknown> | null;
+  /** `reach` holds what may be changed. `reads` also holds what may only be read. */
+  call(name: string, args: unknown[], reach: Reach, reads?: Reach): Promise<unknown> | null;
   close(): void;
 }
 

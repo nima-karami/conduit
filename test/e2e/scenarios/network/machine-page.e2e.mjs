@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
+import { finishScenario, logicalLines, phase, pollUntil, showsText } from '../../harness.mjs';
 import { machineRow, openMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
@@ -89,8 +89,7 @@ try {
     await program.getByRole('button').click();
     const typed = async () => {
       for (const id of await page.evaluate(() => Object.keys(window.__terms))) {
-        const lines = await logicalLines(page, id);
-        if (lines?.some((line) => line.toLowerCase().includes(name))) return id;
+        if (await showsText(page, id, name)) return id;
       }
       return null;
     };

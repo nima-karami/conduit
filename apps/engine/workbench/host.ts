@@ -475,6 +475,7 @@ export function createHost(d: HostDeps) {
                   name,
                   args,
                   reachFor(name === 'readTree' ? 'files.read' : 'files.write', files),
+                  reachFor('files.read', files),
                 ),
               );
         }),

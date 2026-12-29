@@ -23,7 +23,16 @@ type Deps = Pick<
 > &
   Pick<
     Parameters<typeof createTerminalService>[0],
-    'input' | 'submit' | 'observe' | 'ended' | 'sizeOwner' | 'machine' | 'desk' | 'here'
+    | 'input'
+    | 'submit'
+    | 'observe'
+    | 'running'
+    | 'onOutput'
+    | 'ended'
+    | 'sizeOwner'
+    | 'machine'
+    | 'desk'
+    | 'here'
   > &
   Pick<
     Parameters<typeof createSessionRelay>[0],
@@ -73,6 +82,8 @@ export function createSessionHost(d: Deps) {
     input: d.input,
     submit: d.submit,
     observe: d.observe,
+    running: d.running,
+    onOutput: d.onOutput,
     ended: d.ended,
     desk: d.desk,
     here: d.here,

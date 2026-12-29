@@ -1914,6 +1914,15 @@ export function logicalLines(page, sessionId) {
 }
 
 /**
+ * Whether the session's terminal shows `text`, wherever it folds. On Windows the picture that `hc` gives of a terminal
+ * opened again has a line break at each fold, so nothing marks the row as continued: spaces and folds are ignored.
+ */
+export async function showsText(page, sessionId, text) {
+  const plain = (s) => s.replace(/\s/g, '').toLowerCase();
+  return plain((await logicalLines(page, sessionId))?.join('') ?? '').includes(plain(text));
+}
+
+/**
  * Puts `uriPathKey` into the page as `window.__uriPathKey(p)`, bound to this process's platform.
  * Page predicates cannot import this module, so the helper's own source is evaluated there: both
  * sides of a Monaco `uri.path` comparison then run through one definition, not two copies.

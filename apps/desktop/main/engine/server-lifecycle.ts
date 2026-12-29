@@ -68,6 +68,8 @@ export interface ServerLifecycleDeps {
 export const VANISHED_RESTART_BUDGET = { attempts: 3, windowMs: 60 * 60_000 } as const;
 
 const RECONNECT_BACKOFF_MS = { first: 500, max: 5_000 } as const;
+/** A server that was just started answers within a second or so, and the window waits for it with nothing to show. */
+const STARTING = { retryMs: 50, forMs: 3_000 } as const;
 const SUPERVISOR_LOOKUP_TIMEOUT_MS = 5_000;
 /** Consecutive auth refusals (the secret is missing or wrong while the server is up) before giving up. */
 const AUTH_REFUSALS_BEFORE_UNAVAILABLE = 5;
@@ -316,7 +318,8 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
   };
 
   const connect = async (e: number): Promise<void> => {
-    const deadline = d.now() + APP_HELLO_TIMEOUT_MS;
+    const began = d.now();
+    const deadline = began + APP_HELLO_TIMEOUT_MS;
     let delay: number = RECONNECT_BACKOFF_MS.first;
     for (;;) {
       const c = d.client();
@@ -334,8 +337,11 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
         if (supervisor === 'timeout') return unavailable('hc-unresponsive');
         if (supervisor === 'absent' && offWatch) return vanished();
         if (d.now() >= deadline) return unavailable('hello-timeout', String(error));
-        await sleep(delay);
-        delay = Math.min(delay * 2, RECONNECT_BACKOFF_MS.max);
+        if (d.now() - began < STARTING.forMs) await sleep(STARTING.retryMs);
+        else {
+          await sleep(delay);
+          delay = Math.min(delay * 2, RECONNECT_BACKOFF_MS.max);
+        }
         if (!live(e)) return;
         continue;
       }

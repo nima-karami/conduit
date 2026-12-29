@@ -241,6 +241,36 @@ it('reads changed folders it knows again, at the latest in 700 ms, also while a 
   expect(asks).toHaveLength(2);
 });
 
+it('never takes a new file away again with a list that was asked for before it', async () => {
+  const { warm, ready, asks, trees } = setup();
+  await ready(list('', file('a.txt')));
+  const seen: number[] = [];
+  trees.subscribe('/a', () => seen.push(trees.nodes('/a').length));
+  warm.fsChanged(['/a'], ['/a']);
+  vi.advanceTimersByTime(250);
+  trees.set('/a', '/a', [file('a.txt'), file('made.txt')]);
+  await asks[0].answer(part([list('', file('a.txt'))]));
+  expect(seen).toEqual([2]);
+  // Which of the two is the older one nobody can tell, so it is read once more.
+  await vi.advanceTimersByTimeAsync(250);
+  expect(asks[1].request).toMatchObject({ first: [''], only: true });
+  await asks[1].answer(part([list('', file('a.txt'), file('b.txt'), file('made.txt'))]));
+  expect(seen).toEqual([2, 3]);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(asks).toHaveLength(2);
+});
+
+it('does not read again when both lists say the same', async () => {
+  const { warm, ready, asks, trees } = setup();
+  await ready(list('', file('a.txt')));
+  warm.fsChanged(['/a'], ['/a']);
+  vi.advanceTimersByTime(250);
+  trees.set('/a', '/a', [file('b.txt')]);
+  await asks[0].answer(part([list('', file('b.txt'))]));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(asks).toHaveLength(1);
+});
+
 it('looks into a new folder, and below one opened beyond the budget', async () => {
   const { warm, ready, asks, trees } = setup();
   await ready(list('', dir('src'), dir('deep')), list('src'));

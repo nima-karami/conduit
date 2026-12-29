@@ -1,3 +1,7 @@
+/** Hard cap for PDF previews. Bounds the base64 IPC payload (a PDF is delivered as a
+ *  data URL just like an image); over-cap returns the error notice, no data URL. */
+export const MAX_PDF_BYTES = 50 * 1024 * 1024;
+
 /** Image file extensions, lower-cased. SVG is intentionally included: detect by
  *  extension, not by isBinary, because SVG reads as text and would otherwise fall
  *  into the Monaco editor path. */

@@ -7,6 +7,8 @@ it('takes times another machine can have measured', () => {
   const times = { trace, accessMs: 0, readMs: 12.5 };
   expect(parseLoadTimes(times)).toEqual(times);
   expect(parseLoadTimes({ accessMs: 1, readMs: 2 })).toEqual({ accessMs: 1, readMs: 2 });
+  const queued = { ...times, queueMs: 40, ahead: 3 };
+  expect(parseLoadTimes(queued)).toEqual(queued);
 });
 
 it('keeps only the fields it knows', () => {
@@ -28,6 +30,12 @@ it.each([
   ['no number', { accessMs: Number.NaN, readMs: 2 }],
   ['no end', { accessMs: 1, readMs: Number.POSITIVE_INFINITY }],
   ['too long', { accessMs: 1, readMs: LONGEST_MS + 1 }],
+  ['a wait below nothing', { accessMs: 1, readMs: 2, queueMs: -1, ahead: 0 }],
+  ['a wait without its count', { accessMs: 1, readMs: 2, queueMs: 5 }],
+  ['a count without its wait', { accessMs: 1, readMs: 2, ahead: 5 }],
+  ['half a message', { accessMs: 1, readMs: 2, queueMs: 5, ahead: 1.5 }],
+  ['a count below nothing', { accessMs: 1, readMs: 2, queueMs: 5, ahead: -1 }],
+  ['a count without end', { accessMs: 1, readMs: 2, queueMs: 5, ahead: 1e9 }],
   ['a long trace', { trace: 'a'.repeat(33), accessMs: 1, readMs: 2 }],
   ['a trace with a name in it', { trace: '/Users/someone/notes.md', accessMs: 1, readMs: 2 }],
   ['a trace that is no text', { trace: 7, accessMs: 1, readMs: 2 }],

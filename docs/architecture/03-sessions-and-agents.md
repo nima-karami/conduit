@@ -251,7 +251,7 @@ starts. The contract is [packages/workspace/contracts/scheduler.ts](../../packag
 | After | What happens |
 |---|---|
 | App restart | Nothing to restore: the server kept everything. The renderer marks current completions as seen so it does not show false Done states |
-| Server restart | Reconcile against `hc`. Live terminals are adopted as running and their agent identity reattached. Unsettled launches are unconfirmed, with Retry and Discard. Everything else is stale |
+| Server restart | Reconcile against `hc`. Live terminals are adopted as running and their agent identity reattached. Unsettled launches are unconfirmed, with Retry and Discard. Everything else is stale. Whether an agent works is kept by `hc` only for programs that report it. For the others the server says `activityUnknown` until they print, or for 1.5 s, and the app keeps what it showed |
 | Reboot | No terminals exist, so every session loads stale. Relaunch is manual or automatic by setting ([packages/client/sessions/stale-sessions.ts](../../packages/client/sessions/stale-sessions.ts)). A relaunch replays scrollback and, for Claude Code and Codex, resumes the exact conversation or refuses with a reason |
 
 ## Alternatives we rejected
