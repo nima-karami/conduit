@@ -18,6 +18,15 @@ export const Populated = screenStory('right-changes/populated', {
   settled: '#right-pane .change .change__file',
 });
 
+export const TwoFolders = screenStory('right-changes/two-folders', {
+  host: workHost({
+    snapshot: workSnapshot,
+    attached: '/demo/payments-gateway-integration-service',
+  }),
+  open,
+  settled: '#right-pane .repo-head__list ~ .repo-head__list .change .change__file',
+});
+
 export const Empty = screenStory('right-changes/empty', {
   host: workHost({ snapshot: { ...workSnapshot, changes: [] } }),
   open,

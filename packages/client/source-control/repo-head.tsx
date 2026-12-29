@@ -2,9 +2,9 @@ import type { RepoTag } from '@conduit/workspace/repo-scan';
 import type { ChangesViewMode } from '@conduit/workspace/settings';
 import { useRef, useState } from 'react';
 import { TreeChevron, TreeChevronSpacer } from '../files/tree-chevron';
-import { IconChevronDown, IconFolder, IconPin } from '../icons';
+import { IconChevronDown, IconMore, IconPin } from '../icons';
 import type { RepoHeadModel } from './changes-view-model';
-import { type RepoMenuRow, RepoPickerMenu, RepoTagPill, repoTagLabel } from './repo-picker-menu';
+import { type RepoMenuRow, RepoPickerMenu, repoTagLabel } from './repo-picker-menu';
 
 const STR = {
   collapse: (label: string) => `Collapse ${label}`,
@@ -13,6 +13,7 @@ const STR = {
   pickerMenu: 'Active repo',
   auto: 'Auto (follow context)',
   showAll: 'Show all repos',
+  actions: (label: string) => `Repository actions for ${label}`,
 } as const;
 
 const isMenuKey = (e: React.KeyboardEvent) =>
@@ -68,7 +69,8 @@ export function RepoHead({
       className={`treehead repo-head repo-head--${tag} repo-head--${view}`}
       role="group"
       aria-label={`${head.label}, ${repoTagLabel(tag)}`}
-      title={head.repo.root}
+      // Nothing draws which folder of the session this is.
+      title={tag === 'home' ? head.repo.root : `${repoTagLabel(tag)}: ${head.repo.root}`}
       onClick={(e) => {
         if (!(e.target as Element).closest('button')) onActivate();
       }}
@@ -93,7 +95,6 @@ export function RepoHead({
         ) : (
           <TreeChevronSpacer size="head" />
         )}
-        <IconFolder size={13} className="repo-head__glyph" />
         {view === 'active' && picker ? (
           <button
             ref={pickerRef}
@@ -112,8 +113,18 @@ export function RepoHead({
         ) : (
           name
         )}
-        {view === 'all' && <RepoTagPill tag={tag} />}
         <span className="repo-head__chip">{chip}</span>
+        <button
+          type="button"
+          className="iconbtn iconbtn--sm repo-head__more"
+          title={STR.actions(head.label)}
+          aria-label={STR.actions(head.label)}
+          aria-haspopup="menu"
+          onClick={onContextMenu}
+          onKeyDown={onControlKey}
+        >
+          <IconMore size={14} />
+        </button>
       </div>
       {head.sub && (
         <span className="repo-head__sub" dir="ltr">

@@ -5678,14 +5678,22 @@ function Workbench() {
       : []),
   ];
 
+  /** At the pointer for a right click; on the button or heading otherwise. */
+  const menuPlace = (e: React.MouseEvent | React.KeyboardEvent) =>
+    e.type === 'contextmenu' && 'clientX' in e
+      ? { x: e.clientX, y: e.clientY }
+      : {
+          ...hangOn(e.currentTarget),
+          keyboard: !('clientX' in e) || e.detail === 0,
+        };
+
   const onChangeContextMenu = (e: React.MouseEvent, rel: string, repoRoot: string) => {
     e.preventDefault();
     if (!active) return;
     const abs = joinPath(repoRoot, rel);
     const [firstBulk, ...restBulk] = repoBulkItems(repoRoot);
     setMenu({
-      x: e.clientX,
-      y: e.clientY,
+      ...menuPlace(e),
       items: [
         { label: 'Open diff', icon: <IconBranch size={14} />, onClick: () => openDiff(abs) },
         { label: 'Open file', icon: <IconDoc size={14} />, onClick: () => openFile(abs) },
@@ -5699,14 +5707,8 @@ function Workbench() {
   const onRepoHeadContextMenu = (e: React.MouseEvent | React.KeyboardEvent, repoRoot: string) => {
     e.preventDefault();
     if (!active) return;
-    const keyboard = !('clientX' in e);
-    const at = keyboard
-      ? (e.currentTarget as Element).getBoundingClientRect()
-      : { left: e.clientX, bottom: e.clientY };
     setMenu({
-      x: at.left,
-      y: at.bottom,
-      keyboard,
+      ...menuPlace(e),
       items: [...repoBulkItems(repoRoot), ...pathMenuItems(repoRoot)],
     });
   };
@@ -7275,6 +7277,7 @@ function Workbench() {
                 onFileRenamed={onFileRenamed}
                 onChangeContextMenu={onChangeContextMenu}
                 onReviewScope={openReviewScoped}
+                onCloseReview={closeReviewTab}
                 reviewMode={reviewMode}
                 recordFsOp={recordFsOp}
                 onContextPath={(p) =>

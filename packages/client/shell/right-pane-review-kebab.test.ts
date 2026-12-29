@@ -190,7 +190,7 @@ afterEach(async () => {
 });
 
 async function openKebab(): Promise<Map<string, HTMLButtonElement>> {
-  const kebab = document.body.querySelector<HTMLButtonElement>('.rnav .changes__kebab');
+  const kebab = document.body.querySelector<HTMLButtonElement>('.panel-head .changes__kebab');
   expect(kebab, 'the navigator kebab is rendered').not.toBeNull();
   await act(async () => kebab?.click());
   return new Map(
@@ -211,7 +211,7 @@ const repoOf = (root: string, changes: ChangeDTO[]): RepoChanges => ({
 });
 
 async function stageAllFromKebab(): Promise<void> {
-  const kebab = document.body.querySelector<HTMLButtonElement>('.rnav .changes__kebab');
+  const kebab = document.body.querySelector<HTMLButtonElement>('.panel-head .changes__kebab');
   expect(kebab, 'the navigator kebab is rendered').not.toBeNull();
   await act(async () => kebab?.click());
   const item = [...document.body.querySelectorAll<HTMLButtonElement>('.ctxmenu__item')].find(
@@ -294,6 +294,7 @@ describe('review navigator kebab', () => {
       ['Stash changes', false],
       ['Pop stash', false],
       ['Discard all changes', false],
+      ['Refresh changes', false],
     ]);
     await act(async () => items.get('Stage all')?.click());
     expect(onAction).toHaveBeenCalledWith({ op: 'stageAll', repoRoot: cwdRepo, paths: ['b.ts'] });

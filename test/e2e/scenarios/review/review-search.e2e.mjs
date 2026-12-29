@@ -284,6 +284,7 @@ runScenario('review-search', async ({ page, log }) => {
   // ── (7) The navigator's file filter narrows navigator AND cards ───────────────────────────
   // Both columns are windowed, so their ROW COUNTS prove nothing on their own; the filter's own
   // "n of m" readout is over the whole list, which is what "narrows" has to mean here.
+  await page.click('.rightpane .changes__filter');
   await page.fill('.rightpane .review__filterinput', 'f042');
   await page.locator('.rightpane .review__filtercount').first().waitFor({
     state: 'visible',

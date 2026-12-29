@@ -20,7 +20,7 @@ import { EmptyState } from '../components/empty-state';
 import { useRemovable } from '../components/row-removal';
 import type { OpenMode } from '../editor/docs';
 import type { HtmlView } from '../html/html-view-store';
-import { IconFolder, IconPlus } from '../icons';
+import { IconFolder, IconMore, IconPlus } from '../icons';
 import { beginLoad, drawnLoad, folderLoad, leaveLoad } from '../load-times';
 import { Loading } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
@@ -132,6 +132,7 @@ export interface FilesPaneApi {
   openFolderMenu(section: FolderSectionModel, at: FolderMenuPlace, first: MenuItem[]): void;
   /** The button whose menu is open. */
   menuButton: Element | null;
+  branchOf?: (section: FolderSectionModel) => React.ReactNode;
   closeMenu(): void;
 }
 
@@ -984,6 +985,7 @@ export function FolderSection({
       onDrop={onSectionDrop}
     >
       <FolderBar
+        branch={pane.branchOf?.(section)}
         section={section}
         collapsed={collapsed}
         treeId={treeId}
@@ -1099,9 +1101,7 @@ export function FolderSection({
                       ) : (
                         <TreeChevronSpacer />
                       )}
-                      {node.kind === 'dir' ? (
-                        <IconFolder size={13} className="filerow__icon" />
-                      ) : (
+                      {node.kind === 'file' && (
                         <FileTypeIcon
                           name={node.name}
                           pack={settings.iconPack}
@@ -1116,6 +1116,19 @@ export function FolderSection({
                           aria-label={dotKind}
                         />
                       )}
+                      {/* The row's menu for a pointer. Hidden from the tree's names: the
+                          keyboard has Shift+F10 on the row. */}
+                      <button
+                        type="button"
+                        className="iconbtn iconbtn--sm filerow__more"
+                        title={`More for ${node.name}`}
+                        aria-hidden="true"
+                        tabIndex={-1}
+                        onClick={(e) => openMenu(e, { path: node.path, kind: node.kind })}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      >
+                        <IconMore size={14} />
+                      </button>
                     </div>,
                   ];
                   // A create-draft targeting this expanded dir renders just under its row.
@@ -1185,8 +1198,7 @@ function DraftRow({
       style={{ ['--depth' as string]: depth }}
       title={error ?? undefined}
     >
-      <TreeChevronSpacer />
-      {kind === 'dir' && <IconFolder size={13} className="filerow__icon" />}
+      {kind === 'dir' ? <TreeChevron open={false} /> : <TreeChevronSpacer />}
       <input
         ref={ref}
         className="filerow__input"

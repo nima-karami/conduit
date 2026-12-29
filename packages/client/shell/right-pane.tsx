@@ -1,6 +1,7 @@
 import type { Directory } from '@conduit/protocol/network/directory';
 import type { Handle } from '@conduit/workspace/conduit-mcp/types';
 import { split } from '@conduit/workspace/contracts/machine-id';
+import { folderKey } from '@conduit/workspace/folder-key';
 import type { ChangeKind, RepoChanges } from '@conduit/workspace/protocol';
 import type { SpaceSelection } from '@conduit/workspace/sidebar-state';
 import type { Session } from '@conduit/workspace/types';
@@ -102,8 +103,9 @@ export function RightPane({
   messagesFilterHandle,
   onMessagesFilterHandleChange,
   onOpenSettings,
+  onCloseReview,
   ...changesProps
-}: Omit<ChangesViewProps, 'model' | 'collapsedRepos'> & {
+}: Omit<ChangesViewProps, 'model' | 'collapsedRepos' | 'headSlot' | 'reviewing'> & {
   sessionId: string | undefined;
   hidden?: boolean;
   phone?: boolean;
@@ -161,6 +163,9 @@ export function RightPane({
   onMessagesFilterHandleChange: (handle: Handle | null) => void;
   onOpenSettings: () => void;
 }) {
+  // Undefined on a phone, which has no title row; null until the row is there.
+  const [slot, setHeadSlot] = useState<HTMLSpanElement | null>(null);
+  const headSlot = phone ? undefined : slot;
   // Fully controlled: App's chrome state is the one view authority (sidebar-agent-tree plan T1.3).
   const { rightTab: tab } = useWorkbenchChromeState();
   const messagePerson = messageDirectory?.me;
@@ -288,6 +293,7 @@ export function RightPane({
       {!phone && (
         <div className="panel-head" {...panelMoveDragProps(moveGrip)}>
           <span className="panel-title">{CHROME_STR.view[tab]}</span>
+          {tab === 'changes' && <span ref={setHeadSlot} className="panel-head__slot" />}
           {tab === 'files' && sessionId !== undefined && (
             <span className="panel-head__actions">
               <button
@@ -357,6 +363,9 @@ export function RightPane({
             onAction={changesProps.onAction}
             onRefresh={changesProps.onRefresh}
             onReviewScope={onReviewScope}
+            headSlot={headSlot}
+            reviewTitle={changesProps.reviewTitle}
+            onCloseReview={onCloseReview}
           />
         ) : (
           <>
@@ -367,6 +376,8 @@ export function RightPane({
               collapsedRepos={changesCollapsedRef.current}
               activeTarget={activeTarget}
               {...changesProps}
+              onReviewScope={onReviewScope}
+              headSlot={headSlot}
             />
           </>
         )
@@ -397,6 +408,12 @@ export function RightPane({
           recordFsOp={recordFsOp}
           onContextPath={onContextPath}
           searchScope={searchScope}
+          branchOf={(section) => {
+            const repo = sessions
+              .find((s) => s.id === sessionId)
+              ?.repos?.find((r) => folderKey(r.root) === section.key);
+            return repo && changesProps.renderChip(repo, section.label);
+          }}
         />
       )}
     </aside>

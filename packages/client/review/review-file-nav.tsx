@@ -4,16 +4,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconReview } from '../icons';
 import type { GitActionIntent } from '../source-control/git-intent';
 import { LinesPending } from '../source-control/lines-pending';
+import { rowActionIcon } from '../source-control/row-action-icons';
 import { type ReviewFile, reviewFileKey } from './review-repos';
 import type { ReviewScope } from './review-scope';
 import { computeWindow } from './review-window';
 
 /** Seed height for a file-list row before the first one is measured. Every row is identical,
  *  so one measurement corrects the whole column at any density or font scale. */
-const NAV_ROW_H = 44;
+const NAV_ROW_H = 30;
 /** Section headers are the list's second item height; unlike rows they are never measured. */
 const NAV_SECTION_H = 28;
-const NAV_GROUP_H = 28;
+const NAV_GROUP_H = 40;
 const NO_MEASURED = new Map<number, number>();
 
 export type NavSection = { id: 'staged' | 'unstaged'; label: string; files: readonly ReviewFile[] };
@@ -182,6 +183,7 @@ export function ReviewFileNav({
               className="rnav__section"
             >
               <span>{it.section.label}</span>
+              <span className="changes__sectioncount">{it.section.files.length}</span>
               {sectionReview && (
                 <button
                   type="button"
@@ -292,7 +294,6 @@ function ReviewFileRow({
         title={c.path}
         onClick={() => onPick(c)}
       >
-        <span className={`change__kind change__kind--${c.kind}`}>{c.kind}</span>
         <span className="review__navpath">
           <span className="review__navname">{name}</span>
           {dir && <span className="review__navdir">{dir}</span>}
@@ -309,6 +310,7 @@ function ReviewFileRow({
             </>
           )}
         </span>
+        <span className={`change__kind change__kind--${c.kind}`}>{c.kind}</span>
       </button>
       {actions && actions.length > 0 && onAction && (
         <span className="change__row-actions">
@@ -316,14 +318,15 @@ function ReviewFileRow({
             <button
               key={a.op}
               type="button"
-              className={`change__action ${a.danger ? 'change__action--danger' : ''}`}
+              className={`iconbtn iconbtn--sm change__action${a.danger ? ' change__action--danger' : ''}`}
               title={a.title}
+              aria-label={a.title}
               onClick={(e) => {
                 e.stopPropagation();
                 void onAction({ op: a.op, path: c.path, repoRoot: c.repoRoot });
               }}
             >
-              {a.label}
+              {rowActionIcon(a.op)}
             </button>
           ))}
         </span>

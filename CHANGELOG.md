@@ -9,6 +9,8 @@ All notable user-facing changes to Conduit. Format follows
 ### Changed
 
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
+- In Files and Changes, each folder's name is now a heading: larger and bold, with a line under it and more space above.
+- Files, Changes and Review are redrawn. The Changes count and its Filter, Review and Git actions buttons sit in the panel's title row, and **Refresh changes** moved into Git actions. Staged and Not staged can be folded, reviewed and staged or unstaged from their own line. Rows, repo headings and folders have a **⋯** menu, and each repository folder in Files shows its branch.
 - Numbers on the bell and on the Changes and Messages buttons sit on the icon's corner and stop at **99+**. A screen reader reads the number as part of the button's name.
 
 ### Fixed

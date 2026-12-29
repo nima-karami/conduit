@@ -9,6 +9,7 @@ import {
   finishScenario,
   fixtureMkdtemp,
   phase,
+  refreshChanges,
   showRightView,
 } from '../../harness.mjs';
 import {
@@ -37,7 +38,7 @@ async function review(page, folder) {
   writeFileSync(join(folder, 'kept.txt'), 'first\nfourth\n');
   await showRightView(page, 'changes');
   const pane = page.locator('#right-pane');
-  await button(pane, 'Refresh changes').click();
+  await refreshChanges(page);
   await button(pane, 'Review changes').click();
   const view = page.locator('.review:visible').first();
   const card = view.locator('.rcard[data-path="kept.txt"]');

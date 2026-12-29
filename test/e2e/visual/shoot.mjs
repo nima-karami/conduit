@@ -760,6 +760,9 @@ const SCENES = {
       });
       await nap(2500);
       await shot('changes-repos');
+      await showRightView(page, 'files');
+      await nap(1000);
+      await shot('files-attached');
     } finally {
       try {
         rmSync(att, { recursive: true, force: true });

@@ -21,6 +21,7 @@ import {
   openHistory,
   openSession,
   profileDir,
+  refreshChanges,
   settingsGone,
   shutdownApp,
   tapBridge,
@@ -99,7 +100,7 @@ const readHeads = (page) =>
         : null;
       return {
         name: h.querySelector('.repo-head__name')?.textContent ?? '',
-        tag: h.querySelector('.repo-head__tag')?.textContent ?? null,
+        tag: h.getAttribute('aria-label')?.split(', ').at(-1) ?? null,
         chip: h.querySelector('.branch-chip .branch-chip__label')?.textContent ?? '',
         picker: !!h.querySelector('.repo-head__picker'),
         files: list ? Array.from(list.querySelectorAll('.change__file'), (f) => f.textContent) : [],
@@ -182,7 +183,7 @@ async function pickBulk(page, label) {
 }
 
 async function setView(page, label) {
-  await page.click('.changes__kebab');
+  await page.click('.changes__filter');
   await page
     .locator('.ctxmenu [role="menuitemradio"]', { hasText: label })
     .click({ timeout: 5000 });
@@ -290,7 +291,7 @@ async function runFirstLaunch(page) {
   log('AC2: header "2 changes · 2 repos +2 -1", badge 2 ✓');
 
   await page.click('.changes__kebab');
-  await page.locator('.ctxmenu [role="menuitemradio"]').first().waitFor({ state: 'visible' });
+  await page.locator('.ctxmenu [role="menuitem"]').first().waitFor({ state: 'visible' });
   const headerMenu = await readMenu(page);
   await closeMenu(page);
   assert(
@@ -557,14 +558,12 @@ async function runFirstLaunch(page) {
 
   const reviewCounts = await page.evaluate(() => ({
     sections: document.querySelectorAll('.changes__section').length,
-    sectionControls: document.querySelectorAll(
-      '.changes__section button, .changes__section [role="button"]',
-    ).length,
+    sectionControls: document.querySelectorAll('.changes__section button').length,
     review: document.querySelectorAll('.changes__review').length,
   }));
   assert(
-    reviewCounts.sectionControls === 0 && reviewCounts.review === 1,
-    `AC8: no control on any section head, 1 .changes__review: ${JSON.stringify(reviewCounts)}`,
+    reviewCounts.sectionControls === reviewCounts.sections * 3 && reviewCounts.review === 1,
+    `AC8: each section head folds, reviews and stages; one Review button: ${JSON.stringify(reviewCounts)}`,
   );
   assert(
     (await assertAriaControlsResolve(page, 'dirty ref')) === 2,
@@ -572,13 +571,13 @@ async function runFirstLaunch(page) {
   );
   git(ref, 'add', 'b.txt');
   git(ref, 'commit', '-qm', 'ref-b');
-  await page.click('.changes__refresh');
+  await refreshChanges(page);
 
   await expectEmpty(page, 'No changes', null, 'two clean repos');
   await assertAriaControlsResolve(page, 'all clean');
   assert(
-    (await page.locator('.changes__header-count, .changes__review').count()) === 0,
-    'a clean header holds no count and no Review button',
+    (await page.locator('.changes__header-count').count()) === 0,
+    'a clean header holds no count',
   );
   // App shortcuts are ignored while the terminal has focus.
   await page.click('.topbar__logo');

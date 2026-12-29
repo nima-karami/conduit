@@ -317,7 +317,7 @@ async function overlayModals({ page, log }) {
 
   const navRow = page.locator('.rightpane .review__navrow').first();
   await navRow.hover();
-  const discardBtn = navRow.locator('.change__action', { hasText: /^Discard$/ });
+  const discardBtn = navRow.locator('.change__action--danger');
   await discardBtn.waitFor({ state: 'visible', timeout: 5000 });
   await discardBtn.click();
   await page.locator('.confirm').first().waitFor({ state: 'visible', timeout: 5000 });

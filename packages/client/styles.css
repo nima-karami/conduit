@@ -3955,22 +3955,13 @@ body.gh-resizing {
   flex: 0 0 auto;
   gap: 2px;
 }
-/* The panel's title row holds them, so the summary line reads count and Review only. A panel
-   with no title row (phone) keeps them on the line. */
-.rightpane:has(> .panel-head) .changes__tools {
-  position: absolute;
-  top: 12px;
-  right: 6px;
+/* In the panel's title row: the figures follow the title, the controls close the row. */
+.panel-head__slot {
+  flex: 1;
+  min-width: 0;
 }
-@media (hover: hover) {
-  .rightpane:has(> .panel-head):not(:hover, :focus-within)
-    .changes__tools:not(:has(> [aria-expanded="true"])) {
-    opacity: 0;
-    pointer-events: none;
-  }
-}
-.changes__review {
-  flex: 0 0 auto;
+.panel-head__slot > .changes__header {
+  padding: 0 0 0 8px;
 }
 /* Four buttons: one filled primary, an outlined default, an outlined destructive and a
    chromeless cancel. */
@@ -4436,20 +4427,14 @@ body.gh-resizing {
 .change--active:hover {
   background: var(--state-sel-hover-bg);
 }
-/* 8c: an OUTLINED letter box, not a tinted fill — the four status colours have to read
-   at 17px, and a hairline in the colour itself survives where a 14%-alpha wash does not. The
-   radius caps below --r-badge because 9px on a 17px box is a circle. */
+/* The status letter closes the row, in its own column, so the letters line up down the list. */
 .change__kind {
-  width: 17px;
-  height: 17px;
+  width: 16px;
   flex: 0 0 auto;
-  display: grid;
-  place-items: center;
+  text-align: center;
   font-family: var(--font-mono);
-  font-size: calc(9.5px * var(--font-scale));
+  font-size: calc(11px * var(--font-scale));
   font-weight: 600;
-  border: 1px solid currentcolor;
-  border-radius: min(var(--r-badge), 5px);
 }
 .change__kind--M {
   color: var(--amber);
@@ -4512,37 +4497,76 @@ body.gh-resizing {
   color: var(--text);
   font-weight: 400;
 }
+.change--D .change__file {
+  text-decoration: line-through;
+  color: var(--text-dim);
+}
 .change__stat {
   font-family: var(--font-mono);
-  font-size: calc(12.5px * var(--font-scale));
+  font-size: calc(11.5px * var(--font-scale));
   font-weight: 500;
   flex: 0 0 auto;
   margin-left: auto;
-  text-align: right;
+}
+/* Additions and removals keep their own columns, a missing figure leaving its column empty. */
+.change__stat,
+.review__navstat {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(30px, auto));
+  column-gap: 6px;
+  justify-items: end;
+}
+.change__stat > .diffstat--add,
+.review__navstat > .diffstat--add {
+  grid-column: 1;
+}
+.change__stat > .diffstat--del,
+.review__navstat > .diffstat--del {
+  grid-column: 2;
 }
 /* Row actions overlay the right edge on hover (taking the stat's place) instead of
    reserving width, so the diff-stat sits flush-right when the row is at rest. */
-.change:hover .change__stat,
-.change:focus-within .change__stat {
+.change:hover :is(.change__stat, .change__kind),
+.change:focus-within :is(.change__stat, .change__kind),
+.review__navrow:hover :is(.review__navstat, .change__kind),
+.review__navrow:focus-within .review__navstat,
+.review__navrow:focus-within .change__kind {
   opacity: 0;
   /* Invisible must mean untouchable, controls and text alike — the row actions take this
      slot, and a hit landing on faded-out text should reach the row, not the text. */
   pointer-events: none;
 }
 
-/* Section header above the Staged / Changes groups in the right pane. */
+/* Section header above the Staged / Not staged groups in the right pane. */
 .changes__section {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
-  padding: 8px 8px 4px calc(var(--tree-pad) + var(--tree-chev) + var(--tree-gap));
-  font-family: var(--label-font);
-  font-size: calc(10px * var(--font-scale));
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  min-height: var(--tree-row-h);
+  padding: 0 4px 0 var(--tree-pad);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 500;
   color: var(--text-dim);
+}
+/* No wider than a row's file icon, so the name starts where the file names do. */
+.changes__fold {
+  margin-inline: -4px -5px;
+}
+.changes__sectioncount {
+  color: var(--text-faint);
+}
+.changes__sectionactions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+/* Drawn on approach, or to say that the section is folded; always there for a keyboard. */
+@media (hover: hover) {
+  .changes__section:not(:hover, :focus-within)
+    :is(.changes__sectionactions, .changes__fold[aria-expanded="true"]) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 /* Faint at rest so the two section headers stay headers; the quiet-role hover ladder
    (interaction-state vocabulary) brings it forward on approach. */
@@ -4558,6 +4582,8 @@ body.gh-resizing {
    The chevron button leads so its glyph shares a column with depth-0 row chevrons; see
    docs/specs/archive/2026-09-28-tree-chevrons.md §2 row 6. */
 .treehead {
+  /* A heading can hold a layer behind its text. */
+  position: relative;
   --treehead-lead: 24px;
   --treehead-gap: 4px;
   display: flex;
@@ -4579,7 +4605,10 @@ body.gh-resizing {
   container: repo-head / inline-size;
   flex-direction: column;
   align-items: stretch;
-  margin: 10px 0 2px;
+  min-height: calc(var(--tree-row-h) + 10px);
+  margin: 20px 0 4px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
   /* The chevron shares its column with the rows' and the Files bar's. */
   padding-left: 2px;
 }
@@ -4591,10 +4620,6 @@ body.gh-resizing {
 }
 .repo-head:first-child {
   margin-top: 2px;
-}
-.repo-head__glyph {
-  flex: 0 0 auto;
-  color: var(--accent);
 }
 /* The name keeps its width and the branch chip takes what is left (engine runtime QA4, which
    reverses mf-changes §10's name-shrinks-first). On the one non-wrapping line the chip's zero basis
@@ -4609,6 +4634,8 @@ body.gh-resizing {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: var(--font-ui);
+  font-size: calc(14px * var(--font-scale));
   font-weight: 600;
   color: var(--text);
 }
@@ -4623,6 +4650,8 @@ body.gh-resizing {
   background: transparent;
   color: var(--text);
   font: inherit;
+  font-size: calc(14px * var(--font-scale));
+  font-weight: 600;
   cursor: pointer;
 }
 .repo-head__pin {
@@ -4655,19 +4684,6 @@ body.gh-resizing {
 .repo-head__tag--worktree {
   color: var(--blue);
 }
-/* On a narrow head the repo name wins over its tag, as on the Files bars. The group's aria-label
-   already names the tag. The tag shows only while the name keeps 80px (~14 characters) beside the
-   widest pill and the widest chip floor (engine review r5): 24 chevron + 13 glyph + 4 × 4 gaps +
-   12 pill padding + 75 chip floor (worktree + branch glyph, dirty dot, caret) + 80 name = 220px,
-   plus the "Attached" pill's text, the only part that follows font scale: widest across the
-   bundled UI fonts is Inter at 3.48em of the head's 12px (Figtree 3.37em), rounded up to 3.5em
-   (engine review r6). A container query resolves em against the container's own font size, so
-   the threshold tracks --font-scale (262px of content box at 1). */
-@container repo-head (max-width: calc(220px + 3.5em)) {
-  .repo-head__line > .repo-head__tag {
-    display: none;
-  }
-}
 /* Gets only the room the name leaves, up to its own width; the branch chip's labels ellipsize
    inside it. Its min-content is the chip's glyphs (the labels have none), so it never collapses
    to a zero-width button. */
@@ -4677,12 +4693,11 @@ body.gh-resizing {
   max-width: max-content;
   min-width: min-content;
   align-self: stretch;
-  margin-inline-start: auto;
 }
 .repo-head__sub {
   min-width: 0;
-  /* Under the name: past the chevron column and the 13px folder glyph. */
-  padding-inline-start: calc(var(--treehead-lead) + 2 * var(--treehead-gap) + 13px);
+  /* Under the name: past the chevron column. */
+  padding-inline-start: calc(var(--treehead-lead) + var(--treehead-gap));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4712,13 +4727,11 @@ body.gh-resizing {
 /* Per-file row actions: hidden until the row is hovered/focused, then revealed. */
 .change__row-actions {
   position: absolute;
-  right: 8px;
+  right: 4px;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
-  gap: 4px;
-  padding-left: 12px;
-  background: var(--panel-2);
+  gap: 2px;
   opacity: 0;
   /* Invisible must mean untouchable: at rest these sit over the row's right edge, and the row
      itself is the click target — an ungated overlay makes "discard" hittable with nothing drawn. */
@@ -4732,6 +4745,33 @@ body.gh-resizing {
   opacity: 1;
   pointer-events: auto;
 }
+/* A row's and a heading's own menu, drawn when it is approached or focused. */
+.filerow__more,
+.repo-head__more {
+  flex: 0 0 auto;
+}
+.repo-head__more {
+  margin-inline-start: auto;
+}
+/* In a heading the branch is a line of text after the name, boxed only on approach. */
+.treehead .branch-chip:not(:hover, :focus-visible, [aria-expanded="true"]) {
+  border-color: transparent;
+  background: transparent;
+}
+.files__bar > .branch-chip {
+  height: 24px;
+  max-width: 170px;
+}
+.files__bar > .files__bar-more {
+  margin-inline-start: auto;
+}
+@media (hover: hover) {
+  .filerow:not(:hover, :focus-within, :focus-visible) .filerow__more,
+  .repo-head:not(:hover, :focus-within) .repo-head__more {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 /* No hover to reveal them with, so a touch screen shows them beside the figures. */
 @media (hover: none) {
   .change__row-actions {
@@ -4740,28 +4780,16 @@ body.gh-resizing {
     opacity: 1;
     pointer-events: auto;
   }
-  .change:focus-within .change__stat {
+  .change:hover :is(.change__stat, .change__kind),
+  .change:focus-within :is(.change__stat, .change__kind),
+  .review__navrow:hover :is(.review__navstat, .change__kind),
+  .review__navrow:focus-within .review__navstat,
+  .review__navrow:focus-within .change__kind {
     opacity: 1;
   }
 }
-.change__action {
-  background: var(--raise);
-  color: var(--text-dim);
-  border: 1px solid var(--border-2);
-  border-radius: 4px;
-  padding: 1px 6px;
-  font: inherit;
-  font-size: calc(10.5px * var(--font-scale));
-  font-weight: 500;
-  cursor: pointer;
-}
-.change__action:hover {
-  color: var(--text);
-  border-color: var(--text-dim);
-}
 .change__action--danger:hover {
   color: var(--red);
-  border-color: var(--red);
 }
 
 .rightpane > .rightpane__scroll {
@@ -4774,6 +4802,10 @@ body.gh-resizing {
 }
 .changes__header + .rightpane__scroll {
   padding-top: 14px;
+}
+.changes__header :is(.changes__filter, .changes__review)[aria-pressed="true"] {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
 }
 /* ---------- editor-area viewers ----------
    .docpanel is the doc surface's own column: the breadcrumb band on top, the viewer below.
@@ -6056,21 +6088,21 @@ body.gh-resizing {
   container: files-bar / inline-size;
   --treehead-lead: 24px;
   --treehead-gap: 3px;
-  height: var(--tree-row-h);
+  height: calc(var(--tree-row-h) + 10px);
   min-height: 0;
   box-sizing: border-box;
+  margin-bottom: 4px;
   padding: 0 4px 0 2px;
-  border-block: 2px solid transparent;
-  border-radius: 11px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
   background: transparent;
-  background-clip: padding-box;
 }
 .files__bar:hover,
 .files__bar:has(> .files__bar-more[aria-expanded="true"]) {
   background-color: var(--state-hover-bg);
 }
 .files-section + .files-section {
-  margin-top: 12px;
+  margin-top: 20px;
 }
 .files-section--droptarget {
   outline: 2px dashed var(--accent);
@@ -6081,18 +6113,6 @@ body.gh-resizing {
 .files__root-hint {
   color: var(--text-faint);
   font-weight: 400;
-}
-/* The folder name is what tells two bars apart, so on a narrow bar the tag goes: its word stays as
-   accessible text, and the home folder is always the first bar. */
-@container files-bar (max-width: 200px) {
-  .files__root > .repo-head__tag {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
 }
 @media (forced-colors: active) {
   .files-missing__tag {
@@ -6123,7 +6143,7 @@ body.gh-resizing {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: color-mix(in srgb, var(--amber) 70%, var(--text));
-  font-size: calc(12.5px * var(--font-scale));
+  font-size: calc(14px * var(--font-scale));
   font-weight: 600;
 }
 .files-missing__tag {
@@ -6143,39 +6163,24 @@ body.gh-resizing {
   flex-wrap: wrap;
   gap: 6px;
 }
-/* Distinct root-directory indicator in the Files toolbar (E1).
-   Sits after the collapse chevron and flexes, so the icon buttons stay flush-right.
-   8b puts the accent on the folder glyph only and leaves the name at full --text: an
-   accent-coloured word here competed with the open-file row for the same signal. */
+/* The name takes what it needs; the branch follows it and the menu closes the line. */
 .files__root {
   display: flex;
   align-items: center;
   gap: var(--tree-gap);
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--text);
-  font-family: var(--font-mono);
-  font-size: calc(12.5px * var(--font-scale, 1));
-  font-weight: 400;
-}
-.files__root-icon {
-  flex-shrink: 0;
-}
-/* "Home" is what the first folder is; the word stays for a screen reader. */
-.files__root > .repo-head__tag--home {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 .files__root-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  font-family: var(--font-ui);
+  font-size: calc(14px * var(--font-scale));
+  font-weight: 600;
 }
 .filerow--draft {
   /* Room for the name box's 24px target. */
@@ -9031,6 +9036,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .review__navrow {
   position: relative;
+  box-sizing: border-box;
+  height: var(--tree-row-h);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -9061,8 +9068,18 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   margin: -2px -2px -2px -3px;
   cursor: pointer;
 }
+/* "Reviewed" is a ring on the row, where the list of changes has its file icon. */
+.review__checkhit > .review__check {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.review__checkhit > .review__check:checked::before {
+  border-radius: 50%;
+}
 .review__navbtn {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -9070,7 +9087,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   text-align: left;
   background: transparent;
   border: none;
-  padding: 7px 0 7px 6px;
+  padding: 0 0 0 6px;
   cursor: pointer;
   color: inherit;
 }
@@ -9078,20 +9095,24 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
+  align-items: baseline;
+  gap: 8px;
   font-family: var(--font-mono);
   overflow: hidden;
 }
 .review__navname {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--text);
-  font-weight: 600;
-  font-size: calc(12px * var(--font-scale));
+  font-size: calc(12.5px * var(--font-scale));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* The directory reads as the file's address under its name (design 5b). */
+/* The folder follows the name and is the first of the two to give way. */
 .review__navdir {
+  flex: 1 100 0;
+  min-width: 0;
   color: var(--text-dim);
   font-size: calc(10.5px * var(--font-scale));
   white-space: nowrap;
@@ -9121,26 +9142,28 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .rnav__section {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
   height: 28px;
-  padding: 0 14px;
-  font-size: calc(11px * var(--font-scale));
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-track);
-  font-family: var(--label-font);
-  text-transform: var(--label-case);
+  padding: 0 10px 0 14px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 500;
   color: var(--text-dim);
+}
+.rnav__sectionreview {
+  margin-left: auto;
 }
 /* A repo group in the navigator (§2.5): fixed like a section header, never measured. */
 .rnav__group {
   display: flex;
+  box-sizing: border-box;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 28px;
+  height: 40px;
   padding: 0 14px;
-  font-family: var(--font-mono);
-  font-size: calc(11px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+  font-size: calc(14px * var(--font-scale));
+  font-weight: 600;
   color: var(--text);
 }
 .rnav__groupname {
@@ -9151,6 +9174,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .rnav__groupcount {
   flex: 0 0 auto;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 500;
   color: var(--text-dim);
 }
 .rnav__groupcount--done {

@@ -4,7 +4,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { finishScenario, fixtureMkdtemp, phase, showRightView } from '../../harness.mjs';
+import {
+  finishScenario,
+  fixtureMkdtemp,
+  phase,
+  refreshChanges,
+  showRightView,
+} from '../../harness.mjs';
 import {
   agentRow,
   button,
@@ -210,10 +216,9 @@ async function changes(page, agent, folder) {
   git('branch', 'side');
   await showRightView(page, 'changes');
   const pane = page.locator('#right-pane');
-  const refresh = button(pane, 'Refresh changes');
-  await visibleControl(page, refresh, 'Refresh changes');
+  await visibleControl(page, button(pane, 'Git actions'), 'Git actions');
   writeFileSync(join(folder, 'fresh.txt'), 'new file\n');
-  await refresh.click();
+  await refreshChanges(page);
   await pane.getByText('fresh.txt', { exact: true }).first().waitFor();
   await pane.getByText('kept.txt', { exact: true }).first().click();
   await page.locator('.monaco-diff-editor:visible').first().waitFor();
