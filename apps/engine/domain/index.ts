@@ -1673,11 +1673,12 @@ export function createDomain(deps: DomainDeps): Domain {
       }
     }
     const canceled = automatic && !returnWanted(id);
-    if (canceled || !mgr.get(id) || deps.stopping()) {
+    const unavailable = closing.has(id) || !mgr.get(id);
+    if (canceled || unavailable || deps.stopping()) {
       identity.close(id);
       brief?.commit(false);
       if (canceled) throw new ReturnCanceled();
-      if (!mgr.get(id)) throw new RpcFault('not_found', 'Session no longer exists');
+      if (unavailable) throw new RpcFault('not_found', 'Session no longer exists');
       return refused({ reason: 'server_stopping' });
     }
     if (beforeSpawn && !beforeSpawn()) {

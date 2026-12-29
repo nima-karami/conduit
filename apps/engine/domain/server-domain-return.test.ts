@@ -75,7 +75,7 @@ async function settle() {
   await vi.advanceTimersByTimeAsync(SETTLE_MS);
 }
 
-async function preparingReturn(opts: HarnessOptions = {}) {
+function heldResume() {
   const { adapter } = fakeIdentity();
   const held = Promise.withResolvers<void>();
   const preparing = Promise.withResolvers<void>();
@@ -85,13 +85,42 @@ async function preparingReturn(opts: HarnessOptions = {}) {
     await held.promise;
     return resume(...args);
   });
+  return { adapter, preparations, preparing: preparing.promise, release: held.resolve };
+}
+
+async function preparingReturn(opts: HarnessOptions = {}) {
+  const { adapter, preparations, preparing, release } = heldResume();
   const h = restarted([claude('agent')], { ...opts, identityAdapters: [adapter] });
   h.lost('agent');
   h.domain.adopted([]);
   await settle();
-  await preparing.promise;
-  return { ...h, preparations, release: held.resolve };
+  await preparing;
+  return { ...h, preparations, release };
 }
+
+it('refuses a prepared manual start once the session starts closing', async () => {
+  const closing = Promise.withResolvers<void>();
+  const heard = Promise.withResolvers<void>();
+  const { adapter, preparing, release } = heldResume();
+  const h = restarted([claude('agent')], {
+    identityAdapters: [adapter],
+    closeHeard: () => {
+      closing.resolve();
+      return heard.promise;
+    },
+  });
+  h.domain.adopted([]);
+  const manual = h.call('sessions.start', { sessionId: 'agent' }).catch((error: unknown) => error);
+  await preparing;
+  const removed = h.call('sessions.remove', { sessionId: 'agent' });
+  await closing.promise;
+  release();
+  const result = await manual;
+  heard.resolve();
+  await removed;
+  expect(h.started()).toEqual([]);
+  expect(result).toMatchObject({ kind: 'not_found', message: 'Session no longer exists' });
+});
 
 it.each(['autoRelaunchStale', 'restoreSessions'] as const)(
   'cancels a prepared return silently when %s is switched off',
