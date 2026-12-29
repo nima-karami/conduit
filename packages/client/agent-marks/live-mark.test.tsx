@@ -22,6 +22,48 @@ let hidden = false;
 let host: HTMLDivElement;
 let root: Root;
 
+/** jsdom has no animations of its own. */
+class FakeEffect {
+  target: Element | null = null;
+  readonly frames: Keyframe[];
+  readonly timing: KeyframeAnimationOptions;
+  constructor(
+    from: FakeEffect | Element | null,
+    frames: Keyframe[] = [],
+    timing: KeyframeAnimationOptions = {},
+  ) {
+    const copied = from instanceof FakeEffect ? from : { frames, timing };
+    this.frames = copied.frames;
+    this.timing = copied.timing;
+  }
+}
+/** What runs on each element. */
+const plays = new Map<Element, Play>();
+class Play {
+  private began: number | null = null;
+  constructor(private readonly effect: FakeEffect) {}
+  get frames() {
+    return this.effect.frames;
+  }
+  get timing() {
+    return this.effect.timing;
+  }
+  get startTime() {
+    return this.began;
+  }
+  /** As a browser has it, this plays an animation that is new or was paused. */
+  set startTime(at: number | null) {
+    this.began = at;
+    if (this.effect.target) plays.set(this.effect.target, this);
+  }
+  pause() {
+    this.began = null;
+  }
+  cancel() {
+    if (this.effect.target) plays.delete(this.effect.target);
+  }
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   hidden = false;
@@ -47,6 +89,9 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() =>
     hidden ? 'hidden' : 'visible',
   );
+  plays.clear();
+  vi.stubGlobal('KeyframeEffect', FakeEffect);
+  vi.stubGlobal('Animation', Play);
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });
@@ -67,15 +112,11 @@ const timers = () => vi.getTimerCount();
 const pass = (ms: number) => vi.advanceTimersByTime(ms);
 
 /** Says where the sheet is at a share of a round, as a browser would work it out from the keyframes. */
-function placesOf(name: string): (share: number) => { x: number; y: number } {
-  const css = [...document.head.querySelectorAll('style')]
-    .map(({ textContent }) => textContent ?? '')
-    .find((text) => text.startsWith(`@keyframes ${name}{`));
-  const stops = [
-    ...(css ?? '').matchAll(
-      /([\d.]+)%\{transform:translate\((-?[\d.]+)px,(-?[\d.]+)px\);(?:animation-timing-function:([^}]+))?\}/g,
-    ),
-  ].map(([, at, x, y, easing]) => ({ at: Number(at) / 100, x: Number(x), y: Number(y), easing }));
+function placesOf(frames: Keyframe[]): (share: number) => { x: number; y: number } {
+  const stops = frames.map(({ offset, transform, easing }) => {
+    const [, x, y] = /^translate\((-?[\d.]+)px,(-?[\d.]+)px\)$/.exec(String(transform)) ?? [];
+    return { at: Number(offset), x: Number(x), y: Number(y), easing };
+  });
   return (share) => {
     const next = stops.findIndex(({ at }) => at > share);
     const [from, to] = [stops[next - 1], stops[next]];
@@ -206,7 +247,22 @@ describe('the shared loop', () => {
 });
 
 describe('the film of a loop', () => {
-  const film = () => mark().querySelector<HTMLElement>('.live-mark__film > i, .live-mark__body');
+  const filmOf = (within: Element) =>
+    within.querySelector<HTMLElement>('.live-mark__film > i, .live-mark__body');
+  const film = () => filmOf(mark());
+  const playOf = (within: Element) => {
+    const element = filmOf(within);
+    return element ? plays.get(element) : undefined;
+  };
+  const play = () => playOf(mark());
+  /** The moment of its loop that a film is at, in ms. */
+  const momentOf = (one: Play | undefined, loop: number) =>
+    (performance.now() - Number(one?.startTime ?? Number.NaN)) % (loop * 1000);
+  /** How far apart two moments of a loop are, the short way round. */
+  const apart = (a: number, b: number, loop: number) => {
+    const by = Math.abs(a - b) % (loop * 1000);
+    return Math.min(by, loop * 1000 - by);
+  };
   const loops = [CLAUDE, CODEX, OTHER].flatMap((icon) =>
     (['working', 'needs_you'] as const).map((state) => ({ icon, state })),
   );
@@ -214,7 +270,7 @@ describe('the film of a loop', () => {
   it.each(loops)('asks nothing of the main thread ($icon.kind $state)', ({ icon, state }) => {
     render(<LiveMark icon={icon} state={state} />);
     pass(100);
-    expect(film()?.style.animation).toContain('infinite');
+    expect(play()?.timing.iterations).toBe(Number.POSITIVE_INFINITY);
     expect(timers()).toBe(0);
   });
 
@@ -223,9 +279,9 @@ describe('the film of a loop', () => {
     pass(100);
     render(<LiveMark icon={one.icon} state="done" />);
     pass(100);
-    expect(film()?.style.animation ?? '').toBe('');
+    expect(plays.size).toBe(0);
     pass(3000);
-    expect(film()?.style.animation ?? '').toBe('');
+    expect(plays.size).toBe(0);
   });
 
   it.each(loops.filter(({ icon }) => icon !== OTHER))(
@@ -243,9 +299,11 @@ describe('the film of a loop', () => {
       const cols = Number(sheet?.[1]) / cell;
       const rows = Number(sheet?.[2]) / cell;
       expect(cols * rows).toBeGreaterThanOrEqual(80);
-      const [, seconds] = /([\d.]+)s/.exec(film()?.style.animation ?? '') ?? [];
-      const loops = Math.round(Number(seconds) / (loopOf(state, figureOf(icon)) ?? 0));
-      const placeAt = placesOf(`mark-${icon.kind}-${state}-18`);
+      const loops = Math.round(
+        Number(play()?.timing.duration) / 1000 / (loopOf(state, figureOf(icon)) ?? 0),
+      );
+      expect(loops).toBeGreaterThan(0);
+      const placeAt = placesOf(play()?.frames ?? []);
       const wrong: string[] = [];
       for (let row = 0; row < rows * loops; row++) {
         const start = row / (rows * loops);
@@ -284,10 +342,12 @@ describe('the film of a loop', () => {
   it('is drawn anew for another size', () => {
     render(<LiveMark icon={CLAUDE} state="working" size={18} />);
     pass(100);
-    const small = film()?.style.animation;
+    const small = play()?.frames;
     render(<LiveMark icon={CLAUDE} state="working" size={24} />);
     pass(100);
-    expect(film()?.style.animation).not.toBe(small);
+    expect(play()?.frames).toBeDefined();
+    expect(play()?.frames).not.toEqual(small);
+    expect(plays.size).toBe(1);
     expect(mark().querySelectorAll('.live-mark__film')).toHaveLength(1);
   });
 
@@ -298,6 +358,136 @@ describe('the film of a loop', () => {
       setMotionSettings({ animationsEnabled: true, reduceMotion: true });
     });
     expect(film()).toBeNull();
+    expect(plays.size).toBe(0);
+  });
+
+  // Moving one row up, React takes every row that it passes out of the page and puts it back, which
+  // starts a CSS animation over.
+  it('goes on where it was when its row, or another, moves in the list', () => {
+    const icons = [CLAUDE, CODEX, OTHER];
+    const list = (ids: readonly number[]) => (
+      <div>
+        {ids.map((id) => (
+          <div key={id} data-row={id}>
+            <LiveMark icon={icons[id % 3]} state={id % 2 ? 'working' : 'needs_you'} size={18} />
+          </div>
+        ))}
+      </div>
+    );
+    const ids = Array.from({ length: 14 }, (_, id) => id);
+    const rows = () => [...host.querySelectorAll<HTMLElement>('[data-row]')];
+    const running = () =>
+      new Map(
+        rows().map((row) => [row.dataset.row, { play: playOf(row), at: playOf(row)?.startTime }]),
+      );
+    render(list(ids));
+    pass(1500);
+    const before = running();
+    const putBack = vi.spyOn(Node.prototype, 'appendChild');
+    render(list([13, ...ids.slice(0, 13)]));
+    // Were they left in place, this would show nothing.
+    expect(putBack).toHaveBeenCalledTimes(13);
+    putBack.mockRestore();
+    expect(rows()[0].dataset.row).toBe('13');
+    expect(plays.size).toBe(14);
+    const after = running();
+    for (const [id, was] of before) {
+      expect(was.at).toEqual(expect.any(Number));
+      expect(after.get(id)?.play).toBe(was.play);
+      expect(after.get(id)?.at).toBe(was.at);
+    }
+    expect(rows().filter((row) => filmOf(row)?.style.animation)).toEqual([]);
+  });
+
+  it.each([CLAUDE, CODEX, OTHER])(
+    'keeps to the clock from working to waiting and back (%o)',
+    (icon) => {
+      const loop = loopOf('working', figureOf(icon)) ?? 0;
+      render(<LiveMark icon={icon} state="working" />);
+      pass(100);
+      const first = play();
+      const began = momentOf(first, loop);
+      const from = performance.now();
+      render(<LiveMark icon={icon} state="needs_you" />);
+      pass(3000);
+      expect(play()?.frames).not.toEqual(first?.frames);
+      render(<LiveMark icon={icon} state="working" />);
+      pass(3000);
+      expect(plays.size).toBe(1);
+      expect(play()).not.toBe(first);
+      const due = (began + performance.now() - from) % (loop * 1000);
+      expect(apart(momentOf(play(), loop), due, loop)).toBeLessThan(1);
+    },
+  );
+
+  it('is there again when animations are turned back on', async () => {
+    render(<LiveMark icon={CLAUDE} state="working" />);
+    pass(100);
+    await act(async () => {
+      setMotionSettings({ animationsEnabled: false, reduceMotion: false });
+    });
+    expect(film()).toBeNull();
+    expect(plays.size).toBe(0);
+    await act(async () => {
+      setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+    });
+    pass(1000);
+    expect(plays.size).toBe(1);
+    expect(play()).toBeDefined();
+  });
+
+  it('is not made where the system wants reduced motion', () => {
+    reducedQuery.matches = true;
+    render(<LiveMark icon={CLAUDE} state="working" />);
+    pass(1000);
+    expect(film()).toBeNull();
+    expect(plays.size).toBe(0);
+  });
+
+  it('is left alone while the window is hidden, and made once it is back', () => {
+    render(<LiveMark icon={CLAUDE} state="working" />);
+    pass(100);
+    const first = play();
+    const at = first?.startTime;
+    hide(true);
+    pass(60_000);
+    hide(false);
+    pass(1000);
+    expect(play()).toBe(first);
+    expect(play()?.startTime).toBe(at);
+    hide(true);
+    render(<LiveMark icon={CLAUDE} state="needs_you" />);
+    pass(60_000);
+    hide(false);
+    pass(3000);
+    expect(plays.size).toBe(1);
+    expect(play()?.frames).not.toEqual(first?.frames);
+  });
+
+  it.each([CLAUDE, CODEX, OTHER])(
+    'rests while it is not rendered, and keeps to the clock (%o)',
+    (icon) => {
+      render(<LiveMark icon={icon} state="working" />);
+      pass(100);
+      const first = play();
+      const at = first?.startTime;
+      expect(at).toEqual(expect.any(Number));
+      act(() => seen([{ target: mark(), isIntersecting: false }]));
+      expect(first?.startTime).toBeNull();
+      pass(5000);
+      expect(timers()).toBe(0);
+      act(() => seen([{ target: mark(), isIntersecting: true }]));
+      expect(play()).toBe(first);
+      expect(first?.startTime).toBe(at);
+    },
+  );
+
+  it('ends with its mark', () => {
+    render(<LiveMark icon={CLAUDE} state="working" />);
+    pass(100);
+    expect(plays.size).toBe(1);
+    render(null);
+    expect(plays.size).toBe(0);
   });
 
   // What the other figure's parts do is not seen.

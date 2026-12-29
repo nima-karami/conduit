@@ -21,6 +21,7 @@ All notable user-facing changes to Conduit. Format follows
 - Code navigation no longer keeps an old view of a file when Conduit could have missed a change to it. Conduit then looks through the folder and tells the language server what is different.
 - A signed-in machine still learns of changes to spaces, machines and sessions while its disk is full. Before, it kept the old list until the change could be saved.
 - The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
+- The moving icons in the Agents list no longer start over when an agent moves up or down in the list.
 
 ## [0.85.2] — 2026-12-28
 
