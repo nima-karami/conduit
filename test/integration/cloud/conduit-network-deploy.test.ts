@@ -71,6 +71,8 @@ it('ships matching unit, proxy, and Server config paths', async () => {
   expect(proxy).toContain('/index.html no-cache;');
   expect(proxy).toContain('/client.js no-cache;');
   expect(proxy).toContain('/client.css no-cache;');
+  expect(proxy).toContain('/start.js no-cache;');
+  expect(proxy).toContain('/start-worker.js no-cache;');
   expect(proxy).toContain('~^/chunks/ $conduit_chunk_cache;');
   expect(proxy).toContain('200 "public, max-age=31536000, immutable";');
   expect(proxy).toContain('add_header Cache-Control $conduit_client_cache always;');

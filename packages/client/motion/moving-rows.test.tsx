@@ -2,6 +2,7 @@
 import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { Loading } from '../loading/loading';
 import { setMotionSettings } from './allowed';
 import { type FakeWindow, fakeWindow } from './motion.fake';
 import { type Removes, useMovingRows } from './moving-rows';
@@ -48,16 +49,23 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function List({ rows }: { rows: readonly string[] }) {
+function List({ rows, loads }: { rows: readonly string[]; loads?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   removes = useMovingRows(ref, rows, (element) => element.dataset.row ?? null, false);
+  const list = rows.map((row) => (
+    <div key={row} data-row={row}>
+      {row}
+    </div>
+  ));
   return (
     <div ref={ref}>
-      {rows.map((row) => (
-        <div key={row} data-row={row}>
-          {row}
-        </div>
-      ))}
+      {loads ? (
+        <Loading ready kind="rows" label="Loading">
+          {list}
+        </Loading>
+      ) : (
+        list
+      )}
     </div>
   );
 }
@@ -92,6 +100,13 @@ it('a row that somebody else removes only fades while the others close up', asyn
   expect(at('c')).toBeLessThan(at('d'));
   win.run(3000);
   expect(document.querySelector('[aria-hidden]')).toBeNull();
+});
+
+it('finds its rows inside a loading wrapper too', async () => {
+  await act(async () => root.render(<List rows={ROWS} loads />));
+  await act(async () => root.render(<List rows={['a', 'c', 'd']} loads />));
+  win.run(100);
+  expect(at('c')).toBeGreaterThan(0);
 });
 
 it('a removal that was refused does not drain the row when somebody else removes it later', async () => {

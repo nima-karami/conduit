@@ -292,25 +292,11 @@
 .fb--offline .fb-row__icon {
   opacity: 0.45;
 }
-.fb-skeleton {
+.fb__wait {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  display: flex;
   pointer-events: none;
-}
-.fb-skeleton > span {
-  display: block;
-  height: 11px;
-  width: 34%;
-  margin: calc((var(--fb-row) - 11px) / 2) 40px;
-  border-radius: var(--r-badge);
-  background: rgba(var(--overlay), 0.07);
-}
-.fb-skeleton > span:nth-child(3n + 2) {
-  width: 22%;
-}
-.fb-skeleton > span:nth-child(3n) {
-  width: 28%;
 }
 .fb__empty {
   position: absolute;
@@ -500,9 +486,6 @@
   }
   .fb-row__go {
     grid-area: go;
-  }
-  .fb-skeleton > span {
-    margin-inline: 32px;
   }
   .fb__foot {
     display: grid;

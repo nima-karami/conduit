@@ -31,13 +31,12 @@ export function sideHost({
 }
 
 /** `loaded` is a row of the panel: its search button toggles, so a click during hydration can be undone by a re-render. */
-export function filterSidebar(button: string, label: string, loaded: string) {
+export function filterSidebar(menu: string, row: string, label: string, loaded: string) {
   return async (page: HTMLElement) => {
     const ui = within(page);
     await waitFor(() => expect(page.querySelector(loaded)).not.toBeNull());
-    const toggle = await ui.findByRole('button', { name: button });
-    await userEvent.click(toggle);
-    await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
+    await userEvent.click(await ui.findByRole('button', { name: menu }));
+    await userEvent.click(await ui.findByRole('menuitem', { name: row }));
     await userEvent.type(await ui.findByRole('textbox', { name: label }), 'zz-no-matches');
   };
 }

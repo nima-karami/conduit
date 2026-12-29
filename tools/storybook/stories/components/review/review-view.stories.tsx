@@ -74,7 +74,9 @@ export const Loading: Story = {
   args: { source: commitSource },
   parameters: { host: commitFilesHost('loading') },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText('Loading commit changes…')).toBeVisible();
+    await expect(
+      await canvas.findByText('Loading commit changes…', undefined, { timeout: 3000 }),
+    ).toBeVisible();
   },
 };
 export const LoadedCommit: Story = {

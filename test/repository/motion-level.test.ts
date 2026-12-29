@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '../..');
 const SHIPPED = ['apps', 'packages', 'tools/storybook/lib'];
-const OWNER = 'packages/client/motion/allowed.ts';
+/** The one module that asks the system; allowed.ts decides with it, start.js before the app is there. */
+const OWNER = 'packages/client/motion/system.ts';
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

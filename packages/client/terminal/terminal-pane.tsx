@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { paletteKey } from '../appearance/themes';
 import { clipboardPathText } from '../files/clipboard-paths';
+import { LogoWaiting } from '../loading/loading';
 import '@xterm/xterm/css/xterm.css';
 import type { DisplayFacts } from '@conduit/workspace/contracts/frames';
 import { split } from '@conduit/workspace/contracts/machine-id';
@@ -120,7 +121,7 @@ import {
   registerGridView,
 } from './terminal-grid';
 import { rowViews } from './terminal-line';
-import { mayStart, useInputPaused } from './terminal-link';
+import { CONNECTING, mayStart, useInputPaused } from './terminal-link';
 import { lastPick, notePick } from './terminal-link-picks';
 import {
   detectCommitTokens,
@@ -1862,7 +1863,12 @@ export function TerminalPane({
         ready={paused === null && !needsControl}
         onSent={focusTerminal}
       />
-      {paused !== null && (
+      {paused === CONNECTING && (
+        <div className="term-connecting">
+          <LogoWaiting label={CONNECTING} />
+        </div>
+      )}
+      {paused !== null && paused !== CONNECTING && (
         <div className="term-paused" role="status">
           <span className="term-paused__label">{paused}</span>
         </div>
@@ -1870,7 +1876,7 @@ export function TerminalPane({
       {!following && (
         <button
           type="button"
-          className="btn term-follow"
+          className="btn btn--float term-follow"
           title="Jump to the newest output and resume following"
           // Deliberately NOT a keystroke: the End/typing workaround only works because
           // xterm's scrollOnUserInput fires, and it also types into the running agent.

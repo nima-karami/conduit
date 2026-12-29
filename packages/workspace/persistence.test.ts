@@ -111,6 +111,12 @@ describe('persistence', () => {
     expect(restored).toMatchObject({ id: s.id, home: s.home, name: s.name });
   });
 
+  it('opens a session saved with a chosen icon, and saves it without one', () => {
+    const [restored] = sessionsOf(v1([{ ...s, iconOverride: 'rocket' }]));
+    expect(restored).toMatchObject({ id: '1', name: 'A' });
+    expect(serializeSessions([restored])).not.toContain('iconOverride');
+  });
+
   it('returns empty array on corrupt input', () => {
     expect(sessionsOf('not json')).toEqual([]);
     expect(sessionsOf(undefined)).toEqual([]);

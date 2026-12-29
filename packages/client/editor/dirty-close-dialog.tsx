@@ -1,6 +1,7 @@
 import type { DirtyCloseCopy, DirtyCloseRow } from '@conduit/workspace/quit-guard';
 import { useEffect, useId, useRef } from 'react';
 import { ModalLayer } from '../components/modal-layer';
+import { IconWorking } from '../loading/loading';
 import { useFocusTrap } from '../overlays/use-focus-trap';
 
 export interface DirtyCloseDialogProps {
@@ -130,8 +131,10 @@ export function DirtyCloseDialog({
             autoFocus
             data-modal-default
             aria-disabled={saving || undefined}
+            aria-busy={saving || undefined}
             onClick={guard(onSaveAll)}
           >
+            {saving && <IconWorking size={12} />}
             {saving ? copy.labels.saving : copy.labels.save}
           </button>
         </div>

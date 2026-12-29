@@ -1,5 +1,5 @@
 import { personAsks } from '../bridge';
-import { Bones } from '../motion/loading';
+import { Waiting } from '../loading/loading';
 import type { SettingsTarget } from './settings-target';
 
 export function SettingsMachineState({
@@ -18,10 +18,7 @@ export function SettingsMachineState({
   switch (state.kind) {
     case 'loading':
       return (
-        <div className="settings-machine-state settings-machine-state--loading" role="status">
-          <span>Loading settings from {machine.name}…</span>
-          <Bones rows={2} />
-        </div>
+        <Waiting kind="settings" label={`Loading settings from ${machine.name}…`} room={100} />
       );
     case 'failed':
       return (

@@ -1,6 +1,6 @@
 import type { Level } from '@conduit/protocol/network/access';
 import { agentIconKindFromText } from '@conduit/workspace/agent-icon';
-import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import {
   Bot as IconAgents,
   Eye as IconEye,
@@ -23,10 +23,7 @@ export function IconMachine({ machine, form }: { machine?: string; form?: 'full'
 export function ResourceGlyph({ of, live = false }: { of: Named; live?: boolean }) {
   if (of.on.kind === 'space') return <SpaceMark name={of.name} />;
   if (of.on.kind === 'machine') return <IconMachine machine={of.on.id} form={of.form} />;
-  const icon: ResolvedSessionIcon = {
-    type: 'kind',
-    kind: agentIconKindFromText(of.harness ?? '') ?? 'terminal',
-  };
+  const icon: SessionIconKind = agentIconKindFromText(of.harness ?? '') ?? 'terminal';
   return live && of.state ? (
     <LiveMark icon={icon} state={directoryMarkState(of.state, of.offline)} size={18} />
   ) : (

@@ -38,7 +38,15 @@ export function NewAgentIn({ space }: { space: Space }) {
 }
 
 export function SpaceMenu({ space, actions }: { space: Space; actions: AgentActions }) {
-  const items = actions.spaceMenu(space);
+  const { share } = useDialogs();
+  const own = actions.spaceMenu(space);
+  // Who may change a space may share it.
+  const items = own.length
+    ? [
+        { label: AGENTS_STR.menu.share, onClick: () => share({ kind: 'space', id: space.id }) },
+        ...own,
+      ]
+    : own;
   const { pressed, menu } = useMenuButton(() => items);
   if (items.length === 0) return null;
   const label = AGENTS_STR.menu.more(space.name);

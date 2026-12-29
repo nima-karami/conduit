@@ -30,7 +30,7 @@ import { THEMES as REGISTRY } from '../../../packages/workspace/themes/registry.
 import { evaluateMain } from '../main-process-patch.mjs';
 import { EXIT_NOT_RUN } from '../platform.mjs';
 import { ensureFixtureRepo } from './fixture-repo.mjs';
-import { selectMacAppScenes, selectScenes } from './shoot-selection.mjs';
+import { LOADING_SCENES, selectMacAppScenes, selectScenes } from './shoot-selection.mjs';
 
 // Some imported scenarios use launchApp's inherited environment.
 process.env.CONDUIT_E2E = '1';
@@ -1000,9 +1000,12 @@ async function writeHiddenScene({ app, page, dest, theme, name }) {
 // ── main ─────────────────────────────────────────────────────────────────────
 
 const macApp = await import('./mac-app-scenes.mjs');
-const otherScenes = wanted.filter((name) => !macAppScenes.includes(name));
+const loadingScenes = LOADING_SCENES.filter((name) => wanted.includes(name));
+const otherScenes = wanted.filter(
+  (name) => !macAppScenes.includes(name) && !loadingScenes.includes(name),
+);
 const scenes =
-  macAppScenes.length && !otherScenes.length
+  macAppScenes.length + loadingScenes.length && !otherScenes.length
     ? []
     : process.platform === 'linux' &&
         otherScenes.length &&
@@ -1036,7 +1039,7 @@ const {
 const themes = themeArg === 'all' ? THEMES : themeArg ? [themeArg] : [''];
 
 console.log(
-  `[shoot] ${scenes.length + macAppScenes.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
+  `[shoot] ${scenes.length + macAppScenes.length + loadingScenes.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
 );
 for (const theme of macAppScenes.length ? themes : []) {
   const dest = join(outDir, theme || 'default');
@@ -1056,6 +1059,23 @@ for (const theme of macAppScenes.length ? themes : []) {
     'A selected scene was not reached',
   );
 }
+if (loadingScenes.length) {
+  const { runLoadingScenes } = await import('./loading-scenes.mjs');
+  for (const theme of themes) {
+    const dest = join(outDir, theme || 'default');
+    mkdirSync(dest, { recursive: true });
+    await runLoadingScenes({
+      theme,
+      scenes: loadingScenes,
+      prepare: ({ app }) => setHiddenSceneSize(app),
+      // Not the window's own picture: these move for as long as they are up.
+      capture: async (name, page) => {
+        await page.screenshot({ path: join(dest, `${name}.png`), scale: 'css' });
+        console.log(`  ${theme || 'default'}/${name}.png`);
+      },
+    });
+  }
+}
 if (scenes.length) {
   const repo = scenes.every(
     (scene) => scene === 'sidebar-session-tree' || scene === 'image-diff' || isLibraryScene(scene),
@@ -1066,4 +1086,5 @@ if (scenes.length) {
   for (const theme of themes) await runTheme(theme, scenes, repo);
 }
 console.log('[shoot] done');
-if (macAppScenes.length || scenes.some(isLibraryScene)) await finishScenario(0);
+if (macAppScenes.length || loadingScenes.length || scenes.some(isLibraryScene))
+  await finishScenario(0);

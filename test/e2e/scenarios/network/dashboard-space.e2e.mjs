@@ -17,13 +17,34 @@ try {
       ),
     );
     const inNavigation = nav.getByRole('button', { name: /^Checkout review\b/ });
-    await content.getByRole('button', { name: 'Group', exact: true }).click();
-    await page.getByRole('menuitemradio', { name: 'Space', exact: true }).click();
+    phase('group by space with the keyboard alone');
+    const view = content.getByRole('button', { name: 'Sort and group', exact: true });
+    await view.focus();
+    await page.keyboard.press('Enter');
+    const bySpace = page
+      .getByRole('group', { name: 'Group', exact: true })
+      .getByRole('menuitemradio', { name: 'Space', exact: true });
+    await bySpace.waitFor();
+    const reached = () => bySpace.evaluate((el) => el === document.activeElement);
+    for (let step = 0; step < 20 && !(await reached()); step++)
+      await page.keyboard.press('ArrowDown');
+    assert(await reached(), 'The arrow keys did not reach Group by Space');
+    await page.keyboard.press('Enter');
+    assert.equal(await bySpace.getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('Escape');
+    assert(await view.evaluate((el) => el === document.activeElement), 'Escape lost the keyboard');
     const group = content.getByRole('row', { name, exact: true });
     const heading = group.getByRole('button', { name, exact: true });
     await visibleBox(page, heading, 'Shared space in Agents');
     assert.equal(await inNavigation.count(), 0);
     assert.equal(await group.count(), 1);
+    phase('share the space from its own menu');
+    await group.getByRole('button', { name: `More for ${name}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+    const sharing = page.getByRole('dialog');
+    await sharing.waitFor();
+    await page.keyboard.press('Escape');
+    await sharing.waitFor({ state: 'hidden' });
     phase('open the space by keyboard and verify its agents and people');
     await heading.press('Enter');
     const area = page.getByRole('region', { name, exact: true });

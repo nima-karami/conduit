@@ -1,4 +1,4 @@
-import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import {
   useCallback,
   useEffect,
@@ -99,9 +99,9 @@ export function DocTabs({
   activeId: string | null;
   previewIds: ReadonlySet<string>;
   terminalLabel: string;
-  // Resolved icon for the terminal tab — the active session's icon (iconOverride,
-  // appIcon, or agent-derived kind), falling back to the plain terminal glyph.
-  terminalIcon: ResolvedSessionIcon;
+  // Resolved icon for the terminal tab — the active session's icon (appIcon or
+  // agent-derived kind), falling back to the plain terminal glyph.
+  terminalIcon: SessionIconKind;
   /** Absent when no agent is shown, and its mark then stands still. */
   terminalState?: MarkState;
   /** The agent whose terminal it is. */

@@ -29,7 +29,6 @@
     "katex": "0.18.1",
     "lru-cache": "^11.6.6",
     "lucide-react": "^1.18.0",
-    "lucide-static": "^1.18.0",
     "mermaid": "^11.15.0",
     "monaco-editor": "^0.55.1",
     "pdfjs-dist": "^6.0.227",

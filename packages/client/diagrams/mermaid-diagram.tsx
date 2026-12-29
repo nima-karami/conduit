@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { paletteKey, themeScheme } from '../appearance/themes';
 import { EmptyState } from '../components/empty-state';
 import { IconGraph, IconZoomIn } from '../icons';
+import { Loading } from '../loading/loading';
 import { useSettings } from '../settings/settings';
 import { normalizeSvgForZoom } from '../svg-normalize';
 import { type Size, svgViewBoxSize } from '../svg-viewbox';
@@ -168,65 +169,70 @@ export function MermaidDiagram({ source }: MermaidProps) {
     );
   }
 
-  if (inlineSvg == null || svgHtml == null) {
-    return <div className="mermaid-loading" aria-label="Rendering diagram…" />;
-  }
-
+  const drawn = inlineSvg != null && svgHtml != null;
   const scrolls = fit?.result.scrolls ?? false;
   // Floor-scaled or height-capped, the overlay is the only way to read the whole diagram,
   // so the way to it stops being a hover secret (spec §3 C4).
   const constrained = scrolls || (fit?.result.capped ?? false);
 
   return (
-    <div
-      ref={hostRef}
-      className={`mermaid-diagram${constrained ? ' mermaid-diagram--constrained' : ''}`}
-    >
-      <button
-        ref={triggerRef}
-        type="button"
-        className="iconbtn iconbtn--sm mermaid-diagram__expand"
-        aria-label="Open diagram in zoom viewer"
-        title="Open diagram in zoom viewer"
-        onClick={() => setZoomOpen(true)}
-      >
-        <IconZoomIn size={15} />
-      </button>
-      {/* The SVG body is a convenience click target; the focusable expand button above
-          is the keyboard path. (a11y lint group is disabled repo-wide.) */}
-      <div
-        ref={wrapRef}
-        className={`mermaid-diagram__svg${scrolls ? ' mermaid-diagram__svg--scrolls' : ''}`}
-        style={
-          fit
-            ? ({
-                maxHeight: fit.maxHeight,
-                '--mm-w': `${fit.result.width}px`,
-                '--mm-h': `${fit.result.height}px`,
-              } as React.CSSProperties)
-            : undefined
-        }
-        // Only a wrapper that actually scrolls becomes a tab stop — an unconditional one
-        // would put a stop on every diagram in the document (spec §3 C5).
-        {...(scrolls ? { tabIndex: 0, role: 'region', 'aria-label': 'Diagram, scrollable' } : {})}
-        // A scrolling wrapper is a focusable scroll region, and a click that opens the
-        // overlay would be the only pointer path into it — leaving a mouse user unable to
-        // focus the thing they are meant to arrow-scroll. In that state the persistent
-        // expand button is already the way out (spec §3 C4), so the body click steps aside.
-        onClick={scrolls ? undefined : () => setZoomOpen(true)}
-        // SVG from mermaid.render under securityLevel:'strict' — script execution is disabled.
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid renders SVG under strict securityLevel
-        dangerouslySetInnerHTML={{ __html: inlineSvg }}
-      />
-      {zoomOpen && (
-        <MermaidZoomOverlay
-          svgHtml={svgHtml}
-          onClose={() => {
-            setZoomOpen(false);
-            triggerRef.current?.focus();
-          }}
-        />
-      )}
+    <div className="mermaid-host">
+      <Loading ready={drawn} kind="picture" label="Rendering diagram…" room={120}>
+        {drawn && (
+          <div
+            ref={hostRef}
+            className={`mermaid-diagram${constrained ? ' mermaid-diagram--constrained' : ''}`}
+          >
+            <button
+              ref={triggerRef}
+              type="button"
+              className="iconbtn iconbtn--sm mermaid-diagram__expand"
+              aria-label="Open diagram in zoom viewer"
+              title="Open diagram in zoom viewer"
+              onClick={() => setZoomOpen(true)}
+            >
+              <IconZoomIn size={15} />
+            </button>
+            {/* The SVG body is a convenience click target; the focusable expand button above
+                is the keyboard path. (a11y lint group is disabled repo-wide.) */}
+            <div
+              ref={wrapRef}
+              className={`mermaid-diagram__svg${scrolls ? ' mermaid-diagram__svg--scrolls' : ''}`}
+              style={
+                fit
+                  ? ({
+                      maxHeight: fit.maxHeight,
+                      '--mm-w': `${fit.result.width}px`,
+                      '--mm-h': `${fit.result.height}px`,
+                    } as React.CSSProperties)
+                  : undefined
+              }
+              // Only a wrapper that actually scrolls becomes a tab stop — an unconditional one
+              // would put a stop on every diagram in the document (spec §3 C5).
+              {...(scrolls
+                ? { tabIndex: 0, role: 'region', 'aria-label': 'Diagram, scrollable' }
+                : {})}
+              // A scrolling wrapper is a focusable scroll region, and a click that opens the
+              // overlay would be the only pointer path into it — leaving a mouse user unable to
+              // focus the thing they are meant to arrow-scroll. In that state the persistent
+              // expand button is already the way out (spec §3 C4), so the body click steps aside.
+              onClick={scrolls ? undefined : () => setZoomOpen(true)}
+              // SVG from mermaid.render under securityLevel:'strict' — script execution is disabled.
+              // biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid renders SVG under strict securityLevel
+              dangerouslySetInnerHTML={{ __html: inlineSvg }}
+            />
+            {zoomOpen && (
+              <MermaidZoomOverlay
+                svgHtml={svgHtml}
+                onClose={() => {
+                  setZoomOpen(false);
+                  triggerRef.current?.focus();
+                }}
+              />
+            )}
+          </div>
+        )}
+      </Loading>
     </div>
   );
 }

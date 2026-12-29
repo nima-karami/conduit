@@ -1,6 +1,5 @@
 import { type ReactNode, useSyncExternalStore } from 'react';
 import { CLOUD_UNREACHABLE } from '../host/cloud-strings';
-import { Loading } from '../motion/loading';
 import { useNetworkStore } from '../shell/seams';
 import './cloud-page.css';
 
@@ -24,29 +23,5 @@ export function CloudPage({ children }: { children: ReactNode }) {
         {children}
       </div>
     </>
-  );
-}
-
-/**
- * A page's content, or bars in its shape until there is any. It stays in the page when the content
- * comes, so that the content is uncovered over the bars.
- */
-export function PageLoading({
-  ready,
-  label,
-  children,
-}: {
-  ready: boolean;
-  label: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div
-      className="page-loading"
-      role={ready ? undefined : 'status'}
-      aria-label={ready ? undefined : label}
-    >
-      <Loading ready={ready}>{children}</Loading>
-    </div>
   );
 }

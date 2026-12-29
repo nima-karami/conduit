@@ -55,6 +55,7 @@ import { useMachineFacts } from '../machines/machine-facts';
 import { NavigationContext } from '../shell/seams';
 import { SERVICE_UNAVAILABLE_COPY } from '../shell/server-unavailable';
 import './new-session.css';
+import { IconWorking } from '../loading/loading';
 import { useCloudSpaces } from './cloud-spaces';
 import { CustomCommandForm, NewSessionAgent } from './new-session-agent';
 import { NewSessionBriefButton } from './new-session-brief-button';
@@ -896,10 +897,7 @@ export function NewSessionModal({
   }
 
   const agentMark = (cli: string) => (
-    <ProgramMark
-      icon={{ type: 'kind', kind: agentIconKindFromText(cli) ?? 'terminal' }}
-      size={18}
-    />
+    <ProgramMark icon={agentIconKindFromText(cli) ?? 'terminal'} size={18} />
   );
   const notReady = (agent: MachineAgent) =>
     agent.state === 'not_installed' ? DIALOG_STR.notInstalled : DIALOG_STR.notSignedIn;
@@ -1193,9 +1191,11 @@ export function NewSessionModal({
               className="btn btn--primary"
               ref={startButton}
               disabled={block !== null || starting}
+              aria-busy={starting || undefined}
               aria-describedby={block ? reasonId : undefined}
               onClick={() => void start()}
             >
+              {starting && <IconWorking size={14} />}
               {existingSessionId ? DIALOG_STR.open : DIALOG_STR.start}
             </button>
           </div>

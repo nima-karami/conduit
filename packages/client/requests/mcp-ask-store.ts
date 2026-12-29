@@ -5,8 +5,8 @@ import { split } from '@conduit/workspace/contracts/machine-id';
 import { useSyncExternalStore } from 'react';
 import { post, subscribe } from '../bridge';
 import { createMachineStore } from '../host/machine-store';
-import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { displayHandleNow } from '../messages/display-handle';
+import { MCP_FIRST } from '../messages/mcp-first-strings';
 import { pushToast } from '../overlays/toast-store';
 
 export interface PendingAskView {
@@ -80,8 +80,8 @@ subscribe((m, machine = null) => {
     );
   const message =
     m.outcome === 'expired'
-      ? MCP_STR.ask.expired(displayHandleNow(closed.callerHandle))
-      : MCP_STR.ask.cancelled(displayHandleNow(closed.callerHandle));
+      ? MCP_FIRST.askExpired(displayHandleNow(closed.callerHandle))
+      : MCP_FIRST.askCancelled(displayHandleNow(closed.callerHandle));
   pushToast({ message, variant: 'info' });
 });
 

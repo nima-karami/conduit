@@ -13,6 +13,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { BackHandler } from '../agent-setup/mcp-section';
 import { SelectField } from '../components/select-field';
 import { useLibraryState } from '../library/library-state';
+import { Waiting } from '../loading/loading';
 import type { ConduitMcpApi, PolicySaveResult } from '../messages/use-conduit-mcp';
 import { machineLabel, type PermissionController } from './permissions-agents-list';
 import { PermissionsProfileEditor } from './permissions-profile-editor';
@@ -118,7 +119,7 @@ export function PermissionsRoles({
     });
     return () => registerBack(null);
   }, [registerBack, pending, deletion, review, editing, selected]);
-  if (!policy) return <p>Loading permissions…</p>;
+  if (!policy) return <Waiting kind="settings" label="Loading permissions…" room={200} />;
 
   const currentPolicy = policy;
   const editToken = mcp.portableToken ?? currentPolicy.editToken;

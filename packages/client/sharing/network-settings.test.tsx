@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import { expect, it } from 'vitest';
 import { PEOPLE } from '../dashboard/network.fake';
 import { createPeopleCloud, HOME, peopleDirectory } from '../dashboard/people/people.fake';

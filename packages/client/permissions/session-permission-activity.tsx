@@ -1,7 +1,8 @@
 import type { ActivityEntry } from '@conduit/workspace/conduit-mcp/activity-log';
 import type { ActivityPage, ActivityQuery } from '@conduit/workspace/conduit-mcp/activity-query';
 import { useEffect, useState } from 'react';
-import { Loading } from '../motion/loading';
+import { Loading } from '../loading/loading';
+import '../components/loading-places.css';
 
 export function SessionPermissionActivity({
   sessionId,
@@ -36,12 +37,7 @@ export function SessionPermissionActivity({
   return (
     <section className="session-permissions__section" aria-label="Recent activity">
       <h3 className="session-permissions__heading">Recent activity</h3>
-      {state.kind === 'loading' && (
-        <span className="sr-only" role="status">
-          Loading activity…
-        </span>
-      )}
-      <Loading ready={state.kind !== 'loading'} rows={3}>
+      <Loading ready={state.kind !== 'loading'} kind="rows" label="Loading activity…" room={120}>
         {state.kind === 'loading' ? null : state.kind === 'error' ? (
           <p role="alert">{state.message}</p>
         ) : state.page.rows.length === 0 ? (

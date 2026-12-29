@@ -1,0 +1,32 @@
+.still-water {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.still-water > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* The canvas is measured from the box, so it must never size it. */
+.still-water__under {
+  overflow: hidden;
+  contain: size;
+  pointer-events: none;
+}
+.still-water__under > canvas,
+.drop-mark {
+  display: block;
+}
+.still-water__logo {
+  display: grid;
+  place-items: center;
+}
+.drop-mark {
+  flex: none;
+}
+.still-water__filter {
+  position: absolute;
+}

@@ -5,9 +5,9 @@ import type { Handle, McpUnavailableReason } from '@conduit/workspace/conduit-mc
 import type { HostPlatform } from '@conduit/workspace/lsp-binary';
 import type { ReactNode } from 'react';
 import type { MenuActivation, MenuEntry, MenuItem } from '../components/context-menu';
-import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { displayHandleNow } from '../messages/display-handle';
 import type { CardMcpStatus } from '../messages/mcp-card-status';
+import { MCP_FIRST } from '../messages/mcp-first-strings';
 import { platformWords } from '../workbench/platform-words';
 import { type RemoteSession, sessionRestrictions, unavailable } from './session-access';
 import { SIDEBAR_STR } from './sidebar-strings';
@@ -31,7 +31,6 @@ export type SessionMenuAction =
   | 'setupMcp'
   | 'pin'
   | 'rename'
-  | 'setIcon'
   | 'duplicate'
   | 'moveSpace'
   | 'copyHome'
@@ -57,11 +56,11 @@ export function canOpenSessionPermissions(
 export type SessionMcpLink = CardMcpStatus | { kind: 'unavailable'; reason: McpUnavailableReason };
 
 function mcpLinkTip(link: SessionMcpLink): string {
-  if (link.kind === 'connected') return MCP_STR.install.connectedTip(displayHandleNow(link.handle));
-  if (link.kind === 'unavailable') return MCP_STR.unavailable[link.reason];
+  if (link.kind === 'connected') return MCP_FIRST.connectedTip(displayHandleNow(link.handle));
+  if (link.kind === 'unavailable') return MCP_FIRST.unavailable[link.reason];
   return link.install === 'installed'
-    ? MCP_STR.install.notConnectedInstalledTip(link.cli)
-    : MCP_STR.install.notConnectedTip(link.cli);
+    ? MCP_FIRST.notConnectedInstalledTip(link.cli)
+    : MCP_FIRST.notConnectedTip(link.cli);
 }
 
 export interface SessionMenuInput {
@@ -84,6 +83,8 @@ export interface SessionMenuInput {
   /** The clock snoozedUntil is read against; defaults to now. */
   now?: number;
   waitingTimers: number;
+  /** When the next armed message is sent. */
+  timedNext?: string;
   hasMcp: boolean;
   /** The pause entry names the handle; null while the session has none. */
   mcpHandle: Handle | null;
@@ -142,7 +143,6 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
   const { control, start, owner, local } = sessionRestrictions(input.remote);
   const reasons: Partial<Record<SessionMenuAction, string | undefined>> = {
     rename: control,
-    setIcon: control,
     duplicate: start,
     relaunch: start,
     timed: control,
@@ -193,7 +193,9 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
     item(
       'timed',
       M.timed,
-      input.waitingTimers > 0 ? { detail: M.timedWaiting(input.waitingTimers) } : {},
+      input.waitingTimers > 0
+        ? { detail: M.timedWaiting(input.waitingTimers) }
+        : { detail: input.timedNext },
     ),
   );
 
@@ -209,10 +211,10 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
   if (input.hasMcp && input.mcpHandle !== null) {
     const handle = input.mcpHandle;
     messaging.push(
-      item('messages', MCP_STR.openMessages),
+      item('messages', MCP_FIRST.openMessages),
       item(
         'pauseMcp',
-        MCP_STR[input.mcpPaused ? 'resumeNotices' : 'pauseNotices'](displayHandleNow(handle)),
+        MCP_FIRST[input.mcpPaused ? 'resumeNotices' : 'pauseNotices'](displayHandleNow(handle)),
       ),
     );
   }
@@ -233,7 +235,7 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
       disabled: true,
       onClick: () => {},
     });
-  if (input.mcpSetupNeeded) messaging.push(item('setupMcp', MCP_STR.install.setupCommand));
+  if (input.mcpSetupNeeded) messaging.push(item('setupMcp', MCP_FIRST.setupCommand));
 
   const groups: MenuEntry[][] = [
     head,
@@ -242,7 +244,6 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
     messaging,
     [
       item('rename', M.rename),
-      item('setIcon', M.setIcon),
       item('duplicate', M.duplicate),
       item('moveSpace', M.moveSpace),
       ...input.windowMoves,
@@ -272,7 +273,7 @@ export function buildSessionMenu(input: SessionMenuInput): MenuEntry[] {
     );
 }
 
-const PERM = MCP_STR.sections.agents.menu;
+const PERM = MCP_FIRST.permissionsMenu;
 
 export interface SessionPermissionSummary {
   profileId: ProfileId;
@@ -326,7 +327,7 @@ export function buildPermissionsSubmenu(input: {
     ...(summary.changes > 0
       ? [
           {
-            label: MCP_STR.sections.agents.changesFrom(summary.changes, summary.roleName),
+            label: MCP_FIRST.changesFrom(summary.changes, summary.roleName),
             key: 'changes',
             disabled: true,
             separatorBefore: true,

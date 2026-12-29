@@ -16,7 +16,7 @@ import { ContextMenu, type MenuEntry, type MenuState } from '../../components/co
 import { isSecondPress } from '../../components/menu-button';
 import { removingRow } from '../../components/row-removal';
 import { requestHost } from '../../host-request';
-import { MCP_STR } from '../../messages/conduit-mcp-strings';
+import { MCP_FIRST } from '../../messages/mcp-first-strings';
 import { agentRow, openFrom } from '../../motion/travellers';
 import { pushToast } from '../../overlays/toast-store';
 import { moveAgents } from '../../sessions/move-agents';
@@ -311,7 +311,7 @@ export function useAgentActions(): AgentActions {
         (needed) => {
           if (!needed) return;
           const setUp: MenuEntry = {
-            label: MCP_STR.install.setupCommand,
+            label: MCP_FIRST.setupCommand,
             icon: <Plug size={15} />,
             // Below everything else, so that nothing moves under the pointer.
             separatorBefore: true,

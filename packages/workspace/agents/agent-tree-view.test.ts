@@ -328,12 +328,11 @@ describe('view options', () => {
   });
 
   it('classifies icons: three named families, everything else Other', () => {
-    expect(agentKindOf({ type: 'kind', kind: 'claude' })).toBe('claude');
-    expect(agentKindOf({ type: 'kind', kind: 'codex' })).toBe('codex');
-    expect(agentKindOf({ type: 'kind', kind: 'cursor' })).toBe('cursor');
+    expect(agentKindOf('claude')).toBe('claude');
+    expect(agentKindOf('codex')).toBe('codex');
+    expect(agentKindOf('cursor')).toBe('cursor');
     for (const kind of ['gemini', 'opencode', 'agent', 'terminal', 'powershell'] as const)
-      expect(agentKindOf({ type: 'kind', kind })).toBe('other');
-    expect(agentKindOf({ type: 'lucide', name: 'rocket' })).toBe('other');
+      expect(agentKindOf(kind)).toBe('other');
   });
 });
 

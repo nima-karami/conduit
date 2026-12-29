@@ -73,7 +73,7 @@ const meta = {
                         args.layout.groups.length > 1 ? 'The editor is already split' : null,
                       onSplit: fn(),
                     }}
-                    terminalIcon={{ type: 'kind', kind: 'terminal' }}
+                    terminalIcon="terminal"
                     terminalLabel="Compass workspace"
                     onSelect={fn()}
                     onClose={fn()}

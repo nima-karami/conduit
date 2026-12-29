@@ -23,8 +23,7 @@ function IconGallery() {
           if (name === 'SessionGlyph') {
             return (
               <li key={name}>
-                <SessionGlyph icon={{ type: 'kind', kind: 'terminal' }} size={24} />{' '}
-                <code>{name}</code>
+                <SessionGlyph icon="terminal" size={24} /> <code>{name}</code>
               </li>
             );
           }
@@ -55,7 +54,7 @@ export const SessionIdentities: StoryObj<typeof meta> = {
     <ul>
       {sessionKinds.map((kind) => (
         <li key={kind}>
-          <SessionGlyph icon={{ type: 'kind', kind }} size={24} /> {kind}
+          <SessionGlyph icon={kind} size={24} /> {kind}
         </li>
       ))}
     </ul>

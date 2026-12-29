@@ -56,9 +56,9 @@ describe('ContextMenu activation', () => {
     await mount(createElement(ContextMenu, { menu: { x: 5, y: 5, items }, onClose: vi.fn() }));
     const btn = row('Move to project…');
     btn.getBoundingClientRect = () => RECT;
-    await act(async () => btn.click());
+    await act(async () => btn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })));
     expect(onClick).toHaveBeenCalledTimes(1);
-    expect(onClick.mock.calls[0][0]).toEqual({ rect: RECT });
+    expect(onClick.mock.calls[0][0]).toEqual({ rect: RECT, byMouse: true });
     expect(onClick.mock.calls[0][0].rect.right).toBe(190);
   });
 
@@ -79,7 +79,7 @@ describe('ContextMenu activation', () => {
     await keydown('ArrowDown');
     await keydown('Enter');
     expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledWith({ rect: RECT });
+    expect(second).toHaveBeenCalledWith({ rect: RECT, byMouse: false });
   });
 });
 
