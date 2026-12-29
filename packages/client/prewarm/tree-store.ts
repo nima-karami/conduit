@@ -19,6 +19,8 @@ interface Tree {
   nodes: TreeNode[] | null;
   /** While a walk runs: what was read since it began, which its own older answer must not replace. */
   since: Set<string> | null;
+  /** When each folder was last read on its own, by `now()`. */
+  readAt: Map<string, number>;
 }
 /** A folder of a project, by its path inside it, below which something may be unknown. */
 type Unknown = (root: string, rel: string) => void;
@@ -41,6 +43,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
   const unknowns = new Set<Unknown>();
   let listed: ReadonlySet<string> | null = null;
   let heldBytes = 0;
+  let reads = 0;
 
   const find = (root: string) => held.get(root)?.tree ?? rest.peek(root);
   function told(tree: Tree) {
@@ -72,6 +75,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
     for (const [rel, text] of tree.folders)
       if (gone(rel)) {
         tree.folders.delete(rel);
+        tree.readAt.delete(rel);
         count(tree, -folderCost(rel, text));
       }
     for (const rel of tree.expanded) if (gone(rel)) tree.expanded.delete(rel);
@@ -138,6 +142,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
           bytes: 0,
           nodes: null,
           since: null,
+          readAt: new Map(),
         };
         entry = { tree, holds: 0 };
         held.set(root, entry);
@@ -156,6 +161,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
         // Only paths and texts are kept for a tree nobody looks at.
         mine.tree.nodes = null;
         mine.tree.since = null;
+        mine.tree.readAt.clear();
         if (mine.tree.bytes > 0 && (!listed || listed.has(root))) rest.set(root, mine.tree);
         fit();
       };
@@ -187,6 +193,7 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
       const added: string[] = [];
       change(root, dir, (tree, rel) => {
         tree.since?.add(rel);
+        if (entries) tree.readAt.set(rel, ++reads);
         return put(tree, rel, entries && folderText(entries), added);
       });
       tell(root, added);
@@ -208,19 +215,32 @@ export function createTreeStore(budget: number = TREES_BYTES.full) {
           count(tree, -folderCost(rel, text));
         }
     },
-    /** What a walk found, by path inside the project. `fresh`: read because it changed, so newer than any walk. */
-    fill(root: string, folders: readonly [string, string][], fresh = false): void {
+    /** For `fill`: the moment something is asked for. */
+    now: () => reads,
+    /**
+     * What a walk found, by path inside the project. `asked`: when it was read because it changed, so newer than any
+     * walk. Returns the folders that were also read on their own meanwhile, with another list. Either can be the
+     * older one, so what is shown stays: rows that go and come back move under a click or a drag.
+     */
+    fill(root: string, folders: readonly [string, string][], asked?: number): string[] {
+      const fresh = asked !== undefined;
       const added: string[] = [];
+      const unsure: string[] = [];
       change(root, root, (tree) => {
         let shown = false;
         for (const [rel, text] of folders) {
           if (!fresh && tree.since?.has(rel)) continue;
+          if (fresh && (tree.readAt.get(rel) ?? 0) > asked) {
+            if (tree.folders.get(rel) !== text) unsure.push(rel);
+            continue;
+          }
           tree.since?.add(rel);
           if (put(tree, rel, text, fresh ? added : undefined)) shown ||= isShown(tree, rel);
         }
         return shown;
       });
       tell(root, added);
+      return unsure;
     },
     /** The folders to list first: those that are open, by path inside the project. */
     open: (root: string): string[] => [...(find(root)?.expanded ?? [])],

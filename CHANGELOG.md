@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- In Files, a file or folder you had just made or renamed could vanish for a moment and come back, so a click or drag could land on the wrong row.
+
 ## [0.85.3] — 2026-12-29
 
 ### Added

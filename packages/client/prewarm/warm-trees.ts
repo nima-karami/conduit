@@ -67,13 +67,17 @@ export function createWarmTree(d: WarmTreesDeps, root: string) {
     for (const rel of left) if (!open.has(rel)) d.trees.set(root, inside(rel), null);
     return left.filter((rel) => open.has(rel));
   }
-  function reread(): WarmRequest {
+  function reread(now: number): WarmRequest {
+    const asked = d.trees.now();
     const first = [...dirty].slice(0, TREE_FIRST_MAX);
     for (const rel of first) dirty.delete(rel);
     if (!dirty.size) changed = null;
     function answer(result: ReadTreeResult | null) {
       if (!result?.ok) return;
-      d.trees.fill(root, result.folders, true);
+      for (const rel of d.trees.fill(root, result.folders, asked)) {
+        dirty.add(rel);
+        changed = again(changed, now);
+      }
       for (const rel of forget(result.left)) d.readDir(inside(rel));
       if (result.walk) more.push({ request: { path: root, walk: result.walk }, answer });
     }
@@ -130,7 +134,7 @@ export function createWarmTree(d: WarmTreesDeps, root: string) {
     current(now: number): WarmRequest | null {
       const part = more.shift();
       if (part) return part;
-      return changed && now >= dueAt(changed, SETTLE_MS, SETTLE_MAX_MS) ? reread() : null;
+      return changed && now >= dueAt(changed, SETTLE_MS, SETTLE_MAX_MS) ? reread(now) : null;
     },
     next(now: number, openFile?: string): WarmRequest | null {
       if (lost && walk === 'done' && now >= dueAt(lost, LOST_MS, LOST_MAX_MS)) walk = 'due';
