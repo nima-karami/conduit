@@ -89,6 +89,18 @@ it('says where the time of an open on another machine went', () => {
   expect(write.mock.calls).toEqual([['warn', 'opened', data, trace]]);
 });
 
+it('takes the wait in the queue of the other machine out of the rest', () => {
+  const { loads, records } = setup();
+  const path = at('/p/a.ts');
+  loads.begin(fileLoad(path), 'file', path);
+  loads.left(machine, readFile('/p/a.ts'), 'c1');
+  pass(1000);
+  loads.answered(content(path, { times: { accessMs: 20, readMs: 80, queueMs: 600, ahead: 7 } }));
+  loads.drawn(fileLoad(path));
+  paint();
+  expect(records()[0]).toMatchObject({ queueMs: 600, ahead: 7, restMs: 300, durationMs: 1000 });
+});
+
 it('counts from the click, and holds no name', () => {
   const { loads, write, records } = setup();
   pressed = now;
