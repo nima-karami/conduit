@@ -9222,16 +9222,20 @@ describe('createConduitMcpHost — wait_sessions', () => {
     });
   });
 
-  it('needs_you does not fire for a ring, which is news', async () => {
+  it('needs_you fires for a ring too, also of a muted session', async () => {
     const h = harness({ manualTimers: true });
     const { ca } = await pairForWait(h);
+    await h.host.handleRenderer(
+      { type: 'attention:quiet', target: { sessionId: 's2' }, until: 'muted' },
+      () => {},
+      1,
+    );
     const base = h.pendingTimers;
     const p = ca.call('wait_sessions', { sessions: ['fake-2'], until: ['needs_you'] });
     await expect.poll(() => h.pendingTimers).toBe(base + 1);
     h.ring('s2');
-    h.advance(21_000);
     expect((await p).body).toMatchObject({
-      states: [{ session: 'fake-2', needs_you: false }],
+      states: [{ session: 'fake-2', needs_you: true }],
     });
   });
 
@@ -11229,6 +11233,31 @@ describe('createConduitMcpHost — marking, dismissing and quieting', () => {
     expect(unread(h)).toBe(1);
   });
 
+  it('says that it failed, and what it did mark, when a message cannot be saved as read', async () => {
+    const io = failingIo();
+    io.fail = false;
+    const append = io.appendLog;
+    let left = Number.POSITIVE_INFINITY;
+    io.appendLog = async (line) => {
+      if (left <= 0) throw new Error('disk full');
+      left -= 1;
+      await append(line);
+    };
+    const { h, one, send } = await inbox({ storeIo: io });
+    await send(one, 'first');
+    await send(one, 'second');
+    left = 1;
+    const reply = await markAll(h);
+    expect(reply.ok).toBe(false);
+    expect(reply.ids).toHaveLength(1);
+  });
+
+  it('says that it failed while the messages cannot be read', async () => {
+    const h = harness({ storeIo: failingIo() });
+    await h.host.start();
+    expect(await markAll(h)).toMatchObject({ ok: false, ids: [] });
+  });
+
   it('marks at most 500 in one call, the newest first', async () => {
     const { h, one, send } = await inbox();
     await send(one, 'first');
@@ -11247,11 +11276,18 @@ describe('createConduitMcpHost — marking, dismissing and quieting', () => {
     again.clock.t = h.clock.t;
     await again.host.start();
     expect(unread(again)).toBe(501);
-    const { ids } = await markAll(again);
+    const { ids, ok, more: left } = await markAll(again);
+    expect({ ok, left }).toEqual({ ok: true, left: true });
     expect(ids).toHaveLength(500);
     expect(ids).toContain(id);
     expect(ids).not.toContain('m_more499');
     expect(unread(again)).toBe(1);
+    expect(await markAll(again)).toEqual({
+      type: 'mcp:markAllReadResult',
+      requestId: 7,
+      ok: true,
+      ids: ['m_more499'],
+    });
   });
 
   it('marks a question the person said is none', async () => {

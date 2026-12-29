@@ -735,8 +735,8 @@ export type HostToWebview =
   | { type: 'config:changed'; revs: Partial<Record<ConfigArea, string>> }
   | { type: 'mcp:state'; state: McpUiState }
   | { type: 'mcp:personMessageResult'; requestId: string; result: CallOutcome }
-  /** `ids` are the messages marked read; none where `ok` is false. */
-  | { type: 'mcp:markAllReadResult'; requestId: number; ok: boolean; ids: string[] }
+  /** `ids` are the messages marked read, also where `ok` is false and the others could not be. `more`: older ones are left. */
+  | { type: 'mcp:markAllReadResult'; requestId: number; ok: boolean; ids: string[]; more?: true }
   | { type: 'mcp:requestResult'; requestId: string; result: RequestAnswerResult }
   | {
       type: 'mcp:permissionResult';

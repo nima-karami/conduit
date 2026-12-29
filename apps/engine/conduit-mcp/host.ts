@@ -1104,14 +1104,18 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     const m = parsed.data;
     const markAsRead = async (ids: readonly string[]) => {
       const marked: string[] = [];
+      let ok = store.available();
       for (const id of ids) {
         const st = store.get(id)?.recipients[HUMAN_HANDLE]?.status;
         if (!st || st === 'read' || st === 'expired') continue;
         const r = await store.setStatus(id, HUMAN_HANDLE, 'read');
         if (r.ok) marked.push(id);
-        else deps.log.warn('conduit-mcp', 'markRead failed', { code: r.error.code });
+        else {
+          ok = false;
+          deps.log.warn('conduit-mcp', 'markRead failed', { code: r.error.code });
+        }
       }
-      return marked;
+      return { ok, marked };
     };
     switch (m.type) {
       case 'mcp:markRead':
@@ -1121,20 +1125,24 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         const upTo = Date.parse(m.upTo);
         const from = m.sessionId === undefined ? undefined : (handleOf(m.sessionId) ?? null);
         // A question counts as open until it is answered or said to be none: marking it read closes it.
-        const marked = await markAsRead(
-          unreadForYou()
-            .filter(
-              (x) =>
-                (from === undefined || x.from === from) &&
-                x.priority !== 'urgent' &&
-                !(x.kind === 'question' && !requestService.questionSettled(x.messageId)) &&
-                Date.parse(x.sentAt) <= upTo,
-            )
-            .map((x) => x.messageId)
-            .slice(-MARK_MAX_IDS),
-        );
+        const markable = unreadForYou()
+          .filter(
+            (x) =>
+              (from === undefined || x.from === from) &&
+              x.priority !== 'urgent' &&
+              !(x.kind === 'question' && !requestService.questionSettled(x.messageId)) &&
+              Date.parse(x.sentAt) <= upTo,
+          )
+          .map((x) => x.messageId);
+        const { ok, marked } = await markAsRead(markable.slice(-MARK_MAX_IDS));
         deps.log.info('conduit-mcp', 'marked all read', { count: marked.length });
-        reply({ type: 'mcp:markAllReadResult', requestId: m.requestId, ok: true, ids: marked });
+        reply({
+          type: 'mcp:markAllReadResult',
+          requestId: m.requestId,
+          ok,
+          ids: marked,
+          ...(markable.length > MARK_MAX_IDS ? { more: true } : {}),
+        });
         return;
       }
       case 'attention:seen':
@@ -1240,10 +1248,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       return {
         ...target,
         presence: presenceOf(target.sessionId),
-        // A ring is news and `turn_end` covers a finished turn; snooze and mute don't count here.
-        needsYou:
-          snap.attentionReason !== null &&
-          attentionClass({ kind: 'agent', state: snap.attentionReason }) === 'needs',
+        // For an agent that waits a ring counts too, and what a person snoozed or muted doesn't matter.
+        needsYou: snap.attentionReason !== null,
         completions: snap.completions,
         unreadFrom: store.available()
           ? store.pending(callerHandle).filter((m) => m.from === target.handle).length

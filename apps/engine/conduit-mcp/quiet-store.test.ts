@@ -30,6 +30,17 @@ it.each([
   expect(fs.readFileSync(file, 'utf8')).toBe(text);
 });
 
+it('takes one more than the most it keeps, and lets the oldest go', () => {
+  const { made } = store();
+  for (let i = 0; i < 1000; i++) made.set('sessions', `s${i}`, 'muted');
+  made.set('sessions', 's0', 'muted');
+  expect(made.set('sessions', 'new', 'muted')).toBe(true);
+  const { sessions } = made.state();
+  expect(Object.keys(sessions)).toHaveLength(1000);
+  expect(sessions).toMatchObject({ s0: 'muted', new: 'muted' });
+  expect(sessions).not.toHaveProperty('s1');
+});
+
 it('writes anew over a file that was read and is damaged', () => {
   const { made, file } = store('{"version":1,');
   made.set('sessions', 's2', 'muted');

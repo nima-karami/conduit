@@ -27,7 +27,7 @@ marks exist. A guest is refused by the host and shown none of these controls, wh
 
 | Call | Does | Refuses or leaves out | For whom it counts | A guest gets | An older machine |
 |---|---|---|---|---|---|
-| `mcp:markAllRead { requestId, upTo, sessionId? }` → `{ ids }` | marks messages to me read, up to the newest the window showed, for one agent or all | open questions, urgent messages, anything newer than `upTo` | the machine's owner | refused, no ids and no count | not sent, or answered `ok: false` with no ids: nothing is marked there, and Mark all read isn't offered for that machine's rows (it does not take `mcp:markRead` over the network either) |
+| `mcp:markAllRead { requestId, upTo, sessionId? }` → `{ ok, ids, more? }` | marks messages to me read, up to the newest the window showed, for one agent or all | open questions, urgent messages, anything newer than `upTo` | the machine's owner | refused, no ids and no count | not sent, or answered `ok: false` with no ids: nothing is marked there, and Mark all read isn't offered for that machine's rows (it does not take `mcp:markRead` over the network either) |
 | `attention:seen { episodes: [{ sessionId, episode }] }` | an agent's finish or bell was seen. Every finish and ring has a number, and only that number is cleared | blocked and stuck; a number that isn't the current one; an unknown agent (skipped without saying so) | the machine's owner | refused | not sent; seen in this window only, as today |
 | `mcp:dismissItems { itemIds }` | clears a notice that wasn't sent and a message an agent didn't read. For the agents nothing changes | every other reason | the machine's owner | refused | not sent, and the row has no Mark read |
 | `attention:quiet { target, until }`, `until` a time, `'muted'` or null | snoozes or mutes an agent or a thread | an unknown target; a time more than a day away | the machine's owner | refused | not sent; Snooze stays in this window's memory as today, Mute isn't offered |
@@ -37,11 +37,20 @@ marks exist. A guest is refused by the host and shown none of these controls, wh
 - A machine's snoozes and mutes reach this one only while the two are connected. The bell, the Dock and the alerts leave out what it
   says is quiet; without a connection they show what the directory says.
 - Every list is limited (500 ids, 200 episodes), parsed strictly, and logged by count only.
+- `ok: false` also comes with the ids that were marked before a write failed; the window brings back the rest. `more` says that a call
+  marked its 500 and older ones are left: the window calls again.
+- `attention:quiet` has no reply. The window shows what `state.quiet` says, so a refused one never looks as if it held.
+- Agents that wait with `wait_sessions` see what they saw before: a ring counts as `needs_you`, and a person's snooze or mute doesn't matter.
+- Known limits. Muting during a snooze ends it without a call for a need that began in between: the person has just looked at that agent.
+  An agent on another machine whose snooze is ended early calls here only at the time it would have ended. The tray's own feed has no
+  access requests, no Library changes and nothing of other machines, as before.
+- The Dock takes the messages that need the owner on other connected machines from the window, as it takes the snoozes (slice 3), so it
+  counts what the bell counts.
 - A program may ring without end. While its ring is unseen, a later one gets a new number at most once a second, so seeing one can
   clear another that came within the same second.
 - A need that starts during a snooze calls once when the snooze ends, if it still stands. One that called before doesn't call again.
 - Muting hides news and its sound. What needs me still shows and still counts: a muted agent that is blocked stays in the bell.
-- Snooze hides everything of the agent for ten minutes, as it does today, except an approval a call waits on.
+- Snooze hides everything of the agent for ten minutes, as it does today, except what it asks: an approval a call waits on, or a question.
 - Quiet state is kept with the engine's other state; an ended agent's or deleted thread's entry goes with it.
 
 ## Mark all read and Undo

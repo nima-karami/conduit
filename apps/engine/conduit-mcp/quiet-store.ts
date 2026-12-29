@@ -156,8 +156,12 @@ export function createQuietStore(d: QuietStoreDeps): QuietStore {
         return true;
       }
       if (!live(until) || (until !== 'muted' && until > d.now() + QUIET_MAX_MS)) return false;
-      if (!kept[kind].has(id) && kept[kind].size >= ENTRIES_MAX) return false;
-      kept[kind].set(id, until);
+      const entries = kept[kind];
+      // The newest is last. The oldest gives way: it may be of a session that is long gone.
+      entries.delete(id);
+      const [oldest] = entries.keys();
+      if (oldest !== undefined && entries.size >= ENTRIES_MAX) entries.delete(oldest);
+      entries.set(id, until);
       changed();
       return true;
     },

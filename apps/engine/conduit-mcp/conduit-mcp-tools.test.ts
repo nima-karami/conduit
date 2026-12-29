@@ -1313,7 +1313,9 @@ it('stamps a message when it is stored, not before its attachments are read', as
     },
   });
   advance = h.advance;
-  const out = okValue(await h.tools.sendMessage(CLAUDE, send('see', { paths: ['docs/spec.md'] })));
+  const out = okValue(
+    await h.tools.sendMessage(CLAUDE, send('see', { attachments: [{ path: 'docs/spec.md' }] })),
+  );
   expect(h.store.get(out.message_id)?.sentAt).toBe(
     new Date(Date.UTC(2026, 9, 25, 12, 1, 0)).toISOString(),
   );

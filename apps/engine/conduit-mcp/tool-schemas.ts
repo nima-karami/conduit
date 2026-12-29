@@ -159,7 +159,7 @@ const MESSAGING_SCHEMAS: readonly ToolSchema[] = [
   {
     name: 'wait_sessions',
     description:
-      "Block until one of these sessions finishes a turn, exits, needs the human (blocked or stuck; a ring does not count, and turn_end covers a finished turn), or messages you; prefer this to polling files. Keep timeout_s within your client's tool timeout (Codex: 180 s).",
+      "Block until one of these sessions finishes a turn, exits, needs the human, or messages you; prefer this to polling files. Keep timeout_s within your client's tool timeout (Codex: 180 s).",
     inputSchema: {
       ...OBJECT,
       properties: {
