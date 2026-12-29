@@ -3148,6 +3148,25 @@ it('keeps nothing of a terminal that was closed', async () => {
   await settled();
   expect(unsent(s)).toEqual([]);
 });
+it('neither drops nor repeats what was under way when a terminal is opened again', async () => {
+  const s = setup();
+  await attach(s);
+  type(s, 'arrived');
+  await settled();
+  silent(s);
+  type(s, 'a');
+  type(s, 'b');
+  await settled();
+  s.received.mockReset();
+  s.transport.post(start);
+  await vi.waitFor(() => expect(unsent(s).join('')).toBe('ab'));
+  type(s, 'c');
+  const sent = () => bodies(s).flatMap((body) => (body.t === 'input' ? [body.data] : []));
+  await vi.waitFor(() => expect(sent()).toContain('c'));
+  await settled();
+  expect(sent()).toEqual(['c']);
+  expect(unsent(s).join('')).toBe('ab');
+});
 it('sends what is typed during a re-attach in the order it was typed', async () => {
   const s = setup();
   await attach(s);

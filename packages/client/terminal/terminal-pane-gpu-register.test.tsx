@@ -17,6 +17,7 @@ const gpu = vi.hoisted(() => {
     posted: [] as WebviewToHost[],
     listeners: new Set<(message: HostToWebview) => void>(),
     replayWrites: [] as (() => void)[],
+    written: [] as string[],
     resizeCallbacks: [] as (() => void)[],
     term: null as {
       cols: number;
@@ -118,7 +119,8 @@ vi.mock('@xterm/xterm', () => ({
       gpu.state.input = listener;
       return { dispose() {} };
     }
-    write(_data: string, done?: () => void) {
+    write(data: string, done?: () => void) {
+      gpu.state.written.push(data);
       if (done) gpu.state.replayWrites.push(done);
     }
     onWriteParsed() {
@@ -525,6 +527,60 @@ describe('TerminalPane sizing wiring', () => {
       await h.close();
     }
     expect(told('term:dispose')).toBe(1);
+  });
+
+  it('nothing is kept for a broken terminal, and the next one shows all of it once', async () => {
+    const h = await mount();
+    const send = (data: string, replay?: { length: number }[]) =>
+      act(async () => {
+        for (const callback of gpu.state.listeners)
+          callback({ type: 'term:data', sessionId: id, data, ...(replay && { replay }) });
+      });
+    try {
+      gpu.state.written.length = 0;
+      await act(async () => {
+        gpu.state.term?._core._writeBuffer._innerWrite();
+        for (const callback of gpu.state.listeners)
+          callback({ type: 'term:data', sessionId: id, data: 'late' });
+        expect(gpu.state.written).toEqual([]);
+        await new Promise((done) => setTimeout(done, 20));
+      });
+      await send('on its way');
+      await send('all', [{ length: 3 }]);
+      await send(' and more', [{ length: 9 }]);
+      expect(gpu.state.written.filter(Boolean).join('|')).toMatch(
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: the reset is what is looked for.
+        /^on its way\|\x1bc\|(?!.*\x1bc).*all.* and more/s,
+      );
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('shows that it loads while a terminal that breaks again and again waits', async () => {
+    const h = await mount();
+    const loads = () =>
+      document.querySelector('.term-reopens + .term-connecting [aria-busy="true"]') !== null;
+    const breaks = (ms: number) =>
+      act(async () => {
+        gpu.state.term?._core._writeBuffer._innerWrite();
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await breaks(1);
+      expect(loads()).toBe(false);
+      const second = gpu.state.term;
+      await breaks(500);
+      expect(loads()).toBe(true);
+      expect(gpu.state.term).toBe(second);
+      await act(async () => vi.advanceTimersByTimeAsync(600));
+      expect(loads()).toBe(false);
+      expect(gpu.state.term).not.toBe(second);
+    } finally {
+      vi.useRealTimers();
+      await h.close();
+    }
   });
 
   it('a terminal on another machine starts without the service here', async () => {

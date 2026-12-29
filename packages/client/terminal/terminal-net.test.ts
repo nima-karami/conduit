@@ -73,6 +73,18 @@ describe('catchBroken', () => {
   });
 });
 
+it('a full reset before the paint leaves no line of what came before it', async () => {
+  const { term, write } = open(20, 4);
+  const paint = '\x18\x1b[!p\x1b[H\x1b[2Jone\r\ntwo\r\n';
+  await write(`${'stray\r\n'.repeat(12)}`);
+  await write(`\x1bc${paint}`);
+  const { active } = term.buffer;
+  const lines = Array.from({ length: active.length }, (_, y) =>
+    active.getLine(y)?.translateToString(true),
+  );
+  expect(lines).toEqual(['one', 'two', '', '']);
+});
+
 const SIZES = [
   [120, 50],
   [90, 18],

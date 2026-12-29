@@ -310,9 +310,14 @@ const TerminalViewAccess = onDemandView(
   async () => (await import('./terminal-view-access')).TerminalViewAccess,
 );
 
+const FULL_RESET = '\x1bc';
+const REOPENING = 'Opening the terminal again…';
+
 type LiveTerminalProps = Parameters<typeof LiveTerminal>[0];
 
-export function TerminalPane(props: Omit<LiveTerminalProps, 'onBroken' | 'goesOn'>) {
+export function TerminalPane(
+  props: Omit<LiveTerminalProps, 'again' | 'waits' | 'onBroken' | 'goesOn'>,
+) {
   const { key, ...made } = useMadeAnew();
   return <LiveTerminal key={key} {...props} {...made} />;
 }
@@ -337,9 +342,15 @@ function LiveTerminal({
   inputBox,
   startMode = 'run',
   exited = false,
+  again,
+  waits,
   onBroken,
   goesOn,
 }: {
+  /** It takes the place of one that broke. */
+  again: boolean;
+  /** It broke, and the one that takes its place comes in a while. */
+  waits: boolean;
   onBroken: () => void;
   /** True while this terminal goes and another takes its place: the host is not told that it closed. */
   goesOn: () => boolean;
@@ -663,6 +674,7 @@ function LiveTerminal({
     const suppressLinkMiddleDown = (e: MouseEvent) => {
       if (isMiddleButton(e) && hoveredLinkRef.current !== null) e.preventDefault();
     };
+    let broken = false;
     let term: Terminal;
     let fit: FitAddon;
     let search: SearchAddon;
@@ -711,7 +723,10 @@ function LiveTerminal({
           },
         },
       });
-      catchBroken(term, onBroken);
+      catchBroken(term, () => {
+        broken = true;
+        onBroken();
+      });
       termRef.current = term;
       boundTerminalMemory(term);
       registerTerminalQuerySwallowHandlers(term);
@@ -1244,10 +1259,16 @@ function LiveTerminal({
       drawnRef.current = true;
       writer.inOrder(() => term.write('', () => drawnLoad(terminalLoad(sessionId))));
     };
+    let painted = !again;
     const unsub = subscribe((msg) => {
+      // The one that takes its place gets all of it again from the host.
+      if (broken) return;
       if (msg.type === 'term:data' && msg.sessionId === sessionId) {
         const { data, replay } = msg;
         if (replay) {
+          // What was still on its way to the broken one came here first, and the paint has it too.
+          if (!painted) writer.inOrder(() => term.write(FULL_RESET));
+          painted = true;
           replayRef.current.active = true;
           writer.paint(data, replay.at(-1)?.geometry, (joined) => {
             const buf = term.buffer.active;
@@ -1360,10 +1381,10 @@ function LiveTerminal({
       termRef.current = null;
       searchRef.current = null;
     };
-    // Keyed on sessionId ONLY (the other two never change): agentId/cwd/fontMono are read via refs (above) or
+    // Keyed on sessionId ONLY (the others never change): agentId/cwd/fontMono are read via refs (above) or
     // applied live by the re-theme/zoom effects below, so they never recreate the
     // terminal and kill the PTY. See the cwdRef/agentIdRef note for the crash this avoids.
-  }, [sessionId, onBroken, goesOn]);
+  }, [sessionId, again, onBroken, goesOn]);
 
   useEffect(() => {
     const textarea = termRef.current?.textarea;
@@ -1880,9 +1901,10 @@ function LiveTerminal({
         ready={paused === null && !needsControl}
         onSent={focusTerminal}
       />
-      {paused === CONNECTING && (
+      {waits && <div className="term-reopens" />}
+      {(paused === CONNECTING || (paused === null && waits)) && (
         <div className="term-connecting">
-          <LogoWaiting label={CONNECTING} />
+          <LogoWaiting label={paused ?? REOPENING} />
         </div>
       )}
       {paused !== null && paused !== CONNECTING && (
