@@ -1,13 +1,14 @@
 import type { Region } from '@conduit/workspace/layout';
 import type { ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
+import { useRef, useState } from 'react';
+import { Divider } from '../components/divider';
 import { isPanelDragTarget } from '../drag-drop/drag-guard';
+import { IconClose } from '../icons';
 import { useSurface } from '../motion/surfaces';
 import { sidePanel } from './editor-outline';
 
-const MIN = 180;
-const MAX = 640;
-const clamp = (n: number) => Math.min(MAX, Math.max(MIN, n));
+const LIMITS = { least: 180, most: 640 };
+const range = () => LIMITS;
 
 export interface DockHandlers {
   isOver: boolean;
@@ -17,16 +18,19 @@ export interface DockHandlers {
 
 /**
  * Frame around a movable side panel: a top bar that is itself the re-dock drag surface,
- * a resize handle on the center-facing edge, and drop-target behaviour. Width is driven
- * by `widthVar` (live on resize, committed on release). A panel-move drag starts only
+ * a divider on the center-facing edge, and drop-target behaviour. Width is driven
+ * by `widthVar` (live on resize, committed at the end of a drag). A panel-move drag starts only
  * from the bar's empty background (see `isPanelDragTarget`), never from a control in it.
  */
 export function PanelFrame({
   region,
   title,
   widthVar,
+  width,
+  standardWidth,
   edge,
   onWidthCommit,
+  onClose,
   dock,
   reorderEdge,
   onPanelContextMenu,
@@ -40,8 +44,12 @@ export function PanelFrame({
   region: Region;
   title: string;
   widthVar: string; // e.g. '--left-w'
+  /** The saved width `widthVar` holds, and the one a double click goes back to. */
+  width: number;
+  standardWidth: number;
   edge: 'left' | 'right'; // center-facing edge
   onWidthCommit: (width: number) => void;
+  onClose?: () => void;
   dock: DockHandlers;
   reorderEdge?: 'before' | 'after';
   // Opens the panel show/hide menu. Bound at the panel root, so it must check
@@ -58,54 +66,25 @@ export function PanelFrame({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useSurface(ref, sidePanel(region));
-  const resizing = useRef(false);
-  // Callers pass a fresh closure each render; as an effect dep it would re-run the effect, and
-  // so end the drag, on every render that lands mid-drag.
-  const commitRef = useRef(onWidthCommit);
-  commitRef.current = onWidthCommit;
+  const [closing, setClosing] = useState(false);
+  // Live through the CSS var alone, so a drag re-renders nothing but the divider.
+  const show = (px: number) => document.documentElement.style.setProperty(widthVar, `${px}px`);
+  const divider = !compact && (
+    <Divider
+      className="panel__divider"
+      label={region === 'sessions' ? 'Resize the agents panel' : 'Resize the side panel'}
+      grows={edge}
+      value={width}
+      standard={standardWidth}
+      range={range}
+      onChange={show}
+      onCommit={onWidthCommit}
+      onClose={onClose}
+      onClosing={setClosing}
+    />
+  );
 
-  // Every drag must end in a commit: the settings provider only re-writes a width var when the
-  // setting changes, so a live width left uncommitted stays out of sync with settings for good.
-  useEffect(() => {
-    if (compact) return;
-    const root = document.documentElement;
-    const end = () => {
-      if (!resizing.current) return;
-      resizing.current = false;
-      document.body.classList.remove('resizing');
-      const px = parseInt(getComputedStyle(root).getPropertyValue(widthVar), 10);
-      if (!Number.isNaN(px)) commitRef.current(px);
-    };
-    const onMove = (e: MouseEvent) => {
-      if (!resizing.current || !ref.current) return;
-      // No button held: the mouseup was released outside the window and never reached us.
-      if (e.buttons === 0) {
-        end();
-        return;
-      }
-      e.preventDefault();
-      const r = ref.current.getBoundingClientRect();
-      const w = edge === 'right' ? e.clientX - r.left : r.right - e.clientX;
-      root.style.setProperty(widthVar, `${clamp(w)}px`);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', end);
-    window.addEventListener('blur', end);
-    return () => {
-      end();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', end);
-      window.removeEventListener('blur', end);
-    };
-  }, [compact, edge, widthVar]);
-
-  const startResize = (e: React.MouseEvent) => {
-    e.preventDefault();
-    resizing.current = true;
-    document.body.classList.add('resizing');
-  };
-
-  return (
+  const panel = (
     <div
       className={`panel panel--${region} ${dock.isOver ? 'panel--droptarget' : ''}`}
       ref={ref}
@@ -120,6 +99,7 @@ export function PanelFrame({
       hidden={hidden}
       inert={hidden}
       data-reorder-edge={reorderEdge}
+      data-shutting={closing || undefined}
     >
       {!barless && !compact && (
         <div
@@ -139,13 +119,21 @@ export function PanelFrame({
         />
       )}
       <div className="panel__body">{children}</div>
-      {!compact && (
-        <div
-          className={`panel__resize panel__resize--${edge}`}
-          onMouseDown={startResize}
-          title="Drag to resize"
-        />
+      {closing && (
+        <div className="panel__closing" role="status">
+          <IconClose size={12} />
+          Close
+        </div>
       )}
     </div>
+  );
+
+  // Three places in every case, so that docking to the other side does not remount the panel.
+  return (
+    <>
+      {edge === 'left' && divider}
+      {panel}
+      {edge === 'right' && divider}
+    </>
   );
 }

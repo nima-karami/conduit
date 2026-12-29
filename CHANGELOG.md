@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Changed
 
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
+- The edges you drag (the side panels, two editors and History) look and behave the same. They light up near the pointer, work with the keyboard, and go back to their default size on a double-click. Escape cancels a drag, and dragging a side panel well under its smallest width closes it.
 
 ### Fixed
 

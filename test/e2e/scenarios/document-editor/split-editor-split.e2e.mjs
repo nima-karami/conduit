@@ -217,14 +217,15 @@ try {
 
   // DV
   const seam = await page.evaluate((g1) => {
-    const div = document.querySelector('.editorgroups__divider')?.getBoundingClientRect();
+    const separator = '[role="separator"][aria-label="Resize editor groups"]';
+    const div = document.querySelector(separator)?.getBoundingClientRect();
     const strip = document.querySelector(`${g1} > .tabbar-wrap`)?.getBoundingClientRect();
     if (!div || !strip) return null;
     const y = strip.top + strip.height / 2;
     const cx = div.left + div.width / 2;
     return [cx - 4, cx, cx + 4].map((x) => {
       const el = document.elementFromPoint(x, y);
-      return el?.closest('.editorgroups__divider') ? 'divider' : (el?.className ?? null);
+      return el?.closest(separator) ? 'divider' : (el?.className ?? null);
     });
   }, G(1));
   log('DV: hits across the seam in the strip row', JSON.stringify(seam));
@@ -235,13 +236,13 @@ try {
   // E8
   // Keys first: at the hidden window's width a 200px drag reaches the 240px clamp.
   const w0 = await groupWidths(page);
-  await page.locator('.editorgroups__divider').focus();
+  await page.getByRole('separator', { name: 'Resize editor groups' }).focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
   await sleep(200);
   const w1 = await groupWidths(page);
   assert(w1[0] < w0[0] - 30, `E8: ArrowLeft ×3 did not narrow the left group (${w0} → ${w1})`);
   assert(Math.round(Math.min(...w1)) >= 240, `E8: a group went below 240px (${w1})`);
-  const div = await page.locator('.editorgroups__divider').boundingBox();
+  const div = await page.getByRole('separator', { name: 'Resize editor groups' }).boundingBox();
   assert(div, 'E8: no divider');
   const dx = div.x + div.width / 2;
   const dy = div.y + div.height / 2;

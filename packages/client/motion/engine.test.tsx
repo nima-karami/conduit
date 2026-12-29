@@ -65,7 +65,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   stop();
   document.body.replaceChildren();
-  document.body.className = '';
+  delete document.documentElement.dataset.dividing;
   setMotionSettings({ animationsEnabled: true, reduceMotion: false });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -431,7 +431,7 @@ describe('no motion at all', () => {
     await change();
   });
   it('while a divider is dragged', async () => {
-    document.body.className = 'resizing';
+    document.documentElement.dataset.dividing = 'x';
     await change();
   });
   it('when the window changes its size', async () => {
