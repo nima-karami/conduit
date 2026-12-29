@@ -65,10 +65,12 @@ const sameRepos = (a: RepoInfo[] | undefined, b: RepoInfo[]) =>
 /** What the server can't tell yet after a restart stays as it was, or every agent at work would be idle for a moment. */
 function withLastKnown(view: SessionView, last: SessionView | undefined): SessionView {
   const { activityUnknown, ...now } = view;
-  if (!activityUnknown || now.status !== 'running' || last?.status !== 'running') return now;
+  // Until the server has found its terminals again, it calls every one of them stale.
+  if (!activityUnknown || now.status === 'exited' || last?.status !== 'running') return now;
   const { statusText, blockedStatusText, finishedMessage } = last.runtime;
   return {
     ...now,
+    status: 'running',
     busy: last.busy,
     needsAttention: now.needsAttention || last.needsAttention,
     ...(now.attentionReason
