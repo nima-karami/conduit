@@ -130,8 +130,11 @@ sequenceDiagram
 - **A terminal on another machine is resized before its first picture.** When the window that
   opens it is about to get control, the server applies that window's size, gives the program at
   most 150 ms to redraw, and only then takes the picture
-  ([apps/engine/network/session/redraw.ts](../../apps/engine/network/session/redraw.ts)). Control still follows the picture, so
-  a key pressed at the machine itself in between wins. A window that only watches resizes nothing.
+  ([apps/engine/network/session/redraw.ts](../../apps/engine/network/session/redraw.ts)). The size
+  is only lent until control follows the picture
+  ([apps/engine/runtime/size-owner.ts](../../apps/engine/runtime/size-owner.ts)): a key pressed or a size chosen at the
+  machine itself wins, and the engine gives the size back when control isn't given. A window that only watches
+  resizes nothing.
 - **Windows needs `windowsPty`.** Each xterm is told it is talking to ConPTY and which build
   ([packages/client/terminal/terminal-conpty.ts](../../packages/client/terminal/terminal-conpty.ts)). Without it, growing the
   terminal pulls scrollback into the viewport, where ConPTY's repaint overwrites it (T3). The

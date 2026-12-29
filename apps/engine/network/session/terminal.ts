@@ -68,17 +68,13 @@ type Client = {
   close(): void;
 };
 type Control = ReturnType<typeof createControl>;
-interface Room {
-  control: Control;
-  clients: Set<Client>;
-  attaching: Set<Client>;
-  /** The terminal has its size already, before it has its picture and control. `before`: what it had until then. */
-  opening?: { client: Client; before: TermGeometry };
-}
 const MAX_QUEUED_BYTES = 1024 * 1024;
 
 export function createTerminalService(port: TerminalPort) {
-  const rooms = new Map<string, Room>();
+  const rooms = new Map<
+    string,
+    { control: Control; clients: Set<Client>; attaching: Set<Client> }
+  >();
   const here: Viewer = { person: port.owner, device: port.machine };
   function room(name: string) {
     const existing = rooms.get(name);
@@ -122,7 +118,7 @@ export function createTerminalService(port: TerminalPort) {
       if ((event.t === 'asked' && event.until === 0) || port.desk.shows(name))
         port.here(name, event);
     }
-    const result: Room = { control, clients, attaching };
+    const result = { control, clients, attaching };
     rooms.set(name, result);
     const ago = port.desk.lastKey(name);
     if (ago !== null) control.typedHere(ago);
@@ -152,6 +148,8 @@ export function createTerminalService(port: TerminalPort) {
       repaint = false,
       painting = false;
     let observer: AbortController | undefined;
+    /** Gives back the size that went ahead of control. Without effect once somebody has set one. */
+    let giveBack: (() => void) | undefined;
     const pending: { event: Output; bytes: number }[] = [];
     let lastControl: string | undefined;
     function schedule() {
@@ -250,31 +248,19 @@ export function createTerminalService(port: TerminalPort) {
       }
     }
     /**
-     * The first picture then has the size of the window that is about to get control. Only the size goes ahead: until
-     * control does, a key pressed at this computer still wins.
+     * The first picture then has the size of the window that is about to get control. Only the size goes ahead, and it is
+     * only lent: a key pressed at this computer, or a size chosen there, still wins.
      */
     function sizeFirst() {
       const before = port.running(name);
       if (!before || (before.cols === client.size.cols && before.rows === client.size.rows)) return;
-      if (current.opening || !control.given(who, port.canType(who, name))) return;
-      current.opening = { client, before };
+      if (!control.given(who, port.canType(who, name))) return;
       const onOutput = (listener: () => void) => port.onOutput(name, listener);
-      const resizeNow = () => {
-        port.sizeOwner.viewing(name, viewer);
-        const { generation } = port.sizeOwner.grantOf(name);
-        if (port.sizeOwner.claim(name, viewer, generation)) resize(name, client);
+      // Two that open together: the second waits for the redraw of the first.
+      const lend = () => {
+        giveBack = port.sizeOwner.lend(name, client.size);
       };
-      return redrawn(onOutput, resizeNow, abort.signal);
-    }
-    /** Without control its size doesn't stay. Whoever took over meanwhile has the grant, and so keeps theirs. */
-    function opened() {
-      const { opening } = current;
-      if (opening?.client !== client) return;
-      current.opening = undefined;
-      if (control.owns(who)) return;
-      const { generation } = port.sizeOwner.grantOf(name);
-      const report = { claim: false, size: opening.before };
-      port.sizeOwner.report(name, viewer, report, generation);
+      return redrawn(onOutput, lend, abort.signal);
     }
     async function paint() {
       painting = true;
@@ -283,6 +269,13 @@ export function createTerminalService(port: TerminalPort) {
       stop = undefined;
       const redraw = ready ? undefined : sizeFirst();
       if (redraw) await redraw;
+      try {
+        await show();
+      } finally {
+        giveBack?.();
+      }
+    }
+    async function show() {
       const { stream, signal } = await observe();
       if (signal.aborted) return stream?.close();
       if (!stream) {
@@ -309,7 +302,6 @@ export function createTerminalService(port: TerminalPort) {
         clients.add(client);
         port.sizeOwner.viewing(name, viewer);
         control.attach(who, port.canType(who, name));
-        opened();
       }
       publish(client, control);
       for (const request of control.pending(who)) send({ t: 'asked', ...request });
@@ -329,7 +321,7 @@ export function createTerminalService(port: TerminalPort) {
       abort.abort();
       observer?.abort();
       attaching.delete(client);
-      opened();
+      giveBack?.();
       stop?.();
       pending.length = 0;
       clients.delete(client);
@@ -346,7 +338,9 @@ export function createTerminalService(port: TerminalPort) {
     return {
       dispose,
       restrict() {
-        if (!port.canType(who, name)) control.release(who, false);
+        if (port.canType(who, name)) return;
+        giveBack?.();
+        control.release(who, false);
       },
       async handle(frame): Promise<AuditedRefusal | undefined> {
         if (abort.signal.aborted || frame.kind !== 'terminal') return;
