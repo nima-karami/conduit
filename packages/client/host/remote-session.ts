@@ -118,6 +118,7 @@ type Sink = {
   emit(message: HostToWebview): void;
   /** Part of a file has come, the whole is still on its way. */
   progress?(path: string): void;
+  loaded?(path: string, bytes: { loaded: number; size: number } | null): void;
   owner(): boolean;
   workbench(ready: boolean, code?: NetworkErrorCode, unsure?: Unsure): void;
   end(code: NetworkErrorCode, unsure: Unsure): void;
@@ -162,6 +163,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   const fileParts = createFileParts({
     read: (request) => invoke('readFileChunk', [request], PART_MS),
     progress: (path) => sink.progress?.(path),
+    loaded: (path, bytes) => sink.loaded?.(path, bytes),
     done: (message) => sink.emit(message),
     whole: (path, auto) =>
       send({ post: stamped({ type: 'readFile', path, ...(auto && { auto }) }) }),

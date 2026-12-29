@@ -1,0 +1,22 @@
+/* A row comes from as many rows up as stand above it, and is cut at the edge of its heading. Rows
+   are as high as each other, so both are told in the row's own height. */
+.arriving-row {
+  position: relative;
+  /* The one above arrives first, and the next slides out from behind it: opaque while it moves, or
+     the words of two would lie over each other. */
+  z-index: calc(1000 - var(--arrive-index));
+  animation: arriving-row calc(340ms * var(--motion)) cubic-bezier(0.25, 0.9, 0.3, 1)
+    calc(var(--arrive-delay) * var(--motion)) both;
+}
+@keyframes arriving-row {
+  from {
+    translate: 0 calc(-100% * (var(--arrive-index) + 1));
+    clip-path: inset(100% 0 0);
+    background-color: var(--panel);
+  }
+  to {
+    translate: 0 0;
+    clip-path: inset(calc(-100% * var(--arrive-index)) 0 0);
+    background-color: var(--panel);
+  }
+}

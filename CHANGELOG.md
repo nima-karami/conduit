@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Changed
 
+- While a folder or a list of changes loads for the first time, its heading fills with water, and the rows then slide out from under it. While a file opens from another machine, the bar with its name does the same, and says how much of a large picture or PDF has arrived.
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
 
 ### Fixed
