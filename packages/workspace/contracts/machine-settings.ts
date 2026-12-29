@@ -1,23 +1,26 @@
 import { type NetworkResult, name } from '@conduit/protocol/network/result';
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 
 export const runningUpdate = z.strictObject({
-  version: z.string().min(1).max(64),
-  since: z.number().int().nonnegative(),
+  version: z.string().check(z.minLength(1), z.maxLength(64)),
+  since: z.number().check(z.int()).check(z.nonnegative()),
 });
 export type RunningUpdate = z.infer<typeof runningUpdate>;
 export const machineSettings = z.strictObject({
   name,
   /** Whether Conduit starts with the computer. Null where the system gives no way to set it. */
-  startsWithComputer: z.boolean().nullable(),
+  startsWithComputer: z.nullable(z.boolean()),
   remoteAccess: z.boolean(),
-  updating: runningUpdate.optional(),
+  updating: z.optional(runningUpdate),
   /** Tell the owner when an update failed after the engine handed it to the installer. */
-  updateFailed: z
-    .strictObject({ version: z.string().max(64), reason: z.literal('repair_required').optional() })
-    .optional(),
+  updateFailed: z.optional(
+    z.strictObject({
+      version: z.string().check(z.maxLength(64)),
+      reason: z.optional(z.literal('repair_required')),
+    }),
+  ),
   /** A newer version this machine can install now. */
-  update: z.strictObject({ version: z.string().max(64) }).nullable(),
+  update: z.nullable(z.strictObject({ version: z.string().check(z.maxLength(64)) })),
 });
 export type MachineSettings = z.infer<typeof machineSettings>;
 
@@ -30,7 +33,7 @@ export const machineChange = z.discriminatedUnion('set', [
 export type MachineChange = z.infer<typeof machineChange>;
 
 export const machineSetUp = z.strictObject({
-  cli: z.string().min(1).max(64),
+  cli: z.string().check(z.minLength(1), z.maxLength(64)),
   step: z.enum(['install', 'login']),
 });
 export type MachineSetUp = z.infer<typeof machineSetUp>;

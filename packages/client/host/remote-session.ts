@@ -25,6 +25,7 @@ import {
   networkFailure,
   sessionId,
 } from '@conduit/protocol/network/result';
+import * as z from '@conduit/protocol/zod-mini';
 import { isCountedInput } from '@conduit/workspace/conduit-mcp/draft-input';
 import type { HostCallName, HostCalls } from '@conduit/workspace/contracts/client-host';
 import { givenArguments } from '@conduit/workspace/contracts/given-arguments';
@@ -41,7 +42,6 @@ import { awaited } from '@conduit/workspace/contracts/no-answer';
 import { sentBy } from '@conduit/workspace/contracts/sent-by';
 import { reviewWriteId } from '@conduit/workspace/contracts/workbench-replies';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
-import * as z from 'zod';
 import { CLOUD_UNREACHABLE } from './cloud-strings';
 import { comesInParts, createFileParts } from './file-parts';
 import { asRead } from './file-reads';
@@ -749,7 +749,7 @@ function validFolder(call: HostCallName, response: unknown) {
         'matches' in v &&
         'truncated' in v &&
         typeof v.truncated === 'boolean' &&
-        folderEntry.array().max(FOLDER_SEARCH.results).safeParse(v.matches).success
+        z.array(folderEntry).check(z.maxLength(FOLDER_SEARCH.results)).safeParse(v.matches).success
       );
     case 'folders.recent':
       return (
@@ -795,7 +795,7 @@ export function createLibraryCalls(call: LibraryInvoke): HostCalls['library'] {
     discard: (request) => call('discard', request),
   };
 }
-const setUpReply = z.strictObject({ session: z.string().min(1).max(128) });
+const setUpReply = z.strictObject({ session: z.string().check(z.minLength(1), z.maxLength(128)) });
 export function createRemoteCalls(raw: Invoke): HostCalls {
   async function machine<T>(
     call: HostCallName,
@@ -813,12 +813,12 @@ export function createRemoteCalls(raw: Invoke): HostCalls {
       return { ok: false, error: failure(error) };
     }
   }
-  function parsed<T>(schema: z.ZodType<T>, value: unknown): NetworkResult<T> {
+  function parsed<T>(schema: z.ZodMiniType<T>, value: unknown): NetworkResult<T> {
     const result = schema.safeParse(value);
     return result.success ? { ok: true, value: result.data } : { ok: false, error: 'invalid' };
   }
   const settings = (value: unknown) => parsed<MachineSettings>(machineSettings, value);
-  const replaced = (value: unknown) => parsed(linksReplaced.nullable(), value);
+  const replaced = (value: unknown) => parsed(z.nullable(linksReplaced), value);
   async function invoke<T>(call: HostCallName, args: unknown[]): Promise<T> {
     try {
       return await raw<T>(call, args);
@@ -907,7 +907,7 @@ export function createRemoteCalls(raw: Invoke): HostCalls {
       settings: () => machine('machine.settings', [], settings),
       change: (change) => machine('machine.change', [change], settings),
       update: (version) =>
-        machine('machine.update', [version], (value) => parsed(runningUpdate.optional(), value)),
+        machine('machine.update', [version], (value) => parsed(z.optional(runningUpdate), value)),
       setUp: (request) => machine('machine.setUp', [request], (value) => parsed(setUpReply, value)),
     },
     linksReplaced: {

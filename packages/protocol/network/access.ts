@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import type { NetworkResult } from './result';
 import { id, name, sessionId, time } from './result';
 
@@ -18,18 +18,18 @@ export const permission = z.enum([
 export type Permission = z.infer<typeof permission>;
 export const role = z.strictObject({
   id,
-  name: z.string().trim().min(1).max(40),
+  name: z.string().check(z.trim(), z.minLength(1), z.maxLength(40)),
   builtIn: z.boolean(),
-  permissions: z.array(permission).max(permission.options.length),
+  permissions: z.array(permission).check(z.maxLength(permission.options.length)),
   maxLevel: level,
   revision: time,
 });
 export type Role = z.infer<typeof role>;
 /** Only a network's owner may rename, hand over or delete it, or erase Library history. No role can carry that. */
-const grantable = permission.exclude(['network.manage']);
-export const roleDraft = role
-  .omit({ id: true, builtIn: true, revision: true })
-  .extend({ permissions: z.array(grantable).max(grantable.options.length) });
+const grantable = z.enum(permission.options.filter((value) => value !== 'network.manage'));
+export const roleDraft = z.extend(z.omit(role, { id: true, builtIn: true, revision: true }), {
+  permissions: z.array(grantable).check(z.maxLength(grantable.options.length)),
+});
 
 export const resource = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('session'), machine: id, session: sessionId }),
@@ -48,10 +48,12 @@ export const grant = z
     by: id,
     at: time,
   })
-  .refine((g) => g.on.kind !== 'space' || g.level === 'view', 'a space gives View only')
-  .refine(
-    (g) => g.on.kind === 'machine' || g.level !== 'control-start',
-    'starting agents needs a machine',
+  .check(
+    z.refine((g) => g.on.kind !== 'space' || g.level === 'view', 'a space gives View only'),
+    z.refine(
+      (g) => g.on.kind === 'machine' || g.level !== 'control-start',
+      'starting agents needs a machine',
+    ),
   );
 export type Grant = z.infer<typeof grant>;
 
@@ -81,25 +83,27 @@ export const SNAPSHOT_TYPE = 'conduit-access+jws';
 export const SNAPSHOT_LIFETIME_MS = 60_000;
 /** Payload of the JWS the Cloud signs for one engine. The engine ages it from receipt on its own clock. */
 export const accessSnapshot = z.strictObject({
-  iss: z.url().max(2048),
+  iss: z.url().check(z.maxLength(2048)),
   engine: id,
   owner: id,
   revision: time,
-  grants: z.array(grant).max(5000),
+  grants: z.array(grant).check(z.maxLength(5000)),
   spaces: z
     .array(
       z.strictObject({
         id,
-        people: z.array(id).max(1000),
-        sessions: z.array(sessionId).max(2000),
+        people: z.array(id).check(z.maxLength(1000)),
+        sessions: z.array(sessionId).check(z.maxLength(2000)),
       }),
     )
-    .max(1000),
-  ownDevices: z.array(id).max(50),
+    .check(z.maxLength(1000)),
+  ownDevices: z.array(id).check(z.maxLength(50)),
   // An engine can notice a departure even if another shared network leaves a grant in place.
   // An omitted list proves nothing about membership.
-  ownerMembers: z.strictObject({ network: id, people: z.array(id).max(1000) }).optional(),
-  revokedDevices: z.array(id).max(5000),
+  ownerMembers: z.optional(
+    z.strictObject({ network: id, people: z.array(id).check(z.maxLength(1000)) }),
+  ),
+  revokedDevices: z.array(id).check(z.maxLength(5000)),
   issuedAt: time,
 });
 export type AccessSnapshot = z.infer<typeof accessSnapshot>;
@@ -117,8 +121,8 @@ export interface AccessCheck {
 
 export const invitePreview = z.strictObject({
   network: name,
-  by: z.strictObject({ name, picture: z.url().max(2048).optional() }),
-  role: z.string().max(40),
+  by: z.strictObject({ name, picture: z.optional(z.url().check(z.maxLength(2048))) }),
+  role: z.string().check(z.maxLength(40)),
   shares: z.array(z.strictObject({ name, kind: z.enum(['session', 'space', 'machine']), level })),
   expiresAt: time,
 });

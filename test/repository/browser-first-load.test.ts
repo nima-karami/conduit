@@ -34,27 +34,32 @@ function firstLoad(): string[] {
       if (kind === 'import-statement') found.add(next);
   return [...found];
 }
-/** `node_modules/name` or `packages/client/folder`, with its minified size in kB. */
 function heaviest(): string {
-  const sizes = new Map<string, number>();
+  const files = new Map<string, number>();
   for (const path of firstLoad())
-    for (const [file, { bytesInOutput }] of Object.entries(web.outputs[path].inputs)) {
-      const library = file.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
-      const name = library ?? file.split('/').slice(0, 3).join('/');
-      sizes.set(name, (sizes.get(name) ?? 0) + bytesInOutput);
-    }
-  return [...sizes]
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, 12)
-    .map(([name, bytes]) => `${Math.round(bytes / 1000)} ${name}`)
-    .join(', ');
+    for (const [file, { bytesInOutput }] of Object.entries(web.outputs[path].inputs))
+      files.set(file, (files.get(file) ?? 0) + bytesInOutput);
+
+  const sizes = new Map<string, number>();
+  for (const [file, bytes] of files) {
+    const library = file.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[0];
+    const name = library ?? file.split('/').slice(0, 3).join('/');
+    sizes.set(name, (sizes.get(name) ?? 0) + bytes);
+  }
+  const largest = (entries: Map<string, number>) =>
+    [...entries]
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 12)
+      .map(([name, bytes]) => `${(bytes / 1000).toFixed(1)} kB ${name}`)
+      .join('\n');
+  return `Largest files (minified):\n${largest(files)}\nLargest folders (minified):\n${largest(sizes)}`;
 }
 
 // see docs/plans/2026-12-22-one-network.plan.md T2.3
 it(`the first load has less than ${LIMIT_KB} kB of compressed scripts`, () => {
   const sizes = new Map(files.map((f) => [basename(f.path), gzipSync(f.contents).length]));
   const total = firstLoad().reduce((sum, path) => sum + (sizes.get(basename(path)) ?? 0), 0);
-  expect(total / 1000, `heaviest, in kB before compression: ${heaviest()}`).toBeLessThan(LIMIT_KB);
+  expect(total / 1000, heaviest()).toBeLessThan(LIMIT_KB);
 });
 
 it.each(['monaco-editor', 'pdfjs-dist', 'mermaid', '@xterm/xterm', '@xyflow/react', 'mqtt'])(
@@ -100,4 +105,24 @@ it('no translation of zod ships to a browser', () => {
     ),
   );
   expect(new Set(shipped)).toEqual(new Set(['en.js']));
+});
+
+it('the browser uses the small Zod build throughout, and starts without schema generation', () => {
+  const classic = Object.values(web.outputs).flatMap(({ inputs }) =>
+    Object.entries(inputs).flatMap(([file, { bytesInOutput }]) =>
+      file.includes('/zod/v4/classic/') && bytesInOutput > 0 ? [file] : [],
+    ),
+  );
+  const generation = firstLoad().flatMap((path) =>
+    Object.entries(web.outputs[path].inputs).flatMap(([file, { bytesInOutput }]) =>
+      /\/zod\/v4\/core\/(?:json-schema-processors|to-json-schema)\.js$/.test(file) &&
+      bytesInOutput > 0
+        ? [file]
+        : [],
+    ),
+  );
+  expect(
+    [...new Set([...classic, ...generation])],
+    "Use '@conduit/protocol/zod-mini' in browser schemas. Even a late Classic import can bring about 16 kB back into the first load.",
+  ).toEqual([]);
 });

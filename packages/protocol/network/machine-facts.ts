@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { id, time } from './result';
 
 export const machineIcon = z.enum([
@@ -17,37 +17,37 @@ export type MachineIcon = z.infer<typeof machineIcon>;
 
 /** What a machine has. Tolerant, like the rest here: a released reader must survive a field added later. */
 export const machineCapacity = z.object({
-  processors: z.int().positive(),
+  processors: z.int().check(z.positive()),
   /** Bytes. */
-  memory: z.int().positive(),
-  arch: z.string().max(32),
+  memory: z.int().check(z.positive()),
+  arch: z.string().check(z.maxLength(32)),
 });
 export type MachineCapacity = z.infer<typeof machineCapacity>;
 
 export const machineLoad = z
   .object({
     /** Percent of all processors together. */
-    processor: z.int().min(0).max(100),
+    processor: z.int().check(z.gte(0), z.lte(100)),
     /** The same, over the last 5 minutes, or as much of them as was measured. */
-    processorRecent: z.int().min(0).max(100),
+    processorRecent: z.int().check(z.gte(0), z.lte(100)),
     /** Bytes. What could be freed at once, such as file cache, is not used. */
-    memoryUsed: z.int().nonnegative(),
-    memoryTotal: z.int().positive(),
+    memoryUsed: z.int().check(z.nonnegative()),
+    memoryTotal: z.int().check(z.positive()),
     /** Agents started so recently that the numbers above don't show them yet. */
-    starting: z.int().nonnegative(),
+    starting: z.int().check(z.nonnegative()),
   })
-  .refine((load) => load.memoryUsed <= load.memoryTotal, 'more memory used than there is');
+  .check(z.refine((load) => load.memoryUsed <= load.memoryTotal, 'more memory used than there is'));
 export type MachineLoad = z.infer<typeof machineLoad>;
 
 export const machineFacts = z.object({
   id,
   /** Null for a machine that joined before the Cloud kept this. */
-  added: time.nullable(),
+  added: z.nullable(time),
   /** Null when its owner chose none, or for a name this version doesn't know. */
-  icon: machineIcon.nullable().catch(null),
+  icon: z.catch(z.nullable(machineIcon), null),
   /** Null until the machine has said it once. Stays while the machine is off. */
-  capacity: machineCapacity.nullable(),
+  capacity: z.nullable(machineCapacity),
   /** Null when the machine is off, too old to say, or was not asked yet. */
-  load: machineLoad.nullable(),
+  load: z.nullable(machineLoad),
 });
 export type MachineFacts = z.infer<typeof machineFacts>;

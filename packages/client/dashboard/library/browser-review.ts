@@ -1,14 +1,15 @@
 import { isCloudOrigin } from '@conduit/protocol/network/cloud-caller';
 import { libraryRoutes } from '@conduit/protocol/network/library';
 import { digest, id } from '@conduit/protocol/network/result';
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import type { BrowserReview } from './machine';
 
 const target = z.discriminatedUnion('action', [
   z.strictObject({ network: id, action: z.literal('approve'), id, digest }),
-  libraryRoutes['POST erase'].body
-    .omit({ assertion: true })
-    .extend({ network: id, action: z.literal('erase') }),
+  z.extend(z.omit(libraryRoutes['POST erase'].body, { assertion: true }), {
+    network: id,
+    action: z.literal('erase'),
+  }),
 ]);
 const prefix = '#library=';
 export const returnKey = 'conduit.library.review';
