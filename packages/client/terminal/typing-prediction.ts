@@ -12,10 +12,8 @@ export interface Line {
   hint: boolean;
   /** The cursor is in an agent's own input box, which always echoes. */
   agentBox: boolean;
-  /** The cursor is elsewhere, perhaps for the length of a redraw: this is the input line as it was. */
-  away?: boolean;
 }
-export interface PredictedLine extends Omit<Line, 'hint' | 'agentBox' | 'away'> {
+export interface PredictedLine extends Omit<Line, 'hint' | 'agentBox'> {
   /** The columns that differ from the terminal, cursor included: from, up to but not including to. */
   from: number;
   to: number;
@@ -30,6 +28,11 @@ const ECHO_MS = 300;
 const BOX_ECHO_MS = 5000;
 /** A redraw can arrive in pieces. */
 const REDRAW_MS = 120;
+/**
+ * In another size an agent's box is folded until the agent has heard of it and drawn it again: a round trip, a redraw, and
+ * up to a second in which xterm holds the picture back while redraws follow each other closely.
+ */
+const REFIT_MS = 2000;
 /** After a key nobody can foresee, the line counts once the program had this long to redraw it. */
 const QUIET_MS = 40;
 /** How many answers tell how late this program is. */
@@ -39,14 +42,7 @@ const FOLLOWED = 64;
 /** Programs wrap a line before its last column. */
 const EDGE = 4;
 
-type Step = {
-  key: string;
-  seq: number;
-  line: Line;
-  sure: boolean;
-  handledAt: number | null;
-  unsafe: boolean;
-};
+type Step = { key: string; seq: number; line: Line; sure: boolean; handledAt: number | null };
 
 const LEFT = new Set(['\x1b[D', '\x1bOD']);
 const RIGHT = new Set(['\x1b[C', '\x1bOC']);
@@ -66,6 +62,9 @@ function runEnd(cells: readonly string[], col: number) {
   while (end < cells.length && !(blank(cells[end]) && blank(cells[end + 1]))) end++;
   return end;
 }
+/** What is left of a box at the cursor when its rules wrap in a narrower terminal. Any text is something else. */
+const folded = (line: Line) =>
+  line.cells.every((cell) => blank(cell) || /[\u2500-\u257f]/.test(cell));
 function endOfText(cells: readonly string[]) {
   let end = cells.length;
   while (end > 0 && blank(cells[end - 1])) end--;
@@ -104,7 +103,7 @@ const whole = (a: Line, b: Line) => same(a, b) && a.cells.every((cell, i) => b.c
 /** Nothing is left of the cursor but the prompt. */
 const empty = (line: Line) => line.cells.slice(0, line.col).join('').trim().length <= 1;
 
-type Key = { key: string; seq: number; unsafe: boolean };
+type Key = { key: string; seq: number };
 /** A key nobody could foresee, and what was typed after it. */
 interface Barrier {
   seq: number;
@@ -157,54 +156,58 @@ export function createTypingPrediction() {
   let seen: Line | null = null;
   /** The agent asks something else where the person was typing. */
   let elsewhere = false;
+  /** Until then a box that is gone may only be folded. */
+  let refitUntil = 0;
   /** How long the last answers took once the program had the key. */
   let lags: number[] = [];
 
   /** The picture on screen has the cursor in an agent's box, and no guess there was wrong. */
   const trusted = () => !!seen?.agentBox && !burned;
-  /** The first letter can have been typed while the cursor only passed another row. */
-  const shows = () =>
-    !elsewhere && (proven || (trusted() && !!base?.agentBox && steps.every(({ sure }) => sure)));
+  const shows = () => !elsewhere && (proven || (trusted() && steps.every(({ sure }) => sure)));
   const settled = () => Math.max(QUIET_MS, 2 * Math.max(0, ...lags));
   const patience = () => (seen?.agentBox ? BOX_ECHO_MS : ECHO_MS);
+
+  /** When a line that fits no guess ends them all. Until then letters are only kept, not shown, if it isn't the box. */
+  const oddUntil = (since: number) =>
+    Math.max(since + REDRAW_MS, elsewhere && seen && folded(seen) ? refitUntil : 0);
 
   function start(line: Line, typed = 0) {
     base = line;
     floor = line.col - typed;
   }
-  function block(seq: number, letter?: string, unsafe = false) {
+  function block(seq: number, letter?: string) {
     const unseen = barrier ? [...barrier.before, ...barrier.after.map(({ key }) => key)] : [];
     barrier = {
       seq,
       handledAt: null,
       many: barrier !== null,
-      after: letter ? [{ key: letter, seq, unsafe }] : [],
+      after: letter ? [{ key: letter, seq }] : [],
       letter: !!letter,
       before: new Set(unseen),
       line: null,
       since: 0,
     };
   }
-  function add(key: string | null, seq: number, unsafe: boolean) {
+  function add(key: string | null, seq: number) {
     if (key === null) return block(seq);
     if (barrier) {
-      const after = [...barrier.after, { key, seq, unsafe }];
+      const after = [...barrier.after, { key, seq }];
       if (after.length > FOLLOWED || !written(after)) return block(seq);
       barrier.after = after;
       return;
     }
     const before = steps.at(-1)?.line ?? base;
     const line = before && press(before, key, floor);
-    if (!line) return block(seq, NARROW.test(key) ? key : undefined, unsafe);
+    if (!line) return block(seq, NARROW.test(key) ? key : undefined);
     // A sign can be a command to the program, such as `!` or `?` in an empty input box; after a letter it's text.
     const sure =
       before.col > floor || key.length > 1 || key === '\x7f' || /[\p{L}\p{N}]/u.test(key);
-    steps.push({ key, seq, line, sure, handledAt: null, unsafe });
+    steps.push({ key, seq, line, sure, handledAt: null });
   }
   function replay(line: Line, rest: readonly (Key & { handledAt?: number | null })[], now: number) {
     base = line;
     steps = [];
-    for (const { key, seq, unsafe } of rest) add(key, seq, unsafe);
+    for (const { key, seq } of rest) add(key, seq);
     // Each key keeps its own age, or in a program that is always late the later ones would look ever older.
     steps.forEach((step, i) => {
       step.handledAt = rest[i].handledAt ?? (step.seq <= handled ? now : null);
@@ -227,6 +230,13 @@ export function createTypingPrediction() {
     barrier.before = new Set([...barrier.before, ...unseen]);
     if (barrier.seq <= handled) barrier.handledAt ??= now;
     start(line);
+  }
+  function reset() {
+    base = null;
+    barrier = null;
+    lags = [];
+    refitUntil = 0;
+    drop();
   }
   function drop() {
     steps = [];
@@ -316,7 +326,6 @@ export function createTypingPrediction() {
     // Whatever was echoed in the box says nothing about what asks for keys now.
     if (seen?.agentBox && !line.agentBox) proven = false;
     seen = line;
-    if (!line.away) for (const key of [...steps, ...(barrier?.after ?? [])]) key.unsafe = false;
   }
   function check(line: Line, now: number) {
     see(line);
@@ -334,12 +343,12 @@ export function createTypingPrediction() {
       if (step.handledAt !== null) lags = [...lags, now - step.handledAt].slice(-LAGS);
       oddSince = null;
       elsewhere = false;
-      rebase(line, steps.slice(k + 1), now);
-      return;
+      return rebase(line, steps.slice(k + 1), now);
     }
     const passed = barrier && barrier.handledAt !== null ? barrier : null;
     if (same(base, line)) {
-      if (steps.length > 0 && !whole(base, line)) rebase(line, steps, now);
+      // In another width the letters wrap elsewhere.
+      if (base.cells.length !== line.cells.length) rebase(line, steps, now);
       else base = { ...base, row: line.row };
       oddSince = null;
       elsewhere = false;
@@ -382,11 +391,10 @@ export function createTypingPrediction() {
     } else if (steps.length === 0) return;
     oddSince ??= now;
     const prompt = Math.min(floor, line.cells.length);
-    // Once taken back, the letters wait for a line that fits, or they would come and go with each redraw.
-    elsewhere ||=
+    elsewhere =
       !!base.agentBox &&
       !(line.agentBox && same({ ...base, col: prompt }, { ...line, col: prompt }));
-    if (now >= oddSince + REDRAW_MS) wrong(line, now);
+    if (now >= oddUntil(oddSince)) wrong(line, now);
   }
 
   return {
@@ -399,7 +407,7 @@ export function createTypingPrediction() {
           start(line);
         } else base = line;
       }
-      for (const key of keysOf(data)) add(key, seq, !!line.away);
+      for (const key of keysOf(data)) add(key, seq);
     },
     /** The machine has given the program everything up to `seq`. */
     handled(seq: number, line: Line, now: number) {
@@ -410,12 +418,15 @@ export function createTypingPrediction() {
     },
     /** The terminal has drawn something, or time has passed. */
     check,
-    /** The keys were not delivered, or the screen was replaced. */
-    reset() {
-      base = null;
-      barrier = null;
-      lags = [];
-      drop();
+    /** The keys were not delivered. */
+    reset,
+    /**
+     * The screen is painted anew, perhaps in another size, as right after a terminal opens. Keys are still on their way:
+     * without them the next letters would be drawn as if these were never typed. A shell could ask for a password now.
+     */
+    repainted(now: number) {
+      if (base?.agentBox) refitUntil = now + REFIT_MS;
+      else reset();
     },
     /** When time alone can settle something, so `check` must be called then. Ask right after a `check`. */
     due(now: number): number | null {
@@ -425,35 +436,17 @@ export function createTypingPrediction() {
         if (barrier.line) times.push(Math.max(barrier.since, barrier.handledAt) + QUIET_MS);
       }
       if (steps.length > 0) {
-        if (oddSince !== null) times.push(oddSince + REDRAW_MS);
+        if (oddSince !== null) times.push(oddUntil(oddSince));
         else if (steps[0].handledAt !== null) times.push(steps[0].handledAt + patience());
       }
       // What has passed without settling anything waits for the program.
       const ahead = times.filter((time) => time > now);
       return ahead.length > 0 ? Math.min(...ahead) : null;
     },
-    /**
-     * The input line that still stands in the picture although the cursor is at `now`: `last`, or while keys wait, the
-     * line they were typed in or what they make of it. The program may only be on its way through a redraw.
-     */
-    stands(last: Line, now: Line, cellsOf: (row: number) => readonly string[] | null): Line | null {
-      const from = steps.length > 0 && base ? base : last;
-      const cells = from.agentBox ? cellsOf(from.row) : null;
-      if (!cells) return null;
-      const sameRow = now.row === from.row;
-      // On its own row the cursor may as well be where a key has taken it.
-      if (sameRow && steps.length === 0 && barrier) return null;
-      const found = [from, ...steps.map(({ line }) => line)].filter((line) =>
-        line.cells.every((cell, i) => cell === cells[i]),
-      );
-      if (sameRow && found.some(({ col }) => col === now.col)) return null;
-      return found[0] ? { ...found[0], row: from.row } : null;
-    },
     /** Something is still open. */
     waiting: () => steps.length > 0 || barrier !== null,
     predicted(): PredictedLine | null {
-      // Something else may be asking where the cursor went, so what is typed meanwhile waits.
-      const last = steps.findLast((step) => !step.unsafe)?.line;
+      const last = steps.at(-1)?.line;
       if (!last || !base || !shows()) return null;
       const under = seen?.row === base.row ? seen : base;
       let from = 0;
@@ -463,37 +456,6 @@ export function createTypingPrediction() {
       const edge = Math.max(under.col, last.col) + 1;
       while (to > edge && under.cells[to - 1] === last.cells[to - 1]) to--;
       return { row: base.row, cells: last.cells, col: last.col, from, to };
-    },
-  };
-}
-
-/**
- * The line that counts in the picture on screen. Where nothing marks the start and end of a redraw, a picture can show
- * the cursor on its way through one, while the input line still stands as it was. See the spec, rule 5.
- */
-export function createPicture(typing: ReturnType<typeof createTypingPrediction>) {
-  let line: Line | null = null;
-  let standing: Line | null = null;
-  let awaySince = 0;
-  const until = () => (standing ? awaySince + REDRAW_MS : null);
-  return {
-    /** `boxCells` reads a row of the picture, or null when it is in no agent's input box. */
-    look(cursor: Line | null, boxCells: (row: number) => readonly string[] | null, now: number) {
-      const last = standing ?? line;
-      const still = last && cursor && typing.stands(last, cursor, boxCells);
-      // A program that goes on drawing what was typed asks nothing elsewhere.
-      if (still && !(standing && whole(standing, still))) awaySince = now;
-      line = cursor;
-      standing = still ? { ...still, away: true } : null;
-    },
-    line(now: number): Line | null {
-      const end = until();
-      return end !== null && now < end ? standing : line;
-    },
-    /** When time alone changes the line. */
-    due(now: number): number | null {
-      const end = until();
-      return end !== null && now < end ? end : null;
     },
   };
 }

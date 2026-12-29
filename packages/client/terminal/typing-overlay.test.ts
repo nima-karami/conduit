@@ -5,14 +5,26 @@ import { expect, it, vi } from 'vitest';
 import type { TerminalEvent } from '../host/remote-session';
 import { bindTypingOverlay } from './typing-overlay';
 
+let resized = () => {};
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    constructor(changed: () => void) {
+      resized = changed;
+    }
+    observe() {}
+    disconnect() {}
+  },
+);
+
 async function setup() {
   const term = new Terminal({ cols: 20, rows: 5, allowProposedApi: true });
   const element = document.createElement('div');
   element.innerHTML = '<div class="xterm-screen"><canvas></canvas></div>';
   const screen = element.firstElementChild as HTMLElement;
   Object.defineProperties(screen, {
-    clientWidth: { value: 200 },
-    clientHeight: { value: 100 },
+    clientWidth: { value: 200, configurable: true },
+    clientHeight: { value: 100, configurable: true },
   });
   let render = () => {};
   const onRender = (listener: () => void) => {
@@ -39,6 +51,8 @@ async function setup() {
   let seq = 0;
   const canvas = screen.querySelector('canvas') as HTMLCanvasElement;
   return {
+    term,
+    screen,
     parse,
     write,
     render: () => render(),
@@ -132,6 +146,17 @@ it('takes a wrong letter back although the next key comes at that very moment', 
   t.dispose();
 });
 
+it('moves the letters with their cells when only the font size changes', async () => {
+  const t = await setup();
+  await t.prove();
+  t.type('b');
+  Object.defineProperties(t.screen, { clientWidth: { value: 400 }, clientHeight: { value: 200 } });
+  resized();
+  expect(t.layer.style.left).toBe('60px');
+  expect(t.layer.style.height).toBe('40px');
+  t.dispose();
+});
+
 const RULE = '─'.repeat(20);
 /** An agent's box with `a` echoed in it, and a second letter on its way. */
 async function inBox() {
@@ -145,32 +170,90 @@ async function inBox() {
   return t;
 }
 
-it('keeps the letters while a redraw has the cursor elsewhere, but only for a moment', async () => {
+const WIDE = '─'.repeat(30);
+/** The machine's own picture comes in another size, as it does right after a terminal opens. */
+async function repaint(t: Awaited<ReturnType<typeof setup>>, rows: string) {
+  t.send({ t: 'snapshot', data: rows, cols: 30, rows: 8 } as TerminalEvent);
+  t.term.resize(30, 8);
+  await t.write(`\x1b[H\x1b[2J${rows}`);
+}
+
+it('keeps letters that are on their way when the terminal is painted in another size', async () => {
   const t = await inBox();
-  await t.write('\x1b[1;5H');
-  expect(t.layer.hidden).toBe(false);
+  await repaint(t, `more\r\nstep\r\n${WIDE}\r\n❯ a\r\n${WIDE}\x1b[4;4H`);
   expect(t.layer.textContent).toBe('b ');
-  await vi.waitFor(() => expect(t.layer.hidden).toBe(true), 1000);
+  t.type('c');
+  expect(t.layer.textContent).toBe('bc ');
+  t.typed();
+  await t.write('bc');
+  expect(t.layer.hidden).toBe(true);
   t.dispose();
 });
 
-it('draws nothing that is typed while the cursor is elsewhere, until it is back', async () => {
+const FOLDED = `step\r\n${RULE.slice(0, 20)}\r\n${RULE.slice(0, 10)}\r\n❯ a\r\n${RULE}\x1b[3;3H`;
+const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+it('keeps the letters unseen while the new size has the box folded, however late the agent is', async () => {
   const t = await inBox();
-  await t.write('\x1b[1;5H');
+  await repaint(t, FOLDED);
+  expect(t.layer.hidden).toBe(true);
   t.type('c');
-  expect(t.layer.textContent).toBe('b ');
-  await t.write('\x1b[3;4H');
+  await later(300);
+  expect(t.layer.hidden).toBe(true);
+  await t.write(`\x1b[H\x1b[2Jstep\r\n${WIDE}\r\n❯ a\r\n${WIDE}\x1b[3;4H`);
   expect(t.layer.textContent).toBe('bc ');
   t.dispose();
 });
 
-it.each([
-  ['its line is gone', '\x1b[3;1H\x1b[K\x1b[1;5H'],
-  ['its line has another text', '\x1b[3;1H❯ x\x1b[1;5H'],
-  ['its box is gone', '\x1b[2;1H\x1b[K\x1b[1;5H'],
-])('takes the letters back at once when the cursor leaves and %s', async (_what, data) => {
+it('gives the letters up when the box does not come back', async () => {
   const t = await inBox();
-  await t.write(data);
+  await repaint(t, FOLDED);
+  await later(2100);
+  await t.write(`\x1b[H\x1b[2Jstep\r\n${WIDE}\r\n❯ a\r\n${WIDE}\x1b[3;4H`);
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+it.each([
+  ['a password question', 'Password: '],
+  ['a menu', 'Allow this?\r\n❯ 1. Yes\r\n  2. No\x1b[2;3H'],
+  ['a shell', '$ '],
+  ['another agent', `${WIDE}\r\n> \r\n${WIDE}\x1b[2;3H`],
+])('never shows the letters again once %s came in place of the box', async (_, picture) => {
+  const t = await inBox();
+  const shown = vi.fn();
+  const watch = new MutationObserver(() => t.layer.hidden || shown(t.layer.textContent));
+  await repaint(t, FOLDED);
+  watch.observe(t.layer, { attributes: true, childList: true });
+  await later(200);
+  await t.write(`\x1b[H\x1b[2J${picture}`);
+  t.type('c');
+  t.typed();
+  await later(150);
+  await t.write(`\x1b[H\x1b[2J${picture}`);
+  await t.write(`\x1b[H\x1b[2Jstep\r\n${WIDE}\r\n❯ a\r\n${WIDE}\x1b[3;4H`);
+  await later(50);
+  expect(shown).not.toHaveBeenCalled();
+  expect(t.layer.hidden).toBe(true);
+  watch.disconnect();
+  t.dispose();
+});
+
+it('takes the letters back at once when the new picture asks something else', async () => {
+  const t = await inBox();
+  await repaint(t, 'Password: ');
+  expect(t.layer.hidden).toBe(true);
+  t.type('c');
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+it('takes the letters back in a shell when it is painted anew', async () => {
+  const t = await setup();
+  await t.prove();
+  t.type('b');
+  await repaint(t, '$ a');
+  t.type('c');
   expect(t.layer.hidden).toBe(true);
   t.dispose();
 });

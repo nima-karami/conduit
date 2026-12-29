@@ -32,9 +32,7 @@ above other traffic between two machines.
    keys work as before, a round trip later.
 5. **What was typed never goes back while the program is only late.** Letters go when the program shows something else:
    - at once when the cursor is no longer in the agent's input box, or another prompt stands there (a permission question, a
-     menu, a request for a password). While the input line still stands in the picture as it was, or with letters typed
-     since, the cursor may only be on its way through a redraw: then what was typed before stays for up to 120 ms, and what
-     is typed meanwhile isn't drawn until the cursor is back;
+     menu, a request for a password);
    - within 120 ms when the line has another text;
    - when the line doesn't change at all, 5 s after the machine took the key in an agent's input box, and 300 ms after it
      everywhere else, where a program could be asking for a password.
@@ -43,11 +41,14 @@ above other traffic between two machines.
    terminal's output tells a busy agent from one that ignored the key. The limit was 300 ms everywhere until 0.85.2, and a
    busy agent made right letters jump back (section 6).
 6. The letters change together with the terminal's picture. While a program holds its redraw back (terminal mode 2026), both
-   stay as they are. xterm shows what there is after one second if the program never ends the redraw. Not every terminal
-   passes these marks on, so rule 5 can't rely on them.
+   stay as they are. xterm shows what there is after one second if the program never ends the redraw.
 7. After a key nobody can foresee, or where a line wraps, Conduit guesses again once the line shows letters typed since then.
-8. Lost connection, lost control, a new snapshot and a resize take all guesses back. Keys the machine never took become unsent
-   text, as before, and are never sent again by themselves.
+8. Lost connection and lost control take all guesses back. So do a new snapshot and a resize, except in an agent's input box:
+   both come right after a terminal opens, while the first letters are on their way. There the letters stay if the new
+   picture still has their line. A person who types in that moment sees the letters vanish with the folded box, and come back
+   together as soon as the agent has drawn the box in its new size. After 2 s, or once anything else stands there, they are
+   given up and only the machine's own letters show. Keys the machine never took become unsent text, as before, and are never
+   sent again by themselves.
 9. A key is sent at once while fewer than four are under way. After that, keys of one kind (text, Backspace, arrows) wait
    together and leave as one message. **Enter never joins text**: agents take that for a paste and don't send it. Resizes and
    control keep their place among the keys.
@@ -80,9 +81,7 @@ The drawn letters are hidden from screen readers, which read the terminal itself
   arrives whole, and a password is never drawn.
 
 - `typing-replay.test.ts` replays the recordings of working agents over slow, uneven and stalling links and looks at every
-  frame: no letter goes back, and no frame shows a line nobody typed. It does so without the redraw marks, too, with the
-  output in pieces that end between two rows.
-- `typing-programs.test.ts` types passwords in random sessions, with and without the marks: no letter of one is drawn.
+  frame: no letter goes back, and no frame shows a line nobody typed.
 
 ## 6. Measured
 
@@ -113,3 +112,4 @@ that took over the age of the oldest one; and a line taken for current 40 ms aft
 
 - Letters moved by an edit in the middle of a line lose their colors until the machine redraws them.
 - The lag between two real machines has not been measured before and after.
+- No recording of Claude Code or Codex from a Windows machine exists yet. The rules are tested with recordings from a Mac.

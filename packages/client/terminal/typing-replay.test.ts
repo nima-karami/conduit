@@ -8,6 +8,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { TerminalEvent } from '../host/remote-session';
 import { bindTypingOverlay } from './typing-overlay';
 
+// jsdom has none, and the screen keeps its size here.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
+
 /** What a program on the other machine received and drew, by that machine's clock. */
 interface Recording {
   cols: number;
@@ -24,8 +33,6 @@ interface Link {
   lag?: (at: number) => number;
   /** Each output arrives in this many pieces, 12 ms apart. */
   pieces?: number;
-  /** The other machine's terminal layer drops the marks around a redraw, and paints row by row. */
-  unmarked?: boolean;
 }
 interface Seen {
   at: number;
@@ -37,8 +44,6 @@ interface Seen {
   /** The terminal's own picture. */
   picture: string;
 }
-const ESC = '\x1b';
-const NEW_ROW = new RegExp(`${ESC}\\[\\d*(;\\d*)?H|\\r?\\n`);
 const CELL = 10;
 const FRAME = 1000 / 60;
 
@@ -71,22 +76,6 @@ function boxOf(
     text += line.replace(/ /g, '');
   }
   return { text, caret };
-}
-
-function cut(data: string, { pieces = 1, unmarked }: Link) {
-  const parts: string[] = [];
-  const size = Math.ceil(data.length / pieces);
-  let from = 0;
-  while (from < data.length) {
-    let to = from + size;
-    if (unmarked) {
-      const row = data.slice(to).search(NEW_ROW);
-      to = row < 0 ? data.length : to + row;
-    }
-    parts.push(data.slice(from, to));
-    from = to;
-  }
-  return parts;
 }
 
 /** Every frame of a recording as the person at the other end of the link sees it. */
@@ -141,14 +130,14 @@ async function replay(agent: 'claude' | 'codex', recording: Recording, link: Lin
       const ack = at + link.way + jitter() - start;
       plan.push({ at: ack, run: () => send({ t: 'typed', seq: mine }) });
     } else {
-      const parts = cut(
-        link.unmarked ? data.replaceAll(`${ESC}[?2026h`, '').replaceAll(`${ESC}[?2026l`, '') : data,
-        link,
-      );
-      for (const [i, part] of parts.entries()) {
+      const parts = link.pieces ?? 1;
+      const all = bytes(data);
+      const size = Math.ceil(all.length / parts);
+      for (let i = 0; i * size < all.length; i++) {
         const lag = link.lag?.(at - start) ?? 0;
         back = Math.max(back, at + link.way + jitter() + lag + i * 12 - start);
-        plan.push({ at: back, run: () => term.write(bytes(part)) });
+        const part = all.slice(i * size, (i + 1) * size);
+        plan.push({ at: back, run: () => term.write(part) });
       }
     }
   }
@@ -292,10 +281,6 @@ it.each(
         ['always 300 ms late', { way: 50, lag: () => 300 }],
         ['always 3 s late', { way: 50, lag: () => 3000 }],
         ['with stalls', { way: 50, lag: stalls(600) }],
-        ['without redraw marks', { way: 50, unmarked: true }],
-        ['in 2 pieces without marks', { way: 50, pieces: 2, unmarked: true }],
-        ['in 3 pieces without marks', { way: 50, pieces: 3, unmarked: true }],
-        ['in uneven pieces without marks', { way: 50, jitter: 80, pieces: 3, unmarked: true }],
         ['with everything in pieces', { way: 50, jitter: 80, pieces: 3, lag: stalls(600) }],
       ] as [string, Link][]
     ).map(([link, how]) => [agent, link, how] as const),
@@ -307,9 +292,7 @@ it.each(
   expect(result.odd).toEqual([]);
   expect(result.reached).toBe(result.keys);
   // Guessing nothing would never go back either.
-  // What is typed while the cursor is away from the input line waits for it.
-  const most = how.unmarked && how.jitter ? 1 : 0.5;
-  expect(result.behind).toBeLessThan(how.lag?.(0) === 3000 ? 5 : most);
+  expect(result.behind).toBeLessThan(how.lag?.(0) === 3000 ? 5 : 0.5);
 });
 
 it('takes the letters back in the very picture in which Codex asks for permission instead', async () => {

@@ -1,8 +1,8 @@
 import { type InputBoxPrompt, inputBoxTop } from '@conduit/workspace/input-box-rows';
 import type { IBufferCell, Terminal } from '@xterm/xterm';
 import type { TerminalEvent } from '../host/remote-session';
-import { cursorLine, lineCells, rowViews } from './terminal-line';
-import { createPicture, createTypingPrediction, type PredictedLine } from './typing-prediction';
+import { cursorLine, rowViews } from './terminal-line';
+import { createTypingPrediction, type Line, type PredictedLine } from './typing-prediction';
 
 const ANSI = [
   'black',
@@ -128,33 +128,25 @@ export function bindTypingOverlay(
    * The line in the picture on screen. The buffer can be ahead of it, by a frame or for as long as a program holds
    * its redraw back (mode 2026); what is drawn over the picture has to change with the picture.
    */
-  const picture = createPicture(typing);
+  let line: Line | null = null;
   let viewportY = 0;
   function look() {
     const { cols, rows } = term;
     const at = cursorLine(term);
-    const views = at && rowViews(term);
-    const inBox = (row: number) =>
-      !!views && inputBoxTop(views, row, { cols, rows, prompt: prompt() }) !== null;
-    picture.look(
-      at && { ...at, agentBox: inBox(at.row) },
-      (row) => (inBox(row) ? lineCells(term, row) : null),
-      performance.now(),
-    );
+    const box = at && inputBoxTop(rowViews(term), at.row, { cols, rows, prompt: prompt() });
+    line = at && { ...at, agentBox: box !== null };
     viewportY = term.buffer.active.viewportY;
   }
   function update(now = performance.now()) {
     overlay.draw(typing.predicted(), viewportY);
     clearTimeout(timer);
     // A wrong guess must go even if the program draws nothing more.
-    const times = typing.waiting() ? [typing.due(now), picture.due(now)] : [];
-    const due = Math.min(...times.filter((time) => time !== null));
-    timer = due === Infinity ? undefined : setTimeout(check, due - now + 1);
+    const due = typing.due(now);
+    timer = due === null ? undefined : setTimeout(check, due - now + 1);
   }
   /** One reading of the clock for both: what falls due between two would be settled by neither. */
   function check() {
     const now = performance.now();
-    const line = picture.line(now);
     if (line) typing.check(line, now);
     update(now);
   }
@@ -166,34 +158,38 @@ export function bindTypingOverlay(
     typing.reset();
     update();
   }
+  function repainted() {
+    typing.repainted(performance.now());
+    update();
+  }
   const off = events((event) => {
     switch (event.t) {
-      case 'typing': {
-        const line = picture.line(performance.now());
+      case 'typing':
         if (!line) return;
         typing.typed(event.data, event.seq, line);
         // Not `update`: it replaces the timer of what is due by now.
         return check();
-      }
-      case 'typed': {
-        const now = performance.now();
-        const line = picture.line(now);
-        if (line) typing.handled(event.seq, line, now);
+      case 'typed':
+        if (line) typing.handled(event.seq, line, performance.now());
         return check();
-      }
       case 'control':
         return event.you ? undefined : reset();
       case 'unsent':
       case 'refused':
       case 'ended':
-      case 'snapshot':
         return reset();
+      case 'snapshot':
+        return repainted();
     }
   });
   look();
-  const subscriptions = [term.onRender(rendered), term.onResize(reset)];
+  const subscriptions = [term.onRender(rendered), term.onResize(repainted)];
+  // Another font size moves every cell, and xterm may not draw for a while.
+  const sizes = new ResizeObserver(() => update());
+  sizes.observe(screen);
   return () => {
     off();
+    sizes.disconnect();
     clearTimeout(timer);
     for (const subscription of subscriptions) subscription.dispose();
     overlay.dispose();

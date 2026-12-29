@@ -56,13 +56,3 @@ export function cursorLine(term: Screen): Omit<Line, 'agentBox'> | null {
   }
   return { row, cells, col: buf.cursorX, hint: dim && !plain };
 }
-
-export function lineCells(term: Screen, row: number): string[] | null {
-  const line = term.buffer.active.getLine(row);
-  if (!line) return null;
-  const cell = term.buffer.active.getNullCell();
-  return Array.from({ length: term.cols }, (_, x) => {
-    line.getCell(x, cell);
-    return cell.getWidth() === 0 ? '' : cell.getChars() || ' ';
-  });
-}

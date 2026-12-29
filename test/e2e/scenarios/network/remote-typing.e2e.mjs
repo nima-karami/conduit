@@ -7,6 +7,12 @@ import { twoEngines } from '../../helpers/two-engines.mjs';
 const LATENCY_MS = 400;
 // Conduit takes an echo that comes later than this after the machine had the key for no proof.
 const PROOF_MS = 300;
+// Each way, while typing to an agent.
+const AGENT_RELAY_MS = 100;
+// The longest pause between two redraws of the agent below, and what it needs to draw one.
+const REDRAW_MS = 400 + 6;
+// xterm keeps the old picture this long when one redraw starts before the last is on screen.
+const HELD_MS = 1000;
 // Echoes each key as a shell does, and nothing at all while it asks for a password.
 const PROGRAM = String.raw`process.stdin.setRawMode(true);let line='',hidden=false;const out=s=>process.stdout.write(s);out('$ ');process.stdin.on('data',d=>{for(const c of d.toString()){if(c==='\r'){if(line==='login'){hidden=true;out('\r\nPassword: ')}else{out('\r\nGOT:'+(hidden?line.length:line)+'\r\n$ ');hidden=false}line=''}else if(c==='\x7f'){if(line){line=line.slice(0,-1);if(!hidden)out('\b \b')}}else if(c>=' '){line+=c;if(!hidden)out(c)}}})`;
 const LINE_EDITOR = {
@@ -19,8 +25,8 @@ const LINE_EDITOR = {
   cwdStrategy: 'workspaceFolder',
 };
 
-// Draws an input box like an agent's again and again, each time in two pieces, and takes a key only after `late` ms.
-const AGENT = String.raw`process.stdin.setRawMode(true);const late=Number(process.argv[1]);let line='',n=0,hung=false;const out=s=>process.stdout.write(s);function draw(){const rule='─'.repeat(process.stdout.columns);const rows=['step '+n++,'',rule,'❯ '+line,rule].map(s=>s+'\x1b[K');out('\x1b[?2026h\x1b[H'+rows.slice(0,3).join('\r\n'));setTimeout(()=>out('\r\n'+rows.slice(3).join('\r\n')+'\x1b[J\x1b[4;'+(3+line.length)+'H\x1b[?2026l'),6)}setInterval(()=>{if(!hung)draw()},40);function take(c){if(c!=='\r'){line+=c;return}if(line==='hang'){hung=true;setTimeout(()=>out('\x1b[?2026h\x1b[H\x1b[2JAllow this? '),50)}line=''}process.stdin.on('data',d=>{for(const c of d.toString())setTimeout(take,late,c)})`;
+// Draws an input box like an agent's again and again, one redraw after the other in two pieces, some of them late, and takes a key only after `late` ms.
+const AGENT = String.raw`process.stdin.setRawMode(true);const late=Number(process.argv[1]);let line='',n=0,hung=false;const out=s=>process.stdout.write(s);function draw(){if(hung)return;const rule='─'.repeat(process.stdout.columns),at=3+line.length;const rows=['step '+n++,'',rule,'❯ '+line,rule].map(s=>s+'\x1b[K');out('\x1b[?2026h\x1b[H'+rows.slice(0,3).join('\r\n'));setTimeout(()=>{out('\r\n'+rows.slice(3).join('\r\n')+'\x1b[J\x1b[4;'+at+'H\x1b[?2026l');setTimeout(draw,n%15?34:400)},6)}draw();function take(c){if(c!=='\r'){line+=c;return}if(line==='hang'){hung=true;setTimeout(()=>out('\x1b[?2026h\x1b[H\x1b[2JAllow this? '),50)}line=''}process.stdin.on('data',d=>{for(const c of d.toString())setTimeout(take,late,c)})`;
 const agent = (id, late) => ({
   ...LINE_EDITOR,
   id,
@@ -30,13 +36,28 @@ const agent = (id, late) => ({
 const BUSY = agent('e2e-busy-agent', 0);
 const LATE = agent('e2e-late-agent', 1000);
 
+/** One rule above and one below, each as wide as the terminal. A folded rule can fill two rows exactly. */
+function wholeBox(rows, y, cols) {
+  const isRule = (row) => row?.startsWith('─') ?? false;
+  const full = '─'.repeat(cols);
+  return (
+    rows[y - 1] === full && rows[y + 1] === full && !isRule(rows[y - 2]) && !isRule(rows[y + 2])
+  );
+}
+
 /** Keeps what each frame shows on the input line: the picture xterm drew last, with the letters over it. */
 function watchLine(id) {
   const term = window.__terms[id];
   const layer = term.element.querySelector('.typing-overlay');
   const screen = term.element.querySelector('.xterm-screen');
   const seen = [];
-  const line = { seen, picture: '', received: '' };
+  /** A resize folds the box's rules, and no letter has a place until the agent has drawn the box again. */
+  const folds = [];
+  let foldedAt = null;
+  const line = { seen, folds, picture: '', received: '' };
+  term.onResize(() => {
+    foldedAt ??= performance.now();
+  });
   window.__line = line;
   const write = term.write.bind(term);
   const decoder = new TextDecoder();
@@ -44,7 +65,8 @@ function watchLine(id) {
     line.received += typeof data === 'string' ? data : decoder.decode(data, { stream: true });
     write(data, done);
   };
-  let rows = [];
+  // The buffer can be ahead of the picture, so there is nothing to see before xterm draws.
+  let rows = null;
   term.onRender(() => {
     const { active } = term.buffer;
     rows = Array.from({ length: term.rows }, (_, y) =>
@@ -55,7 +77,16 @@ function watchLine(id) {
   const port = new MessageChannel();
   // After the frame's own callbacks, xterm's among them.
   port.port1.onmessage = () => {
+    if (!rows) return;
     const y = rows.findIndex((row) => row.startsWith('❯'));
+    if (foldedAt !== null) {
+      if (!window.__whole(rows, y, term.cols)) return;
+      folds.push({
+        ms: Math.round(performance.now() - foldedAt),
+        letters: seen.at(-1)?.text ?? '',
+      });
+      foldedAt = null;
+    }
     let text = rows[y] ?? '';
     if (!layer.hidden) {
       const top = Math.round(
@@ -107,22 +138,35 @@ try {
 
       phase('the first letter proves that the program echoes');
       cloud.delayRelay(LATENCY_MS);
-      // A busy machine can echo too late, so the proof is the first letter that came back in time.
+      // Right after a terminal opens, its size and picture can still change. In a shell that ends every proof.
+      await page.evaluate((id) => {
+        const term = window.__terms[id];
+        window.__changes = 0;
+        term.onResize(() => window.__changes++);
+        const write = term.write.bind(term);
+        term.write = (data, done) => {
+          if (String(data).includes('\x1b[!p')) window.__changes++;
+          write(data, done);
+        };
+      }, id);
+      const changes = () => page.evaluate(() => window.__changes);
+      // So the proof is the first letter that came back in time with no such change since it was typed.
       let line = '$ ';
-      let late = [];
+      let proven = false;
+      const tries = [];
       for (const letter of 'hijkmn') {
+        const before = await changes();
         const at = performance.now();
         await page.keyboard.type(letter);
         line += letter;
         assert(await shows(line), 'A letter never came back');
-        const echoMs = performance.now() - at - 2 * LATENCY_MS;
-        if (echoMs < PROOF_MS) {
-          late = [];
-          break;
-        }
-        late.push(Math.round(echoMs));
+        const echoMs = Math.round(performance.now() - at - 2 * LATENCY_MS);
+        const changed = (await changes()) - before;
+        tries.push({ echoMs, changed });
+        proven = echoMs < PROOF_MS && changed === 0;
+        if (proven) break;
       }
-      assert.deepEqual(late, [], `This machine echoes no letter within ${PROOF_MS} ms`);
+      assert(proven, `No letter came back in time: ${JSON.stringify(tries)}`);
       const text = `${line.slice(2)}ello`;
 
       phase('later letters show before the other computer has them');
@@ -184,7 +228,7 @@ try {
       assert(await shows('GOT:6'), 'The password did not arrive');
       assert.doesNotMatch(await page.evaluate(() => window.__typing.seen), /[zq]/);
 
-      const open = async (program, name = program.id) => {
+      const open = async (program, { name = program.id, settled = true } = {}) => {
         await showMachines(page);
         const { sessionId } = await peer.c2.call('sessions.create', {
           agentId: program.id,
@@ -205,21 +249,40 @@ try {
         if (await take.isVisible()) await take.click();
         await page.evaluate((id) => window.__terms[id].focus(), id);
         await page.evaluate(watchLine, id);
+        if (!settled) return;
+        // It opens in the machine's size, which doesn't fit in this window, and gets the window's own with control.
+        const own = () =>
+          page.evaluate((id) => {
+            const term = window.__terms[id];
+            const pane = term.element.closest('.terminal-grid-scroll');
+            const screen = term.element.querySelector('.xterm-screen');
+            const rows = window.__line.picture.split('\n');
+            const y = rows.findIndex((row) => row.startsWith('❯'));
+            const ready =
+              !pane.classList.contains('terminal-grid-scroll--mirror') &&
+              screen.clientHeight <= pane.clientHeight &&
+              screen.clientWidth <= pane.clientWidth &&
+              window.__whole(rows, y, term.cols);
+            if (ready) window.__line.seen.length = window.__line.folds.length = 0;
+            return ready;
+          }, id);
+        assert(await pollUntil(own, 15_000, 20), 'The terminal never got its own size');
       };
+      await page.evaluate(`window.__whole = ${wholeBox}`);
       const TEXT = 'the quick brown fox jumps over it';
       const typeAndCount = async () => {
         await page.keyboard.type(TEXT, { delay: 60 });
         const all = () =>
           page.evaluate((text) => window.__line.picture.includes(`❯ ${text}`), TEXT);
         assert(await pollUntil(all, 15_000, 20), 'The agent never showed the whole text');
-        const seen = await page.evaluate(() => window.__line.seen);
+        const { seen, folds } = await page.evaluate(() => window.__line);
         const back = seen.filter(
           ({ text }, i) => !TEXT.startsWith(text) || text.length < (seen[i - 1]?.text.length ?? 0),
         );
         assert.deepEqual(back, [], `${back.length} steps back in ${TEXT.length} keys`);
-        return seen;
+        return { seen, folds };
       };
-      cloud.delayRelay(100);
+      cloud.delayRelay(AGENT_RELAY_MS);
 
       const failures = [];
       /** Each case has its own agent, so one that fails says nothing about the others. */
@@ -244,24 +307,49 @@ try {
 
       await attempt('nothing goes back in an agent that redraws all the time', async () => {
         await open(BUSY);
-        const busy = await typeAndCount();
+        const { seen, folds } = await typeAndCount();
+        assert.deepEqual(folds, [], 'The terminal changed its size again');
         assert(
-          busy.some(({ drawn }) => drawn),
+          seen.some(({ drawn }) => drawn),
           'No letter was shown before the other computer had it',
         );
       });
 
       await attempt('nothing goes back when the agent answers a second late', async () => {
         await open(LATE);
-        const late = await typeAndCount();
+        const { seen, folds } = await typeAndCount();
+        assert.deepEqual(folds, [], 'The terminal changed its size again');
         assert(
-          late.some(({ drawn, text }) => drawn && text.length >= 10),
+          seen.some(({ drawn, text }) => drawn && text.length >= 10),
           'The letters waited for the late agent',
         );
       });
 
+      await attempt(
+        'letters typed while a terminal opens are all there once it has its size',
+        async () => {
+          let tested = false;
+          for (let n = 0; n < 5 && !tested; n++) {
+            await open(BUSY, { name: `e2e-opening-agent-${n}`, settled: false });
+            const { folds } = await typeAndCount();
+            const limit = 2 * AGENT_RELAY_MS + REDRAW_MS + HELD_MS;
+            for (const { ms } of folds) assert(ms <= limit, `No whole box for ${ms} ms`);
+            assert(
+              await page.evaluate(
+                (text) =>
+                  window.__line.picture.split('\n').some((row) => row.trimEnd() === `❯ ${text}`),
+                TEXT,
+              ),
+              'The agent got other text than was typed',
+            );
+            tested = folds.some(({ letters }) => letters !== '');
+          }
+          assert(tested, 'No terminal changed its size after the first letter');
+        },
+      );
+
       await attempt('letters go with the picture when an agent never ends its redraw', async () => {
-        await open(LATE, 'e2e-hanging-agent');
+        await open(LATE, { name: 'e2e-hanging-agent' });
         await page.keyboard.type('hang', { delay: 60 });
         await page.keyboard.press('Enter');
         const asked = () => page.evaluate(() => window.__line.picture.includes('Allow this?'));
