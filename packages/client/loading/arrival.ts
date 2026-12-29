@@ -151,7 +151,7 @@ class Place implements Mover {
       if (!this.width) return false;
       this.build();
     }
-    this.opacity = come(this.age);
+    this.opacity = this.kind === 'terminal' && motionLevel() !== 'full' ? 1 : come(this.age);
     this.fade(this.opacity);
     return this.opacity === 0 || this.paint(seconds);
   }

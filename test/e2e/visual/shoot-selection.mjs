@@ -40,7 +40,7 @@ export const LOADING_SCENES = [
   'loading-changes',
   'loading-folders',
   'loading-settings',
-  'loading-dialog',
+  'loading-terminal',
   'loading-rows',
   'start-waiting',
   'start-panels',

@@ -131,7 +131,7 @@ export function Waiting({
   room,
   inline,
 }: Look & {
-  label: string;
+  label?: string;
   /** Spans, for a place in the middle of a text: a `div` can't stand in a paragraph. */
   inline?: boolean;
 }): JSX.Element {
@@ -141,7 +141,7 @@ export function Waiting({
       <Box className="still-water" aria-busy="true">
         <Under kind={kind} room={room} box={Box} />
       </Box>
-      <Said label={label} />
+      {label && <Said label={label} />}
     </>
   );
 }

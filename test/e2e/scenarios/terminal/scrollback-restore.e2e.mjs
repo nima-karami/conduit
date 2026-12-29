@@ -26,9 +26,9 @@ import {
   revealSessionRow,
   shutdownApp,
   tapBridge,
-  typeLine,
   waitForShellPrompt,
 } from '../../harness.mjs';
+import { holdReplies } from '../../helpers/hold-replies.mjs';
 import { sampleProject } from '../../helpers/sample-project.mjs';
 
 const project = sampleProject();
@@ -96,12 +96,43 @@ try {
     window.__terms = {};
   });
   await revealSessionRow(page, SID);
+  const releaseOutput = await holdReplies(app, 'term:data', 'term:attach-complete');
+  // Freeze just the reveal so the driver can deliver native input even on a loaded runner.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const layer = document.querySelector('.terminal-water[data-phase="output"]');
+      const reveal = layer?.getAnimations()[0];
+      if (!reveal) return;
+      reveal.pause();
+      reveal.currentTime = 70;
+      layer.dataset.revealHeld = 'true';
+      observer.disconnect();
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-phase'],
+    });
+  });
   await page.click(`[data-sessionid="${SID}"]`);
   await page.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), SID);
 
+  const layer = page.locator('.terminal-water').filter({ visible: true });
+  await layer.locator('canvas').waitFor();
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.terminal-water canvas')].some(
+      (canvas) => canvas.checkVisibility() && Number(canvas.style.opacity) >= 0.1,
+    ),
+  );
+  await releaseOutput();
+  await layer.and(page.locator('[data-reveal-held="true"]')).waitFor();
+
   // This session's own prompt arrives after the ConPTY clear that used to wipe the replay.
   await waitForShellPrompt(page, SID);
-  await typeLine(page, SID, 'echo __SBR_SYNC__');
+  await page.locator('.termpane').filter({ visible: true }).locator('textarea').focus();
+  await page.keyboard.type('echo __SBR_SYNC__');
+  await page.keyboard.press('Enter');
+  await layer.waitFor({ state: 'detached' });
   await page.waitForFunction((id) => {
     const buf = window.__terms?.[id]?.buffer.active;
     if (!buf) return false;

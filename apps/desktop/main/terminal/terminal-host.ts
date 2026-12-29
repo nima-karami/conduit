@@ -112,7 +112,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
     target: AttachTarget,
     generation: number | null,
     history: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
     let held: TerminalLink | undefined;
     const early: string[] = [];
     let link: TerminalLink;
@@ -136,11 +136,11 @@ export function createTerminalHost(d: TerminalHostDeps) {
       });
     } catch (error) {
       d.log('warn', 'terminal attach failed', { sessionId, error });
-      return;
+      return false;
     }
     if (!current(sessionId, pane) || pane.retired) {
       link.close();
-      return;
+      return false;
     }
     pane.link?.close();
     pane.link = link;
@@ -151,6 +151,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
     for (const data of early.splice(0))
       d.sendToOwner(sessionId, { type: 'term:data', sessionId, data });
     held = link;
+    return true;
   }
 
   /** `sessions.retryLaunch` answers like `sessions.start`, so a retry takes this same path (W7 S4). */
@@ -161,9 +162,9 @@ export function createTerminalHost(d: TerminalHostDeps) {
       | 'sessions.start'
       | 'sessions.retryLaunch'
       | ResolveConversationResume = 'sessions.start',
-  ): Promise<void> {
+  ): Promise<boolean> {
     const c = d.client();
-    if (!c || pane.starting || pane.retired) return;
+    if (!c || pane.starting || pane.retired) return false;
     pane.starting = true;
     pane.heldShow = [];
     try {
@@ -185,14 +186,14 @@ export function createTerminalHost(d: TerminalHostDeps) {
           method: typeof method === 'string' ? method : 'sessions.resolveConversationResume',
           error,
         });
-        return;
+        return false;
       }
-      if (!current(sessionId, pane)) return;
+      if (!current(sessionId, pane)) return false;
       if (!r.ok) {
         if (r.prelude) writePaint(sessionId, r.prelude);
         releaseShow(sessionId, pane);
         d.log('info', 'start refused', { sessionId, reason: r.refusal.reason });
-        return;
+        return false;
       }
       if ('finished' in r) {
         const generation = d.store.generationOf(sessionId);
@@ -201,14 +202,14 @@ export function createTerminalHost(d: TerminalHostDeps) {
         writePaint(sessionId, r.prelude);
         releaseShow(sessionId, pane);
         showExit(sessionId, pane, r.finished.exitCode);
-        return;
+        return false;
       }
       if ('viewed' in r) {
         pane.viewed = true;
         writePaint(sessionId, r.prelude);
         releaseShow(sessionId, pane);
         showExit(sessionId, pane, r.viewed.exitCode);
-        return;
+        return false;
       }
       pane.viewed = false;
       // It shows a live program now, so a later server treats it like any other.
@@ -217,7 +218,7 @@ export function createTerminalHost(d: TerminalHostDeps) {
       pane.generation = r.generation;
       if (r.prelude) writePaint(sessionId, r.prelude);
       releaseShow(sessionId, pane);
-      await attach(sessionId, pane, r.target, r.generation, APP_ATTACH_HISTORY_LINES);
+      return await attach(sessionId, pane, r.target, r.generation, APP_ATTACH_HISTORY_LINES);
     } finally {
       releaseShow(sessionId, pane);
       pane.starting = false;
@@ -235,7 +236,16 @@ export function createTerminalHost(d: TerminalHostDeps) {
   return {
     /** A pane mounted; a remount in another window replaces the previous pane's link. */
     async start(m: Extract<WebviewToHost, { type: 'term:start' }>): Promise<void> {
-      if (!d.store.get(m.sessionId)) return;
+      const complete = (attached: boolean) =>
+        d.sendToOwner(m.sessionId, {
+          type: 'term:attach-complete',
+          sessionId: m.sessionId,
+          attached,
+        });
+      if (!d.store.get(m.sessionId)) {
+        complete(false);
+        return;
+      }
       panes.get(m.sessionId)?.link?.close();
       const known = controls.get(m.sessionId);
       if (known)
@@ -257,7 +267,8 @@ export function createTerminalHost(d: TerminalHostDeps) {
         viewed: false,
       };
       panes.set(m.sessionId, pane);
-      await run(m.sessionId, pane);
+      const attached = await run(m.sessionId, pane);
+      if (current(m.sessionId, pane)) complete(attached);
     },
 
     /** A person's Retry launch on an unconfirmed spawn; with no mounted pane, sessionsChanged attaches. */

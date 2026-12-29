@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Changed
 
+- While a terminal connects, still water in the shape of its lines shows where the output will appear.
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
 - Numbers on the bell and on the Changes and Messages buttons sit on the icon's corner and stop at **99+**. A screen reader reads the number as part of the button's name.
 
