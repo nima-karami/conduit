@@ -98,7 +98,12 @@ export interface ChangesViewProps {
     mode?: OpenMode,
   ) => void;
   onAction: (intent: GitActionIntent) => Promise<void>;
-  onChangeContextMenu: (e: React.MouseEvent, relPath: string, repoRoot: string) => void;
+  onChangeContextMenu: (
+    e: React.MouseEvent,
+    relPath: string,
+    repoRoot: string,
+    scope: DiffTabScope | undefined,
+  ) => void;
   onRepoHeadContextMenu: (e: React.MouseEvent | React.KeyboardEvent, repoRoot: string) => void;
   onRepoContext: (repoRoot: string) => void;
   onPickActiveRepo: (root: string | null) => void;
@@ -154,7 +159,9 @@ function ChangeRow({
       aria-current={active ? 'true' : undefined}
       onClick={() => open()}
       {...middleClickProps(() => open('background'))}
-      onContextMenu={(e) => onChangeContextMenu(e, change.path, repoRoot)}
+      onContextMenu={(e) =>
+        onChangeContextMenu(e, change.path, repoRoot, diffScopeForChange(change))
+      }
       title={changeRowTooltip(change)}
       // A deleted file has nothing on disk to hand out.
       draggable={change.kind !== 'D'}
@@ -203,7 +210,7 @@ function ChangeRow({
           aria-haspopup="menu"
           onClick={(e) => {
             e.stopPropagation();
-            onChangeContextMenu(e, change.path, repoRoot);
+            onChangeContextMenu(e, change.path, repoRoot, diffScopeForChange(change));
           }}
         >
           <IconMore size={14} />

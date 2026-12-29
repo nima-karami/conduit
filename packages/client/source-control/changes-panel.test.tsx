@@ -166,7 +166,12 @@ describe('a change row', () => {
     expect(named(rows[1], 'Stage this file')).not.toBeNull();
     expect(named(rows[1], 'Discard changes')).not.toBeNull();
     await click(named(rows[1], 'More for b.ts'));
-    expect(props.onChangeContextMenu).toHaveBeenCalledWith(expect.anything(), 'src/b.ts', HOME);
+    expect(props.onChangeContextMenu).toHaveBeenCalledWith(
+      expect.anything(),
+      'src/b.ts',
+      HOME,
+      'unstaged',
+    );
     expect(props.onOpenDiff).not.toHaveBeenCalled();
   });
 });

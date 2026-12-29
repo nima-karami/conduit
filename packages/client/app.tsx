@@ -5692,7 +5692,12 @@ function Workbench() {
           keyboard: !('clientX' in e) || e.detail === 0,
         };
 
-  const onChangeContextMenu = (e: React.MouseEvent, rel: string, repoRoot: string) => {
+  const onChangeContextMenu = (
+    e: React.MouseEvent,
+    rel: string,
+    repoRoot: string,
+    diffScope: DiffTabScope | undefined,
+  ) => {
     e.preventDefault();
     if (!active) return;
     const abs = joinPath(repoRoot, rel);
@@ -5700,7 +5705,11 @@ function Workbench() {
     setMenu({
       ...menuPlace(e),
       items: [
-        { label: 'Open diff', icon: <IconBranch size={14} />, onClick: () => openDiff(abs) },
+        {
+          label: 'Open diff',
+          icon: <IconBranch size={14} />,
+          onClick: () => openDiff(abs, undefined, { diffScope }),
+        },
         { label: 'Open file', icon: <IconDoc size={14} />, onClick: () => openFile(abs) },
         ...pathMenuItems(abs),
         ...(firstBulk ? [{ ...firstBulk, separatorBefore: true }] : []),
