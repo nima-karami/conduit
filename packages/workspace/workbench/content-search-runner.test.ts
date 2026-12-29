@@ -24,11 +24,19 @@ const request = (root: string) => ({ root, query: { text: 'x', regex: true } });
 
 it('keeps a worker for the person at this computer, however many search from elsewhere', () => {
   const search = createRegexSearch();
-  void search(request('sam'), undefined, 'sam');
-  void search(request('alex'), undefined, 'alex');
-  expect(started).toEqual(['sam']);
+  for (const person of ['sam', 'alex', 'kim']) void search(request(person), undefined, person);
+  expect(started).toEqual(['sam', 'alex']);
   void search(request('here'));
-  expect(started).toEqual(['sam', 'here']);
+  expect(started).toEqual(['sam', 'alex', 'here']);
+});
+
+it('gives one person elsewhere one worker, so that their slow search holds nobody else', () => {
+  const search = createRegexSearch();
+  void search(request('first'), undefined, 'sam');
+  void search(request('second'), undefined, 'sam');
+  expect(started).toEqual(['first']);
+  void search(request('other'), undefined, 'alex');
+  expect(started).toEqual(['first', 'other']);
 });
 
 it('does not count those waiting from elsewhere against the person at this computer', async () => {

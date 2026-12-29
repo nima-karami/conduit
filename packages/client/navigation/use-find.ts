@@ -34,6 +34,8 @@ export interface Found {
   hits: FindHit[];
   /** Something was left unsearched or unsent, so there is more than is shown. */
   partial: boolean;
+  /** Some place or terminal could not be searched. */
+  skipped: boolean;
   /** A machine searched all it had and found nothing. */
   complete: boolean;
   invalid: boolean;
@@ -81,6 +83,7 @@ interface Answers {
   from: string;
   words: FindWords;
   partial: boolean;
+  skipped: boolean;
   complete: boolean;
   invalid: boolean;
   settled: boolean;
@@ -96,6 +99,7 @@ const NOTHING: Answers = {
   from: '',
   words: { term: '', matchCase: false },
   partial: false,
+  skipped: false,
   complete: false,
   invalid: false,
   settled: false,
@@ -237,6 +241,7 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
           const hits = reply.hits.slice(0, room).map((hit) => marked(target.machine, hit));
           state.found += hits.length;
           state.skipped ||= reply.skipped > 0;
+          next.skipped ||= reply.skipped > 0;
           next.hits.push(...hits);
           next.partial ||= reply.skipped > 0 || reply.hits.length > room;
           if (byScore) {
@@ -313,6 +318,7 @@ export function useFind(ask: FindAsk | null, find: FindCall): Found {
   return {
     hits: shown.hits,
     partial: answered && answers.partial,
+    skipped: answered && answers.skipped,
     complete: answered && answers.complete,
     answered,
     stale: shown.hits.length > 0 && shown.from !== key,

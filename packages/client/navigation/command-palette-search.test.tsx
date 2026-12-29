@@ -484,7 +484,7 @@ describe('the search bar', () => {
     await show('~#ab');
     await wait(120);
     await asked[0]?.answer({ hits: [textHit('ab here')], end: 'all', skipped: 1 });
-    expect(notes()).toEqual(['1 shown']);
+    expect(notes()).toEqual(['1 shown', 'Not everything could be searched']);
   });
 
   it('says that a machine could not be searched, without calling it offline', async () => {

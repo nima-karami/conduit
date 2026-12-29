@@ -24,13 +24,13 @@ interface SearchJob {
   start: () => void;
 }
 
-const MAX_WORKERS = 2;
+const MAX_WORKERS = 3;
 const MAX_QUEUED = 8;
 // One person may not keep the others waiting, however many devices they search from.
 const MAX_QUEUED_PER_PERSON = 2;
-// All who search from elsewhere share the workers but one, so the person at this computer never waits for them.
+// All who search from elsewhere share the workers but one, so the person at this computer never waits for them. Each
+// of those has one at a time, so that one person's slow search holds nobody else.
 const MAX_ELSEWHERE = MAX_WORKERS - 1;
-// Among those, a free worker goes to someone other than the one before, where someone else waits.
 // The core's 2 s search budget plus 500 ms for worker startup; queue time counts too.
 const DEADLINE_MS = 2500;
 const CANCEL_POLL_MS = 50;
@@ -43,6 +43,7 @@ export function createRegexSearch() {
   const free = (person?: string) =>
     active < MAX_WORKERS &&
     (person === undefined || (searching.size < MAX_ELSEWHERE && !searching.has(person)));
+  /** A free worker goes to someone other than the one before, where someone else waits. */
   function nextJob() {
     const other = queued.findIndex(({ person }) => free(person) && person !== last);
     return other < 0 ? queued.findIndex(({ person }) => free(person)) : other;

@@ -117,7 +117,9 @@ it.each(COUNTED)(
   'takes no longer for a larger count than the screen can use: %s',
   async (final) => {
     const start = performance.now();
-    await terminalLines([{ data: `abc\x1b[100000000${final}`.repeat(20), geometry: screen }]);
+    // A repeat fills the whole history with its character, as xterm does, so each is much more work.
+    const times = final === 'b' ? 2 : 20;
+    await terminalLines([{ data: `abc\x1b[100000000${final}`.repeat(times), geometry: screen }]);
     expect(performance.now() - start).toBeLessThan(1500);
   },
 );
@@ -132,3 +134,33 @@ it.each(COUNTED)('shows what xterm shows for a count of four digits: %s', async 
   while (shown.length && !shown[shown.length - 1]) shown.pop();
   expect(await linesOf([{ data, geometry: screen }])).toEqual(shown);
 });
+
+it('shows a repeat longer than the screen as long as xterm makes it', async () => {
+  const [line] = await linesOf([{ data: 'x\x1b[5000bend', geometry: screen }]);
+  expect(line).toBe(`${'x'.repeat(5001)}end`);
+});
+
+it.each([
+  ['with a second parameter', [{ data: 'x\x1b[30000000;1b', geometry: screen }]],
+  [
+    'cut in two by a resize',
+    [
+      { data: 'x\x1b[3000', geometry: screen },
+      { data: '0000b', geometry: { cols: 90, rows: 24 } },
+    ],
+  ],
+])(
+  'takes no longer for a large count %s',
+  async (_, ring) => {
+    const start = performance.now();
+    await terminalLines(ring);
+    expect(performance.now() - start).toBeLessThan(1500);
+  },
+  60_000,
+);
+
+it('takes no longer for many counts of three digits than the screen can use', async () => {
+  const start = performance.now();
+  await terminalLines([{ data: 'x\x1b[999L'.repeat(8000), geometry: screen }]);
+  expect(performance.now() - start).toBeLessThan(4000);
+}, 200_000);

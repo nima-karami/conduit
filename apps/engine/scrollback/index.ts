@@ -126,6 +126,7 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
       launch: part === 'launch' ? generation : undefined,
       clears: asker === undefined ? 0 : this.store.clearStamp(sessionId, asker),
       version: `${ring.version}:${from()}:${mark()?.at ?? ''}`,
+      output: ring.version,
       at: this.outputAt.get(sessionId),
       segments: (): SearchedRing => {
         if (this.forgotten.has(sessionId)) return [];
@@ -154,6 +155,7 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
       launch: part === 'launch' ? generation : undefined,
       clears: 0,
       version: `file:${part === 'all' ? '' : generation}`,
+      output: 'file',
       at: undefined,
       segments: (): ScrollbackRing => {
         if (this.forgotten.has(sessionId)) return [];

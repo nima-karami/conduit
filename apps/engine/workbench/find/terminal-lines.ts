@@ -1,6 +1,7 @@
 import { buildMatcher, excerpt } from '@conduit/workspace/content-search';
 import { FIND_LIMITS, terminalRowLines } from '@conduit/workspace/contracts/find';
 import type { WindowsPtyInfo } from '@conduit/workspace/protocol';
+import { createCountCap, refuseHugeRepeats } from '@conduit/workspace/terminal-counts';
 import { type IBuffer, Terminal } from '@xterm/headless';
 import type { SearchedRing } from '../../sessions/scrollback-persistence';
 
@@ -15,21 +16,6 @@ export interface TerminalMatch {
 const LINES = 100_000;
 // A row takes memory for every column, whether it holds anything there or not.
 const CELLS = 4_000_000;
-
-// A sequence that takes a count, with one of four digits or more: repeat, insert and delete lines, scroll, tab.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: these are terminal sequences.
-const COUNTED = /(\x1b\[|\x9b)(\d{4,})(?=([bLMSTIZ]))/g;
-
-/**
- * The output with such a count no larger than the screen can use: xterm does one step for each, however few of them
- * change anything. A repeat fills at most the screen's cells, and the others at most its rows or columns.
- */
-function bounded(data: string, cols: number, rows: number): string {
-  return data.replace(COUNTED, (whole, introducer: string, count: string, final: string) => {
-    const most = final === 'b' ? cols * rows : Math.max(cols, rows);
-    return Number(count) > most ? `${introducer}${most}` : whole;
-  });
-}
 
 /** Without the blank lines at the end. */
 function linesOf(buffer: IBuffer): string[] {
@@ -58,6 +44,8 @@ export async function terminalLines(
     logLevel: 'off',
     ...(windowsPty ? { windowsPty } : {}),
   });
+  refuseHugeRepeats(terminal);
+  const counts = createCountCap({ cols: terminal.cols, rows: terminal.rows, scrollback });
   // A full buffer counts as one that has dropped rows: the terminal doesn't say which of the two it is.
   const look = () => {
     lost ||= terminal.buffer.normal.length >= terminal.rows + scrollback;
@@ -71,11 +59,13 @@ export async function terminalLines(
       }
       if (geometry && (geometry.cols !== terminal.cols || geometry.rows !== terminal.rows)) {
         terminal.resize(geometry.cols, geometry.rows);
+        counts.resize(terminal);
         look();
       }
       // Written before the next resize: the bytes are only meaningful at their own size.
-      const shown = bounded(data, terminal.cols, terminal.rows);
-      await new Promise<void>((done) => terminal.write(shown, done));
+      const pieces = counts.cap(data);
+      for (const piece of pieces.slice(0, -1)) terminal.write(piece);
+      await new Promise<void>((done) => terminal.write(pieces.at(-1) ?? '', done));
       look();
     }
     const { active, normal, alternate } = terminal.buffer;

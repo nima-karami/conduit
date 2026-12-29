@@ -1,4 +1,4 @@
-import { Worker } from 'node:worker_threads';
+import { MessageChannel, Worker } from 'node:worker_threads';
 import type { FindReply } from '@conduit/workspace/contracts/find';
 import type { SessionView } from '@conduit/workspace/contracts/server-protocol';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -457,8 +457,162 @@ function held() {
   const sessions = () =>
     posted.mock.calls.map(([message]) => (message.type === 'search' ? message.session : ''));
   const answerTo = (id: number) => told({ id, matches: [], more: false });
-  return { search, answer, answerTo, sessions };
+  const begin = (id: number) => told({ id, begun: true });
+  /** The id of the last search posted for `session`. */
+  const idOf = (session: string) =>
+    posted.mock.calls
+      .map(([message]) => message)
+      .reduce((id, m) => (m.type === 'search' && m.session === session ? m.id : id), 0);
+  return { search, answer, answerTo, begin, idOf, sessions };
 }
+
+/** A ring of one output, as someone with this Clear mark reads it. */
+const marked = (output: number, mark = '', part: 'all' | 'launch' = 'all') => ({
+  ...ring(output, 'x'),
+  version: `${output}:${part}:${mark}`,
+  output,
+  part,
+});
+const query = { term: 'x' };
+const settled = (found: Promise<TerminalFound>) => {
+  const answered = vi.fn<(found: TerminalFound) => void>();
+  void found.then(answered);
+  return answered;
+};
+
+it.each([
+  { failed: 'all', launchToo: false },
+  { failed: 'launch', launchToo: true },
+] as const)(
+  'answers everyone who waits for a terminal once its $failed part takes too long',
+  async ({ failed, launchToo }) => {
+    vi.useFakeTimers();
+    const { search, begin, idOf, sessions } = held();
+    const other = failed === 'all' ? 'launch' : 'all';
+    void search.search('slow', marked(1, '', failed), query);
+    const same = settled(search.search('slow', marked(1, 'mark', failed), query));
+    const newer = settled(search.search('slow', marked(2, '', failed), query));
+    const otherPart = settled(search.search('slow', marked(1, '', other), query));
+    void search.search('good', marked(1), query);
+    begin(1);
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(same).toHaveBeenCalledWith(null);
+    expect(newer).toHaveBeenCalledWith(null);
+    expect(otherPart.mock.calls).toEqual(launchToo ? [[null]] : []);
+    expect(sessions().slice(5)).toEqual(launchToo ? ['good'] : ['slow', 'good']);
+    expect(idOf('good')).toBe(5);
+    search.close();
+  },
+);
+
+it.each([
+  { failed: 'all', asked: 'launch', leftOut: false },
+  { failed: 'launch', asked: 'all', leftOut: true },
+  { failed: 'all', asked: 'all', leftOut: true },
+] as const)(
+  'after a failed $failed part, leaves out the $asked part whoever asks: $leftOut',
+  async ({ failed, asked, leftOut }) => {
+    vi.useFakeTimers();
+    const { search, begin, sessions } = held();
+    void search.search('slow', marked(1, 'mine', failed), query);
+    begin(1);
+    await vi.advanceTimersByTimeAsync(2100);
+    for (const mark of ['theirs', 'mine', 'theirs']) {
+      const answered = settled(search.search('slow', marked(1, mark, asked), query));
+      await vi.advanceTimersByTimeAsync(0);
+      if (leftOut) expect(answered).toHaveBeenCalledWith(null);
+    }
+    expect(sessions().length > 1).toBe(!leftOut);
+    search.close();
+  },
+);
+
+it('tries a terminal that failed again after a minute, then ever later, at most 15 minutes', async () => {
+  vi.useFakeTimers();
+  const { search, begin, idOf, sessions } = held();
+  const fail = async () => {
+    void search.search('slow', marked(1), query);
+    begin(idOf('slow'));
+    await vi.advanceTimersByTimeAsync(2100);
+  };
+  await fail();
+  for (const seconds of [60, 120, 240, 480, 900, 900]) {
+    const before = sessions().length;
+    // The 2 s limit has 100 ms of this left over.
+    await vi.advanceTimersByTimeAsync(seconds * 1000 - 1100);
+    void search.search('slow', marked(1), query);
+    expect(sessions(), `before ${seconds} s`).toHaveLength(before);
+    await vi.advanceTimersByTimeAsync(1200);
+    await fail();
+    expect(sessions(), `after ${seconds} s`).toHaveLength(before + 1);
+  }
+  search.close();
+});
+
+it('does not count the time a terminal waits behind others against it', async () => {
+  vi.useFakeTimers();
+  const { search, begin, answerTo, sessions } = held();
+  const all = Array.from({ length: 8 }, (_, i) =>
+    settled(search.search(`t${i}`, marked(1), query)),
+  );
+  for (let id = 1; id <= all.length; id++) {
+    begin(id);
+    await vi.advanceTimersByTimeAsync(1900);
+    answerTo(id);
+  }
+  await vi.advanceTimersByTimeAsync(0);
+  for (const answered of all)
+    expect(answered).toHaveBeenCalledWith({ id: expect.any(Number), matches: [], more: false });
+  expect(sessions()).toHaveLength(8);
+  search.close();
+});
+
+it('gives up on a worker that never begins', async () => {
+  vi.useFakeTimers();
+  const { search } = held();
+  const answered = settled(search.search('a', marked(1), query));
+  await vi.advanceTimersByTimeAsync(10_100);
+  expect(answered).toHaveBeenCalledWith(null);
+  search.close();
+});
+
+it('takes an answer that is already there when the loop was held past the limit', async () => {
+  const { port1, port2 } = new MessageChannel();
+  const search = createTerminalSearch({
+    entry: 'worker.js',
+    start: () => {
+      let told: (message: FromLinesWorker) => void = () => {};
+      let id = 0;
+      port1.on('message', (message: FromLinesWorker) => {
+        told(message);
+        if (!('begun' in message)) return;
+        // The answer is sent, then the loop is held until the limit is long over.
+        setImmediate(() => {
+          port2.postMessage({ id, matches: [], more: false });
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2100);
+        });
+      });
+      return {
+        postMessage: (message: Parameters<LinesWorker['postMessage']>[0]) => {
+          if (message.type !== 'search') return;
+          id = message.id;
+          port2.postMessage({ id, begun: true });
+        },
+        on: (event: string, listener: (message: FromLinesWorker) => void) => {
+          if (event === 'message') told = listener;
+        },
+        terminate: () => {},
+      };
+    },
+    failed: () => {},
+  });
+  try {
+    expect(await search.search('a', marked(1), query)).toMatchObject({ matches: [] });
+  } finally {
+    search.close();
+    port1.close();
+  }
+}, 20_000);
 
 it('hands the worker one terminal of a person at a time, and none of a search that ended', async () => {
   const { search, answer, answerTo, sessions } = held();
@@ -548,6 +702,17 @@ it('does not take the mark of an earlier launch for the current one', async () =
   for (const asker of ELSEWHERE) expect(await after.found(2, asker)).toEqual([]);
   after.scrollback.record('a', 'needle live\r\n');
   for (const asker of ELSEWHERE) expect(await after.found(2, asker)).toEqual(['needle live']);
+});
+
+it('versions the output apart from what each asker cleared', () => {
+  const { scrollback } = history({ live: ['a'], saved: true });
+  scrollback.record('a', 'needle\r\n');
+  scrollback.cleared('a', 'sam');
+  const sam = scrollback.read('a', 'all', undefined, 'sam');
+  const alex = scrollback.read('a', 'all', undefined, 'alex');
+  expect(sam?.version).not.toBe(alex?.version);
+  expect(sam?.output).toBeDefined();
+  expect(sam?.output).toBe(alex?.output);
 });
 
 it.each([true, false])(

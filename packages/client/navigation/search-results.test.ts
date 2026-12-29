@@ -45,6 +45,7 @@ const commandItems = [
 const found = {
   hits: [] as FindHit[],
   partial: false,
+  skipped: false,
   complete: true,
   invalid: false,
   settled: true,
@@ -225,6 +226,15 @@ describe('what the machines find', () => {
   it('does not say that nothing matches when a machine searched only part', () => {
     const v = view('~$zzz', { found: { ...found, partial: true, complete: true } });
     expect([v.noMatch, v.notes]).toEqual([false, ['Not everything could be searched']]);
+  });
+
+  it('says so beside the hits when something was skipped', () => {
+    const hits = [terminal('s1', 'step')];
+    const some = { ...found, partial: true, hits };
+    expect(view('~$step', { found: some }).notes).not.toContain('Not everything could be searched');
+    expect(view('~$step', { found: { ...some, skipped: true } }).notes).toContain(
+      'Not everything could be searched',
+    );
   });
 
   it('says that nothing matches beside an offline or an older machine, and names it', () => {
