@@ -77,6 +77,8 @@ const DEFAULT_CAPS: ContentSearchCaps = {
   timeBudgetMs: 2000,
 };
 
+/** How much of a file is read between two looks at the clock. */
+const CHECKED_EVERY = 64 * 1024;
 /** Files larger than this are skipped (bytes). */
 const MAX_FILE_BYTES = 1024 * 1024;
 /** A matched line is trimmed for display and capped at this many chars. */
@@ -241,6 +243,66 @@ export function pathPasses(rel: string, includes: GlobMatcher[], excludes: GlobM
 export type LineMatcher = (line: string) => { col: number; len: number }[];
 
 /**
+ * A literal is looked for with an expression while that takes at most this many comparisons at worst, as it is quick
+ * over ordinary terms and lines; past it, and for a term too long for an expression, with `literalMatcher`.
+ */
+const EXPRESSION_WORK = 16 * 1024 * 1024;
+const EXPRESSION_TERM = 32 * 1024 - 1;
+
+/** What a `gi` expression without `u` compares two code units as. */
+function foldCase(code: number): number {
+  if (code < 128) return code >= 97 && code <= 122 ? code - 32 : code;
+  const upper = String.fromCharCode(code).toUpperCase();
+  const to = upper.charCodeAt(0);
+  return upper.length === 1 && to >= 128 ? to : code;
+}
+
+const asItIs = (code: number) => code;
+
+/**
+ * The matches of a literal term, the same as its expression finds, in time that grows with the line's length plus the
+ * term's and not with their product (Knuth, Morris and Pratt).
+ */
+export function literalMatcher(
+  term: string,
+  { matchCase, wholeWord }: Pick<SearchQuery, 'matchCase' | 'wholeWord'>,
+): LineMatcher {
+  const fold = matchCase ? asItIs : foldCase;
+  const want = new Uint16Array(term.length);
+  for (let i = 0; i < term.length; i++) want[i] = fold(term.charCodeAt(i));
+  /** For each length matched so far: the longest shorter one that still holds when the next unit differs. */
+  const back = new Int32Array(term.length);
+  for (let i = 1, held = 0; i < want.length; i++) {
+    while (held && want[i] !== want[held]) held = back[held - 1];
+    if (want[i] === want[held]) held++;
+    back[i] = held;
+  }
+  return (line) => {
+    const hits: { col: number; len: number }[] = [];
+    const len = want.length;
+    /** `\b` of an expression. */
+    const edge = (at: number) => isWordChar(line[at - 1]) !== isWordChar(line[at]);
+    let held = 0;
+    let free = 0;
+    let found = 0;
+    for (let i = 0; i < line.length && found < MAX_EXEC_PER_LINE; i++) {
+      const code = fold(line.charCodeAt(i));
+      while (held && want[held] !== code) held = back[held - 1];
+      if (want[held] === code) held++;
+      if (held < len) continue;
+      held = back[len - 1];
+      const col = i - len + 1;
+      if (col < free || (wholeWord && !(edge(col) && edge(col + len)))) continue;
+      found++;
+      free = col + len;
+      if (!wholeWord || (!isWordChar(line[col - 1]) && !isWordChar(line[free])))
+        hits.push({ col, len });
+    }
+    return hits;
+  };
+}
+
+/**
  * Build a per-line matcher for the query, or return a structured error for an invalid
  * regex. Literal/whole-word build an internal global RegExp from the escaped text; regex
  * mode compiles the user pattern (only the case toggle maps to the `i` flag).
@@ -263,13 +325,23 @@ export function buildMatcher(
   let re: RegExp;
   try {
     re = new RegExp(source, flags);
+    // Only running it says whether an expression is too large.
+    if (q.regex) re.exec('');
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'Invalid regular expression.' };
   }
   // `\b` is unreliable for non-ASCII identifiers; for whole-word literal mode we also
   // enforce ASCII word boundaries explicitly so e.g. "cat" doesn't match "category".
   const enforceAsciiBoundary = q.wholeWord && !q.regex;
+  let linear: LineMatcher | undefined;
   const match: LineMatcher = (line) => {
+    if (
+      !q.regex &&
+      (text.length > EXPRESSION_TERM || text.length * line.length > EXPRESSION_WORK)
+    ) {
+      linear ??= literalMatcher(text, q);
+      return linear(line);
+    }
     const hits: { col: number; len: number }[] = [];
     re.lastIndex = 0;
     let execs = 0;
@@ -346,6 +418,9 @@ function scanSpanning(
  *
  * `multiline` (from {@link buildMatcher}) routes a newline-containing query through
  * {@link scanSpanning}; every other query keeps the cheap per-line scan.
+ *
+ * `late` is asked between lines, so that one file can't use up much more than the time budget; `outOfTime` then
+ * says that the rest of the file was not looked at.
  */
 export function scanText(
   text: string,
@@ -353,13 +428,21 @@ export function scanText(
   totalSoFar: number,
   caps: Pick<ContentSearchCaps, 'perFileCap' | 'totalCap'> = DEFAULT_CAPS,
   multiline = false,
-): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number } {
+  late?: () => boolean,
+): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number; outOfTime?: true } {
   if (multiline) return scanSpanning(text, match, totalSoFar, caps);
   const matches: SearchMatch[] = [];
   const lines = text.split('\n');
   let total = totalSoFar;
   let fileTruncated = false;
+  let unchecked = 0;
   for (let i = 0; i < lines.length && !fileTruncated; i++) {
+    // By length, not by line: the clock is asked rarely over short lines and before every long one.
+    unchecked += lines[i].length;
+    if (late && unchecked > CHECKED_EVERY) {
+      unchecked = 0;
+      if (late()) return { matches, fileTruncated, totalAfter: total, outOfTime: true };
+    }
     // Strip a trailing CR so column math + display match the visible line.
     const raw = lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i];
     const hits = match(raw);
@@ -598,10 +681,12 @@ export async function searchContentAsync(
       if ((await fileSize(abs)) <= MAX_FILE_BYTES) {
         const buf = await readFile(abs);
         if (!isBinary(buf)) {
-          const scan = scanText(buf.toString('utf8'), match, total, caps, multiline);
+          const late = () => now() - start > caps.timeBudgetMs;
+          const scan = scanText(buf.toString('utf8'), match, total, caps, multiline, late);
           matches = scan.matches;
           total = scan.totalAfter;
           if (scan.fileTruncated) cut('limit');
+          if (scan.outOfTime) cut('time', true);
         }
       }
     } catch {
