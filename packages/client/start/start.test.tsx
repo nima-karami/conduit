@@ -7,6 +7,8 @@ import { isStarting, onStarted, Start } from './start';
 
 const playEntrance = vi.hoisted(() => vi.fn());
 vi.mock('./entrance-stage', () => ({ playEntrance }));
+const gpu = vi.hoisted(() => ({ ready: Promise.resolve() }));
+vi.mock('../motion/gpu-ready', () => ({ gpuReady: () => gpu.ready }));
 
 let root: Root;
 let reduced = false;
@@ -17,6 +19,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   reduced = false;
+  gpu.ready = Promise.resolve();
   vi.stubGlobal('matchMedia', (media: string) => ({
     matches: reduced && media.includes('reduced-motion'),
     addEventListener: () => {},
@@ -50,6 +53,29 @@ it('waits 300 ms for the sessions, then plays the entrance once', async () => {
   await render(true);
   expect(playEntrance).toHaveBeenCalledTimes(1);
   expect(playEntrance.mock.calls[0][0]).toBe(screen());
+});
+
+it('fades when the graphics card is still busy after 300 ms, and leaves the card alone', async () => {
+  gpu.ready = new Promise(() => {});
+  await render(true);
+  await pass(299);
+  expect(screen()?.dataset.fading).toBeUndefined();
+  await pass(1);
+  expect(screen()?.dataset.fading).toBe('');
+  expect(playEntrance).not.toHaveBeenCalled();
+});
+
+it('plays the entrance as soon as the graphics card is free', async () => {
+  let free = () => {};
+  gpu.ready = new Promise((resolve) => {
+    free = resolve;
+  });
+  await render(true);
+  await pass(100);
+  expect(playEntrance).not.toHaveBeenCalled();
+  free();
+  await pass(0);
+  expect(playEntrance).toHaveBeenCalledTimes(1);
 });
 
 it('takes the screen away when the entrance says it is over, and says so', async () => {

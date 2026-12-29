@@ -40,6 +40,7 @@ import { killMacTree, macLeftovers } from './helpers/mac-process-helpers.mjs';
 import {
   assertLaunchDraws,
   drawHiddenWindows,
+  firstPicture,
   launchFramesProbe,
   stopDrawingHidden,
 } from './hidden-window-frames.mjs';
@@ -569,7 +570,11 @@ export async function launchElectron(
   }
   startCapture(app, console.log, { webClient });
   startCoverage(app);
-  if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
+  if (!headless && settleOpen) {
+    const first = await app.firstWindow();
+    await settleColdOpen(app, first);
+    if (drawn) await firstPicture(first, COLD_OPEN_WAIT_MS);
+  }
   if (drawn) {
     assertLaunchDraws(
       await (await app.firstWindow()).evaluate(launchFramesProbe),
