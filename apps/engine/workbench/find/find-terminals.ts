@@ -64,8 +64,22 @@ export interface TerminalSearch {
 }
 
 const IDLE_MS = 60_000;
-// Far above a replay; only so that a worker that hangs doesn't stay.
+// Of one terminal, from when the worker begins it, so that none holds up the others for long. A full ring takes under
+// 1 s on an idle computer and about 2 s on a loaded one.
+const TERMINAL_MS = 2000;
+// Of a worker that says nothing, for one that hangs before it begins anything.
 const ANSWER_MS = 10_000;
+
+interface Waiting {
+  /** The worker is on this one now. */
+  begun?: boolean;
+  begin(): void;
+  answer(found: TerminalFound): void;
+  /** Fails this one, and leaves its ring out until it changes. */
+  giveUp(): void;
+  /** Sends it to the worker that now runs. */
+  send(): void;
+}
 
 export function createTerminalSearch(d: {
   /** The bundle beside the engine's own. */
@@ -81,31 +95,46 @@ export function createTerminalSearch(d: {
   /** The version of each ring whose lines the worker keeps, so it is copied over only after new output. */
   const sent = new Map<string, TerminalRing['version']>();
   const keyOf = (session: string, part: RingPart) => `${part}\0${session}`;
-  const waiting = new Map<number, (found: TerminalFound) => void>();
+  const waiting = new Map<number, Waiting>();
+  /** The version of each ring that ran out of time or ended the worker: it is left out until it changes. */
+  const failing = new Map<string, TerminalRing['version']>();
   /** The last search of each person that the worker has or will get. One at a time, so nobody fills it alone. */
   const turns = new Map<string, Promise<TerminalFound>>();
   const nothing = { matches: [], more: false };
 
-  function stop() {
+  function end() {
     clearTimeout(idle);
     const old = worker;
     worker = undefined;
     sent.clear();
     void old?.terminate();
-    for (const answer of [...waiting.values()]) answer(null);
+  }
+  function stop() {
+    end();
+    for (const { answer } of [...waiting.values()]) answer(null);
   }
   /** The worker's own error can quote the output, so only that it failed is passed on. */
   function broke(of: LinesWorker) {
     if (worker !== of) return;
     d.failed();
-    stop();
+    const at = [...waiting.values()].find((job) => job.begun);
+    if (at) replace(at);
+    else stop();
+  }
+  /** Only the terminal the worker was on fails: the others that wait go to a new worker. */
+  function replace(on: Waiting) {
+    end();
+    on.giveUp();
+    for (const other of [...waiting.values()]) other.send();
   }
   function running() {
     if (worker) return worker;
     const made = start(d.entry);
     made.on('message', (message) => {
       if (worker !== made) return;
-      waiting.get(message.id)?.('failed' in message ? null : message);
+      const to = waiting.get(message.id);
+      if ('begun' in message) to?.begin();
+      else to?.answer('failed' in message ? null : message);
     });
     made.on('error', () => broke(made));
     made.on('exit', () => broke(made));
@@ -119,11 +148,13 @@ export function createTerminalSearch(d: {
     query: Parameters<TerminalSearch['search']>[2],
   ): Promise<TerminalFound> {
     if (closed) return Promise.resolve(null);
+    const part = ring.part ?? 'all';
+    const key = keyOf(session, part);
+    const { version } = ring;
+    if (failing.get(key) === version) return Promise.resolve(null);
     clearTimeout(idle);
     return new Promise((resolve) => {
       const id = ++next;
-      const part = ring.part ?? 'all';
-      const key = keyOf(session, part);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const answer = (found: TerminalFound) => {
         if (!waiting.delete(id)) return;
@@ -135,27 +166,47 @@ export function createTerminalSearch(d: {
         }
         resolve(found);
       };
-      waiting.set(id, answer);
-      try {
-        const to = running();
-        const { version } = ring;
-        const fresh = sent.get(key) !== version;
-        to.postMessage({
-          type: 'search',
-          id,
-          session,
-          part,
-          ...(fresh ? { ring: ring.segments() } : {}),
-          ...query,
-        });
-        sent.set(key, version);
-        timer = setTimeout(() => {
-          if (worker === to) broke(to);
-        }, ANSWER_MS);
-      } catch {
-        d.failed();
-        answer(null);
-      }
+      const limit = (ms: number, over: () => void) => {
+        clearTimeout(timer);
+        timer = setTimeout(over, ms);
+      };
+      const send = () => {
+        job.begun = false;
+        try {
+          const to = running();
+          const fresh = sent.get(key) !== version;
+          to.postMessage({
+            type: 'search',
+            id,
+            session,
+            part,
+            ...(fresh ? { ring: ring.segments() } : {}),
+            ...query,
+          });
+          sent.set(key, version);
+          limit(ANSWER_MS, () => broke(to));
+        } catch {
+          d.failed();
+          answer(null);
+        }
+      };
+      const job: Waiting = {
+        begin: () => {
+          job.begun = true;
+          limit(TERMINAL_MS, () => {
+            d.failed();
+            replace(job);
+          });
+        },
+        answer,
+        giveUp: () => {
+          failing.set(key, version);
+          answer(null);
+        },
+        send,
+      };
+      waiting.set(id, job);
+      send();
     });
   }
 
@@ -183,6 +234,7 @@ export function createTerminalSearch(d: {
       return found;
     },
     forget(session) {
+      for (const part of ['all', 'launch'] as const) failing.delete(keyOf(session, part));
       const kept = (['all', 'launch'] as const).filter((part) => sent.delete(keyOf(session, part)));
       if (kept.length) worker?.postMessage({ type: 'forget', session });
     },

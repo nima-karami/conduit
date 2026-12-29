@@ -1,4 +1,5 @@
-import { FIND_LIMITS } from '@conduit/workspace/contracts/find';
+import { FIND_LIMITS, terminalRowLines } from '@conduit/workspace/contracts/find';
+import { Terminal } from '@xterm/headless';
 import { expect, it } from 'vitest';
 import { matchLines, terminalLines } from './terminal-lines';
 import { createLinesHandler, type FromLinesWorker } from './terminal-lines-worker';
@@ -85,7 +86,9 @@ it.each([
 ])('says whether there is more to a terminal than was searched: %s', async (_, count, more) => {
   const data = Array.from({ length: count }, (_, i) => `line ${i}`).join('\r\n');
   const replies: FromLinesWorker[] = [];
-  const handle = createLinesHandler((message) => replies.push(message));
+  const handle = createLinesHandler((message) => {
+    if (!('begun' in message)) replies.push(message);
+  });
   // Four million cells: 1000 rows of 4000 columns above the screen.
   const ring = [{ data, geometry: { cols: 4000, rows: 24 } }];
   await handle({ type: 'search', id: 1, session: 'a', ring, term: 'nowhere' });
@@ -104,4 +107,28 @@ it('forgets the rows that fell out before the pane was emptied', async () => {
     { data: '\r\nafter', clear: true as const },
   ];
   expect((await terminalLines(ring)).lost).toBe(false);
+});
+
+/** The sequences that xterm does a step for with every one of their count. */
+const COUNTED = [...'bLMSTIZ'];
+const screen = { cols: 80, rows: 24 };
+
+it.each(COUNTED)(
+  'takes no longer for a larger count than the screen can use: %s',
+  async (final) => {
+    const start = performance.now();
+    await terminalLines([{ data: `abc\x1b[100000000${final}`.repeat(20), geometry: screen }]);
+    expect(performance.now() - start).toBeLessThan(1500);
+  },
+);
+
+it.each(COUNTED)('shows what xterm shows for a count of four digits: %s', async (final) => {
+  // Within the screen for a repeat, past it for the rest.
+  const count = final === 'b' ? 1900 : 2000;
+  const data = `one\r\ntwo\r\nthree\x1b[2;2H\x1b[${count}${final}end`;
+  const terminal = new Terminal({ ...screen, allowProposedApi: true });
+  await new Promise<void>((done) => terminal.write(data, done));
+  const shown = terminalRowLines(terminal.buffer.active).map((line) => line.text);
+  while (shown.length && !shown[shown.length - 1]) shown.pop();
+  expect(await linesOf([{ data, geometry: screen }])).toEqual(shown);
 });

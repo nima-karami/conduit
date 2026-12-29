@@ -97,9 +97,9 @@ it('leaves room for others while one person searches from many devices', async (
   const asked = clients.flatMap(({ ask }) => ask());
   await vi.waitFor(() => expect(clients.reduce((n, c) => n + refused(c), 0)).toBe(1));
   expect(workers.made).toBe(1);
-  const eva = open(roots, 'eva');
-  clients.push(eva);
-  void eva.ask();
+  const here = open(roots);
+  clients.push(here);
+  void here.ask();
   await vi.waitFor(() => expect(workers.made).toBe(2));
   expect(workers.most).toBe(2);
   await Promise.all(asked);
@@ -118,14 +118,14 @@ it('lets separate Desktop windows search concurrently', async () => {
     );
 });
 
-it('gives a free place to the next person who has none', async () => {
+it('gives the worker of those elsewhere to each person in turn', async () => {
   const [one, two, three, four] = folders(4);
   const reached = () => new Promise((resolve) => setTimeout(resolve, 200));
   const asked: Promise<unknown>[] = [];
   for (const [root, who] of [
     [one, 'ben'],
-    [two, 'eva'],
-    [three, 'ben'],
+    [two, 'ben'],
+    [three, 'eva'],
     [four, 'zoe'],
   ]) {
     const client = open([root], who);
@@ -133,10 +133,12 @@ it('gives a free place to the next person who has none', async () => {
     asked.push(...client.ask().map((asking) => Promise.resolve(asking)));
     await reached();
   }
-  expect(searched).toEqual([one, two]);
+  expect(searched).toEqual([one]);
+  answers[0]({ files: [], truncated: false });
+  await vi.waitFor(() => expect(searched).toEqual([one, three]));
   answers[1]({ files: [], truncated: false });
-  await vi.waitFor(() => expect(searched).toEqual([one, two, four]));
-  expect(workers.alive).toBe(2);
+  await vi.waitFor(() => expect(searched).toEqual([one, three, two]));
+  expect(workers.most).toBe(1);
   await Promise.all(asked);
 });
 
@@ -154,11 +156,11 @@ it('searches all folders of a large project, one after the other', async () => {
   expect(workers.most).toBe(1);
 });
 
-it('holds everyone together to two at a time, and refuses more than may wait', async () => {
+it('holds everyone elsewhere to one at a time, and refuses more than may wait', async () => {
   const roots = folders(1);
-  clients = Array.from({ length: 11 }, (_, i) => open(roots, `person ${i}`));
+  clients = Array.from({ length: 10 }, (_, i) => open(roots, `person ${i}`));
   const asked = clients.flatMap(({ ask }) => ask());
   await vi.waitFor(() => expect(clients.reduce((n, c) => n + refused(c), 0)).toBe(1));
-  expect(workers.most).toBe(2);
+  expect(workers.most).toBe(1);
   await Promise.all(asked);
 });

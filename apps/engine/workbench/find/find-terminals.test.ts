@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads';
 import type { FindReply } from '@conduit/workspace/contracts/find';
 import type { SessionView } from '@conduit/workspace/contracts/server-protocol';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -418,6 +419,14 @@ it.each([
   ['new output comes', false, (run) => run.scrollback.record('a', 'needle new\r\n')],
   ['another person clears the terminal', true, (run) => run.scrollback.cleared('a', 'from:sam')],
   ['the agent is started again, here', true, (run) => run.scrollback.launchStarted('a', 2)],
+  [
+    'another person loses their mark',
+    true,
+    (run) => {
+      run.scrollback.cleared('a', 'from:sam');
+      run.scrollback.keepCleared('from:sam', () => false);
+    },
+  ],
 ] satisfies [string, boolean, Parameters<typeof between>[1]][])(
   'sends the waiting hits when %s',
   async (_, local, change) => {
@@ -558,3 +567,63 @@ it.each([true, false])(
       expect(await after.found(1, asker)).toEqual(['needle live', 'needle of this launch']);
   },
 );
+
+/** A worker thread that never gets to the end of the terminal `stuck`, and answers the others at once. */
+const STUCK_ON_ONE = `
+  const { parentPort } = require('node:worker_threads');
+  parentPort.on('message', ({ type, id, session }) => {
+    if (type !== 'search') return;
+    parentPort.postMessage({ id, begun: true });
+    while (session === 'stuck');
+    if (session === 'ends') throw new Error('gone');
+    parentPort.postMessage({ id, matches: [], more: false });
+  });
+`;
+
+it('fails only the terminal that takes longer than its time, and leaves it out until new output', async () => {
+  let started = 0;
+  const search = createTerminalSearch({
+    entry: STUCK_ON_ONE,
+    start: (code) => {
+      started += 1;
+      return new Worker(code, { eval: true }) as LinesWorker;
+    },
+    failed: () => {},
+  });
+  const query = { term: 'x' };
+  const none = { matches: [], more: false };
+  try {
+    const from = performance.now();
+    const stuck = search.search('stuck', ring(1, 'x'), query);
+    const waiting = search.search('a', ring(1, 'x'), query);
+    expect(await stuck).toBeNull();
+    expect(await waiting).toMatchObject(none);
+    expect(performance.now() - from).toBeLessThan(3000);
+    expect(started).toBe(2);
+    expect(await search.search('stuck', ring(1, 'x'), query)).toBeNull();
+    expect(await search.search('a', ring(1, 'x'), query)).toMatchObject(none);
+    expect(started).toBe(2);
+    // New output: it is tried again.
+    expect(await search.search('stuck', ring(2, 'x'), query)).toBeNull();
+    expect(await search.search('a', ring(1, 'x'), query)).toMatchObject(none);
+    expect(started).toBe(3);
+  } finally {
+    search.close();
+  }
+}, 20_000);
+
+it('sends the others that wait to a new worker when one terminal ends it', async () => {
+  const search = createTerminalSearch({
+    entry: STUCK_ON_ONE,
+    start: (code) => new Worker(code, { eval: true }) as LinesWorker,
+    failed: () => {},
+  });
+  try {
+    const ends = search.search('ends', ring(1, 'x'), { term: 'x' });
+    const waiting = search.search('a', ring(1, 'x'), { term: 'x' });
+    expect(await ends).toBeNull();
+    expect(await waiting).toMatchObject({ matches: [] });
+  } finally {
+    search.close();
+  }
+}, 20_000);

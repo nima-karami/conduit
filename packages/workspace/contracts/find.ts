@@ -12,6 +12,8 @@ export const FIND_LIMITS = {
   /** Bytes of one answer. Calls don't take turns with other messages, so a clicked file would wait behind a large one. */
   part: 64 * 1024,
   term: 1000,
+  /** Characters of a term that file names are matched against; the rest is cut off. */
+  name: 256,
   /** The longest path Windows takes. */
   path: 32768,
   session: 128,

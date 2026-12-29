@@ -18,6 +18,8 @@ export type ToLinesWorker =
       matchCase?: boolean;
     };
 export type FromLinesWorker =
+  /** The search of `id` has begun, which starts its time. */
+  | { id: number; begun: true }
   | { id: number; matches: TerminalMatch[]; more: boolean }
   | { id: number; failed: true };
 
@@ -32,6 +34,7 @@ export function createLinesHandler(reply: (message: FromLinesWorker) => void) {
     }
     const { id, session, part = 'all', ring, windowsPty, term, matchCase } = message;
     const key = `${part}\0${session}`;
+    reply({ id, begun: true });
     try {
       if (ring) kept.set(key, await terminalLines(ring, windowsPty));
       const held = kept.get(key);
