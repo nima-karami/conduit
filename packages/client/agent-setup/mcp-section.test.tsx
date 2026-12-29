@@ -72,9 +72,8 @@ afterEach(async () => {
 
 function props(over: Partial<McpSectionProps> = {}): McpSectionProps {
   return {
-    tab: 'settings',
+    tab: 'roles',
     onTabChange: () => {},
-    settings: <p>settings panel</p>,
     serverConnected: true,
     sessions: [{ id: 's1', name: 'Lane one' } as never],
     activityScope: {},
@@ -94,32 +93,24 @@ async function render(p: McpSectionProps) {
 }
 const tabs = () => [...host.querySelectorAll<HTMLElement>('[role="tab"]')];
 
-it('renders five tabs in order and selects the given one', async () => {
+it('renders four tabs in order and selects the given one', async () => {
   await render(props({ tab: 'agents' }));
-  expect(tabs().map((t) => t.textContent)).toEqual([
-    'Settings',
-    'Roles',
-    'Agents',
-    'Grants',
-    'Activity',
-  ]);
+  expect(tabs().map((t) => t.textContent)).toEqual(['Roles', 'Agents', 'Grants', 'Activity']);
   expect(tabs().map((t) => t.getAttribute('aria-selected'))).toEqual([
-    'false',
     'false',
     'true',
     'false',
     'false',
   ]);
-  expect(host.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('MCP sections');
+  expect(host.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe(
+    'Permissions sections',
+  );
   expect(host.querySelector('[role="tabpanel"]')?.textContent).toBe('agents panel');
 });
 
-it('renders the MCP title without explaining it, and a selected underline tab', async () => {
+it('leaves the page’s heading to the page, and marks the selected underline tab', async () => {
   await render(props({ tab: 'roles' }));
-  const heading = host.querySelector('h2');
-  expect(heading?.textContent).toBe('MCP');
-  expect(heading?.tagName).toBe('H2');
-  expect(host.querySelector('.mcp-section__head')?.textContent).toBe('MCP');
+  expect(host.querySelector('h1, h2')).toBeNull();
   const selected = tabs().filter((t) => t.getAttribute('aria-selected') === 'true');
   expect(selected.map((t) => t.textContent)).toEqual(['Roles']);
   expect(selected[0].className).toContain('segmented__option--on');
@@ -132,14 +123,13 @@ it('ArrowRight, End and Home move the selected tab', async () => {
     act(async () => {
       tabs()[index].dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
     });
-  await key(1, 'ArrowRight');
+  await key(0, 'ArrowRight');
   expect(onTabChange).toHaveBeenLastCalledWith('agents');
-  await key(1, 'End');
+  await key(0, 'End');
   expect(onTabChange).toHaveBeenLastCalledWith('activity');
-  await key(1, 'Home');
-  expect(onTabChange).toHaveBeenLastCalledWith('settings');
-  await key(1, 'ArrowLeft');
-  expect(onTabChange).toHaveBeenLastCalledWith('settings');
+  await render(props({ tab: 'activity', onTabChange }));
+  await key(3, 'Home');
+  expect(onTabChange).toHaveBeenLastCalledWith('roles');
 });
 
 it('Activity panel passes the scope and remounts when it changes', async () => {

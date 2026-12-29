@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { CONDUIT_NETWORK_SCENES } from '../e2e/visual/conduit-network-scenes.mjs';
 import { NETWORK_SCENES } from '../e2e/visual/network-scenes.mjs';
+import { SETTINGS_SCENES } from '../e2e/visual/settings-scenes.mjs';
 import { LOADING_SCENES, MAC_APP_SCENES } from '../e2e/visual/shoot-selection.mjs';
 
 const repo = join(__dirname, '../..');
@@ -20,11 +21,12 @@ function sceneNames() {
     ...LOADING_SCENES,
     ...Object.keys(CONDUIT_NETWORK_SCENES),
     ...Object.keys(NETWORK_SCENES),
+    ...Object.keys(SETTINGS_SCENES),
     ...(shoot.includes("await shot('empty')") ? ['empty'] : []),
   ]);
 }
 
-function checkReferences(root: string, scenes: ReadonlySet<string>) {
+function checkReferences(root: string, scenes: ReadonlySet<string>, named = /./) {
   let files: import('node:fs').Dirent[];
   try {
     files = readdirSync(root, { recursive: true, withFileTypes: true });
@@ -33,7 +35,7 @@ function checkReferences(root: string, scenes: ReadonlySet<string>) {
     throw error;
   }
   const missing = files
-    .filter((entry) => entry.isFile() && /\.png$/i.test(entry.name))
+    .filter((entry) => entry.isFile() && /\.png$/i.test(entry.name) && named.test(entry.name))
     .filter((entry) => !scenes.has(entry.name.slice(0, -4)))
     .map((entry) => join(entry.parentPath, entry.name))
     .sort();
@@ -51,6 +53,20 @@ it('has a screenshot scene for every design reference', () => {
   const reference = join(repo, 'docs/design/reference');
   expect(readdirSync(reference)).toContain('conduit-network');
   checkReferences(reference, scenes);
+});
+
+it('has a screenshot scene for every Settings picture of the approved look', () => {
+  const reference = join(repo, 'design/reference/liquid-night');
+  expect(readdirSync(reference)).toContain('settings-general.png');
+  checkReferences(reference, sceneNames(), /^settings-/);
+});
+
+it('assigns each pending Settings scene to a slice of the plan', () => {
+  const plan = readFileSync(join(repo, 'docs/plans/2026-12-29-settings.plan.md'), 'utf8');
+  const slices = new Set(plan.split('\n').flatMap((line) => line.match(/^\| (\d+) \|/)?.[1] ?? []));
+  for (const [id, scene] of Object.entries(SETTINGS_SCENES)) {
+    if (scene.pending) expect(slices.has(scene.pending), id).toBe(true);
+  }
 });
 
 it('reports an unmatched reference and accepts a matching scene or missing directory', () => {

@@ -133,8 +133,8 @@ async function mount(
               agents={[]}
               phone={phone}
               initialMachineId={initialMachineId}
-              initialTab={initialMachineId ? 'mcp' : undefined}
-              initialMcpTab={initialMachineId ? 'agents' : undefined}
+              initialTab={initialMachineId ? 'permissions' : undefined}
+              initialPermissionsTab={initialMachineId ? 'agents' : undefined}
               missingServerKeys={missingServerKeys}
               serverConnected={serverConnected}
               onClose={onClose}
@@ -157,14 +157,17 @@ const button = (name: string) =>
     (item) => item.textContent === name,
   );
 
-async function chooseLaptop() {
-  await act(async () => document.querySelector<HTMLButtonElement>('[role="combobox"]')?.click());
+const picker = () => document.querySelector<HTMLButtonElement>('[aria-label="Settings machine"]');
+async function choose(name: string) {
+  await act(async () => picker()?.click());
   await act(async () =>
-    [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
-      .find((item) => item.textContent?.includes('Laptop'))
+    [...document.querySelectorAll<HTMLElement>('.ctxmenu__item')]
+      .find((item) => item.textContent?.includes(name))
       ?.click(),
   );
 }
+const chooseLaptop = () => choose('Laptop');
+const heading = () => document.querySelector('h1')?.textContent;
 
 describe('SettingsPage shell', () => {
   it.each([false, true])(
@@ -180,9 +183,10 @@ describe('SettingsPage shell', () => {
           return label === 'Relaunch unfinished sessions on startup';
         });
       await mount(() => {}, [], undefined, false, true);
+      await act(async () => button('Machine')?.click());
       expect(relaunch()?.disabled).toBe(!local);
       await chooseLaptop();
-      expect(document.querySelector('h1')?.textContent).toBe('General on Laptop');
+      expect(heading()).toBe('Laptop');
       expect(relaunch()?.disabled).toBe(local);
     },
   );
@@ -230,7 +234,7 @@ describe('SettingsPage shell', () => {
     expect([nav()?.hidden, pane()?.hidden, up()]).toEqual([false, true, null]);
     await act(async () => button('General')?.click());
     expect([nav()?.hidden, pane()?.hidden]).toEqual([true, false]);
-    expect(document.activeElement).toBe(up());
+    expect(document.activeElement).toBe(document.querySelector('h1'));
     await act(async () => up()?.click());
     expect([nav()?.hidden, pane()?.hidden]).toEqual([false, true]);
     await act(async () => button('Appearance')?.click());
@@ -252,6 +256,7 @@ describe('SettingsPage shell', () => {
 
   it('disables the default terminal while the older server omits the setting', async () => {
     await mount(() => {}, ['defaultAgentId']);
+    await act(async () => button('Machine')?.click());
     expect(
       document.querySelector<HTMLButtonElement>('[aria-label="Default terminal"]')?.disabled,
     ).toBe(true);
@@ -267,20 +272,13 @@ describe('SettingsPage shell', () => {
   it('keeps the page of a machine that is no longer there, and nothing on it works', async () => {
     rows.push({ id: 'laptop', name: 'Laptop' });
     await mount(() => {});
-    const picker = document.querySelector<HTMLButtonElement>('[role="combobox"]');
-    await act(async () => picker?.click());
-    const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
-      (item) => item.textContent?.includes('Laptop'),
-    );
-    await act(async () => option?.click());
-    expect(document.querySelector('h1')?.textContent).toBe('General on Laptop');
-    expect(
-      [...document.querySelectorAll('.settings__navitem')].map((item) => item.textContent),
-    ).toEqual(expect.arrayContaining(['General', 'Agents and launchers', 'Usage limits', 'MCP']));
+    await chooseLaptop();
+    expect(heading()).toBe('Laptop');
+    expect(navItems()).toEqual(expect.arrayContaining(['Machine', 'Agents', 'Permissions']));
     expect(document.body.textContent).not.toContain('Reset all');
     rows.length = 0;
     await mount(() => {});
-    expect(document.querySelector('h1')?.textContent).toBe('General on Laptop');
+    expect(heading()).toBe('Laptop');
     expect(document.querySelector('.settings-machine-state')?.textContent).toBe(
       'Laptop isn’t available any more.',
     );
@@ -288,7 +286,7 @@ describe('SettingsPage shell', () => {
       document.querySelectorAll('.settings__pane :is(button, input, select):not([hidden] *)'),
     ).toHaveLength(0);
     expect(document.body.textContent).not.toContain('Reset all');
-    expect(document.querySelector('[role="combobox"]')?.textContent).toBe('Laptop');
+    expect(picker()?.textContent).toContain('Laptop');
 
     rows.push({ id: 'laptop', name: 'Laptop' });
     await mount(() => {});
@@ -299,12 +297,8 @@ describe('SettingsPage shell', () => {
 
     rows.length = 0;
     await mount(() => {});
-    await act(async () => document.querySelector<HTMLButtonElement>('[role="combobox"]')?.click());
-    await act(async () =>
-      [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
-        .find((item) => item.textContent === 'This computer')
-        ?.click(),
-    );
+    await choose('This computer');
+    await act(async () => button('General')?.click());
     expect(document.body.textContent).toContain('Reset all');
   });
 
@@ -328,17 +322,12 @@ describe('SettingsPage shell', () => {
   it('asks before leaving an edited machine file and preserves it on Cancel', async () => {
     rows.push({ id: 'laptop', name: 'Laptop' });
     await mount(() => {});
-    await act(async () => document.querySelector<HTMLButtonElement>('[role="combobox"]')?.click());
-    await act(async () =>
-      [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
-        .find((item) => item.textContent?.includes('Laptop'))
-        ?.click(),
-    );
+    await chooseLaptop();
     const tab = (name: string) =>
       [...document.querySelectorAll<HTMLButtonElement>('.settings__navitem')].find(
         (item) => item.textContent === name,
       );
-    await act(async () => tab('Agents and launchers')?.click());
+    await act(async () => tab('Agents')?.click());
     const editor = document.querySelector<HTMLTextAreaElement>('textarea');
     if (!editor) throw new Error('Expected the agents.json editor');
     await act(async () => {
@@ -348,7 +337,7 @@ describe('SettingsPage shell', () => {
       );
       editor.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await act(async () => tab('Usage limits')?.click());
+    await act(async () => tab('Machine')?.click());
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
       'Discard unsaved changes?',
     );
@@ -364,7 +353,7 @@ describe('SettingsPage shell', () => {
         .find((item) => item.textContent === 'Discard changes')
         ?.click(),
     );
-    expect(document.querySelector('h1')?.textContent).toBe('General on Laptop');
+    expect(heading()).toBe('General');
   });
 
   it('keeps what was typed when the machine goes away and comes back', async () => {
@@ -385,7 +374,7 @@ describe('SettingsPage shell', () => {
     });
     rows.length = 0;
     await mount(close);
-    expect(document.activeElement?.textContent).toBe('General on Laptop');
+    expect(document.activeElement?.textContent).toBe('Laptop');
     await act(async () => back()?.click());
     expect(close).not.toHaveBeenCalled();
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
@@ -404,7 +393,7 @@ describe('SettingsPage shell', () => {
     await chooseLaptop();
     await act(async () =>
       [...document.querySelectorAll<HTMLButtonElement>('.settings__navitem')]
-        .find((item) => item.textContent === 'Agents and launchers')
+        .find((item) => item.textContent === 'Agents')
         ?.click(),
     );
     const editor = () => document.querySelector('textarea');
@@ -431,7 +420,7 @@ describe('SettingsPage shell', () => {
         saved = resolve;
       });
       await mount(close);
-      await act(async () => button('Agents and launchers')?.click());
+      await act(async () => button('Agents')?.click());
       const editor = document.querySelector('textarea');
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
@@ -458,12 +447,12 @@ describe('SettingsPage shell', () => {
     });
 
     it('opens the section that was asked for, with the focus on it', async () => {
-      const section = () => button('Usage limits');
+      const section = () => button('Machine');
       const { finish } = await leaveWhileSaving(section);
       await finish();
       expect(question()).toBeNull();
-      expect(document.querySelector('.settings__head h1')?.textContent).toBe('Usage limits');
-      expect(document.activeElement).toBe(section());
+      expect(document.querySelector('.settings__head h1')?.textContent).toBe('This computer');
+      expect(document.activeElement).toBe(document.querySelector('.settings__head h1'));
     });
 
     it('still asks when the file could not be saved', async () => {
@@ -541,10 +530,10 @@ describe('workbench behind Settings', () => {
   });
 });
 
-it('opens MCP Agents for the machine supplied by the Permissions button', async () => {
+it('opens Permissions at Agents for the machine supplied by the Permissions button', async () => {
   rows.push({ id: 'laptop', name: 'Laptop' });
   await mount(vi.fn(), undefined, 'laptop');
-  expect(document.querySelector('h1')?.textContent).toBe('MCP on Laptop');
+  expect(document.querySelector('h1')?.textContent).toBe('Permissions on Laptop');
   expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Agents');
 });
 
@@ -559,10 +548,10 @@ describe('what belongs to the computer itself', () => {
     desktop.current = inDesktop;
     await mount(() => {});
     expect(document.body.textContent?.includes(FROM_THE_OS)).toBe(inDesktop);
-    expect(document.body.textContent?.includes('Copy diagnostics')).toBe(inDesktop);
     await open('Appearance');
     expect(document.body.textContent).toContain('Reduce motion');
     await open('About');
+    expect(document.body.textContent?.includes('Copy diagnostics')).toBe(inDesktop);
     expect(document.body.textContent?.includes('Recent log')).toBe(inDesktop);
     expect(document.body.textContent).toContain('Updates');
   });
@@ -576,7 +565,7 @@ const navigate = (name: string) =>
       .find((item) => item.textContent === name)
       ?.click(),
   );
-const picked = () => document.querySelector('[aria-label="Settings machine"]')?.textContent;
+const picked = () => picker()?.textContent;
 async function typeInFile(value: string) {
   const editor = document.querySelector<HTMLTextAreaElement>('textarea');
   if (!editor) throw new Error('Expected the agents.json editor');
@@ -592,24 +581,23 @@ async function typeInFile(value: string) {
 
 it('edits agents.json on this computer', async () => {
   await mount(() => {});
-  expect(navItems()).toEqual(expect.arrayContaining(['Agents and launchers', 'Usage limits']));
-  await navigate('Agents and launchers');
+  await navigate('Agents');
   expect(document.querySelector('textarea')?.disabled).toBe(false);
   await typeInFile('{"mine":1}');
   await act(async () => button('Save')?.click());
   expect(files.on).toEqual([
     [null, { op: 'file.get', file: 'agents' }],
+    [null, { op: 'file.get', file: 'limits' }],
     [null, { op: 'file.set', file: 'agents', baseRev: 'one', text: '{"mine":1}' }],
   ]);
   expect(button('Add')).toBeDefined();
-  await navigate('Usage limits');
-  expect(files.on.at(-1)).toEqual([null, { op: 'file.get', file: 'limits' }]);
+  expect(files.on).toContainEqual([null, { op: 'file.get', file: 'limits' }]);
 });
 
 it('a stale save on this computer shows the conflict', async () => {
   files.stale = true;
   await mount(() => {});
-  await navigate('Agents and launchers');
+  await navigate('Agents');
   const editor = await typeInFile('{"mine":2}');
   await act(async () => button('Save')?.click());
   const conflict = document.querySelector('.settings-conflict');
@@ -628,35 +616,29 @@ describe('in a browser', () => {
   });
   afterEach(() => dispose());
 
-  it('browser opens on the first online own machine', async () => {
+  it('opens on no machine, and shows one’s pages once it is picked', async () => {
     rows.push({ id: 'off', name: 'Server', online: false }, { id: 'laptop', name: 'Laptop' });
     await mount(() => {});
-    expect(picked()).toBe('Laptop');
-    expect(document.querySelector('h1')?.textContent).toBe('General on Laptop');
-    expect(navItems()).toEqual([
-      'Account',
-      'Network',
-      'General',
-      'Agents and launchers',
-      'Usage limits',
-      'MCP',
-      'Library',
-      'Appearance',
-      'Shortcuts',
-      'About',
-    ]);
+    expect(picked()).toBe('Pick a machine');
+    expect(heading()).toBe('General');
+    const own = ['Account', 'Network', 'General', 'Appearance', 'Shortcuts', 'Library', 'About'];
+    expect(navItems()).toEqual(own);
+    await chooseLaptop();
+    expect(picked()).toContain('Laptop');
+    expect(heading()).toBe('Laptop');
+    expect(navItems()).toEqual([...own, 'Machine', 'Agents', 'Permissions']);
     await navigate('Appearance');
     // A page that isn’t about a machine names no machine.
-    expect(document.querySelector('h1')?.textContent).toBe('Appearance');
-    expect(picked()).toBe('Laptop');
+    expect(heading()).toBe('Appearance');
+    expect(picked()).toContain('Laptop');
   });
 
-  it('a machine that comes online later doesn’t move the pick', async () => {
-    rows.push({ id: 'off', name: 'Server', online: false }, { id: 'laptop', name: 'Laptop' });
+  it('a machine that comes online later is not picked for anybody', async () => {
+    rows.push({ id: 'laptop', name: 'Laptop', online: false });
     await mount(() => {});
     rows[0].online = true;
     await mount(() => {});
-    expect(picked()).toBe('Laptop');
+    expect(picked()).toBe('Pick a machine');
   });
 });
 

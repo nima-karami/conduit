@@ -76,7 +76,7 @@ const LOADS = {
       await openAccountSettings(page);
       await page
         .getByRole('region', { name: 'Settings', exact: true })
-        .getByRole('button', { name: 'MCP', exact: true })
+        .getByRole('button', { name: 'Permissions', exact: true })
         .click();
       await page.getByRole('tab', { name: 'Roles', exact: true }).click();
     },

@@ -137,7 +137,7 @@ export function ShortcutsTab({
           {SHORTCUT_ACTIONS.filter((s) => s.group === g).map((s) => {
             const conflicts = findConflicts(s.id, overrides, monacoDefaults);
             return (
-              <div className="shortcuts__row" key={s.id}>
+              <div className="shortcuts__row" key={s.id} data-setting={s.description} tabIndex={-1}>
                 <span className="shortcuts__desc">
                   {s.description}
                   {s.id === 'navFocusTerminal' && (

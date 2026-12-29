@@ -17,7 +17,7 @@ const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
 type OnAct = (req: ProjectSetupRequest) => Promise<ProjectSetupResult | null>;
 
-/** The project section of Settings → MCP (spec 2026-10-27-conduit-mcp-install §8). */
+/** The project section of Settings → Agents (spec 2026-10-27-conduit-mcp-install §8). */
 export function McpProjectEntries({
   status,
   projectPath,

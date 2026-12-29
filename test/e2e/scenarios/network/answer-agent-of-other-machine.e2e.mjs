@@ -57,11 +57,11 @@ async function allowTerminals(peer, sessionId) {
   assert(saved.reply?.result?.ok, JSON.stringify(saved.reply));
 }
 
-/** The owner's way to a machine's rule: Settings › MCP › Agents. */
+/** The owner's way to a machine's rule: Settings › Permissions › Agents. */
 async function machineRule(page, name) {
   await openAccountSettings(page);
   const settings = page.getByRole('region', { name: 'Settings', exact: true });
-  await click(page, settings.getByRole('button', { name: 'MCP', exact: true }));
+  await click(page, settings.getByRole('button', { name: 'Permissions', exact: true }));
   await click(page, settings.getByRole('tab', { name: 'Agents', exact: true }));
   await click(page, settings.getByRole('rowheader', { name, exact: true }));
   const drawer = settings.locator('aside.permissions-drawer');

@@ -17,7 +17,7 @@ export interface PermissionsDrawerProps {
   children: ReactNode;
 }
 
-/** The side panel of MCP › Roles and Agents: header and footer stay put, only the body scrolls. */
+/** The side panel of Permissions › Roles and Agents: header and footer stay put, only the body scrolls. */
 export function PermissionsDrawer({
   title,
   badge,

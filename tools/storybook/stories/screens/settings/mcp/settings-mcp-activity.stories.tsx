@@ -11,12 +11,12 @@ import { screenStory } from '../../../../lib/screen-story';
 
 const meta = {
   component: App,
-  title: 'Screens/Settings MCP activity',
+  title: 'Screens/Settings permissions activity',
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof App>;
 export default meta;
 
-const open = [openSettings('MCP', 'Activity')];
+const open = [openSettings('Permissions', 'Activity')];
 
 export const Populated = screenStory('settings-mcp-activity/populated', {
   host: settingsHost({ bridge: mcpBridge, activity: [catalogueActivity] }),

@@ -90,14 +90,14 @@ export function cliRecords(dir, label, kind) {
   return lines.map((l) => JSON.parse(l)).filter((r) => r.kind === kind);
 }
 
-/** Settings from the footer, then its MCP tab. */
+/** Settings from the footer, then its Agents page. */
 export async function openMcpSettings(page) {
   await openAccountSettings(page);
-  await page.locator('.settings__navitem', { hasText: 'MCP' }).click();
+  await page.locator('.settings__navitem', { hasText: 'Agents' }).click();
   await page.getByRole('region', { name: 'Agent setup' }).waitFor({ timeout: 10_000 });
 }
 
-/** The MCP tab's row for one CLI, by its display name. */
+/** The Agents page's row for one CLI, by its display name. */
 export const installRow = (page, name) => page.getByRole('group', { name, exact: true });
 
 export async function reviewCliSetup(page, row, name) {

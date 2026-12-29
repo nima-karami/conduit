@@ -12,6 +12,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Changed
 
+- Settings are sorted anew into **You**, **This app** and the machine you pick, with pages for **Machine**, **Agents** and **Permissions** in place of Agents and launchers, Usage limits and MCP. A search at the top finds a setting, also by its old name, and the Library page is in the list only while you are signed out.
 - After a crash or a restart of the computer, sessions that were running can start again by themselves: Claude Code and Codex continue their conversation, and a terminal opens empty in its folder. They come back one after another, the one on screen first, and wait for you. This is the setting **Relaunch unfinished sessions on startup**. It no longer runs the command of a terminal again, and it also works while Conduit stays open. A session that is lost again within 15 minutes waits until you start it.
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
 

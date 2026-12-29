@@ -1,5 +1,5 @@
 import type { Session } from '@conduit/workspace/types';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Segmented } from '../components/segmented';
 import { Waiting } from '../loading/loading';
 import { type ConduitMcpApi, useConduitMcp } from '../messages/use-conduit-mcp';
@@ -36,7 +36,6 @@ export interface McpSectionProps {
   spaceName?(id: string): string;
   onTabChange(tab: McpTabId): void;
   onOpenLibrary?(): void;
-  settings: ReactNode;
   serverConnected: boolean;
   sessions: Session[];
   exceptionSeed?: AssignmentExceptionSeed | null;
@@ -66,7 +65,6 @@ export function McpSection({
   spaceName,
   onTabChange,
   onOpenLibrary,
-  settings,
   serverConnected,
   sessions,
   exceptionSeed,
@@ -84,10 +82,7 @@ export function McpSection({
   const mcp = targetApi ?? localApi;
   const tabs = activityAvailable ? MCP_TAB_ORDER : MCP_TAB_ORDER.filter((id) => id !== 'activity');
   const policy = mcp.state?.policy;
-  const here = usePermissionMachines(
-    machineName === undefined && tab !== 'settings',
-    policy?.editToken,
-  );
+  const here = usePermissionMachines(machineName === undefined, policy?.editToken);
   const machines = controllers ?? here;
   const [failure, setFailure] = useState<string | null>(null);
   const retrying = useRef(false);
@@ -109,13 +104,6 @@ export function McpSection({
   useEffect(() => () => registerBack(null), [registerBack]);
   return (
     <div className="mcp-section">
-      <div className="mcp-section__head">
-        {!machineName && (
-          <h2 className="mcp-section__title" id={`${tabsId}-title`}>
-            {MCP_SECTION_STR.title}
-          </h2>
-        )}
-      </div>
       <Segmented
         variant="tabs"
         className="mcp-section__tabs"
@@ -165,7 +153,6 @@ export function McpSection({
             )}
           </>
         )}
-        {tab === 'settings' && settings}
         {tab === 'roles' && (policy || !policyProblem) && (
           <PermissionsRoles
             mcp={mcp}

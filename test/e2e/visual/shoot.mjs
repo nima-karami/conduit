@@ -30,6 +30,7 @@ import { THEMES as REGISTRY } from '../../../packages/workspace/themes/registry.
 import { evaluateMain } from '../main-process-patch.mjs';
 import { EXIT_NOT_RUN } from '../platform.mjs';
 import { ensureFixtureRepo } from './fixture-repo.mjs';
+import { captureSettings, SETTINGS_SCENES } from './settings-scenes.mjs';
 import { LOADING_SCENES, selectMacAppScenes, selectScenes } from './shoot-selection.mjs';
 
 // Some imported scenarios use launchApp's inherited environment.
@@ -206,7 +207,7 @@ async function captureLibrary(ctx, scene) {
   } else if (scene === 'settings-mcp-roles-library') {
     await button('Choose who reads it').click();
     await library.getByRole('checkbox', { name: 'Worker', exact: true }).check();
-    await settings.getByRole('button', { name: 'MCP', exact: true }).click();
+    await settings.getByRole('button', { name: 'Permissions', exact: true }).click();
     await settings.getByRole('tab', { name: 'Roles', exact: true }).click();
     const drawer = settings.getByRole('complementary', { name: 'Worker', exact: true });
     if (!(await drawer.isVisible())) await settings.getByRole('row', { name: /^Worker/ }).click();
@@ -604,33 +605,6 @@ const SCENES = {
   // Overlay scenes dismiss whatever the previous scene left open first: `click` here is a
   // synthetic .click(), which fires no mousedown, so a context menu or modal backdrop never
   // sees the outside-click that would close it and ends up stacked in the next shot.
-  async settings({ page, click, clickText, dismiss, shot, nap }) {
-    await dismiss();
-    await click('.footbtn');
-    await nap(1500);
-    await shot('settings-general');
-    await clickText('.settings__navitem', 'Appearance');
-    await nap(1500);
-    await shot('settings-appearance');
-    // Sixteen controls in six sections do not fit any window, so the tail of the taxonomy
-    // (Editor & code, Explorer, Session cards) is only evidenced by scrolling to it.
-    await page.evaluate(() => {
-      const pane = document.querySelector('.settings__pane');
-      if (pane) pane.scrollTop = pane.scrollHeight;
-    });
-    await nap(800);
-    await shot('settings-appearance-end');
-    await clickText('.settings__navitem', 'MCP');
-    await nap(1500);
-    await shot('settings-mcp');
-    await clickText('.settings__navitem', 'About');
-    await nap(1000);
-    await shot('settings-about');
-    await clickText('.settings__navitem', 'Release notes');
-    await nap(1500);
-    await shot('settings-release-notes');
-  },
-
   // The app over each background: the scene, or its still picture where there is no GPU.
   async 'background-mist'(ctx) {
     await captureBackground(ctx, 'mist', 'Mist on the ridges');
@@ -796,6 +770,12 @@ const SCENES = {
     }
   },
 };
+
+for (const [id, scene] of Object.entries(SETTINGS_SCENES)) {
+  if ('pending' in scene) continue;
+  SCENES[id] = (ctx) =>
+    captureSettings(ctx, id, { openAccountSettings, settingsGone, motionAtRest });
+}
 
 // ── driver ───────────────────────────────────────────────────────────────────
 

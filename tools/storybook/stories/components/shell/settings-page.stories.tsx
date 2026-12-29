@@ -157,7 +157,7 @@ export const AboutReadyUpdate: Story = {
 };
 
 export const MessagingOffline: Story = {
-  args: { initialTab: 'mcp', serverConnected: false },
+  args: { initialTab: 'permissions', serverConnected: false },
   parameters: {
     host: {
       bridge: { mcpInstall: { status: async () => ({ clis: [] }), act: fn() } },

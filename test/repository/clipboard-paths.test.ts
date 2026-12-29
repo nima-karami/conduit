@@ -31,7 +31,7 @@ const exceptions: Record<string, Record<string, string>> = {
   'plans/plan-view.tsx': { text: 'Markdown handoff whose builder formats its path fields' },
   'remote/remote-pane.tsx': { selection: 'terminal selection' },
   'review/review-view.tsx': { md: 'Markdown handoff whose builder formats its file headings' },
-  'settings/settings-page.tsx': { 'state.tail': 'log text' },
+  'settings/sections/about.tsx': { 'state.tail': 'log text' },
   'sharing/invite-dialog.tsx': { url: 'invitation URL' },
   'source-control/commit-view.tsx': { 'commit.sha': 'commit ID' },
   'terminal/terminal-pane.tsx': { sel: 'terminal selection' },

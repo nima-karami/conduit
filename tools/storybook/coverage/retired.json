@@ -66,5 +66,13 @@
   {
     "id": "screen:canvas/proposal-waiting",
     "reason": "The owner had the Architecture view removed (2026-12-24)."
+  },
+  {
+    "id": "screen:settings-library/signed-in",
+    "reason": "Signed in, the Library is in Dashboard and Settings has no page for it."
+  },
+  {
+    "id": "screen:settings-mcp-settings/populated",
+    "reason": "The MCP page went; setup is on the Agents page."
   }
 ]

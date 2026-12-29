@@ -607,7 +607,14 @@ export function AgentSetupGroup({
               : S.count(needs, found.length);
 
   return (
-    <section className="setgroup" aria-label={S.title} ref={group} aria-busy={checking}>
+    <section
+      className="setgroup"
+      aria-label={S.title}
+      ref={group}
+      aria-busy={checking}
+      data-setting={S.title}
+      tabIndex={-1}
+    >
       <div className="setgroup__title agent-setup-row">
         <h3 className="agent-setup-title">{S.title}</h3>
         <div className="agent-setup-actions">

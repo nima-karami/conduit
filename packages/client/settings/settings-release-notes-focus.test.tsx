@@ -6,7 +6,8 @@ import { WhatsNewDialog } from '../release-notes/whats-new-dialog';
 import { NetworkStoreContext } from '../shell/seams';
 import { createSignedOutNetwork } from '../shell/signed-out-network';
 import { SettingsProvider } from './settings';
-import { SettingsPage, type SettingsTab } from './settings-page';
+import { SettingsPage } from './settings-page';
+import type { SettingsPageId } from './settings-route';
 
 const changelog = vi.hoisted(() => {
   let rejectRead: ((reason?: unknown) => void) | undefined;
@@ -44,11 +45,11 @@ afterEach(async () => {
 function Workbench({
   initial,
 }: {
-  initial: 'whats-new' | { tab: SettingsTab; releaseNotes?: boolean };
+  initial: 'whats-new' | { tab: SettingsPageId; releaseNotes?: boolean };
 }) {
   const [notesOpen, setNotesOpen] = useState(initial === 'whats-new');
   const [settings, setSettings] = useState<{
-    tab: SettingsTab;
+    tab: SettingsPageId;
     releaseNotes: boolean;
   } | null>(
     initial === 'whats-new' ? null : { tab: initial.tab, releaseNotes: !!initial.releaseNotes },
@@ -83,7 +84,7 @@ function Workbench({
   );
 }
 
-async function mount(initial: 'whats-new' | { tab: SettingsTab; releaseNotes?: boolean }) {
+async function mount(initial: 'whats-new' | { tab: SettingsPageId; releaseNotes?: boolean }) {
   const host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
