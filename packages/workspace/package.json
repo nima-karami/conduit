@@ -156,6 +156,7 @@
     "./review-notes": "./review/review-notes.ts",
     "./role-brief": "./role-brief.ts",
     "./runtime-binary": "./runtime/runtime-binary.ts",
+    "./second-screen": "./runtime/second-screen.ts",
     "./server-secret": "./runtime/server-secret.ts",
     "./session-agent-identity": "./agents/session-agent-identity.ts",
     "./session-command": "./sessions/session-command.ts",
