@@ -16,6 +16,7 @@ const FIRST = {
   shell: { row: 0, prompt: '$ ', text: '', col: 0 },
   agent: { row: 0, prompt: '> ', text: '', col: 0 },
   asking: { row: 0, prompt: '> ', text: '', col: 0 },
+  askingInside: { row: 0, prompt: '> ', text: '', col: 0 },
 };
 type Kind = keyof typeof FIRST;
 const secret = ({ prompt }: State) => prompt === 'Password: ';
@@ -24,12 +25,12 @@ const silent = (state: State) => secret(state) || state.prompt === '1. Yes ';
 
 /**
  * A shell whose `su` asks for a password, or an agent whose input box Enter empties. The asking one puts a password
- * question or a menu in place of its box.
+ * question or a menu in place of its box, or inside it.
  */
 function press(kind: Kind, now: State, key: string): State {
   const { row, text, col } = now;
   if (key === '\r') {
-    if (kind === 'asking' && !silent(now)) {
+    if (kind.startsWith('asking') && !silent(now)) {
       if (text.startsWith('su')) return { row: 1, prompt: 'Password: ', text: '', col: 0 };
       if (text.startsWith('go')) return { row: 2, prompt: '1. Yes ', text: '', col: 0 };
     }
@@ -44,12 +45,12 @@ function press(kind: Kind, now: State, key: string): State {
   }
   return { ...now, text: text.slice(0, col) + key + text.slice(col), col: col + 1 };
 }
-const lineOf = ({ row, prompt, text, col }: State): Line => ({
+const lineOf = ({ row, prompt, text, col }: State, kind: Kind): Line => ({
   row,
   cells: [...(prompt + text).padEnd(COLS)],
   col: prompt.length + col,
   hint: false,
-  agentBox: prompt === '> ',
+  agentBox: prompt === '> ' || kind === 'askingInside',
 });
 const view = ({ row, cells, col }: Pick<Line, 'row' | 'cells' | 'col'>) =>
   `${row}:${col}:${cells.join('').trimEnd()}`;
@@ -73,7 +74,7 @@ function session(kind: Kind, seed: number, stalls: boolean) {
   const states = [{ at: -1, state: FIRST[kind] as State }];
   const plan: { at: number; run: () => void }[] = [];
   let screen: State = FIRST[kind];
-  let line = lineOf(screen);
+  let line = lineOf(screen, kind);
   let now = 0;
   let clock = 0;
   let seq = 0;
@@ -99,14 +100,15 @@ function session(kind: Kind, seed: number, stalls: boolean) {
   for (let i = 0; i < 6; i++) {
     const asked = silent(states[states.length - 1].state);
     // Whoever still sees the box is writing in the box, so a person answers a question once it's there.
-    if (kind === 'asking' && asked) clock = Math.max(clock, drawn + 2 * FRAME) + rnd() * 200;
+    if (kind.startsWith('asking') && asked)
+      clock = Math.max(clock, drawn + 2 * FRAME) + rnd() * 200;
     for (const key of pick(asked ? PASSWORDS : WORDS)) type(key);
     if (!asked && rnd() < 0.4) {
       for (let n = rnd() * 3; n > 0; n--) type(rnd() < 0.5 ? '\x7f' : '\x1b[D');
       if (rnd() < 0.6) type('q');
     }
     // It can also give up on an answer by itself.
-    if (kind === 'asking' && asked && rnd() < 0.5) {
+    if (kind.startsWith('asking') && asked && rnd() < 0.5) {
       const at = Math.max(drawn, clock + rnd() * 200);
       drawn = at;
       states.push({ at, state: FIRST.asking });
@@ -131,11 +133,11 @@ function session(kind: Kind, seed: number, stalls: boolean) {
       plan.shift()?.run();
     }
     now = frame;
-    line = lineOf(screen);
+    line = lineOf(screen, kind);
     typing.check(line, now);
     const guess = typing.predicted();
     const shown = view(guess ?? line);
-    const fits = (k: number) => view(lineOf(states[k].state)) === shown;
+    const fits = (k: number) => view(lineOf(states[k].state, kind)) === shown;
     let k = at;
     while (k < states.length && states[k].at <= now && !fits(k)) k++;
     if (k < states.length && states[k].at <= now) at = k;
@@ -148,7 +150,7 @@ function session(kind: Kind, seed: number, stalls: boolean) {
         if (guess && states.some(({ at, state }) => at <= now && secret(state)))
           secrets.push(shown);
       } else {
-        back.push(`${view(lineOf(states[at].state))} -> ${shown}`);
+        back.push(`${view(lineOf(states[at].state, kind))} -> ${shown}`);
         at = k;
       }
     }
@@ -171,7 +173,7 @@ it.each(['shell', 'agent'] as const)('nothing typed into %s goes back on a stead
   }
 });
 
-it.each(['shell', 'asking'] as const)(
+it.each(['shell', 'asking', 'askingInside'] as const)(
   'never draws a letter of a password in %s, however late the output is',
   (kind) => {
     for (const seed of SEEDS)

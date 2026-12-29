@@ -3,7 +3,7 @@ import { MCP_ADAPTERS } from '@conduit/workspace/conduit-mcp/adapters';
 import { inputBoxPrompt } from '@conduit/workspace/input-box-rows';
 import { Terminal } from '@xterm/headless';
 import type { Terminal as BrowserTerminal } from '@xterm/xterm';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { TerminalEvent } from '../host/remote-session';
 import { bindTypingOverlay } from './typing-overlay';
 
@@ -448,5 +448,143 @@ it('takes a letter back at once when a program in a shell reads from an empty ro
   expect(t.layer.hidden).toBe(true);
   t.type('p');
   expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+/** Types a line that the program echoes, and Enter. */
+async function enterLine(t: Awaited<ReturnType<typeof setup>>, text: string) {
+  for (const key of text) {
+    t.type(key);
+    t.typed();
+    await t.write(key);
+  }
+  t.type('\r');
+  t.typed();
+}
+/** What the layer shows of a secret typed into this terminal as it is now. */
+async function typeSecret(t: Awaited<ReturnType<typeof setup>>) {
+  const shown = watch(t);
+  for (const key of 'hunter') {
+    t.type(key);
+    await later(10);
+  }
+  t.typed();
+  await later(100);
+  return shown;
+}
+const EMPTY = {
+  claude: `\x1b[H\x1b[2J${'─'.repeat(20)}\r\n❯ \r\n${'─'.repeat(20)}\x1b[2;3H`,
+  codex: paint('› '),
+};
+const RULE = '─'.repeat(20);
+
+describe.each(['claude', 'codex'] as const)('in the box of %s after it was used', (agent) => {
+  it.each([
+    ['once it is empty again', undefined],
+    ['after a key nobody can foresee', '\x1bb'],
+  ])('never draws a password asked for there %s', async (_, key) => {
+    const t = await setup({ agent, rows: 8 });
+    await t.write(EMPTY[agent]);
+    await enterLine(t, 'ask');
+    await t.write(EMPTY[agent]);
+    await later(100);
+    if (key) {
+      t.type(key);
+      t.typed();
+    }
+    await t.write('Password: ');
+    await later(100);
+    expect(await typeSecret(t)).toEqual([]);
+    t.dispose();
+  });
+
+  it('never draws a password asked for in the first picture after Enter', async () => {
+    const t = await setup({ agent, rows: 8 });
+    await t.write(EMPTY[agent]);
+    await enterLine(t, 'ask');
+    await t.write(`${EMPTY[agent]}Password: `);
+    expect(await typeSecret(t)).toEqual([]);
+    t.dispose();
+  });
+
+  it('draws the first letter of the next message', async () => {
+    const t = await setup({ agent, rows: 8 });
+    await t.write(EMPTY[agent]);
+    await enterLine(t, 'ask');
+    await t.write(EMPTY[agent]);
+    await later(100);
+    t.type('n');
+    expect(t.layer.textContent).toBe('n ');
+    t.dispose();
+  });
+});
+
+it.each([
+  ['claude', `${RULE}\r\n❯ $ \r\n  two\r\n${RULE}\x1b[2;5H`, '\r\x1b[K\nPassword: '],
+  ['claude', `${RULE}\r\n❯ one\r\n$ \r\n\r\n${RULE}\x1b[3;3H`, '\r\x1b[K\n'],
+  ['codex', '› $ ', '\r\n  Password: '],
+  ['codex', '› one\r\n  $ ', '\r\n  Password: '],
+])(
+  'never draws a password that a shell asks for in the old box of %s',
+  async (agent, old, asks) => {
+    const t = await setup({ agent, rows: 8 });
+    await t.write(paint(old));
+    await enterLine(t, 'sudo ls');
+    await t.write(asks);
+    await later(100);
+    expect(await typeSecret(t)).toEqual([]);
+    t.dispose();
+  },
+);
+
+it('never draws what was typed at a question in the box once the question is gone', async () => {
+  const t = await setup({ agent: 'claude', rows: 8 });
+  await t.write(EMPTY.claude);
+  await enterLine(t, 'ask');
+  await t.write(`${EMPTY.claude}Password: `);
+  const shown = await typeSecret(t);
+  await t.write(EMPTY.claude);
+  await later(100);
+  t.type('u');
+  t.typed();
+  await t.write('u');
+  await later(100);
+  expect(shown).toEqual([]);
+  t.dispose();
+});
+
+it('never draws what was typed ahead of a question in the box', async () => {
+  const t = await setup({ agent: 'claude', rows: 8 });
+  await t.write(EMPTY.claude);
+  await enterLine(t, 'ask');
+  const shown = watch(t);
+  for (const key of 'hunter') t.type(key);
+  await t.write(`${EMPTY.claude}Password: `);
+  t.typed();
+  await later(100);
+  await t.write(EMPTY.claude);
+  await later(100);
+  t.type('h');
+  t.typed();
+  await t.write('h');
+  await later(100);
+  expect(shown).toEqual([]);
+  t.dispose();
+});
+
+it('draws letters again after an echo behind text that the agent put in the box', async () => {
+  const t = await setup({ agent: 'claude', rows: 8 });
+  await t.write(EMPTY.claude);
+  t.type('\x1b[A');
+  t.typed();
+  await t.write('old');
+  await later(100);
+  t.type('a');
+  expect(t.layer.textContent).toBe('');
+  t.typed();
+  await t.write('a');
+  await later(100);
+  t.type('b');
+  expect(t.layer.textContent).toBe('b ');
   t.dispose();
 });

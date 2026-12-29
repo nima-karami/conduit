@@ -71,7 +71,7 @@ function ruledTop(rowAt: RowAt, cursorRow: number, o: InputBoxOpts) {
   return null;
 }
 
-/** The later rows of a draft start below its text, not below the prompt sign. */
+/** Text starts here in every row: after the prompt sign and its space, or below that. */
 const DRAFT_INDENT = 2;
 
 function promptTop(rowAt: RowAt, cursorRow: number, o: InputBoxOpts, p: InputBoxPrompt) {
@@ -110,12 +110,12 @@ export function cursorInInputBox(
   cursor: { row: number; col: number },
   opts: InputBoxOpts,
 ): boolean {
+  if (cursor.col < DRAFT_INDENT) return false;
   if (ruledTop(rowAt, cursor.row, opts) !== null) return true;
   const top = opts.prompt ? promptTop(rowAt, cursor.row, opts, opts.prompt) : null;
   if (top === null) return false;
   if (top === cursor.row)
     return !!opts.prompt?.pattern.test(rowAt(top)?.text.slice(0, cursor.col) ?? '');
-  if (cursor.col < DRAFT_INDENT) return false;
   for (let y = top + 1; y <= cursor.row; y += 1) {
     const text = rowAt(y)?.text ?? '';
     if (text.slice(0, DRAFT_INDENT).trim() || (y < cursor.row && !text.trim())) return false;

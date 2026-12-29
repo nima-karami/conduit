@@ -98,6 +98,8 @@ function same(a: Line, b: Line) {
 }
 
 const whole = (a: Line, b: Line) => same(a, b) && a.cells.every((cell, i) => b.cells[i] === cell);
+/** An agent's prompt sign; the later rows of its draft have none. */
+const SIGN = /^[❯›→!>]?$/;
 const leftOf = (line: Line) => line.cells.slice(0, line.col).join('').trim();
 /** Nothing is left of the cursor but the prompt. */
 const empty = (line: Line) => leftOf(line).length <= 1;
@@ -117,6 +119,8 @@ interface Barrier {
   /** The line the program showed last since then, and when it did. */
   line: Line | null;
   since: number;
+  /** Text that nobody typed, in front of the cursor since this key. */
+  at: Line | null;
 }
 
 /** What the keys leave in front of the cursor, one entry for each; null when they reach further back. */
@@ -147,8 +151,10 @@ export function createTypingPrediction() {
   let handled = 0;
   /** This program echoed a letter since the last key that could have changed that. */
   let proven = false;
-  /** A guess in an agent's box was wrong, or the box had text already: there too, only an echo counts from now on. */
+  /** A guess in an agent's box was wrong: there too, only an echo counts from now on. */
   let burned = false;
+  /** Text that nobody typed stands before the cursor. It can be the question of another program in the agent's box. */
+  let foreign = false;
   let oddSince: number | null = null;
   let barrier: Barrier | null = null;
   /** What the terminal shows, which may be in the middle of a redraw. */
@@ -159,7 +165,7 @@ export function createTypingPrediction() {
   let lags: number[] = [];
 
   /** The picture on screen has the cursor in an agent's box, and no guess there was wrong. */
-  const trusted = () => !!seen?.agentBox && !burned;
+  const trusted = () => !!seen?.agentBox && !burned && !foreign;
   const shows = () => !away && (proven || (trusted() && steps.every(({ sure }) => sure)));
   const settled = () => Math.max(QUIET_MS, 2 * Math.max(0, ...lags));
   const patience = () => (seen?.agentBox ? BOX_ECHO_MS : ECHO_MS);
@@ -167,6 +173,7 @@ export function createTypingPrediction() {
   function start(line: Line, typed = 0) {
     base = line;
     floor = line.col - typed;
+    foreign = !SIGN.test(leftOf({ ...line, col: floor }));
   }
   function block(seq: number, letter?: string) {
     const unseen = barrier ? [...barrier.before, ...barrier.after.map(({ key }) => key)] : [];
@@ -179,6 +186,7 @@ export function createTypingPrediction() {
       before: new Set(unseen),
       line: null,
       since: 0,
+      at: null,
     };
   }
   function add(key: string | null, seq: number) {
@@ -243,6 +251,7 @@ export function createTypingPrediction() {
       before: new Set([...(barrier?.before ?? []), ...letters]),
       line: null,
       since: 0,
+      at: null,
     };
   }
   /** The box is gone, whatever the reason. */
@@ -250,7 +259,7 @@ export function createTypingPrediction() {
     const open = [...steps, ...(barrier?.after ?? [])];
     drop();
     base = null;
-    if (barrier) barrier = { ...barrier, after: [], letter: false, line: null };
+    if (barrier) barrier = { ...barrier, after: [], letter: false, line: null, at: null };
     forget(open);
     away = true;
   }
@@ -297,12 +306,12 @@ export function createTypingPrediction() {
     const rest = open.after.slice(k);
     barrier = null;
     drop();
+    const typed = all ? texts[k - 1].length : k > 0 ? added.length : 0;
+    start(line, Math.min(typed, inFront.trimStart().length));
     if (echoed) {
       proven = true;
       burned = false;
     }
-    const typed = all ? texts[k - 1].length : k > 0 ? added.length : 0;
-    start(line, Math.min(typed, inFront.trimStart().length));
     replay(line, rest, now);
     return true;
   }
@@ -332,13 +341,23 @@ export function createTypingPrediction() {
     );
   }
 
-  /** What stands before the cursor can also be the question of another program. */
-  function enter(line: Line) {
-    if (leftOf(line).length !== 1) burned = true;
+  /** After a key nobody could foresee, the box shows neither what was there nor what was typed. */
+  function asks(line: Line, open: Barrier) {
+    if (!line.agentBox || SIGN.test(leftOf(line))) return false;
+    if (base && !foreign && same(base, line)) return false;
+    if (steps.some((step) => same(step.line, line))) return false;
+    return !(written(open.after) ?? []).some((text) => shownIn(line, text, open.letter));
+  }
+  /** What was typed before a question went away can be its answer: no later echo stands for it. */
+  function question(line: Line) {
+    if (!barrier || away) return;
+    const { at } = barrier;
+    if (at && line.col >= at.col && same(at, { ...line, col: at.col })) return;
+    if (at) forget(barrier.after);
+    barrier.at = asks(line, barrier) ? line : null;
   }
   function see(line: Line) {
     if (line.agentBox) {
-      if (away || !seen?.agentBox) enter(line);
       away = false;
     } else if (seen?.agentBox && !away) leave();
     if (barrier && !base && !away) start(line);
@@ -346,6 +365,7 @@ export function createTypingPrediction() {
   }
   function check(line: Line, now: number) {
     see(line);
+    question(line);
     if (barrier && barrier.seq <= handled) barrier.handledAt ??= now;
     if (away || !base) return;
     if (now < (steps[0]?.handledAt ?? now) + patience() && cursorLags(base, line)) return;
@@ -416,7 +436,6 @@ export function createTypingPrediction() {
     const entered = !base.agentBox && barrier !== null && leftOf(line) === '';
     if (!entered && !same({ ...base, col: prompt }, { ...line, col: Math.min(line.col, prompt) })) {
       leave();
-      enter(line);
       away = false;
       return start(line);
     }
@@ -427,6 +446,7 @@ export function createTypingPrediction() {
     /** `seq` counts everything typed so far, this included. */
     typed(data: string, seq: number, line: Line | null) {
       if (line) see(line);
+      if (line) question(line);
       if (!line || away) return forget(keysOf(data).map((key) => ({ key: key ?? '', seq })));
       if (!barrier && steps.length === 0) {
         if (!base || !same(base, line)) {

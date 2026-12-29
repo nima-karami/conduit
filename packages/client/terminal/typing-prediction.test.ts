@@ -381,8 +381,77 @@ it('settles at the very moment it asked to be called, whatever the clock rounds 
 });
 
 it('never puts the cursor in the middle of a wide character', () => {
-  const p = createTypingPrediction();
-  const wide = { ...line('> ', 2, true), cells: ['>', ' ', '日', '', ...' '.repeat(36)] };
-  p.typed('\x1b[C', 1, wide);
-  expect(p.predicted()).toBeNull();
+  const wide = (col: number) => ({
+    ...line('> ', col, true),
+    cells: ['>', ' ', '日', '', ...' '.repeat(36)],
+  });
+  for (const [key, col] of [
+    ['\x1b[C', 2],
+    ['\x1b[D', 4],
+  ] as const) {
+    const p = createTypingPrediction();
+    p.typed(key, 1, wide(col));
+    expect(p.predicted(), JSON.stringify(key)).toBeNull();
+  }
+});
+
+describe('a question in the box after a line whose letters were still on their way', () => {
+  const box = (text = '') => line(`> ${text}`, 2 + text.length, true);
+  const asked = line('Password: ', 10, true);
+  /** Every text drawn while these pictures come, one every 200 ms. */
+  function run(play: (type: (key: string, on: Line) => void, see: (on: Line) => void) => void) {
+    const p = createTypingPrediction();
+    const drawn: string[] = [];
+    let seq = 0;
+    let now = 0;
+    const note = () => {
+      const guess = p.predicted();
+      if (guess) drawn.push(guess.cells.join('').trimEnd());
+    };
+    play(
+      (key, on) => {
+        p.typed(key, ++seq, on);
+        note();
+      },
+      (on) => {
+        p.handled(seq, on, now);
+        note();
+        for (const wait of [10, 190]) {
+          now += wait;
+          p.check(on, now);
+          note();
+        }
+      },
+    );
+    return drawn.filter((text) => /[hunter]/.test(text));
+  }
+  function askWithLettersOnTheWay(type: (key: string, on: Line) => void) {
+    for (const key of 'zz') type(key, box());
+    type('\r', box());
+  }
+
+  it('never draws its answer once it is gone', () => {
+    const drawn = run((type, see) => {
+      askWithLettersOnTheWay(type);
+      see(asked);
+      for (const key of 'hunter') type(key, asked);
+      see(asked);
+      see(box());
+      type('u', box());
+      see(box('u'));
+    });
+    expect(drawn.filter((text) => text !== '> u')).toEqual([]);
+  });
+
+  it('never draws an answer typed ahead of it', () => {
+    const drawn = run((type, see) => {
+      askWithLettersOnTheWay(type);
+      for (const key of 'hunter') type(key, box());
+      see(asked);
+      see(box());
+      type('u', box());
+      see(box('u'));
+    });
+    expect(drawn.filter((text) => text !== '> u')).toEqual([]);
+  });
 });

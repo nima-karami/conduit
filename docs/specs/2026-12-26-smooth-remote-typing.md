@@ -24,9 +24,10 @@ above other traffic between two machines.
 2. Nothing is written to the terminal. Its buffer, scrollback, copy and search hold only what the machine sent. The letters
    are drawn over the cursor's line, and the terminal's own cells there are cut out, as the surface may be see-through.
 3. Conduit guesses only when it has reason to:
-   - in the input box of an agent it knows, from the first letter or digit, if the box has nothing but its prompt when
-     the cursor comes to it. The cursor has to be between the box's rules, on its prompt row, or on an indented row of the
-     same draft. That is stricter than for links in a terminal, as an agent that ended can leave its prompt row on screen.
+   - in the input box of an agent it knows, from the first letter or digit, if nothing but the prompt sign and
+     what the person typed stands before the cursor. Other text there, such as an earlier message or a question, needs the
+     proof below. The cursor has to be between the box's rules, on its prompt row, or on an indented row of the same draft
+     with no blank line above it. That is stricter than for links in a terminal, as an agent that ended can leave its prompt row on screen.
      Cursor keeps its cursor below its input, so its letters wait for the machine. A sign such as `!` or `?` can be a command there,
      so it needs the proof below, unless it follows a letter typed there;
    - anywhere else, once the program has echoed one letter since the last key nobody can foresee (Enter, Tab, Up, Ctrl, Escape,
@@ -113,8 +114,9 @@ that took over the age of the oldest one; and a line taken for current 40 ms aft
   terminal shows them itself.
 - When an agent ends and leaves a shell in the same terminal, that shell shows letters only when the machine does.
 - An answer that takes an agent more than 5 s makes the letters jump back once.
+- In a Codex draft with a blank line, letters after that line wait for the machine: the rows above it could be an old prompt
+  that something else is asking below.
 - After a wrapped line, letters wait for the machine until the next word has begun, as programs move whole words between rows.
-
 - Letters moved by an edit in the middle of a line lose their colors until the machine redraws them.
 - The lag between two real machines has not been measured before and after.
 - No recording of Claude Code or Codex from a Windows machine exists yet. The rules are tested with recordings from a Mac.

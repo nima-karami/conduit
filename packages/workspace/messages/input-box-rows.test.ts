@@ -280,6 +280,7 @@ describe('cursorInInputBox', () => {
   });
 
   it('takes no cursor before the prompt sign', () => {
+    expect(at('claude', [RULE, '❯ one', '', RULE], 2, 0)).toBe(false);
     expect(at('codex', ['› '], 0, 0)).toBe(false);
   });
 
