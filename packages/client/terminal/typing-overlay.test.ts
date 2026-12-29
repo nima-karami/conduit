@@ -507,6 +507,22 @@ describe.each(['claude', 'codex'] as const)('in the box of %s after it was used'
     t.dispose();
   });
 
+  it('never puts a sent message back when its pictures come before the word that the keys arrived', async () => {
+    const t = await setup({ agent, rows: 8 });
+    await t.write(EMPTY[agent]);
+    t.type('o');
+    t.type('k');
+    await t.write('ok');
+    t.type('\r');
+    await t.write(EMPTY[agent]);
+    expect(t.layer.hidden).toBe(true);
+    t.type('n');
+    expect(t.layer.textContent).not.toContain('o');
+    t.typed();
+    expect(t.layer.textContent).toBe('n ');
+    t.dispose();
+  });
+
   it('draws the first letter of the next message', async () => {
     const t = await setup({ agent, rows: 8 });
     await t.write(EMPTY[agent]);
@@ -536,6 +552,39 @@ it.each([
     t.dispose();
   },
 );
+
+it.each([
+  ['a shell', '', '\r\nPassword: '],
+  ['the box of an agent', 'claude', `${EMPTY.claude}Password: `],
+])('never draws a password that %s masks', async (_, agent, asks) => {
+  for (const secret of ['hu*ter', '*unter']) {
+    const t = await setup({ agent, rows: 8 });
+    if (agent) await t.write(EMPTY.claude);
+    await enterLine(t, 'su');
+    await t.write(asks);
+    await later(100);
+    const shown = watch(t);
+    for (const key of secret) {
+      t.type(key);
+      t.typed();
+      await t.write('*');
+      await later(50);
+    }
+    expect(shown, secret).toEqual([]);
+    t.dispose();
+  }
+});
+
+it('takes a letter under way back in the very picture in which the box asks behind its prompt sign', async () => {
+  const t = await setup({ agent: 'claude', rows: 8 });
+  await t.write(EMPTY.claude);
+  t.type('b');
+  expect(t.layer.textContent).toBe('b ');
+  await t.write('Password: ');
+  expect(t.layer.hidden).toBe(true);
+  expect(await typeSecret(t)).toEqual([]);
+  t.dispose();
+});
 
 it('never draws what was typed at a question in the box once the question is gone', async () => {
   const t = await setup({ agent: 'claude', rows: 8 });

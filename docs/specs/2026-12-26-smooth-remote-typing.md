@@ -31,15 +31,17 @@ above other traffic between two machines.
      Cursor keeps its cursor below its input, so its letters wait for the machine. A sign such as `!` or `?` can be a command there,
      so it needs the proof below, unless it follows a letter typed there;
    - anywhere else, once the program has echoed one letter since the last key nobody can foresee (Enter, Tab, Up, Ctrl, Escape,
-     a paste). **A password is never drawn**, as its prompt echoes nothing.
+     a paste). **A password is never drawn**, as its prompt echoes nothing. Some prompts print a sign such as `*` or `•` for each
+     letter, so a typed sign of that kind that comes back proves nothing.
 4. It never guesses past the start of what the person typed, near the right edge, or for letters wider than one cell. Those
    keys work as before, a round trip later.
 5. **What was typed never goes back while the program is only late.** Letters go when the program shows something else:
    - at once and for good when the cursor is no longer in the agent's input box, or another prompt stands there (a permission
      question, a menu, a request for a password). What is typed until the box is back is not drawn early, then or later, and
      what is typed after that waits until the program has shown a letter again;
-   - at once, in a shell too, when the text left of the typed letters changes, as it does when a question comes;
-   - within 120 ms when the typed letters themselves come out differently;
+   - at once, in a shell too, when the text before the cursor is no beginning of what was or will be there, as when a question comes;
+   - at once when Enter took letters that the program had shown, also before the machine has confirmed the keys;
+   - within 120 ms when the line stays at such a beginning, which is how half a redraw looks;
    - when the line doesn't change at all, 5 s after the machine took the key in an agent's input box, and 300 ms after it
      everywhere else, where a program could be asking for a password.
 

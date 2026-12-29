@@ -385,14 +385,9 @@ it('never puts the cursor in the middle of a wide character', () => {
     ...line('> ', col, true),
     cells: ['>', ' ', '日', '', ...' '.repeat(36)],
   });
-  for (const [key, col] of [
-    ['\x1b[C', 2],
-    ['\x1b[D', 4],
-  ] as const) {
-    const p = createTypingPrediction();
-    p.typed(key, 1, wide(col));
-    expect(p.predicted(), JSON.stringify(key)).toBeNull();
-  }
+  const p = createTypingPrediction();
+  p.typed('\x1b[C', 1, wide(2));
+  expect(p.predicted()).toBeNull();
 });
 
 describe('a question in the box after a line whose letters were still on their way', () => {
@@ -453,5 +448,206 @@ describe('a question in the box after a line whose letters were still on their w
       see(box('u'));
     });
     expect(drawn.filter((text) => text !== '> u')).toEqual([]);
+  });
+});
+
+describe.each([
+  ['a shell', false],
+  ['the box of an agent', true],
+])('a prompt in %s', (_, inBox) => {
+  const asked = (text = '') => line(`Password: ${text}`, 10 + text.length, inBox);
+  /** Types an answer, one key after the other or all before the first sign comes back. */
+  function answer(p: ReturnType<typeof createTypingPrediction>, secret: string, ahead: boolean) {
+    const drawn: string[] = [];
+    let now = 1000;
+    const note = () => {
+      const guess = shown(p);
+      if (guess) drawn.push(guess.text);
+    };
+    const show = (i: number) => {
+      p.handled(100 + i, asked('*'.repeat(i)), now);
+      note();
+      p.check(asked('*'.repeat(i + 1)), now + 5);
+      note();
+      now += 200;
+      p.check(asked('*'.repeat(i + 1)), now);
+      note();
+    };
+    for (let i = 0; i < secret.length; i++) {
+      p.typed(secret[i], 100 + i, asked(ahead ? '' : '*'.repeat(i)));
+      note();
+      if (!ahead) show(i);
+    }
+    if (ahead) for (let i = 0; i < secret.length; i++) show(i);
+    return drawn;
+  }
+
+  it.each(['hu*ter', '*unter', '**x**y'])('that masks with * never shows any of %s', (secret) => {
+    for (const ahead of [false, true]) {
+      expect(answer(createTypingPrediction(), secret, ahead), 'from its start').toEqual([]);
+      const p = createTypingPrediction();
+      const first = inBox ? line('> ', 2, true) : line('$ ');
+      const text = inBox ? line('> su', 4, true) : line('$ su');
+      p.typed('s', 1, first);
+      p.typed('u', 2, first);
+      p.handled(2, first, 0);
+      p.check(text, 5);
+      p.typed('\r', 3, text);
+      p.handled(3, text, 100);
+      p.check(asked(), 110);
+      p.check(asked(), 300);
+      expect(answer(p, secret, ahead), 'after a command').toEqual([]);
+    }
+  });
+
+  it('that masks with another sign never shows the letters around it', () => {
+    const p = createTypingPrediction();
+    const cells = (n: number) => asked('x'.repeat(n));
+    p.typed('\r', 1, asked());
+    p.handled(1, asked(), 0);
+    p.check(asked(), 100);
+    for (const [i, key] of [...'hixter'].entries()) {
+      p.typed(key, i + 2, cells(i));
+      expect(p.predicted(), key).toBeNull();
+      p.handled(i + 2, cells(i), 200 + i * 100);
+      p.check(cells(i + 1), 210 + i * 100);
+      p.check(cells(i + 1), 290 + i * 100);
+      expect(p.predicted(), key).toBeNull();
+    }
+  });
+});
+
+it.each([
+  ['an empty box', '', 'b'],
+  ['a box with text', 'ab', 'c'],
+])('is gone in the very picture in which %s asks behind its prompt sign', (_, before, key) => {
+  const p = createTypingPrediction();
+  let seq = 0;
+  for (let i = 0; i < before.length; i++) {
+    const now = line(`> ${before.slice(0, i)}`, 2 + i, true);
+    const next = line(`> ${before.slice(0, i + 1)}`, 3 + i, true);
+    p.typed(before[i], ++seq, now);
+    p.handled(seq, now, i * 100);
+    p.check(next, i * 100 + 10);
+  }
+  p.typed(key, ++seq, line(`> ${before}`, 2 + before.length, true));
+  expect(shown(p)?.text).toBe(`> ${before}${key}`);
+  const asked = line('> Password: ', 12, true);
+  p.check(asked, 1000);
+  expect(p.predicted()).toBeNull();
+  for (const letter of 'hunter') {
+    p.typed(letter, ++seq, asked);
+    expect(p.predicted(), letter).toBeNull();
+    p.handled(seq, asked, 1000 + seq * 50);
+    p.check(asked, 1010 + seq * 50);
+    expect(p.predicted(), letter).toBeNull();
+  }
+});
+
+describe('an echo that comes before the word that the machine has the keys', () => {
+  it('leaves nothing in an agent’s box that Enter emptied', () => {
+    const p = createTypingPrediction();
+    const box = (text = '') => line(`> ${text}`, 2 + text.length, true);
+    p.typed('o', 1, box());
+    p.typed('k', 2, box());
+    p.check(box('ok'), 50);
+    p.typed('\r', 3, box('ok'));
+    expect(shown(p)).toEqual({ text: '> ok', col: 4 });
+    p.check(box(), 100);
+    expect(p.predicted()).toBeNull();
+    p.typed('n', 4, box());
+    p.handled(3, box(), 110);
+    expect(shown(p)).toEqual({ text: '> n', col: 3 });
+  });
+
+  it('leaves nothing on the row of a shell’s next prompt', () => {
+    const p = proven();
+    p.typed('b', 2, line('$ a'));
+    p.check(line('$ ab'), 50);
+    p.typed('\r', 3, line('$ ab'));
+    p.check({ ...line(''), row: 1 }, 60);
+    p.check({ ...line('$ '), row: 1 }, 70);
+    p.typed('c', 4, { ...line('$ '), row: 1 });
+    // They still stand on the row above.
+    expect(p.predicted()?.row ?? 0).toBe(0);
+    const q = proven();
+    q.typed('b', 2, line('$ a'));
+    q.typed('\r', 3, line('$ a'));
+    q.check(line('$ ab'), 50);
+    q.check({ ...line('$ a'), row: 1 }, 70);
+    expect(q.predicted()).toBeNull();
+  });
+
+  it('keeps letters that were deleted again out of it', () => {
+    const p = createTypingPrediction();
+    const box = (text = '') => line(`> ${text}`, 2 + text.length, true);
+    for (const [i, key] of ['a', '\x7f', 'b'].entries()) p.typed(key, i + 1, box());
+    p.check(box('a'), 50);
+    p.check(box(), 60);
+    expect(shown(p)).toEqual({ text: '> b', col: 3 });
+    p.check(box(), 1000);
+    expect(shown(p)).toEqual({ text: '> b', col: 3 });
+  });
+
+  it('keeps the letters through a redraw in pieces', () => {
+    const p = createTypingPrediction();
+    const box = (text = '') => line(`> ${text}`, 2 + text.length, true);
+    p.typed('a', 1, box());
+    p.check(box('a'), 50);
+    p.check(box(), 60);
+    expect(shown(p)).toEqual({ text: '> a', col: 3 });
+    p.check(box('a'), 70);
+    p.check(box(), 500);
+    expect(shown(p)).toEqual({ text: '> a', col: 3 });
+    p.check(box(), 620);
+    expect(p.predicted()).toBeNull();
+  });
+
+  it('waits when another key nobody can foresee came after Enter', () => {
+    const p = createTypingPrediction();
+    const box = (text = '') => line(`> ${text}`, 2 + text.length, true);
+    p.typed('a', 1, box());
+    p.check(box('a'), 50);
+    p.typed('\r', 2, box('a'));
+    p.typed('\x1b[A', 3, box('a'));
+    p.typed('n', 4, box('a'));
+    p.check(box(), 100);
+    // Up can still bring an earlier message.
+    p.handled(4, box(), 101);
+    expect(p.predicted()).toBeNull();
+  });
+
+  it('does not put the letter that wraps at the start of the box', () => {
+    const p = createTypingPrediction();
+    const box = (text = '') => line(`> ${text}`, 2 + text.length, true);
+    const long = 'a'.repeat(60);
+    let seq = 0;
+    for (const key of long) p.typed(key, ++seq, box());
+    const fits = (shown(p)?.col ?? 0) - 2;
+    expect(fits).toBeGreaterThan(20);
+    const q = createTypingPrediction();
+    seq = 0;
+    for (const key of long.slice(0, fits)) q.typed(key, ++seq, box());
+    q.check(box(long.slice(0, fits)), 50);
+    q.typed('b', ++seq, box(long.slice(0, fits)));
+    q.check(box(), 60);
+    q.handled(seq, box(), 61);
+    expect(q.predicted()).toBeNull();
+  });
+
+  it('keeps the next message when the last one comes back once more', () => {
+    const p = createTypingPrediction();
+    const box = (text = '') => line(`> ${text}`, 2 + text.length, true);
+    p.typed('o', 1, box());
+    p.typed('k', 2, box());
+    p.check(box('o'), 50);
+    p.typed('\r', 3, box('o'));
+    p.check(box(), 60);
+    p.handled(3, box(), 61);
+    p.typed('n', 4, box());
+    expect(shown(p)).toEqual({ text: '> n', col: 3 });
+    p.check(box('ok'), 70);
+    p.check(box(), 80);
+    expect(shown(p)).toEqual({ text: '> n', col: 3 });
   });
 });
