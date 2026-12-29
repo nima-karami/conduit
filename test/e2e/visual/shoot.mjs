@@ -689,6 +689,35 @@ const SCENES = {
     await shot('palette');
   },
 
+  async 'search-signs'({ page, dismiss, shot }) {
+    await openSearch(page, dismiss, '');
+    await page.locator('.palette__sign').first().waitFor();
+    await motionAtRest(page, 'the search');
+    await shot('search-signs');
+  },
+
+  async 'search-text'({ page, dismiss, shot, repo }) {
+    await openFixture(page, repo);
+    await openSearch(page, dismiss, '#sidebar');
+    await page
+      .locator('.palette__list .palette__title', { hasText: 'aside className' })
+      .waitFor({ timeout: 15_000 });
+    await motionAtRest(page, 'the search');
+    await shot('search-text');
+  },
+
+  async 'search-terminals'({ page, dismiss, shot, repo }) {
+    const id = await openFixture(page, repo);
+    await waitForShellPrompt(page, id);
+    await typeLine(page, id, 'cat NOTES.md README.md');
+    await openSearch(page, dismiss, '$review');
+    await page
+      .locator('.palette__list .palette__title', { hasText: 'review pane density' })
+      .waitFor({ timeout: 15_000 });
+    await motionAtRest(page, 'the search');
+    await shot('search-terminals');
+  },
+
   /**
    * The session rows of the omni-search, which is the ONLY way between sessions once the
    * Sessions panel is hidden. Runs the `sessions` scene first so the rows are backed by real
@@ -788,6 +817,25 @@ function seedProfile(theme, suppressReleaseNotes = false) {
     );
   }
   return dir;
+}
+
+/** The session made for every scene starts a PowerShell, so on Linux it is not there. */
+async function openFixture(page, repo) {
+  const open = await page.evaluate(
+    (home) => window.__sessions.find((session) => session.home === home)?.id,
+    repo,
+  );
+  return open ?? openSession(page, { path: repo });
+}
+
+async function openSearch(page, dismiss, words) {
+  await dismiss();
+  const input = page.locator('.palette__input');
+  // An earlier scene's words go first, and its bar with them.
+  for (let i = 0; i < 2 && (await input.count()); i++) await input.press('Escape');
+  await page.locator('.topbar .omnibar').click();
+  await input.waitFor();
+  await input.pressSequentially(words);
 }
 
 async function runTheme(theme, sceneNames, repo) {
@@ -1034,6 +1082,8 @@ const {
   runCommand,
   settingsGone,
   showRightView,
+  typeLine,
+  waitForShellPrompt,
 } = harness;
 
 const themes = themeArg === 'all' ? THEMES : themeArg ? [themeArg] : [''];

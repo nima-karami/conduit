@@ -321,7 +321,7 @@ import {
 } from './messages/timer-store';
 import { hasMessagingState, useConduitMcp } from './messages/use-conduit-mcp';
 import { MotionStage } from './motion/stage';
-import type { PaletteEntry } from './navigation/command-palette';
+import type { PaletteSearch } from './navigation/command-palette';
 import type { ApplyResult } from './navigation/nav-history';
 import { sessionRow } from './navigation/palette-state';
 import {
@@ -337,6 +337,7 @@ import {
   recentPaletteId,
   recentSubtitle,
 } from './navigation/recent-docs';
+import type { PaletteEntry, Toggles as SearchToggles } from './navigation/search-results';
 import { hasEverything, onDemand, useOnDemand } from './on-demand';
 import { onDemandDialog, onDemandView, onDemandViews } from './on-demand-view';
 import { dismissTopOverlay, getOverlays } from './overlays/overlay-store';
@@ -518,6 +519,7 @@ import {
   requestTerminalFocus,
   selectionInTerminal,
   shouldFocusActiveTerminal,
+  showInTerminal,
   subscribeTerminalBus,
 } from './terminal/terminal-bus';
 import { terminalControl, typeToAgent } from './terminal/terminal-control';
@@ -756,9 +758,7 @@ const SettingsPage = onDemandDialog(() =>
 const NewSessionModal = onDemandDialog(() =>
   import('./new-session/new-session-modal').then((m) => m.NewSessionModal),
 );
-const CommandPalette = onDemandDialog(() =>
-  import('./navigation/command-palette').then((m) => m.CommandPalette),
-);
+const SearchBar = onDemandDialog(() => import('./navigation/search-bar').then((m) => m.SearchBar));
 const WhatsNewDialog = onDemandDialog(() =>
   import('./release-notes/whats-new-dialog').then((m) => m.WhatsNewDialog),
 );
@@ -1914,7 +1914,8 @@ function Workbench() {
   );
   // Open global search: ensure the Explorer panel is visible, then focus the Search tab.
   const openGlobalSearch = useCallback(
-    (seed?: string) => runInPane('files', (pane) => pane.openSearch(seed), true),
+    (seed?: string, toggles?: SearchToggles) =>
+      runInPane('files', (pane) => pane.openSearch(seed, toggles), true),
     [runInPane],
   );
   // The Messages tab lives in the Explorer panel: it opens first, as openGlobalSearch does.
@@ -5975,13 +5976,16 @@ function Workbench() {
 
   const searchItems: PaletteEntry[] = useMemo(() => {
     if (!paletteOpen) return NO_PALETTE_ENTRIES;
-    const sessionEntries: PaletteEntry[] = sessions.map((s) => ({
+    const sessionEntries: PaletteEntry[] = sidebarAgents.map((s) => ({
       id: `session:${s.id}`,
       title: s.name,
-      subtitle: baseName(s.home),
+      subtitle: s.home ? baseName(s.home) : undefined,
       group: 'Sessions',
+      session: s.id,
+      machine: split(s.id).machine,
+      lastActive: s.lastActiveAt,
       ...sessionRow(s, agents, activeId, { runtime: nextAgentRuntime, askSessionIds }),
-      run: () => selectAgent(s.id),
+      run: () => openNoticed(s.id, false),
     }));
     const agentEntries: PaletteEntry[] = agents.map((a) => ({
       id: `agent:${a.id}`,
@@ -6011,6 +6015,7 @@ function Workbench() {
     return [...sessionEntries, ...agentEntries, ...fileEntries];
   }, [
     paletteOpen,
+    sidebarAgents,
     sessions,
     agents,
     activeId,
@@ -6018,7 +6023,7 @@ function Workbench() {
     sections,
     openFile,
     docState.docs,
-    selectAgent,
+    openNoticed,
     nextAgentRuntime,
     askSessionIds,
   ]);
@@ -6043,6 +6048,32 @@ function Workbench() {
           : openDiff(r.path, undefined, { diffScope: r.diffScope, mode: 'background' }),
     }));
   }, [paletteOpen, recentsBySession, activeId, openDiff, openFile]);
+
+  const searchPlaces: Omit<PaletteSearch, 'machines' | 'find'> = {
+    agent: activeId ?? undefined,
+    openFile: (hit, background) => {
+      // An agent elsewhere has to be asked for before a tab can go to it.
+      if (!background && hit.session !== activeId && split(hit.session).machine !== null)
+        openNoticed(hit.session, false);
+      openFile(
+        hit.path,
+        hit.session,
+        background ? 'background' : 'preview',
+        hit.kind === 'text' ? { reveal: { line: hit.line, column: hit.column } } : undefined,
+      );
+    },
+    openTerminal: (hit, { term, matchCase }) => {
+      openNoticed(hit.session, false);
+      dispatchDocs({ type: 'activate', id: null, sessionId: hit.session, group: 1 });
+      showInTerminal(hit.session, {
+        term,
+        matchCase,
+        text: hit.text,
+        sameBelow: hit.sameBelow,
+      });
+    },
+    openInFiles: (term, toggles) => openGlobalSearch(term, toggles),
+  };
 
   // Command set (accessed via the `>` prefix).
   // A terminal registers on mount, outside React state: the registry is read through the bus.
@@ -6989,7 +7020,7 @@ function Workbench() {
               onCloseSplit={() => setSplitId(null)}
               onOpenFile={(p, mode) => openFile(p, undefined, mode)}
               onOpenFileAt={openTerminalFileLink}
-              onSearchAllFiles={(q) => setPalette({ initialQuery: q })}
+              onSearchAllFiles={(q) => setPalette({ initialQuery: `/${q}` })}
               onFindInFiles={openGlobalSearch}
               onOpenAsSessionFromTerminal={openAsSessionFromTerminal}
               openAsSessionHintFor={openAsSessionHintFor}
@@ -7695,7 +7726,7 @@ function Workbench() {
                   />
                 )}
                 {palette && (
-                  <CommandPalette
+                  <SearchBar
                     key={`palette:${palette.initialQuery}`}
                     items={searchItems}
                     commandItems={commandItems}
@@ -7704,7 +7735,7 @@ function Workbench() {
                       quickOpenAction && effectiveCombo(quickOpenAction, settings.shortcuts)
                     }
                     initialQuery={palette.initialQuery}
-                    placeholder="Search files & sessions, or type > for commands…"
+                    search={searchPlaces}
                     onClose={() => setPalette(null)}
                   />
                 )}

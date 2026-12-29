@@ -65,7 +65,7 @@ describe('component catalogue', () => {
     ]);
   });
 
-  it('finds renderer components, including the 58 exported icons', () => {
+  it('finds renderer components, including the 61 exported icons', () => {
     const entries = catalogue(process.cwd());
     const names = entries.map(({ name }) => name);
     expect(names).toContain('Toggle');
@@ -77,7 +77,7 @@ describe('component catalogue', () => {
     expect(names).not.toContain('PlanDocContext');
     expect(
       entries.filter(({ file, exported }) => file === 'packages/client/icons.tsx' && exported),
-    ).toHaveLength(58);
+    ).toHaveLength(61);
   });
 
   it('omits exported test fixtures beside renderer components', () => {

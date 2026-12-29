@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 
-import { fuzzyScore } from '@conduit/workspace/workbench/fuzzy';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { readStyles } from '../../../test/helpers/styles';
-import { CommandPalette, type PaletteEntry, rankEntries } from './command-palette';
+import { CommandPalette, type PaletteEntry } from './command-palette';
 
 const entry = (id: string, title: string, keywords?: string[]): PaletteEntry => ({
   id,
@@ -13,67 +12,6 @@ const entry = (id: string, title: string, keywords?: string[]): PaletteEntry => 
   group: 'Commands',
   keywords,
   run: () => {},
-});
-
-const ids = (rows: PaletteEntry[]) => rows.map((r) => r.id);
-
-describe('rankEntries', () => {
-  it('finds an entry by a keyword that is not a subsequence of its title', () => {
-    const timed = entry('cmd:timedMessage', 'Send timed message…', ['interval', 'schedule']);
-    expect(fuzzyScore('interval', timed.title)).toBeNull();
-    expect(ids(rankEntries([entry('cmd:new', 'New session'), timed], 'interval'))).toEqual([
-      'cmd:timedMessage',
-    ]);
-  });
-
-  it('ranks a title match above a keyword match with a higher raw score', () => {
-    // The keyword is an exact hit (big score) while the title is only a weak scattered
-    // subsequence — the tier, not the score, has to decide.
-    const kwOnly = entry('kw', 'Send timed message…', ['diff']);
-    const titled = entry('title', 'Undiffuse the aggregate reporting pipeline');
-    const kwScore = fuzzyScore('diff', 'diff')?.score ?? 0;
-    const titleScore = fuzzyScore('diff', titled.title)?.score ?? 0;
-    expect(titleScore).toBeLessThan(kwScore);
-    expect(ids(rankEntries([kwOnly, titled], 'diff'))).toEqual(['title', 'kw']);
-  });
-
-  it('drops entries matching neither title nor keywords', () => {
-    const rows = rankEntries(
-      [entry('a', 'New session', ['create']), entry('b', 'Save All')],
-      'zzqq',
-    );
-    expect(rows).toEqual([]);
-  });
-
-  it('ranks keyword-only matches among themselves by fuzzy score', () => {
-    // 'timer' is exact on one, a scattered subsequence on the other.
-    const exact = entry('exact', 'Alpha', ['timer']);
-    const loose = entry('loose', 'Beta', ['optimizer']);
-    expect(fuzzyScore('timer', 'optimizer')).not.toBeNull();
-    expect(ids(rankEntries([loose, exact], 'timer'))).toEqual(['exact', 'loose']);
-  });
-
-  it('returns every entry, in source order, for an empty term', () => {
-    const rows = [entry('a', 'New session', ['create']), entry('b', 'Save All'), entry('c', 'Zzz')];
-    expect(ids(rankEntries(rows, ''))).toEqual(['a', 'b', 'c']);
-  });
-
-  it.each([
-    ['portfolio', 'session:dev', 'Portfolio dev', 'Sessions'],
-    ['codex', 'agent:codex', 'Codex CLI', 'Agents'],
-    ['hero', 'file:/p/components/Hero.tsx', 'components/Hero.tsx', 'Files'],
-  ])('finds %s in the quick-open entries', (query, id, title, group) => {
-    const items: PaletteEntry[] = [
-      { ...entry('session:dev', 'Portfolio dev'), group: 'Sessions' },
-      { ...entry('agent:codex', 'Codex CLI'), group: 'Agents' },
-      { ...entry('file:/p/components/Hero.tsx', 'components/Hero.tsx'), group: 'Files' },
-    ];
-    expect(rankEntries(items, query)).toEqual([expect.objectContaining({ id, title, group })]);
-  });
-
-  it('treats a missing keywords array as no keywords', () => {
-    expect(rankEntries([entry('a', 'New session')], 'interval')).toEqual([]);
-  });
 });
 
 describe('palette badge', () => {
@@ -99,7 +37,6 @@ describe('palette badge', () => {
       root.render(
         createElement(CommandPalette, {
           items,
-          placeholder: 'x',
           initialQuery: 'u',
           onClose: () => {},
         }),
@@ -116,7 +53,6 @@ describe('palette badge', () => {
       root2.render(
         createElement(CommandPalette, {
           items,
-          placeholder: 'x',
           initialQuery: 'a.ts',
           onClose: () => {},
         }),
@@ -141,7 +77,6 @@ describe('palette match highlight', () => {
       root.render(
         createElement(CommandPalette, {
           items: [entry('a', 'Open settings')],
-          placeholder: 'x',
           initialQuery: 'set',
           onClose: () => {},
         }),
@@ -167,7 +102,6 @@ describe('palette path title', () => {
       root.render(
         createElement(CommandPalette, {
           items: [{ ...entry('f', title), group: 'Files', titleIsPath: true }],
-          placeholder: 'x',
           initialQuery: query,
           onClose: () => {},
         }),
@@ -230,7 +164,6 @@ it('cycles the active recent row with the configured Quick Open shortcut', async
           items: [],
           recentItems: recent,
           quickOpenCombo: 'Alt+F8',
-          placeholder: 'Find',
           onClose: () => {},
         }),
       ),
@@ -247,7 +180,8 @@ it('cycles the active recent row with the configured Quick Open shortcut', async
         }),
       );
     const selected = () => document.querySelector('.palette [data-active="true"]')?.textContent;
-    expect(selected()).toContain('alpha.ts');
+    expect(selected()).toBe('Agents@');
+    // The first recent document is the open one, so the first press goes past it.
     await act(async () => {
       repeat();
     });

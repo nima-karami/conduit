@@ -160,9 +160,16 @@ export async function findTerminals(
   rings.sort((a, b) => b.newest - a.newest);
   const windowsPty = history.windowsPty();
   for (const { id } of rings) {
-    // Read again: it can have closed, or had output, while the ones before were searched.
-    const ring = history.read(id);
     if (cancelled()) return;
+    let ring: ReturnType<TerminalHistory['read']>;
+    try {
+      // Read again: it can have closed, or had output, while the ones before were searched.
+      ring = history.read(id);
+    } catch {
+      // The error can quote the output. The asker counts the terminal as skipped.
+      found(id, null);
+      continue;
+    }
     if (ring) found(id, await search.search(id, ring, { ...query, windowsPty }));
   }
 }

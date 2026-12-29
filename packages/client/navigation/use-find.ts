@@ -1,3 +1,4 @@
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { FindHit, FindKind, FindReply, FindRequest } from '@conduit/workspace/contracts/find';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -77,19 +78,18 @@ function marked(machine: string | null, hit: FindHit): FindHit {
     : { ...hit, session, root: qualify(machine, hit.root), path: qualify(machine, hit.path) };
 }
 
-export function useFind(
-  ask: FindAsk | null,
-  find: FindCall,
-  /** Read when it matters: a machine says what it can do when it connects. */
-  isOld: (machine: string | null) => boolean = () => false,
-): Found {
+/** Such a machine can be reached: it runs a Conduit without `find`. */
+const isOld = (error: unknown) =>
+  error instanceof ChannelClosed && error.code === 'machine_needs_update';
+
+export function useFind(ask: FindAsk | null, find: FindCall): Found {
   const key = ask ? JSON.stringify(ask) : '';
   const scope = ask ? JSON.stringify([ask.kind, ask.targets]) : '';
   const [answers, setAnswers] = useState(NOTHING);
   /** The question whose rows before it have had their time. */
   const [late, setLate] = useState('');
-  const call = useRef({ find, isOld });
-  call.current = { find, isOld };
+  const call = useRef(find);
+  call.current = find;
   const more = useRef(() => {});
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `ask`, which is another object at every render
@@ -127,7 +127,7 @@ export function useFind(
     const send = (target: FindTarget, request: FindRequest) => {
       const state = searching.get(target);
       if (state) state.busy = true;
-      call.current.find(target.machine, request).then(
+      call.current(target.machine, request).then(
         (reply) => {
           if (!current) return;
           if (state) state.busy = false;
@@ -146,7 +146,7 @@ export function useFind(
           if (!current) return;
           searching.delete(target);
           left -= 1;
-          (call.current.isOld(target.machine) ? next.old : next.offline).push(target.machine);
+          (isOld(error) ? next.old : next.offline).push(target.machine);
           log.info('network', 'A search of a machine failed', {
             name: error instanceof Error ? error.name : typeof error,
           });
@@ -156,11 +156,6 @@ export function useFind(
     };
     const start = () => {
       for (const target of targets) {
-        if (call.current.isOld(target.machine)) {
-          next.old.push(target.machine);
-          left -= 1;
-          continue;
-        }
         searching.set(target, { busy: false });
         send(target, {
           do: 'start',
@@ -180,7 +175,7 @@ export function useFind(
       clearTimeout(typing);
       clearTimeout(keep);
       for (const target of searching.keys())
-        call.current.find(target.machine, { do: 'stop', id }).catch((error: unknown) => {
+        call.current(target.machine, { do: 'stop', id }).catch((error: unknown) => {
           log.info('network', 'A search could not be stopped', {
             name: error instanceof Error ? error.name : typeof error,
           });

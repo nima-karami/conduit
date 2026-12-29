@@ -14,6 +14,11 @@ describe('fuzzyScore', () => {
     expect(m?.positions).toEqual([0, 1, 6]); // a(0), p(1), g(6 — in "page")
   });
 
+  it('takes the word itself over its letters scattered before it', () => {
+    expect(fuzzyScore('cat', 'docs/a/cat.md')?.positions).toEqual([7, 8, 9]);
+    expect(fuzzyScore('cat', 'cat/cat.md')?.positions).toEqual([4, 5, 6]);
+  });
+
   it('empty query matches everything', () => {
     expect(fuzzyScore('', 'whatever')).toEqual({ score: 1, positions: [] });
   });

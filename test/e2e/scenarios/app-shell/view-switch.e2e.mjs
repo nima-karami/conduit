@@ -31,6 +31,8 @@ await runScenario(
       (await page.locator('.palette__row', { hasText: 'Show Dashboard' }).count()) === 0,
       'signed out, the palette does not offer Dashboard',
     );
+    // The first Escape empties the field, the second closes.
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
     const terminal = await page.locator('.workbench').evaluate((bench) => {

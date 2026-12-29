@@ -97,6 +97,7 @@ interface HostBridge
       | 'upload'
       | 'readFileChunk'
       | 'readTree'
+      | 'find'
       | 'previewOrigin'
       | 'pasteFiles'
     >
@@ -279,6 +280,7 @@ export function callsOn(machine: string | null): HostCalls {
       linksReplaced: host.linksReplaced ?? offline.linksReplaced,
       readFileChunk: host.readFileChunk ?? offline.readFileChunk,
       readTree: host.readTree ?? offline.readTree,
+      find: host.find ?? offline.find,
       upload: host.upload ?? offline.upload,
       previewOrigin: host.previewOrigin ?? offline.previewOrigin,
       pasteFiles: host.pasteFiles ?? offline.pasteFiles,

@@ -26,6 +26,7 @@ import {
 } from '@conduit/protocol/network/result';
 import { isCountedInput } from '@conduit/workspace/conduit-mcp/draft-input';
 import type { HostCallName, HostCalls } from '@conduit/workspace/contracts/client-host';
+import { type FindReply, type FindRequest, findReply } from '@conduit/workspace/contracts/find';
 import { givenArguments } from '@conduit/workspace/contracts/given-arguments';
 import { EMIT_RULES, HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import { linksReplaced } from '@conduit/workspace/contracts/links-replaced';
@@ -78,6 +79,9 @@ export const UNKNOWN = 'The connection was lost. What you did last may not have 
 export class Unanswered extends ChannelClosed {}
 /** Nobody waits longer for the answer to something they did. */
 const PROMISE_MS = 30_000;
+/** A search that takes longer to get through is no longer waited for. */
+const FIND_MS = 5000;
+export const STOPPED_SEARCH: FindReply = { hits: [], end: 'stopped', skipped: 0 };
 export const READING = new Set<string>(['list', 'view', 'files.read']);
 type Typed = { data: string; seq: number; sent: boolean };
 /** Of the channel's window, so a key held down leaves room for a resize or for giving up control. */
@@ -143,6 +147,12 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   let stopped: NetworkErrorCode | undefined;
   let supportsSubmit: boolean | undefined;
   let readsAhead = false;
+  /** Unknown until the machine sent its state on this connection. */
+  let finds: boolean | undefined;
+  const awaitingState = new Set<(error?: ChannelClosed) => void>();
+  function stateKnown(error?: ChannelClosed) {
+    for (const done of [...awaitingState]) done(error);
+  }
   let unwatchFocus: (() => void) | undefined;
   function forgetWindow() {
     unwatchFocus?.();
@@ -195,6 +205,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (stopped) return;
     stopped = code;
     forgetWindow();
+    stateKnown(new ChannelClosed(code));
     for (const call of pending.values()) call.lost(code);
     replies.clear();
     terminals.clear();
@@ -235,7 +246,11 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         supportsSubmit = event.terminalSubmit === true;
         for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: true });
       }
-      if (event.type === 'state') readsAhead = event.readsAhead === true;
+      if (event.type === 'state') {
+        readsAhead = event.readsAhead === true;
+        finds = event.finds === true;
+        stateKnown();
+      }
       if (event.type === 'state' && event.windowFocus === true)
         unwatchFocus ??= watchWindowFocus((focused) => post({ type: 'window:focus', focused }));
       if (to === 'reply' && !replies.accept(event)) return;
@@ -256,6 +271,8 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     rpc = undefined;
     supportsSubmit = undefined;
     readsAhead = false;
+    finds = undefined;
+    stateKnown(new ChannelClosed(code));
     forgetWindow();
     for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: false });
     const old = workbench;
@@ -345,11 +362,51 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         if (code !== 'limit') disconnected(opening, code);
       });
   }
+  /** A machine sends its state only once something is asked of it. Every version answers this, for anyone. */
+  function firstState(until: Promise<never>): Promise<void> {
+    if (finds !== undefined) return Promise.resolve();
+    let done: (error?: ChannelClosed) => void = () => {};
+    const state = new Promise<void>((resolve, reject) => {
+      done = (error) => (error ? reject(error) : resolve());
+      awaitingState.add(done);
+    });
+    const unanswered = request('lsp:statusSnapshot', [{ type: 'lsp:statusSnapshot' }]).then(
+      // The state may still be on its way behind the answer.
+      () => state,
+    );
+    return Promise.race([state, unanswered, until]).finally(() => awaitingState.delete(done));
+  }
+  /** Searches that wait for the first state. One that is stopped meanwhile is never sent. */
+  const unsentSearches = new Set<string>();
+  async function find(args: unknown[]): Promise<unknown> {
+    const { do: op, id } = args[0] as FindRequest;
+    if (op === 'stop') unsentSearches.delete(id);
+    // Where no search was let through there is none to stop.
+    if (op === 'stop' && !finds) return STOPPED_SEARCH;
+    if (op === 'start') unsentSearches.add(id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ChannelClosed('timeout')), FIND_MS);
+    });
+    try {
+      await firstState(late);
+      if (!finds) throw new ChannelClosed('machine_needs_update');
+      if (op === 'start' && !unsentSearches.delete(id)) return STOPPED_SEARCH;
+      return await Promise.race([request('find', args), late]);
+    } finally {
+      clearTimeout(timer);
+      if (op === 'start') unsentSearches.delete(id);
+    }
+  }
   function invoke<T>(call: HostCallName, args: unknown[]): Promise<T> {
     if (stopped) return Promise.reject(new ChannelClosed(stopped));
+    if (call === 'find') return find(args) as Promise<T>;
     // Nobody asked for a tree, so it neither opens a connection nor waits for one.
     if (call === 'readTree' && !readsAhead)
       return Promise.reject(new ChannelClosed('machine_needs_update'));
+    return request<T>(call, args);
+  }
+  function request<T>(call: HostCallName, args: unknown[]): Promise<T> {
     const id = crypto.randomUUID();
     return new Promise<T>((resolve, reject) => {
       const delay =
@@ -821,6 +878,12 @@ export function createRemoteCalls(raw: Invoke): HostCalls {
       }
     },
     readTree: (...args) => invoke('readTree', args),
+    // Rejects, unlike the calls around it: the asker tells an old machine from an offline one by the code.
+    async find(request) {
+      const reply = findReply.safeParse(await raw('find', [request]));
+      if (!reply.success) throw new ChannelClosed('invalid');
+      return reply.data;
+    },
     pasteFiles: (...args) => invoke('pasteFiles', args),
     previewOrigin: (...args) => invoke('previewOrigin', args),
     lsp: (...args) => invoke(args[0].type, args),

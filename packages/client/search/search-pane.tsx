@@ -42,7 +42,13 @@ export interface SearchPaneHandle {
   clear(): void;
   /** Replace the query with `next`, run it, and focus + select-all so typing replaces the
    *  seed. Used to seed the box from the editor selection (Mod+Shift+F). */
-  setQuery(next: string): void;
+  setQuery(next: string, toggles?: SearchPaneToggles): void;
+}
+
+export interface SearchPaneToggles {
+  matchCase: boolean;
+  wholeWord: boolean;
+  regex: boolean;
 }
 
 /** The session's search scope (multi-repo spec §2 Search); absent = today's folder search. */
@@ -324,10 +330,16 @@ export function SearchPane({
         setText(''); // empties results via the debounce effect; notifies the Files tab
         onTextChangeRef.current?.('');
       },
-      setQuery(next) {
+      setQuery(next, toggles) {
         // select() reads the DOM, so the new value has to be committed before it runs —
         // otherwise it selects the previous query and React's update collapses it.
-        flushSync(() => setText(next));
+        flushSync(() => {
+          setText(next);
+          if (!toggles) return;
+          setMatchCase(toggles.matchCase);
+          setWholeWord(toggles.wholeWord);
+          setRegex(toggles.regex);
+        });
         onTextChangeRef.current?.(next); // REQUIRED: the Files tab stays on the tree without it
         inputRef.current?.focus();
         inputRef.current?.select();

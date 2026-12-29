@@ -22,9 +22,7 @@ async function render(items: PaletteEntry[], onClose: () => void) {
   document.body.append(host);
   root = createRoot(host);
   await act(async () =>
-    root?.render(
-      createElement(CommandPalette, { items, placeholder: 'x', initialQuery: 'b', onClose }),
-    ),
+    root?.render(createElement(CommandPalette, { items, initialQuery: 'b', onClose })),
   );
 }
 

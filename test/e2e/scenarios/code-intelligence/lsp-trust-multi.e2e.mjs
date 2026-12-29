@@ -131,7 +131,7 @@ runScenario('lsp-trust-multi', async ({ app, page, userDataDir, log }) => {
   await openDoc(app, page, sid, py.tool);
   await runPalette(
     page,
-    '>Workspace Trust: Trust Current Folder',
+    'Workspace Trust: Trust Current Folder',
     /^Workspace Trust: Trust Current Folder$/,
   );
   await promptBox.waitFor({ state: 'visible', timeout: 10_000 });

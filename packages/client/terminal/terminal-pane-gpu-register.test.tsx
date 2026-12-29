@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HostToWebview, ServerUiState, WebviewToHost } from '../../workspace/protocol';
 import { installTransport, networkEvents } from '../bridge';
 import { untilSaid } from '../loading/said.testing';
+import { showInTerminal } from './terminal-bus';
 import { TerminalPane } from './terminal-pane';
 
 const gpu = vi.hoisted(() => {
@@ -24,6 +25,9 @@ const gpu = vi.hoisted(() => {
     fitCols: 100,
     measureHint: false,
     linkProviders: 0,
+    /** Rows of the normal buffer; none unless a test sets them. */
+    rows: [] as string[],
+    selected: [] as number[][],
   };
   return {
     state,
@@ -63,6 +67,13 @@ vi.mock('../bridge', async (original) => {
       return () => gpu.state.listeners.delete(listener);
     },
   };
+});
+
+const rowOf = (text: string) => ({
+  isWrapped: false,
+  length: text.length,
+  translateToString: () => text,
+  getCell: (x: number) => ({ getChars: () => text[x], getWidth: () => 1 }),
 });
 
 vi.mock('@xterm/xterm', () => ({
@@ -112,6 +123,9 @@ vi.mock('@xterm/xterm', () => ({
     onWriteParsed() {
       return { dispose() {} };
     }
+    select(...cells: number[]) {
+      gpu.state.selected.push(cells);
+    }
     dispose() {}
     // Anything else the pane wires up is a no-op subscription (only reached with throwInit off).
     constructor() {
@@ -122,7 +136,14 @@ vi.mock('@xterm/xterm', () => ({
           k in t
             ? (t as Record<string | symbol, unknown>)[k]
             : k === 'buffer'
-              ? { active: { viewportY: 0, baseY: 0, type: 'normal' } }
+              ? {
+                  active: { viewportY: 0, baseY: 0, type: 'normal' },
+                  normal: {
+                    length: gpu.state.rows.length,
+                    getLine: (y: number) =>
+                      y < gpu.state.rows.length ? rowOf(gpu.state.rows[y]) : undefined,
+                  },
+                }
               : () => ({ dispose() {} }),
       });
     }
@@ -600,6 +621,80 @@ describe('TerminalPane sizing wiring', () => {
     } finally {
       await h.close();
     }
+  });
+});
+
+describe('TerminalPane showing a search hit', () => {
+  async function shown(sessionId: string, text: string) {
+    gpu.state.throwInit = false;
+    gpu.state.rows = ['first', 'a needle'];
+    gpu.state.selected = [];
+    gpu.state.replayWrites.length = 0;
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const host = document.body.appendChild(document.createElement('div'));
+    const r = createRoot(host);
+    root = r;
+    const step = (run: () => void) =>
+      act(async () => {
+        run();
+        // As xterm does: what a callback writes is drawn too.
+        while (gpu.state.replayWrites.length) gpu.state.replayWrites.shift()?.();
+      });
+    // Asked for before the terminal is there.
+    showInTerminal(sessionId, { term: 'needle', text, sameBelow: 0 });
+    await step(() =>
+      r.render(
+        <TerminalPane
+          sessionId={sessionId}
+          rootsSig=""
+          visible
+          serverState={{ state: 'connected' }}
+        />,
+      ),
+    );
+    const bar = () => host.querySelector<HTMLInputElement>('.term-find__input');
+    await step(() => {
+      for (const listener of gpu.state.listeners)
+        listener({ type: 'term:data', sessionId, data: 'x', replay: [{ length: 1 }] });
+    });
+    expect(bar()).toBeNull();
+    await step(() => vi.advanceTimersByTime(400));
+    return {
+      host,
+      bar,
+      async close() {
+        await act(async () => r.unmount());
+        root = null;
+        gpu.state.rows = [];
+        gpu.state.throwInit = true;
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+        host.remove();
+      },
+    };
+  }
+
+  it('opens the find bar with the match selected, once the history is there', async () => {
+    const h = await shown('hit-1', 'a needle');
+    expect(h.bar()?.value).toBe('needle');
+    expect(gpu.state.selected).toEqual([[2, 1, 6]]);
+    expect(h.host.textContent).not.toContain('Line not found');
+    await h.close();
+  });
+
+  it('says that the line is not there, and selects nothing', async () => {
+    const h = await shown('hit-2', 'an older needle');
+    expect(h.bar()?.value).toBe('needle');
+    expect(gpu.state.selected).toEqual([]);
+    expect(h.host.textContent).toContain('Line not found');
+    await h.close();
   });
 });
 

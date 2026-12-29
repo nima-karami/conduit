@@ -58,9 +58,7 @@ export const Loading = screenStory('review/loading', {
       await userEvent.click(
         await ui.findByRole('button', { name: /Search sessions, agents, files$/ }),
       );
-      const palette = await ui.findByPlaceholderText(
-        'Search files & sessions, or type > for commands…',
-      );
+      const palette = await ui.findByRole('combobox', { name: 'Search' });
       await userEvent.type(palette, '>View commit history');
       const command = await ui.findByText(
         (_, element) =>

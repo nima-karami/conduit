@@ -3060,6 +3060,13 @@ app.whenReady().then(() => {
   fileCall('fs-copy', 'fsCopy');
   fileCall('read-tree', 'readTree');
 
+  // Rejects while the engine is down, which the bar shows as offline; a file call's answer would pass for a reply.
+  ipcMain.handle('find', (e, request: unknown) => {
+    const window = BrowserWindow.fromWebContents(e.sender);
+    if (!window) throw new Error('find: no window');
+    return workbench.call(window.id, 'find', [request]);
+  });
+
   ipcMain.handle('git-action', async (e, req: GitActionRequest): Promise<GitActionResult> => {
     const window = BrowserWindow.fromWebContents(e.sender);
     if (!window) return { ok: false, error: 'This window is closed.' };

@@ -134,7 +134,7 @@ export interface SearchInput {
   machine: string | null | undefined;
   /** The machines are listed, to pick one. */
   picking: boolean;
-  found: Pick<Found, 'hits' | 'partial' | 'settled' | 'offline' | 'old'>;
+  found: Pick<Found, 'hits' | 'partial' | 'invalid' | 'settled' | 'offline' | 'old'>;
 }
 
 export interface Toggles {
@@ -321,11 +321,11 @@ export function searchResults(input: SearchInput): SearchView {
       groups.push({ key: `offline:${id}`, title: machineName(id), offline: true, rows: [] });
   }
 
-  const listsFiles = asked && (kind !== '/' || local);
+  const asksMachines = asked && (kind !== '/' || local);
   const empty =
     !!term &&
     term.length >= needed(kind) &&
-    !(listsFiles && (!found.settled || found.old.length)) &&
+    !(asksMachines && (!found.settled || found.invalid || found.old.length)) &&
     !groups.some((g) => g.rows.length);
   if (empty)
     add(

@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Search in the top bar also finds text in files and in terminals, and agents and files on your other machines. Start with a sign to search one kind: `@` agents, `/` files, `#` text in files, `$` terminals, `>` commands, and `~` before any of them for one machine only.
+
 ### Changed
 
 - Conduit starts out of its logo: the logo runs into the top bar and the panels follow one after another, in 1.7 seconds. You can click and type from the first moment. A reload, a second window and reduced motion get a short fade.

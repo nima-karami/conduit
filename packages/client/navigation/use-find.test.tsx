@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { FindHit, FindReply, FindRequest } from '@conduit/workspace/contracts/find';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { act } from 'react';
@@ -12,7 +13,7 @@ interface Asked {
   machine: string | null;
   request: FindRequest;
   answer: (reply: Partial<FindReply>) => Promise<void>;
-  fail: () => Promise<void>;
+  fail: (error?: Error) => Promise<void>;
 }
 
 let asked: Asked[] = [];
@@ -25,7 +26,7 @@ const find = (machine: string | null, request: FindRequest) =>
       machine,
       request,
       answer: (reply) => act(async () => resolve({ hits: [], skipped: 0, ...reply })),
-      fail: () => act(async () => reject(new Error('unreachable'))),
+      fail: (error = new Error('unreachable')) => act(async () => reject(error)),
     });
   });
 
@@ -37,8 +38,8 @@ const hit = (text: string): FindHit => ({
   at: [0, 2],
 });
 
-function Probe({ ask, old }: { ask: FindAsk | null; old: (string | null)[] }) {
-  found = useFind(ask, find, (machine) => old.includes(machine));
+function Probe({ ask }: { ask: FindAsk | null }) {
+  found = useFind(ask, find);
   return null;
 }
 
@@ -47,8 +48,7 @@ const ask = (term: string, machines: (string | null)[] = [null]): FindAsk => ({
   term,
   targets: machines.map((machine) => ({ machine })),
 });
-const show = (value: FindAsk | null, old: (string | null)[] = []) =>
-  act(async () => root.render(<Probe ask={value} old={old} />));
+const show = (value: FindAsk | null) => act(async () => root.render(<Probe ask={value} />));
 const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
 const requests = () => asked.map(({ machine, request }) => [machine, request.do]);
 const texts = () => found.hits.map((h) => (h.kind === 'files' ? h.rel : h.text));
@@ -158,20 +158,16 @@ describe('useFind', () => {
       [null, 'start'],
       [null, 'next'],
     ]);
-    expect(found.waiting).toBe(false);
-    await wait(30);
+    // No earlier rows can stand in, so it waits at once; the look has its own delay.
     expect(found.waiting).toBe(true);
   });
 
   it('names a machine that can not be reached, and one that is too old to ask', async () => {
     const OLD = '22222222-2222-4222-8222-222222222222';
-    await show(ask('ab', [null, BENCH, OLD]), [OLD]);
+    await show(ask('ab', [null, BENCH, OLD]));
     await wait(250);
-    expect(requests()).toEqual([
-      [null, 'start'],
-      [BENCH, 'start'],
-    ]);
-    await asked[1]?.fail();
+    await asked[1]?.fail(new ChannelClosed('machine_offline'));
+    await asked[2]?.fail(new ChannelClosed('machine_needs_update'));
     await asked[0]?.answer({ end: 'all' });
     expect([found.offline, found.old, found.settled]).toEqual([[BENCH], [OLD], true]);
   });

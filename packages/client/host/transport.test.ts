@@ -2843,3 +2843,11 @@ it('asks only a machine that is connected and can for a tree, and never connects
   expect(s.emit.mock.calls.map(([message]) => message.type)).not.toContain('fileDiff');
   s.transport.close();
 });
+
+it('never connects to a machine to stop a search there', async () => {
+  const s = setup();
+  const stopped = await s.transport.calls(machine).find({ do: 'stop', id: 'one' });
+  expect(stopped).toMatchObject({ end: 'stopped' });
+  await settled();
+  expect(s.received).not.toHaveBeenCalled();
+});

@@ -90,13 +90,11 @@ export function createFindPart(d: FindPartDeps): ClientPart {
   }
   function add(s: Search, key: string, hit: FindHit) {
     if (over(s) || s.seen.has(key)) return;
-    if (s.found === FIND_LIMITS.all) {
-      s.cut = true;
-      return;
-    }
     s.seen.add(key);
     s.found += 1;
     s.queue.push(hit);
+    // Ends the search here, so no further folder or terminal is read.
+    if (s.found === FIND_LIMITS.all) finish(s, 'limit');
   }
 
   /** The folders of the sessions whose files this client may read, each once. */
@@ -143,10 +141,10 @@ export function createFindPart(d: FindPartDeps): ClientPart {
       if (ms <= 0 || cancelled()) return;
       const result = await findText(found, text, { ms, cancelled, person: d.person });
       if (cancelled()) return;
-      for (const { folder, abs, rel, line, text, at } of result.matches) {
+      for (const { folder, abs, rel, line, column, text, at } of result.matches) {
         const { root, session } = found[folder];
         const key = `${folderKey(abs)}\0${line}\0${at[0]}`;
-        add(s, key, { kind: 'text', session, root, path: abs, rel, line, text, at });
+        add(s, key, { kind: 'text', session, root, path: abs, rel, line, column, text, at });
       }
       s.cut ||= result.more;
       if (result.failed) found.forEach(failed);

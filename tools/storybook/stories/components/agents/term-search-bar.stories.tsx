@@ -28,3 +28,4 @@ type Story = StoryObj<typeof meta>;
 export const Empty: Story = {};
 export const Query: Story = { args: { query: 'catalogue.ts' } };
 export const LongQuery: Story = { args: { query: LONG_TEXT } };
+export const LineNotFound: Story = { args: { query: 'ECONNREFUSED', note: 'Line not found' } };

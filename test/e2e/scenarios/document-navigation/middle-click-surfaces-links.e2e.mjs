@@ -172,6 +172,8 @@ runScenario('middle-click-surfaces-links', async ({ app, page, log }) => {
     'AC-10: .palette__input must keep focus',
   );
   log('AC-10 palette stays open with its input focused ✓');
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.locator('.palette').first().waitFor({ state: 'detached', timeout: 5000 });
 

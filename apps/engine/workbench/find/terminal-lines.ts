@@ -1,5 +1,5 @@
 import { buildMatcher, excerpt } from '@conduit/workspace/content-search';
-import { FIND_LIMITS } from '@conduit/workspace/contracts/find';
+import { FIND_LIMITS, terminalRowLines } from '@conduit/workspace/contracts/find';
 import type { WindowsPtyInfo } from '@conduit/workspace/protocol';
 import { type IBuffer, Terminal } from '@xterm/headless';
 import type { ScrollbackRing } from '../../sessions/scrollback-persistence';
@@ -14,20 +14,11 @@ export interface TerminalMatch {
 // More than the ring's bytes can make of rows that hold something.
 const LINES = 100_000;
 
-/** Wrapped rows joined, without the blank lines at the end. */
+/** Without the blank lines at the end. */
 function linesOf(buffer: IBuffer): string[] {
-  const lines: string[] = [];
-  for (let row = 0; row < buffer.length; row++) {
-    const line = buffer.getLine(row);
-    if (!line) continue;
-    // A row that wraps is full, so its spaces are part of the line.
-    const text = line.translateToString(false);
-    if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
-    else lines.push(text);
-  }
-  const trimmed = lines.map((line) => line.trimEnd());
-  while (trimmed.length && !trimmed[trimmed.length - 1]) trimmed.pop();
-  return trimmed;
+  const lines = terminalRowLines(buffer).map((line) => line.text);
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  return lines;
 }
 
 /** What a terminal that was fed this ring holds: its history, then the screen of a full-screen program. */
@@ -73,11 +64,13 @@ export function matchLines(
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
     const [hit] = built.match(line);
-    const sameBelow = below.get(line) ?? 0;
-    below.set(line, sameBelow + 1);
     if (!hit) continue;
     if (matches.length === FIND_LIMITS.place) return { matches, more: true };
-    matches.push({ ...excerpt(line, hit.col, hit.len, FIND_LIMITS.text), sameBelow });
+    const shown = excerpt(line, hit.col, hit.len, FIND_LIMITS.text);
+    // By what is shown: that is all the pane has to know the line by.
+    const sameBelow = below.get(shown.text) ?? 0;
+    below.set(shown.text, sameBelow + 1);
+    matches.push({ ...shown, sameBelow });
   }
   return { matches, more: false };
 }

@@ -11,6 +11,7 @@ export interface TextMatch {
   abs: string;
   rel: string;
   line: number;
+  column: number;
   text: string;
   at: [number, number];
 }
@@ -54,7 +55,7 @@ export async function findText(
   for (const file of result.files) {
     const folder = folderOf.get(file.abs);
     if (folder === undefined) continue;
-    for (const { line, lineText, at } of file.matches) {
+    for (const { line, column, lineText, at } of file.matches) {
       const count = found.get(folder) ?? 0;
       if (count === FIND_LIMITS.place) {
         more = true;
@@ -62,7 +63,8 @@ export async function findText(
       }
       if (!at) continue;
       found.set(folder, count + 1);
-      matches.push({ folder, abs: file.abs, rel: file.rel, line, text: lineText, at });
+      const { abs, rel } = file;
+      matches.push({ folder, abs, rel, line, column, text: lineText, at });
     }
   }
   // Its text can quote the expression or a path, so only that it failed goes on.

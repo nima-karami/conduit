@@ -1,9 +1,11 @@
 import type { FindHit } from '@conduit/workspace/contracts/find';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
+import { fuzzyScore } from '@conduit/workspace/workbench/fuzzy';
 import { describe, expect, it } from 'vitest';
 import {
   findAsk,
   type PaletteEntry,
+  rankEntries,
   type SearchInput,
   type SearchView,
   searchResults,
@@ -40,7 +42,14 @@ const commandItems = [
   entry('Settings', 'Open Settings'),
 ];
 
-const found = { hits: [] as FindHit[], partial: false, settled: true, offline: [], old: [] };
+const found = {
+  hits: [] as FindHit[],
+  partial: false,
+  invalid: false,
+  settled: true,
+  offline: [],
+  old: [],
+};
 
 const view = (query: string, extra: Partial<SearchInput> = {}): SearchView =>
   searchResults({
@@ -153,6 +162,7 @@ const text = (path: string, line: number, words: string): FindHit => ({
   path: `/w/shop/${path}`,
   rel: path,
   line,
+  column: 1,
   text: words,
   at: [words.indexOf('step'), words.indexOf('step') + 4],
 });
@@ -207,6 +217,7 @@ describe('what the machines find', () => {
     expect(v.groups[0]?.rows[0]?.act).toEqual({ do: 'type', query: '@zzz' });
     expect(view('~#zzz').groups.flatMap((g) => g.rows.map((r) => r.sign))).toContain('#');
     expect(view('#zzz', { found: { ...found, settled: false } }).noMatch).toBe(false);
+    expect(view('#zzz(', { found: { ...found, invalid: true } }).noMatch).toBe(false);
   });
 
   it('ends a limited text search with a row that takes it to Files', () => {
@@ -279,5 +290,77 @@ describe('what is asked', () => {
       targets: [{ machine: null }, { machine: BENCH }],
     });
     expect(ask('~$ab')?.targets).toEqual([{ machine: null }]);
+  });
+});
+
+const ranked = (id: string, title: string, keywords?: string[]): PaletteEntry => ({
+  id,
+  title,
+  group: 'Commands',
+  keywords,
+  run: () => {},
+});
+const ids = (rows: PaletteEntry[]) => rows.map((r) => r.id);
+
+describe('rankEntries', () => {
+  it('finds an entry by a keyword that is not a subsequence of its title', () => {
+    const timed = ranked('cmd:timedMessage', 'Send timed message…', ['interval', 'schedule']);
+    expect(fuzzyScore('interval', timed.title)).toBeNull();
+    expect(ids(rankEntries([ranked('cmd:new', 'New session'), timed], 'interval'))).toEqual([
+      'cmd:timedMessage',
+    ]);
+  });
+
+  it('ranks a title match above a keyword match with a higher raw score', () => {
+    // The keyword is an exact hit (big score) while the title is only a weak scattered
+    // subsequence — the tier, not the score, has to decide.
+    const kwOnly = ranked('kw', 'Send timed message…', ['diff']);
+    const titled = ranked('title', 'Undiffuse the aggregate reporting pipeline');
+    const kwScore = fuzzyScore('diff', 'diff')?.score ?? 0;
+    const titleScore = fuzzyScore('diff', titled.title)?.score ?? 0;
+    expect(titleScore).toBeLessThan(kwScore);
+    expect(ids(rankEntries([kwOnly, titled], 'diff'))).toEqual(['title', 'kw']);
+  });
+
+  it('drops entries matching neither title nor keywords', () => {
+    const rows = rankEntries(
+      [ranked('a', 'New session', ['create']), ranked('b', 'Save All')],
+      'zzqq',
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('ranks keyword-only matches among themselves by fuzzy score', () => {
+    // 'timer' is exact on one, a scattered subsequence on the other.
+    const exact = ranked('exact', 'Alpha', ['timer']);
+    const loose = ranked('loose', 'Beta', ['optimizer']);
+    expect(fuzzyScore('timer', 'optimizer')).not.toBeNull();
+    expect(ids(rankEntries([loose, exact], 'timer'))).toEqual(['exact', 'loose']);
+  });
+
+  it('returns every entry, in source order, for an empty term', () => {
+    const rows = [
+      ranked('a', 'New session', ['create']),
+      ranked('b', 'Save All'),
+      ranked('c', 'Zzz'),
+    ];
+    expect(ids(rankEntries(rows, ''))).toEqual(['a', 'b', 'c']);
+  });
+
+  it.each([
+    ['portfolio', 'session:dev', 'Portfolio dev', 'Sessions'],
+    ['codex', 'agent:codex', 'Codex CLI', 'Agents'],
+    ['hero', 'file:/p/components/Hero.tsx', 'components/Hero.tsx', 'Files'],
+  ])('finds %s in the quick-open entries', (query, id, title, group) => {
+    const items: PaletteEntry[] = [
+      { ...ranked('session:dev', 'Portfolio dev'), group: 'Sessions' },
+      { ...ranked('agent:codex', 'Codex CLI'), group: 'Agents' },
+      { ...ranked('file:/p/components/Hero.tsx', 'components/Hero.tsx'), group: 'Files' },
+    ];
+    expect(rankEntries(items, query)).toEqual([expect.objectContaining({ id, title, group })]);
+  });
+
+  it('treats a missing keywords array as no keywords', () => {
+    expect(rankEntries([ranked('a', 'New session')], 'interval')).toEqual([]);
   });
 });

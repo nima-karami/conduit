@@ -110,6 +110,8 @@ runScenario('middle-click-surfaces-sessions', async ({ app, page, log }) => {
     const diff = sameSnapshot(before, await snapshotUnchanged(page));
     assert(diff === null, `AC-13: state changed — ${diff}`);
   }
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.locator('.palette').first().waitFor({ state: 'detached', timeout: 5000 });
 

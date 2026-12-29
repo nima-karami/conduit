@@ -54,6 +54,8 @@ export const findHit = z.discriminatedUnion('kind', [
     kind: z.literal('text'),
     ...inFile,
     line: z.int().positive(),
+    /** 1-based, in the file's own line, which `text` may show without its indent. */
+    column: z.int().positive(),
     text: z.string(),
     /** Where the match starts and ends in `text`. */
     at: span,
@@ -77,6 +79,52 @@ export const findReply = z.strictObject({
   skipped: z.int().nonnegative(),
 });
 export type FindReply = z.infer<typeof findReply>;
+
+interface TerminalRow {
+  isWrapped: boolean;
+  length: number;
+  translateToString(trimRight?: boolean): string;
+  getCell(x: number): { getChars(): string; getWidth(): number } | undefined;
+}
+export interface TerminalRows {
+  length: number;
+  getLine(y: number): TerminalRow | undefined;
+}
+export interface TerminalRowLine {
+  text: string;
+  firstRow: number;
+  /** Where each of its rows starts in `text`. */
+  rowStarts: number[];
+}
+
+/** A wide character that didn't fit leaves the last cell of its row empty, which is no part of the line. */
+function leftEmpty(row: TerminalRow, next: TerminalRow | undefined): boolean {
+  if (!next?.isWrapped || next.getCell(0)?.getWidth() !== 2) return false;
+  const last = row.getCell(row.length - 1);
+  return last?.getChars() === '' && last.getWidth() === 1;
+}
+
+/**
+ * A terminal's lines, wrapped rows joined. The engine searches these and the pane looks for a hit among the same,
+ * though the two differ in width and in how wide they take some characters.
+ */
+export function terminalRowLines(buffer: TerminalRows): TerminalRowLine[] {
+  const lines: TerminalRowLine[] = [];
+  for (let y = 0; y < buffer.length; y++) {
+    const row = buffer.getLine(y);
+    if (!row) continue;
+    // A row that wraps is full, so its spaces are part of the line.
+    let text = row.translateToString(false);
+    if (leftEmpty(row, buffer.getLine(y + 1))) text = text.slice(0, -1);
+    const line = row.isWrapped ? lines.at(-1) : undefined;
+    if (line) {
+      line.rowStarts.push(line.text.length);
+      line.text += text;
+    } else lines.push({ text, firstRow: y, rowStarts: [0] });
+  }
+  for (const line of lines) line.text = line.text.trimEnd();
+  return lines;
+}
 
 export interface FindCalls {
   find(request: FindRequest): Promise<FindReply>;

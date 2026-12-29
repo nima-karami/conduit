@@ -1,0 +1,138 @@
+import { ChannelClosed } from '@conduit/protocol/network/channel';
+import type { FindRequest } from '@conduit/workspace/contracts/find';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createRemoteCalls, createRemoteSession, type RemotePeer } from './remote-session';
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+const start: FindRequest = { do: 'start', id: 's', query: { kind: 'terminal', term: 'x' } };
+const stop: FindRequest = { do: 'stop', id: 's' };
+const reply = { hits: [], end: 'all', skipped: 0 };
+
+function setup(answer: unknown = reply) {
+  const sent: { id: string; call: string; args: unknown[] }[] = [];
+  const channels: { say(body: object): void; drop(): void }[] = [];
+  const open = vi.fn(async () => {
+    let message: (body: string) => void = () => {};
+    let closed: (code?: string) => void = () => {};
+    const say = (body: object) => message(JSON.stringify(body));
+    channels.push({ say, drop: () => closed('machine_offline') });
+    return {
+      onMessage: (listener: typeof message) => {
+        message = listener;
+      },
+      onClose: (listener: typeof closed) => {
+        closed = listener;
+      },
+      send: async (body: string) => {
+        const call = JSON.parse(body);
+        sent.push(call);
+        if (call.call === 'find') say({ id: call.id, ok: true, value: answer });
+      },
+      close() {},
+    };
+  });
+  const session = createRemoteSession('m', { open } as unknown as RemotePeer, {
+    emit() {},
+    owner: () => true,
+    workbench() {},
+    end() {},
+    terminal() {},
+    typing() {},
+  });
+  const calls = createRemoteCalls(session.invoke);
+  const state = async (more: object = { finds: true }) => {
+    channels.at(-1)?.say({ message: { type: 'state', sessions: [], ...more } });
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const asked = () => sent.map((call) => call.call);
+  /** What became of a request, without waiting for it. */
+  const find = (request: FindRequest = start) =>
+    calls.find(request).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ code: error instanceof ChannelClosed ? error.code : error }),
+    );
+  return { session, calls, open, channels, state, settle, asked, find };
+}
+
+it('waits for the first state of a connection before it asks', async () => {
+  const s = setup();
+  const found = s.find();
+  await s.settle();
+  // Only what every version answers, so that the machine sends its state.
+  expect(s.asked()).toEqual(['lsp:statusSnapshot']);
+  await s.state();
+  expect(await found).toEqual({ value: reply });
+  expect(s.asked()).toEqual(['lsp:statusSnapshot', 'find']);
+  expect(await s.find()).toEqual({ value: reply });
+  expect(s.asked()).toEqual(['lsp:statusSnapshot', 'find', 'find']);
+});
+
+it('says that a machine without find needs an update, and sends it none', async () => {
+  const s = setup();
+  const found = s.find();
+  await s.settle();
+  await s.state({});
+  expect(await found).toEqual({ code: 'machine_needs_update' });
+  expect(await s.find()).toEqual({ code: 'machine_needs_update' });
+  expect(s.asked()).toEqual(['lsp:statusSnapshot']);
+});
+
+it('learns again after the connection dropped', async () => {
+  const s = setup();
+  const first = s.find();
+  await s.settle();
+  await s.state({});
+  await first;
+  s.channels[0].drop();
+  const again = s.find();
+  await s.settle();
+  await s.state();
+  expect(await again).toEqual({ value: reply });
+});
+
+it('gives up after 5 s in all', async () => {
+  const s = setup();
+  let found: object | undefined;
+  void s.find().then((result) => {
+    found = result;
+  });
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(found).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(found).toEqual({ code: 'timeout' });
+});
+
+it('fails as offline when the connection drops while it waits', async () => {
+  const s = setup();
+  const found = s.find();
+  await s.settle();
+  s.channels[0].drop();
+  expect(await found).toEqual({ code: 'machine_offline' });
+});
+
+it('refuses a reply of another shape', async () => {
+  const s = setup({ hits: [{ kind: 'terminal' }], skipped: 0 });
+  const found = s.find();
+  await s.settle();
+  await s.state();
+  expect(await found).toEqual({ code: 'invalid' });
+});
+
+it('never opens a connection for a stop', async () => {
+  const s = setup();
+  expect(await s.find(stop)).toEqual({ value: { hits: [], end: 'stopped', skipped: 0 } });
+  expect(s.open).not.toHaveBeenCalled();
+});
+
+it('does not send a search that was stopped while it waited', async () => {
+  const s = setup();
+  const found = s.find();
+  await s.settle();
+  await s.find(stop);
+  await s.state();
+  expect(await found).toEqual({ value: { hits: [], end: 'stopped', skipped: 0 } });
+  expect(s.asked()).toEqual(['lsp:statusSnapshot']);
+});

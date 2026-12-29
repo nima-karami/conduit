@@ -99,6 +99,7 @@ it('gives the line, its number and where the match is', async () => {
       line: 2,
       text: 'a needle here',
       at: [2, 8],
+      column: 5,
     },
   ]);
 });
@@ -205,4 +206,16 @@ it('counts a folder that failed only for who may still read it', async () => {
   });
   deps.may = () => may;
   expect(await all({ kind: 'files', term: 'x' })).toMatchObject({ skipped: 0 });
+});
+
+it('stops reading folders at 1000 hits and still answers what is queued', async () => {
+  const roots = Array.from({ length: 12 }, (_, i) =>
+    folder(`g${i}`, { 'a.txt': 'x\n'.repeat(200) }),
+  );
+  const { all, list } = setup(roots.map((root, i) => view(`s${i}`, root)));
+  const found = await all({ kind: 'text', term: 'x' });
+  expect(found.hits).toHaveLength(FIND_LIMITS.all);
+  expect(found.end).toBe('limit');
+  // Five folders hold 1000 lines, and another may already be under way.
+  expect(list.mock.calls.length).toBeLessThanOrEqual(6);
 });

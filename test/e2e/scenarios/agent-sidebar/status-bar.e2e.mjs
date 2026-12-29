@@ -325,6 +325,8 @@ await runScenario(
     );
     await page.keyboard.press('Control+Alt+J');
     await page.locator('.palette__input').waitFor();
+    // The first Escape empties the field, the second closes.
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     log('commands rebound and search keeps its own shortcut ✓');
 

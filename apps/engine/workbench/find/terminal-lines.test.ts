@@ -43,3 +43,13 @@ it('stops at 200 and says that there is more, and cuts a long line around its ma
   expect(long.text).toHaveLength(FIND_LIMITS.text);
   expect(long.text.slice(...long.at)).toBe('needle');
 });
+
+it('leaves out the cell that a wide character left empty at the end of a row', async () => {
+  const lines = await terminalLines([{ data: 'abcdefghi漢 end', geometry }]);
+  expect(lines).toEqual(['abcdefghi漢 end']);
+});
+
+it('counts long lines that show the same as equal', () => {
+  const lines = ['a', 'b'].map((end) => `needle${'x'.repeat(FIND_LIMITS.text)}${end}`);
+  expect(matchLines(lines, 'needle').matches.map((match) => match.sameBelow)).toEqual([0, 1]);
+});

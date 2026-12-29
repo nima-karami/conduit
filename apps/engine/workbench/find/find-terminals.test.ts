@@ -153,3 +153,21 @@ it('a forgotten session has no ring, and says so to who listens', async () => {
   expect(gone).toHaveBeenCalledWith('a');
   expect(await searched(read, ['a'])).toEqual([]);
 });
+
+it('counts a terminal that fails at its second read as skipped, and searches the others', async () => {
+  const { scrollback, read } = history({ live: ['a', 'b'], saved: true });
+  for (const id of ['a', 'b']) scrollback.record(id, `needle ${id}`);
+  const reads = new Map<string, number>();
+  const failing: TerminalHistory = {
+    ...read,
+    read(id) {
+      reads.set(id, (reads.get(id) ?? 0) + 1);
+      if (id === 'a' && reads.get(id) === 2) throw new Error('gone');
+      return read.read(id);
+    },
+  };
+  expect(Object.fromEntries(await searched(failing, ['a', 'b']))).toEqual({
+    a: undefined,
+    b: ['needle b'],
+  });
+});

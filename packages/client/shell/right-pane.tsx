@@ -25,7 +25,7 @@ import { reviewModeStatusLabel } from '../review/review-commit';
 import { getReviewNav, subscribeReviewNav } from '../review/review-nav-store';
 import { ReviewNavigator } from '../review/review-navigator';
 import type { ReviewScope } from '../review/review-scope';
-import type { SearchPaneHandle, SearchScopeModel } from '../search/search-pane';
+import type { SearchPaneHandle, SearchPaneToggles, SearchScopeModel } from '../search/search-pane';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { ChangesView, type ChangesViewProps } from '../source-control/changes-view';
 import type { ChangesModel } from '../source-control/changes-view-model';
@@ -38,7 +38,7 @@ import { useWorkbenchChromeState } from './workbench-chrome-state';
 /** Imperative handle so App's Mod+Shift+F can switch to the Files tab and focus the search input. */
 export interface RightPaneHandle {
   /** `seed` replaces the query (and runs it); without one the previous query is kept and selected. */
-  openSearch(seed?: string): void;
+  openSearch(seed?: string, toggles?: SearchPaneToggles): void;
   /** Switch to the Files tab and reveal+highlight `path` in the tree. */
   revealInTree(path: string): void;
   /** Open a thread or composer in Messages. The app sets the view and its scope. */
@@ -220,14 +220,14 @@ export function RightPane({
     paneRef,
     () => ({
       // App switches the view and opens the panel before calling any of these (runInPane).
-      openSearch(seed?: string) {
+      openSearch(seed?: string, toggles?: SearchPaneToggles) {
         setSearchOpen(true);
         // SearchPane may mount in this commit; its layout effect has published the handle by then.
         requestAnimationFrame(() => {
           const pane = searchPaneRef.current;
           if (!pane) return;
           if (seed === undefined) pane.focusInput();
-          else pane.setQuery(seed);
+          else pane.setQuery(seed, toggles);
         });
       },
       revealInTree(path: string) {

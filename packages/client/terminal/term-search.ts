@@ -12,11 +12,16 @@ export interface TermSearchState {
   query: string;
   /** Last navigation the user asked for — drives which addon call the shell makes. */
   direction: 'next' | 'prev';
+  /** Set for a match a search of the machine asked for; the typed search has no such toggle. */
+  matchCase?: boolean;
+  /** That match is already selected, or isn't in this terminal: the addon must not move from it. */
+  shown?: 'found' | 'missing';
 }
 
 export type TermSearchAction =
   | { type: 'open' }
   | { type: 'close' }
+  | { type: 'show'; query: string; matchCase?: boolean; found: boolean }
   | { type: 'setQuery'; query: string }
   | { type: 'next' }
   | { type: 'prev' };
@@ -34,6 +39,7 @@ export const initialTermSearchState: TermSearchState = {
  * - `close` resets the query (a fresh open after dismissal starts clean).
  * - `setQuery` resets direction to `next` (typing restarts a forward search).
  * - `next` / `prev` set direction only, and are no-ops on an empty query.
+ * - `show` opens on a match already dealt with; typing or stepping searches from there again.
  */
 export function termSearchReducer(
   state: TermSearchState,
@@ -44,14 +50,22 @@ export function termSearchReducer(
       return { ...state, open: true };
     case 'close':
       return { ...initialTermSearchState };
+    case 'show':
+      return {
+        open: true,
+        query: action.query,
+        direction: 'next',
+        matchCase: action.matchCase,
+        shown: action.found ? 'found' : 'missing',
+      };
     case 'setQuery':
-      return { ...state, query: action.query, direction: 'next' };
+      return { open: state.open, query: action.query, direction: 'next' };
     case 'next':
       if (!state.query) return state;
-      return { ...state, direction: 'next' };
+      return { ...state, direction: 'next', shown: undefined };
     case 'prev':
       if (!state.query) return state;
-      return { ...state, direction: 'prev' };
+      return { ...state, direction: 'prev', shown: undefined };
     default:
       return state;
   }

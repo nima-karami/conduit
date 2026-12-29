@@ -31,7 +31,7 @@ export const NoResults = screenStory('command-palette/no-results', {
     openPalette,
     async (page) => {
       await userEvent.type(
-        await within(page).findByPlaceholderText(/^Search files/),
+        await within(page).findByRole('combobox', { name: 'Search' }),
         'zz-no-matches',
       );
     },

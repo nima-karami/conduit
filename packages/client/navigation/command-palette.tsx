@@ -1,63 +1,84 @@
+import { FIND_LIMITS, type FindHit } from '@conduit/workspace/contracts/find';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import { fuzzyScore } from '@conduit/workspace/workbench/fuzzy';
-import type { CSSProperties, ReactNode } from 'react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentType, CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ModalLayer } from '../components/modal-layer';
-import { IconSearch } from '../icons';
+import {
+  IconChevron,
+  IconClose,
+  IconCloudOff,
+  IconDoc,
+  IconList,
+  IconMonitor,
+  IconRobot,
+  IconSearch,
+  IconTerminal,
+} from '../icons';
+import { Waiting } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { glide } from '../motion/gliding-field';
 import { useSurface } from '../motion/surfaces';
 import { BarOutline, barMenuSurface } from '../shell/bar-menu';
 import { matchCombo } from '../shortcuts';
-import type { PaletteBadgeTone } from './palette-state';
+import {
+  findAsk,
+  type Glyph,
+  KINDS,
+  type PaletteEntry,
+  type SearchMachine,
+  type SearchRow,
+  searchResults,
+  type Toggles,
+} from './search-results';
+import { parseSearch, removeSign, type SearchKind, typeInto } from './search-signs';
+import { type FindCall, useFind } from './use-find';
 
-export interface PaletteEntry {
-  id: string;
-  title: string;
-  /** The title is a relative path (a quick-open file): rendered so its file name is cut last. */
-  titleIsPath?: boolean;
-  subtitle?: string;
-  group: string;
-  icon?: ReactNode;
-  // Human-readable key combo (e.g. "Ctrl + Shift + P"), shown right-aligned for
-  // discoverability. Absent for commands with no bound shortcut.
-  combo?: string;
-  // One short tag beside the title, such as a quick-open file's folder.
-  badge?: string;
-  badgeTone?: PaletteBadgeTone;
-  /** Native tooltip on the badge — e.g. a quick-open folder tag's full path. */
-  badgeTitle?: string;
-  // The row's target is what the user is already looking at. Kept separate from the
-  // keyboard cursor (`--active`), which is about this list rather than about the app.
-  current?: boolean;
-  // Alternate words a query can match by when the title itself doesn't. Never rendered —
-  // purely for discoverability. Always ranked below any title match.
-  keywords?: string[];
-  run: () => void;
-  /** Middle-click: open the row's target as a background tab, leaving the palette open so
-   *  several can be queued (spec 2026-09-22-middle-click-new-tab D5). */
-  runBackground?: () => void;
+export type { PaletteEntry };
+
+export type FileHit = Extract<FindHit, { kind: 'files' | 'text' }>;
+export type TerminalHit = Extract<FindHit, { kind: 'terminal' }>;
+
+/** What the bar needs to search beyond what the window already lists, and to open what it finds. */
+export interface PaletteSearch {
+  machines: readonly SearchMachine[];
+  /** The open agent. */
+  agent?: string;
+  find: FindCall;
+  openFile(hit: FileHit, background: boolean): void;
+  openTerminal(hit: TerminalHit, words: { term: string; matchCase: boolean }): void;
+  openInFiles(term: string, toggles: Toggles): void;
 }
 
-/**
- * Rank `source` against `term`: a title match always outranks a keyword-only match,
- * regardless of the keyword match's own score. Within each tier, higher fuzzyScore wins.
- */
-export function rankEntries(source: PaletteEntry[], term: string): PaletteEntry[] {
-  return source
-    .map((i) => {
-      const titleMatch = fuzzyScore(term, i.title);
-      if (titleMatch) return { i, s: titleMatch.score, tier: 0 as const };
-      const kwScore = (i.keywords ?? []).reduce<number | null>((best, k) => {
-        const m = fuzzyScore(term, k);
-        return m && (best === null || m.score > best) ? m.score : best;
-      }, null);
-      if (kwScore === null) return null;
-      return { i, s: kwScore, tier: 1 as const };
-    })
-    .filter((r): r is { i: PaletteEntry; s: number; tier: 0 | 1 } => r !== null)
-    .sort((a, b) => a.tier - b.tier || b.s - a.s)
-    .map((r) => r.i);
-}
+const GLYPHS: Record<Exclude<Glyph, 'none'>, ComponentType<{ size?: number }>> = {
+  agent: IconRobot,
+  file: IconDoc,
+  text: IconList,
+  terminal: IconTerminal,
+  command: IconChevron,
+  machine: IconMonitor,
+};
+
+const TOGGLES: readonly {
+  key: keyof Toggles;
+  text: string;
+  label: string;
+  /** With Alt: Tab goes through the results, so the keyboard needs its own way here. */
+  code: string;
+}[] = [
+  { key: 'matchCase', text: 'Aa', label: 'Match case', code: 'KeyC' },
+  { key: 'wholeWord', text: 'W', label: 'Whole word', code: 'KeyW' },
+  { key: 'regex', text: '.*', label: 'Regular expression', code: 'KeyR' },
+];
+const TOGGLES_OF: Partial<Record<SearchKind, typeof TOGGLES>> = {
+  '#': TOGGLES,
+  $: TOGGLES.slice(0, 1),
+};
+
+const NONE_FOUND: FindCall = () => Promise.reject(new Error('nothing to search'));
+
+/** More of a search is asked for once this little of the list is left below. */
+const NEAR_END_PX = 200;
 
 /** Render `text[from, to)` (code points) with the fuzzy-matched characters emphasised. The
  *  match is always taken over the WHOLE text, so a slice highlights what the full title matched. */
@@ -84,18 +105,24 @@ function Highlighted({
   const m = query ? fuzzyScore(query, text) : null;
   if (!m?.positions.length) return <>{chars.map((c) => c.ch).join('')}</>;
   const set = new Set(m.positions);
+  const runs: { text: string; hit: boolean; at: number }[] = [];
+  for (const { ch, at } of chars) {
+    const hit = set.has(at);
+    const last = runs.at(-1);
+    if (last && last.hit === hit) last.text += ch;
+    else runs.push({ text: ch, hit, at });
+  }
   return (
     <>
-      {chars.map(({ ch, at: i }) => {
-        // Keyed by the character's position in a static, never-reordered string.
-        return set.has(i) ? (
-          <b key={i} className="palette__hl">
-            {ch}
+      {runs.map((run) =>
+        run.hit ? (
+          <b key={run.at} className="palette__hl">
+            {run.text}
           </b>
         ) : (
-          <span key={i}>{ch}</span>
-        );
-      })}
+          <span key={run.at}>{run.text}</span>
+        ),
+      )}
     </>
   );
 }
@@ -115,6 +142,37 @@ function PathTitle({ text, query }: { text: string; query: string }) {
       </span>
     </>
   );
+}
+
+function RowTitle({ row, term }: { row: SearchRow; term: string }) {
+  if (row.at) {
+    const [from, to] = row.at;
+    return (
+      <span className="palette__title palette__title--mono">
+        {row.title.slice(0, from)}
+        <b className="palette__hl">{row.title.slice(from, to)}</b>
+        {row.title.slice(to)}
+      </span>
+    );
+  }
+  const query = row.act.do === 'run' || row.act.do === 'found' ? term : '';
+  const mono = row.mono ? ' palette__title--mono' : '';
+  return row.titleIsPath ? (
+    <span className={`palette__title palette__title--path${mono}`} title={row.title}>
+      <PathTitle text={row.title} query={query} />
+    </span>
+  ) : (
+    <span className={`palette__title${mono}`}>
+      <Highlighted text={row.title} query={query} />
+    </span>
+  );
+}
+
+function RowIcon({ row }: { row: SearchRow }) {
+  const Icon = row.glyph && row.glyph !== 'none' ? GLYPHS[row.glyph] : null;
+  const icon = row.icon ?? (Icon && <Icon size={16} />);
+  if (!icon && row.glyph !== 'none') return null;
+  return <span className="palette__icon">{icon}</span>;
 }
 
 /** The phone layout keeps its own structure (../shell/window-size.ts). */
@@ -153,22 +211,35 @@ export function CommandPalette({
   items,
   commandItems = [],
   recentItems = [],
-  placeholder,
   initialQuery = '',
   quickOpenCombo,
+  search,
   onClose,
 }: {
   items: PaletteEntry[];
   commandItems?: PaletteEntry[];
   recentItems?: PaletteEntry[];
-  placeholder: string;
   initialQuery?: string;
   quickOpenCombo?: string;
+  search?: PaletteSearch;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
-  const [active, setActive] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [toggles, setToggles] = useState<Toggles>({
+    matchCase: false,
+    wholeWord: false,
+    regex: false,
+  });
+  /** Undefined: none was picked. Null is this computer. */
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const [choosing, setChoosing] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const ids = useId();
+  const listId = `${ids}list`;
+  const invalidId = `${ids}invalid`;
+
   const bar = useAppBar();
   const hung = bar !== null;
   const field = useRef<HTMLDivElement>(null);
@@ -189,65 +260,171 @@ export function CommandPalette({
   const drop = useRef<HTMLDivElement>(null);
   useSurface(drop, hung ? barMenuSurface('search', barField) : null);
 
-  // `>` prefix switches to commands; an empty query shows recents.
-  const { source, term } = useMemo(() => {
-    if (query.startsWith('>')) return { source: commandItems, term: query.slice(1).trim() };
-    const q = query.trim();
-    if (q === '') {
-      const sessions = items.filter((i) => i.group === 'Sessions');
-      return { source: [...recentItems, ...sessions], term: '' };
-    }
-    return { source: items, term: q };
-  }, [query, items, commandItems, recentItems]);
+  const parsed = parseSearch(query);
+  const { local, kind, typed, term } = parsed;
+  const machines = search?.machines ?? [];
+  const agent = search?.agent;
+  const own = agent ? split(agent).machine : machines.some((m) => m.id === null) ? null : undefined;
+  const machine = picked !== undefined ? picked : own;
+  const picking = machines.length > 0 && (choosing || (local && machine === undefined));
 
-  const { groups, flat } = useMemo(() => {
-    const order = [...new Set(source.map((i) => i.group))];
-    const groups = order
-      .map((g) => {
-        const rows = rankEntries(
-          source.filter((i) => i.group === g),
-          term,
-        ).slice(0, 50);
-        return { g, rows };
-      })
-      .filter((x) => x.rows.length);
-    const flat = groups.flatMap((x) => x.rows);
-    return { groups, flat };
-  }, [source, term]);
+  const ask = search && !picking ? findAsk(parsed, { agent, machine, machines, toggles }) : null;
+  const found = useFind(ask, search?.find ?? NONE_FOUND);
+  const view = searchResults({
+    search: parsed,
+    items,
+    commandItems,
+    recentItems,
+    machines,
+    agent,
+    machine,
+    picking,
+    found: search ? found : { ...found, settled: true },
+  });
+  const rows = view.groups.flatMap((g) => g.rows);
+  const activeId = rows.some((r) => r.id === selected) ? selected : (rows[0]?.id ?? null);
+  // Held, so that rows arriving above it do not take the selection with them.
+  if (activeId !== selected) setSelected(activeId);
+  const activeIndex = rows.findIndex((r) => r.id === activeId);
+  const listed = view.groups.filter((g) => g.rows.length);
+  const offline = view.groups.filter((g) => g.offline);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `active` is an intentional trigger — the DOM query uses data-active not the value directly
+  const write = (next: string) => {
+    setQuery(next);
+    setSelected(null);
+    setChoosing(false);
+  };
+
+  const place = useRef<{ query: string; id: string | null; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const was = place.current;
+    if (was && was.query !== query) list.scrollTop = 0;
+    const row = list.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (row && was && was.query === query && was.id === activeId)
+      list.scrollTop += row.offsetTop - was.top;
+    place.current = { query, id: activeId, top: row?.offsetTop ?? 0 };
+  });
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `activeId` is the trigger; the row is read from the DOM
   useEffect(() => {
-    const el = listRef.current?.querySelector('[data-active="true"]');
-    el?.scrollIntoView({ block: 'nearest' });
-  }, [active]);
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [activeId]);
+
+  const { more } = found;
+  const askNearEnd = () => {
+    const list = listRef.current;
+    if (list && list.scrollHeight - list.scrollTop - list.clientHeight < NEAR_END_PX) more();
+  };
+  // A list the rows do not fill yet is never scrolled.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `found.hits` is the trigger
+  useEffect(askNearEnd, [found.hits]);
+
+  const words = term.slice(0, FIND_LIMITS.term);
+
+  /** What middle-click and Ctrl+Enter do: open the row's target behind, with the bar still open. */
+  const behind = (row: SearchRow): (() => void) | null => {
+    if (row.act.do === 'run') return row.act.entry.runBackground ?? null;
+    if (row.act.do !== 'found' || row.act.hit.kind === 'terminal' || !search) return null;
+    const { hit } = row.act;
+    return () => search.openFile(hit, true);
+  };
+
+  const act = (row: SearchRow, inBackground: boolean) => {
+    const { act: does } = row;
+    if (inBackground && (does.do === 'run' || does.do === 'found')) {
+      behind(row)?.();
+      return;
+    }
+    switch (does.do) {
+      case 'type':
+        write(does.query);
+        inputRef.current?.focus();
+        return;
+      case 'machine':
+        setPicked(does.machine);
+        setChoosing(false);
+        setSelected(null);
+        inputRef.current?.focus();
+        return;
+      case 'run':
+        does.entry.run();
+        break;
+      case 'found':
+        if (does.hit.kind === 'terminal')
+          search?.openTerminal(does.hit, { term: words, matchCase: toggles.matchCase });
+        else search?.openFile(does.hit, false);
+        break;
+      case 'files':
+        search?.openInFiles(words, toggles);
+    }
+    onClose();
+  };
+
+  const step = (by: number) => {
+    const next = rows[(activeIndex + by + rows.length) % rows.length];
+    if (next) setSelected(next.id);
+  };
+
+  const toggleSet = kind ? TOGGLES_OF[kind] : undefined;
+  const flip = (key: keyof Toggles) => {
+    setToggles((was) => ({ ...was, [key]: !was[key] }));
+    setSelected(null);
+  };
 
   const onKey = (e: React.KeyboardEvent) => {
+    const toggle =
+      e.altKey && !e.ctrlKey && !e.metaKey && toggleSet?.find((t) => t.code === e.code);
+    if (toggle) {
+      e.preventDefault();
+      flip(toggle.key);
+      return;
+    }
     if (quickOpenCombo && query.trim() === '' && matchCombo(e.nativeEvent, quickOpenCombo)) {
       e.preventDefault();
-      const count = groups.find(({ g }) => g === 'Recent')?.rows.length ?? 0;
-      if (count > 0) setActive((index) => (index < count ? (index + 1) % count : 0));
+      const recent = view.groups.find((g) => g.key === 'recent')?.rows ?? [];
+      const at = recent.findIndex((r) => r.id === activeId);
+      // Recent[0] is what is already open, so the first press goes past it.
+      const next = recent[at < 0 ? Math.min(1, recent.length - 1) : (at + 1) % recent.length];
+      if (next) setSelected(next.id);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActive((a) => (flat.length ? (a + 1) % flat.length : 0));
+      step(1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive((a) => (flat.length ? (a - 1 + flat.length) % flat.length : 0));
+      step(-1);
+    } else if (e.key === 'Tab' && listed.length > 1) {
+      e.preventDefault();
+      const at = listed.findIndex((g) => g.rows.some((r) => r.id === activeId));
+      const next = listed[(at + (e.shiftKey ? -1 : 1) + listed.length) % listed.length];
+      setSelected(next?.rows[0]?.id ?? null);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const sel = flat[active];
-      if (sel) {
-        sel.run();
-        onClose();
-      }
+      const row = rows[activeIndex];
+      if (row) act(row, e.ctrlKey || e.metaKey);
+    } else if (e.key === 'Backspace' && typed === '' && (local || kind)) {
+      e.preventDefault();
+      write(removeSign(query));
     }
   };
 
-  let idx = -1;
+  // The overlay stack takes Escape before the field hears it.
+  const onEscape = () => {
+    if (choosing) setChoosing(false);
+    else if (query) write('');
+    else onClose();
+  };
+
+  const rowId = (index: number) => `${ids}row${index}`;
+  const machineName = machines.find((m) => m.id === machine)?.name;
+  let index = -1;
   return (
     <ModalLayer
       // Hung from the bar it registers itself, above.
       surface={hung ? null : undefined}
       onDismiss={onClose}
+      onEscape={onEscape}
       opensMore
       backdropClass={`modal__backdrop palette__backdrop${hung ? ' palette__backdrop--hung' : ''}`}
       // Over the canvas that draws what hangs from the bar while it moves.
@@ -267,76 +444,150 @@ export function CommandPalette({
       >
         <div className="palette__head">
           <div ref={field} className={hung ? 'palette__field gliding-field' : 'palette__field'}>
+            {local && (
+              <button
+                type="button"
+                className="palette__chip"
+                aria-label={machineName ? `Machine: ${machineName}` : 'Machine'}
+                aria-pressed={picking}
+                title="Machine"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setChoosing((was) => !was);
+                  setSelected(null);
+                }}
+              >
+                <IconMonitor size={13} />
+                {machineName}
+              </button>
+            )}
+            {kind && <KindChip kind={kind} />}
             <input
+              ref={inputRef}
               data-glide="words"
               className="palette__input"
+              role="combobox"
+              aria-label="Search"
+              aria-expanded="true"
+              aria-autocomplete="list"
+              aria-controls={listId}
+              aria-activedescendant={activeIndex < 0 ? undefined : rowId(activeIndex)}
+              aria-invalid={found.invalid || undefined}
+              aria-describedby={found.invalid ? invalidId : undefined}
               autoFocus
-              placeholder={placeholder}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setActive(0);
-              }}
+              spellCheck={false}
+              placeholder={local || kind ? '' : 'Search'}
+              value={typed}
+              onChange={(e) => write(typeInto(query, e.target.value))}
               onKeyDown={onKey}
             />
+            {found.invalid && (
+              <span id={invalidId} className="palette__invalid" role="status">
+                Not a valid expression
+              </span>
+            )}
+            {toggleSet?.map(({ key, text, label, code }) => (
+              <button
+                key={key}
+                type="button"
+                className="palette__toggle"
+                aria-label={label}
+                title={`${label} (Alt + ${code.slice(3)})`}
+                aria-keyshortcuts={`Alt+${code.slice(3)}`}
+                aria-pressed={toggles[key]}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => flip(key)}
+              >
+                {text}
+              </button>
+            ))}
             <IconSearch size={14} className="palette__glass gliding-field__end" />
+            <button type="button" className="palette__close" aria-label="Close" onClick={onClose}>
+              <IconClose size={16} />
+            </button>
           </div>
         </div>
         <div ref={drop} className="palette__drop">
           {hung && <BarOutline />}
-          <div className="palette__list" ref={listRef}>
-            {flat.length === 0 && <div className="palette__empty">No matches</div>}
-            {groups.map(({ g, rows }) => (
-              <div className="palette__group" key={g}>
-                <div className="palette__gtitle">{g}</div>
-                {rows.map((entry) => {
-                  idx++;
-                  const isActive = idx === active;
-                  const myIdx = idx;
-                  return (
-                    <div
-                      key={entry.id}
-                      className={`palette__row ${isActive ? 'palette__row--active' : ''} ${
-                        entry.current ? 'palette__row--current' : ''
-                      }`}
-                      data-active={isActive}
-                      aria-current={entry.current || undefined}
-                      onMouseMove={() => setActive(myIdx)}
-                      onClick={() => {
-                        entry.run();
-                        onClose();
-                      }}
-                      {...middleClickProps(entry.runBackground ?? null)}
-                    >
-                      {entry.icon && <span className="palette__icon">{entry.icon}</span>}
-                      {entry.titleIsPath ? (
-                        <span className="palette__title palette__title--path" title={entry.title}>
-                          <PathTitle text={entry.title} query={term} />
-                        </span>
-                      ) : (
-                        <span className="palette__title">
-                          <Highlighted text={entry.title} query={term} />
-                        </span>
-                      )}
-                      {entry.subtitle && <span className="palette__sub">{entry.subtitle}</span>}
-                      {entry.badge && (
-                        <span
-                          className="palette__badge"
-                          data-tone={entry.badgeTone ?? 'neutral'}
-                          title={entry.badgeTitle}
-                        >
-                          {entry.badge}
-                        </span>
-                      )}
-                      {entry.combo && <kbd className="palette__combo">{entry.combo}</kbd>}
-                    </div>
-                  );
-                })}
+          <div className="palette__list" ref={listRef} onScroll={askNearEnd}>
+            {view.noMatch && <div className="palette__empty">No match</div>}
+            <div id={listId} role="listbox" aria-label="Results">
+              {listed.map((group) => (
+                <div
+                  className="palette__group"
+                  key={group.key}
+                  role="group"
+                  aria-label={group.title}
+                >
+                  {group.title && <div className="palette__gtitle">{group.title}</div>}
+                  {group.rows.map((row) => {
+                    index++;
+                    const on = row.id === activeId;
+                    return (
+                      <button
+                        type="button"
+                        role="option"
+                        id={rowId(index)}
+                        tabIndex={-1}
+                        key={row.id}
+                        className={`palette__row${on ? ' palette__row--active' : ''}${
+                          row.current ? ' palette__row--current' : ''
+                        }`}
+                        data-active={on}
+                        aria-selected={on}
+                        aria-current={row.current || undefined}
+                        onMouseMove={() => setSelected(row.id)}
+                        onClick={(e) => act(row, e.ctrlKey || e.metaKey)}
+                        {...middleClickProps(behind(row), (e) => e.preventDefault())}
+                      >
+                        <RowIcon row={row} />
+                        <RowTitle row={row} term={term} />
+                        {row.end && <span className="palette__sub">{row.end}</span>}
+                        {row.badge && (
+                          <span
+                            className="palette__badge"
+                            data-tone={row.badgeTone ?? 'neutral'}
+                            title={row.badgeTitle}
+                          >
+                            {row.badge}
+                          </span>
+                        )}
+                        {row.combo && <kbd className="palette__combo">{row.combo}</kbd>}
+                        {row.sign && <kbd className="palette__sign">{row.sign}</kbd>}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+            {found.waiting && !picking && <Waiting kind="rows" label="Searching" room={150} />}
+            {view.notes.map((note) => (
+              <div className="palette__note" key={note}>
+                {note}
+              </div>
+            ))}
+            {offline.map((group) => (
+              <div className="palette__gtitle palette__offline" key={group.key}>
+                {group.title}
+                <span role="img" aria-label="Offline" title="Offline">
+                  <IconCloudOff size={13} />
+                </span>
               </div>
             ))}
           </div>
         </div>
       </div>
     </ModalLayer>
+  );
+}
+
+function KindChip({ kind }: { kind: SearchKind }) {
+  const { label, glyph } = KINDS[kind];
+  const Icon = glyph === 'none' ? null : GLYPHS[glyph];
+  return (
+    <span className="palette__chip">
+      {Icon && <Icon size={13} />}
+      <span className="palette__kind">{label}</span>
+    </span>
   );
 }

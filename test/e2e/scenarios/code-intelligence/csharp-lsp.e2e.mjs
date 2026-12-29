@@ -96,7 +96,7 @@ async function untrustedAndPrompt(app, page, userDataDir, sid, program, installe
   await openDoc(app, page, sid, program);
   await runPalette(
     page,
-    '>Workspace Trust: Trust Current Folder',
+    'Workspace Trust: Trust Current Folder',
     /^Workspace Trust: Trust Current Folder$/,
   );
   await promptBox.waitFor({ state: 'visible', timeout: 10_000 });

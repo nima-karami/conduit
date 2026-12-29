@@ -25,11 +25,13 @@ try {
     const palette = page.locator('.palette__input');
     for (const [query, label] of [
       ['>Workspace Trust', /Workspace Trust/],
-      ['>language server', /Restart .* language server/],
+      ['language server', /Restart .* language server/],
     ]) {
       await palette.fill(query);
       assert.equal(await page.locator('.palette__title').filter({ hasText: label }).count(), 0);
     }
+    // The first Escape empties the field, the second closes.
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await palette.waitFor({ state: 'hidden' });
     const row = page.locator(`.session[data-sessionid="machine:${remote}:${sessionId}"]`);

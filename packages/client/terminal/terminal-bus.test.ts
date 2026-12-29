@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import type { HostToWebview } from '@conduit/workspace/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import {
   getTerminalBusVersion,
+  handOverHit,
   hasLiveTerminal,
   hasRegisteredTerminal,
   notifyTerminalBus,
@@ -11,6 +13,7 @@ import {
   requestTerminalFocus,
   selectionInTerminal,
   shouldFocusActiveTerminal,
+  showInTerminal,
   subscribeTerminalBus,
 } from './terminal-bus';
 
@@ -29,6 +32,14 @@ const el = (opts: {
     closest: (sel: string) => (opts.inMonaco && sel === '.monaco-editor' ? ({} as Element) : null),
   }) as unknown as Element;
 
+let emit: (message: HostToWebview, machine?: string | null) => void = () => {};
+vi.mock('../bridge', () => ({
+  subscribe: (listener: typeof emit) => {
+    emit = listener;
+    return () => {};
+  },
+}));
+
 describe('terminal registry', () => {
   it('reports no live terminal for an unknown session', () => {
     expect(hasLiveTerminal('nope')).toBe(false);
@@ -42,6 +53,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const b = {
       focus: vi.fn(),
@@ -49,6 +61,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const offA = registerTerminal('s1', a);
     const offB = registerTerminal('s2', b);
@@ -72,6 +85,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const off = registerTerminal('s1', first);
     expect(hasLiveTerminal('s1')).toBe(true);
@@ -83,6 +97,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const off2 = registerTerminal('s1', second);
     off(); // the stale cleanup
@@ -108,6 +123,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     });
     stop();
     expect(seen).toHaveLength(2);
@@ -122,6 +138,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const off = registerTerminal('s1', first);
     const off2 = registerTerminal('s1', {
@@ -130,6 +147,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     });
     const before = getTerminalBusVersion();
     off();
@@ -147,6 +165,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => false,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const off = registerTerminal('s1', bare);
     expect(hasLiveTerminal('s1')).toBe(false);
@@ -163,6 +182,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => bracketed,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const off = registerTerminal('s1', api);
     expect(hasLiveTerminal('s1')).toBe(true);
@@ -182,6 +202,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => false,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     });
     pasteToTerminal('s1', 'payload');
     pasteToTerminal('unknown-session', 'payload');
@@ -209,6 +230,7 @@ describe('terminal registry', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     });
     pasteToTerminal('s1', 'payload');
     expect(spy).toEqual([{ sessionId: 's1', text: 'payload' }]);
@@ -266,6 +288,7 @@ describe('effect wiring (predicate -> bus)', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const off = registerTerminal('s2', api);
     focusOnSwitch('s2', null, null);
@@ -280,6 +303,7 @@ describe('effect wiring (predicate -> bus)', () => {
       bracketedPaste: () => true,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const off = registerTerminal('s2', api);
     focusOnSwitch('s2', 'review:@review', null);
@@ -295,6 +319,7 @@ describe('hasRegisteredTerminal', () => {
     bracketedPaste: () => bracketed,
     getSelection: () => '',
     openDetectedLink: vi.fn(),
+    showHit: () => false,
   });
 
   it('is false for a session with no registered terminal', () => {
@@ -328,6 +353,7 @@ describe('selectionInTerminal', () => {
       // a reader that cleared would leave the second call empty.
       getSelection: () => selection,
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     });
     expect(selectionInTerminal('s1')).toBe('ENOENT: no such file');
     expect(selectionInTerminal('s1')).toBe('ENOENT: no such file');
@@ -350,6 +376,7 @@ describe('openDetectedLinkIn', () => {
       bracketedPaste: () => false,
       getSelection: () => '',
       openDetectedLink: vi.fn(),
+      showHit: () => false,
     };
     const b = { ...a, openDetectedLink: vi.fn() };
     const offA = registerTerminal('d1', a);
@@ -361,5 +388,48 @@ describe('openDetectedLinkIn', () => {
     offB();
     expect(openDetectedLinkIn('d2')).toBe(false);
     expect(openDetectedLinkIn('never')).toBe(false);
+  });
+});
+
+describe('showInTerminal', () => {
+  const hit = (text: string) => ({ term: 'x', text, sameBelow: 0 });
+  const pane = (ready: { is: boolean }) => ({
+    focus: vi.fn(),
+    paste: vi.fn(),
+    bracketedPaste: () => false,
+    getSelection: () => '',
+    openDetectedLink: vi.fn(),
+    showHit: vi.fn(() => ready.is),
+  });
+
+  it('keeps the last request until the pane can show it, then hands it over once', () => {
+    showInTerminal('h1', hit('old'));
+    showInTerminal('h1', hit('new'));
+    const ready = { is: false };
+    const api = pane(ready);
+    const off = registerTerminal('h1', api);
+    expect(api.showHit).toHaveBeenLastCalledWith(hit('new'));
+    ready.is = true;
+    handOverHit('h1');
+    handOverHit('h1');
+    expect(api.showHit).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  it('drops the request of a session its machine no longer lists', () => {
+    showInTerminal('h2', hit('here'));
+    showInTerminal('h3', hit('gone'));
+    const state = { type: 'state', sessions: [{ id: 'h2' }] };
+    // Another machine's list says nothing about these.
+    emit({ ...state, sessions: [] } as unknown as HostToWebview, crypto.randomUUID());
+    emit(state as unknown as HostToWebview);
+    const kept = pane({ is: true });
+    const dropped = pane({ is: true });
+    const offKept = registerTerminal('h2', kept);
+    const offDropped = registerTerminal('h3', dropped);
+    expect(kept.showHit).toHaveBeenCalledTimes(1);
+    expect(dropped.showHit).not.toHaveBeenCalled();
+    offKept();
+    offDropped();
   });
 });

@@ -20,7 +20,7 @@ afterEach(() => {
 function open(onClose = () => {}) {
   const host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  act(() => root?.render(<CommandPalette items={[]} placeholder="Search" onClose={onClose} />));
+  act(() => root?.render(<CommandPalette items={[]} onClose={onClose} />));
   return document.querySelector<HTMLElement>('.palette');
 }
 

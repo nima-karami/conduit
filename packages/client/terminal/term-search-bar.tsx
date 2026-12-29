@@ -15,12 +15,15 @@ export function TermSearchBar({
   onNext,
   onPrev,
   onClose,
+  note,
 }: {
   query: string;
   onQueryChange: (q: string) => void;
   onNext: () => void;
   onPrev: () => void;
   onClose: () => void;
+  /** What there is to say about the search, beside the field. */
+  note?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -59,6 +62,11 @@ export function TermSearchBar({
           }
         }}
       />
+      {note && (
+        <span className="term-find__count" role="status">
+          {note}
+        </span>
+      )}
       <button
         type="button"
         className="term-find__btn"

@@ -123,6 +123,8 @@ try {
   await page.keyboard.press('Control+Shift+P');
   await page.locator('.palette').first().waitFor({ state: 'visible', timeout: 5000 });
   log('PASS: the same combo opens the palette when the terminal is not focused ✓');
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   // 4) Alt+Arrow (navBack/navForward) must NOT hijack the terminal either — they take the same

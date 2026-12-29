@@ -64,6 +64,8 @@ async function paste({ cloud, peer, directory, bName }) {
       const palette = web.locator('.palette__input');
       await palette.fill('>Workspace Trust');
       await web.getByText('Manage Workspace Trust on ' + bName, { exact: true }).waitFor();
+      // The first Escape empties the field, the second closes.
+      await web.keyboard.press('Escape');
       await web.keyboard.press('Escape');
       await web.locator('.filerow__name').filter({ hasText: 'main.go' }).click();
       await web
@@ -79,6 +81,8 @@ async function paste({ cloud, peer, directory, bName }) {
             () => true,
             () => false,
           );
+          // The first Escape empties the field, the second closes.
+          await web.keyboard.press('Escape');
           await web.keyboard.press('Escape');
           await palette.waitFor({ state: 'hidden' });
           return shown;

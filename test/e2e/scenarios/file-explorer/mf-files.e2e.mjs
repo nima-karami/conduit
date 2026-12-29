@@ -754,6 +754,8 @@ async function phaseQuickOpen({ page, log }) {
     util?.[1] === 'ci-image' && key(util?.[2] ?? '') === key(ciImage),
     `AC12: lib/util.ts tagged ci-image with its folder path as title, got ${JSON.stringify(util)}`,
   );
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.locator('.palette__input').waitFor({ state: 'detached', timeout: 5000 });
   log('quick open: every file row tagged; lib/util.ts → ci-image ✓');
@@ -881,6 +883,8 @@ async function phaseQuickOpenSingle({ page, log }) {
     rows.every(([, badge]) => badge === null),
     `AC12: a home-only session's Files rows carry no tag, got ${JSON.stringify(rows)}`,
   );
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   log('quick open in a home-only session: no folder tags ✓');
 }
