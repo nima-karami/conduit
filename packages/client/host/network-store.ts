@@ -90,11 +90,7 @@ export function createNetworkStore(
         fetched ? null : cloud.call('GET preferences', { signal }),
       ]);
       if (signal.aborted || revision !== request) return;
-      if (
-        (!result.ok && result.error === 'signed_out') ||
-        (prefs && !prefs.ok && prefs.error === 'signed_out')
-      )
-        return disconnect();
+      // Whatever the answer says, only the connection's own event or the sign-in ends this.
       if (!result.ok || (prefs && !prefs.ok)) {
         status = 'offline';
         retry = setTimeout(refresh, 5000);
@@ -150,7 +146,7 @@ export function createNetworkStore(
       if (result.ok) {
         preferences = result.value;
         cache?.save(preferences);
-      } else if (result.error === 'signed_out') return disconnect();
+      }
       notify();
     });
   }

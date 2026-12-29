@@ -167,10 +167,8 @@ it.each(['desktop', 'browser', 'engine'])(
       return;
     }
     vi.stubGlobal('indexedDB', new IDBFactory());
-    const keys =
-      kind === 'desktop'
-        ? createDesktopKeys({ file: 'unused', storage: null })
-        : createBrowserKeys();
+    const desktopKeys = createDesktopKeys({ file: 'unused', storage: null });
+    const keys = kind === 'desktop' ? desktopKeys : createBrowserKeys();
     const pair = await keys.create('client');
     const { machine } = (
       await devices.prepareEnrollment(person, {
@@ -189,7 +187,7 @@ it.each(['desktop', 'browser', 'engine'])(
         origin,
         version: '1',
         system: 'linux',
-        keys,
+        keys: desktopKeys,
         connect: connectNetworkPeer,
         register: () => true,
         onOpenUrl: () => vi.fn(),

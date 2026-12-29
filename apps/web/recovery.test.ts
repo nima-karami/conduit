@@ -44,7 +44,7 @@ it('retries initial Cloud outages and stops on success or permanent failure', as
     const connect = vi
       .fn()
       .mockRejectedValueOnce({ code: 'cloud_unreachable' })
-      .mockRejectedValueOnce({ code: 'timeout' })
+      .mockRejectedValueOnce({ code: 'signed_out' })
       .mockResolvedValue('ready');
     const status = vi.fn();
     const result = connectWhenAvailable(connect, status);

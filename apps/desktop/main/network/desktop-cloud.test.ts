@@ -68,6 +68,11 @@ it('signs in through the test Cloud, exchanges a sealed message and signs out wi
       const channel = await desktop.peer()?.open(machine.id, 'rpc', 'workbench');
       await channel?.send('hello');
       expect(received).toHaveBeenCalledWith('hello');
+      const device = await keys.load();
+      if (!device) throw Error('No device');
+      cloud.endAdmissions(device.id);
+      expect((await desktop.cloud.call('GET directory')).ok).toBe(true);
+      expect(desktop.status().state).toBe('signed-in');
       await desktop.signOut();
       expect(desktop.status().state).toBe('signed-out');
       expect(await keys.load()).toBeNull();
@@ -90,7 +95,13 @@ it('clears a device revoked while Desktop was closed on the next startup', async
       origin: cloud.origin,
       version: '1',
       system: 'linux',
-      keys: { load: async () => device.keys, clear, create: vi.fn(), adopt: vi.fn() },
+      keys: {
+        load: async () => device.keys,
+        clear,
+        create: vi.fn(),
+        adopt: vi.fn(),
+        discard: vi.fn(),
+      },
       connect: connectNetworkPeer,
       register: () => true,
       onOpenUrl: () => vi.fn(),
@@ -281,6 +292,7 @@ it.each([
       }),
       create: vi.fn(),
       adopt: vi.fn(),
+      discard: vi.fn(),
     };
     const calls: string[] = [];
     const leave = vi.fn(async () => {
@@ -428,7 +440,13 @@ it.each(['manual', 'background'])(
         origin: cloud.origin,
         version: '1',
         system: 'linux',
-        keys: { load: async () => device.keys, clear, create: vi.fn(), adopt: vi.fn() },
+        keys: {
+          load: async () => device.keys,
+          clear,
+          create: vi.fn(),
+          adopt: vi.fn(),
+          discard: vi.fn(),
+        },
         connect: connectNetworkPeer,
         onConnectionLimit,
         register: () => true,

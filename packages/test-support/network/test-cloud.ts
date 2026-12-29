@@ -2139,6 +2139,10 @@ export async function createTestCloud(
         engine.beatAt = Math.min(engine.beatAt, clock() - OFFLINE_AFTER_MS);
       settle();
     },
+    /** As after a sleep longer than an admission: its token counts no more, while its socket may still be open. */
+    endAdmissions(device: string) {
+      for (const [token, entry] of tokens) if (entry.device === device) tokens.delete(token);
+    },
     /** Moves the Cloud's clock only. Devices keep their own. */
     advance(ms: number) {
       offset += ms;

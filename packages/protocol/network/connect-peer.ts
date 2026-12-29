@@ -46,6 +46,7 @@ const WAKE_PING_MS = 3000;
 const KEEPALIVE_SECONDS = 15;
 /** Half of an admission's life, so there is as long again to retry before the relay lets go. */
 const RENEW_AFTER_MS = ADMISSION_LIFETIME_MS / 2;
+const RENEW_CHECK_MS = 5_000;
 const RENEW_RETRY_MS = 5_000;
 /** Judged by progress, not by one frame, so a slow uplink is slow instead of broken. */
 const RELAY_STALL_MS = 30_000;
@@ -205,7 +206,28 @@ async function createConnection(
   const over = new AbortController();
   const { signal } = over;
   let admission: Admission | null = null;
-  const token = async () => admission?.token ?? null;
+  let admitting: Promise<Admission> | undefined;
+  /** Shared, as after a sleep the renewal and every lookup need one at the same moment. */
+  function readmit() {
+    admitting ??= requestAdmission(cloud, origin, keys, signal)
+      .then((result) => {
+        admission = need(result);
+        return admission;
+      })
+      .finally(() => {
+        admitting = undefined;
+      });
+    return admitting;
+  }
+  const token = async (refused?: string) => {
+    if (refused === undefined || refused !== admission?.token) return admission?.token ?? null;
+    try {
+      return (await readmit()).token;
+    } catch (error) {
+      if (handlers.refuse(error)) end();
+      throw error instanceof Refused ? new ChannelClosed(error.code) : error;
+    }
+  };
   const cloud = createCloudCaller({ origin, token, ...options.cloudHooks });
 
   async function verify(
@@ -539,8 +561,8 @@ async function createConnection(
       epoch: selected,
       now: Date.now(),
     });
-    if (!verified) return refuse('no_access');
-    const { encrypt, expiresAt: keyExpiresAt } = verified;
+    if (!verified.ok) return refuse(verified.error);
+    const { encrypt, expiresAt: keyExpiresAt } = verified.value;
     if (signal.aborted) return { ok: false, error: 'cloud_unreachable' };
     if (known) {
       Object.assign(known, {
@@ -807,10 +829,14 @@ async function createConnection(
 
   async function renew() {
     while (!signal.aborted) {
-      await wait(admittedAt + RENEW_AFTER_MS - Date.now(), signal);
+      // In short waits, as a timer doesn't count the time a computer sleeps, and an admission does.
+      for (let left = Infinity; left > 0 && !signal.aborted; ) {
+        left = admittedAt + RENEW_AFTER_MS - Date.now();
+        if (left > 0) await wait(Math.min(left, RENEW_CHECK_MS), signal);
+      }
       while (!signal.aborted) {
         try {
-          const next = need(await requestAdmission(cloud, origin, keys, signal));
+          const next = await readmit();
           const receivedAt = Date.now();
           if (!liveKey) return;
           const proof = await liveKey.record(origin, me, epoch, next.expiresAt, keys.signKey);
@@ -825,7 +851,6 @@ async function createConnection(
             HANDSHAKE_MS,
             signal,
           );
-          admission = next;
           admittedAt = receivedAt;
           break;
         } catch (error) {

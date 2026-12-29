@@ -1,3 +1,11 @@
+import { finality, networkErrorCode } from '@conduit/protocol/network/result';
+
+/** With a sign-in that really ended, the next try finds that out and shows the sign-in page. */
+function canPass(error: unknown) {
+  if (!error || typeof error !== 'object' || !('code' in error)) return false;
+  const code = networkErrorCode.safeParse(error.code);
+  return code.success && finality(code.data, 'call') === 'passing';
+}
 export async function connectWhenAvailable<T>(
   connect: () => Promise<T>,
   waiting: () => void,
@@ -7,13 +15,7 @@ export async function connectWhenAvailable<T>(
     try {
       return await connect();
     } catch (error) {
-      if (
-        !error ||
-        typeof error !== 'object' ||
-        !('code' in error) ||
-        (error.code !== 'cloud_unreachable' && error.code !== 'timeout')
-      )
-        throw error;
+      if (!canPass(error)) throw error;
       if (delay === 1000) waiting();
       await new Promise((resolve) => setTimeout(resolve, delay));
       delay = Math.min(delay * 2, 30000);

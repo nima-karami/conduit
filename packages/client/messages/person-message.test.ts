@@ -10,7 +10,7 @@ afterEach(() => vi.resetAllMocks());
 const to = { machine: crypto.randomUUID(), session: 'agent' };
 const draft = { text: 'hello', message: crypto.randomUUID() };
 
-it.each(['machine_offline', 'no_access'] as const)(
+it.each(['machine_offline', 'signed_out', 'limit', 'remote_off', 'no_access'] as const)(
   'keeps one message id and queues only on transport failure (%s)',
   async (error) => {
     subscribe.mockReturnValue(() => {});

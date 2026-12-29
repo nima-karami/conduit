@@ -6,7 +6,11 @@ import {
   type PersonMessageCommand,
 } from '@conduit/protocol/network/message-attachments';
 import type { PersonMailRequest } from '@conduit/protocol/network/person-mail-request';
-import type { NetworkResult } from '@conduit/protocol/network/result';
+import {
+  finality,
+  type NetworkErrorCode,
+  type NetworkResult,
+} from '@conduit/protocol/network/result';
 import { type CallOutcome, MAIL_LIFETIME_MS } from '@conduit/protocol/network/tasks';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { post, subscribe } from '../bridge';
@@ -18,6 +22,12 @@ export type PersonMessageFile = { id: string; file: File };
 export function readMessageFile(file: File): Promise<ArrayBuffer> {
   return file.arrayBuffer();
 }
+
+/** The Cloud keeps the message until the machine takes it. */
+const canWait = (error: NetworkErrorCode) =>
+  finality(error, 'call') === 'passing' ||
+  error === 'remote_off' ||
+  error === 'machine_needs_update';
 
 function ask(sessionId: string, command: PersonMessageCommand): Promise<CallOutcome> {
   const requestId = crypto.randomUUID();
@@ -106,12 +116,7 @@ export async function sendPersonMessage(
     return ask(session, parsed.data.send);
   };
   const answer = await send();
-  if (
-    answer.ok ||
-    !queue ||
-    !['machine_offline', 'timeout', 'cloud_unreachable'].includes(answer.error)
-  )
-    return answer;
+  if (answer.ok || !queue || !canWait(answer.error)) return answer;
   const mailed = await queue(parsed.data);
   if (mailed.ok) return { ok: true, value: { waiting: true } };
   return {

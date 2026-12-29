@@ -1,6 +1,7 @@
 import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { terminalUp } from '@conduit/protocol/network/channel-messages';
 import type { Directory, MachineEntry, SessionEntry } from '@conduit/protocol/network/directory';
+import { finality, type NetworkErrorCode } from '@conduit/protocol/network/result';
 import { isCountedInput } from '@conduit/workspace/conduit-mcp/draft-input';
 import type {
   HostCallName,
@@ -58,6 +59,8 @@ const READ_MS = 30_000;
 /** A machine that hasn't heard of new access by then won't soon. */
 const HEARD_MS = 30_000;
 const HEARD_PAUSE_MS = 4000;
+/** An update takes a person or a restart, and most often shows as the machine going away and coming back. */
+const SLOW_RETRY_MS = 5 * 60_000;
 const ATTACH_MS = 30_000;
 const READS = new Set<WebviewToHost['type']>(['readFile', 'readDir', 'readDiff']);
 /** The rules of these are for this computer. A terminal's own channel also wants the right to type for a new size. */
@@ -132,6 +135,8 @@ type Options = {
   local?: HostTransport;
   online(machine: string): boolean;
   closeViews(machine: string, reason: string): void;
+  /** Reads the directory now. It decides whether a machine that says no is right. */
+  askDirectory?(): void;
   /** This computer in the directory. Its agents ask here without a network. */
   here?: string | null;
   owner?(machine: string): boolean;
@@ -172,6 +177,7 @@ export function createTransport({
   local,
   online,
   closeViews,
+  askDirectory,
   here = null,
   terminal,
   owner,
@@ -287,6 +293,10 @@ export function createTransport({
     }
     if (unsure === 'action' && !gone) word = UNKNOWN;
     if (word) deliver({ type: 'error', message: word }, machine);
+    failOpening(machine, code);
+  }
+  /** What waits for an agent of that machine to open. */
+  function failOpening(machine: string, code: NetworkErrorCode) {
     for (const [key, request] of incoming) {
       if (split(key).machine !== machine) continue;
       if (canKeepOpeningAfter(key, request, code)) {
@@ -343,6 +353,7 @@ export function createTransport({
     if (state) deliver(state, machine);
   }
   function hangUp(machine: string) {
+    wasIn.delete(machine);
     forget(machine);
     background.delete(machine);
     refusing.delete(machine);
@@ -408,8 +419,16 @@ export function createTransport({
       }, delay),
     );
   }
+  function scheduleSlowly(key: string, queue: Set<string>) {
+    if (timers.has(key)) return;
+    delays.set(key, SLOW_RETRY_MS);
+    schedule(key, queue, SLOW_RETRY_MS);
+  }
+  /** Since when a machine that lets the person in has refused one terminal. */
+  const refusedAlone = new Map<string, number>();
   function stopTerminal(key: string) {
     cancel(key);
+    refusedAlone.delete(key);
     terminalRetry.delete(key);
     starts.delete(key);
     facts.delete(key);
@@ -426,49 +445,64 @@ export function createTransport({
     forget(machine, key);
     closeSession?.(key, reason(code));
   }
-  function revoke(machine: string) {
+  /** Only for what the directory says. A machine's own word is held until then. */
+  function revoke(machine: string, code: 'no_access' | 'remote_off' = 'no_access') {
     if (revoked.has(machine)) return;
     revoked.add(machine);
+    wasIn.delete(machine);
     asking.delete(machine);
     background.delete(machine);
     refusing.delete(machine);
     for (const key of launches.keys()) if (split(key).machine === machine) finishLaunch(key);
     machineStatus(machine, 'removed');
     cancel(machine);
-    abandon(machine, 'no_access');
+    abandon(machine, code);
     retry.delete(machine);
     subscriptions.delete(machine);
     visibility.delete(machine);
     for (const key of starts.keys()) if (split(key).machine === machine) stopTerminal(key);
     for (const key of facts.keys()) if (split(key).machine === machine) facts.delete(key);
-    sessions.get(machine)?.close('no_access');
+    sessions.get(machine)?.close(code);
     forget(machine);
-    closeViews(machine, reason('no_access'));
+    closeViews(machine, reason(code));
   }
   /** Machines that refuse a person the directory lets in. `told`: the person has heard that by now. */
   const refusing = new Map<string, { since: number; told: boolean }>();
+  /** Those of them that had let the person in. Whoever was at work there is not left waiting for a change. */
+  const wasIn = new Set<string>();
   /**
    * A machine hears of new access from the Cloud a little later than the person who was given it. While the
    * directory lets them in, a first refusal is taken for that, and the machine is asked again. After a while
-   * it is asked only when something changes.
+   * it is asked only when something changes, or now and then where the person had been let in: a machine that has
+   * just started or slept can say no for a while. What was on screen stays, and nothing newer comes.
    */
-  function notHeardYet(machine: string, unsure: Unsure) {
+  function notHeardYet(machine: string, unsure: Unsure, code: NetworkErrorCode) {
+    if (!refusing.has(machine)) askDirectory?.();
+    const back = wasIn.has(machine);
+    const word = code === 'remote_off' ? code : 'invalid';
     const refusal = refusing.get(machine) ?? { since: Date.now(), told: false };
     refusing.set(machine, refusal);
     for (const [key, request] of incoming)
-      if (split(key).machine === machine) request.lastFailure = 'no_access';
+      if (split(key).machine === machine) request.lastFailure = code;
+    // Said as plainly as this, a click has its answer now. The machine is asked again all the same.
+    if (code === 'remote_off') failOpening(machine, code);
     if (Date.now() - refusal.since >= HEARD_MS) {
-      cancel(machine);
-      retry.add(machine);
+      if (back) schedule(machine, retry);
+      else {
+        cancel(machine);
+        retry.add(machine);
+      }
       const unsaid = !refusal.told && visibleAt(machine).length > 0;
       refusal.told = true;
-      return abandon(machine, 'invalid', unsure || unsaid ? 'read' : null);
+      return abandon(machine, word, unsure || unsaid ? 'read' : null);
     }
     // A read is asked again and what a person waits for has its own limit. The rest was not done.
-    let word = unsure ? reason('invalid') : null;
+    let said = unsure ? reason(word) : null;
     for (const [, request] of waitingAt(machine))
-      if (!request.again) word = request.fail('invalid') ?? word;
-    if (word) deliver({ type: 'error', message: word }, machine);
+      if (!request.again) said = request.fail(word) ?? said;
+    // It may have been done before the line went.
+    if (back && unsure === 'action') said = UNKNOWN;
+    if (said) deliver({ type: 'error', message: said }, machine);
     schedule(machine, retry, HEARD_PAUSE_MS);
   }
   const machineAccess = new Set<string>();
@@ -487,7 +521,9 @@ export function createTransport({
    * for that. So it is asked again for what a person asks, while the directory still lets them reach it.
    */
   function personAsks(machine: string, session?: string) {
-    if (knownAccess(machine, session)) revoked.delete(machine);
+    if (!knownAccess(machine, session)) return;
+    revoked.delete(machine);
+    if (wasIn.has(machine)) cancel(machine);
   }
   function canDial(machine: string) {
     return (!machineAccess.has(machine) && sessionAccess.has(machine)) || online(machine);
@@ -503,12 +539,12 @@ export function createTransport({
   }
   const offlineReason = () =>
     peer.state() === 'online' ? ('machine_offline' as const) : ('cloud_unreachable' as const);
-  function holdTerminal(key: string) {
+  function holdTerminal(key: string, error: NetworkErrorCode = offlineReason()) {
     terminalRetry.add(key);
-    terminal?.(key, { t: 'refused', error: offlineReason() });
+    terminal?.(key, { t: 'refused', error });
   }
-  function holdTerminals(machine: string) {
-    for (const key of starts.keys()) if (split(key).machine === machine) holdTerminal(key);
+  function holdTerminals(machine: string, error?: NetworkErrorCode) {
+    for (const key of starts.keys()) if (split(key).machine === machine) holdTerminal(key, error);
   }
   function remote(machine: string) {
     if (
@@ -521,6 +557,8 @@ export function createTransport({
       return;
     let session = sessions.get(machine);
     if (!session) {
+      // It said no a moment ago. Its next turn comes by itself, or when a person asks.
+      if (wasIn.has(machine) && timers.has(machine)) return;
       known.add(machine);
       let previousRefusal: string | undefined;
       let reported = false;
@@ -540,30 +578,41 @@ export function createTransport({
           if (event.t !== 'refused') {
             cancel(key);
             terminalRetry.delete(key);
+            if (event.t === 'snapshot') refusedAlone.delete(key);
           }
           if (event.t === 'ended') {
             stopTerminal(key);
           }
           if (event.t === 'refused') {
-            // The workbench finds out whether the machine lets this person in at all.
+            // The workbench finds out whether the machine lets this person in at all. If it does and goes on
+            // refusing this one, that is its word on its own agent.
+            const since = refusedAlone.get(key);
+            const settledNo = letIn && since !== undefined && Date.now() - since >= HEARD_MS;
             if (
               event.error === 'no_access' &&
-              !letIn &&
+              !settledNo &&
               listed(machine) &&
               knownAccess(machine, id) &&
               starts.has(key)
             ) {
               holdTerminal(key);
-              sessions.get(machine)?.reconnect();
+              if (!letIn) sessions.get(machine)?.reconnect();
+              else {
+                if (since === undefined) {
+                  refusedAlone.set(key, Date.now());
+                  askDirectory?.();
+                }
+                schedule(key, terminalRetry, HEARD_PAUSE_MS);
+              }
               return;
             }
             if (event.error === 'no_access' || event.error === 'session_ended')
               endSession(machine, id, event.error);
-            else if (
-              (event.error === 'machine_offline' || event.error === 'cloud_unreachable') &&
-              starts.has(key)
-            )
+            else if (finality(event.error, 'call') === 'passing' && starts.has(key))
               schedule(key, terminalRetry);
+            // With `controlled_by_other` it is still attached.
+            else if (event.error !== 'controlled_by_other' && starts.has(key))
+              scheduleSlowly(key, terminalRetry);
           }
           terminal?.(
             key,
@@ -576,6 +625,7 @@ export function createTransport({
           if (ready) {
             machineBack(machine);
             letIn = true;
+            wasIn.delete(machine);
             refusing.delete(machine);
             previousRefusal = undefined;
             reported = false;
@@ -604,6 +654,8 @@ export function createTransport({
           if (code === 'machine_needs_update') {
             cancel(machine);
             retry.delete(machine);
+            if (!hasWorkbenchDemand(machine)) return;
+            scheduleSlowly(machine, retry);
             return;
           }
           if (!wasOpening || hasWorkbenchDemand(machine)) schedule(machine, retry);
@@ -612,7 +664,9 @@ export function createTransport({
           // Let go on purpose.
           if (sessions.get(machine) !== made) return;
           sessions.delete(machine);
-          if (code === 'no_access' && !letIn && !disposed && listed(machine)) {
+          const claim = code === 'no_access' || code === 'remote_off';
+          if (claim && !disposed && listed(machine)) {
+            if (letIn) wasIn.add(machine);
             let endedRestore = false;
             for (const [key, request] of incoming) {
               if (split(key).machine === machine && request.leave('restore')) endedRestore = true;
@@ -621,12 +675,12 @@ export function createTransport({
               stopWorkbenchRetryIfUnused(machine);
               return;
             }
-            holdTerminals(machine);
-            return notHeardYet(machine, unsure);
+            holdTerminals(machine, code === 'remote_off' ? code : undefined);
+            return notHeardYet(machine, unsure, code);
           }
           abandon(machine, code, unsure);
-          if (code === 'no_access' || code === 'remote_off') return revoke(machine);
-          if (disposed || code === 'signed_out') return;
+          if (claim) return revoke(machine, code);
+          if (disposed) return;
           machineStatus(machine, 'offline');
           retry.add(machine);
           holdTerminals(machine);
@@ -752,7 +806,8 @@ export function createTransport({
         if (up !== false) offline.delete(id);
         else presence(id, false);
       }
-      for (const id of known) if (!availability.has(id)) revoke(id);
+      for (const id of known)
+        if (!availability.has(id)) revoke(id, disabled.has(id) ? 'remote_off' : 'no_access');
       for (const [key, request] of incoming) {
         const { machine, id } = split(key);
         if (
@@ -828,7 +883,7 @@ export function createTransport({
         for (const entry of changed.machines ?? []) {
           if (entry.access === 'locked') {
             if (!changed.sessions?.some(({ machine }) => machine === entry.id)) revoke(entry.id);
-          } else if (!entry.remoteAccess) revoke(entry.id);
+          } else if (!entry.remoteAccess) revoke(entry.id, 'remote_off');
           else {
             revoked.delete(entry.id);
             presence(entry.id, entry.online);

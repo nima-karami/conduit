@@ -24,6 +24,51 @@ export const networkErrorCode = z.enum([
   'expired',
 ]);
 export type NetworkErrorCode = z.infer<typeof networkErrorCode>;
+/**
+ * What a failed call says. `passing`: nobody refused, so it is tried again. `slow`: it lasts until somebody does
+ * something, so it is tried again now and then. `claim`: something is said to be gone, which only the directory or
+ * an event can confirm. `answer`: about this one request, and the same request gets it again.
+ */
+type Failed = 'passing' | 'slow' | 'claim' | 'answer';
+const failed: Record<NetworkErrorCode, Failed> = {
+  machine_offline: 'passing',
+  cloud_unreachable: 'passing',
+  timeout: 'passing',
+  limit: 'passing',
+  stale: 'passing',
+  expired: 'passing',
+  // An admission that ended is refused like a device that was removed. The sign-in has its own word for that.
+  signed_out: 'passing',
+  machine_needs_update: 'slow',
+  controlled_by_other: 'slow',
+  mailbox_full: 'slow',
+  disk_full: 'slow',
+  daily_limit: 'slow',
+  remote_off: 'claim',
+  no_access: 'claim',
+  session_ended: 'claim',
+  not_found: 'claim',
+  would_loop: 'answer',
+  chain_too_long: 'answer',
+  task_required: 'answer',
+  invalid: 'answer',
+  conflict: 'answer',
+};
+/**
+ * A failed call never ends anything by itself: it changes what is shown, and is tried again. Only an authority
+ * ends something: the state of the sign-in or its event, and the directory or an access event.
+ */
+export function finality(code: NetworkErrorCode, source: 'call' | 'authority'): Failed | 'final' {
+  if (source === 'call') return failed[code];
+  return failed[code] === 'claim' || code === 'signed_out' ? 'final' : failed[code];
+}
+/**
+ * The end of a line never says that this person signed out: that arrives as an event of its own, and closes
+ * everything. On a line it was an admission that ran out in a sleep, or a machine that left.
+ */
+export function lineEnd(code: NetworkErrorCode | null): NetworkErrorCode {
+  return code === null || code === 'signed_out' ? 'machine_offline' : code;
+}
 /** `current` comes with `conflict`: the newer version of what the caller tried to save. */
 export type NetworkFailure = {
   ok: false;

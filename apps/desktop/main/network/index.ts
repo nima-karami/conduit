@@ -5,7 +5,7 @@ import {
   requestAdmission,
   signChallenge,
 } from '@conduit/protocol/network/cloud-caller';
-import type { Admission, DeviceKeyStore } from '@conduit/protocol/network/identity';
+import type { Admission } from '@conduit/protocol/network/identity';
 import type { ConnectNetworkPeer, NetworkPeer } from '@conduit/protocol/network/peer';
 import { personMailRequest } from '@conduit/protocol/network/person-mail-request';
 import { postPersonMail } from '@conduit/protocol/network/post-person-mail';
@@ -15,8 +15,9 @@ import type {
   SignOutRemainder,
 } from '@conduit/workspace/contracts/local-network';
 import { type createDesktopAgentAlerts, watchDirectory } from './agent-alerts';
+import { type DesktopKeyStore, IdentityStorageUnavailable } from './desktop-keys';
 import { watchLibraryApprovals } from './library-approvals';
-import { createSignIn, IdentityStorageUnavailable, type PendingRemovalNotice } from './sign-in';
+import { createSignIn, type PendingRemovalNotice } from './sign-in';
 
 type Options = {
   cloudHooks?: CloudCallerHooks;
@@ -28,7 +29,7 @@ type Options = {
   system: 'linux' | 'win32' | 'darwin';
   engine: Omit<LocalNetworkCalls, 'network.acknowledgeRemovalWarning'> &
     Partial<Pick<LocalNetworkCalls, 'network.acknowledgeRemovalWarning'>>;
-  keys: DeviceKeyStore;
+  keys: DesktopKeyStore;
   removalFile?: string;
   connect: ConnectNetworkPeer;
   onRemovalPending?: PendingRemovalNotice;
@@ -45,6 +46,7 @@ function unwrap<T>(result: NetworkResult<T>) {
   return result.value;
 }
 
+const UNREAD_RETRY_MS = 30_000;
 export function createDesktopNetwork(options: Options) {
   const { origin, keys, engine } = options;
   const registered = options.register('conduit');
@@ -67,18 +69,19 @@ export function createDesktopNetwork(options: Options) {
   const cloud = createCloudCaller({
     ...options.cloudHooks,
     origin,
-    token: async () => {
-      if (closed) throw new ChannelClosed('signed_out');
+    token: async (refused) => {
+      if (closed) throw new ChannelClosed(whyNot());
       const attempt = generation;
       const saved = await keys.load();
-      if (!saved) throw new ChannelClosed('signed_out');
+      if (!saved) throw new ChannelClosed(whyNot());
       if (
         !admission ||
+        admission.token === refused ||
         admission.device !== saved.id ||
         admission.expiresAt <= Date.now() + 30000
       ) {
         const result = await requestAdmission(publicCloud, origin, saved);
-        if (closed || attempt !== generation) throw new ChannelClosed('signed_out');
+        if (closed || attempt !== generation) throw new ChannelClosed(whyNot());
         if (!result.ok && ['no_access', 'signed_out'].includes(result.error))
           revoke(attempt, result.error);
         admission = unwrap(result);
@@ -86,6 +89,9 @@ export function createDesktopNetwork(options: Options) {
       return admission.token;
     },
   });
+  /** While the person is signed in, a key that can't be read or a connection that was replaced is no sign-out. */
+  const whyNot = () =>
+    session.state() === 'signed-in' ? ('cloud_unreachable' as const) : ('signed_out' as const);
   const session = createSignIn({ ...options, cloud, detach, report });
   const off = session.subscribe(notify);
   let generation = 0;
@@ -159,6 +165,10 @@ export function createDesktopNetwork(options: Options) {
     peer = options.connect({
       keys: identity,
       origin,
+      onNetworkChange(wake) {
+        wakes.add(wake);
+        return () => wakes.delete(wake);
+      },
       cloudHooks: options.cloudHooks,
       onConnectionLimit(resume) {
         if (closed || attempt !== generation) return;
@@ -237,7 +247,12 @@ export function createDesktopNetwork(options: Options) {
     await current?.close();
   }
   function report(error: unknown) {
-    failure = error instanceof ChannelClosed ? error.code : 'cloud_unreachable';
+    failure =
+      error instanceof IdentityStorageUnavailable
+        ? 'identity_storage'
+        : error instanceof ChannelClosed
+          ? error.code
+          : 'cloud_unreachable';
     notify();
   }
   async function finish(accepted: Promise<boolean>) {
@@ -247,20 +262,45 @@ export function createDesktopNetwork(options: Options) {
     return true;
   }
   const unlisten = options.onOpenUrl((url) => void finish(session.link(url)).catch(report));
-  const restored = session
-    .restore()
-    .catch(report)
-    .then(() => reconnect());
+  const wakes = new Set<() => void>();
+  /** The key was there and could not be read, so nobody signed out. */
+  let unread = false;
+  let unreadRetry: ReturnType<typeof setTimeout> | undefined;
+  function restore() {
+    clearTimeout(unreadRetry);
+    return session
+      .restore()
+      .then(() => {
+        if (unread) failure = null;
+        unread = false;
+      })
+      .catch((error) => {
+        unread = error instanceof IdentityStorageUnavailable;
+        // Each try may ask for a password on a Mac, so there only waking, unlocking and Sign in try again.
+        if (unread && !closed && options.system !== 'darwin')
+          unreadRetry = setTimeout(restoreAgain, UNREAD_RETRY_MS);
+        report(error);
+      })
+      .then(() => reconnect());
+  }
+  let restoring: Promise<void> | undefined;
+  function restoreAgain() {
+    if (closed || restoring || !unread || session.state() !== 'signed-out') return;
+    restoring = restored = restore().finally(() => {
+      restoring = undefined;
+    });
+  }
+  let restored = restore();
   return {
     cloud,
     async personMail(raw: unknown): Promise<NetworkResult<Record<string, never>>> {
-      if (closed || session.state() !== 'signed-in') return { ok: false, error: 'signed_out' };
+      if (closed || session.state() !== 'signed-in') return { ok: false, error: whyNot() };
       const request = personMailRequest.safeParse(raw);
       if (!request.success) return { ok: false, error: 'invalid' };
       const { signal } = mailAbort;
       const attempt = generation;
       const identity = await keys.load();
-      if (!identity || signal.aborted) return { ok: false, error: 'signed_out' };
+      if (!identity || signal.aborted) return { ok: false, error: whyNot() };
       const directory = await cloud.call('GET directory', { signal });
       if (!directory.ok) return directory;
       const { to, session: target } = request.data;
@@ -278,6 +318,11 @@ export function createDesktopNetwork(options: Options) {
         signal,
         ...trust(identity, attempt, signal),
       });
+    },
+    /** The computer woke up, or the person unlocked it. A line that died in a sleep still looks open. */
+    resumed() {
+      for (const wake of wakes) wake();
+      restoreAgain();
     },
     peer: () => peer,
     status: () => ({
@@ -300,6 +345,8 @@ export function createDesktopNetwork(options: Options) {
       failure = null;
       try {
         await session.start();
+        // It found the key it could not read before.
+        reconnect();
       } catch (error) {
         if (!(error instanceof IdentityStorageUnavailable)) throw error;
         failure = 'identity_storage';
@@ -318,6 +365,7 @@ export function createDesktopNetwork(options: Options) {
     },
     async close() {
       closed = true;
+      clearTimeout(unreadRetry);
       unlisten();
       off();
       listeners.clear();

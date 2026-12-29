@@ -1,8 +1,8 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { expect, it, vi } from 'vitest';
-import { createDesktopKeys, secureStorage } from './desktop-keys';
+import { basename, join } from 'node:path';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { createDesktopKeys, IdentityStorageUnavailable, secureStorage } from './desktop-keys';
 
 it('uses the system keyring across restarts but never writes plaintext', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'conduit-device-'));
@@ -56,7 +56,7 @@ it('refuses basic_text even when Electron reports encryption available', async (
   expect(await store().load()).toBeNull();
 });
 
-it('leaves unreadable keys in place until explicit sign-in or sign-out', async () => {
+it('leaves an unreadable key in place until a new sign-in is finished, or the person signs out', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'conduit-device-'));
   try {
     const file = join(dir, 'keys');
@@ -75,8 +75,10 @@ it('leaves unreadable keys in place until explicit sign-in or sign-out', async (
     const backup = `${file}.unreadable.${crypto.randomUUID()}`;
     await writeFile(backup, 'old');
     await store.create('client');
-    expect(await readdir(dir)).toEqual(['keys']);
-    await writeFile(backup, 'old');
+    expect(await readFile(file, 'utf8')).toBe('unreadable');
+    await store.discard();
+    expect(await readdir(dir)).toEqual(['keys', basename(backup)]);
+    expect(await readFile(file, 'utf8')).toBe('unreadable');
     await store.clear();
     expect(await readdir(dir)).toEqual([]);
   } finally {
@@ -122,3 +124,51 @@ it('never reads the macOS keychain on the main thread', async () => {
   expect(encrypted && (await storage?.decrypt(encrypted))).toBe('keys');
   expect(blocking).not.toHaveBeenCalled();
 });
+
+/** A keychain that can be away, as it is at a start before the person's login has unlocked it. */
+async function keychain() {
+  const dir = await mkdtemp(join(tmpdir(), 'conduit-device-'));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'keys');
+  const secure = {
+    encrypt: async (text: string) => Buffer.from(`sealed ${text}`),
+    decrypt: async (sealed: Buffer) => sealed.toString().slice('sealed '.length),
+  };
+  const state = { ready: true };
+  const store = createDesktopKeys({ file, storage: async () => (state.ready ? secure : null) });
+  return { file, state, store };
+}
+it('says that a key is out of reach, which is not the same as no key', async () => {
+  const { state, store } = await keychain();
+  state.ready = false;
+  expect(await store.load()).toBeNull();
+  state.ready = true;
+  await store.create('client');
+  const { id } = await store.adopt(crypto.randomUUID());
+  state.ready = false;
+  await expect(store.load()).rejects.toBeInstanceOf(IdentityStorageUnavailable);
+  state.ready = true;
+  expect((await store.load())?.id).toBe(id);
+});
+it.each(['given up', 'finished'])(
+  'a sign-in while the key is out of reach replaces it only when finished (%s)',
+  async (end) => {
+    const { file, state, store } = await keychain();
+    await store.create('client');
+    const { id } = await store.adopt(crypto.randomUUID());
+    const kept = await readFile(file, 'utf8');
+    state.ready = false;
+    const begun = await store.create('client');
+    expect(await readFile(file, 'utf8')).toBe(kept);
+    state.ready = true;
+    if (end === 'given up') {
+      await store.discard();
+      expect((await store.load())?.id).toBe(id);
+    } else {
+      const next = crypto.randomUUID();
+      await store.adopt(next);
+      expect((await store.load())?.id).toBe(next);
+      expect(await readFile(file, 'utf8')).toContain(begun.sign.x);
+    }
+  },
+);
