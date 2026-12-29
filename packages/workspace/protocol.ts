@@ -40,6 +40,7 @@ import type {
   McpUiState,
 } from './conduit-mcp/ui-types';
 import type { ResolveConversationResume } from './contracts/agent-identity';
+import type { FirstPart } from './contracts/download';
 import type { DisplayFacts } from './contracts/frames';
 import type { LibraryUiState } from './contracts/library';
 import type { LoadTimes } from './contracts/load-times';
@@ -535,6 +536,8 @@ export type HostToWebview =
       terminalSubmit?: true;
       /** The remote Engine answers `readTree`, and `readDiff` with `maxBytes`. */
       readsAhead?: true;
+      /** The remote Engine answers `readFile` with `parts`, and serves this many of them at once. */
+      fileParts?: number;
       /** The pseudoconsole of a remote Engine's terminals, null where it has none. An older one says nothing. */
       windowsPty?: WindowsPtyInfo | null;
       /** The remote Engine shows an agent's work in this window once it has sent `window:focus`. */
@@ -583,7 +586,14 @@ export type HostToWebview =
       unread?: true;
       times?: LoadTimes;
     }
-  | { type: 'fileContent'; doc: FileContentDTO; requestId?: number; times?: LoadTimes }
+  | {
+      type: 'fileContent';
+      doc: FileContentDTO;
+      requestId?: number;
+      times?: LoadTimes;
+      /** The doc is still without its image or PDF. Only for who asked with `parts`. */
+      first?: FirstPart;
+    }
   // `base`/`side` echo the request so the renderer can key its cache per scope — a Staged
   // read and the diff tab's HEAD→worktree read are two different diffs of one path.
   | ({ type: 'fileDiff'; doc: FileDiffDTO; maxBytes?: number; times?: LoadTimes } & DiffScope)
@@ -1318,7 +1328,8 @@ export type WebviewToHost =
   | { type: 'project:reorder'; ids: string[] }
   // `auto`: the app reads again by itself, so nobody is told when it fails. See contracts/sent-by.ts.
   | { type: 'readDir'; path: string; auto?: boolean }
-  | { type: 'readFile'; path: string; auto?: boolean; requestId?: number }
+  // `parts`: a large image or PDF may come in parts. Only for an Engine that said `fileParts`.
+  | { type: 'readFile'; path: string; auto?: boolean; requestId?: number; parts?: true }
   // The full set of files currently open in editor/markdown tabs. The host watches them
   // and emits `fileChanged` when one changes on disk. Sent (and re-sent) whenever the set
   // changes; an empty array clears all watches. See packages/node-support/open-file-watcher.ts.

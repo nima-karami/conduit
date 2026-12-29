@@ -252,8 +252,10 @@ export function spawnServerChild(
   });
 }
 
+const ENDING_SIGNALS = ['SIGHUP', 'SIGTERM'] as const;
 /**
- * supervisor.log: each server exit by its time and code or signal, and nothing else. The supervisor
+ * supervisor.log: each server exit by its time and code or signal, and the signal that ends the
+ * supervisor itself, for example when the terminal that holds it goes. Nothing else. The supervisor
  * isn't told the logging setting, so it must not write more.
  */
 function createExitLog(userData: string) {
@@ -262,7 +264,23 @@ function createExitLog(userData: string) {
     source: { service: 'conduit-supervisor', version, instance: randomUUID() },
     onFailure: (error) => logToStderr(`supervisor.log failed: ${message(error)}`),
   });
-  return (code: number | null, signal: NodeJS.Signals | null) => {
+  const signalled = (signal: NodeJS.Signals) => {
+    off();
+    file.write({
+      ts: Date.now(),
+      level: 'warn',
+      scope: 'supervisor',
+      msg: 'supervisor signal',
+      data: { signal },
+    });
+    // Without our listener it ends the process, as it would have without us.
+    process.kill(process.pid, signal);
+  };
+  const off = () => {
+    for (const signal of ENDING_SIGNALS) process.off(signal, signalled);
+  };
+  for (const signal of ENDING_SIGNALS) process.on(signal, signalled);
+  const note = (code: number | null, signal: NodeJS.Signals | null) => {
     const clean = code === SERVER_EXIT.done || code === SERVER_EXIT.doneCoreIdle;
     file.write({
       ts: Date.now(),
@@ -272,6 +290,7 @@ function createExitLog(userData: string) {
       data: signal ? { signal } : { code },
     });
   };
+  return { note, off };
 }
 
 async function runCli(): Promise<void> {
@@ -299,7 +318,7 @@ export async function runCliWith(deps: {
     return () => clearTimeout(timer);
   };
   const trayLog = createTrayLog(path.join(userData, 'tray.log'));
-  const noteExit = createExitLog(userData);
+  const exitLog = createExitLog(userData);
   const relay =
     deps.platform === 'win32' && tray
       ? (deps.createRelay ?? createTrayRelay)({
@@ -366,7 +385,7 @@ export async function runCliWith(deps: {
                   }),
                 })
             : undefined,
-          noteExit,
+          exitLog.note,
         ),
       ...(relay
         ? {
@@ -398,6 +417,7 @@ export async function runCliWith(deps: {
   } finally {
     // see docs/specs/archive/2026-11-03-tray-helper.md F9 / AC6
     await finishOnce(exit ?? { reason: 'done' });
+    exitLog.off();
   }
 }
 

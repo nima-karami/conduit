@@ -8,9 +8,12 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { DOWNLOAD_CHUNK_BYTES, FILE_PARTS_FROM_BYTES } from '@conduit/workspace/contracts/download';
+import { MAX_IMAGE_BYTES } from '@conduit/workspace/file-service';
 import { STAGED_PREFIX } from '@conduit/workspace/on-its-way';
 import { openRegular } from '@conduit/workspace/open-regular';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
@@ -60,9 +63,9 @@ function open(over: Partial<WindowFilesDeps> = {}) {
     },
     ...over,
   });
-  const as = (reach: Reach) => ({
+  const as = (reach: Reach, reads?: Reach) => ({
     post: (message: WebviewToHost) => made.post(message, reach),
-    calls: made.calls(reach),
+    calls: made.calls(reach, reads),
     close: made.close,
   });
   return {
@@ -800,6 +803,73 @@ describe('reading a saved file in download chunks', () => {
     ).toMatchObject({ ok: false, code: 'changed' });
     roots = [];
     expect(await guest.calls.readFileChunk({ path: name, offset: 0 })).toMatchObject({
+      ok: false,
+      code: 'access',
+    });
+  });
+});
+
+describe('opening a large image or PDF in parts', () => {
+  const large = Buffer.alloc(FILE_PARTS_FROM_BYTES, 5);
+  const opened = async (name: string, bytes: Buffer, parts?: true) => {
+    const { files, sent } = open();
+    const file = path.join(root, name);
+    writeFileSync(file, bytes);
+    await files.post({ type: 'readFile', path: file, ...(parts && { parts }) });
+    return { files, file, answers: sent.filter((m) => m.type === 'fileContent') };
+  };
+
+  it.each(['a.png', 'a.pdf'])('answers with the start of %s', async (name) => {
+    const { files, file, answers } = await opened(name, large, true);
+    expect(answers).toHaveLength(1);
+    const { doc, first } = answers[0];
+    expect(doc).toMatchObject({ path: file, content: '', binary: true });
+    expect(doc).not.toHaveProperty('image');
+    expect(doc).not.toHaveProperty('pdf');
+    expect(first).toMatchObject({ size: large.length });
+    expect(
+      await files.calls.readFileChunk({
+        path: file,
+        offset: DOWNLOAD_CHUNK_BYTES,
+        version: first?.version,
+      }),
+    ).toMatchObject({ ok: true, version: first?.version });
+  });
+
+  it.each<[string, string, Buffer, true | undefined]>([
+    ['who did not ask for parts', 'a.png', large, undefined],
+    ['a smaller image', 'a.png', large.subarray(1), true],
+    ['any other file', 'a.bin', large, true],
+    ['an image over the limit', 'a.png', Buffer.alloc(MAX_IMAGE_BYTES + 1), true],
+  ])('answers whole for %s', async (_, name, bytes, parts) => {
+    const { answers } = await opened(name, bytes, parts);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).not.toHaveProperty('first');
+  });
+
+  it('gives who may only look the parts of what opening shows, and no download', async () => {
+    const isSecret = secretsOf(path.join(base, 'profile'));
+    const may = (roots: string[]) =>
+      remoteReach({ roots: () => roots, files: 'filtered', isSecret });
+    const { calls } = open().as(may([]), may([root]));
+    const chunk = async (name: string, size = 6 * 1024 * 1024) => {
+      const file = path.join(root, name);
+      writeFileSync(file, '');
+      truncateSync(file, size);
+      const first = await calls.readFileChunk({ path: file, offset: 0 });
+      if (!first.ok) return first.code;
+      const next = { path: file, offset: DOWNLOAD_CHUNK_BYTES, version: first.version };
+      return (await calls.readFileChunk(next)).ok;
+    };
+    expect(await chunk('a.png')).toBe(true);
+    expect(await chunk('a.pdf', MAX_IMAGE_BYTES + 1)).toBe(true);
+    expect(await chunk('a.bin')).toBe('access');
+    expect(await chunk('large.png', MAX_IMAGE_BYTES + 1)).toBe('access');
+    mkdirSync(path.join(root, '.ssh'));
+    expect(await chunk('.ssh/id.png')).toBe('access');
+    const elsewhere = path.join(outside, 'b.png');
+    writeFileSync(elsewhere, 'x');
+    expect(await calls.readFileChunk({ path: elsewhere, offset: 0 })).toMatchObject({
       ok: false,
       code: 'access',
     });

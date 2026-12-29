@@ -162,6 +162,8 @@ export type RuntimeEvent =
       generation: number;
       code: number | null;
       reason: RuntimeExitReason;
+      /** hc's own word, where `reason` says less. */
+      cause?: string;
     }
   /** OSC 7501, the primary attention source wherever the program reports (D34). */
   | { type: 'status'; sessionId: string; status: ReportedStatus }

@@ -9,6 +9,11 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - With several busy agents open from another machine, keys you type, new terminals and files get through again. In 0.85.3 they could wait for as long as the agents kept printing.
+- When Conduit has to start its background service, your sessions often show about a quarter of a second sooner. Before, Conduit could look for the service just before it was ready, and then waited half a second to look again.
+- The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
+- The moving icons in the Agents list no longer start over when an agent moves up or down in the list.
+- When all terminals end at once because the program that holds them stopped, Conduit's log now says so in one line, with the time and the number of sessions.
+- A file on another machine opens at once while a large image or PDF from there is still loading. Before, it waited for all of it, for seconds. The large file itself can take up to 0.7 seconds longer. Both machines need this version.
 
 ## [0.85.3] — 2026-12-29
 

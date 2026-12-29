@@ -114,6 +114,7 @@ export const fileMessages = z.discriminatedUnion('type', [
     path: text,
     auto: z.boolean().optional(),
     requestId: z.number().optional(),
+    parts: z.literal(true).optional(),
   }),
   z.strictObject({ type: z.literal('md:image'), requestId: z.number(), path: text }),
   z.strictObject({ type: z.literal('watchFiles'), paths: z.array(text) }),

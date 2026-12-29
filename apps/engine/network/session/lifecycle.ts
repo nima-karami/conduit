@@ -88,6 +88,8 @@ type Deps = Pick<
   identity: Identity;
   dir: string;
   warn(): void;
+  /** Told once until a save works again. */
+  peopleUnsaved(): void;
   /** The sessions stay closed to other machines, until the next try if there is one. */
   notOpened(error: unknown): void;
   /** Letters of an earlier membership may still be readable here. */
@@ -398,7 +400,7 @@ export function createSessionLifecycle(d: Deps) {
               ? { kind: 'machine', id: engine }
               : { kind: 'session', machine: engine, session },
           ) ?? false,
-        warn: d.warn,
+        unsaved: d.peopleUnsaved,
       });
       let reached = false;
       const reach = {
