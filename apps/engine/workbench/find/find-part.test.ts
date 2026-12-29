@@ -393,8 +393,10 @@ it('counts an expression that could not be run as skipped', async () => {
   expect(found).toMatchObject({ hits: [], skipped: 1 });
 });
 
-it('ends as cut short when a very long line was searched only in part', async () => {
+it('finds a long term far along a very long line, and ends as done', async () => {
   const term = 'n'.repeat(1000);
   const { all } = setup([view('a', folder('a', { 'a.ts': `${'x'.repeat(100_000)}${term}\n` }))]);
-  expect(await all({ kind: 'text', term })).toMatchObject({ hits: [], end: 'limit' });
+  const found = await all({ kind: 'text', term });
+  expect(found).toMatchObject({ end: 'all' });
+  expect(found.hits).toHaveLength(1);
 });

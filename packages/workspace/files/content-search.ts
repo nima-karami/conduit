@@ -79,6 +79,8 @@ const DEFAULT_CAPS: ContentSearchCaps = {
   timeBudgetMs: 2000,
 };
 
+/** How much of a file is read between two looks at the clock. */
+const CHECKED_EVERY = 64 * 1024;
 /** Files larger than this are skipped (bytes). */
 const MAX_FILE_BYTES = 1024 * 1024;
 /** A matched line is trimmed for display and capped at this many chars. */
@@ -90,15 +92,18 @@ const MAX_LINE_TEXT = 300;
  * of advancing execs so a degenerate matcher can't spin a single line forever.
  */
 const MAX_EXEC_PER_LINE = 10_000;
-/**
- * One `exec` can compare the whole term at every character and can't be interrupted, so a long term is looked for in
- * the start of a very long line only: at least this much of it, and more for a shorter term. A regular expression
- * runs in a worker that can be ended, and is not cut.
- */
-const LONG_LINE = 64 * 1024;
-const LINE_WORK = 64 * 1024 * 1024;
-// A query over several lines reads a whole file as one, and is often a long selection to be found anywhere in it.
-const SPANNING_WORK = 8 * LINE_WORK;
+/** Characters of the include list, and of the exclude list, that one search takes. */
+export const SEARCH_PATTERNS_MAX = 4096;
+/** Characters of search text that one search takes: what still fits in one message to a machine. */
+export const SEARCH_TEXT_MAX = 256 * 1024;
+
+/** Why this query is too long to search for, in words for the person; nothing when it is not. */
+export function tooLong({ text, include = '', exclude = '' }: SearchQuery): string | undefined {
+  const up = (max: number) => `Use up to ${max.toLocaleString('en-US')} characters`;
+  if (text.length > SEARCH_TEXT_MAX) return `The search text is too long. ${up(SEARCH_TEXT_MAX)}.`;
+  if (include.length > SEARCH_PATTERNS_MAX || exclude.length > SEARCH_PATTERNS_MAX)
+    return `The include or exclude list is too long. ${up(SEARCH_PATTERNS_MAX)} each.`;
+}
 
 export interface SearchQuery {
   text: string;
@@ -157,33 +162,84 @@ export function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Translate a single glob (`*` = any run incl. `/`, `?` = one char) into an anchored
- * RegExp matched against a forward-slash, project-relative path. All other regex
- * metacharacters are escaped so a glob can never inject a pattern.
- */
-export function globToRegExp(glob: string): RegExp {
-  let out = '';
-  for (const ch of glob.trim()) {
-    if (ch === '*') out += '.*';
-    else if (ch === '?') out += '.';
-    else out += escapeRegExp(ch);
-  }
-  return new RegExp(`^${out}$`);
+const isLineBreak = (ch: string) =>
+  ch === '\n' || ch === '\r' || ch === '\u2028' || ch === '\u2029';
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+export interface GlobMatcher {
+  test(path: string): boolean;
 }
 
-/** Parse comma-separated globs into RegExps (blank entries dropped). */
-export function parseGlobs(spec: string | undefined): RegExp[] {
+/** One character at a time, for what `partsMatch` can't answer: a `?`, or a path with a line break. */
+function wildcardMatch(pattern: string, path: string): boolean {
+  let p = 0;
+  let i = 0;
+  // Only the last `*` is ever widened: what comes before it is already matched as early as it can be.
+  let star = -1;
+  let taken = 0;
+  while (i < path.length) {
+    const want = pattern[p];
+    if (want === '*') {
+      star = p++;
+      taken = i;
+    } else if (want === path[i] || (want === '?' && !isLineBreak(path[i]))) {
+      p++;
+      i++;
+    } else if (star >= 0 && !isLineBreak(path[taken])) {
+      p = star + 1;
+      i = ++taken;
+    } else return false;
+  }
+  while (pattern[p] === '*') p++;
+  return p === pattern.length;
+}
+
+/** The fixed texts between the `*`s, found in order with the string's own search, which is fast over many paths. */
+function partsMatch(parts: readonly string[], path: string): boolean {
+  const head = parts[0];
+  const tail = parts[parts.length - 1];
+  const end = path.length - tail.length;
+  if (end < head.length || !path.endsWith(tail) || !path.startsWith(head)) return false;
+  let at = head.length;
+  for (let n = 1; n < parts.length - 1; n++) {
+    const found = path.indexOf(parts[n], at);
+    if (found < 0 || found + parts[n].length > end) return false;
+    at = found + parts[n].length;
+  }
+  return true;
+}
+
+/**
+ * A matcher for one glob over a whole forward-slash, project-relative path: `*` is any run, `/` included, `?` is one
+ * character, neither takes a line break, and everything else is itself. No regular expression: one backtracks over
+ * several `*` without bound, and this runs on the engine's loop.
+ */
+export function globMatcher(glob: string): GlobMatcher {
+  const pattern = glob.trim();
+  const parts = pattern
+    .split('*')
+    .filter((part, n, all) => part || n === 0 || n === all.length - 1);
+  if (pattern.includes('?')) return { test: (path) => wildcardMatch(pattern, path) };
+  if (parts.length === 1) return { test: (path) => path === pattern };
+  // `partsMatch` lets a `*` take a line break, so it never refuses a path that matches: only its yes is looked at again.
+  return {
+    test: (path) =>
+      partsMatch(parts, path) && (!LINE_BREAK.test(path) || wildcardMatch(pattern, path)),
+  };
+}
+
+/** Parse comma-separated globs into matchers (blank entries dropped). */
+export function parseGlobs(spec: string | undefined): GlobMatcher[] {
   if (!spec) return [];
   return spec
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-    .map(globToRegExp);
+    .map(globMatcher);
 }
 
 /** Does `rel` pass the include/exclude filter? Include empty = include all. */
-export function pathPasses(rel: string, includes: RegExp[], excludes: RegExp[]): boolean {
+export function pathPasses(rel: string, includes: GlobMatcher[], excludes: GlobMatcher[]): boolean {
   if (excludes.some((re) => re.test(rel))) return false;
   if (includes.length > 0 && !includes.some((re) => re.test(rel))) return false;
   return true;
@@ -191,10 +247,67 @@ export function pathPasses(rel: string, includes: RegExp[], excludes: RegExp[]):
 
 /** All match starts (0-based offset) + length in `line` — a single line, or the whole file
  * body when the query spans lines (see {@link scanText}); empty when no match. */
-export type LineMatcher = ((line: string) => { col: number; len: number }[]) & {
-  /** Characters of a line that are looked at; left out, all of it. */
-  reaches?: number;
-};
+export type LineMatcher = (line: string) => { col: number; len: number }[];
+
+/**
+ * A literal is looked for with an expression while that takes at most this many comparisons at worst, as it is quick
+ * over ordinary terms and lines; past it, and for a term too long for an expression, with `literalMatcher`.
+ */
+const EXPRESSION_WORK = 16 * 1024 * 1024;
+const EXPRESSION_TERM = 32 * 1024 - 1;
+
+/** What a `gi` expression without `u` compares two code units as. */
+function foldCase(code: number): number {
+  if (code < 128) return code >= 97 && code <= 122 ? code - 32 : code;
+  const upper = String.fromCharCode(code).toUpperCase();
+  const to = upper.charCodeAt(0);
+  return upper.length === 1 && to >= 128 ? to : code;
+}
+
+const asItIs = (code: number) => code;
+
+/**
+ * The matches of a literal term, the same as its expression finds, in time that grows with the line's length plus the
+ * term's and not with their product (Knuth, Morris and Pratt).
+ */
+export function literalMatcher(
+  term: string,
+  { matchCase, wholeWord }: Pick<SearchQuery, 'matchCase' | 'wholeWord'>,
+): LineMatcher {
+  const fold = matchCase ? asItIs : foldCase;
+  const want = new Uint16Array(term.length);
+  for (let i = 0; i < term.length; i++) want[i] = fold(term.charCodeAt(i));
+  /** For each length matched so far: the longest shorter one that still holds when the next unit differs. */
+  const back = new Int32Array(term.length);
+  for (let i = 1, held = 0; i < want.length; i++) {
+    while (held && want[i] !== want[held]) held = back[held - 1];
+    if (want[i] === want[held]) held++;
+    back[i] = held;
+  }
+  return (line) => {
+    const hits: { col: number; len: number }[] = [];
+    const len = want.length;
+    /** `\b` of an expression. */
+    const edge = (at: number) => isWordChar(line[at - 1]) !== isWordChar(line[at]);
+    let held = 0;
+    let free = 0;
+    let found = 0;
+    for (let i = 0; i < line.length && found < MAX_EXEC_PER_LINE; i++) {
+      const code = fold(line.charCodeAt(i));
+      while (held && want[held] !== code) held = back[held - 1];
+      if (want[held] === code) held++;
+      if (held < len) continue;
+      held = back[len - 1];
+      const col = i - len + 1;
+      if (col < free || (wholeWord && !(edge(col) && edge(col + len)))) continue;
+      found++;
+      free = col + len;
+      if (!wholeWord || (!isWordChar(line[col - 1]) && !isWordChar(line[free])))
+        hits.push({ col, len });
+    }
+    return hits;
+  };
+}
 
 /**
  * Build a per-line matcher for the query, or return a structured error for an invalid
@@ -219,6 +332,8 @@ export function buildMatcher(
   let re: RegExp;
   try {
     re = new RegExp(source, flags);
+    // Only running it says whether an expression is too large.
+    if (q.regex) re.exec('');
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'Invalid regular expression.' };
   }
@@ -226,14 +341,19 @@ export function buildMatcher(
   // enforce ASCII word boundaries explicitly so e.g. "cat" doesn't match "category".
   const enforceAsciiBoundary = q.wholeWord && !q.regex;
   const multiline = text.includes('\n');
-  const work = multiline ? SPANNING_WORK : LINE_WORK;
-  const searched = q.regex ? Infinity : Math.max(LONG_LINE, Math.floor(work / text.length));
+  let linear: LineMatcher | undefined;
   const match: LineMatcher = (line) => {
-    const start = line.length > searched ? line.slice(0, searched) : line;
+    if (
+      !q.regex &&
+      (text.length > EXPRESSION_TERM || text.length * line.length > EXPRESSION_WORK)
+    ) {
+      linear ??= literalMatcher(text, q);
+      return linear(line);
+    }
     const hits: { col: number; len: number }[] = [];
     re.lastIndex = 0;
     let execs = 0;
-    let m: RegExpExecArray | null = re.exec(start);
+    let m: RegExpExecArray | null = re.exec(line);
     while (m !== null && execs < MAX_EXEC_PER_LINE) {
       execs++;
       const len = m[0].length;
@@ -243,11 +363,10 @@ export function buildMatcher(
       if (ok) hits.push({ col: m.index, len });
       // Guard against a zero-width match looping forever: always advance ≥1 char.
       re.lastIndex = m.index + (len > 0 ? len : 1);
-      m = re.exec(start);
+      m = re.exec(line);
     }
     return hits;
   };
-  match.reaches = searched;
   return { match, multiline };
 }
 
@@ -297,16 +416,15 @@ function scanSpanning(
   totalSoFar: number,
   caps: Pick<ContentSearchCaps, 'perFileCap' | 'totalCap'>,
   around?: number,
-): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number; lineCut?: true } {
+): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number } {
   const matches: SearchMatch[] = [];
   let total = totalSoFar;
   let fileTruncated = false;
   // CR is stripped per line on the single-line path; do it up front here so a CRLF file
   // matches an LF query. Column/line math is unaffected: a CR only ever ends a line.
   const body = text.replace(/\r\n/g, '\n');
-  const lineCut = match.reaches !== undefined && body.length > match.reaches ? true : undefined;
   const hits = match(body);
-  if (hits.length === 0) return { matches, fileTruncated, totalAfter: total, lineCut };
+  if (hits.length === 0) return { matches, fileTruncated, totalAfter: total };
 
   const lines = body.split('\n');
   let lineIdx = 0;
@@ -328,7 +446,7 @@ function scanSpanning(
       break;
     }
   }
-  return { matches, fileTruncated, totalAfter: total, lineCut };
+  return { matches, fileTruncated, totalAfter: total };
 }
 
 /**
@@ -350,31 +468,22 @@ export function scanText(
   multiline = false,
   around?: number,
   late?: () => boolean,
-): {
-  matches: SearchMatch[];
-  fileTruncated: boolean;
-  totalAfter: number;
-  outOfTime?: true;
-  /** A line, or the text a query over several lines reads, was searched only in part. */
-  lineCut?: true;
-} {
+): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number; outOfTime?: true } {
   if (multiline) return scanSpanning(text, match, totalSoFar, caps, around);
   const matches: SearchMatch[] = [];
   const lines = text.split('\n');
   let total = totalSoFar;
   let fileTruncated = false;
   let unchecked = 0;
-  let lineCut: true | undefined;
   for (let i = 0; i < lines.length && !fileTruncated; i++) {
     // By length, not by line: the clock is asked rarely over short lines and before every long one.
     unchecked += lines[i].length;
-    if (late && unchecked > LONG_LINE) {
+    if (late && unchecked > CHECKED_EVERY) {
       unchecked = 0;
-      if (late()) return { matches, fileTruncated, totalAfter: total, outOfTime: true, lineCut };
+      if (late()) return { matches, fileTruncated, totalAfter: total, outOfTime: true };
     }
     // Strip a trailing CR so column math + display match the visible line.
     const raw = lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i];
-    if (match.reaches !== undefined && raw.length > match.reaches) lineCut = true;
     const hits = match(raw);
     if (hits.length === 0) continue;
     const shown = shownOf(raw, around);
@@ -391,7 +500,7 @@ export function scanText(
       }
     }
   }
-  return { matches, fileTruncated, totalAfter: total, lineCut };
+  return { matches, fileTruncated, totalAfter: total };
 }
 
 /** Join an absolute dir with a child name using forward slashes (node-free). */
@@ -502,7 +611,7 @@ export function searchContent(
         const scan = scanText(text, match, total, caps, multiline, query.around);
         matches = scan.matches;
         total = scan.totalAfter;
-        if (scan.fileTruncated || scan.lineCut) truncated = true;
+        if (scan.fileTruncated) truncated = true;
       }
     } catch {
       // unreadable file: a name-only hit can still surface it
@@ -629,7 +738,7 @@ export async function searchContentAsync(
           matches = scan.matches;
           if (place !== undefined) inPlace.set(place, found + matches.length);
           total = scan.totalAfter;
-          if (scan.fileTruncated || scan.lineCut) cut('limit');
+          if (scan.fileTruncated) cut('limit');
           if (scan.outOfTime) cut('time', true);
         }
       }
@@ -701,8 +810,8 @@ export function isStaleResponse(responseId: number, latestId: number): boolean {
 
 /**
  * The empty state for a search that returned no files. A truncated one must not claim that the query matches
- * nothing: the time budget can run out before most files of a cold checkout are read, and a size limit leaves files,
- * or parts of long ones, unsearched. Only the first is worth a retry.
+ * nothing: the time budget can run out before most files of a cold checkout are read, and a size limit leaves files
+ * unsearched. Only the first is worth a retry.
  */
 export function noResultsMessage(
   text: string,

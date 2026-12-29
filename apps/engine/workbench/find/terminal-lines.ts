@@ -81,11 +81,8 @@ export function matchLines(
   const matches: TerminalMatch[] = [];
   if ('error' in built) return { matches, more: false };
   const below = new Map<string, number>();
-  const { reaches = Infinity } = built.match;
-  let more = false;
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
-    more ||= line.length > reaches;
     const [hit] = built.match(line);
     if (!hit) continue;
     if (matches.length === FIND_LIMITS.place) return { matches, more: true };
@@ -95,5 +92,5 @@ export function matchLines(
     below.set(shown.text, sameBelow + 1);
     matches.push({ ...shown, sameBelow });
   }
-  return { matches, more };
+  return { matches, more: false };
 }

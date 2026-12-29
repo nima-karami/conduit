@@ -71,10 +71,12 @@ it('keeps fewer rows the wider the terminal was at its widest', async () => {
   expect(await fed(400)).toHaveLength(4100);
 });
 
-it('says that there is more when a line was searched only in part', () => {
+it('finds a long term far along a very long line, soon', () => {
   const term = 'n'.repeat(1000);
+  const start = performance.now();
   const found = matchLines([`${'x'.repeat(100_000)}${term}`], term);
-  expect(found).toEqual({ matches: [], more: true });
+  expect(performance.now() - start).toBeLessThan(1500);
+  expect(found).toMatchObject({ matches: [{ sameBelow: 0 }], more: false });
 });
 
 it.each([

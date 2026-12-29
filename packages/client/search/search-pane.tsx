@@ -2,6 +2,7 @@ import {
   noResultsMessage,
   type SearchFileResult,
   type SearchQuery,
+  tooLong,
 } from '@conduit/workspace/content-search';
 import { folderKey } from '@conduit/workspace/folder-key';
 import type { IndexScope } from '@conduit/workspace/protocol';
@@ -396,9 +397,12 @@ export function SearchPane({
     setSearch((s) => retainFolders(s, keys));
   }, [targetKeys]);
 
+  // Said here: the machine takes no such message, and would leave the search unanswered.
+  const refused = tooLong({ text, include: include.trim(), exclude: exclude.trim() });
+
   // Debounced query dispatch. Empty query clears results without a host round-trip.
   useEffect(() => {
-    if (targetSig === '' || text.trim() === '') {
+    if (targetSig === '' || text.trim() === '' || refused) {
       if (watchdogRef.current) {
         clearTimeout(watchdogRef.current);
         watchdogRef.current = null;
@@ -446,7 +450,7 @@ export function SearchPane({
       }, SEARCH_TIMEOUT_MS);
     }, DEBOUNCE_MS);
     return () => clearTimeout(id);
-  }, [targetSig, text, matchCase, wholeWord, regex, include, exclude, sessionId]);
+  }, [targetSig, text, matchCase, wholeWord, regex, include, exclude, refused, sessionId]);
 
   const busy = pending || isSearching(search);
   const groups = searchFolderGroups(search);
@@ -458,9 +462,9 @@ export function SearchPane({
     : groups.flatMap((g) => g.results);
   const truncated = single ? (only?.truncated ?? false) : false;
   const truncatedBy = single ? only?.truncatedBy : undefined;
-  const error = single
-    ? (only?.error ?? (search.timedOut && !only ? TIMED_OUT : undefined))
-    : undefined;
+  const error =
+    refused ??
+    (single ? (only?.error ?? (search.timedOut && !only ? TIMED_OUT : undefined)) : undefined);
   // Count a name-only hit (no content matches) as one result so the summary reads
   // sensibly (e.g. "3 results in 3 files") when the query matched file/folder names.
   const totalMatches = results.reduce((n, f) => n + (f.matches.length || 1), 0);

@@ -24,6 +24,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- Searching in Files with include or exclude patterns stays fast, whatever the pattern.
+- Searching in Files for long text, such as a selection of many lines, stays fast and works at any length up to 262,144 characters. A longer one is refused with a message.
 - **Jump to latest** in a terminal has a solid background, so the output under it no longer mixes with its words.
 
 ### Removed

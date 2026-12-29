@@ -5,8 +5,9 @@ import {
   buildMatcher,
   type ContentSearchDeps,
   type Dirent,
-  globToRegExp,
+  globMatcher,
   isStaleResponse,
+  literalMatcher,
   noResultsMessage,
   parseGlobs,
   pathPasses,
@@ -74,20 +75,50 @@ describe('buildMatcher — regex mode', () => {
   });
 });
 
-describe('globToRegExp', () => {
+describe('globMatcher', () => {
   it('* matches any run including slashes', () => {
-    expect(globToRegExp('*.ts').test('src/a.ts')).toBe(true);
-    expect(globToRegExp('src/*').test('src/deep/a.ts')).toBe(true);
+    expect(globMatcher('*.ts').test('src/a.ts')).toBe(true);
+    expect(globMatcher('src/*').test('src/deep/a.ts')).toBe(true);
   });
 
   it('? matches exactly one char', () => {
-    expect(globToRegExp('a?.ts').test('ab.ts')).toBe(true);
-    expect(globToRegExp('a?.ts').test('abc.ts')).toBe(false);
+    expect(globMatcher('a?.ts').test('ab.ts')).toBe(true);
+    expect(globMatcher('a?.ts').test('abc.ts')).toBe(false);
   });
 
   it('escapes regex metachars so a glob cannot inject a pattern', () => {
-    expect(globToRegExp('a.b').test('a.b')).toBe(true);
-    expect(globToRegExp('a.b').test('axb')).toBe(false);
+    expect(globMatcher('a.b').test('a.b')).toBe(true);
+    expect(globMatcher('a.b').test('axb')).toBe(false);
+  });
+});
+
+describe('globMatcher', () => {
+  it.each([
+    ['', '', true],
+    ['', 'a', false],
+    ['*', '', true],
+    ['**/*.ts', 'src/deep/a.ts', true],
+    ['**/*.ts', 'a.ts', false],
+    ['src/**', 'src/', true],
+    ['*a*a*b', 'aaab', true],
+    ['*a*a*b', 'ab', false],
+    ['a*a', 'a', false],
+    ['*.ts', 'a.TS', false],
+    ['a(1)+[x].ts', 'a(1)+[x].ts', true],
+    ['a?b', 'a\nb', false],
+    ['a*b', 'a\u2028b', false],
+    ['a*', 'ab\n', false],
+    ['*\n*', 'a\nb', true],
+  ])('reads %j over %j as %s', (glob, path, matches) => {
+    expect(globMatcher(glob).test(path)).toBe(matches);
+  });
+
+  it('answers a pattern of many pairs on a long path soon', () => {
+    const long = 'a'.repeat(100);
+    const start = performance.now();
+    expect(globMatcher(`${'*a'.repeat(5)}*!`).test(long)).toBe(false);
+    expect(globMatcher(`${'*a'.repeat(5)}*`).test(long)).toBe(true);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 
@@ -694,7 +725,7 @@ describe('multi-line query end to end', () => {
   });
 });
 
-describe('very long lines and the time budget', () => {
+describe('very long lines', () => {
   const matcher = (text: string, extra: object = {}) => {
     const built = buildMatcher({ text, ...extra });
     if ('error' in built) throw new Error(built.error);
@@ -709,27 +740,23 @@ describe('very long lines and the time budget', () => {
   it.each([
     ['literal', {}],
     ['whole word', { wholeWord: true }],
-  ])('searches only the start of a very long line for a long term: %s', (_, mode) => {
+    ['regular expression', { regex: true }],
+  ])('finds a long term far along a very long line, soon: %s', (_, mode) => {
     const term = 'n'.repeat(1000);
     const { match } = matcher(term, mode);
-    expect(match(`${term} ${far(` ${term}`)}`)).toEqual([{ col: 0, len: 1000 }]);
+    const start = performance.now();
+    const hits = match(far(` ${term}`));
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect(hits).toEqual([{ col: 200_001, len: 1000 }]);
   });
 
-  it('keeps a regular expression whole', () => {
-    const term = 'n'.repeat(1000);
-    expect(matcher(term, { regex: true }).match(far(term))).toHaveLength(1);
-  });
-
-  it('searches a query over several lines as far into a text as a long term is searched', async () => {
+  it('finds a long term of several lines far into a text', async () => {
     const term = `${'n'.repeat(1000)}\nz`;
-    const { match } = matcher(term);
-    expect(match(`${term} ${'x'.repeat(600_000)} ${term}`)).toEqual([{ col: 0, len: term.length }]);
-
     const tree: MemTree = { '/p': { a: { content: `${'x'.repeat(600_000)}${term}` } } };
     const caps = { perFileCap: 200, totalCap: 200, timeBudgetMs: 2000 };
     const found = await searchContentAsync('/p', { text: term }, memDepsAsync(tree).deps, caps);
-    expect(found).toMatchObject({ files: [], truncated: true, truncatedBy: 'limit' });
-    expect(searchContent('/p', { text: term }, memDeps(tree))).toMatchObject({ truncated: true });
+    expect(found).toMatchObject({ truncated: false });
+    expect(found.files[0]?.matches).toHaveLength(1);
   });
 
   it('finds a long selection of several lines near the end of a large file', () => {
@@ -742,13 +769,6 @@ describe('very long lines and the time budget', () => {
     expect(found.files[0]?.matches[0]?.line).toBe(20_001);
   });
 
-  it('reads a query over several lines whole while its text is within reach', () => {
-    const tree: MemTree = { '/p': { a: { content: far('one\ntwo') } } };
-    const found = searchContent('/p', { text: 'one\ntwo' }, memDeps(tree));
-    expect(found.truncated).toBe(false);
-    expect(found.files[0].matches).toHaveLength(1);
-  });
-
   it('trims a line once however many hits it has', () => {
     const built = matcher('ab');
     const trims = vi.spyOn(String.prototype, 'trim');
@@ -758,10 +778,60 @@ describe('very long lines and the time budget', () => {
     expect(found.matches).toHaveLength(40);
     expect(calls).toBe(1);
   });
+});
 
-  it('stops inside a file once the time budget is used up', async () => {
+describe('long literal terms', () => {
+  const matches = (text: string, line: string, extra: object = {}) => {
+    const built = buildMatcher({ text, ...extra });
+    if ('error' in built) throw new Error(built.error);
+    return built.match(line);
+  };
+  const soon = (run: () => unknown) => {
+    const start = performance.now();
+    run();
+    expect(performance.now() - start).toBeLessThan(1500);
+  };
+
+  it.each([
+    ['any case', 'Ab', {}, 'ab AB aB', [0, 3, 6]],
+    ['the same case', 'Ab', { matchCase: true }, 'ab Ab', [3]],
+    ['no two that overlap', 'a\na', {}, 'a\na\na\na\na', [0, 4]],
+    ['whole words', 'ab', { wholeWord: true }, 'abc ab xab ab_ .ab.', [4, 16]],
+    ['a whole word that overlaps one inside a word', 'a a', { wholeWord: true }, 'xa a a', [3]],
+    ['a term that does not start a word', '(a)', { wholeWord: true }, 'x (a) x(a)y', []],
+    ['one code unit for one', 'é ß ſ K', {}, 'É ß ſ k \u212a', [0]],
+    ['neither half of a letter that becomes two', 'ss', {}, 'ß SS', [2]],
+  ])('match the same without an expression: %s', (_, text, mode, line, cols) => {
+    expect(literalMatcher(text, mode)(line).map((hit) => hit.col)).toEqual(cols);
+  });
+
+  it('are found at a length that an expression does not take', () => {
+    const term = 'n'.repeat(100_000);
+    expect(matches(term, `x ${term} x`)).toEqual([{ col: 2, len: term.length }]);
+    const tree: MemTree = { '/p': { a: { content: `one\n${term}\ntwo\n` } } };
+    const found = searchContent('/p', { text: `${term}\ntwo` }, memDeps(tree));
+    expect(found.files[0]?.matches.map((match) => [match.line, match.column])).toEqual([[2, 1]]);
+  });
+
+  it('over several lines are matched soon among many near misses', () => {
+    const half = '\n'.repeat(16_000);
+    soon(() => expect(matches(`${half}x${half}`, '\n'.repeat(200_000))).toEqual([]));
+  });
+
+  it('on one line are matched soon among many near misses', () => {
+    const half = 'a'.repeat(16_000);
+    soon(() => expect(matches(`${half}b${half}`, 'a'.repeat(400_000))).toEqual([]));
+  });
+
+  it('are refused in words where a regular expression is too large', () => {
+    expect(buildMatcher({ text: 'n'.repeat(40_000), regex: true })).toEqual({
+      error: expect.stringContaining('too large'),
+    });
+  });
+
+  it('stop inside a file once the time budget is used up', async () => {
     const tree: MemTree = {
-      '/p': { a: { content: `${'x'.repeat(100_000)}\n`.repeat(8) + 'needle' } },
+      '/p': { a: { content: `${`${'x'.repeat(100_000)}\n`.repeat(8)}needle` } },
     };
     let now = 0;
     const found = await searchContentAsync(
@@ -791,11 +861,12 @@ it('stops the files of one place at what is left of its matches', async () => {
   expect(found).toMatchObject({ truncated: true, truncatedBy: 'limit' });
 });
 
-it('says that a search was cut short when a line was searched only in part', async () => {
+it('finds a long term far along a very long line, and says nothing was cut', async () => {
   const term = 'n'.repeat(2000);
   const tree: MemTree = { '/p': { a: { content: `${'x'.repeat(100_000)}${term}` } } };
   const caps = { perFileCap: 200, totalCap: 200, timeBudgetMs: 2000 };
   const found = await searchContentAsync('/p', { text: term }, memDepsAsync(tree).deps, caps);
-  expect(found).toMatchObject({ files: [], truncated: true, truncatedBy: 'limit' });
-  expect(searchContent('/p', { text: term }, memDeps(tree))).toMatchObject({ truncated: true });
+  expect(found).toMatchObject({ truncated: false });
+  expect(found.files[0]?.matches).toMatchObject([{ line: 1, column: 100_001 }]);
+  expect(searchContent('/p', { text: term }, memDeps(tree))).toMatchObject({ truncated: false });
 });
