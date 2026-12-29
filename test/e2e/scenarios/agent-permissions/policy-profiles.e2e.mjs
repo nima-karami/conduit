@@ -61,7 +61,7 @@ writeFileSync(
   settingsFile,
   JSON.stringify({
     version: 1,
-    settings: { conduitMcp: true, restoreSessions: true, autoRelaunchStale: true },
+    settings: { conduitMcp: true, restoreSessions: true },
   }),
 );
 
@@ -78,7 +78,6 @@ writeFileSync(
         agentId: FAKE_AGENT_ID,
         home: seededHome,
         roots: [],
-        // Stale, not exited: autoRelaunchStale starts it when its pane mounts, so it can be called.
         status: 'stale',
         createdAt: 1,
         lastActiveAt: 1,
@@ -150,6 +149,7 @@ await runScenario(
     log('mcpToolPolicy all-on → label "Lead +1" ✓');
 
     await makeActive(SEEDED_ID);
+    await page.evaluate((id) => window.agentDeck.post({ type: 'relaunch', id }), SEEDED_ID);
     assert(
       // Not the READY record: an agent that starts before Conduit's server answers gets an empty list
       // first, then the tools through list_changed.

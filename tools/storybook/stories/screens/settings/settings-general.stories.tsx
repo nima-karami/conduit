@@ -33,6 +33,21 @@ export const Populated = {
   },
 };
 
+/** With no sessions restored there are none to start again. */
+export const NothingRestored = {
+  ...Populated,
+  ...screenStory('settings-general/nothing-restored', {
+    host: settingsHost(),
+    open: [general, chooseSettingsMachine],
+    settled: '.settings-machine-page .settings-machine-input',
+  }),
+  beforeEach: useMachineConfigs((op) => {
+    const reply = benchConfig(op);
+    if (reply.ok && reply.result.op === 'settings') reply.result.values.restoreSessions = false;
+    return reply;
+  }),
+};
+
 export const Offline = screenStory('settings-general/offline', {
   host: settingsHost({ offline: true }),
   open: [general],
