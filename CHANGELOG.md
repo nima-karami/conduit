@@ -20,6 +20,7 @@ All notable user-facing changes to Conduit. Format follows
 - On a Mac, a file that changes just as Conduit opens or closes a project no longer stays out of date in the file tree or in Changes.
 - Code navigation no longer keeps an old view of a file when Conduit could have missed a change to it. Conduit then looks through the folder and tells the language server what is different.
 - A signed-in machine still learns of changes to spaces, machines and sessions while its disk is full. Before, it kept the old list until the change could be saved.
+- The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
 
 ## [0.85.2] — 2026-12-28
 

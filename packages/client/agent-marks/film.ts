@@ -102,10 +102,14 @@ function reelSheet(name: string, reel: Reel, size: number): string {
   const at = (x: number, row: number) => `transform:translate(${-x}px,${-row * cell}px);`;
   const stops = Array.from({ length: reel.rows }, (_, row) => [
     [row / reel.rows, `${at(0, row)}animation-timing-function:steps(${reel.cols})`] as const,
-    // The next row begins at the same moment, a hair later in the list.
-    [(row + 1) / reel.rows - 0.00001, at(width, row)] as const,
+    // Two stops at one moment would be one stop, so this one comes a hair early. A frame can fall in
+    // between, and has to show the next row already: past the end of this one the sheet is empty.
+    [
+      (row + 1) / reel.rows - 0.00001,
+      `${at(width, row)}animation-timing-function:step-start`,
+    ] as const,
   ]).flat();
-  return `${rounds(name, stops, at(width, reel.rows - 1))}
+  return `${rounds(name, stops, at(0, 0))}
 [data-reel="${name}"]{width:${cell}px;height:${cell}px;margin:-${margin}px}
 [data-reel="${name}"]>i{width:${width}px;height:${height}px;background-image:url("data:image/svg+xml,${encodeURIComponent(resolved(image))}")}`;
 }

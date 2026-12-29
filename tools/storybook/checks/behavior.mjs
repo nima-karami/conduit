@@ -13,6 +13,7 @@ import { availablePort } from '../run.mjs';
 import { auditA11y } from './a11y.mjs';
 import { agentChecks } from './dashboard-agents.mjs';
 import { machineChecks } from './dashboard-machines.mjs';
+import { liveMarkChecks } from './live-mark-film.mjs';
 import { themes } from './render-plan.mjs';
 import { signedInChecks } from './signed-in-app.mjs';
 
@@ -610,6 +611,7 @@ async function main() {
         ['Accessibility and Composition follow Primary', primaryPanels],
         ['comparison frames recover after Reload', frameRecovery],
         ['only the child canvases play the screen story', comparisonPlaysScreen],
+        ...liveMarkChecks,
         ...signedIn,
       ];
       for (const [name, run] of values['signed-in-only'] ? signedIn : checks) {

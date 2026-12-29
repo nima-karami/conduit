@@ -12,6 +12,8 @@ import { loopOf, type MarkFigure, type Pose, pose, samePose, stillPose } from '.
 const CLAUDE: ResolvedSessionIcon = { type: 'kind', kind: 'claude' };
 const CODEX: ResolvedSessionIcon = { type: 'kind', kind: 'codex' };
 const OTHER: ResolvedSessionIcon = { type: 'kind', kind: 'opencode' };
+const figureOf = (icon: ResolvedSessionIcon): MarkFigure =>
+  icon === CLAUDE ? 'claude' : icon === CODEX ? 'codex' : 'plain';
 const STATES: MarkState[] = ['working', 'needs_you', 'idle', 'done', 'offline'];
 
 let reducedQuery: { matches: boolean; listeners: Set<() => void> };
@@ -63,6 +65,28 @@ const mark = () => host.querySelector<HTMLElement>('.live-mark') as HTMLElement;
 const drawn = () => host.innerHTML;
 const timers = () => vi.getTimerCount();
 const pass = (ms: number) => vi.advanceTimersByTime(ms);
+
+/** Says where the sheet is at a share of a round, as a browser would work it out from the keyframes. */
+function placesOf(name: string): (share: number) => { x: number; y: number } {
+  const css = [...document.head.querySelectorAll('style')]
+    .map(({ textContent }) => textContent ?? '')
+    .find((text) => text.startsWith(`@keyframes ${name}{`));
+  const stops = [
+    ...(css ?? '').matchAll(
+      /([\d.]+)%\{transform:translate\((-?[\d.]+)px,(-?[\d.]+)px\);(?:animation-timing-function:([^}]+))?\}/g,
+    ),
+  ].map(([, at, x, y, easing]) => ({ at: Number(at) / 100, x: Number(x), y: Number(y), easing }));
+  return (share) => {
+    const next = stops.findIndex(({ at }) => at > share);
+    const [from, to] = [stops[next - 1], stops[next]];
+    const passed = (share - from.at) / (to.at - from.at);
+    const steps = Number(/^steps\((\d+)\)$/.exec(from.easing ?? '')?.[1]);
+    // Anything else glides, and a straight line shows that as well as the exact curve.
+    const eased =
+      from.easing === 'step-start' ? 1 : steps ? Math.floor(passed * steps) / steps : passed;
+    return { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased };
+  };
+}
 
 /** The waits between the loop's ticks over the next `ms`. */
 function waits(ms: number): number[] {
@@ -203,6 +227,47 @@ describe('the film of a loop', () => {
     pass(3000);
     expect(film()?.style.animation ?? '').toBe('');
   });
+
+  it.each(loops.filter(({ icon }) => icon !== OTHER))(
+    'always shows one whole picture, also between two rows ($icon.kind $state)',
+    ({ icon, state }) => {
+      render(<LiveMark icon={icon} state={state} size={18} />);
+      pass(100);
+      const cell = 18 + 2 * 6;
+      const sheet = /width="(\d+)" height="(\d+)"/.exec(
+        decodeURIComponent(
+          document.head.textContent?.split(`[data-reel="mark-${icon.kind}-${state}-18"]>i`)[1] ??
+            '',
+        ),
+      );
+      const cols = Number(sheet?.[1]) / cell;
+      const rows = Number(sheet?.[2]) / cell;
+      expect(cols * rows).toBeGreaterThanOrEqual(80);
+      const [, seconds] = /([\d.]+)s/.exec(film()?.style.animation ?? '') ?? [];
+      const loops = Math.round(Number(seconds) / (loopOf(state, figureOf(icon)) ?? 0));
+      const placeAt = placesOf(`mark-${icon.kind}-${state}-18`);
+      const wrong: string[] = [];
+      for (let row = 0; row < rows * loops; row++) {
+        const start = row / (rows * loops);
+        // The end of the round is as near to the start of the next as any other two rows are.
+        const end = (row + 1) / (rows * loops);
+        const nearEnd = Array.from({ length: 60 }, (_, i) => end - (i + 1) * 5e-8);
+        const middles = Array.from(
+          { length: cols },
+          (_, i) => start + ((i + 0.5) * (end - start)) / cols,
+        );
+        for (const share of [...middles, ...nearEnd]) {
+          const { x, y } = placeAt(share);
+          const picture = Math.floor(share * rows * loops * cols);
+          const due = [picture, picture + 1].map((n) => n % (rows * cols));
+          const shown = (-y / cell) * cols + -x / cell;
+          if (-x >= cols * cell || !due.some((n) => Math.abs(n - shown) < 1e-6))
+            wrong.push(`${share}: ${x}px ${y}px`);
+        }
+      }
+      expect(wrong).toEqual([]);
+    },
+  );
 
   it('reads each colour of the page once for a whole reel', () => {
     const read = vi.spyOn(CSSStyleDeclaration.prototype, 'getPropertyValue');
