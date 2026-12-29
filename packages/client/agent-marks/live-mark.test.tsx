@@ -267,14 +267,14 @@ describe('the film of a loop', () => {
     (['working', 'needs_you'] as const).map((state) => ({ icon, state })),
   );
 
-  it.each(loops)('asks nothing of the main thread ($icon.kind $state)', ({ icon, state }) => {
+  it.each(loops)('asks nothing of the main thread ($icon $state)', ({ icon, state }) => {
     render(<LiveMark icon={icon} state={state} />);
     pass(100);
     expect(play()?.timing.iterations).toBe(Number.POSITIVE_INFINITY);
     expect(timers()).toBe(0);
   });
 
-  it.each(loops)('gives way to the drawing when the state changes ($icon.kind $state)', (one) => {
+  it.each(loops)('gives way to the drawing when the state changes ($icon $state)', (one) => {
     render(<LiveMark {...one} />);
     pass(100);
     render(<LiveMark icon={one.icon} state="done" />);
@@ -285,15 +285,14 @@ describe('the film of a loop', () => {
   });
 
   it.each(loops.filter(({ icon }) => icon !== OTHER))(
-    'always shows one whole picture, also between two rows ($icon.kind $state)',
+    'always shows one whole picture, also between two rows ($icon $state)',
     ({ icon, state }) => {
       render(<LiveMark icon={icon} state={state} size={18} />);
       pass(100);
       const cell = 18 + 2 * 6;
       const sheet = /width="(\d+)" height="(\d+)"/.exec(
         decodeURIComponent(
-          document.head.textContent?.split(`[data-reel="mark-${icon.kind}-${state}-18"]>i`)[1] ??
-            '',
+          document.head.textContent?.split(`[data-reel="mark-${icon}-${state}-18"]>i`)[1] ?? '',
         ),
       );
       const cols = Number(sheet?.[1]) / cell;
