@@ -28,7 +28,7 @@ import { readHeadBlob } from '@conduit/workspace/head-blob';
 import { isEnginePathDenied } from '@conduit/workspace/network/fs-deny';
 import { isInsideAnyRealRoot, isInsideRoot } from '@conduit/workspace/path-guard';
 import { placeOf, samePlace } from '@conduit/workspace/place';
-import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
+import type { BlameLine, HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { resolveRangePreset } from '@conduit/workspace/range-preset';
 import { repoFilePath } from '@conduit/workspace/repo-file';
 import { normalizeRoot, type ReviewMark } from '@conduit/workspace/review-marks';
