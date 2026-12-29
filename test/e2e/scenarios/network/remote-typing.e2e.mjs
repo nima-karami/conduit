@@ -151,7 +151,7 @@ let code = 0;
 try {
   await twoEngines(
     'remote-typing',
-    async ({ cloud, page, peer, bName, remote }) => {
+    async ({ app, cloud, page, peer, bName, remote }) => {
       await observeTerminals(page);
       await page.evaluate(noteEvents);
       const { content } = await showMachines(page);
@@ -313,8 +313,11 @@ try {
       };
       await page.evaluate(`window.__whole = ${wholeBox}`);
       const TEXT = 'the quick brown fox jumps over it';
-      const typeText = async () => {
-        await page.keyboard.type(TEXT, { delay: 60 });
+      const typeText = async (midway) => {
+        const half = midway ? 10 : TEXT.length;
+        await page.keyboard.type(TEXT.slice(0, half), { delay: 60 });
+        await midway?.();
+        await page.keyboard.type(TEXT.slice(half), { delay: 60 });
         const rowIs = (text) =>
           page.evaluate(
             (row) => window.__line.picture.split('\n').some((r) => r.trimEnd() === row),
@@ -371,14 +374,23 @@ try {
         );
       });
 
-      await attempt('what is typed while a terminal opens arrives once and whole', async () => {
-        let tested = false;
-        for (let n = 0; n < 5 && !tested; n++) {
-          await open(BUSY, { name: `e2e-opening-agent-${n}`, settled: false });
-          const { resizes } = await typeText();
-          tested = resizes.some((text) => text !== '');
-        }
-        assert(tested, 'No terminal changed its size after the first letter');
+      await attempt('what is typed arrives once and whole while the size changes', async () => {
+        await open(BUSY, { name: 'e2e-resized-agent', settled: false });
+        // The size a terminal gets as it opens can come before the first letter, so the window changes too.
+        const narrower = async () => {
+          const begun = () => page.evaluate(() => Boolean(window.__line.seen.at(-1)?.text));
+          assert(await pollUntil(begun, 15_000, 20), 'No letter came on screen');
+          await app.evaluate(({ BrowserWindow }) => {
+            const [win] = BrowserWindow.getAllWindows();
+            const [width, height] = win.getContentSize();
+            win.setContentSize(width - 200, height);
+          });
+        };
+        const { resizes } = await typeText(narrower);
+        assert(
+          resizes.some((text) => text !== ''),
+          'The terminal kept its size after the first letter',
+        );
       });
 
       await attempt('letters go with the picture when an agent never ends its redraw', async () => {

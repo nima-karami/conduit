@@ -90,7 +90,7 @@ The drawn letters are hidden from screen readers, which read the terminal itself
 - On the recordings, every key in Claude Code and Codex shows at once and equals the real line, also three answers behind.
 - In zsh the first letter waits, every later one shows, and none is wrong.
 - `test/e2e/scenarios/network/remote-typing.e2e.mjs`, with 400 ms added to the relay: letters show in the next frame, a held key
-  arrives whole, and a password is never drawn. What is typed while a terminal opens arrives once and whole, and no letter is
+  arrives whole, and a password is never drawn. What is typed while a terminal opens or changes its size arrives once and whole, and no letter is
   ever drawn outside the input line.
 - `typing-replay.test.ts` replays the recordings of working agents over slow, uneven and stalling links and looks at every
   frame: no letter goes back, and no frame shows a line nobody typed.
