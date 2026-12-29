@@ -469,6 +469,8 @@ describe('compose: persist and stop reach every service', () => {
     const begin = vi.spyOn(runtime, 'beginStopping');
     await h.services.core.beginStopping('stopAll');
     expect(begin).toHaveBeenCalledWith('stopAll');
+    // The next engine may find them gone and must not take them for lost.
+    expect(fs.existsSync(path.join(h.userData, 'stopped-all.json'))).toBe(true);
     const kill = vi.spyOn(runtime, 'killSessions');
     await h.services.core.killSessions();
     expect(kill).toHaveBeenCalled();

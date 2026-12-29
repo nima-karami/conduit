@@ -1,0 +1,174 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ConversationReference } from '@conduit/workspace/contracts/agent-identity';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { SETTLE_MS } from './sessions-return';
+import { disposeHarnesses, fakeIdentity, type HarnessOptions, harness } from './testing/fakes';
+
+beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+afterEach(async () => {
+  vi.useRealTimers();
+  await disposeHarnesses();
+});
+
+const HOME = process.cwd();
+const USER = join(HOME, 'user');
+const ref: ConversationReference = {
+  version: 1,
+  adapterId: 'claude',
+  conversationId: 'c-1',
+  scope: { machineId: 'inst', storageHome: join(USER, '.claude'), cwd: HOME },
+  capturedAt: { generation: 1, launchId: '0'.repeat(32) },
+};
+type Seed = Record<string, unknown> & { id: string };
+const claude = (id: string, extra: Record<string, unknown> = {}): Seed => ({
+  id,
+  agentId: 'claude',
+  conversationRef: ref,
+  ...extra,
+});
+
+/** An engine that finds these sessions on disk; `reconcile` then tells what became of their terminals. */
+function restarted(
+  sessions: Seed[],
+  { settings = {}, ...opts }: HarnessOptions & { settings?: Record<string, unknown> } = {},
+) {
+  const h = harness({
+    reconciled: false,
+    env: { HOME: USER },
+    identityAdapters: [fakeIdentity().adapter],
+    ...opts,
+    files: {
+      'server-settings.json': JSON.stringify({
+        version: 1,
+        settings: { restoreSessions: true, autoRelaunchStale: true, ...settings },
+      }),
+      'sessions.json': JSON.stringify({
+        version: 1,
+        sessions: sessions.map((s) => ({
+          name: s.id,
+          home: HOME,
+          roots: [],
+          lastGeneration: 1,
+          ...s,
+        })),
+      }),
+      ...opts.files,
+    },
+  });
+  const lost = (...ids: string[]) => {
+    for (const sessionId of ids)
+      h.runtime.fire({ type: 'exit', sessionId, generation: 1, code: null, reason: 'lost' });
+  };
+  const started = () => h.runtime.spawns.map((s) => s.sessionId);
+  const status = (id: string) => h.domain.sessions.get(id)?.status;
+  return { ...h, lost, started, status };
+}
+const settle = () => vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+it('continues the conversation of an agent, and opens an empty shell for a terminal', async () => {
+  const h = restarted([claude('agent'), { id: 'terminal', agentId: 'shell:zsh' }]);
+  h.lost('agent', 'terminal');
+  h.domain.adopted([]);
+  await settle();
+  await vi.waitFor(() => expect(h.started().sort()).toEqual(['agent', 'terminal']));
+  const args = (id: string) => h.runtime.spawns.find((s) => s.sessionId === id)?.spec.args;
+  expect(args('agent')).toEqual(expect.arrayContaining(['--fake-resume', 'c-1']));
+  expect(args('terminal')?.join(' ')).not.toContain('resume');
+  expect(h.submitted).toEqual([]);
+  expect(h.written).toEqual([]);
+  expect([h.status('agent'), h.status('terminal')]).toEqual(['running', 'running']);
+});
+
+it('leaves stopped what would run something again, start anew, or has no folder', async () => {
+  const h = restarted([
+    {
+      id: 'command',
+      agentId: 'conduit:command',
+      command: { command: 'deploy', args: ['--now'] },
+    },
+    { id: 'agent without a conversation', agentId: 'claude' },
+    claude('agent that cannot continue', { agentId: 'sh' }),
+    claude('no folder', { home: join(HOME, 'gone') }),
+    claude('agent'),
+  ]);
+  h.lost(...h.domain.sessions.list().map((s) => s.id));
+  h.domain.adopted([]);
+  await settle();
+  await vi.waitFor(() => expect(h.started()).toEqual(['agent']));
+  await settle();
+  expect(h.started()).toEqual(['agent']);
+});
+
+it('starts nothing that did not run: every session is restored, only the lost one starts', async () => {
+  const h = restarted([claude('quit long ago'), claude('ran')]);
+  h.lost('ran');
+  h.domain.adopted([]);
+  await settle();
+  await vi.waitFor(() => expect(h.started()).toEqual(['ran']));
+  await settle();
+  expect(h.started()).toEqual(['ran']);
+  expect(h.status('quit long ago')).toBe('stale');
+});
+
+it('starts the one on screen first, then the one used last', async () => {
+  const h = restarted([
+    claude('old', { lastActiveAt: 1 }),
+    claude('on screen', { lastActiveAt: 2 }),
+    claude('recent', { lastActiveAt: 3 }),
+  ]);
+  h.lost('old', 'on screen', 'recent');
+  h.domain.adopted([]);
+  h.domain.presence([{ windowId: 1, focused: true, visibleSessionIds: ['on screen'] } as never]);
+  await settle();
+  await vi.waitFor(() => expect(h.started()).toEqual(['on screen', 'recent', 'old']));
+});
+
+it('a terminal lost while the engine runs never reads as exited, which would close it', async () => {
+  const h = restarted([{ id: 'terminal', agentId: 'shell:zsh' }]);
+  h.domain.adopted([]);
+  await h.call('sessions.start', { sessionId: 'terminal' });
+  h.runtime.terminals.delete('terminal');
+  h.runtime.fire({
+    type: 'exit',
+    sessionId: 'terminal',
+    generation: 2,
+    code: null,
+    reason: 'lost',
+    cause: 'holder_lost',
+  });
+  expect(h.status('terminal')).toBe('stale');
+  await settle();
+  await vi.waitFor(() => expect(h.started()).toEqual(['terminal', 'terminal']));
+});
+
+it.each([{ autoRelaunchStale: false }, { restoreSessions: false }])(
+  'starts nothing with %o',
+  async (settings) => {
+    const h = restarted([claude('agent')], { settings });
+    h.lost('agent');
+    h.domain.adopted([]);
+    await settle();
+    await settle();
+    expect(h.started()).toEqual([]);
+  },
+);
+
+it('starts nothing after all agents were stopped, although nobody saw them end', async () => {
+  const h = restarted([claude('agent')], { files: { 'stopped-all.json': '{"version":1}' } });
+  h.lost('agent');
+  h.domain.adopted([]);
+  await settle();
+  await settle();
+  expect(h.started()).toEqual([]);
+  expect(existsSync(join(h.userData, 'stopped-all.json'))).toBe(false);
+});
+
+it('does not start one that was closed meanwhile', async () => {
+  const h = restarted([claude('closed'), claude('agent')]);
+  h.lost('closed', 'agent');
+  h.domain.adopted([]);
+  await h.call('sessions.remove', { sessionId: 'closed' });
+  await settle();
+  await vi.waitFor(() => expect(h.started()).toEqual(['agent']));
+});

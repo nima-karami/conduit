@@ -6,8 +6,13 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- After a crash or a restart of the computer, sessions that were running can start again by themselves: Claude Code and Codex continue their conversation, and a terminal opens empty in its folder. They come back one after another, the one on screen first, and wait for you. This is the setting **Relaunch unfinished sessions on startup**. It no longer runs the command of a terminal again, and it also works while Conduit stays open. A session that is lost again within 15 minutes waits until you start it.
+
 ### Fixed
 
+- With **Relaunch unfinished sessions on startup** on, Conduit started every session that wasn't running, also ones that had ended by themselves and all of them after **Quit and stop all agents**. Now only sessions that were running when they were lost start again.
 - A file you had just saved could show its older text again for a moment, and typing right then could undo the save. When a picture changed twice in a row, its tab could stay on the older one.
 - When you close a tab with **Save** and type while it is still saving, Conduit asks again instead of closing without the last words.
 - Undo and redo in Files run one after the other. Pressing **Undo** twice quickly undoes two steps, and a file you create meanwhile can still be undone.

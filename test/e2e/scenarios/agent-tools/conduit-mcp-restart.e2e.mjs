@@ -81,7 +81,7 @@ await runScenario(
       const blob = existsSync(settingsPath)
         ? JSON.parse(readFileSync(settingsPath, 'utf8'))
         : { version: 1, settings: {} };
-      blob.settings = { ...blob.settings, restoreSessions: true, autoRelaunchStale: true };
+      blob.settings = { ...blob.settings, restoreSessions: true };
       writeFileSync(settingsPath, JSON.stringify(blob));
     }
     // Startup selects the first restored session and mounts its pane; keeping only A and B, A
@@ -102,6 +102,10 @@ await runScenario(
       const activeCard = p2.locator('.session.session--active');
       await activeCard.waitFor({ timeout: 10_000 });
       const startupId = await activeCard.getAttribute('data-sessionid');
+      await p2.evaluate(
+        (ids) => ids.map((id) => window.agentDeck.post({ type: 'relaunch', id })),
+        [a.sessionId, b.sessionId],
+      );
       const startup = [a, b].find((s) => s.sessionId === startupId);
       assert(startup, `the session selected at startup is neither A nor B: ${startupId}`);
       const startupBefore = startup === a ? readyBeforeA : readyBefore;
@@ -121,8 +125,8 @@ await runScenario(
       );
       log(`run 2: ${startup.handle} was wired at startup with no click`);
 
-      // autoRelaunchStale marks the restored sessions running at startup; a terminal starts when
-      // its pane mounts, so showing B is what spawns it.
+      // Relaunch marks a session running; its terminal starts when its pane mounts, so showing B is
+      // what spawns it.
       await p2.locator(`.session[data-sessionid="${b.sessionId}"]`).click();
       const reconnected = await until(
         () =>
