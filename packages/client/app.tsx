@@ -235,7 +235,7 @@ import { affectedDirs, createUndoHistory, type FsOp, type InverseAction } from '
 import { createReconnectRereads } from './files/reconnect-rereads';
 import { shownFilePaths } from './files/watched-files';
 import { subscribeAccessAnswers } from './host/access-request-events';
-import { isNewestRead } from './host/file-reads';
+import { droppedForSave, isNewestRead } from './host/file-reads';
 import { subscribeMachineBack, subscribeMachineStatus } from './host/machine-store';
 import { reason } from './host/remote-session';
 import { createStateMerger } from './host/router';
@@ -1399,7 +1399,11 @@ function Workbench() {
       else if (msg.type === 'repoDelta') {
         setSnapshots((prev) => applyRepoDelta(prev, msg, visibleIdsRef.current));
       } else if (msg.type === 'fileContent') {
-        if (msg.requestId !== undefined || !isNewestRead(msg)) return;
+        if (msg.requestId !== undefined) return;
+        if (!isNewestRead(msg)) {
+          if (droppedForSave(msg.doc.path)) post({ type: 'readFile', path: msg.doc.path });
+          return;
+        }
         // K3 dirty-buffer protection: a fresh disk read must NOT replace the map entry
         // for a path whose Monaco buffer is dirty — CodeViewer's seed effect is keyed on
         // `doc.content`, so re-seeding would destroy the user's unsaved edits. A clean
@@ -3783,6 +3787,11 @@ function Workbench() {
   const [fsHistory] = useState(() =>
     createUndoHistory({
       run: execActions,
+      failed: (error) =>
+        pushToast({
+          message: error instanceof Error ? error.message : String(error),
+          variant: 'error',
+        }),
       done: refreshAfterFsOp,
       nothingTo: (what) => pushToast({ message: `Nothing to ${what}.`, variant: 'info' }),
       changed: setFsCan,

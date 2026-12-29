@@ -118,8 +118,9 @@ export function applyRedo(state: FsUndoState): { state: FsUndoState; op: FsOp | 
  * have got another operation meanwhile.
  */
 export function createUndoHistory(d: {
-  /** False when it failed, which the person has been told. */
+  /** False when it failed, which the person has been told. When it throws, `failed` tells them. */
   run(actions: InverseAction[]): Promise<boolean>;
+  failed(error: unknown): void;
   done(op: FsOp): void;
   nothingTo(what: 'undo' | 'redo'): void;
   /** Whether there is something to undo and to redo now. */
@@ -135,7 +136,12 @@ export function createUndoHistory(d: {
     const { op } = what === 'undo' ? applyUndo(state) : applyRedo(state);
     if (!op) return d.nothingTo(what);
     const before = state;
-    const ok = await d.run(what === 'undo' ? invert(op) : redoActions(op));
+    let ok = false;
+    try {
+      ok = await d.run(what === 'undo' ? invert(op) : redoActions(op));
+    } catch (error) {
+      d.failed(error);
+    }
     const without = (ops: FsOp[]) => ops.filter((one) => one !== op);
     const undo = without(state.undo);
     const redo = without(state.redo);
@@ -147,8 +153,7 @@ export function createUndoHistory(d: {
   }
   const next = (what: 'undo' | 'redo') => {
     const mine = last.then(() => step(what));
-    // One whose machine went away doesn't stop the next.
-    last = mine.catch(() => {});
+    last = mine;
     return mine;
   };
   return {

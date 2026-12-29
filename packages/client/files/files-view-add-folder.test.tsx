@@ -8,9 +8,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createSignedOutNetwork } from '../shell/signed-out-network';
 
 const posted = vi.hoisted(() => [] as WebviewToHost[]);
+const move = vi.hoisted(() => vi.fn());
 vi.mock('../bridge', async (orig) => ({
   ...(await orig<typeof import('../bridge')>()),
   post: (m: WebviewToHost) => posted.push(m),
+  fsDndMove: move,
 }));
 
 const dialogs = vi.hoisted(() => vi.fn());
@@ -68,7 +70,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function show(sessionId: string, access: 'owner' | 'control-start' = 'owner') {
+async function show(
+  sessionId: string,
+  access: 'owner' | 'control-start' = 'owner',
+  trees = createTreeStore(),
+) {
   const directory: Directory = {
     revision: 1,
     me: ME,
@@ -105,7 +111,7 @@ async function show(sessionId: string, access: 'owner' | 'control-start' = 'owne
           <FilesView
             sessionId={sessionId}
             sections={[home]}
-            folderUi={{ trees: createTreeStore(), collapsed: new Set() }}
+            folderUi={{ trees, collapsed: new Set() }}
             activeTarget={null}
             rowChanges={new Map()}
             osDropSeam={false}
@@ -162,4 +168,33 @@ it('adds to the agent it was opened for, also when another one is in front by th
 it("is not offered on somebody else's machine", async () => {
   await show(qualify(MAC, 's1'), 'control-start');
   expect(add()).toBeUndefined();
+});
+
+it('keeps files that were cut while an earlier paste was still running', async () => {
+  const trees = createTreeStore();
+  const release = trees.hold('/w');
+  trees.set('/w', '/w', [
+    { name: 'to', kind: 'dir' },
+    { name: 'a.txt', kind: 'file' },
+    { name: 'b.txt', kind: 'file' },
+  ]);
+  release();
+  const moved = Promise.withResolvers<{ ok: true; path: string }>();
+  move.mockReturnValueOnce(moved.promise).mockResolvedValue({ ok: true, path: '/w/to/b.txt' });
+  await show('s1', 'owner', trees);
+  const choose = async (path: string, label: string) => {
+    await act(async () =>
+      host
+        .querySelector(`.filerow[data-path="${path}"]`)
+        ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
+    );
+    const item = menu.items.find((i): i is MenuItem => 'label' in i && i.label === label);
+    await act(async () => item?.onClick?.());
+  };
+  await choose('/w/a.txt', 'Cut');
+  await choose('/w/to', 'Paste into folder');
+  await choose('/w/b.txt', 'Cut');
+  await act(async () => moved.resolve({ ok: true, path: '/w/to/a.txt' }));
+  await choose('/w/to', 'Paste into folder');
+  expect(move.mock.calls.map(([from]) => from)).toEqual(['/w/a.txt', '/w/b.txt']);
 });

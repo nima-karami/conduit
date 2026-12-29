@@ -16,10 +16,6 @@ export function mirrorServerKeys(ui: AppSettings, server: Partial<ServerSettings
   return next;
 }
 
-/**
- * A whole-object `updateSettings` changes UI keys only: a stale window's copy of a server key
- * must not revert another window's `updateServerSettings`.
- */
 /** The settings after a window's change. Without `changed` all of `incoming` counts. */
 export function mergeSettings(
   incoming: AppSettings,
@@ -35,6 +31,10 @@ export function mergeSettings(
   return uiOnly(next, current);
 }
 
+/**
+ * A whole-object `updateSettings` changes UI keys only: a stale window's copy of a server key
+ * must not revert another window's `updateServerSettings`.
+ */
 export function uiOnly(incoming: AppSettings, current: AppSettings): AppSettings {
   const next: AppSettings = { ...incoming };
   delete next.lastSeenVersion;

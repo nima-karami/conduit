@@ -136,6 +136,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const persist = useCallback((value: AppSettings) => {
     const changed = changedSettings(base.current, value);
     base.current = value;
+    if (!changed.length) {
+      // What was posted before is still what the host has to confirm.
+      posted.current.epoch = onPostFired(gate.current);
+      return;
+    }
     posted.current = { value, changed, epoch: onPostFired(gate.current) };
     post({ type: 'updateSettings', settings: value, changed });
   }, []);
@@ -210,6 +215,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     // The host echoes settings on every `state` broadcast; keeping the old object when nothing
     // changed spares every settings consumer a re-render per broadcast.
     if (!apply) return;
+    posted.current.changed = [];
     base.current = s;
     // Until the server has answered this window's change, its keys may be from before it.
     const waiting = latestServerPatch.current !== null;

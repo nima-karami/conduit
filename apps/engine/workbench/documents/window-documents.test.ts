@@ -15,6 +15,21 @@ import { silentPipe, withoutWaiting } from '../../../../test/helpers/silent-pipe
 import { testTempDir } from '../../../../test/helpers/temp-roots';
 import { createDocuments } from './window-documents';
 
+/** Holds a plan back between its reading and its answer. */
+let held: { read: Promise<void>; reading(): void } | undefined;
+vi.mock('@conduit/node-support/workbench/conduit-fs', async (original) => {
+  const real = await original<typeof import('@conduit/node-support/workbench/conduit-fs')>();
+  return {
+    ...real,
+    async readPlan(...asked: Parameters<typeof real.readPlan>) {
+      const plan = await real.readPlan(...asked);
+      held?.reading();
+      await held?.read;
+      return plan;
+    },
+  };
+});
+
 function setup() {
   const root = testTempDir('docs-'),
     outside = testTempDir('other-');
@@ -329,6 +344,28 @@ it('gives another device no documents of a protected folder, also not through a 
     mkdirSync(join(root, 'open'));
     await client.post({ type: 'plan:load', root: join(root, 'open'), slug: 'p' });
     expect(messages.map((m) => m.type)).toContain('plan:doc');
+  } finally {
+    docs.close();
+  }
+});
+
+it('sends no plan from before a write after it, when the write came while the plan was read', async () => {
+  const { root, client, messages, docs } = setup();
+  const writer = docs.open({ who: 'local', roots: () => [root], allow: () => true, emit() {} });
+  const plan = { root, slug: 'p' };
+  try {
+    await writer.post({ type: 'plan:write', ...plan, base: null, markdown: 'first' });
+    messages.length = 0;
+    const [read, reading] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    held = { read: read.promise, reading: reading.resolve };
+    const loaded = client.post({ type: 'plan:load', ...plan });
+    await reading.promise;
+    await writer.post({ type: 'plan:write', ...plan, base: 'first', markdown: 'second' });
+    held = undefined;
+    read.resolve();
+    await loaded;
+    const texts = messages.flatMap((m) => (m.type === 'plan:doc' ? [m.markdown] : []));
+    expect(texts).toEqual(['second', 'second']);
   } finally {
     docs.close();
   }

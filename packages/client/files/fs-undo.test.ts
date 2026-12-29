@@ -243,22 +243,37 @@ describe('undo/redo round-trip', () => {
 describe('undo and redo while one is still under way', () => {
   const made = (path: string): FsOp => ({ kind: 'create', path, isDir: false });
   function history() {
-    const running: { path: string; end(ok: boolean): void }[] = [];
+    const running: { path: string; end(ok: boolean): void; fail(error: Error): void }[] = [];
+    const failed = vi.fn();
     const nothingTo = vi.fn();
     const changed = vi.fn();
     const all = createUndoHistory({
       run: ([action]) =>
-        new Promise((end) => {
+        new Promise((end, fail) => {
           if (action.call === 'mutate' && 'path' in action.req)
-            running.push({ path: action.req.path, end });
+            running.push({ path: action.req.path, end, fail });
         }),
+      failed,
       done: vi.fn(),
       nothingTo,
       changed,
     });
     const settled = () => new Promise((done) => setTimeout(done));
-    return { ...all, running, nothingTo, changed, settled };
+    return { ...all, running, failed, nothingTo, changed, settled };
   }
+  it('one whose machine is away is told, and leaves the way to the one before it', async () => {
+    const h = history();
+    h.record(made('/here'));
+    h.record(made('/away'));
+    const first = h.undo();
+    await h.settled();
+    h.running[0].fail(Error('The machine is offline'));
+    await first;
+    expect(h.failed).toHaveBeenCalledExactlyOnceWith(Error('The machine is offline'));
+    void h.undo();
+    await h.settled();
+    expect(h.running.map(({ path }) => path)).toEqual(['/away', '/here']);
+  });
   it('two quick presses undo two operations, one after the other', async () => {
     const h = history();
     h.record(made('/a'));

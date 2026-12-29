@@ -2,7 +2,6 @@ import { FILE_GONE } from '@conduit/workspace/file-gone';
 import * as monaco from 'monaco-editor';
 import { useSyncExternalStore } from 'react';
 import { canSave, post, writeFile } from '../bridge';
-import { savedFile } from '../host/file-reads';
 import { requestHostUntilAbort } from '../host-request';
 import { refreshIndexedFile } from '../language-tools/ts-project';
 import { disposeWhenDetached } from '../monaco/model-lifetime';
@@ -52,7 +51,6 @@ export const fileSaves: FileSaves = createFileSaves({
   clearDirty,
   register: registerSave,
   onSaved: (p, c, hash) => {
-    savedFile(p);
     // app.tsx's files map re-renders markdown views without a host round-trip (K3)…
     notifySaved(p, c, hash);
     // …and files that resolve INTO this one navigate against what was just written.

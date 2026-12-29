@@ -26,3 +26,5 @@ export function isNewestRead(answer: Answer): boolean {
     : blames.accept(answer.path, answer.asked);
 }
 export const savedFile = (path: string) => contents.wrote(path);
+/** Whether an answer was dropped for a save. The file can have changed on disk after that, so it is read once more. */
+export const droppedForSave = (path: string) => contents.isWritten(path);
