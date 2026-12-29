@@ -2115,6 +2115,31 @@ describe('a terminal whose machine refuses the first try after a reconnect', () 
     expect(s.closeSession).toHaveBeenCalledExactlyOnceWith(sessionId, 'You no longer have access');
     s.transport.close();
   });
+  it.each(['no_access', 'limit'] as const)(
+    'is asked for no more often after %s because the directory changes elsewhere',
+    async (code) => {
+      async function asked(changes: boolean) {
+        const s = await running();
+        s.received.mockImplementation((msg, ch: Channel) => {
+          if (msg.t === 'attach') ch.close(code);
+          else
+            void ch.send(JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one' }] } }));
+        });
+        s.state(true);
+        s.transport.refresh(shared());
+        for (let second = 0; second < 20; second++) {
+          await vi.advanceTimersByTimeAsync(1000);
+          if (changes) s.transport.refresh(shared());
+        }
+        expect(s.closeSession).not.toHaveBeenCalled();
+        s.transport.close();
+        return terminals(s).length;
+      }
+      const quiet = await asked(false);
+      expect(quiet).toBeGreaterThan(2);
+      expect(await asked(true)).toBe(quiet);
+    },
+  );
   it.each(['the line dropped', 'the computer slept'])(
     'is not closed for a second refusal long after the first, when %s in between',
     async (what) => {

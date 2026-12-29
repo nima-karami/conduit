@@ -863,7 +863,7 @@ export function createTransport({
       if (earlier) askDocumentsAgain(earlier, directory);
       hearQuestions(directory);
     }
-    for (const key of terminalRetry) restore(key, terminalRetry);
+    for (const key of terminalRetry) if (!timers.has(key)) restore(key, terminalRetry);
     for (const id of retry) if (!timers.has(id)) restore(id, retry);
   }
   function presence(machine: string, up: boolean) {

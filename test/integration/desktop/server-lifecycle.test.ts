@@ -846,6 +846,27 @@ describe('createServerLifecycle F9 and explicit actions', () => {
     await until(() => h.state() === 'connected', 'connected');
     expect(h.lifecycle.client()).not.toBeNull();
   });
+  it('a setup that is done late does not show a service as connected that is being stopped', async () => {
+    const h = await harness({ supervisorLive: true });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clients: ServerClient[] = [];
+    h.lifecycle.onConnected((c) => {
+      clients.push(c);
+      if (clients.length === 1) queueMicrotask(() => h.lifecycle.setupFailed(c, 'no presence'));
+    });
+    await h.lifecycle.start();
+    vi.advanceTimersByTime(30_000);
+    await until(() => clients.length === 2, 'the second setup');
+    const requested = Promise.withResolvers<void>();
+    h.c2.on('server.stopAll', () => {
+      requested.resolve();
+      return new Promise(() => {});
+    });
+    void h.lifecycle.stopAllAndContinue();
+    await requested.promise;
+    h.lifecycle.setupDone(clients[1]);
+    expect(h.state()).toBe('connecting');
+  });
   it('trying again by itself starts the service no more often than the budget allows', async () => {
     const h = await harness();
     let hangs = false;
@@ -861,7 +882,10 @@ describe('createServerLifecycle F9 and explicit actions', () => {
       vi.advanceTimersByTime(30_000);
       for (let turn = 0; turn < 50; turn++) await new Promise((r) => setImmediate(r));
     }
-    expect(h.state()).toBe('stopped');
+    expect(h.lifecycle.current()).toMatchObject({
+      state: 'stopped',
+      reason: `after failing to start ${1 + VANISHED_RESTART_BUDGET.attempts} times within an hour`,
+    });
     expect(h.runs()).toBe(1 + VANISHED_RESTART_BUDGET.attempts);
   });
   it('stopAll reports unavailable after the server connection drops', async () => {

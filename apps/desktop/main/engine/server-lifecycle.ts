@@ -112,7 +112,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
   let conn: ServerClient | null = null;
   let connHello: Hello | null = null;
   let offWatch: (() => void) | null = null;
-  let vanishedAt: number[] = [];
+  let vanishedAt: { at: number; ended: boolean }[] = [];
   // See docs/specs/archive/2026-11-03-tray-helper.md F3a.
   let orderlyEnd = false;
   const tray = d.layout.trayExe && d.app ? { source: d.layout.trayExe, app: d.app } : undefined;
@@ -323,7 +323,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       return;
     }
     if (supervisor !== 'live') {
-      if (quiet && !mayStartAgain()) return;
+      if (quiet && !mayStartAgain(false)) return;
       const run = await startSupervisor(d.cli, {
         names: d.names,
         nodeExe: d.layout.nodeExe,
@@ -457,18 +457,24 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       await startRule(e);
       return;
     }
-    if (mayStartAgain()) await startRule(e);
+    if (mayStartAgain(true)) await startRule(e);
   };
-  /** One budget for every start that no person asked for. */
-  const mayStartAgain = () => {
+  /** One budget for every start that no person asked for. `ended`: it had been running. */
+  const mayStartAgain = (ended: boolean) => {
     const now = d.now();
-    vanishedAt = vanishedAt.filter((t) => now - t < VANISHED_RESTART_BUDGET.windowMs);
-    vanishedAt.push(now);
+    vanishedAt = vanishedAt.filter(({ at }) => now - at < VANISHED_RESTART_BUDGET.windowMs);
+    vanishedAt.push({ at: now, ended });
     if (vanishedAt.length <= VANISHED_RESTART_BUDGET.attempts) return true;
     d.log('error', "Conduit's background service stopped", { restarts: vanishedAt.length });
+    const endings = vanishedAt.filter((one) => one.ended).length;
+    const what = !endings
+      ? 'failing to start'
+      : endings === vanishedAt.length
+        ? 'ending'
+        : 'ending or failing to start';
     set({
       state: 'stopped',
-      reason: `after ending ${vanishedAt.length} times within an hour`,
+      reason: `after ${what} ${vanishedAt.length} times within an hour`,
       logPath,
     });
     return false;
@@ -628,6 +634,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       const c = conn;
       const hello = connHello;
       const e = begin();
+      settingUp = undefined;
       offWatch?.();
       offWatch = null;
       set({ state: 'connecting' });

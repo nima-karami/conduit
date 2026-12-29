@@ -174,7 +174,6 @@ export function createWorkbenchClient(d: WorkbenchClientDeps) {
         }) as Promise<LspResult<LspCallType>>,
     );
     const { missed, watched, folders } = window;
-    window.missed = false;
     const ask = (message: WebviewToHost) =>
       c.server.call('workbench.post', { client: String(windowId), message });
     if (missed && window.visible) await ask(visibility(windowId, window.visible));
@@ -184,10 +183,13 @@ export function createWorkbenchClient(d: WorkbenchClientDeps) {
       await ask(message);
       window.linkRetries.delete(key);
     }
-    if (!missed || !watched) return;
-    window.unread = new Set(watched);
-    await ask(watching(windowId, watched));
-    for (const path of watched) d.deliver(windowId, { type: 'fileChanged', path });
+    if (missed && watched) {
+      window.unread = new Set(watched);
+      await ask(watching(windowId, watched));
+      for (const path of watched) d.deliver(windowId, { type: 'fileChanged', path });
+    }
+    // Only now: when one of these fails, the next connection has to be told all of it.
+    window.missed = false;
   }
 
   const visibility = (id: number, ids: string[]): WebviewToHost => ({
