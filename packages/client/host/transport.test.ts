@@ -2964,6 +2964,44 @@ describe('a machine that says no for a while and changes its mind, when no news 
     s.transport.close();
   });
 });
+describe('a machine that rests after its no', () => {
+  it('is asked at once when it comes back, for a person who only has an agent of it', async () => {
+    vi.useFakeTimers();
+    const s = setup(true, null, false);
+    const row = (online: boolean) => ({
+      machines: [],
+      sessions: [{ ...sessionShare('one'), online }],
+    });
+    s.open.mockRejectedValue(new ChannelClosed('remote_off'));
+    s.transport.refresh(row(true));
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(1000);
+    s.transport.refresh(row(true));
+    await vi.advanceTimersByTimeAsync(10_000);
+    s.transport.refresh(row(false));
+    await vi.advanceTimersByTimeAsync(10_000);
+    s.open.mockClear();
+    s.transport.refresh(row(true));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.open).toHaveBeenCalled();
+    s.transport.close();
+  });
+  it('is asked when a person opens something for it, and again by itself after another no', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    s.open.mockRejectedValue(new ChannelClosed('remote_off'));
+    s.transport.refresh(shared());
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(10_000);
+    s.open.mockClear();
+    s.transport.personAsks(machine);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.open).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(ASKED_AGAIN_MS);
+    expect(s.open).toHaveBeenCalledTimes(2);
+    s.transport.close();
+  });
+});
 it('sends New agent to a machine that had said it was off', async () => {
   const s = await switchedOff();
   s.transport.post(repo);

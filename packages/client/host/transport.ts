@@ -563,6 +563,8 @@ export function createTransport({
     revoked.delete(machine);
     endRest(machine);
     if (refusing.has(machine)) cancel(machine);
+    // Its timer may be gone now, and not everyone who calls this asks the machine something next.
+    if (retry.has(machine)) restore(machine, retry);
   }
   function canDial(machine: string) {
     return (!machineAccess.has(machine) && sessionAccess.has(machine)) || online(machine);
@@ -808,7 +810,12 @@ export function createTransport({
     ]);
   const entryOf = (machine: string, view: DirectoryView) => {
     const entry = view.machines.find(({ id }) => id === machine);
-    return JSON.stringify([entry?.online, entry?.remoteAccess, accessTo(machine, view)]);
+    // Who has only agents of a machine sees on their rows whether it is there.
+    const rows = view.sessions
+      .filter((s) => s.machine === machine)
+      .map((s) => [s.session, s.online])
+      .sort();
+    return JSON.stringify([entry?.online, entry?.remoteAccess, rows, accessTo(machine, view)]);
   };
   /** What was refused before can be allowed by now. */
   function askDocumentsAgain(before: DirectoryView, now: DirectoryView) {
