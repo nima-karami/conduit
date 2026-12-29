@@ -51,17 +51,19 @@ runScenario('search-bar', async ({ page, log }) => {
   const otherAgent = await openSession(page, { path: elsewhere });
   const agent = await openSession(page, { path: root });
 
-  const field = page.locator('.palette__field');
-  const input = page.locator('.palette__input');
-  const drop = page.locator('.palette__drop');
-  const rows = page.locator('.palette__list .palette__row');
-  const titles = () => page.locator('.palette__list .palette__title').allTextContents();
-  const active = page.locator('.palette__row[aria-selected="true"]');
+  // A search that closes fades in an inert copy, which can still be there when the next one opens.
+  const live = (selector) => page.locator(`${selector}:not([inert], [inert] *)`);
+  const field = live('.palette__field');
+  const input = live('.palette__input');
+  const drop = live('.palette__drop');
+  const rows = live('.palette__list .palette__row');
+  const titles = () => live('.palette__list .palette__title').allTextContents();
+  const active = live('.palette__row[aria-selected="true"]');
   const activeGroup = () =>
     page
       .locator('.palette__group', { has: page.locator('[aria-selected="true"]') })
       .getAttribute('aria-label');
-  const chip = page.locator('.palette__chip');
+  const chip = live('.palette__chip');
   const sign = (text) =>
     rows.filter({ has: page.locator('.palette__sign').getByText(text, { exact: true }) });
   const toggle = (name) => page.getByRole('button', { name, exact: true });
@@ -152,7 +154,7 @@ runScenario('search-bar', async ({ page, log }) => {
     'as an expression',
   );
   await page.keyboard.type('(');
-  const invalid = page.locator('.palette__invalid');
+  const invalid = live('.palette__invalid');
   await middle(invalid, '"Not a valid expression"');
   assert((await input.getAttribute('aria-invalid')) === 'true', 'the field says it is invalid');
   const said = await invalid.boundingBox();
@@ -251,7 +253,7 @@ runScenario('search-bar', async ({ page, log }) => {
   await page.keyboard.type('#manyhits');
   await press(page, toggle('Match case'), 'Match case before Open in Files');
   const more = rows.filter({ hasText: 'Open in Files' });
-  const list = page.locator('.palette__list');
+  const list = live('.palette__list');
   // The answer comes in parts, and the next is asked for only as the end of the list comes near.
   const listAt = await middle(rows.first(), 'the rows');
   await page.mouse.move(listAt.x, listAt.y);

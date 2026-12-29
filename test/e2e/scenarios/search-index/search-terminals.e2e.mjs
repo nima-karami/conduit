@@ -50,8 +50,10 @@ runScenario('search-terminals', async ({ page, log }) => {
   const second = await start('conduit-find-second-', SECOND);
   await print(second, 'second-done');
 
-  const input = page.locator('.palette__input');
-  const group = (agent) => page.locator(`.palette__group[aria-label*="${agent.name}"]`);
+  // A search that closes fades in an inert copy, which can still be there when the next one opens.
+  const live = (selector) => page.locator(`${selector}:not([inert], [inert] *)`);
+  const input = live('.palette__input');
+  const group = (agent) => live(`.palette__group[aria-label*="${agent.name}"]`);
   const shown = (agent) =>
     page.evaluate((id) => {
       const element = window.__terms[id]?.element;
