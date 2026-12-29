@@ -428,6 +428,51 @@ describe('createServerLifecycle start rule', () => {
     expect(h.runs()).toBe(0);
   });
 
+  it.each(['by itself', 'at once when the computer wakes'])(
+    'one supervisor lookup that hangs is tried again %s, and the message stays until then',
+    async (how) => {
+      const h = await harness({ supervisorLive: true });
+      let hangs = true;
+      let hung = 0;
+      h.fake.onCall('terminal.get', () => {
+        if (!hangs) return h.supervisor();
+        hung++;
+        return new Promise(() => {});
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const operation = h.lifecycle.start();
+      await until(() => hung === 1, 'lookup');
+      vi.advanceTimersByTime(5_000);
+      await operation;
+      expect(h.state()).toBe('unavailable');
+      vi.advanceTimersByTime(1_000);
+      await until(() => hung === 2, 'second lookup');
+      expect(h.state()).toBe('unavailable');
+      vi.advanceTimersByTime(5_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      hangs = false;
+      expect(h.clients()).toBe(0);
+      if (how === 'by itself') vi.advanceTimersByTime(2_000);
+      else h.lifecycle.resumed();
+      await until(() => h.state() === 'connected', 'connected');
+      expect(h.states.map(({ state }) => state)).toEqual([
+        'connecting',
+        'unavailable',
+        'unavailable',
+        'connected',
+      ]);
+    },
+  );
+  it('a wake does not start what is stopped for good', async () => {
+    const h = await harness({ marker: true });
+    await h.lifecycle.start();
+    h.flags.marker = false;
+    h.lifecycle.resumed();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.lifecycle.current()).toMatchObject({ state: 'unavailable', reason: 'exhausted' });
+    expect(h.runs()).toBe(0);
+  });
+
   it('a supervisor lookup that hangs after start becomes hc-unresponsive', async () => {
     const h = await harness();
     let lookups = 0;

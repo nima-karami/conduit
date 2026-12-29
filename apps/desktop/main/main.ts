@@ -1594,6 +1594,8 @@ app.whenReady().then(() => {
   // Before the lifecycle: the start rule and its F6/F9 waits read this one subscription.
   const hcEvents = createHcEvents(hc, { 'conduit.instance': names.instance }, appLog);
   let lifecycle: ReturnType<typeof createServerLifecycle> | null = null;
+  powerMonitor.on('resume', () => lifecycle?.resumed());
+  powerMonitor.on('unlock-screen', () => lifecycle?.resumed());
   let trayAvailable = false;
   const serverCalls = createServerCalls(() => lifecycle);
   const serverClient = serverCalls.client;

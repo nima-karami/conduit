@@ -70,6 +70,8 @@ export const VANISHED_RESTART_BUDGET = { attempts: 3, windowMs: 60 * 60_000 } as
 const RECONNECT_BACKOFF_MS = { first: 500, max: 5_000 } as const;
 /** A server that was just started answers within a second or so, and the window waits for it with nothing to show. */
 const STARTING = { retryMs: 50, forMs: 3_000 } as const;
+/** After a passing failure was shown. A computer that just woke or is busy answers a little later. */
+const TRY_AGAIN_MS = { first: 1_000, max: 30_000 } as const;
 const SUPERVISOR_LOOKUP_TIMEOUT_MS = 5_000;
 /** Consecutive auth refusals (the secret is missing or wrong while the server is up) before giving up. */
 const AUTH_REFUSALS_BEFORE_UNAVAILABLE = 5;
@@ -96,6 +98,8 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
   stopAllAndContinue(): Promise<void>;
   noteStopping(reason: ServerEvents['server.stopping']['reason']): void;
   stopAll(): Promise<{ ok: boolean; killed?: number; reason?: string }>;
+  /** The computer woke up, or the person unlocked it: what waits to be tried again is tried now. */
+  resumed(): void;
   dispose(): void;
 } {
   const logPath = join(d.userData, 'server.log');
@@ -114,7 +118,14 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
   let epoch = 0;
   let disposed = false;
 
-  const begin = () => ++epoch;
+  let again: { timer: ReturnType<typeof setTimeout>; run(): void } | undefined;
+  let againDelay: number = TRY_AGAIN_MS.first;
+  let connectedAt = 0;
+  const begin = () => {
+    clearTimeout(again?.timer);
+    again = undefined;
+    return ++epoch;
+  };
   const live = (e: number) => e === epoch && !disposed;
 
   const set = (s: ServerLifecycleState) => {
@@ -133,8 +144,25 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
   ) => {
     // Other details can be an error's text.
     const ours = detail === d.names.hcEndpointError ? detail : undefined;
-    d.log('warn', 'server unavailable', { reason, detail: ours });
+    // One that is tried again by itself says the same thing each time.
+    if (state.state !== 'unavailable' || state.reason !== reason)
+      d.log('warn', 'server unavailable', { reason, detail: ours });
     set({ state: 'unavailable', reason, logPath, ...(detail ? { detail } : {}) });
+  };
+  /** No answer in time is no refusal: the person sees it and can act, and it is tried again without them. */
+  const unanswered = (
+    reason: 'hello-timeout' | 'hc-unresponsive' | 'start-failed',
+    detail?: string,
+  ) => {
+    unavailable(reason, detail);
+    if (connectedAt && d.now() - connectedAt > TRY_AGAIN_MS.max) againDelay = TRY_AGAIN_MS.first;
+    connectedAt = 0;
+    const e = epoch;
+    const run = () => {
+      if (live(e)) void startRule(fresh(), true);
+    };
+    again = { timer: setTimeout(run, againDelay), run };
+    againDelay = Math.min(againDelay * 2, TRY_AGAIN_MS.max);
   };
 
   const drop = () => {
@@ -269,8 +297,9 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
     return finished;
   };
 
-  const startRule = async (e: number): Promise<void> => {
-    set({ state: 'connecting' });
+  const startRule = async (e: number, quiet = false): Promise<void> => {
+    // What was said stays true until there is an answer.
+    if (!quiet) set({ state: 'connecting' });
     if (d.names.hcEndpointError) {
       unavailable('start-failed', d.names.hcEndpointError);
       return;
@@ -282,7 +311,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
     const supervisor = await supervisorLive(e);
     if (!live(e)) return;
     if (supervisor === 'timeout') {
-      unavailable('hc-unresponsive');
+      unanswered('hc-unresponsive');
       return;
     }
     if (supervisor !== 'live') {
@@ -310,7 +339,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       const afterStart = await supervisorLive(e);
       if (!live(e)) return;
       if (afterStart === 'timeout') {
-        unavailable('hc-unresponsive');
+        unanswered('hc-unresponsive');
         return;
       }
     }
@@ -331,12 +360,12 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
         c.close();
         if (!live(e)) return;
         if (error instanceof ServerCallError && error.kind === 'timeout')
-          return unavailable('hello-timeout', error.message);
+          return unanswered('hello-timeout', error.message);
         const supervisor = await supervisorLive(e);
         if (!live(e)) return;
-        if (supervisor === 'timeout') return unavailable('hc-unresponsive');
+        if (supervisor === 'timeout') return unanswered('hc-unresponsive');
         if (supervisor === 'absent' && offWatch) return vanished();
-        if (d.now() >= deadline) return unavailable('hello-timeout', String(error));
+        if (d.now() >= deadline) return unanswered('hello-timeout', String(error));
         if (d.now() - began < STARTING.forMs) await sleep(STARTING.retryMs);
         else {
           await sleep(delay);
@@ -374,6 +403,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
     c.onClose((why) => {
       if (conn === c && live(e)) void lostConnection(connectionEnded(c, why));
     });
+    connectedAt = d.now();
     set({ state: 'connected', hello });
     for (const cb of [...connectedListeners]) {
       try {
@@ -476,7 +506,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
     const supervisor = await supervisorLive(e);
     if (!live(e)) return;
     if (supervisor === 'timeout') {
-      unavailable('hc-unresponsive');
+      unanswered('hc-unresponsive');
       return;
     }
     if (supervisor === 'absent') {
@@ -518,12 +548,12 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
         if (!live(e)) return;
         if (error instanceof ServerCallError && error.kind === 'timeout') {
           drop();
-          unavailable('hello-timeout', error.message);
+          unanswered('hello-timeout', error.message);
           return;
         }
         if (!(error instanceof ServerCallError) || error.kind !== 'disconnected') {
           drop();
-          unavailable('hello-timeout', String(error));
+          unanswered('hello-timeout', String(error));
           return;
         }
         delay = Math.min(delay * 2, RECONNECT_BACKOFF_MS.max);
@@ -558,7 +588,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       if (conn !== c || state.state !== 'connected') return;
       begin();
       drop();
-      unavailable('start-failed', detail);
+      unanswered('start-failed', detail);
     },
     async retry() {
       const e = fresh();
@@ -617,6 +647,10 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
         clearTimeout(timer);
         offClose();
       }
+    },
+    resumed() {
+      againDelay = TRY_AGAIN_MS.first;
+      again?.run();
     },
     dispose() {
       disposed = true;
