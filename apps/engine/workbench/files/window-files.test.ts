@@ -11,6 +11,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { DOWNLOAD_CHUNK_BYTES, FILE_PARTS_FROM_BYTES } from '@conduit/workspace/contracts/download';
+import { MAX_IMAGE_BYTES } from '@conduit/workspace/file-service';
 import { STAGED_PREFIX } from '@conduit/workspace/on-its-way';
 import { openRegular } from '@conduit/workspace/open-regular';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
@@ -803,5 +805,44 @@ describe('reading a saved file in download chunks', () => {
       ok: false,
       code: 'access',
     });
+  });
+});
+
+describe('opening a large image or PDF in parts', () => {
+  const large = Buffer.alloc(FILE_PARTS_FROM_BYTES, 5);
+  const opened = async (name: string, bytes: Buffer, parts?: true) => {
+    const { files, sent } = open();
+    const file = path.join(root, name);
+    writeFileSync(file, bytes);
+    await files.post({ type: 'readFile', path: file, ...(parts && { parts }) });
+    return { files, file, answers: sent.filter((m) => m.type === 'fileContent') };
+  };
+
+  it.each(['a.png', 'a.pdf'])('answers with the start of %s', async (name) => {
+    const { files, file, answers } = await opened(name, large, true);
+    expect(answers).toHaveLength(1);
+    const { doc, first } = answers[0];
+    expect(doc).toMatchObject({ path: file, content: '', binary: true });
+    expect(doc).not.toHaveProperty('image');
+    expect(doc).not.toHaveProperty('pdf');
+    expect(first).toMatchObject({ size: large.length });
+    expect(
+      await files.calls.readFileChunk({
+        path: file,
+        offset: DOWNLOAD_CHUNK_BYTES,
+        version: first?.version,
+      }),
+    ).toMatchObject({ ok: true, version: first?.version });
+  });
+
+  it.each<[string, string, Buffer, true | undefined]>([
+    ['who did not ask for parts', 'a.png', large, undefined],
+    ['a smaller image', 'a.png', large.subarray(1), true],
+    ['any other file', 'a.bin', large, true],
+    ['an image over the limit', 'a.png', Buffer.alloc(MAX_IMAGE_BYTES + 1), true],
+  ])('answers whole for %s', async (_, name, bytes, parts) => {
+    const { answers } = await opened(name, bytes, parts);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).not.toHaveProperty('first');
   });
 });

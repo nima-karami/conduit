@@ -1,3 +1,4 @@
+import { pdfKindForPath } from '../files/media-kind';
 import type { FileContentDTO, HostToWebview } from '../protocol';
 
 // see docs/specs/2026-12-26-observability.md §12
@@ -64,7 +65,13 @@ export function aboutAnswer(message: TimedAnswer): {
 } {
   switch (message.type) {
     case 'fileContent': {
-      const { doc } = message;
+      const { doc, first } = message;
+      if (first)
+        return {
+          kind: pdfKindForPath(doc.path) ? 'pdf' : 'image',
+          bytes: first.size,
+          failed: false,
+        };
       const bytes = doc.image?.bytes ?? doc.pdf?.bytes ?? bytesOf(doc.content);
       return { kind: kindOfFile(doc), bytes, failed: doc.error !== undefined };
     }

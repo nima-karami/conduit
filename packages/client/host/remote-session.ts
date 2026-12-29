@@ -42,6 +42,7 @@ import { reviewWriteId } from '@conduit/workspace/contracts/workbench-replies';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import * as z from 'zod';
 import { CLOUD_UNREACHABLE } from './cloud-strings';
+import { createFileParts } from './file-parts';
 import { createReplies, promised } from './reply';
 import { watchWindowFocus } from './window-focus';
 
@@ -78,6 +79,8 @@ export const UNKNOWN = 'The connection was lost. What you did last may not have 
 export class Unanswered extends ChannelClosed {}
 /** Nobody waits longer for the answer to something they did. */
 const PROMISE_MS = 30_000;
+/** Several parts are on their way at once, and share a slow line. */
+const PART_MS = 120_000;
 export const READING = new Set<string>(['list', 'view', 'files.read']);
 type Typed = { data: string; seq: number; sent: boolean };
 /** Of the channel's window, so a key held down leaves room for a resize or for giving up control. */
@@ -107,6 +110,8 @@ type Sink = {
   log?: TerminalLog;
   left?(message: WebviewToHost, connection: string): void;
   emit(message: HostToWebview): void;
+  /** Part of a file has come, the whole is still on its way. */
+  progress?(path: string): void;
   owner(): boolean;
   workbench(ready: boolean, code?: NetworkErrorCode, unsure?: Unsure): void;
   end(code: NetworkErrorCode, unsure: Unsure): void;
@@ -144,6 +149,12 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   let stopped: NetworkErrorCode | undefined;
   let supportsSubmit: boolean | undefined;
   let readsAhead = false;
+  const fileParts = createFileParts({
+    read: (request) => invoke('readFileChunk', [request]),
+    progress: (path) => sink.progress?.(path),
+    done: (message) => sink.emit(message),
+    whole: (path) => send({ post: { type: 'readFile', path } }),
+  });
   let unwatchFocus: (() => void) | undefined;
   function forgetWindow() {
     unwatchFocus?.();
@@ -196,6 +207,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (stopped) return;
     stopped = code;
     forgetWindow();
+    fileParts.clear();
     for (const call of pending.values()) call.lost(code);
     replies.clear();
     terminals.clear();
@@ -236,7 +248,10 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         supportsSubmit = event.terminalSubmit === true;
         for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: true });
       }
-      if (event.type === 'state') readsAhead = event.readsAhead === true;
+      if (event.type === 'state') {
+        readsAhead = event.readsAhead === true;
+        fileParts.allow(event.fileParts);
+      }
       if (event.type === 'state' && event.windowFocus === true)
         unwatchFocus ??= watchWindowFocus((focused) => post({ type: 'window:focus', focused }));
       if (to === 'reply' && !replies.accept(event)) return;
@@ -244,6 +259,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         const answer = JSON.stringify([event.type, event.requestId]);
         for (const press of presses) if (press.answer.includes(answer)) presses.delete(press);
       }
+      if (event.type === 'fileContent' && fileParts.take(event)) return;
       sink.emit(event);
     } else {
       const call = pending.get(reply.id);
@@ -257,6 +273,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     rpc = undefined;
     supportsSubmit = undefined;
     readsAhead = false;
+    fileParts.clear();
     forgetWindow();
     for (const id of attached.keys()) sink.terminal(id, { t: 'submit-ready', ready: false });
     const old = workbench;
@@ -359,7 +376,9 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
           ? FOLDER_SEARCH.ms + 2000
           : call.startsWith('folders.')
             ? FOLDER_REPLY_MS
-            : 30000;
+            : call === 'readFileChunk'
+              ? PART_MS
+              : 30000;
       let left = false;
       const timeout = () => pending.get(id)?.lost('timeout');
       let timer = setTimeout(timeout, delay);
@@ -394,6 +413,13 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   function post(message: WebviewToHost) {
     if (stopped) return;
     if (message.type === 'readDiff' && message.maxBytes !== undefined && !readsAhead) return;
+    if (message.type === 'watchFiles') fileParts.tabs(message.paths);
+    if (
+      message.type === 'readFile' &&
+      message.requestId === undefined &&
+      fileParts.wants(message.path)
+    )
+      return send({ post: { ...message, parts: true } }, undefined, message);
     if (!message.type.startsWith('term:') || message.type === 'term:facts')
       return send({ post: numbered(message) }, undefined, message);
     if (!('sessionId' in message) || !message.sessionId) return;

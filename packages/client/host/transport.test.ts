@@ -1,8 +1,9 @@
 import { type Channel, ChannelClosed, createChannels } from '@conduit/protocol/network/channel';
 import type { NetworkEvent } from '@conduit/protocol/network/directory';
+import { DOWNLOAD_CHUNK_BYTES } from '@conduit/workspace/contracts/download';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import type { WebviewToHost } from '@conduit/workspace/protocol';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { subscribeMachineBack } from './machine-store';
 import { reason } from './remote-session';
 import { createTransport } from './transport';
@@ -2884,5 +2885,50 @@ it('asks only a machine that is connected and can for a tree, and never connects
   s.transport.post({ type: 'readDiff', ...diff });
   expect(s.emit.mock.calls.map(([message]) => message.type)).not.toContain('error');
   expect(s.emit.mock.calls.map(([message]) => message.type)).not.toContain('fileDiff');
+  s.transport.close();
+});
+
+it('opens a large image in parts only on a machine that serves them, and waits while parts come', async () => {
+  const s = setup();
+  const path = '/work/a.png';
+  const image = Buffer.alloc(3 * DOWNLOAD_CHUNK_BYTES, 1);
+  const read = () => s.transport.post({ type: 'readFile', path: qualify(machine, path) });
+  const requests = () => s.received.mock.calls.map(([body]) => body);
+  read();
+  await vi.waitFor(() => expect(requests()).toEqual([{ post: { type: 'readFile', path } }]));
+  const channel: Channel = s.received.mock.calls[0][1];
+  const answer = (message: object) => channel.send(JSON.stringify({ message }));
+  await answer({ type: 'state', sessions: [], fileParts: 8 });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  s.received.mockClear();
+  read();
+  await vi.waitFor(() =>
+    expect(requests()).toEqual([{ post: { type: 'readFile', path, parts: true } }]),
+  );
+  const part = (offset: number) => ({
+    version: 'v1',
+    size: image.length,
+    base64: image.subarray(offset, offset + DOWNLOAD_CHUNK_BYTES).toString('base64'),
+  });
+  const doc = { path, content: '', language: 'plaintext', truncated: false, binary: true };
+  await answer({ type: 'fileContent', doc, first: part(0) });
+  await vi.waitFor(() => expect(s.received).toHaveBeenCalledTimes(3));
+  const shown = () =>
+    s.emit.mock.calls.flatMap(([message]) => (message.type === 'fileContent' ? [message.doc] : []));
+  for (const { id, args } of requests().slice(1)) {
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(shown()).toEqual([]);
+    await channel.send(
+      JSON.stringify({ id, ok: true, value: { ok: true, ...part(args[0].offset) } }),
+    );
+  }
+  await vi.waitFor(() => expect(shown()).toHaveLength(1));
+  expect(shown()[0]).toMatchObject({
+    path: qualify(machine, path),
+    image: { bytes: image.length, dataUrl: `data:image/png;base64,${image.toString('base64')}` },
+  });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(shown()).toHaveLength(1);
   s.transport.close();
 });

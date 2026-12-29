@@ -1,6 +1,17 @@
 /** Base64 and the workbench reply fit in one 256 KiB frame. */
 export const DOWNLOAD_CHUNK_BYTES = 180 * 1024;
 export const DOWNLOAD_READ_AHEAD = 4;
+/** Of the images and PDFs one window opens, together. Beside the parts of its downloads. */
+export const FILE_PARTS_AT_ONCE = 8;
+/** A smaller image or PDF comes whole: in parts it takes a trip more. */
+export const FILE_PARTS_FROM_BYTES = 1024 * 1024;
+
+/** The start of an image or PDF that comes in parts. `readFileChunk` brings the rest. */
+export interface FirstPart {
+  version: string;
+  size: number;
+  base64: string;
+}
 
 export interface DownloadChunk {
   path: string;

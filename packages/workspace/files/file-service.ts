@@ -8,7 +8,7 @@ import type { DiffBase, DiffScope, DirEntryDTO, FileContentDTO, FileDiffDTO } fr
 import { endWait, inTurn, moveNew, TakenError, waitingIn } from '../workbench/place-new';
 import { isBinary } from './content-search';
 import { FILE_GONE } from './file-gone';
-import { imageMime, mediaKindForPath, pdfKindForPath } from './media-kind';
+import { imageMime, MAX_PDF_BYTES, mediaKindForPath, pdfKindForPath } from './media-kind';
 import { isOnItsWay } from './on-its-way';
 import { type Opener, openRegular, openResolved, readRegular } from './open-regular';
 import { isInsideRoot, validateWrite, type WriteOptions, type WriteResult } from './path-guard';
@@ -28,10 +28,6 @@ export const MAX_BYTES = 2 * 1024 * 1024;
 /** Hard cap for image previews: files larger than this return an error notice instead
  *  of a potentially giant base64 payload. */
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
-
-/** Hard cap for PDF previews. Bounds the base64 IPC payload (a PDF is delivered as a
- *  data URL just like an image); over-cap returns the error notice, no data URL. */
-const MAX_PDF_BYTES = 50 * 1024 * 1024;
 
 export function sortEntries(entries: DirEntryDTO[]): DirEntryDTO[] {
   return [...entries].sort((a, b) => {

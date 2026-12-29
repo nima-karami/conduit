@@ -162,6 +162,8 @@ interface Waiting {
   /** Somebody has to hear it when no answer comes. */
   owed: boolean;
   timer?: ReturnType<typeof setTimeout>;
+  /** Something of the answer came, so the time for it starts again. */
+  goesOn(): void;
   /** Ends the wait of the view, or returns what to tell the person instead. */
   fail(code: Parameters<typeof reason>[0]): string | null;
 }
@@ -226,6 +228,17 @@ export function createTransport({
       // Once a person asked, they hear about it when the read fails.
       // A tree that waits for its first list shows why none came, whoever asked for it.
       owed: !again || asked.type === 'readDir' || sentBy(asked) !== 'app' || before?.owed === true,
+      goesOn() {
+        clearTimeout(request.timer);
+        if (!request.owed) return;
+        request.timer = setTimeout(
+          () => {
+            const word = request.fail('timeout');
+            if (word) deliver({ type: 'error', message: word }, machine);
+          },
+          again ? READ_MS : ANSWER_MS,
+        );
+      },
       fail(code) {
         clearTimeout(request.timer);
         if (!again) waiting.delete(key);
@@ -239,24 +252,20 @@ export function createTransport({
         return asked.type === 'readDir' && sentBy(asked) !== 'app' ? why : null;
       },
     };
-    if (request.owed)
-      request.timer = setTimeout(
-        () => {
-          const word = request.fail('timeout');
-          if (word) deliver({ type: 'error', message: word }, machine);
-        },
-        again ? READ_MS : ANSWER_MS,
-      );
+    request.goesOn();
     waiting.set(key, request);
     return request;
+  }
+  function readOf(machine: string, path: string) {
+    const question = awaited({ type: 'readFile', path: qualify(machine, path) });
+    const key = question && qualify(machine, question);
+    return { key, request: key ? waiting.get(key) : undefined };
   }
   /** The machine doesn't answer these any more. When their agent is shown again, they are asked for again. */
   function forgetClosed(machine: string, before: WebviewToHost | undefined, now: string[]) {
     if (before?.type !== 'watchFiles') return;
     for (const path of before.paths) {
-      const question = awaited({ type: 'readFile', path: qualify(machine, path) });
-      const key = question && qualify(machine, question);
-      const request = key ? waiting.get(key) : undefined;
+      const { key, request } = readOf(machine, path);
       if (!key || !request?.owed || now.includes(path)) continue;
       clearTimeout(request.timer);
       waiting.delete(key);
@@ -520,6 +529,7 @@ export function createTransport({
         log,
         left: (message, connection) => left?.(machine, message, connection),
         owner: () => owner?.(machine) ?? false,
+        progress: (path) => readOf(machine, path).request?.goesOn(),
         emit(event) {
           const shown = owner?.(machine) ? event : unobtrusive(event);
           if (shown) emit(qualifyMessage(machine, shown), machine);
