@@ -14,6 +14,7 @@ All notable user-facing changes to Conduit. Format follows
 - If your system's keychain isn't ready when Conduit starts, you are signed in again as soon as it is. Until then Conduit says that it can't read the sign-in. Starting a new sign-in and giving it up no longer deletes the one you had.
 - After your computer wakes, Conduit notices sooner that a connection to other machines has died, and connects again.
 - The load and icons of your machines, and the list of Library changes to approve, no longer stay missing after one request that failed. An agent on a machine that needed an update comes back within five minutes of it.
+- Conduit in the browser now has a **Reload** button when it could not connect. The view you last had open is saved again if saving it failed.
 
 ## [0.85.3] — 2026-12-29
 

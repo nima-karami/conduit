@@ -23,6 +23,16 @@ export async function connectWhenAvailable<T>(
   }
 }
 
+/** Nothing of the app is there yet, so this is plain DOM. */
+export function cannotConnect(element: HTMLElement, reload: () => void) {
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'btn';
+  again.textContent = 'Reload';
+  again.addEventListener('click', reload);
+  element.replaceChildren('Conduit could not connect. ', again);
+}
+
 export function watchChunks() {
   let shown = false;
   function missing() {

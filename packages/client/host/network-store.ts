@@ -1,6 +1,7 @@
 import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
 import type { Directory, Preferences } from '@conduit/protocol/network/directory';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
+import { finality } from '@conduit/protocol/network/result';
 import type {
   PendingLibraryChange,
   pendingLibraryChanges,
@@ -11,6 +12,7 @@ import { heardAccessRequest } from './access-request-events';
 type Source = Pick<NetworkPeer, 'state' | 'onEvent' | 'onState'>;
 type Cache = { load(): Preferences | null; save(prefs: Preferences): void; clear(): void };
 const noLibraryApprovals: readonly PendingLibraryChange[] = [];
+const SAVE_AGAIN_MS = 30_000;
 export function createNetworkStore(
   cloud: CloudCaller,
   thisMachine: string | null = null,
@@ -26,7 +28,10 @@ export function createNetworkStore(
   let approvals: ReturnType<typeof pendingLibraryChanges> | undefined;
   let revision = 0;
   let again: (() => void) | undefined;
-  let saves = Promise.resolve();
+  /** What the person chose and the Cloud doesn't have yet. */
+  let unsaved: Partial<Preferences> | null = null;
+  let saving = false;
+  let saveAgain: ReturnType<typeof setTimeout> | undefined;
   const notify = () => {
     for (const cb of listeners) cb();
   };
@@ -37,6 +42,8 @@ export function createNetworkStore(
     clearTimeout(retry);
     directory = null;
     preferences = null;
+    unsaved = null;
+    clearTimeout(saveAgain);
     if (clearCache) cache?.clear();
     status = 'signed-out';
     notify();
@@ -103,6 +110,7 @@ export function createNetworkStore(
         }
         status = 'online';
         loadApprovals();
+        void save(signal);
       }
       notify();
     }
@@ -136,19 +144,36 @@ export function createNetworkStore(
     );
     await refresh();
   }
+  async function save(signal: AbortSignal) {
+    if (saving) return;
+    saving = true;
+    try {
+      while (unsaved && !signal.aborted) {
+        const change: Partial<Preferences> = unsaved;
+        unsaved = null;
+        const result = await cloud.call('PATCH preferences', { body: change, signal });
+        if (signal.aborted) return;
+        if (result.ok) {
+          preferences = result.value;
+          cache?.save(preferences);
+        } else if (['passing', 'slow'].includes(finality(result.error, 'call'))) {
+          // A newer choice wins.
+          unsaved = { ...change, ...unsaved };
+          clearTimeout(saveAgain);
+          saveAgain = setTimeout(() => void save(signal), SAVE_AGAIN_MS);
+          return notify();
+        }
+        notify();
+      }
+    } finally {
+      saving = false;
+    }
+  }
   function setPreferences(change: Partial<Preferences>) {
     const signal = controller?.signal;
     if (!signal || !preferences) return;
-    saves = saves.then(async () => {
-      if (signal.aborted) return;
-      const result = await cloud.call('PATCH preferences', { body: change, signal });
-      if (signal.aborted) return;
-      if (result.ok) {
-        preferences = result.value;
-        cache?.save(preferences);
-      }
-      notify();
-    });
+    unsaved = { ...unsaved, ...change };
+    void save(signal);
   }
   const store = {
     cloud,

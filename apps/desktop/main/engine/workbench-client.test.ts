@@ -257,6 +257,28 @@ it('comes back by itself when only this connection was lost', async () => {
   expect(t.connections).toHaveLength(2);
 });
 
+it('goes on trying to come back when the first try fails too', async () => {
+  vi.useFakeTimers();
+  try {
+    const t = setup();
+    await t.client.post(1, { type: 'watchFiles', paths: ['/a'] });
+    t.down(new ServerCallError('timeout', 'slow'));
+    t.connections[0].drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    t.up();
+    expect(t.connections).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.connections[1].methods()).toEqual(['workbench.open', 'workbench.post']);
+    t.client.close(1);
+    t.down(gone);
+    t.connections[1].drop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('leaves out an option that was not given, which JSON would turn into null', async () => {
   const t = setup();
   await t.client.change(1, 'writeFile', ['/a', 'text', undefined]);

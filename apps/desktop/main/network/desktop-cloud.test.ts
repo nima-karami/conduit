@@ -126,6 +126,56 @@ it('clears a device revoked while Desktop was closed on the next startup', async
   }
 });
 
+it('asks for one admission when every window needs one at the same moment', async () => {
+  const cloud = await createTestCloud();
+  const device = await cloud.device(cloud.person('Test').id, 'client');
+  const desktop = createDesktopNetwork({
+    origin: cloud.origin,
+    version: '1',
+    system: 'linux',
+    keys: {
+      load: async () => device.keys,
+      clear: vi.fn(),
+      create: vi.fn(),
+      adopt: vi.fn(),
+      discard: vi.fn(),
+    },
+    // It asks for one of its own.
+    connect: () => {
+      throw Error('no connection');
+    },
+    register: () => true,
+    onOpenUrl: () => vi.fn(),
+    open: vi.fn(),
+    focus: vi.fn(),
+    engine: {
+      'network.state': async () => ({ ok: true, value: { state: 'signed_out' } }),
+      'network.adopt': vi.fn(),
+      'network.join': vi.fn(),
+      'network.leave': vi.fn(),
+    },
+  });
+  const requests = vi.spyOn(globalThis, 'fetch');
+  try {
+    await vi.waitFor(() => expect(desktop.status().state).toBe('signed-in'));
+    const ask = () =>
+      Promise.all([1, 2, 3].map(() => desktop.cloud.call('GET directory'))).then((all) =>
+        all.every(({ ok }) => ok),
+      );
+    const admissions = () =>
+      requests.mock.calls.filter(([url]) => String(url).endsWith('/v2/admissions')).length;
+    expect(await ask()).toBe(true);
+    expect(admissions()).toBe(1);
+    cloud.endAdmissions(device.id);
+    expect(await ask()).toBe(true);
+    expect(admissions()).toBe(2);
+  } finally {
+    requests.mockRestore();
+    await desktop.close();
+    await cloud.close();
+  }
+});
+
 it.each(['restore', 'retry', 'admission', 'invalid', 'backoff'])(
   'handles Desktop reconnect during %s',
   async (mode) => {
