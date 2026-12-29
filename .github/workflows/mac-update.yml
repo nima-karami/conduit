@@ -37,6 +37,7 @@ on:
       - 'tools/release/mac-signing-cert.mjs'
       - 'tools/release/mac-test-build.mjs'
       - 'packages/client/release-notes/update-card.tsx'
+      - 'packages/node-support/start-process.ts'
       - 'packages/workspace/contracts/version-order.ts'
       - 'packages/workspace/workbench/changelog.ts'
 
