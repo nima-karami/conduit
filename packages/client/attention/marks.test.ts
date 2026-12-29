@@ -490,6 +490,51 @@ describe('who is offered what', () => {
 });
 
 describe('pending marks', () => {
+  it.each([false, true])(
+    'keeps a replacement notice when the pending machine is offline: %s',
+    async (offline) => {
+      const t = await load();
+      const notice = (id: string, at: number) =>
+        item(THERE, 't1', { id: qualify(THERE, id), reason: 'unsent-notice', at: iso(at) });
+      const unchanged = notice('unchanged', AT);
+      const original = stateOf(THERE, {
+        threads: [],
+        attention: [notice('replaced', AT), unchanged],
+      });
+      const replacement = notice('replaced', AT + 1);
+      const updated = stateOf(THERE, { threads: [], attention: [replacement, unchanged] });
+      say(original, THERE);
+      if (offline) t.machines.machineStatus(THERE, 'offline');
+      t.marks.markAllRead();
+      expect(t.state()?.attention).toEqual([]);
+      if (offline) {
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(calls('mcp:dismissItems')).toEqual([]);
+      }
+      say(updated, THERE);
+      if (!offline) await vi.advanceTimersByTimeAsync(5000);
+      expect(t.state()?.attention).toEqual([replacement]);
+      expect(calls('mcp:dismissItems')).toEqual([
+        { type: 'mcp:dismissItems', itemIds: [unchanged.id] },
+      ]);
+    },
+  );
+
+  it('keeps ambiguous counts until the machine identifies which thread was marked', async () => {
+    const t = await load();
+    const state = stateOf(null, {
+      threads: [thread(null, 't1'), thread(null, 't2')],
+      attention: [item(null, 't2')],
+    });
+    state.state.youUnread = 4;
+    state.state.youUnreadByThread[0].count = 3;
+    say(state);
+    t.marks.markAllRead();
+    expect(t.unread()).toEqual(['t1']);
+    expect(t.state()?.youUnread).toBe(4);
+    expect(t.state()?.youUnreadByThread.map((entry) => entry.count)).toEqual([3, 1]);
+  });
+
   it.each(['older engine', 'guest'])(
     'releases all rows without sending when a machine returns as %s',
     async (machine) => {

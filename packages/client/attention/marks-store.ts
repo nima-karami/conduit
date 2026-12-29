@@ -84,20 +84,16 @@ export function markedState<T extends McpUiState>(state: T, { threads, items }: 
     (t) =>
       t.unreadForYou && !protectedIds.has(t.threadId) && covered(threads, t.threadId, t.lastAt),
   );
-  // The counts by thread name no thread, only who is in it.
+  // The counts name only the participants, so shared participant lists are ambiguous.
   const byThread = [...state.youUnreadByThread];
   let unread = state.youUnread;
   for (const thread of read) {
-    const at = byThread.findIndex(
-      (entry) =>
-        entry.count > 0 &&
-        entry.urgent === 0 &&
-        entry.participants.join() === thread.participants.join(),
-    );
-    const entry = byThread[at];
-    if (!entry) continue;
-    unread -= entry.count - entry.urgent;
-    byThread[at] = { ...entry, count: entry.urgent };
+    const participants = thread.participants.join();
+    const matches = byThread.filter((entry) => entry.participants.join() === participants);
+    const [entry] = matches;
+    if (matches.length !== 1 || !entry || entry.urgent > 0 || entry.count === 0) continue;
+    unread -= entry.count;
+    byThread[byThread.indexOf(entry)] = { ...entry, count: 0 };
   }
   return {
     ...state,

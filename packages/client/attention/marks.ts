@@ -139,7 +139,11 @@ function sendPart(batch: Batch, part: Part, requiresQuiet: boolean) {
   const needs = state && protectedThreads(state);
   if (state) {
     for (const item of state.attention) {
-      if (item.urgent || (item.threadId !== null && needs?.has(item.threadId)))
+      if (
+        Date.parse(item.at) > (part.items.get(item.id) ?? Infinity) ||
+        item.urgent ||
+        (item.threadId !== null && needs?.has(item.threadId))
+      )
         part.items.delete(item.id);
     }
   }
