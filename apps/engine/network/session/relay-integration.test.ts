@@ -64,6 +64,8 @@ async function setUp(onTestFinished: TestContext['onTestFinished']) {
       desk: createDesk(),
       here: vi.fn(),
       ended: async () => null,
+      running: () => null,
+      onOutput: () => () => {},
       observe: async () => ({ firstPaint: machine, size: { cols: 80, rows: 24 }, close: vi.fn() }),
       agents: () => [],
       remoteAsks: () => 0,

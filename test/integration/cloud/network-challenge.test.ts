@@ -106,6 +106,8 @@ it.each(['desktop', 'browser', 'engine'])(
         version: '1',
         sizeOwner,
         ended: async () => null,
+        running: () => null,
+        onOutput: () => () => {},
         observe: vi.fn(),
         input: vi.fn(),
         here: vi.fn(),

@@ -359,6 +359,8 @@ it.each(['revision', 'cloud-loss', 'remote-off'] as const)(
         after: () => () => {},
       }),
       ended: async () => null,
+      running: () => null,
+      onOutput: () => () => {},
       observe: async () => ({ firstPaint: 'ready', size: { cols: 80, rows: 24 }, close: detached }),
     });
     onTestFinished(() => terminal.close());
