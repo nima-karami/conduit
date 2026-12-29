@@ -89,6 +89,19 @@ const MAX_LINE_TEXT = 300;
  */
 const MAX_EXEC_PER_LINE = 10_000;
 
+/** Characters of the include list, and of the exclude list, that one search takes. */
+export const SEARCH_PATTERNS_MAX = 4096;
+/** Characters of search text that one search takes: what still fits in one message to a machine. */
+export const SEARCH_TEXT_MAX = 256 * 1024;
+
+/** Why this query is too long to search for, in words for the person; nothing when it is not. */
+export function tooLong({ text, include = '', exclude = '' }: SearchQuery): string | undefined {
+  const up = (max: number) => `Use up to ${max.toLocaleString('en-US')} characters`;
+  if (text.length > SEARCH_TEXT_MAX) return `The search text is too long. ${up(SEARCH_TEXT_MAX)}.`;
+  if (include.length > SEARCH_PATTERNS_MAX || exclude.length > SEARCH_PATTERNS_MAX)
+    return `The include or exclude list is too long. ${up(SEARCH_PATTERNS_MAX)} each.`;
+}
+
 export interface SearchQuery {
   text: string;
   matchCase?: boolean;
@@ -140,33 +153,84 @@ export function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Translate a single glob (`*` = any run incl. `/`, `?` = one char) into an anchored
- * RegExp matched against a forward-slash, project-relative path. All other regex
- * metacharacters are escaped so a glob can never inject a pattern.
- */
-export function globToRegExp(glob: string): RegExp {
-  let out = '';
-  for (const ch of glob.trim()) {
-    if (ch === '*') out += '.*';
-    else if (ch === '?') out += '.';
-    else out += escapeRegExp(ch);
-  }
-  return new RegExp(`^${out}$`);
+const isLineBreak = (ch: string) =>
+  ch === '\n' || ch === '\r' || ch === '\u2028' || ch === '\u2029';
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+export interface GlobMatcher {
+  test(path: string): boolean;
 }
 
-/** Parse comma-separated globs into RegExps (blank entries dropped). */
-export function parseGlobs(spec: string | undefined): RegExp[] {
+/** One character at a time, for what `partsMatch` can't answer: a `?`, or a path with a line break. */
+function wildcardMatch(pattern: string, path: string): boolean {
+  let p = 0;
+  let i = 0;
+  // Only the last `*` is ever widened: what comes before it is already matched as early as it can be.
+  let star = -1;
+  let taken = 0;
+  while (i < path.length) {
+    const want = pattern[p];
+    if (want === '*') {
+      star = p++;
+      taken = i;
+    } else if (want === path[i] || (want === '?' && !isLineBreak(path[i]))) {
+      p++;
+      i++;
+    } else if (star >= 0 && !isLineBreak(path[taken])) {
+      p = star + 1;
+      i = ++taken;
+    } else return false;
+  }
+  while (pattern[p] === '*') p++;
+  return p === pattern.length;
+}
+
+/** The fixed texts between the `*`s, found in order with the string's own search, which is fast over many paths. */
+function partsMatch(parts: readonly string[], path: string): boolean {
+  const head = parts[0];
+  const tail = parts[parts.length - 1];
+  const end = path.length - tail.length;
+  if (end < head.length || !path.endsWith(tail) || !path.startsWith(head)) return false;
+  let at = head.length;
+  for (let n = 1; n < parts.length - 1; n++) {
+    const found = path.indexOf(parts[n], at);
+    if (found < 0 || found + parts[n].length > end) return false;
+    at = found + parts[n].length;
+  }
+  return true;
+}
+
+/**
+ * A matcher for one glob over a whole forward-slash, project-relative path: `*` is any run, `/` included, `?` is one
+ * character, neither takes a line break, and everything else is itself. Matched by hand and not by an expression, so
+ * that the time follows the length of the pattern and the path: this runs on the engine's loop.
+ */
+export function globMatcher(glob: string): GlobMatcher {
+  const pattern = glob.trim();
+  const parts = pattern
+    .split('*')
+    .filter((part, n, all) => part || n === 0 || n === all.length - 1);
+  if (pattern.includes('?')) return { test: (path) => wildcardMatch(pattern, path) };
+  if (parts.length === 1) return { test: (path) => path === pattern };
+  // `partsMatch` lets a `*` take a line break, so it never refuses a path that matches: only its yes is looked at again.
+  return {
+    test: (path) =>
+      partsMatch(parts, path) && (!LINE_BREAK.test(path) || wildcardMatch(pattern, path)),
+  };
+}
+
+/** Parse comma-separated globs into matchers (blank entries dropped). */
+export function parseGlobs(spec: string | undefined): GlobMatcher[] {
   if (!spec) return [];
   return spec
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-    .map(globToRegExp);
+    .map(globMatcher);
 }
 
 /** Does `rel` pass the include/exclude filter? Include empty = include all. */
-export function pathPasses(rel: string, includes: RegExp[], excludes: RegExp[]): boolean {
+export function pathPasses(rel: string, includes: GlobMatcher[], excludes: GlobMatcher[]): boolean {
   if (excludes.some((re) => re.test(rel))) return false;
   if (includes.length > 0 && !includes.some((re) => re.test(rel))) return false;
   return true;

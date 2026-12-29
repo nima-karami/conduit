@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Searching in Files with include or exclude patterns stays fast, whatever the pattern.
+
 ## [0.85.3] — 2026-12-29
 
 ### Added

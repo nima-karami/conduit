@@ -5,7 +5,7 @@ import {
   buildMatcher,
   type ContentSearchDeps,
   type Dirent,
-  globToRegExp,
+  globMatcher,
   isStaleResponse,
   noResultsMessage,
   parseGlobs,
@@ -74,20 +74,51 @@ describe('buildMatcher — regex mode', () => {
   });
 });
 
-describe('globToRegExp', () => {
+describe('globMatcher', () => {
   it('* matches any run including slashes', () => {
-    expect(globToRegExp('*.ts').test('src/a.ts')).toBe(true);
-    expect(globToRegExp('src/*').test('src/deep/a.ts')).toBe(true);
+    expect(globMatcher('*.ts').test('src/a.ts')).toBe(true);
+    expect(globMatcher('src/*').test('src/deep/a.ts')).toBe(true);
   });
 
   it('? matches exactly one char', () => {
-    expect(globToRegExp('a?.ts').test('ab.ts')).toBe(true);
-    expect(globToRegExp('a?.ts').test('abc.ts')).toBe(false);
+    expect(globMatcher('a?.ts').test('ab.ts')).toBe(true);
+    expect(globMatcher('a?.ts').test('abc.ts')).toBe(false);
   });
 
   it('escapes regex metachars so a glob cannot inject a pattern', () => {
-    expect(globToRegExp('a.b').test('a.b')).toBe(true);
-    expect(globToRegExp('a.b').test('axb')).toBe(false);
+    expect(globMatcher('a.b').test('a.b')).toBe(true);
+    expect(globMatcher('a.b').test('axb')).toBe(false);
+  });
+});
+
+describe('globMatcher', () => {
+  it.each([
+    ['', '', true],
+    ['', 'a', false],
+    ['*', '', true],
+    ['**/*.ts', 'src/deep/a.ts', true],
+    ['**/*.ts', 'a.ts', false],
+    ['src/**', 'src/', true],
+    ['*a*a*b', 'aaab', true],
+    ['*a*a*b', 'ab', false],
+    ['a*a', 'a', false],
+    ['*.ts', 'a.TS', false],
+    ['a(1)+[x].ts', 'a(1)+[x].ts', true],
+    ['a?b', 'a\nb', false],
+    ['a*b', 'a\u2028b', false],
+    ['a*', 'ab\n', false],
+    ['*\n*', 'a\nb', true],
+  ])('reads %j over %j as %s', (glob, path, matches) => {
+    expect(globMatcher(glob).test(path)).toBe(matches);
+  });
+
+  it('answers a long pattern on a long path soon', () => {
+    const path = 'part-'.repeat(60);
+    const start = performance.now();
+    expect(globMatcher(`${'*part-'.repeat(30)}*`).test(path)).toBe(true);
+    expect(globMatcher(`${'*part-'.repeat(30)}*.ts`).test(path)).toBe(false);
+    expect(globMatcher(`${'*part?'.repeat(30)}*.ts`).test(path)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 
