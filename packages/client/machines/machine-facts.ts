@@ -31,6 +31,8 @@ function createFacts(network: NetworkStore) {
   let soon = SOON_TIMES;
   /** An old Cloud refuses the route: don't ask again until a screen is opened or the connection changes. */
   let refused = false;
+  /** The last request got no answer, which can pass. */
+  let failed = false;
   let status = network.status();
   /** Moves with a change made here, which an answer already on its way doesn't have. */
   let revision = 0;
@@ -71,6 +73,7 @@ function createFacts(network: NetworkStore) {
     asked = null;
     answered = false;
     refused = false;
+    failed = false;
     put(NONE);
   };
 
@@ -86,22 +89,27 @@ function createFacts(network: NetworkStore) {
       asking = null;
       if (sent !== revision) asked = null;
       else {
+        // An old Cloud doesn't know the route. Anything else can pass.
+        refused =
+          !answer.ok && !answered && (answer.error === 'not_found' || answer.error === 'invalid');
+        failed = !answer.ok && !refused;
         if (answer.ok) {
           answered = true;
           clearTimeout(expiry);
           expiry = setTimeout(expire, KEEP_LOAD_MS);
           put(new Map(answer.value.machines.map((one) => [one.id, one])));
           if (answer.value.machines.every(({ load, id }) => load || !online(id))) soon = 0;
-        } else if (!answered) refused = true;
-        if (watchers && !refused && !hidden()) {
+        }
+        if ((watchers || failed) && !refused && !hidden()) {
           next = setTimeout(
             () => {
               next = undefined;
+              if (failed) asked = null;
               sync();
             },
-            soon > 0 ? SOON_MS : POLL_MS,
+            soon > 0 && !failed ? SOON_MS : POLL_MS,
           );
-          soon--;
+          if (!failed) soon--;
         }
       }
       sync();
@@ -111,8 +119,12 @@ function createFacts(network: NetworkStore) {
   const sync = () => {
     if (network.status() !== status) {
       status = network.status();
-      if (refused) asked = null;
+      if (refused || failed) {
+        pause();
+        asked = null;
+      }
       refused = false;
+      failed = false;
     }
     if (status === 'signed-out') return forget();
     const directory = network.directory();

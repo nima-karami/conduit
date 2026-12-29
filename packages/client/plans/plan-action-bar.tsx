@@ -1,5 +1,6 @@
 import type { JSX as ReactJSX } from 'react';
 import { useId } from 'react';
+import { IconWorking } from '../loading/loading';
 import { handoffLabel } from '../review/review-handoff';
 
 export type PlanSaveState = 'saved' | 'pending' | 'saving' | 'failed' | 'readonly';
@@ -45,6 +46,8 @@ export function PlanActionBar({
   onRetrySave,
 }: PlanActionBarProps): ReactJSX.Element {
   const blockedId = useId();
+  const phase = savePhase(saveState);
+  const busy = phase === 'pending' || phase === 'saving';
   const handoff = handoffLabel(pending, live);
   const sendLabel = pending === 0 && live ? 'Nothing to send' : handoff.label;
   const sendDisabled = handoff.disabled || sendBlockedReason !== null || saveState === 'failed';
@@ -52,7 +55,8 @@ export function PlanActionBar({
 
   return (
     <div className="plan__actionbar" role="toolbar" aria-label="Plan actions">
-      <span className="plan__save" data-plan-save={savePhase(saveState)}>
+      <span className="plan__save drop-line" data-plan-save={phase} aria-busy={busy || undefined}>
+        {busy && <IconWorking size={12} />}
         {SAVE_TEXT[saveState]}
       </span>
       {saveState === 'failed' && (

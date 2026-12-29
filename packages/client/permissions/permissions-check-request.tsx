@@ -6,6 +6,7 @@ import type {
 } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useId, useRef, useState } from 'react';
 import { SelectField } from '../components/select-field';
+import { IconWorking } from '../loading/loading';
 
 export interface CheckRequestSession {
   id: string;
@@ -156,9 +157,11 @@ export function PermissionsCheckRequest({
           type="button"
           className="btn btn--sm"
           disabled={!canCheck || pending}
+          aria-busy={pending || undefined}
           onClick={() => void check()}
         >
-          {pending ? 'Checking…' : 'Check request'}
+          {pending && <IconWorking size={12} />}
+          Check request
         </button>
       </div>
       <div role="status" aria-live="polite">

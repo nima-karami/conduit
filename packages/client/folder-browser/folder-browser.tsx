@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { isDesktop, personAsks } from '../bridge';
 import { IconSearch, IconWarning } from '../icons';
+import { Waiting } from '../loading/loading';
 import { MachineMark } from '../machines/machine-mark';
 import './folder-browser.css';
 import { FOLDER_STR } from './folder-browser-strings';
@@ -24,7 +25,6 @@ import { useFolderSearch } from './use-folder-search';
 
 const FIND_PAUSE_MS = 800;
 const PAGE_ROWS = 10;
-const SKELETON_ROWS = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
 
 export interface BrowsedMachine {
   id: string;
@@ -387,10 +387,9 @@ export function FolderBrowser({
             onVisible={onVisible}
           />
           {(waiting || !listing) && !offline && (
-            <div className="fb-skeleton" aria-hidden>
-              {SKELETON_ROWS.map((row) => (
-                <span key={row} />
-              ))}
+            // Hidden from readers: the status line below says it.
+            <div className="fb__wait" aria-hidden>
+              <Waiting kind="folders" label={FOLDER_STR.loading} />
             </div>
           )}
           {empty && <p className="fb__empty">{empty}</p>}

@@ -2,7 +2,7 @@ import { agentIconKindFromText, resolveAgentIcon } from '@conduit/workspace/agen
 import { needsSetup } from '@conduit/workspace/conduit-mcp/install-types';
 import { type Handle, HUMAN_HANDLE } from '@conduit/workspace/conduit-mcp/types';
 import type { McpThreadSummary, McpUiState } from '@conduit/workspace/conduit-mcp/ui-types';
-import type { ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import type { SpaceSelection } from '@conduit/workspace/sidebar-state';
 import type { Session } from '@conduit/workspace/types';
 import { Bot, Mail } from 'lucide-react';
@@ -14,8 +14,8 @@ import { isBrowserShell, mcpInstallStatus, onMcpInstallChanged } from '../bridge
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
 import { IconChevron, IconClose, IconPlus, IconWarning } from '../icons';
+import { Loading } from '../loading/loading';
 import { log } from '../log';
-import { Loading } from '../motion/loading';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { relativeTime } from '../relative-time';
 import { MCP_STR } from './conduit-mcp-strings';
@@ -34,6 +34,7 @@ import { MessageThread } from './message-thread';
 import { type MessagesFilter, NO_AGENT, scopeMessageThreads } from './messages-scope';
 import type { MailReceipt, QueuePersonMail } from './person-mail-status';
 import type { ConduitMcpApi } from './use-conduit-mcp';
+import '../components/loading-places.css';
 
 export interface MessagesPaneProps {
   api: ConduitMcpApi;
@@ -44,6 +45,8 @@ export interface MessagesPaneProps {
   dismissMailReceipt?(id: string): void;
   /** Undefined until the picked agent's machine reports. Null is the explicit unfiltered scope. */
   filterHandle: MessagesFilter | undefined;
+  /** The picked agent's machine while it can't report. */
+  offlineMachine?: string;
   onFilterHandleChange(handle: Handle | null): void;
   onOpenSettings(): void;
   initialThreadId: string | null;
@@ -55,7 +58,6 @@ export interface MessagesPaneProps {
 
 /** §10: one summary per 5 s at most, so a burst of agent traffic is one announcement. */
 const ANNOUNCE_EVERY_MS = 5_000;
-const SKELETON_ROWS = 4;
 const ZWSP = String.fromCharCode(0x200b);
 const STAMP = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -116,7 +118,7 @@ function ThreadRow({
 }: {
   t: McpThreadSummary;
   who: string;
-  icon: ResolvedSessionIcon;
+  icon: SessionIconKind;
   /** Absent once the other agent's session is gone. */
   state?: MarkState;
   id: string;
@@ -222,10 +224,7 @@ export function MessagesPane(props: MessagesPaneProps) {
   const announcement = useNewMessageAnnouncer(state);
   const idle = nothingToLoad(props);
   return (
-    <div
-      className="mcpmsg"
-      aria-busy={(!idle && (resolvingAgent || !state || state.loading)) || undefined}
-    >
+    <div className="mcpmsg">
       <MessagesView {...props} idle={idle} />
       {!resolvingAgent && !props.initialThreadId && Boolean(props.mailReceipts?.length) && (
         <ul className="mcpmsg-mail" aria-label="Message delivery">
@@ -277,6 +276,7 @@ function MessagesView({
   spaceName,
   selectedAgentHandle,
   idle,
+  offlineMachine,
 }: MessagesPaneProps & { idle: boolean }) {
   const { state } = api;
   const display = useDisplayHandle();
@@ -329,7 +329,14 @@ function MessagesView({
     else if (target === 'new-message') newMessageRef.current?.focus();
   }, [view]);
 
-  if (filterHandle === undefined) return null;
+  // The same element as around the list, so that the list is uncovered from these shapes.
+  const waiting = (
+    <Loading ready={false} kind="rows" label="Loading messages">
+      {null}
+    </Loading>
+  );
+  if (filterHandle === undefined)
+    return offlineMachine ? <EmptyState title={MCP_STR.offline(offlineMachine)} /> : waiting;
   const activeHandle = filterHandle === NO_AGENT ? null : filterHandle;
 
   const localTargets =
@@ -376,14 +383,7 @@ function MessagesView({
     return <div className="mcpmsg__bar">{newMessage}</div>;
   if (idle) return null;
 
-  // The same element as around the list, so that the list is uncovered from these shapes.
-  if (!state || state.loading) {
-    return (
-      <Loading ready={false} rows={SKELETON_ROWS}>
-        {null}
-      </Loading>
-    );
-  }
+  if (!state || state.loading) return waiting;
   if (!state.enabled) {
     return (
       <EmptyState
@@ -477,11 +477,11 @@ function MessagesView({
     return session && markStateOf(session);
   };
   // No agent definitions here: the handle names the CLI, and a title-detected app covers the rest.
-  const iconOf = (handle: Handle): ResolvedSessionIcon => {
+  const iconOf = (handle: Handle): SessionIconKind => {
     const session = sessionOf(handle);
     return session
       ? resolveAgentIcon({ session, agents: [], handle })
-      : { type: 'kind', kind: agentIconKindFromText(handle) ?? 'agent' };
+      : (agentIconKindFromText(handle) ?? 'agent');
   };
   const openThread = (t: McpThreadSummary) => setView({ t: 'thread', threadId: t.threadId });
   const optionId = (i: number) => `${baseId}-opt-${i}`;
@@ -650,10 +650,10 @@ function MessagesView({
   }
 
   return (
-    <>
+    <Loading ready kind="rows" label="Loading messages">
       <div className="mcpmsg__scroll">{body}</div>
       {toolbar}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
-    </>
+    </Loading>
   );
 }

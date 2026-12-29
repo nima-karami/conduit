@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
+import { finishScenario, logicalLines, phase, pollUntil, showsText } from '../../harness.mjs';
 import { pathWith } from '../../helpers/conduit-mcp-helpers.mjs';
 import { openMachine, runningAgent } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
@@ -134,8 +134,7 @@ async function privacy({ guest, card, peer, remote, bName, page }) {
   }, 15000);
   assert(id, 'Setup should open on the second machine');
   const command = process.platform === 'win32' ? 'codex.cmd login' : 'codex login';
-  const shows = async (text) => (await logicalLines(page, id))?.some((line) => line.includes(text));
-  const hasCommand = () => shows(command);
+  const hasCommand = () => showsText(page, id, command);
   assert(await pollUntil(hasCommand, 15000), 'Missing sign-in command');
   await checkGuest();
   phase('verify a later session reaches the guest while setup stays private');
@@ -159,7 +158,7 @@ async function privacy({ guest, card, peer, remote, bName, page }) {
   await page.locator('.terminal-grid-scroll:visible .xterm').click();
   await page.keyboard.press('Enter');
   assert(
-    await pollUntil(() => shows('stand-in signed in'), 15000),
+    await pollUntil(() => showsText(page, id, 'stand-in signed in'), 15000),
     'The setup terminal did not find the program',
   );
 }

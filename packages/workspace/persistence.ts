@@ -121,6 +121,8 @@ export function parseSessions(blob: string | undefined): SessionsParse {
       finishedMessage: _finishedMessage,
       namingUnavailableReason: _namingUnavailableReason,
       startedNewConversation: _startedNewConversation,
+      // The icon a person could choose until 0.85: ignored, so the next save drops it.
+      iconOverride: _iconOverride,
       ...rest
     } = entry as Record<string, unknown>;
     const legacy = !nonEmpty(rawHome);

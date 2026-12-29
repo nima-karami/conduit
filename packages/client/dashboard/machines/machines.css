@@ -237,9 +237,6 @@ button.machine-row__icon:hover {
 .machine__facts:focus {
   outline: none;
 }
-.machine__loading {
-  min-height: 38px;
-}
 .machine__not-updated {
   display: flex;
   flex-wrap: wrap;

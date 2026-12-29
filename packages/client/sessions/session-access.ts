@@ -6,6 +6,7 @@ export interface RemoteSession {
   level: SessionEntry['access'];
   machine: string;
   owner: string;
+  offline?: boolean;
 }
 
 export type RemoteOf = (id: string) => RemoteSession | undefined;
@@ -21,10 +22,12 @@ export function remoteSessionLookup(directory: Directory | null): RemoteOf {
     const session = sessions.get(sessionId);
     const level =
       session?.access ?? (machine && machine.access !== 'locked' ? machine.access : 'view');
+    const device = sessionMachine(machine, session);
     return {
       level,
-      machine: sessionMachine(machine, session).name ?? 'another machine',
+      machine: device.name ?? 'another machine',
       owner: machine ? (people.get(machine.owner) ?? '') : '',
+      offline: device.online === false,
     };
   };
 }

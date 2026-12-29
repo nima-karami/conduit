@@ -9,9 +9,9 @@ import {
 import { signJws } from '@conduit/protocol/network/verify';
 import type { LocalNetworkCalls } from '@conduit/workspace/contracts/local-network';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createDesktopKeys } from './desktop-keys';
+import { createDesktopKeys, IdentityStorageUnavailable } from './desktop-keys';
 import { parseProtocolLink } from './protocol-link';
-import { createSignIn, IdentityStorageUnavailable } from './sign-in';
+import { createSignIn } from './sign-in';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -332,4 +332,33 @@ it.each<[string, Local, string]>([
 ])('refuses a computer that is %s with %s', async (_, local, code) => {
   const { session } = setup(local);
   await expect(session.start()).rejects.toMatchObject({ code });
+});
+
+it('a sign-in that is given up or fails leaves the key it could not read', async () => {
+  for (const end of ['cancelled', 'failed'] as const) {
+    const { session, keys, link, fetch } = setup();
+    vi.spyOn(keys, 'load').mockRejectedValue(new IdentityStorageUnavailable());
+    const clear = vi.spyOn(keys, 'clear');
+    const discard = vi.spyOn(keys, 'discard');
+    await session.start();
+    expect(session.state()).toBe('waiting');
+    if (end === 'failed') {
+      // Not a wrong code, which may be typed again.
+      fetch.mockImplementation(async () => Response.json({ ok: false, error: 'conflict' }));
+      await expect(session.link(link)).rejects.toThrow();
+    } else await session.cancel();
+    expect(session.state()).toBe('signed-out');
+    expect(discard).toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+  }
+});
+it('signs out while the key cannot be read', async () => {
+  const { session, keys } = setup();
+  await keys.adopt(crypto.randomUUID(), await keys.create('client'));
+  await session.restore();
+  vi.spyOn(keys, 'load').mockRejectedValue(new IdentityStorageUnavailable());
+  const clear = vi.spyOn(keys, 'clear');
+  await session.signOut().catch(() => {});
+  expect(session.state()).toBe('signed-out');
+  expect(clear).toHaveBeenCalledOnce();
 });

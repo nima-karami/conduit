@@ -56,7 +56,7 @@ const radiusOf = (element: Element) =>
   Number.parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
 
 /** They may sit inside the loading wrapper, which has no box once the content stands. */
-const CHILDREN = ':scope > *, :scope > .loading > .loading__content > *';
+const CHILDREN = ':scope > *, :scope > .still-water > .still-water__content > *';
 
 let removals = 0;
 

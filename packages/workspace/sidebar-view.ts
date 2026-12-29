@@ -1,4 +1,4 @@
-import type { ResolvedSessionIcon } from './sessions/session-icon';
+import type { SessionIconKind } from './sessions/session-icon';
 import type { Session } from './types';
 
 /**
@@ -112,12 +112,9 @@ export function hasAgentFilters(v: AgentsView): boolean {
   return v.runningOnly || v.needsYou || v.kinds.length > 0 || v.machines.length > 0;
 }
 
-/** Claude, Codex and Cursor have their own chips; a custom icon or any other mark is Other. */
-export function agentKindOf(icon: ResolvedSessionIcon): AgentKind {
-  if (icon.type !== 'kind') return 'other';
-  return icon.kind === 'claude' || icon.kind === 'codex' || icon.kind === 'cursor'
-    ? icon.kind
-    : 'other';
+/** Claude, Codex and Cursor have their own chips; any other mark is Other. */
+export function agentKindOf(icon: SessionIconKind): AgentKind {
+  return icon === 'claude' || icon === 'codex' || icon === 'cursor' ? icon : 'other';
 }
 
 export function toggleKind(kinds: readonly AgentKind[], kind: AgentKind): AgentKind[] {

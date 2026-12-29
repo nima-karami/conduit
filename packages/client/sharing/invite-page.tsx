@@ -9,6 +9,7 @@ import { roleIn } from './access';
 import { IconMachine, LevelIcon } from './resource-glyph';
 import { JOIN_STR as STR } from './sharing-strings';
 import './sharing.css';
+import { IconWorking } from '../loading/loading';
 
 export function InvitePage() {
   const [token] = useState(() => location.pathname.split('/')[2]);
@@ -53,7 +54,7 @@ export function JoinNetwork({
   );
   const { value: invite, error, retry } = useLoaded(load);
   const [step, setStep] = useState<Step | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'join' | 'decline' | null>(null);
   const [failure, setFailure] = useState<NetworkErrorCode | null>(null);
   /** The networks they were in before the first Join. */
   const before = useRef<ReadonlySet<string> | null>(null);
@@ -61,10 +62,19 @@ export function JoinNetwork({
   // One answer for every invite that is over: the Cloud keeps nothing about it to tell them apart.
   const over = (why: NetworkErrorCode | null) =>
     why === 'expired' || why === 'not_found' || why === 'invalid';
+  // Somebody signed out would only be asked to sign in.
+  const leave = status !== 'signed-out' && (
+    <div className="entry__actions">
+      <button type="button" className="btn btn--page" onClick={open}>
+        {STR.open}
+      </button>
+    </div>
+  );
   if (over(error) || over(failure))
     return (
       <EntryPage title={STR.over}>
         <p>{STR.askNew}</p>
+        {leave}
       </EntryPage>
     );
   if (!invite) return <EntryWaiting error={error} retry={retry} own={{}} />;
@@ -97,14 +107,14 @@ export function JoinNetwork({
       answered?.();
       return setStep({ at: 'declined' });
     }
-    setBusy(true);
+    setBusy(accept ? 'join' : 'decline');
     setFailure(null);
     if (accept && before.current === null) {
       const now = directory
         ? { ok: true as const, value: directory }
         : await cloud.call('GET directory');
       if (!now.ok) {
-        setBusy(false);
+        setBusy(null);
         return setFailure(now.error);
       }
       before.current = new Set(now.value.networks.map(({ id }) => id));
@@ -114,7 +124,7 @@ export function JoinNetwork({
       body: { accept },
     });
     if (!done.ok) {
-      setBusy(false);
+      setBusy(null);
       return setFailure(done.error);
     }
     answered?.();
@@ -127,11 +137,17 @@ export function JoinNetwork({
 
   const tab = STR.tab(invite.network);
   if (step?.at === 'bring') return <BringMachines {...step} tab={invite.network} open={open} />;
-  if (step?.at === 'declined') return <EntryPage title={STR.declined} tab={tab} />;
+  if (step?.at === 'declined')
+    return (
+      <EntryPage title={STR.declined} tab={tab}>
+        {leave}
+      </EntryPage>
+    );
   if (step?.at === 'waiting')
     return (
       <EntryPage title={STR.waiting(invite.by.name)} tab={tab}>
         <p>{STR.waitingWhy(invite.by.name)}</p>
+        {leave}
       </EntryPage>
     );
   if (step?.at === 'already')
@@ -178,18 +194,22 @@ export function JoinNetwork({
           <button
             type="button"
             className="btn btn--primary btn--page"
-            disabled={busy || status === 'loading'}
+            disabled={busy !== null || status === 'loading'}
+            aria-busy={busy === 'join' || undefined}
             onClick={() => void answer(true)}
           >
+            {busy === 'join' && <IconWorking />}
             {STR.join}
           </button>
         )}
         <button
           type="button"
           className="btn btn--page"
-          disabled={busy || status === 'loading'}
+          disabled={busy !== null || status === 'loading'}
+          aria-busy={busy === 'decline' || undefined}
           onClick={() => void answer(false)}
         >
+          {busy === 'decline' && <IconWorking />}
           {STR.decline}
         </button>
       </div>
@@ -247,8 +267,10 @@ function BringMachines({
           type="button"
           className="btn btn--primary btn--page"
           disabled={busy || picked.length === 0}
+          aria-busy={busy || undefined}
           onClick={() => void bring()}
         >
+          {busy && <IconWorking />}
           {STR.bring}
         </button>
         <button type="button" className="btn btn--page" disabled={busy} onClick={open}>

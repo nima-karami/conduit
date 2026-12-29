@@ -16,6 +16,19 @@ const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' 
 export const compareCells = (a: string, b: string): number =>
   a && b ? names.compare(a, b) : Number(!a) - Number(!b);
 
+/** The columns' own sort as the header's menu takes it: picking the sorted one again turns it round. */
+export const sortChoice = <C extends string>(
+  columns: readonly C[],
+  labels: Record<C, string>,
+  sort: TableSort<C>,
+  change: (sort: TableSort<C>) => void,
+) => ({
+  value: sort.column,
+  options: columns.map((value) => ({ value, label: labels[value] })),
+  pick: (value: string) =>
+    change({ column: value as C, reversed: value === sort.column && !sort.reversed }),
+});
+
 /** The columns a person ticks on and off, as the header's menu takes them. */
 export const columnChoices = <C extends string>(
   heading: string,

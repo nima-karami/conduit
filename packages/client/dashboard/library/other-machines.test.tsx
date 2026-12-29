@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../../components/loading-dom.testing';
 import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { AppliedState, Collection } from '@conduit/protocol/network/library';
 import { act } from 'react';
@@ -304,6 +305,7 @@ it('disconnects a folder on the machine that has it', async () => {
 });
 
 it('the fill slides from a file to a file in conflict', async () => {
+  delete document.documentElement.dataset.softwareRendering;
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   vi.stubGlobal('requestAnimationFrame', () => 1);
   const mac = fakeLibrary({

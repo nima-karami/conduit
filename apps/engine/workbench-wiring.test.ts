@@ -138,12 +138,10 @@ it("tells the owner's other devices about a change to the spaces to the agents a
     });
     if (!('result' in answer)) throw new Error(JSON.stringify(answer));
     const { sessionId } = answer.result as { sessionId: string };
-    const rocket = { op: 'setIconOverride', icon: 'rocket' } as const;
-    expect(await workbench.d?.editSession(sessionId, rocket)).toEqual({ ok: true });
-    expect(workbench.d?.shown().sessions).toMatchObject([
-      { id: sessionId, iconOverride: 'rocket' },
-    ]);
-    expect(await workbench.d?.editSession('gone', rocket)).toMatchObject({ ok: false });
+    const renamed = { op: 'rename', name: 'Rocket' } as const;
+    expect(await workbench.d?.editSession(sessionId, renamed)).toEqual({ ok: true });
+    expect(workbench.d?.shown().sessions).toMatchObject([{ id: sessionId, name: 'Rocket' }]);
+    expect(await workbench.d?.editSession('gone', renamed)).toMatchObject({ ok: false });
     const phone = { person: 'p', device: 'd', via: 'client' } as const;
     expect(await workbench.d?.answerAsk('ended', 'approve', phone)).toBe(false);
     const ask: PendingAsk = {

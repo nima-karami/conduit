@@ -1,8 +1,7 @@
 // Minimal inline-SVG icon set. 16px grid, currentColor stroke.
 
-import type { ResolvedSessionIcon, SessionIconKind } from '@conduit/workspace/session-icon';
+import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import { type JSX as ReactJSX, useId } from 'react';
-import { onDemand, useOnDemand } from './on-demand';
 
 type P = { size?: number; className?: string };
 /**
@@ -507,39 +506,16 @@ const SESSION_ICON: Record<SessionIconKind, (p: P) => ReactJSX.Element> = {
   agent: IconAgent,
 };
 
-/** The whole set, because a person can pick any of them; so it comes when a row first shows one. */
-export const everyIcon = onDemand(() => import('lucide-react'));
-
-function PickedGlyph({ name, size = 16, className }: P & { name: string }) {
-  const icons = useOnDemand(everyIcon, true);
-  if (!icons) return <svg width={size} height={size} className={className} />;
-  // lucide-react exports every icon under its PascalCase name.
-  const pascalName = name
-    .split('-')
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join('');
-  // Unknown icon name — fall back to a generic terminal glyph rather than rendering nothing.
-  const Icon =
-    ((icons as Record<string, unknown>)[pascalName] as React.FC<P> | undefined) ??
-    SESSION_ICON.terminal;
-  return <Icon size={size} className={className} />;
-}
-
 /**
  * Glyph for a session tab (D4). Decorative/aria-hidden — the label carries meaning for
- * assistive tech. Call sites pass a ResolvedSessionIcon from {@link resolveSessionIcon} so
- * iconOverride is respected everywhere (D3). The glyph carries IDENTITY only — status is the
+ * assistive tech. The glyph carries IDENTITY only — status is the
  * row's own state indicator, so it is never double-coded here.
  */
-export function SessionGlyph({ icon, size, className }: P & { icon: ResolvedSessionIcon }) {
-  const Icon = icon.type === 'lucide' ? null : SESSION_ICON[icon.kind];
+export function SessionGlyph({ icon, size, className }: P & { icon: SessionIconKind }) {
+  const Icon = SESSION_ICON[icon];
   return (
     <span className="session__icon" aria-hidden>
-      {icon.type === 'lucide' ? (
-        <PickedGlyph name={icon.name} size={size} className={className} />
-      ) : (
-        Icon && <Icon size={size} className={className} />
-      )}
+      <Icon size={size} className={className} />
     </span>
   );
 }

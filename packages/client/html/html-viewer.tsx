@@ -23,6 +23,7 @@ import { tabStateKey, useEditorGroup } from '../editor/editor-group-context';
 import { useFocusTargetRef } from '../editor/focus-targets';
 import { canUseLocalFileManager, downloadFile } from '../files/download-file';
 import { IconDoc, IconDownload, IconExternal, IconRefreshCw, IconSearch } from '../icons';
+import { Waiting } from '../loading/loading';
 import { MdFindBar } from '../markdown/md-find-bar';
 import { dismissTopOverlay } from '../overlays/overlay-store';
 import { sessionMachine } from '../sessions/session-machine';
@@ -821,7 +822,12 @@ function PreviewBody({
     );
   }
 
-  if (guestUrl === null) return <div className="htmlview__skeleton" aria-hidden />;
+  const waiting = (
+    <div className="htmlview__wait">
+      <Waiting kind="page" label="Loading preview" />
+    </div>
+  );
+  if (guestUrl === null) return waiting;
 
   return (
     <>
@@ -831,9 +837,7 @@ function PreviewBody({
         partition="conduit-preview"
         src={guestUrl}
       />
-      {!loaded && !crashed && !failure && !attachTimedOut && (
-        <div className="htmlview__skeleton" aria-hidden />
-      )}
+      {!loaded && !crashed && !failure && !attachTimedOut && waiting}
       {attachTimedOut && (
         <Panel
           title={HTML_VIEWER_STRINGS.attachFailed}

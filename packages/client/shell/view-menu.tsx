@@ -1,5 +1,13 @@
 import type { AgentKind } from '@conduit/workspace/sidebar-view';
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { Popover } from '../components/popover';
 import { pressedAfresh } from '../components/pressed-afresh';
 import { IconCheck, IconMore, SessionGlyph } from '../icons';
@@ -9,8 +17,18 @@ import { SIDEBAR_STR } from '../sessions/sidebar-strings';
 import type { ViewMenuModel, ViewMenuOption, ViewMenuSection } from '../sessions/sidebar-view-menu';
 import type { Rect } from '../workbench/menu-position';
 import { menuToggleIntent } from '../workbench/menu-toggle';
+import { isMouseClick } from './dashboard-pointer-focus';
 
 const FIRST_CHOICE = '[role="menuitemradio"], [role="menuitemcheckbox"]';
+const FIRST_ROW = `.ctxmenu__item, ${FIRST_CHOICE}`;
+
+const NO_ACTIONS: readonly ViewMenuAction[] = [];
+
+/** Something done once: it closes the menu, unlike a choice. */
+export interface ViewMenuAction {
+  label: string;
+  run(byMouse: boolean): void;
+}
 
 /** A header button (⋯ unless it has its own icon) and the menu it opens (sort / group / filter), in
  *  the context menu's own surface and row styling. Picks apply at once and the menu stays open. */
@@ -20,15 +38,22 @@ export function ViewMenu({
   icon = <IconMore size={15} />,
   customizedLabel = SIDEBAR_STR.viewMenu.customized,
   resetLabel = SIDEBAR_STR.viewMenu.reset,
+  actions = NO_ACTIONS,
+  buttonRef,
 }: {
   label: string;
   model: ViewMenuModel;
   icon?: ReactNode;
   customizedLabel?: string;
   resetLabel?: string;
+  /** Rows ahead of the choices. */
+  actions?: readonly ViewMenuAction[];
+  /** For whoever gives focus back to the button. */
+  buttonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const [anchor, setAnchor] = useState<Rect | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const ownRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = buttonRef ?? ownRef;
   const menuRef = useRef<HTMLDivElement>(null);
   useSlidingLight(menuRef, '.ctxmenu__item', anchor !== null);
   const wasOpenRef = useRef(false);
@@ -42,12 +67,12 @@ export function ViewMenu({
   useEffect(() => {
     if (open) {
       everOpenRef.current = true;
-      menuRef.current?.querySelector<HTMLElement>(FIRST_CHOICE)?.focus();
+      menuRef.current?.querySelector<HTMLElement>(FIRST_ROW)?.focus();
       return;
     }
     if (everOpenRef.current && returnFocusRef.current) triggerRef.current?.focus();
     everOpenRef.current = false;
-  }, [open]);
+  }, [open, triggerRef]);
 
   // Only the keyboard hands focus back: after an outside click the click's own target owns it.
   const dismiss = useCallback((viaKeyboard: boolean) => {
@@ -105,6 +130,20 @@ export function ViewMenu({
           onKeyDown={moveMenuFocus}
         >
           <div className="ctxmenu__scroll">
+            {actions.map(({ label: name, run }) => (
+              <button
+                key={name}
+                type="button"
+                role="menuitem"
+                className="ctxmenu__item viewmenu__option"
+                onClick={(e) => {
+                  dismiss(false);
+                  run(isMouseClick(e));
+                }}
+              >
+                <span className="ctxmenu__label">{name}</span>
+              </button>
+            ))}
             {model.sections.map((section, i) => (
               <Section
                 key={section.id}
@@ -186,7 +225,5 @@ function Option({ option, kind }: { option: ViewMenuOption; kind: 'radio' | 'che
 
 /** `other` has no mark of its own; the neutral robot stands for "any other agent". */
 function KindGlyph({ kind }: { kind: AgentKind }) {
-  return (
-    <SessionGlyph icon={{ type: 'kind', kind: kind === 'other' ? 'agent' : kind }} size={14} />
-  );
+  return <SessionGlyph icon={kind === 'other' ? 'agent' : kind} size={14} />;
 }

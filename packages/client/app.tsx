@@ -308,14 +308,16 @@ import {
   refuseMenuKeys,
   runHistoryCommand,
 } from './menu-bridge';
-import { MCP_STR } from './messages/conduit-mcp-strings';
 import { displayHandle } from './messages/display-handle';
+import { MCP_FIRST } from './messages/mcp-first-strings';
 import { formatMention } from './messages/mention';
 import { setMentionSink } from './messages/mention-bus';
 import { pickedFilter, unreadNotListed } from './messages/messages-scope';
 import {
   cancelTimedMessage,
+  describeArmed,
   getTimerSnapshot,
+  nextArmedFor,
   renewTimedMessage,
   subscribeTimerEvents,
   waitingCountFor,
@@ -512,6 +514,7 @@ import { diffTabKey } from './source-control/diff-tab-scope';
 import { requestHistoryReveal } from './source-control/history-reveal';
 import { historyRepoFor, orderRepos, repoLabel, repoSetKey } from './source-control/repo-display';
 import { useGitActions } from './source-control/use-git-actions';
+import { Start } from './start/start';
 import {
   hasRegisteredTerminal,
   openDetectedLinkIn,
@@ -679,7 +682,6 @@ const SESSION_MENU_ICONS: Record<SessionMenuAction | 'mcpTools', React.ReactNode
   setupMcp: <IconSettings size={14} />,
   pin: <IconPin size={14} />,
   rename: <IconPencil size={14} />,
-  setIcon: <IconSparkle size={14} />,
   duplicate: <IconDuplicate size={14} />,
   moveSpace: <IconFolder size={14} />,
   copyHome: <IconCopy size={14} />,
@@ -763,9 +765,6 @@ const CommandPalette = onDemandDialog(() =>
 const WhatsNewDialog = onDemandDialog(() =>
   import('./release-notes/whats-new-dialog').then((m) => m.WhatsNewDialog),
 );
-const IconPickerModal = onDemandDialog(() =>
-  import('./settings/icon-picker-modal').then((m) => m.IconPickerModal),
-);
 const TimedMessageDialog = onDemandDialog(() =>
   import('./messages/timed-message-dialog').then((m) => m.TimedMessageDialog),
 );
@@ -846,6 +845,7 @@ export function App({ network = SIGNED_OUT }: { network?: NetworkStore }) {
     <NetworkStoreContext value={network}>
       {page ? <page.Page /> : locked ? <SignInPage /> : <Workbench />}
       {locked && <ToastStack />}
+      {(page || locked) && <Start ready />}
       {drops && <drops.BrowserDropDialog />}
     </NetworkStoreContext>
   );
@@ -1120,8 +1120,6 @@ function Workbench() {
     },
     [updateSidebarUi],
   );
-  // D3: session icon-picker modal state. `null` = closed; non-null = picker open for session.id.
-  const [iconPickerSessionId, setIconPickerSessionId] = useState<string | null>(null);
   const [movePicker, setMovePicker] = useState<{
     sessionId: string;
     at: { x: number; y: number };
@@ -2419,7 +2417,7 @@ function Workbench() {
   const landToolOpen = useCallback(
     (
       sessionId: string,
-      what: Parameters<typeof MCP_STR.opened>[1],
+      what: Parameters<typeof MCP_FIRST.opened>[1],
       opened: (d: OpenDoc) => boolean,
       open: (group: GroupIndex) => void,
     ) => {
@@ -2433,7 +2431,7 @@ function Workbench() {
       const handle =
         mcpSessionsRef.current?.[sessionId]?.handle ??
         sessionsRef.current.find((s) => s.id === sessionId)?.name;
-      announceToolOpen(MCP_STR.opened(handle, what));
+      announceToolOpen(MCP_FIRST.opened(handle, what));
     },
     [announceToolOpen],
   );
@@ -3682,8 +3680,8 @@ function Workbench() {
 
   // Tell the host the active cwd moved (it arms the watch and rescans repos).
   // activeCwd(active) prefers the live cd-tracked dir (cwd) over home.
-  // Depend on home + cwd (not the whole session object) so a rename or
-  // icon change does NOT retrigger a potentially-expensive project reload.
+  // Depend on home + cwd (not the whole session object) so a rename
+  // does NOT retrigger a potentially-expensive project reload.
   // biome-ignore lint/correctness/useExhaustiveDependencies: intentional fine-grained dep
   useEffect(() => {
     if (active)
@@ -5097,6 +5095,7 @@ function Workbench() {
     const badge = mcp.state?.sessions[s.id];
     const notConnected = mcp.state?.notConnected[s.id];
     const pinned = sidebarUi.pinnedIds.includes(s.id);
+    const armed = nextArmedFor(getTimerSnapshot(), s.id);
     const items = buildSessionMenu({
       revealFolder: canUseLocalFileManager(s.home),
       remote,
@@ -5119,6 +5118,7 @@ function Workbench() {
         Date.now(),
       ),
       waitingTimers: waitingCountFor(getTimerSnapshot(), s.id),
+      timedNext: armed ? describeArmed(armed, Date.now()) : undefined,
       // Messaging (spec §9 card menu): only a session with a handle can be messaged or paused.
       hasMcp: badge !== undefined,
       mcpHandle: badge?.handle ?? null,
@@ -5186,7 +5186,6 @@ function Workbench() {
           setActiveId(s.id);
           setRenamingId(s.id);
         },
-        setIcon: () => setIconPickerSessionId(s.id),
         duplicate: () => post({ type: 'duplicate', id: s.id }),
         // Beside the row it was picked from (12e); a bare call has only the right-click point.
         moveSpace: (a) =>
@@ -5404,12 +5403,6 @@ function Workbench() {
           ...unavailable(control),
           icon: <IconPencil size={14} />,
           onClick: () => setRenamingId(s.id),
-        },
-        {
-          label: 'Set icon…',
-          ...unavailable(control),
-          icon: <IconSparkle size={14} />,
-          onClick: () => setIconPickerSessionId(s.id),
         },
         {
           label: 'Timed message…',
@@ -6642,7 +6635,7 @@ function Workbench() {
       },
       {
         id: 'set:mcp',
-        title: MCP_STR.install.setupCommand,
+        title: MCP_FIRST.setupCommand,
         keywords: ['mcp', 'claude', 'codex', 'opencode', 'cursor'],
         group: 'Settings',
         icon: <IconSettings size={14} />,
@@ -7449,6 +7442,7 @@ function Workbench() {
               )}
               <ThemeGround />
               <MotionStage />
+              <Start ready={sessionsLoaded} />
               {/* Each keyed child's key starts with its kind: shell-keys.test.ts. */}
               <div
                 className="shell"
@@ -7772,22 +7766,6 @@ function Workbench() {
                     onClose={closeMovePicker}
                   />
                 )}
-                {iconPickerSessionId &&
-                  (() => {
-                    const pickerSession = sessions.find((s) => s.id === iconPickerSessionId);
-                    return pickerSession ? (
-                      <IconPickerModal
-                        currentIcon={pickerSession.iconOverride}
-                        onSelect={(name) =>
-                          post({ type: 'setSessionIcon', id: pickerSession.id, icon: name })
-                        }
-                        onClear={() =>
-                          post({ type: 'setSessionIcon', id: pickerSession.id, icon: null })
-                        }
-                        onClose={() => setIconPickerSessionId(null)}
-                      />
-                    ) : null;
-                  })()}
                 {timedMessageFor &&
                   (() => {
                     const target = sessions.find((s) => s.id === timedMessageFor);

@@ -208,11 +208,12 @@ export async function createConnectionKey() {
   };
 }
 
+/** `expired`: genuine, but outside its time. One side slept or its clock is not set yet, and a newer record follows. */
 export async function verifyConnectionKey(
   record: string,
   device: Pick<DeviceCertificate, 'sub' | 'sign' | 'encrypt'>,
   expected: { origin: string; epoch: string; now: number },
-) {
+): Promise<NetworkResult<{ encrypt: CryptoKey; expiresAt: number }>> {
   try {
     const value = connectionRecord.parse(
       await readJws(record, connectionType, await importWireKey(device.sign, true)),
@@ -221,15 +222,19 @@ export async function verifyConnectionKey(
       value.origin !== expected.origin ||
       value.device !== device.sub ||
       value.epoch !== expected.epoch ||
-      value.expiresAt <= expected.now ||
-      value.expiresAt > expected.now + ADMISSION_LIFETIME_MS + CLOCK_SKEW_MS ||
       samePublicKey(value.encrypt, device.encrypt) ||
       samePublicKey(value.encrypt, device.sign)
     )
-      return null;
-    return { encrypt: await importWireKey(value.encrypt, false), expiresAt: value.expiresAt };
+      return { ok: false, error: 'no_access' };
+    const { expiresAt } = value;
+    if (
+      expiresAt <= expected.now ||
+      expiresAt > expected.now + ADMISSION_LIFETIME_MS + CLOCK_SKEW_MS
+    )
+      return { ok: false, error: 'expired' };
+    return { ok: true, value: { encrypt: await importWireKey(value.encrypt, false), expiresAt } };
   } catch {
-    return null;
+    return { ok: false, error: 'no_access' };
   }
 }
 

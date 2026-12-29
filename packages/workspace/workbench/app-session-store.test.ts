@@ -398,6 +398,23 @@ describe('AppSessionStore after a restart of the server', () => {
     expect(shown()).toMatchObject({ attentionReason: 'stuck', stuckReason: 'Sign in' });
   });
 
+  it('keeps an agent running while the server still looks for its terminal', () => {
+    const { store, shown } = after({ busy: true }, { status: 'stale' });
+    expect(shown()).toMatchObject({ status: 'running', busy: true });
+    store.applyServer([view('s1', { busy: false, activityUnknown: true })]);
+    expect(shown()).toMatchObject({ status: 'running', busy: true });
+  });
+
+  it('shows an agent as stopped once the server knows that its terminal is gone', () => {
+    const { store, shown } = after({ busy: true }, { status: 'stale' });
+    store.applyServer([view('s1', { busy: false, status: 'stale' })]);
+    expect(shown()).toMatchObject({ status: 'stale', busy: false });
+  });
+
+  it('keeps an agent stopped that was stopped', () => {
+    expect(after({ status: 'stale' }, { status: 'stale' }).shown().status).toBe('stale');
+  });
+
   it('shows an agent that ended as ended', () => {
     expect(after({ busy: true }, { status: 'exited' }).shown()).toMatchObject({
       status: 'exited',

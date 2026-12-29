@@ -1,5 +1,7 @@
 import { Book, Monitor, Users } from 'lucide-react';
 import type { ComponentType, ReactNode } from 'react';
+import { LOAD_STR } from '../components/loading-dialog';
+import { LogoWaiting } from '../loading/loading';
 import { onDemand, useOnDemand } from '../on-demand';
 import { onDemandView } from '../on-demand-view';
 import { DASHBOARD_STR } from '../shell/dashboard-strings';
@@ -30,13 +32,19 @@ const library = onDemand(() =>
     LibraryChangesCount,
   })),
 );
-const MachinesView = onDemandView(async () =>
-  viewOf((await import('./machines/section')).machinesSection.useView),
+const pageWaits = () => <LogoWaiting label={LOAD_STR.loading} />;
+const MachinesView = onDemandView(
+  async () => viewOf((await import('./machines/section')).machinesSection.useView),
+  pageWaits,
 );
-const PeopleView = onDemandView(async () =>
-  viewOf((await import('./people/section')).peopleSection.useView),
+const PeopleView = onDemandView(
+  async () => viewOf((await import('./people/section')).peopleSection.useView),
+  pageWaits,
 );
-const LibraryView = onDemandView(async () => viewOf((await library.load()).librarySection.useView));
+const LibraryView = onDemandView(
+  async () => viewOf((await library.load()).librarySection.useView),
+  pageWaits,
+);
 function LibraryChangesCount() {
   const loaded = useOnDemand(library, true);
   return loaded ? <loaded.LibraryChangesCount /> : null;

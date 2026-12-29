@@ -1,9 +1,11 @@
 import type { Grant, PolicyUiState } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useEffect, useRef, useState } from 'react';
+import { IconWorking } from '../loading/loading';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
 import { useMovingRows } from '../motion/moving-rows';
 import { machineLabel, type PermissionController } from './permissions-agents-list';
 import { describeExceptionScope } from './session-permission-exceptions';
+import '../components/loading-places.css';
 
 const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
@@ -103,7 +105,12 @@ export function PermissionsGrants({
       </span>
       {policy.readOnly && <p>Permissions are read-only.</p>}
       {error && <p role="alert">{error}</p>}
-      {pending && <p role="status">Saving grant change…</p>}
+      {pending && (
+        <p className="drop-line" role="status">
+          <IconWorking size={12} />
+          Saving grant change…
+        </p>
+      )}
       {receipt && (
         <div role="status">
           Grant revoked.{' '}

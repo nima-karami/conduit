@@ -37,6 +37,55 @@ async function menuOn(page, target, label) {
 const disk = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 const onDisk = (path, text, what) => eventually(() => disk(path)?.includes(text) ?? false, what);
 
+/** The panel's Refresh and +, and the folder's own ⋯, by mouse and by keyboard. */
+async function folderBar(page, agent, pane, folder) {
+  phase(`${agent.tag}: the panel’s Refresh and +, the folder’s ⋯`);
+  const bar = pane.locator('.files__bar').first();
+  const draft = pane.locator('.filerow__input');
+  const plus = pane.getByRole('button', { name: 'New file or folder', exact: true });
+  const refresh = pane.getByRole('button', { name: 'Refresh files', exact: true });
+  const more = bar.locator('.files__bar-more');
+  await visibleControl(page, plus, 'New file or folder');
+  await visibleControl(page, refresh, 'Refresh files');
+  await visibleControl(page, more, 'More for this folder');
+  await plus.click();
+  await page.getByRole('menuitem', { name: 'Attach directory…', exact: true }).waitFor();
+  await page.getByRole('menuitem', { name: 'New file', exact: true }).click();
+  await draft.fill('from-plus.txt');
+  await draft.press('Enter');
+  await eventually(() => existsSync(join(folder, 'from-plus.txt')), `${agent.tag} + New file`);
+
+  await plus.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await draft.waitFor();
+  await page.keyboard.type('zz-from-plus');
+  await page.keyboard.press('Enter');
+  await eventually(() => existsSync(join(folder, 'zz-from-plus')), `${agent.tag} + New folder`);
+
+  writeFileSync(join(folder, 'refreshed.txt'), 'x\n');
+  await refresh.click();
+  // The new folder is where the next one would go, so a file beside it is picked first.
+  await pane.locator('.filerow__name').getByText('refreshed.txt', { exact: true }).click();
+
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: /^New folder (at root of|in) / }).waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await draft.waitFor();
+  await page.keyboard.type('zz-by-key');
+  await page.keyboard.press('Enter');
+  await eventually(() => existsSync(join(folder, 'zz-by-key')), `${agent.tag} ⋯ New folder`);
+
+  writeFileSync(join(folder, 'outside.txt'), 'x\n');
+  await more.click();
+  await page.getByRole('menuitem', { name: /^Refresh / }).click();
+  await pane.locator('.filerow__name').getByText('outside.txt', { exact: true }).waitFor();
+}
+
 async function files(page, agent, folder) {
   phase(`${agent.tag}: Files, editing and saving`);
   await agentRow(page, agent.id).click();
@@ -46,6 +95,8 @@ async function files(page, agent, folder) {
   const draft = pane.locator('.filerow__input');
   const kept = join(folder, 'kept.txt');
 
+  // First, while no row is chosen: the bar acts on the folder itself.
+  await folderBar(page, agent, pane, folder);
   await visibleControl(page, file('kept.txt'), 'File row');
   await file('kept.txt').click();
   const line = (text) => page.locator('.monaco-editor:visible .view-line', { hasText: text });

@@ -29,7 +29,10 @@ export const Empty: Story = {
 };
 export const Loading: Story = {
   args: { getActivity: fn(() => new Promise<ActivityPage | null>(() => {})) },
-  play: async ({ canvas }) => expect(await canvas.findByText('Loading activity…')).toBeVisible(),
+  play: async ({ canvas }) =>
+    expect(
+      await canvas.findByText('Loading activity…', undefined, { timeout: 3000 }),
+    ).toBeVisible(),
 };
 export const ReadFailure: Story = {
   args: { getActivity: fn(async () => null) },

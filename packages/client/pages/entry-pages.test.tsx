@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -289,15 +290,18 @@ describe('connect a machine', () => {
     await press('Cancel');
     expect(routes()).toContain('POST join/:code/refuse');
     expect(title()).toBe('Nothing was connected');
+    expect(control('Open Conduit')).toBeDefined();
   });
 
   it('a wrong code and too many of them read differently', async () => {
     answers['GET join/:code'] = no('expired');
     await show('/join/AAAA-AAAA', ConnectPage);
     expect(title()).toContain('This code has expired');
+    expect(control('Try again')).toBeUndefined();
     await act(async () => root.render(null));
     answers['GET join/:code'] = no('limit');
     await show('/join/AAAA-AAAA', ConnectPage);
     expect(title()).toContain('Too many wrong codes');
+    expect(control('Try again')).toBeDefined();
   });
 });

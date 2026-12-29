@@ -29,6 +29,24 @@ export const MAC_APP_SCENES = [
   'update-card-install-failed',
 ];
 
+/** What waits and how the app starts. They run on every platform, and only when named. */
+export const LOADING_SCENES = [
+  'loading-code',
+  'loading-text',
+  'loading-picture',
+  'loading-page',
+  'loading-review',
+  'loading-history',
+  'loading-changes',
+  'loading-folders',
+  'loading-settings',
+  'loading-dialog',
+  'loading-rows',
+  'start-waiting',
+  'start-panels',
+  'start-done',
+];
+
 /**
  * The Mac app scenes to run. A Mac's default is all of them; elsewhere they run only when named,
  * and a named mac-* scene is refused, so no other platform's picture can pass for a Mac's.

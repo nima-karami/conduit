@@ -19,6 +19,7 @@ import {
 } from '@conduit/protocol/network/folders';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
 import {
+  lineEnd,
   type NetworkErrorCode,
   type NetworkResult,
   networkFailure,
@@ -109,6 +110,8 @@ export type TerminalLog = Record<
   'info' | 'warn' | 'debug',
   (scope: string, message: string, data: Record<string, unknown>) => void
 >;
+/** `opening`: it never came about. `channel`: it ended under way. `here`: this window let go of it. */
+type EndedBy = 'opening' | 'channel' | 'here';
 type Sink = {
   log?: TerminalLog;
   left?(message: WebviewToHost, connection: string): void;
@@ -150,6 +153,8 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   let workbench: Channel | undefined;
   let rpc: Promise<Channel> | undefined;
   let stopped: NetworkErrorCode | undefined;
+  /** Written once: retries against a machine that stays away add nothing. */
+  let lastLoss: NetworkErrorCode | undefined;
   let supportsSubmit: boolean | undefined;
   let readsAhead = false;
   let readsAsked = false;
@@ -222,16 +227,23 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   function lostSubmits(channel: Channel) {
     for (const requestId of submits.get(channel) ?? []) settleSubmit(channel, requestId, 'unknown');
   }
-  function close(code: NetworkErrorCode) {
+  function close(code: NetworkErrorCode, by: EndedBy = 'here') {
     if (stopped) return;
     stopped = code;
+    const refused = code === 'no_access' || code === 'remote_off';
+    sink.log?.[refused ? 'warn' : 'info']('network', 'The connection to another machine ended', {
+      connectionId: workbench?.connectionId,
+      result: code,
+      by,
+    });
     forgetWindow();
     forgetEarly();
     fileParts.clear();
     for (const call of pending.values()) call.lost(code);
     replies.clear();
     terminals.clear();
-    if (code === 'signed_out' || code === 'no_access') unconfirmed.clear();
+    // A machine's own no can pass, and then the keys that never arrived are still the person's.
+    if (by === 'here' && (code === 'signed_out' || code === 'no_access')) unconfirmed.clear();
     for (const channel of attached.values()) {
       lostSubmits(channel);
       channel.close(code);
@@ -289,9 +301,20 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
       else call?.reject(new ChannelClosed(reply.error));
     }
   }
-  function disconnected(opening: Promise<Channel>, code: NetworkErrorCode) {
+  function disconnected(
+    opening: Promise<Channel>,
+    said: NetworkErrorCode,
+    by: Exclude<EndedBy, 'here'>,
+  ) {
     if (stopped || opening !== rpc) return;
-    if (code === 'no_access' || code === 'remote_off' || code === 'signed_out') return close(code);
+    const code = lineEnd(said);
+    if (code === 'no_access' || code === 'remote_off') return close(code, by);
+    sink.log?.[lastLoss === said ? 'debug' : 'warn'](
+      'network',
+      'The connection to another machine was lost',
+      { connectionId: workbench?.connectionId, result: said, by },
+    );
+    lastLoss = said;
     rpc = undefined;
     supportsSubmit = undefined;
     readsAhead = false;
@@ -315,7 +338,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         return ch;
       }
       workbench = ch;
-      ch.onClose((code) => disconnected(opening, code ?? 'machine_offline'));
+      ch.onClose((code) => disconnected(opening, code ?? 'machine_offline', 'channel'));
       // Opening a channel does not mean the engine has accepted the workbench.
       let confirmed = false;
       ch.onMessage((body) => {
@@ -323,13 +346,14 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         receive(body);
         if (!confirmed && workbench === ch) {
           confirmed = true;
+          lastLoss = undefined;
           sink.workbench(true);
         }
       });
       return ch;
     });
     rpc = opening;
-    void opening.catch((error) => disconnected(opening, failure(error)));
+    void opening.catch((error) => disconnected(opening, failure(error), 'opening'));
     return opening;
   }
   function send(payload: unknown, id?: string, post?: WebviewToHost) {
@@ -385,7 +409,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         // The drop itself says what became of a press that had left.
         if (!press || code === 'limit') report(code);
         if (press && code === 'limit') presses.delete(press);
-        if (code !== 'limit') disconnected(opening, code);
+        if (code !== 'limit') disconnected(opening, code, 'channel');
       });
   }
   function invoke<T>(call: HostCallName, args: unknown[], longest = 30_000): Promise<T> {
@@ -480,11 +504,11 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
           ch.onClose((code) => {
             terminalEnded(sink.log, machine, id, code, ch.connectionId);
             lostSubmits(ch);
-            if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
+            if (code === 'session_ended') unconfirmed.delete(id);
             if (attached.get(id) === ch) attached.delete(id);
             if (terminals.get(id) !== opening) return;
             terminals.delete(id);
-            sink.terminal(id, { t: 'refused', error: code ?? 'machine_offline' });
+            sink.terminal(id, { t: 'refused', error: lineEnd(code) });
           });
           if (terminals.get(id) !== opening) return;
           ch.onMessage((body) => {
@@ -498,11 +522,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
             ) {
               lostSubmits(ch);
             }
-            if (
-              event.t === 'refused' &&
-              (event.error === 'no_access' || event.error === 'session_ended')
-            )
-              unconfirmed.delete(id);
+            if (event.t === 'refused' && event.error === 'session_ended') unconfirmed.delete(id);
             sink.terminal(id, event);
             // The machine says so before it acknowledges the input it refused.
             if (event.t === 'refused' && event.error === 'controlled_by_other')
@@ -642,10 +662,10 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (last && unconfirmed.get(id)?.size === 1) lost(id, last);
   }
   function refuse(id: string, code: NetworkErrorCode) {
-    if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
+    if (code === 'session_ended') unconfirmed.delete(id);
     terminals.delete(id);
     attached.get(id)?.close(code);
-    sink.terminal(id, { t: 'refused', error: code });
+    sink.terminal(id, { t: 'refused', error: lineEnd(code) });
   }
   function terminal(id: string, body: unknown, typed: Typed | null = null) {
     const opening = terminals.get(id);
@@ -674,7 +694,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     invoke,
     post,
     terminal: command,
-    close,
+    close: (code: NetworkErrorCode) => close(code),
     reconnect() {
       if (!stopped) void connect();
     },
@@ -865,9 +885,10 @@ export function createRemoteCalls(raw: Invoke): HostCalls {
       } catch (error) {
         const why = failure(error);
         const code =
-          why === 'no_access' || why === 'session_ended' || why === 'signed_out'
+          why === 'no_access' || why === 'session_ended'
             ? 'access'
             : why === 'machine_offline' ||
+                why === 'signed_out' ||
                 why === 'cloud_unreachable' ||
                 why === 'remote_off' ||
                 why === 'timeout' ||

@@ -56,7 +56,14 @@ export const Empty = screenStory('sidebar-agents/empty', {
 
 export const FilteredToNothing = screenStory('sidebar-agents/filtered-to-nothing', {
   host: sideHost(),
-  open: [filterSidebar('Search agents', 'Filter sessions', '.sidebar [data-sessionid]')],
+  open: [
+    filterSidebar(
+      'Agents view options',
+      'Search agents',
+      'Filter sessions',
+      '.sidebar [data-sessionid]',
+    ),
+  ],
   settled: '.agents__nomatch',
 });
 
@@ -66,7 +73,6 @@ export const Grouped = {
     open: [
       async (page) => {
         const ui = within(page);
-        // A story's pointer is not a real one, and the header draws its actions on hover or focus.
         (await ui.findByRole('button', { name: 'Agents view options' })).focus();
         await userEvent.keyboard('{Enter}');
         await userEvent.click(await ui.findByRole('menuitemradio', { name: 'By machine' }));

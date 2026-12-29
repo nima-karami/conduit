@@ -38,7 +38,7 @@ const meta = {
     activeId: editorDocs[0].id,
     previewIds: new Set([editorDocs[0].id]),
     terminalLabel: 'Compass workspace',
-    terminalIcon: { type: 'kind', kind: 'terminal' },
+    terminalIcon: 'terminal',
     onSelect: fn(),
     onClose: fn(),
     onPinDoc: fn(),

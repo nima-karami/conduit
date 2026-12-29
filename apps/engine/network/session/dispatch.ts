@@ -75,6 +75,9 @@ export const postType = z
     requestId,
   }));
 
+/** Clients up to 0.85 still send these. Unknown, they would close the connection; refused, they end only themselves. */
+const retired = new Set(['setSessionIcon']);
+
 function lookup<T extends object>(table: T, key: string) {
   if (!Object.hasOwn(table, key)) throw new Error('Unknown command');
   return table[key as keyof T];
@@ -179,6 +182,7 @@ export function route(
       const frame = { kind: 'workbench', body } as const;
       if ('post' in body) {
         const { type } = postType.parse(body);
+        if (retired.has(type)) return { who, frame, action: 'view', resources: null };
         const rule = lookup(HOST_RULES, type);
         if (rule.owner !== 'engine') return { who, frame, action: 'view', resources: null };
         if (type === 'openRepo') {

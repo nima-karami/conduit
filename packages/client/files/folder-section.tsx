@@ -15,15 +15,15 @@ import {
 } from 'react';
 import type { ActiveTarget } from '../active-target';
 import { fsMutate, post, subscribe } from '../bridge';
-import type { MenuState } from '../components/context-menu';
+import type { MenuItem, MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
 import { useRemovable } from '../components/row-removal';
 import type { OpenMode } from '../editor/docs';
 import type { HtmlView } from '../html/html-view-store';
 import { IconFolder, IconPlus } from '../icons';
 import { beginLoad, drawnLoad, folderLoad, leaveLoad } from '../load-times';
+import { Loading } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
-import { Loading } from '../motion/loading';
 import { useMovingRows } from '../motion/moving-rows';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { type Group, useUnfolding } from '../motion/unfolding';
@@ -102,6 +102,8 @@ export interface FolderSectionHandle {
   refreshAll(): void;
   refreshDir(dir: string): void;
   selectMany(paths: string[]): void;
+  /** Starts a file or folder beside the active row, or at the root. */
+  create(kind: 'file' | 'dir'): void;
   /** The bar's chevron button. */
   focusCollapse(): void;
   /** For the pane's conflict prompt, which names what already sits at the destination. */
@@ -127,7 +129,7 @@ export interface FilesPaneApi {
   announce(msg: string): void;
   /** Brings the row at this absolute content offset of the shared scroller into view. */
   scrollTo(top: number): void;
-  openFolderMenu(section: FolderSectionModel, at: FolderMenuPlace): void;
+  openFolderMenu(section: FolderSectionModel, at: FolderMenuPlace, first: MenuItem[]): void;
   /** The button whose menu is open. */
   menuButton: Element | null;
   closeMenu(): void;
@@ -829,6 +831,7 @@ export function FolderSection({
         setSelection(selectMany(paths));
         setFocusPath(paths[paths.length - 1]);
       },
+      create: (kind) => startCreate(createTarget, kind),
       focusCollapse() {
         collapseRef.current?.focus();
       },
@@ -992,7 +995,7 @@ export function FolderSection({
         onNewFolder={() => startCreate(createTarget, 'dir')}
         openOn={pane.menuButton}
         onCloseMenu={pane.closeMenu}
-        onMenu={(at) => pane.openFolderMenu(section, at)}
+        onMenu={(at, first) => pane.openFolderMenu(section, at, first)}
       />
       {!collapsed && (
         <div
@@ -1016,33 +1019,29 @@ export function FolderSection({
             setMenu(null);
           }}
         >
-          {!loaded && roots.length === 0 && !failed && (
-            <span className="sr-only" role="status">
-              Loading…
-            </span>
-          )}
-          <Loading ready={loaded || roots.length > 0 || failed !== null} rows={4}>
-            {!loaded && roots.length === 0 ? (
-              failed === null ? (
-                <EmptyState title="Loading…" role="status" />
-              ) : (
-                <EmptyState
-                  title={failed}
-                  role="alert"
-                  action={
-                    <button
-                      type="button"
-                      className="btn btn--sm"
-                      onClick={() => {
-                        setFailed(null);
-                        post({ type: 'readDir', path: root });
-                      }}
-                    >
-                      Retry
-                    </button>
-                  }
-                />
-              )
+          <Loading
+            ready={loaded || roots.length > 0 || failed !== null}
+            kind="folders"
+            label="Loading…"
+            room={160}
+          >
+            {!loaded && roots.length === 0 && failed !== null ? (
+              <EmptyState
+                title={failed}
+                role="alert"
+                action={
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    onClick={() => {
+                      setFailed(null);
+                      post({ type: 'readDir', path: root });
+                    }}
+                  >
+                    Retry
+                  </button>
+                }
+              />
             ) : roots.length === 0 && !rootCreateDraft ? (
               <EmptyState title="No files" />
             ) : (

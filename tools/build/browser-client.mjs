@@ -1,31 +1,6 @@
-import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { build } from 'esbuild';
 import { bundleBoundaries } from './bundle-boundaries.mjs';
-
-/**
- * Splitting works by file, and one file names all 6000 icons: code that needs a few would bring
- * them all as soon as other code needs every one. So that other code gets files of its own.
- */
-const everyIconApart = {
-  name: 'every-icon-apart',
-  setup(build) {
-    const namespace = 'every-icon';
-    build.onResolve({ filter: /^lucide-react$/ }, async ({ kind, pluginData, path, ...from }) => {
-      if (kind !== 'dynamic-import' || pluginData === namespace) return;
-      const found = await build.resolve(path, { ...from, kind, pluginData: namespace });
-      return found.errors.length ? found : { path: found.path, namespace };
-    });
-    build.onResolve({ filter: /^\./, namespace }, ({ path, resolveDir }) => ({
-      path: join(resolveDir, path),
-      namespace,
-    }));
-    build.onLoad({ filter: /./, namespace }, async ({ path }) => ({
-      contents: await readFile(path, 'utf8'),
-      resolveDir: dirname(path),
-    }));
-  },
-};
 
 /** Keeps the stylesheets `keep` names; the others count as empty. */
 const onlyStyles = (keep) => ({
@@ -55,6 +30,23 @@ export const common = (version) => ({
 });
 
 /**
+ * The start screen's two scripts, in memory: each is one file of its own, run before the app's.
+ */
+export function buildStartScripts({ version, out, ...more }) {
+  return build({
+    ...common(version),
+    ...more,
+    entryPoints: {
+      start: 'packages/client/start/start-screen.ts',
+      'start-worker': 'packages/client/start/start-worker.ts',
+    },
+    outdir: out,
+    format: 'iife',
+    plugins: [bundleBoundaries('web')],
+  });
+}
+
+/**
  * The client a browser downloads, in memory. A split build ties no stylesheet to the code it
  * downloads later, so styles are built whole and in two: Conduit's own come with the page, and the
  * libraries' come with the first view that needs them (packages/client/host/browser-app.ts).
@@ -76,20 +68,28 @@ export async function buildBrowserClient({ version, out, ...more }) {
           : file,
       );
   };
-  const [code, own, libraries] = await Promise.all([
+  const [code, own, libraries, start] = await Promise.all([
     build({
       ...common(version),
       ...more,
       outdir: out,
       splitting: true,
       chunkNames: 'chunks/[name]-[hash]',
-      plugins: [everyIconApart, onlyStyles(() => false), bundleBoundaries('web')],
+      plugins: [onlyStyles(() => false), bundleBoundaries('web')],
     }),
     styles('client.css', (path) => !fromLibrary(path)),
     styles('libraries.css', fromLibrary),
+    buildStartScripts({ version, out, ...more }),
   ]);
   const scripts = code.outputFiles.filter(({ path }) => !path.endsWith('.css'));
-  return { files: [...scripts, ...own, ...libraries], metafile: code.metafile };
+  const { inputs, outputs } = code.metafile;
+  return {
+    files: [...scripts, ...start.outputFiles, ...own, ...libraries],
+    metafile: {
+      inputs: { ...inputs, ...start.metafile.inputs },
+      outputs: { ...outputs, ...start.metafile.outputs },
+    },
+  };
 }
 
 /** The libraries' stylesheet and its fonts alone, for `npm run dev:web`: Vite serves the rest. */

@@ -4,7 +4,7 @@ import { Bot, SquareTerminal, X } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { ModalLayer } from '../../components/modal-layer';
 import { PersonMark } from '../../components/person-mark';
-import { PageLoading } from '../cloud-page';
+import { Waiting } from '../../loading/loading';
 import type { client, Loaded } from './data';
 import type { FolderMachine } from './folder-machines';
 import type { LibraryMachine, LocalStatus } from './machine';
@@ -84,7 +84,7 @@ export function useLoad<T>(key: string, fetch: () => Promise<T>, refresh?: strin
 }
 export function State({ error, empty }: { error?: string; empty?: string }) {
   if (error === undefined && empty === undefined)
-    return <PageLoading ready={false} label="Loading…" />;
+    return <Waiting kind="rows" label="Loading…" room={240} />;
   return (
     <div className="lib-state" role={error ? 'alert' : 'status'}>
       {error ?? empty}

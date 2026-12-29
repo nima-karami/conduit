@@ -4,6 +4,7 @@ import { useFocusTrap } from '../overlays/use-focus-trap';
 import { EmptyState } from './empty-state';
 import { ModalLayer } from './modal-layer';
 import './loading-dialog.css';
+import { LogoWaiting } from '../loading/loading';
 
 export const LOAD_STR = {
   loading: 'Loading',
@@ -61,18 +62,19 @@ export function LoadingDialog({
       pops
       onEscape={onClose}
       backdropClass={failed ? undefined : 'loading-dialog__backdrop'}
-      // The spinner is no panel.
+      // The waiting logo is no panel.
       surface={failed ? undefined : null}
     >
       <div
         ref={box}
-        className={failed ? 'confirm loading-dialog' : 'loading-dialog loading-dialog--waiting'}
+        className={failed ? 'confirm loading-dialog' : 'loading-dialog'}
         role="dialog"
         aria-modal
         aria-label={failed ? LOAD_STR.failed : LOAD_STR.loading}
         aria-busy={!failed}
         tabIndex={-1}
       >
+        {!failed && <LogoWaiting />}
         {failed && (
           <EmptyState
             role="alert"

@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { LiveMark } from '../agent-marks/live-mark';
 import { IconChevron, IconChevronDown } from '../icons';
+import { Waiting } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { type DisplayHandle, useDisplayHandle } from '../messages/display-handle';
 import { useConduitMcp } from '../messages/use-conduit-mcp';
@@ -235,7 +236,7 @@ export function ApprovalCard({ announce, sessions }: ApprovalCardProps) {
     >
       <div className="askcard__head">
         <LiveMark
-          icon={{ type: 'kind', kind: agentIconKindFromText(ask.callerHandle) ?? 'agent' }}
+          icon={agentIconKindFromText(ask.callerHandle) ?? 'agent'}
           state="needs_you"
           size={20}
           label=""
@@ -346,7 +347,7 @@ export function ApprovalCard({ announce, sessions }: ApprovalCardProps) {
           </button>
         </div>
       ) : (
-        <p role="status">Loading permission options…</p>
+        <Waiting kind="rows" label="Loading permission options…" room={108} />
       )}
     </section>
   );

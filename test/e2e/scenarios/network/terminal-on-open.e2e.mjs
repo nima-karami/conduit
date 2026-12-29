@@ -14,13 +14,14 @@ import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
+// Raw mode: on Windows Node learns of a new size only while it reads the console.
 const BOX_AGENT = {
   id: 'e2e-box',
   label: 'Box',
   command: process.execPath,
   args: [
     '-e',
-    String.raw`const draw=()=>{const line='='.repeat(process.stdout.columns);process.stdout.write('\x1b[H\x1b[2J'+line+'\r\nBOX\r\n'+line)};draw();process.stdout.on('resize',draw);setInterval(()=>{},1e6)`,
+    String.raw`const draw=()=>{const line='='.repeat(process.stdout.columns);process.stdout.write('\x1b[H\x1b[2J'+line+'\r\nBOX\r\n'+line)};draw();process.stdin.setRawMode(true).resume();process.stdout.on('resize',draw);setInterval(()=>{},1e6)`,
   ],
   icon: 'terminal',
   color: 'green',

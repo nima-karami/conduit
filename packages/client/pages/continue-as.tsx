@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { IconWorking } from '../loading/loading';
 import { assert } from '../shell/passkey';
 import { useNetworkStore } from '../shell/seams';
 import { IconProvider } from './entry-icons';
@@ -83,9 +84,10 @@ export function ContinuePage({ id: given }: { id?: string }) {
           type="button"
           className="btn btn--primary btn--page"
           disabled={busy}
+          aria-busy={busy || undefined}
           onClick={() => void approve()}
         >
-          {provider && <IconProvider provider={provider} />}
+          {busy ? <IconWorking /> : provider && <IconProvider provider={provider} />}
           {STR.as(account.name)}
         </button>
         <a

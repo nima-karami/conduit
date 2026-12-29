@@ -383,12 +383,6 @@ const hostRules = {
     fields: { sessionId: 'session', repoRoot: 'path' },
   },
   rename: { owner: 'engine', action: 'session.edit', on: 'fields', fields: { id: 'session' } },
-  setSessionIcon: {
-    owner: 'engine',
-    action: 'session.edit',
-    on: 'fields',
-    fields: { id: 'session' },
-  },
   relaunch: { owner: 'engine', action: 'session.start', on: 'machine', fields: { id: 'session' } },
   kill: { owner: 'engine', action: 'stop', on: 'fields', fields: { id: 'session' } },
   duplicate: { owner: 'engine', action: 'session.start', on: 'machine', fields: { id: 'session' } },

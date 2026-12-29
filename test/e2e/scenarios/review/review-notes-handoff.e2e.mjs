@@ -111,7 +111,7 @@ const cardReady = (page, file) =>
   page.waitForFunction(
     (f) => {
       const card = document.querySelector(`.review .rcard[data-path="${f}"]`);
-      return !!card && !card.querySelector('.rcard__notice--loading');
+      return !!card && !card.querySelector('.rcard__body > .still-water[aria-busy="true"]');
     },
     file,
     { timeout: 20000 },

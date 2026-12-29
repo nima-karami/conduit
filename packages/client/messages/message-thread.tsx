@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AttachmentViewModal } from '../components/attachment-view-modal';
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { IconDoc, IconWarning } from '../icons';
-import { Loading } from '../motion/loading';
+import { Loading } from '../loading/loading';
 import { openRequest } from '../requests/request-open';
 import { REQ_STR } from '../requests/request-strings';
 import { typeOf } from '../requests/request-view-model';
@@ -74,7 +74,7 @@ export function MessageThread({ api, threadId, onReply, nameOf }: MessageThreadP
 
   if (view === undefined) {
     return (
-      <Loading ready={false} rows={2}>
+      <Loading ready={false} kind="rows" label="Loading thread" room={120}>
         {null}
       </Loading>
     );
@@ -89,7 +89,7 @@ export function MessageThread({ api, threadId, onReply, nameOf }: MessageThreadP
   const requestLinks = (api.state?.requests.open ?? []).filter((r) => r.thread === threadId);
 
   return (
-    <Loading ready rows={2}>
+    <Loading ready kind="rows" label="Loading thread" room={120}>
       <div className="mcpmsg-thread">
         {requestLinks.map((r) => (
           <button

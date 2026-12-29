@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createTimer } from '@milkdown/kit/ctx';

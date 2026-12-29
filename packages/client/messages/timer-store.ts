@@ -5,6 +5,7 @@ import type {
   TimedMessage,
   TimedMessageInput,
 } from '@conduit/workspace/protocol';
+import { describeNext } from '@conduit/workspace/timed-messages';
 import { post, subscribe } from '../bridge';
 import { createMachineStore } from '../host/machine-store';
 
@@ -188,6 +189,18 @@ export function schedulesFor(snap: TimerSnapshot, sessionId: string): TimedMessa
 export function liveSchedulesFor(snap: TimerSnapshot, sessionId: string): TimedMessage[] {
   return snap.schedules.filter((s) => s.sessionId === sessionId && s.state !== 'done');
 }
+
+/** The armed message that is sent first. */
+export const nextArmedFor = (snap: TimerSnapshot, sessionId: string): TimedMessage | null =>
+  liveSchedulesFor(snap, sessionId)
+    .filter((s) => s.state === 'armed')
+    .reduce<TimedMessage | null>((best, s) => (!best || s.nextAt < best.nextAt ? s : best), null);
+
+/** When that is, as the session's bar and its menu both say it. */
+export const describeArmed = (next: TimedMessage, now: number): string =>
+  describeNext(next, now, (at) =>
+    new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(at)),
+  );
 
 /** The Waiting count behind the stale card's line and the rail badge (§2 "Waiting"). */
 export function waitingCountFor(snap: TimerSnapshot, sessionId: string): number {

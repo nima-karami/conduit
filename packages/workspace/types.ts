@@ -179,11 +179,6 @@ export interface Session extends AgentStatusFacts {
   // plain shell sets a Claude title → Claude glyph). Once set it persists across a
   // later /rename. Absent → fall back to the agent-metadata icon (iconForAgent).
   appIcon?: SessionIconKind;
-  // User-set icon override: a Lucide icon name in kebab-case (e.g. "rocket"). When
-  // present it takes top priority over appIcon and the agent-derived icon (D3).
-  // Persisted in sessions.json via the existing spread in persistence.ts (parseSessions
-  // spreads ...s so all fields round-trip). Cleared by setting to undefined.
-  iconOverride?: string;
   // Conduit MCP handle (`claude-1`): assigned at the first launch with a messaging adapter and
   // never reused (docs/specs/archive/2026-10-25-conduit-mcp-server.md §3.1). Persisted.
   mcpHandle?: string;
