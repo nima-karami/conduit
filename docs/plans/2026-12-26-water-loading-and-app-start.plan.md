@@ -20,7 +20,8 @@ The rest of that spec is not approved and is not part of this plan.
 8. **The entrance works on the live page.** The drawing painted its panels from a picture of the app; here a canvas behind
    the page paints the shapes, and the page's own elements are uncovered on them. At its end nothing changes place or colour.
 9. **It never delays a person.** The start screen and all canvases take no pointer events; focus and keys go to the app
-   from its first render. If the entrance's code isn't there when the app is, the app fades in.
+   from its first render. If the entrance's code isn't there when the app is, or the graphics card is still busy with
+   the first picture 300 ms later (`motion/gpu-ready.ts`), the app fades in.
 10. **Real start only:** a navigation of type `navigate`, the first in its tab (`sessionStorage`), and on Desktop only the
     first window. Everything else (reload, crash, another window) shows the same waiting logo and ends in the fade.
 11. Durations are CSS or constants of their module, never settings. No new dependency.

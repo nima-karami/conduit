@@ -51,6 +51,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         'ts.worker': 'packages/client/ts.worker.ts',
         'scene.worker': 'packages/client/themes/scene-worker.ts',
         'scene-check': 'tools/storybook/checks/scene-check.ts',
+        'gpu.worker': 'packages/client/motion/gpu-worker.ts',
       },
     }),
     build({
