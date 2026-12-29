@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A file on another machine opens at once while a large image or PDF from there is still loading. Before, it waited for all of it, for seconds. The large file itself can take up to 0.7 seconds longer. Both machines need this version.
+
 ## [0.85.3] — 2026-12-29
 
 ### Added

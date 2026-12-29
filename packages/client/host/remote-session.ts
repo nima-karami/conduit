@@ -417,7 +417,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (
       message.type === 'readFile' &&
       message.requestId === undefined &&
-      fileParts.wants(message.path)
+      fileParts.opens(message.path)
     )
       return send({ post: { ...message, parts: true } }, undefined, message);
     if (!message.type.startsWith('term:') || message.type === 'term:facts')

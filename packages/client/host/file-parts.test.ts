@@ -24,10 +24,13 @@ function setup(atOnce: unknown = 2) {
     done: vi.fn(),
     whole: vi.fn(),
   };
-  const parts = createFileParts(d);
+  let time = 0;
+  const parts = createFileParts({ ...d, now: () => time });
   parts.allow(atOnce);
   const files = new Map<string, { bytes: Buffer; version: string }>();
-  function open(path: string, bytes: Buffer, version = 'v1') {
+  function open(path: string, bytes: Buffer, version = 'v1', took = 1) {
+    parts.opens(path);
+    time += took;
     files.set(path, { bytes, version });
     const doc = { path, content: '', language: 'plaintext', truncated: false, binary: true };
     const first = { version, size: bytes.length, base64: partOf(bytes, 0) };
@@ -42,7 +45,10 @@ function setup(atOnce: unknown = 2) {
     await settled();
   }
   const shown = (): FileContentDTO[] => d.done.mock.calls.map(([message]) => message.doc);
-  return { ...d, parts, asked, open, answer, shown };
+  const pass = (ms: number) => {
+    time += ms;
+  };
+  return { ...d, pass, parts, asked, open, answer, shown };
 }
 
 it.each([
@@ -174,13 +180,33 @@ it('gives way to a whole answer for the same file', async () => {
 
 it('wants parts only of images and PDFs, and only where the machine serves them', () => {
   const { parts } = setup();
-  expect(['/a.png', '/a.svg', '/a.pdf', '/a.ts'].map(parts.wants)).toEqual([
+  expect(['/a.png', '/a.svg', '/a.pdf', '/a.ts'].map(parts.opens)).toEqual([
     true,
     true,
     true,
     false,
   ]);
   parts.clear();
-  expect(parts.wants('/a.png')).toBe(false);
-  expect(setup('8').parts.wants('/a.png')).toBe(false);
+  expect(parts.opens('/a.png')).toBe(false);
+  expect(setup('8').parts.opens('/a.png')).toBe(false);
+});
+
+it('asks for fewer parts at once on a slow line, and for more when it is faster', async () => {
+  const s = setup(8);
+  s.open('/work/a.png', bytesOf(40, 1), 'v1', 2500);
+  expect(s.asked).toHaveLength(1);
+  s.pass(2500);
+  await s.answer();
+  expect(s.asked).toHaveLength(1);
+  s.pass(500);
+  await s.answer();
+  expect(s.asked).toHaveLength(4);
+  s.pass(400);
+  await s.answer(3);
+  expect(s.asked).toHaveLength(8);
+  s.pass(16_000);
+  await s.answer(7);
+  expect(s.asked).toHaveLength(7);
+  while (s.asked.length > 1) await s.answer();
+  expect(s.whole).not.toHaveBeenCalled();
 });
