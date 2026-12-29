@@ -59,3 +59,34 @@ it('does not wait for a worker that fails, or that there can be none of', async 
   const without = await watched();
   await vi.waitFor(() => expect(without).toHaveBeenCalledOnce());
 });
+
+it('does not wait for good when the worker cannot be made', async () => {
+  vi.stubGlobal(
+    'Worker',
+    class {
+      constructor() {
+        throw new Error('blocked');
+      }
+    },
+  );
+  const said = await watched();
+  nextFrame();
+  nextFrame();
+  await vi.waitFor(() => expect(said).toHaveBeenCalledOnce());
+});
+
+it('gives up on a worker that never answers', async () => {
+  vi.useFakeTimers();
+  try {
+    const said = await watched();
+    nextFrame();
+    nextFrame();
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(said).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(said).toHaveBeenCalledOnce();
+    expect(made[0].terminate).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});

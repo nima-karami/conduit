@@ -136,7 +136,7 @@ export async function stopDrawingHidden(app) {
  */
 export async function firstPicture(page, timeout) {
   await page.locator('#root > *').first().waitFor({ state: 'attached', timeout });
-  await page.evaluate(async () => {
+  const drawn = page.evaluate(async () => {
     const frame = () => new Promise(requestAnimationFrame);
     // The second frame comes once the first is on its way to the card.
     await frame();
@@ -145,6 +145,15 @@ export async function firstPicture(page, timeout) {
     gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
   });
+  // A window that never draws must reach the check after this, which says so.
+  let late;
+  await Promise.race([
+    drawn,
+    new Promise((resolve) => {
+      late = setTimeout(resolve, timeout);
+    }),
+  ]).finally(() => clearTimeout(late));
+  drawn.catch(() => {});
 }
 
 const LAUNCH_FRAMES = 10;

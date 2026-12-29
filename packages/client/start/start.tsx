@@ -46,6 +46,7 @@ function leave(waited: Promise<void>): void {
     fade();
     return;
   }
+  // The card first: the time can be up because of the sessions, and a card that is ready then can play.
   const inTime = Promise.race([gpuReady().then(() => true), waited.then(() => false)]);
   inTime
     .then((ready) => ready && stage.playEntrance(startScreen, end))
