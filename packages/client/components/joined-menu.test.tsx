@@ -116,7 +116,9 @@ describe('a list and its field', () => {
           type="button"
           id="button"
           aria-expanded={open}
-          ref={(element) => element && win.put(element, FIELD)}
+          ref={(element) => {
+            if (element) win.put(element, FIELD);
+          }}
         />
         {open && (
           <ContextMenu
