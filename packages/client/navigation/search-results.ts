@@ -138,7 +138,15 @@ export interface SearchInput {
   picking: boolean;
   found: Pick<
     Found,
-    'hits' | 'partial' | 'complete' | 'invalid' | 'settled' | 'offline' | 'failed' | 'old'
+    | 'hits'
+    | 'partial'
+    | 'skipped'
+    | 'complete'
+    | 'invalid'
+    | 'settled'
+    | 'offline'
+    | 'failed'
+    | 'old'
   >;
   /** Ids of the commands last run from the bar, newest first. */
   used?: readonly string[];
@@ -317,6 +325,7 @@ export function searchResults(input: SearchInput): SearchView {
     const open = kind === '#' && !local;
     if (found.partial && !count && found.settled) notes.push(SEARCH_STR.incomplete);
     else if (found.partial && count && !open) notes.push(shown);
+    if (found.skipped && count) notes.push(SEARCH_STR.incomplete);
     for (const id of found.old) notes.push(SEARCH_STR.needsUpdate(machineName(id)));
     for (const id of found.failed) notes.push(SEARCH_STR.failed(machineName(id)));
     const more = found.partial && count > 0;

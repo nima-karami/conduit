@@ -72,6 +72,8 @@ interface Search {
   /** The search itself failed, so it is not known what was left unsearched. */
   broke: boolean;
   cut: boolean;
+  /** A hit that is larger than one answer by itself was left out. */
+  leftOut: boolean;
   /** Some folder was not read to its end for lack of time. */
   late: boolean;
   end?: FindReply['end'];
@@ -288,6 +290,7 @@ export function createFindPart(d: FindPartDeps): ClientPart {
       covered: new Map(),
       broke: false,
       cut: false,
+      leftOut: false,
       late: false,
       wake: new Set(),
       turn: Promise.resolve(),
@@ -360,9 +363,14 @@ export function createFindPart(d: FindPartDeps): ClientPart {
     for (const hit of s.queue) {
       if (may(hit) && (hit.kind !== 'terminal' || stillFound(hit.session))) {
         const size = Buffer.byteLength(JSON.stringify(hit)) + 1;
-        if (hits.length && bytes + size > FIND_LIMITS.part) break;
-        bytes += size;
-        hits.push(hit);
+        if (AROUND_BYTES + size > FIND_LIMITS.part) {
+          // Its paths make it so large, and a cut path would open nothing.
+          s.leftOut = true;
+        } else {
+          if (bytes + size > FIND_LIMITS.part) break;
+          bytes += size;
+          hits.push(hit);
+        }
       }
       taken += 1;
     }
@@ -382,7 +390,8 @@ export function createFindPart(d: FindPartDeps): ClientPart {
         : readable,
     ).length;
     const skipped = mine + (s.broke ? 1 : 0);
-    return { hits, ...(s.queue.length || s.end === undefined ? {} : { end: s.end }), skipped };
+    const end = s.end === 'all' && s.leftOut ? 'limit' : s.end;
+    return { hits, ...(s.queue.length || end === undefined ? {} : { end }), skipped };
   }
 
   function answer(s: Search, outbound?: Outbound): Promise<FindReply> {

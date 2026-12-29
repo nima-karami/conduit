@@ -8,7 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Added
 
-- Search in the top bar also finds text in files and in terminals, and agents and files on your other machines. Start with a sign to search one kind: `@` agents, `/` files, `#` text in files, `$` terminals, `>` commands, and `~` before any of them for one machine only.
+- Search in the top bar also finds text in files and in terminals, and agents and files on your other machines. Start with a sign to search one kind: `@` agents, `/` files, `#` text in files, `$` terminals, `>` commands, and `~` before any of them for one machine only. Clearing a terminal empties only your own view of it, so people you share the agent with can still find and see that text.
 
 ### Changed
 
@@ -27,6 +27,8 @@ All notable user-facing changes to Conduit. Format follows
 - Searching in Files with include or exclude patterns stays fast, whatever the pattern.
 - Searching in Files for long text, such as a selection of many lines, stays fast and works at any length up to 262,144 characters. A longer one is refused with a message.
 - **Jump to latest** in a terminal has a solid background, so the output under it no longer mixes with its words.
+- Output of a program can no longer hold up Conduit.
+- Conduit no longer stops when a terminal with long lines is resized.
 
 ### Removed
 

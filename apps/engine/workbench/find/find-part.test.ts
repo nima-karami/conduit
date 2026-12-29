@@ -126,6 +126,21 @@ it('a bad expression ends as invalid', async () => {
   expect(list).not.toHaveBeenCalled();
 });
 
+it('leaves out a hit that alone is larger than one answer, and says that there is more', async () => {
+  const limits = FIND_LIMITS as { part: number };
+  const { part } = limits;
+  const long = `needle-${'n'.repeat(200)}`;
+  const { all } = setup([view('a', folder('a', { needle: '', [long]: '' }))]);
+  limits.part = 500;
+  try {
+    const found = await all({ kind: 'files', term: 'needle' });
+    expect(found.hits.map((hit) => hit.kind === 'files' && hit.rel)).toEqual(['needle']);
+    expect(found.end).toBe('limit');
+  } finally {
+    limits.part = part;
+  }
+});
+
 it('takes at most 200 of a folder and says that there is more', async () => {
   const root = folder('a', { 'a.txt': 'x\n'.repeat(150), 'b.txt': 'x\n'.repeat(150) });
   const { all } = setup([view('a', root)]);

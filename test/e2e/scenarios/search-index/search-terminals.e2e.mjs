@@ -133,11 +133,9 @@ runScenario('search-terminals', async ({ page, log }) => {
   await findBar.waitFor();
   assert((await findBar.inputValue()) === 'needle line', 'the find bar has the words');
   assert(await pollUntil(findBarFocused, 5000), 'the find bar has the keyboard');
-  // The closing bar gives the keyboard back only as it goes, after the find bar opened.
-  await page.locator('.palette__input').waitFor({ state: 'detached' });
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
+  // The closing search could take the keyboard back until the last of it is gone.
+  const gone = async () => (await page.locator('.palette__input').count()) === 0;
+  assert(await pollUntil(gone, 5000), 'the closed search has left the window');
   assert(await findBarFocused(), 'the find bar keeps the keyboard');
   const later = await selected(first);
   assert(later?.row === at.row, `the selection stays on its line: ${JSON.stringify(later)}`);
