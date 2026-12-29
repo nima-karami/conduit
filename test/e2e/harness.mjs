@@ -1896,8 +1896,8 @@ export function logicalLines(page, sessionId) {
 }
 
 /**
- * Whether the session's terminal shows `text`, also when it was typed at a prompt. A Windows shell moves to the next
- * row itself when such a line is full, so nothing marks the row as continued: spaces and folds are ignored.
+ * Whether the session's terminal shows `text`, wherever it folds. On Windows the picture that `hc` gives of a terminal
+ * opened again has a line break at each fold, so nothing marks the row as continued: spaces and folds are ignored.
  */
 export async function showsText(page, sessionId, text) {
   const plain = (s) => s.replace(/\s/g, '').toLowerCase();
