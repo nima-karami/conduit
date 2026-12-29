@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { emptyPolicyUi } from '@conduit/workspace/conduit-mcp/ui-types';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -54,7 +55,7 @@ afterEach(async () => {
   host = null;
 });
 
-async function render(rightTab: 'files' | 'changes' = 'changes', sessionId?: string) {
+async function render(rightTab: 'files' | 'changes' | 'messages' = 'changes', sessionId?: string) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -101,7 +102,27 @@ async function render(rightTab: 'files' | 'changes' = 'changes', sessionId?: str
             onPickActiveRepo: noop,
             renderChip: () => null,
             mcp: {
-              state: null,
+              state:
+                rightTab === 'messages'
+                  ? {
+                      enabled: true,
+                      storeError: null,
+                      loading: false,
+                      sessions: {},
+                      threads: [],
+                      attention: [],
+                      native: {},
+                      notConnected: {},
+                      awaitingApproval: [],
+                      switchable: [],
+                      youUnread: 0,
+                      youUrgent: 0,
+                      youUnreadByThread: [],
+                      waitingAsks: 0,
+                      requests: { open: [], ended: [] },
+                      policy: emptyPolicyUi(),
+                    }
+                  : null,
               getThread: async () => null,
               send: async () => null,
               getAttachment: async () => null,
@@ -151,7 +172,20 @@ describe('right pane Changes tab', () => {
   it('with no picked agent, the Changes panel keeps only its title', async () => {
     await render();
     expect(host?.querySelector('#right-pane')?.textContent).toBe('Changes');
+    expect(host?.querySelector('.panel-head__actions')).toBeNull();
   });
+});
+
+it('mounts Messages actions in the existing title row, with options last', async () => {
+  await render('messages');
+  const header = host?.querySelector('.panel-head');
+  expect(header?.querySelector('.panel-title')?.textContent).toBe('Messages');
+  expect(
+    [...(header?.querySelectorAll('.panel-head__actions button') ?? [])].map((button) =>
+      button.getAttribute('aria-label'),
+    ),
+  ).toEqual(['New message', 'Filter messages', 'Message options']);
+  expect(host?.querySelector('.mcpmsg [role="toolbar"]')).toBeNull();
 });
 
 describe('right pane Files tab', () => {

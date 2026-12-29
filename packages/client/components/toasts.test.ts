@@ -59,6 +59,17 @@ function mount(): void {
 }
 
 describe('Toasts', () => {
+  it('shows the short mark count and announces the full action', () => {
+    mount();
+    act(() => {
+      pushToast({ message: '3 read', announcement: '3 marked read', variant: 'info' });
+    });
+    const rendered = document.querySelector('.toast__msg');
+    expect(rendered?.textContent).toBe('3 read');
+    expect(rendered?.getAttribute('aria-hidden')).toBe('true');
+    expect(document.querySelector('.toast [role="status"]')?.textContent).toBe('3 marked read');
+  });
+
   it('renders a command as a code element after the message, with no literal backticks', () => {
     mount();
     act(() => {

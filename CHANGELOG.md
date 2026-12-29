@@ -6,6 +6,11 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The bell lists what needs you first, with unread news below it. Turn on History to see read conversations and answered requests. Use Mark all read in the bell or Messages, with five seconds to undo.
+- Messages puts New message and the Unread, Urgent and This agent filters above the list. Open the menu on a row to snooze or mute it where your machine supports it.
+
 ### Added
 
 - Search in the top bar also finds text in files and in terminals, and agents and files on your other machines. Start with a sign to search one kind: `@` agents, `/` files, `#` text in files, `$` terminals, `>` commands, and `~` before any of them for one machine only. Clearing a terminal empties only your own view of it, so people you share the agent with can still find and see that text.

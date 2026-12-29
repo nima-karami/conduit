@@ -11724,26 +11724,17 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   min-width: 0;
   padding: 4px 8px;
 }
-.mcpmsg__filter[aria-pressed="true"] {
-  background: var(--state-sel-bg);
-  color: var(--state-sel-fg);
+.mcpmsg__controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
-/* The list's controls are quiet until the panel is used. They keep their room, so nothing jumps,
-   and stay while they say something: a filter is on, or there is nothing else to act on. */
-.mcpmsg__bar--quiet {
-  opacity: 0;
-  pointer-events: none;
-}
-.mcpmsg:hover .mcpmsg__bar--quiet,
-.mcpmsg:focus-within .mcpmsg__bar--quiet {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: none) {
-  .mcpmsg__bar--quiet {
-    opacity: 1;
-    pointer-events: auto;
-  }
+.mcpmsg__scope {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 8px;
 }
 .mcpmsg__bartitle {
   flex: 1;
@@ -11753,15 +11744,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   white-space: nowrap;
   font-weight: 600;
   font-size: calc(13px * var(--font-scale));
-}
-.mcpmsg__scope {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  margin-left: auto;
-  color: var(--text-dim);
-  font-size: calc(12px * var(--font-scale));
 }
 .mcpmsg__scopetext {
   min-width: 0;
@@ -11781,84 +11763,10 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .mcpmsg__list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   border-radius: var(--r-card);
 }
 .mcpmsg__list:focus-visible {
   outline: none;
-}
-.mcpmsg-row {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 11px;
-  min-height: 52px;
-  padding: 8px;
-  border-radius: var(--r-card);
-  cursor: pointer;
-}
-.mcpmsg-row:hover {
-  background: var(--state-hover-bg);
-}
-/* The cursor row is marked only while the keyboard drives the list; a resting list has no fill. */
-.mcpmsg__list:focus-visible .mcpmsg-row--active {
-  background: var(--state-sel-bg);
-  box-shadow: var(--focus-ring-inset);
-}
-.mcpmsg-row > .live-mark {
-  margin-block: 1px;
-}
-.mcpmsg-row__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.mcpmsg-row__main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.mcpmsg-row__title,
-.mcpmsg-row__who {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(13px * var(--font-scale));
-  line-height: 18px;
-}
-.mcpmsg-row__title {
-  color: var(--text-dim);
-}
-.mcpmsg-row--unread .mcpmsg-row__title {
-  color: var(--text);
-  font-weight: 600;
-}
-.mcpmsg-row__who {
-  color: var(--text);
-  font-weight: 600;
-}
-.mcpmsg-row__side {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 18px;
-}
-.mcpmsg-row__time {
-  display: none;
-  color: var(--text-faint);
-  font-family: var(--font-mono);
-  font-size: calc(11px * var(--font-scale));
-  white-space: nowrap;
-}
-.mcpmsg-row:hover .mcpmsg-row__time,
-.mcpmsg__list:focus-visible .mcpmsg-row--active .mcpmsg-row__time {
-  display: inline;
-}
-@media (hover: none) {
-  .mcpmsg-row__time {
-    display: inline;
-  }
 }
 .mcpmsg-chip {
   display: inline-flex;
@@ -12398,6 +12306,9 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   display: inline-block;
 }
 .needs-menu__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: none;
   border: 0;
   border-radius: var(--r-ctl);
@@ -12473,14 +12384,24 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   flex: 1;
   gap: 8px;
   min-height: 0;
+  overflow-y: auto;
 }
 .needs-pane {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   min-height: 0;
   padding: 0 12px 12px;
   color: var(--text);
+}
+.needs-pane:not(.needs-pane--bell) {
+  gap: 10px;
+}
+.needs-pane--bell {
+  flex: none;
+  padding-block-start: 8px;
+}
+.needs-pane--bell .needs-viewrow {
+  margin-block-end: 8px;
 }
 .needs-viewrow {
   display: flex;
@@ -12627,14 +12548,16 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 8px 10px;
   border-radius: var(--r-card);
   cursor: pointer;
+}
+.needs-row:not(.needs-row--bell) {
+  padding: 8px 10px;
 }
 .needs-row:hover {
   background: var(--state-hover-bg);
 }
-.needs-row--active {
+.needs-list:focus-visible .needs-row--active {
   background: var(--state-sel-bg);
 }
 .needs-row__line {

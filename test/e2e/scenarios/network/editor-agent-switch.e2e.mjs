@@ -17,6 +17,7 @@ import {
   openFake,
   tapMcp,
 } from '../../helpers/conduit-mcp-helpers.mjs';
+import { openMessageFilter, setMessageFilter } from '../../helpers/messages-controls.mjs';
 import {
   callTool as callPeerTool,
   startAgent as startPeerAgent,
@@ -130,14 +131,14 @@ async function workbench(page, agent, other, capture) {
 
 async function messages(page, agent, other) {
   const pane = page.locator('#right-pane[data-right-view="messages"]');
-  const scope = pane.getByRole('button', { name: 'This agent', exact: true });
-  await scope.waitFor();
+  const scope = await openMessageFilter(page, 'This agent');
   assert.equal(
-    await scope.getAttribute('aria-pressed'),
+    await scope.getAttribute('aria-checked'),
     'true',
     'This agent follows the selection',
   );
-  assert.equal(await pane.locator('.mcpmsg__scope').count(), 0);
+  await page.keyboard.press('Escape');
+  assert.equal(await pane.locator('.mcpmsg__scopetext').textContent(), agent.name);
   await pane.getByText(agent.subject, { exact: true }).waitFor();
   assert.equal(await pane.getByText(other.subject, { exact: true }).count(), 0);
 }
@@ -148,7 +149,7 @@ async function noMessagesFor(page, others) {
   const pane = page.locator('#right-pane[data-right-view="messages"]');
   await pane.getByText('No messages match this filter', { exact: true }).waitFor();
   assert.equal(await pane.locator('[aria-busy="true"]').count(), 0);
-  assert.equal(await pane.getByRole('option').count(), 0);
+  assert.equal(await pane.getByRole('listitem').count(), 0);
   for (const subject of others) {
     assert.equal(await pane.getByText(subject, { exact: true }).count(), 0);
   }
@@ -191,9 +192,7 @@ try {
       await pickAgent(page, first);
       await workbench(page, first, second, true);
       await showRightView(page, 'messages');
-      const scope = page.getByRole('button', { name: 'This agent', exact: true });
-      await scope.waitFor();
-      if ((await scope.getAttribute('aria-pressed')) !== 'true') await scope.click();
+      await setMessageFilter(page, 'This agent', true);
       await messages(page, first, second);
       await record(page, 'editor-first-agent');
       const before = await appBar(page);
@@ -208,7 +207,7 @@ try {
       phase('keep a shared conversation and leave an unsent reply with its own conversation');
       await showRightView(page, 'messages');
       const pane = page.locator('#right-pane[data-right-view="messages"]');
-      const thread = (subject) => pane.getByRole('option').filter({ hasText: subject });
+      const thread = (subject) => pane.locator('.attention-row__open').filter({ hasText: subject });
       const reply = pane.getByRole('button', { name: 'Reply', exact: true });
       const back = pane.getByRole('button', { name: 'Back to threads', exact: true });
       const log = pane.getByRole('log');
@@ -292,7 +291,7 @@ try {
       await plain.getByRole('button', { name: 'Show all', exact: true }).click();
       await plain.getByText(first.subject, { exact: true }).waitFor();
       await pickAgent(page, first);
-      await plain.getByRole('button', { name: 'This agent', exact: true }).click();
+      await setMessageFilter(page, 'This agent', true);
       await messages(page, first, second);
 
       phase('a plain terminal on the second Engine says the same');

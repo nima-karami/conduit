@@ -142,7 +142,9 @@ await runScenario(
       );
 
       await showRightView(p2, 'messages');
-      await p2.locator('.mcpmsg [role="option"]', { hasText: SUBJECT }).waitFor({ timeout: 5_000 });
+      await p2
+        .locator('.mcpmsg .attention-row__open', { hasText: SUBJECT })
+        .waitFor({ timeout: 5_000 });
 
       const noticed = await until(() => notices(b.sessionId).length > 0, NOTICE_WITHIN_MS);
       const gate = (await mcpState(p2))?.sessions?.[b.sessionId]?.gate;

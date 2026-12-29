@@ -1,23 +1,25 @@
-import { agentIconKindFromText, resolveAgentIcon } from '@conduit/workspace/agent-icon';
+import type { AttentionEntry } from '@conduit/workspace/attention';
 import { needsSetup } from '@conduit/workspace/conduit-mcp/install-types';
 import { type Handle, HUMAN_HANDLE } from '@conduit/workspace/conduit-mcp/types';
 import type { McpThreadSummary, McpUiState } from '@conduit/workspace/conduit-mcp/ui-types';
-import type { SessionIconKind } from '@conduit/workspace/session-icon';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import type { SpaceSelection } from '@conduit/workspace/sidebar-state';
 import type { Session } from '@conduit/workspace/types';
-import { Bot, Mail } from 'lucide-react';
+import { CheckCheck, ListFilter, MessageSquare } from 'lucide-react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
-import { LiveMark, MARK_WORDS, type MarkState, ProgramMark } from '../agent-marks/live-mark';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { MARK_WORDS, type MarkState } from '../agent-marks/live-mark';
 import { useMarkStateOf } from '../agent-marks/use-mark-state';
+import { AttentionRow } from '../attention/attention-row';
+import { canMarkAll, markAllRead } from '../attention/marks';
 import { isBrowserShell, mcpInstallStatus, onMcpInstallChanged } from '../bridge';
 import { ContextMenu, type MenuState } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
-import { IconChevron, IconClose, IconPlus, IconWarning } from '../icons';
+import { IconChevron, IconClose, IconMore, IconPlus } from '../icons';
 import { Loading } from '../loading/loading';
 import { log } from '../log';
-import { useSlidingFill } from '../motion/sliding-fill';
-import { relativeTime } from '../relative-time';
+import { ageLabel } from '../requests/request-view-model';
 import { MCP_STR } from './conduit-mcp-strings';
 import {
   type ComposeTarget,
@@ -33,11 +35,12 @@ import { MessageCompose } from './message-compose';
 import { MessageThread } from './message-thread';
 import { type MessagesFilter, NO_AGENT, scopeMessageThreads } from './messages-scope';
 import type { MailReceipt, QueuePersonMail } from './person-mail-status';
-import type { ConduitMcpApi } from './use-conduit-mcp';
+import { type ConduitMcpApi, isMachineAway } from './use-conduit-mcp';
 import '../components/loading-places.css';
 
 export interface MessagesPaneProps {
   api: ConduitMcpApi;
+  headerActions?: HTMLElement | null | undefined;
   sessions: readonly Session[];
   networkTargets?: readonly ComposeTarget[];
   queuePersonMail?: QueuePersonMail;
@@ -104,69 +107,74 @@ function useNewMessageAnnouncer(state: McpUiState | null): string {
   return text;
 }
 
+function threadEntry(t: McpThreadSummary, state: McpUiState): AttentionEntry {
+  const needsAnswer = state.requests.open.some((request) => request.thread === t.threadId);
+  const urgent =
+    t.topPriority === 'urgent' ||
+    state.attention.some((item) => item.threadId === t.threadId && item.urgent);
+  return {
+    key: t.threadId,
+    kind: 'message',
+    sessionId: null,
+    threadId: t.threadId,
+    reason: 'message-to-you',
+    handle: null,
+    ...(t.unreadForYou && !urgent && !t.paused && !needsAnswer ? { news: true } : {}),
+  };
+}
+
 function ThreadRow({
   t,
   who,
-  icon,
   state,
-  id,
   active,
   onOpen,
-  onHover,
-  onMenu,
+  onFocus,
+  muted,
+  entry,
   nameOf,
 }: {
   t: McpThreadSummary;
   who: string;
-  icon: SessionIconKind;
   /** Absent once the other agent's session is gone. */
   state?: MarkState;
-  id: string;
   active: boolean;
   nameOf: (handle: Handle) => string;
   onOpen(): void;
-  onHover(): void;
-  onMenu(e: React.MouseEvent): void;
+  onFocus(): void;
+  muted: boolean;
+  entry: AttentionEntry;
 }) {
   const at = Date.parse(t.lastAt);
   return (
-    <div
-      id={id}
-      role="option"
-      aria-selected={active}
-      aria-label={[threadAccessibleName(t, nameOf), state && MARK_WORDS[state]]
+    <AttentionRow
+      listItem
+      unread={t.unreadForYou}
+      active={active}
+      entry={entry}
+      label={[threadAccessibleName(t, nameOf), state && MARK_WORDS[state]]
         .filter(Boolean)
         .join(', ')}
-      className={`mcpmsg-row${active ? ' mcpmsg-row--active' : ''}${
-        t.unreadForYou ? ' mcpmsg-row--unread' : ''
-      }`}
-      onClick={onOpen}
-      onMouseEnter={onHover}
-      onContextMenu={onMenu}
-    >
-      {state ? (
-        <LiveMark icon={icon} state={state} size={20} label="" />
-      ) : (
-        <ProgramMark icon={icon} size={20} />
-      )}
-      <span className="mcpmsg-row__main">
-        <span className="mcpmsg-row__who">{who}</span>
-        <span className="mcpmsg-row__title">{threadTitle(t)}</span>
-      </span>
-      <span className="mcpmsg-row__side">
-        {t.unreadForYou && <span className="mcpmsg-row__dot" aria-hidden />}
-        {t.topPriority === 'urgent' && (
-          <span className="mcpmsg-chip mcpmsg-chip--urgent">
-            <IconWarning size={11} />
-            {MCP_STR.priority.urgent}
-          </span>
-        )}
-        {t.paused && <span className="mcpmsg-chip">{MCP_STR.pausedShort}</span>}
-        <time className="mcpmsg-row__time" dateTime={t.lastAt} title={STAMP.format(at)}>
-          {relativeTime(at)}
+      icon={<MessageSquare size={16} className="attention-row__message-icon" aria-hidden />}
+      name={threadTitle(t)}
+      detail={t.firstLine || who}
+      place={
+        t.paused
+          ? MCP_STR.pausedShort
+          : t.topPriority === 'urgent'
+            ? MCP_STR.priority.urgent
+            : undefined
+      }
+      time={
+        <time dateTime={t.lastAt} title={STAMP.format(at)}>
+          {ageLabel(t.lastAt, Date.now())}
         </time>
-      </span>
-    </div>
+      }
+      offline={isMachineAway(split(t.threadId).machine)}
+      muted={muted}
+      onOpen={onOpen}
+      onFocus={onFocus}
+    />
   );
 }
 
@@ -264,6 +272,7 @@ export function MessagesPane(props: MessagesPaneProps) {
 
 function MessagesView({
   api,
+  headerActions,
   sessions,
   networkTargets,
   queuePersonMail,
@@ -288,15 +297,15 @@ function MessagesView({
         : { t: 'list' },
   );
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [urgentOnly, setUrgentOnly] = useState(false);
   // By id, not index: a thread arriving above the active one must not move the selection.
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const scopeKey = selection.kind === 'space' ? `space:${selection.projectId}` : selection.kind;
   const [scope, setScope] = useState({ space: scopeKey, agent: filterHandle });
-  const baseId = useId();
   const listRef = useRef<HTMLDivElement>(null);
-  useSlidingFill(listRef, '.mcpmsg-row--active');
   const newMessageRef = useRef<HTMLButtonElement>(null);
+  const filterRef = useRef<HTMLButtonElement>(null);
   // Where focus lands after the next view switch (spec §10); null leaves it alone.
   const focusNext = useRef<'list' | 'new-message' | null>(null);
 
@@ -325,8 +334,12 @@ function MessagesView({
   useEffect(() => {
     const target = focusNext.current;
     focusNext.current = null;
-    if (target === 'list') (listRef.current ?? newMessageRef.current)?.focus();
-    else if (target === 'new-message') newMessageRef.current?.focus();
+    if (target === 'list') {
+      const active = listRef.current?.querySelector<HTMLButtonElement>(
+        '[data-active] .attention-row__open',
+      );
+      (active ?? newMessageRef.current ?? filterRef.current)?.focus();
+    } else if (target === 'new-message') newMessageRef.current?.focus();
   }, [view]);
 
   // The same element as around the list, so that the list is uncovered from these shapes.
@@ -461,7 +474,9 @@ function MessagesView({
   const threads =
     filterHandle === NO_AGENT
       ? []
-      : visibleThreads(scopedThreads, { unreadOnly, handle: activeHandle });
+      : visibleThreads(scopedThreads, { unreadOnly, handle: activeHandle }).filter(
+          (thread) => !urgentOnly || thread.topPriority === 'urgent',
+        );
   const activeIndex = Math.max(
     threads.findIndex((t) => t.threadId === activeThreadId),
     0,
@@ -476,101 +491,147 @@ function MessagesView({
     const session = sessionOf(handle);
     return session && markStateOf(session);
   };
-  // No agent definitions here: the handle names the CLI, and a title-detected app covers the rest.
-  const iconOf = (handle: Handle): SessionIconKind => {
-    const session = sessionOf(handle);
-    return session
-      ? resolveAgentIcon({ session, agents: [], handle })
-      : (agentIconKindFromText(handle) ?? 'agent');
-  };
   const openThread = (t: McpThreadSummary) => setView({ t: 'thread', threadId: t.threadId });
-  const optionId = (i: number) => `${baseId}-opt-${i}`;
 
+  const sessionId = activeHandle
+    ? Object.entries(state.sessions).find(([, badge]) => badge.handle === activeHandle)?.[0]
+    : undefined;
+  const bulk =
+    (!activeHandle || sessionId !== undefined) && canMarkAll(sessionId, true)
+      ? () => markAllRead({ sessionId, messagesOnly: true })
+      : undefined;
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (threads.length === 0) return;
-    const go = (i: number) => {
+    if (
+      e.defaultPrevented ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      (e.target instanceof HTMLElement &&
+        e.target.closest('input, textarea, select, [contenteditable="true"], [role="menu"]'))
+    )
+      return;
+    if (e.shiftKey && e.key.toLowerCase() === 'e' && bulk) {
       e.preventDefault();
-      setActiveThreadId(threads[i].threadId);
-      document.getElementById(optionId(i))?.scrollIntoView({ block: 'nearest' });
-    };
-    if (e.key === 'ArrowDown') go(Math.min(activeIndex + 1, threads.length - 1));
-    else if (e.key === 'ArrowUp') go(Math.max(activeIndex - 1, 0));
-    else if (e.key === 'Home') go(0);
-    else if (e.key === 'End') go(threads.length - 1);
-    else if (e.key === 'Enter') {
+      bulk();
+      return;
+    }
+    if (e.key === 'Home' || e.key === 'End') {
       e.preventDefault();
-      openThread(threads[activeIndex]);
+      const rows = listRef.current?.querySelectorAll<HTMLButtonElement>('.attention-row__open');
+      if (rows?.length) rows[e.key === 'Home' ? 0 : rows.length - 1].focus();
     }
   };
 
-  const markThreadRead = async (threadId: string) => {
-    const v = await api.getThread(threadId);
-    if (!v) return;
-    api.markRead(
-      v.messages
-        .filter((m) => {
-          const st = m.recipients[HUMAN_HANDLE]?.status;
-          return st !== undefined && st !== 'read' && st !== 'expired';
-        })
-        .map((m) => m.messageId),
-    );
-  };
-
-  // Quiet only while it says nothing: a filter that is on, or an empty list, keeps it in view.
-  const quiet = threads.length > 0 && !unreadOnly && !activeHandle;
+  const filterScope = visibleThreads(scopedThreads, { unreadOnly: false, handle: activeHandle });
+  const filterCount = Number(unreadOnly) + Number(urgentOnly) + Number(activeHandle !== null);
+  const filterItems = [
+    {
+      label: `Unread (${filterScope.filter((t) => t.unreadForYou).length})`,
+      checked: unreadOnly,
+      onClick: () => setUnreadOnly(!unreadOnly),
+    },
+    {
+      label: `Urgent (${filterScope.filter((t) => t.topPriority === 'urgent').length})`,
+      checked: urgentOnly,
+      onClick: () => setUrgentOnly(!urgentOnly),
+    },
+    ...(selectedAgentHandle
+      ? [
+          {
+            label: `This agent (${scopedThreads.filter((t) => t.participants.includes(selectedAgentHandle)).length})`,
+            checked: filterHandle === selectedAgentHandle,
+            onClick: () =>
+              onFilterHandleChange(
+                filterHandle === selectedAgentHandle ? null : selectedAgentHandle,
+              ),
+          },
+        ]
+      : []),
+  ];
   const toolbar = (
-    <div className={`mcpmsg__bar${quiet ? ' mcpmsg__bar--quiet' : ''}`}>
+    <div
+      className={headerActions ? 'mcpmsg__controls' : 'mcpmsg__bar'}
+      role="toolbar"
+      aria-label="Messages"
+      onKeyDown={onKeyDown}
+    >
       {newMessage}
-      {state.threads.length > 0 && (
-        <button
-          type="button"
-          className={`iconbtn mcpmsg__filter${unreadOnly ? ' mcpmsg__filter--on' : ''}`}
-          title={MCP_STR.unreadOnly}
-          aria-label={MCP_STR.unreadOnly}
-          aria-pressed={unreadOnly}
-          onClick={() => setUnreadOnly((v) => !v)}
-        >
-          <Mail size={14} aria-hidden />
+      <button
+        ref={filterRef}
+        className="iconbtn mcpmsg__filter"
+        type="button"
+        aria-label="Filter messages"
+        aria-description={filterCount ? `${filterCount} active filters` : undefined}
+        aria-haspopup="menu"
+        aria-pressed={filterCount > 0}
+        onClick={(e) => {
+          const { left, bottom } = e.currentTarget.getBoundingClientRect();
+          setMenu({
+            x: left,
+            y: bottom,
+            items: filterItems,
+            keyboard: e.detail === 0,
+            trigger: filterRef,
+          });
+        }}
+      >
+        <ListFilter size={14} />
+      </button>
+      {bulk && (
+        <button className="iconbtn" type="button" aria-label="Mark all read" onClick={bulk}>
+          <CheckCheck size={14} />
         </button>
       )}
-      {selectedAgentHandle && (
-        <button
-          type="button"
-          className={`iconbtn mcpmsg__filter${filterHandle === selectedAgentHandle ? ' mcpmsg__filter--on' : ''}`}
-          title={MCP_STR.thisAgent}
-          aria-label={MCP_STR.thisAgent}
-          aria-pressed={filterHandle === selectedAgentHandle}
-          onClick={() =>
-            onFilterHandleChange(filterHandle === selectedAgentHandle ? null : selectedAgentHandle)
-          }
-        >
-          <Bot size={14} aria-hidden />
-        </button>
-      )}
-      {activeHandle && activeHandle !== selectedAgentHandle && (
-        <span className="mcpmsg__scope">
-          <span className="mcpmsg__scopetext">{nameOf(activeHandle)}</span>
-          <button
-            type="button"
-            className="iconbtn"
-            title={MCP_STR.clearFilter}
-            aria-label={MCP_STR.clearFilter}
-            onClick={() => {
-              onFilterHandleChange(null);
-            }}
-          >
-            <IconClose size={11} />
-          </button>
-        </span>
-      )}
-      {filterHandle !== NO_AGENT && !activeHandle && (
+      <button
+        className="iconbtn"
+        type="button"
+        aria-label="Message options"
+        aria-haspopup="menu"
+        onClick={(e) => {
+          const { left, bottom } = e.currentTarget.getBoundingClientRect();
+          setMenu({
+            x: left,
+            y: bottom,
+            items: [
+              {
+                label: 'Clear filters',
+                disabled: filterCount === 0,
+                onClick: () => {
+                  setUnreadOnly(false);
+                  setUrgentOnly(false);
+                  onFilterHandleChange(null);
+                },
+              },
+            ],
+          });
+        }}
+      >
+        <IconMore size={14} />
+      </button>
+    </div>
+  );
+  const scopeLabel = (
+    <div className="mcpmsg__scope">
+      {filterHandle !== NO_AGENT && (
         <span className="mcpmsg__scopetext">
-          {selection.kind === 'all'
-            ? MCP_STR.scopeAll(scopedThreads.length)
-            : selection.kind === 'none'
-              ? MCP_STR.scopeNoSpace(scopedThreads.length)
-              : MCP_STR.scopeSpace(spaceName ?? selection.projectId, scopedThreads.length)}
+          {activeHandle
+            ? nameOf(activeHandle)
+            : selection.kind === 'all'
+              ? MCP_STR.scopeAll(scopedThreads.length)
+              : selection.kind === 'none'
+                ? MCP_STR.scopeNoSpace(scopedThreads.length)
+                : MCP_STR.scopeSpace(spaceName ?? selection.projectId, scopedThreads.length)}
         </span>
+      )}
+      {activeHandle && (
+        <button
+          className="iconbtn"
+          type="button"
+          aria-label={MCP_STR.clearFilter}
+          onClick={() => onFilterHandleChange(null)}
+        >
+          <IconClose size={11} />
+        </button>
       )}
     </div>
   );
@@ -591,12 +652,13 @@ function MessagesView({
               : MCP_STR.noMessagesInScope
         }
         action={
-          filterHandle || unreadOnly ? (
+          filterHandle || unreadOnly || urgentOnly ? (
             <button
               type="button"
               className="btn btn--sm"
               onClick={() => {
                 setUnreadOnly(false);
+                setUrgentOnly(false);
                 if (filterHandle) onFilterHandleChange(null);
               }}
             >
@@ -611,38 +673,25 @@ function MessagesView({
       <div
         ref={listRef}
         className="mcpmsg__list"
-        role="listbox"
+        role="list"
         aria-label={MCP_STR.threadList}
-        tabIndex={0}
-        aria-activedescendant={optionId(activeIndex)}
         onKeyDown={onKeyDown}
       >
         {threads.map((t, i) => (
           <ThreadRow
             nameOf={nameOf}
             who={others(t).map(nameOf).join(', ')}
-            icon={iconOf(others(t)[0])}
             state={stateOf(others(t)[0])}
             key={t.threadId}
             t={t}
-            id={optionId(i)}
+            entry={threadEntry(t, state)}
             active={i === activeIndex}
-            onOpen={() => openThread(t)}
-            onHover={() => setActiveThreadId(t.threadId)}
-            onMenu={(e) => {
-              e.preventDefault();
-              setMenu({
-                x: e.clientX,
-                y: e.clientY,
-                items: [
-                  {
-                    label: MCP_STR.markRead,
-                    disabled: !t.unreadForYou,
-                    onClick: () => void markThreadRead(t.threadId),
-                  },
-                ],
-              });
+            onOpen={() => {
+              setActiveThreadId(t.threadId);
+              openThread(t);
             }}
+            onFocus={() => setActiveThreadId(t.threadId)}
+            muted={state.quiet?.threads[t.threadId] === 'muted'}
           />
         ))}
       </div>
@@ -651,8 +700,11 @@ function MessagesView({
 
   return (
     <Loading ready kind="rows" label="Loading messages">
+      {headerActions
+        ? createPortal(toolbar, headerActions)
+        : headerActions === undefined && toolbar}
+      {filterHandle !== NO_AGENT && scopeLabel}
       <div className="mcpmsg__scroll">{body}</div>
-      {toolbar}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </Loading>
   );

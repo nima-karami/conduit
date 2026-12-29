@@ -41,7 +41,8 @@ vi.mock('./shell/center-pane', () => ({
 }));
 
 import { App } from './app';
-import { canMarkAll, flushMarks, markAllRead } from './attention/marks';
+import { flushMarks } from './attention/mark-state';
+import { canMarkAll, markAllRead } from './attention/marks';
 // The bridge loads it on the first message, which may come after the test has ended.
 import './host/fake-shell';
 import type { MenuState } from './components/context-menu';
@@ -204,7 +205,8 @@ it('lists an agent that finished unseen as news, and marks it seen', async () =>
   expect(canMarkAll()).toBe(false);
   await say(window(1));
   await vi.waitFor(() => expect(canMarkAll()).toBe(true));
-  expect(bell()).toBe(REQ_STR.panelTitle);
+  expect(bell()).toBe(`${REQ_STR.panelTitle}, unread news`);
+  expect(document.querySelector('.needs-bell__dot')).not.toBeNull();
   await act(async () => {
     markAllRead();
   });

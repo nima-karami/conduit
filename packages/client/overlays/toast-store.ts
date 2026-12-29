@@ -23,6 +23,7 @@ export interface ToastAction {
 export interface Toast {
   id: string;
   message: string;
+  announcement?: string;
   /** A command shown after the message as code. */
   code?: string;
   variant: ToastVariant;
@@ -33,8 +34,10 @@ export interface Toast {
 
 export interface PushToastInput {
   message: string;
+  announcement?: string;
   code?: string;
   variant: ToastVariant;
+  attention?: false;
   /** Auto-dismiss delay in ms. Default ~5s. Pass 0 to disable the auto-dismiss timer. */
   durationMs?: number;
   action?: ToastAction;
@@ -46,10 +49,47 @@ export interface PushToastInput {
 type Listener = () => void;
 
 const DEFAULT_DURATION_MS = 5000;
+const ERROR_NEWS_LIMIT = 50;
 
 let toasts: readonly Toast[] = [];
 const listeners = new Set<Listener>();
 let seq = 0;
+
+interface ErrorNews {
+  id: string;
+  message: string;
+  code?: string;
+  at: number;
+  read: boolean;
+}
+
+let errors: readonly ErrorNews[] = [];
+let unreadErrors: readonly ErrorNews[] = [];
+let readErrors: readonly ErrorNews[] = [];
+const errorListeners = new Set<Listener>();
+export const getErrorNews = () => unreadErrors;
+export const getErrorHistory = () => readErrors;
+export function subscribeErrorNews(listener: Listener) {
+  errorListeners.add(listener);
+  return () => errorListeners.delete(listener);
+}
+function publishErrors(next: readonly ErrorNews[]) {
+  errors = next;
+  unreadErrors = next.filter((error) => !error.read);
+  readErrors = next.filter((error) => error.read);
+  for (const listener of errorListeners) listener();
+}
+export function readErrorNews(ids: readonly string[]) {
+  const read = new Set(unreadErrors.filter((error) => ids.includes(error.id)).map(({ id }) => id));
+  if (read.size)
+    publishErrors(errors.map((error) => (read.has(error.id) ? { ...error, read: true } : error)));
+  return () => {
+    if (read.size)
+      publishErrors(
+        errors.map((error) => (read.has(error.id) ? { ...error, read: false } : error)),
+      );
+  };
+}
 
 function notify(next: readonly Toast[]): void {
   toasts = next;
@@ -61,11 +101,25 @@ function notify(next: readonly Toast[]): void {
 /** Push a toast; returns its id. Auto-dismisses after `durationMs` unless that is 0. */
 export function pushToast(input: PushToastInput): string {
   const id = `t${++seq}`;
+  if (input.variant === 'error' && input.attention !== false)
+    publishErrors(
+      [
+        {
+          id,
+          message: input.message,
+          ...(input.code ? { code: input.code } : {}),
+          at: Date.now(),
+          read: false,
+        },
+        ...errors.filter((error) => error.message !== input.message),
+      ].slice(0, ERROR_NEWS_LIMIT),
+    );
   notify([
     ...toasts,
     {
       id,
       message: input.message,
+      ...(input.announcement ? { announcement: input.announcement } : {}),
       ...(input.code ? { code: input.code } : {}),
       variant: input.variant,
       ...(input.action ? { action: input.action } : {}),
@@ -100,4 +154,8 @@ export function subscribeToasts(cb: Listener): () => void {
 export function __resetToastsForTest(): void {
   toasts = [];
   listeners.clear();
+  errors = [];
+  unreadErrors = [];
+  readErrors = [];
+  errorListeners.clear();
 }

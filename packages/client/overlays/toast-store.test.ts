@@ -2,10 +2,30 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   __resetToastsForTest,
   dismissToast,
+  getErrorHistory,
+  getErrorNews,
   getToastsSnapshot,
   pushToast,
+  readErrorNews,
   subscribeToasts,
 } from './toast-store';
+
+it('keeps the newest 50 distinct errors and moves read ones to History', () => {
+  __resetToastsForTest();
+  const raise = (message: string) => pushToast({ message, variant: 'error', durationMs: 0 });
+  for (let i = 0; i < 51; i++) raise(`Error ${i}`);
+  const latest = raise('Error 1');
+  expect(getErrorNews()).toHaveLength(50);
+  expect(getErrorNews()[0].id).toBe(latest);
+  expect(getErrorNews().filter(({ message }) => message === 'Error 1')).toHaveLength(1);
+  expect(getErrorNews().some(({ message }) => message === 'Error 0')).toBe(false);
+  const undo = readErrorNews([latest]);
+  expect(getErrorHistory().map(({ id }) => id)).toEqual([latest]);
+  expect(getErrorNews()).toHaveLength(49);
+  undo();
+  expect(getErrorHistory()).toEqual([]);
+  expect(getErrorNews()[0].id).toBe(latest);
+});
 
 describe('toast-store — push / dismiss / subscribe', () => {
   it('push adds a toast and notifies subscribers', () => {

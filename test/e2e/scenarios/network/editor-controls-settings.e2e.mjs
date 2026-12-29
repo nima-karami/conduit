@@ -20,6 +20,7 @@ import {
 } from '../../helpers/conduit-mcp-helpers.mjs';
 import { button, eventually, item, visibleControl } from '../../helpers/editor-controls.mjs';
 import { machineOption } from '../../helpers/machine-option.mjs';
+import { openMessageFilter } from '../../helpers/messages-controls.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
 const findings = [];
@@ -216,19 +217,22 @@ async function messages(page, subject) {
   phase('Needs you and the Messages pane');
   await openNeedsYou(page);
   const bell = page.locator('.needs-dialog');
-  await bell.getByRole('radio', { name: 'History', exact: true }).click();
+  const history = bell.getByRole('button', { name: 'History', exact: true });
+  await history.click();
+  assert.equal(await history.getAttribute('aria-pressed'), 'true');
   await pressEscape(page);
   await bell.waitFor({ state: 'hidden' });
 
   await showRightView(page, 'messages');
   const pane = page.locator('#right-pane');
-  const thread = pane.getByRole('option').filter({ hasText: subject });
-  for (const label of ['Unread only', 'This agent']) {
-    const toggle = pane.getByRole('button', { name: label, exact: true });
+  const thread = pane.locator('.attention-row__open').filter({ hasText: subject });
+  for (const label of ['Unread', 'This agent']) {
+    const toggle = await openMessageFilter(page, label);
     await visibleControl(page, toggle, label);
-    const was = await toggle.getAttribute('aria-pressed');
+    const was = await toggle.getAttribute('aria-checked');
     await toggle.click();
-    await eventually(async () => (await toggle.getAttribute('aria-pressed')) !== was, label);
+    await openMessageFilter(page, label);
+    await eventually(async () => (await toggle.getAttribute('aria-checked')) !== was, label);
     await thread.first().waitFor();
     await toggle.click();
   }

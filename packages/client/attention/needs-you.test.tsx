@@ -17,7 +17,7 @@ import { REQ_STR } from '../requests/request-strings';
 import type { MachineRef } from '../settings/settings-target';
 import type { IncomingAccessRequests } from '../sharing/access-request-inbox';
 import { type NetworkStore, NetworkStoreContext } from '../shell/seams';
-import { bellSummary, NeedsYou, useNeedsYou } from './needs-you';
+import { NeedsYou, projectBellNeeds, useNeedsYou } from './needs-you';
 
 const remote = vi.hoisted(() => vi.fn());
 const browser = vi.hoisted(() => vi.fn(() => false));
@@ -245,7 +245,7 @@ const q = <T extends Element = HTMLElement>(sel: string): T => {
   return el;
 };
 
-const trigger = () => q<HTMLButtonElement>('.needs-menu__trigger');
+const trigger = () => q<HTMLButtonElement>(`button[aria-label="${REQ_STR.needsMenu.trigger}"]`);
 const menuItem = (label: string) => {
   const item = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(
     (el) => el.textContent?.includes(label),
@@ -257,9 +257,22 @@ const menuItem = (label: string) => {
 // First: the tests after it have the list's code.
 it('opens before the list is here, and gives it the keyboard when it comes', async () => {
   const listCode = Promise.withResolvers<void>();
+  const markCode = Promise.withResolvers<void>();
+  const markAll = vi.fn();
   vi.doMock('./needs-you-list', async (original) => {
     await listCode.promise;
     return original();
+  });
+  vi.doMock('./marks', async (original) => {
+    await markCode.promise;
+    const module = await original<typeof import('./marks')>();
+    return {
+      ...module,
+      markAllRead: () => {
+        markAll();
+        module.markAllRead();
+      },
+    };
   });
   render(mcp(OPEN), false);
   await act(async () => bell().click());
@@ -267,10 +280,24 @@ it('opens before the list is here, and gives it the keyboard when it comes', asy
   expect(document.activeElement).toBe(list());
   expect(list()?.querySelector('.still-water[aria-busy="true"]')).not.toBeNull();
   await act(async () => {
+    list()?.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'E',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(markAll).not.toHaveBeenCalled();
+  await act(async () => {
     const loaded = import('./needs-you-list');
+    markCode.resolve();
     listCode.resolve();
     await loaded;
   });
+  await vi.waitFor(() => expect(markAll).toHaveBeenCalledOnce());
+  vi.doUnmock('./marks');
   await vi.waitFor(() => expect(document.activeElement).toBe(q('.needs-list')));
   await vi.waitFor(() => expect(list()?.querySelector('[aria-busy="true"]')).toBeNull());
 });
@@ -335,6 +362,34 @@ it('leaves the keyboard where the person took it while the list was on its way',
 
 describe('the bell', () => {
   beforeAll(loadEverything);
+
+  it('caps the visible count and uses a dot for news alone', () => {
+    render(mcp(Array.from({ length: 100 }, (_, i) => rv({ id: `ask-${i}` }))), false);
+    expect(bell().textContent).toBe('99+');
+    expect(bell().getAttribute('aria-label')).toBe('Needs you, 100');
+    act(() =>
+      root?.render(
+        <Bell
+          api={mcp([])}
+          startOpen={false}
+          agentAttention={[
+            {
+              key: 'news',
+              kind: 'session',
+              sessionId: 's1',
+              threadId: null,
+              reason: null,
+              handle: null,
+              news: true,
+              finished: true,
+            },
+          ]}
+        />,
+      ),
+    );
+    expect(bell().textContent).toBe('');
+    expect(bell().querySelector('.needs-bell__dot')).toBeTruthy();
+  });
 
   it('it never opens by itself', async () => {
     render(mcp([]), false);
@@ -409,6 +464,27 @@ describe('the list', () => {
     expect(document.querySelectorAll('[role="option"]')).toHaveLength(1);
   });
 
+  it('keeps needs visible when h toggles History and leaves text entry alone', () => {
+    render(mcp(OPEN));
+    const history = q<HTMLButtonElement>('button[aria-pressed="false"]');
+    expect(history.getAttribute('aria-label')).toBe(REQ_STR.history);
+    const requests = q('.needs-list');
+    const input = q('.needs-pane').appendChild(document.createElement('input'));
+    const sendKey = (target: Element) =>
+      act(() => {
+        target.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true }),
+        );
+      });
+    sendKey(input);
+    expect(history.getAttribute('aria-pressed')).toBe('false');
+    sendKey(requests);
+    expect(history.getAttribute('aria-pressed')).toBe('true');
+    expect(q('.needs-list')).toBe(requests);
+    expect(q('.needs-history')).toBeTruthy();
+    input.remove();
+  });
+
   it('Clear resets the filters', () => {
     render(mcp(OPEN));
     act(() => trigger().click());
@@ -470,13 +546,9 @@ describe('the list', () => {
     // The bell counts what the list shows: permissions too.
     expect(bell().getAttribute('aria-label')).toBe('Needs you, 2');
     expect(bell().textContent).toBe('2');
-    act(() =>
-      [...document.querySelectorAll<HTMLButtonElement>('.segmented__option')]
-        .find((b) => b.textContent === REQ_STR.history)
-        ?.click(),
-    );
-    expect(q('.needs-list').textContent).toContain('Open a web page');
-    act(() => (q('[role="option"]') as HTMLElement).click());
+    act(() => q<HTMLButtonElement>('button[aria-pressed="false"]').click());
+    expect(q('.needs-history').textContent).toContain('Open a web page');
+    act(() => q<HTMLButtonElement>('.needs-history button').click());
     expect(q('.needs-permission').textContent).toContain('Allow next time');
   });
 
@@ -720,6 +792,9 @@ it('keeps the Control confirmation open when its pointer interaction dismisses t
   );
   const button = (name: string) =>
     [...document.querySelectorAll('button')].find((el) => el.textContent?.trim() === name);
+  const access = q<HTMLButtonElement>('button[aria-label^="Sam, Asks to type"]');
+  expect(button('Allow')).toBeUndefined();
+  await act(async () => access.click());
   await vi.waitFor(() => expect(button('Allow')).toBeDefined());
   await act(async () => button('Allow')?.click());
   const confirm = button('Give control');
@@ -766,7 +841,7 @@ it('counts one row for a blocked agent and keeps the request for an agent that a
   expect(onAgentAttention).toHaveBeenCalledWith(blocked);
 });
 
-it('shows an agent this window knows by its own mark, silent beside the row’s words', async () => {
+it('shows a finished agent with a finished icon and its machine beside its name', async () => {
   render(mcp([]));
   await act(async () => {
     root?.render(
@@ -781,6 +856,9 @@ it('shows an agent this window knows by its own mark, silent beside the row’s 
             threadId: null,
             reason: null,
             handle: null,
+            detail: 'Completed the tests',
+            news: true,
+            finished: true,
           },
         ]}
       />,
@@ -789,9 +867,9 @@ it('shows an agent this window knows by its own mark, silent beside the row’s 
   await act(async () => {
     await loadEverything();
   });
-  const mark = document.querySelector('.needs-agent .live-mark');
-  expect(mark?.getAttribute('data-state')).toBe('needs_you');
+  const mark = document.querySelector('.attention-row .needs-row-icon--finished');
   expect(mark?.getAttribute('aria-hidden')).toBe('true');
+  expect(q('.attention-row__heading .attention-row__place').textContent).toBe('This computer');
 });
 
 it('uses readable handles in the bell list and its labels', async () => {
@@ -963,8 +1041,8 @@ it('gives news alone a dot and no number', () => {
     ...(news ? { news } : {}),
   });
   const of = (...agentAttention: AttentionEntry[]) =>
-    bellSummary({ needs: { requests: null }, agentAttention } as unknown as Parameters<
-      typeof bellSummary
+    projectBellNeeds({ needs: { requests: null }, agentAttention } as unknown as Parameters<
+      typeof projectBellNeeds
     >[0]);
   expect(of(row('a', true))).toMatchObject({ count: 0, dot: true, needs: [] });
   expect(of(row('a', true), row('b'))).toMatchObject({

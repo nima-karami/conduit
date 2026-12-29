@@ -9,7 +9,11 @@ import {
   type SpaceRowModel,
   sessionTreeParent,
 } from '@conduit/workspace/agent-tree';
-import type { McpNotConnected, McpSessionBadge } from '@conduit/workspace/conduit-mcp/ui-types';
+import type {
+  McpNotConnected,
+  McpSessionBadge,
+  QuietUntil,
+} from '@conduit/workspace/conduit-mcp/ui-types';
 import { split } from '@conduit/workspace/contracts/machine-id';
 import { normalizeProjectName, renamedProjectName } from '@conduit/workspace/project-name';
 import {
@@ -199,6 +203,7 @@ export function Sidebar({
   onContextMenu,
   onRowMenu,
   mcpBadges,
+  quietSessions,
   refusalsBySession,
   onRefusalClick,
   mcpNotConnected,
@@ -250,6 +255,7 @@ export function Sidebar({
   onRowMenu?: (session: Session, at: { anchor: Rect; keyboard: true }, scope: RowMenuScope) => void;
   /** Messaging state by session id, for the row tooltip (conduit-mcp spec §8). */
   mcpBadges: Readonly<Record<string, McpSessionBadge>>;
+  quietSessions?: Readonly<Record<string, QuietUntil>> | undefined;
   refusalsBySession?: Readonly<Record<string, RefusalChipData>>;
   onRefusalClick?: (sessionId: string, latest: RefusalChipData['latest']) => void;
   /** Sessions whose agent CLI never reached the host, by session id (mcp-install spec §2.5). */
@@ -1287,6 +1293,7 @@ export function Sidebar({
         <AgentRow
           key={preview.id}
           session={preview}
+          muted={quietSessions?.[preview.id] === 'muted'}
           machine={machineMark}
           remoteOffline={preview.remote?.offline}
           person={person}
@@ -1333,6 +1340,7 @@ export function Sidebar({
       <AgentRow
         key={s.id}
         session={s}
+        muted={quietSessions?.[s.id] === 'muted'}
         machine={machineMark}
         person={person}
         remote={remoteOf?.(s.id)}

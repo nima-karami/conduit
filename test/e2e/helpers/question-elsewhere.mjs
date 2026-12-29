@@ -65,15 +65,24 @@ export function questionElsewhere(label, steps) {
         await openNeedsYou(on);
         await on
           .locator('.needs-dialog')
-          .getByRole('radio', { name: 'History', exact: true })
+          .getByRole('button', { name: 'History', exact: true })
           .click();
         await visibleBox(
           on,
-          on.locator('.needs-dialog').getByText(title, { exact: true }).first(),
+          on
+            .locator('.needs-dialog .needs-history .attention-row__open')
+            .filter({ hasText: title }),
           `${title} in History`,
         );
-        assert.equal(await row(on, title).count(), 1);
-        await on.locator('.needs-dialog').getByRole('radio', { name: /^Open/ }).click();
+        assert.equal(
+          await on.locator('.needs-history .attention-row').filter({ hasText: title }).count(),
+          1,
+        );
+        assert.equal(await row(on, title).count(), 0);
+        await on
+          .locator('.needs-dialog')
+          .getByRole('button', { name: 'History', exact: true })
+          .click();
         await on.keyboard.press('Escape');
         await on.locator('.needs-dialog').waitFor({ state: 'hidden' });
       }

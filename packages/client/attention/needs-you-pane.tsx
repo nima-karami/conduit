@@ -6,7 +6,9 @@ import type {
   RequestsUiState,
   RequestView,
 } from '@conduit/workspace/conduit-mcp/request-types';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import type { Session } from '@conduit/workspace/types';
+import { CheckCheck, History, Shield } from 'lucide-react';
 import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -20,6 +22,7 @@ import { Segmented } from '../components/segmented';
 import { Loading } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { type DisplayHandle, useDisplayHandle } from '../messages/display-handle';
+import { isMachineAway } from '../messages/use-conduit-mcp';
 import { PermissionsRequestBody } from '../permissions/permissions-request-body';
 import { summaryText } from '../requests/approval-card';
 import type { PendingAskView } from '../requests/mcp-ask-store';
@@ -38,11 +41,16 @@ import {
   type SortKey,
   sortRequests,
 } from '../requests/request-view-model';
+import { AttentionRow } from './attention-row';
 import '../components/loading-places.css';
 
 export interface NeedsYouPaneProps {
   requests: Pick<RequestsUiState, 'open' | 'ended'> | null;
   additionalOpen?: { count: number; rows: ReactNode };
+  news?: ReactNode;
+  historyRows?: readonly ReactNode[];
+  bell?: boolean;
+  onMarkAll?: (() => void) | undefined;
   permissions?: readonly OwnerPermissionView[];
   asks?: readonly PendingAskView[];
   /** Why an empty list isn't known to be empty: the reason to show, or null where it shows above. */
@@ -56,6 +64,7 @@ export interface NeedsYouPaneProps {
   show: ShowOnCards;
   onClearFilters(): void;
   menu: ReactNode;
+  sortMenu?: ReactNode;
   legendOpen: boolean;
   onCloseLegend(): void;
   onOpen(requestId: string): void;
@@ -132,6 +141,8 @@ function filterNames(
 function endedWord(r: RequestView, nameOf: DisplayHandle): string {
   switch (r.state) {
     case 'answered':
+      if (r.answer?.outcome === 'allowed') return 'Allowed';
+      if (r.answer?.outcome === 'denied') return 'Denied';
       return answeredRequestLabel(r);
     case 'expired':
       return REQ_STR.expired;
@@ -217,7 +228,8 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
     nameOf,
   });
 
-  const rows = view === 'open' ? openCards : endedCards;
+  const showOpen = p.bell || view === 'open';
+  const rows = showOpen ? openCards : endedCards;
   const activeIndex = Math.max(
     rows.findIndex((c) => c.id === activeId),
     0,
@@ -226,6 +238,11 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (
+      e.target instanceof HTMLElement &&
+      e.target.closest('input, textarea, select, [contenteditable="true"]')
+    )
+      return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (k === 'h') {
       e.preventDefault();
@@ -260,9 +277,11 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
       setExpandedId((current) => (current === id ? null : id));
     else p.onOpen(id);
   };
-  const expanded = rows.some((row) => row.id === expandedId)
-    ? p.permissions?.find((r) => r.id === expandedId)
-    : undefined;
+  const expanded =
+    rows.some((row) => row.id === expandedId) ||
+    (p.bell && view === 'history' && endedCards.some((row) => row.id === expandedId))
+      ? p.permissions?.find((r) => r.id === expandedId)
+      : undefined;
   const expandedAsk = p.asks?.find((ask) => ask.askId === expanded?.id);
   // Another machine's agent raises no ask here: its command and path arrive only in the title, after the tool id.
   const named = expanded && `${expanded.tool} · `;
@@ -272,21 +291,52 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
       : null;
 
   const viewRow = (
-    <div className="needs-viewrow">
-      <Segmented
-        label={REQ_STR.panelTitle}
-        value={view}
-        options={[
-          { id: 'open', label: REQ_STR.openView, count: openTotal },
-          { id: 'history', label: REQ_STR.history },
-        ]}
-        onChange={(next) => {
-          setView(next);
-          setActiveId(null);
-        }}
-      />
-      <span className="needs-sort">{REQ_STR.sort[sort]}</span>
-      <span className="needs-viewrow__menu">{p.menu}</span>
+    <div
+      className="needs-viewrow"
+      role={p.bell ? 'toolbar' : undefined}
+      aria-label={p.bell ? REQ_STR.panelTitle : undefined}
+    >
+      {p.bell ? (
+        <>
+          <h2 className="needs-dialog__title">{REQ_STR.panelTitle}</h2>
+          {p.onMarkAll && (
+            <button
+              className="iconbtn"
+              type="button"
+              aria-label="Mark all read"
+              title="Mark all read"
+              onClick={p.onMarkAll}
+            >
+              <CheckCheck size={16} />
+            </button>
+          )}
+          <button
+            className="iconbtn needs-history-toggle"
+            type="button"
+            aria-label={REQ_STR.history}
+            title={REQ_STR.history}
+            aria-pressed={view === 'history'}
+            onClick={() => setView(view === 'history' ? 'open' : 'history')}
+          >
+            <History size={16} />
+          </button>
+        </>
+      ) : (
+        <Segmented
+          label={REQ_STR.panelTitle}
+          value={view}
+          options={[
+            { id: 'open', label: REQ_STR.openView, count: openTotal },
+            { id: 'history', label: REQ_STR.history },
+          ]}
+          onChange={(next) => {
+            setView(next);
+            setActiveId(null);
+          }}
+        />
+      )}
+      {p.sortMenu ?? <span className="needs-sort">{REQ_STR.sort[sort]}</span>}
+      <span className={p.bell ? undefined : 'needs-viewrow__menu'}>{p.menu}</span>
     </div>
   );
 
@@ -356,17 +406,17 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
   ) : null;
 
   let body: ReactNode;
-  if (view === 'open' && additionalOpen && openCards.length === 0 && !filterActive) {
+  if (showOpen && (additionalOpen || p.news) && openCards.length === 0 && !filterActive) {
     body = null;
   } else if (requests === null) {
     body = null;
-  } else if (view === 'open' && openTotal === 0 && p.unknown !== undefined) {
+  } else if (showOpen && openTotal === 0 && p.unknown !== undefined) {
     body = p.unknown && (
       <div className="needs-empty">
         <p className="needs-empty__title">{p.unknown}</p>
       </div>
     );
-  } else if (view === 'open' && openTotal === 0) {
+  } else if (showOpen && openTotal === 0) {
     body = (
       <div className="needs-empty">
         <p className="needs-empty__title">
@@ -374,7 +424,7 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
         </p>
       </div>
     );
-  } else if (view === 'open' && openCards.length === 0) {
+  } else if (showOpen && openCards.length === 0) {
     body = (
       <div className="needs-empty">
         <p className="needs-empty__title">{REQ_STR.filteredEmpty}</p>
@@ -387,7 +437,7 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
         </button>
       </div>
     );
-  } else if (view === 'history' && endedCards.length === 0) {
+  } else if (!showOpen && endedCards.length === 0) {
     body = (
       <div className="needs-empty">
         <p className="needs-empty__text">{REQ_STR.needsPane.historyEmpty}</p>
@@ -397,13 +447,13 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
     body = (
       <div
         role="listbox"
-        aria-label={view === 'open' ? REQ_STR.panelTitle : REQ_STR.history}
+        aria-label={showOpen ? REQ_STR.panelTitle : REQ_STR.history}
         aria-activedescendant={rows.length > 0 ? optionId(activeIndex) : undefined}
         tabIndex={0}
         className="needs-list"
-        onKeyDown={onKeyDown}
+        onKeyDown={p.bell ? undefined : onKeyDown}
       >
-        {view === 'open'
+        {showOpen
           ? openCards.flatMap((c, i) => {
               const option = (
                 <div
@@ -415,31 +465,74 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
                   aria-description={
                     c.attendText && REQ_STR.agentSays(capStatusText(c.attendText, 300))
                   }
-                  className={`needs-row${i === activeIndex ? ' needs-row--active' : ''}`}
+                  className={`needs-row${p.bell ? ' needs-row--bell' : ''}${i === activeIndex ? ' needs-row--active' : ''}`}
+                  data-offline={
+                    (p.bell && isMachineAway(split(c.sessionId ?? c.id).machine)) || undefined
+                  }
                   onClick={() => {
                     setActiveId(c.id);
                     openRow(c.id);
                   }}
                 >
-                  <div className="needs-row__line">
-                    <RequestTypeIcon
-                      type={c.type}
-                      conduit={c.conduit}
-                      label={REQ_STR.typeWord[c.type]}
-                      size={18}
-                    />
-                    <span className="needs-row__session">{c.sessionName}</span>
-                    {c.handle !== '' && <span className="needs-row__handle">{c.handle}</span>}
-                    <span className="needs-row__why">
-                      <WhyChip why={c.whyNow} now={now} />
-                    </span>
-                  </div>
-                  <div className="needs-row__line">
-                    {c.conduit && <span className="needs-conduit">{REQ_STR.conduit}</span>}
-                    <span className="needs-row__ask">{c.ask}</span>
-                  </div>
+                  {p.bell ? (
+                    <div className="needs-bell-request">
+                      <Shield
+                        size={16}
+                        className="needs-row-icon needs-row-icon--needs"
+                        aria-hidden
+                      />
+                      <span className="needs-bell-request__content">
+                        <span className="attention-row__heading">
+                          <span className="needs-row__session">{c.sessionName}</span>
+                          <span className="attention-row__place">
+                            {[
+                              show.space ? c.details.space : null,
+                              show.machine || !show.space || !c.details.space
+                                ? split(c.sessionId ?? c.id).machine === null && !c.remote
+                                  ? 'This computer'
+                                  : c.details.machine
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        </span>
+                        <span className="needs-row__ask">{c.ask}</span>
+                      </span>
+                      <span className="needs-row__why">
+                        {c.whyNow.kind === 'waiting' || c.whyNow.kind === 'urgent' ? (
+                          <>
+                            <WhyChip why={c.whyNow} now={now} />
+                            {show.age && <span className="needs-row__age">{c.details.age}</span>}
+                          </>
+                        ) : (
+                          c.details.age
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="needs-row__line">
+                        <RequestTypeIcon
+                          type={c.type}
+                          conduit={c.conduit}
+                          label={REQ_STR.typeWord[c.type]}
+                          size={18}
+                        />
+                        <span className="needs-row__session">{c.sessionName}</span>
+                        {c.handle !== '' && <span className="needs-row__handle">{c.handle}</span>}
+                        <span className="needs-row__why">
+                          <WhyChip why={c.whyNow} now={now} />
+                        </span>
+                      </div>
+                      <div className="needs-row__line">
+                        {c.conduit && <span className="needs-conduit">{REQ_STR.conduit}</span>}
+                        <span className="needs-row__ask">{c.ask}</span>
+                      </div>
+                    </>
+                  )}
                   {c.attendText && <AttendQuote text={c.attendText} />}
-                  {detailsOf(c, show)}
+                  {!p.bell && detailsOf(c, show)}
                 </div>
               );
               const heading =
@@ -492,15 +585,90 @@ export function NeedsYouPane(p: NeedsYouPaneProps): JSX.Element {
   }
 
   return (
-    <div className="needs-pane">
+    <div
+      className={p.bell ? 'needs-pane needs-pane--bell' : 'needs-pane'}
+      onKeyDown={
+        p.bell
+          ? (e) => {
+              if (
+                e.defaultPrevented ||
+                !(e.target instanceof HTMLElement) ||
+                e.target.closest('input, textarea, select, [contenteditable="true"], [role="menu"]')
+              )
+                return;
+              if (
+                e.shiftKey &&
+                e.key.toLowerCase() === 'e' &&
+                !e.altKey &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                p.onMarkAll
+              ) {
+                e.preventDefault();
+                p.onMarkAll();
+              } else if (e.key.toLowerCase() === 'h' || e.target.classList.contains('needs-list')) {
+                onKeyDown(e);
+              }
+            }
+          : undefined
+      }
+    >
       {viewRow}
       {filterBar}
       {legend}
-      {view === 'open' && p.additionalOpen?.rows}
+      {!p.bell && showOpen && p.additionalOpen?.rows}
       {(body !== null || requests === null) && (
         <Loading ready={requests !== null} kind="rows" label="Loading requests" room={162}>
           {body}
         </Loading>
+      )}
+      {p.bell && p.additionalOpen?.rows}
+      {p.news}
+      {p.bell && view === 'history' && (
+        <section className="needs-history" aria-label={REQ_STR.history}>
+          {endedCards.length
+            ? endedCards.map((card, i) => {
+                const request = endedSorted[i];
+                const outcome = endedWord(request, nameOf);
+                return (
+                  <div key={card.id}>
+                    <AttentionRow
+                      entry={{
+                        key: card.id,
+                        kind: 'request',
+                        sessionId: card.sessionId,
+                        threadId: request.thread,
+                        reason: null,
+                        handle: null,
+                      }}
+                      icon={
+                        <Shield
+                          size={16}
+                          className="needs-row-icon needs-row-icon--history"
+                          aria-hidden
+                        />
+                      }
+                      name={card.sessionName}
+                      place={
+                        split(card.sessionId ?? card.id).machine === null && !card.remote
+                          ? 'This computer'
+                          : card.details.machine
+                      }
+                      detail={`${card.ask} · ${outcome}`}
+                      time={ageLabel(request.endedAt ?? request.createdAt, now)}
+                      label={`${card.ariaName}, ${outcome}`}
+                      history
+                      onOpen={() => openRow(card.id)}
+                    />
+                    {card.attendText && <AttendQuote text={card.attendText} />}
+                  </div>
+                );
+              })
+            : !p.historyRows?.length && (
+                <p className="needs-empty__text">{REQ_STR.needsPane.historyEmpty}</p>
+              )}
+          {p.historyRows}
+        </section>
       )}
       {expanded && p.onPermissionAnswer && (
         <section

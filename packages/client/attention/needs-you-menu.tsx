@@ -1,6 +1,7 @@
+import { ArrowDownUp } from 'lucide-react';
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Popover } from '../components/popover';
-import { IconCheck } from '../icons';
+import { IconCheck, IconMore } from '../icons';
 import { useSlidingLight } from '../motion/sliding-fill';
 import { REQ_STR } from '../requests/request-strings';
 import type {
@@ -20,6 +21,7 @@ export interface NeedsYouMenuProps {
   show: ShowOnCards;
   onShow(s: ShowOnCards): void;
   onLegend(): void;
+  mode?: 'sort' | 'options';
 }
 
 const SORTS: readonly SortKey[] = ['soonest', 'newest', 'oldest', 'session'];
@@ -196,12 +198,16 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
         className="needs-menu__trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={REQ_STR.needsMenu.trigger}
+        aria-label={p.mode === 'sort' ? REQ_STR.needsMenu.sortHeading : REQ_STR.needsMenu.trigger}
         onClick={() =>
           open ? close() : setAnchor(triggerRef.current?.getBoundingClientRect() ?? null)
         }
       >
-        <span aria-hidden="true">⋯</span>
+        {p.mode === 'sort' ? (
+          <ArrowDownUp size={15} aria-hidden />
+        ) : (
+          <IconMore size={15} aria-hidden />
+        )}
       </button>
       {anchor && (
         <Popover
@@ -212,84 +218,95 @@ export function NeedsYouMenu(p: NeedsYouMenuProps): React.JSX.Element {
           onClose={dismiss}
           onEscape={close}
           role="menu"
-          aria-label={REQ_STR.needsMenu.trigger}
+          aria-label={p.mode === 'sort' ? REQ_STR.needsMenu.sortHeading : REQ_STR.needsMenu.trigger}
           className="needs-menu__menu"
         >
           <div className="ctxmenu__scroll">
-            <div role="presentation" className="needs-menu__heading">
-              {REQ_STR.needsMenu.sortHeading}
-            </div>
-            {SORTS.map((k) => (
-              <button
-                key={k}
-                type="button"
-                role="menuitemradio"
-                aria-checked={p.sort === k}
-                tabIndex={-1}
-                className="needs-menu__item"
-                onClick={() => p.onSort(k)}
-              >
-                <span className="needs-menu__label">{REQ_STR.sort[k]}</span>
-                {k === 'soonest' && (
-                  <span className="needs-menu__hint">{REQ_STR.needsMenu.defaultSort}</span>
-                )}
-                {p.sort === k && CHECK}
-              </button>
-            ))}
-            <div role="separator" className="needs-menu__sep" />
-            <div role="presentation" className="needs-menu__heading">
-              {REQ_STR.needsMenu.filterHeading}
-            </div>
-            {rows.map((row) => (
-              <button
-                key={row.key}
-                type="button"
-                role="menuitem"
-                aria-haspopup="menu"
-                aria-expanded={sub === row.key}
-                data-dim={row.key}
-                tabIndex={-1}
-                className="needs-menu__item"
-                onClick={() => openSub(row.key)}
-              >
-                <span className="needs-menu__label">{row.label}</span>
-                <span className="needs-menu__value">
-                  {row.count === 0 ? REQ_STR.needsMenu.all : row.count}
-                  <span aria-hidden="true"> ›</span>
-                </span>
-              </button>
-            ))}
-            <div role="separator" className="needs-menu__sep" />
-            <div role="presentation" className="needs-menu__heading">
-              {REQ_STR.needsMenu.showHeading}
-            </div>
-            {(['space', 'age', 'machine'] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={p.show[k]}
-                tabIndex={-1}
-                className="needs-menu__item"
-                onClick={() => p.onShow({ ...p.show, [k]: !p.show[k] })}
-              >
-                <span className="needs-menu__label">{REQ_STR.show[k]}</span>
-                {p.show[k] && CHECK}
-              </button>
-            ))}
-            <div role="separator" className="needs-menu__sep" />
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className="needs-menu__item"
-              onClick={() => {
-                close();
-                p.onLegend();
-              }}
-            >
-              <span className="needs-menu__label">{REQ_STR.legend}</span>
-            </button>
+            {p.mode !== 'options' && (
+              <>
+                <div role="presentation" className="needs-menu__heading">
+                  {REQ_STR.needsMenu.sortHeading}
+                </div>
+                {SORTS.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={p.sort === k}
+                    tabIndex={-1}
+                    className="needs-menu__item"
+                    onClick={() => {
+                      p.onSort(k);
+                      if (p.mode === 'sort') close();
+                    }}
+                  >
+                    <span className="needs-menu__label">{REQ_STR.sort[k]}</span>
+                    {k === 'soonest' && (
+                      <span className="needs-menu__hint">{REQ_STR.needsMenu.defaultSort}</span>
+                    )}
+                    {p.sort === k && CHECK}
+                  </button>
+                ))}
+                {p.mode !== 'sort' && <div role="separator" className="needs-menu__sep" />}
+              </>
+            )}
+            {p.mode !== 'sort' && (
+              <>
+                <div role="presentation" className="needs-menu__heading">
+                  {REQ_STR.needsMenu.filterHeading}
+                </div>
+                {rows.map((row) => (
+                  <button
+                    key={row.key}
+                    type="button"
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    aria-expanded={sub === row.key}
+                    data-dim={row.key}
+                    tabIndex={-1}
+                    className="needs-menu__item"
+                    onClick={() => openSub(row.key)}
+                  >
+                    <span className="needs-menu__label">{row.label}</span>
+                    <span className="needs-menu__value">
+                      {row.count === 0 ? REQ_STR.needsMenu.all : row.count}
+                      <span aria-hidden="true"> ›</span>
+                    </span>
+                  </button>
+                ))}
+                <div role="separator" className="needs-menu__sep" />
+                <div role="presentation" className="needs-menu__heading">
+                  {REQ_STR.needsMenu.showHeading}
+                </div>
+                {(['space', 'age', 'machine'] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={p.show[k]}
+                    tabIndex={-1}
+                    className="needs-menu__item"
+                    onClick={() => p.onShow({ ...p.show, [k]: !p.show[k] })}
+                  >
+                    <span className="needs-menu__label">{REQ_STR.show[k]}</span>
+                    {p.show[k] && CHECK}
+                  </button>
+                ))}
+                <div role="separator" className="needs-menu__sep" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  className="needs-menu__item"
+                  onClick={() => {
+                    close();
+                    p.onLegend();
+                  }}
+                >
+                  <span className="needs-menu__label">{REQ_STR.legend}</span>
+                </button>
+              </>
+            )}
           </div>
         </Popover>
       )}

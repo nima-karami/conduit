@@ -65,9 +65,9 @@ function Message({ toast: t }: { toast: Toast }) {
       ref={ref}
       className={`toast toast--${t.variant}`}
       style={t.removal && inPaint(t.removal.paint)}
-      role={t.variant === 'error' ? 'alert' : 'status'}
+      role={t.announcement ? undefined : t.variant === 'error' ? 'alert' : 'status'}
     >
-      <span className="toast__msg">
+      <span className="toast__msg" aria-hidden={t.announcement ? true : undefined}>
         {t.message}
         {t.code && (
           <>
@@ -76,6 +76,11 @@ function Message({ toast: t }: { toast: Toast }) {
           </>
         )}
       </span>
+      {t.announcement && (
+        <span className="sr-only" role="status">
+          {t.announcement}
+        </span>
+      )}
       {t.action && (
         <button
           type="button"

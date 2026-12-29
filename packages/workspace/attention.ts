@@ -250,6 +250,7 @@ export interface AttentionEntry {
   /** A request entry's id (docs/specs/archive/2026-11-14-user-input-requests.md §4.4). */
   requestId?: string;
   agentStatus?: { name: string; text: string };
+  finished?: true;
   /** A session entry's open questions, where the directory counts them. */
   questions?: number;
   /** It doesn't need you: it is listed, not counted. */
@@ -405,6 +406,7 @@ export function needYouEntries<
         reason: null,
         handle: null,
         detail: 'Finished',
+        finished: true,
         ...(name ? { agentStatus: { name, text: 'Finished' } } : {}),
         news: true,
       },

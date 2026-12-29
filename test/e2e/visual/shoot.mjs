@@ -251,7 +251,104 @@ async function shootAllConstructs({ page, open, shot, nap }, name, fraction) {
   await shot(name);
 }
 
+async function captureAttention(
+  { app, page, shot, dismiss, sessionId },
+  name,
+  { history, read, messages } = {},
+) {
+  await dismiss();
+  const thread = (threadId, subject, firstLine, minutes, unreadForYou, urgent = false) => ({
+    threadId,
+    subject,
+    firstLine,
+    participants: ['you', 'claude-1'],
+    lastAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+    unreadForYou,
+    unreadFor: unreadForYou ? ['you'] : [],
+    messageCount: 1,
+    paused: false,
+    topPriority: urgent ? 'urgent' : 'normal',
+  });
+  const threads = [
+    thread('approval', 'Fix login redirect', 'Publish the catalogue?', 5, true, true),
+    thread('auth', 'Check auth regressions', 'All redirect tests pass', 11, !read),
+    thread('search', 'Try the new search index', 'The index is ready', 26, !read),
+    thread('prune', 'Prune old previews', 'Finished', 180, false),
+  ];
+  const attention = threads
+    .filter((t) => t.unreadForYou)
+    .map((t) => ({
+      id: `message-to-you:you:${t.threadId}`,
+      reason: 'message-to-you',
+      handle: 'claude-1',
+      sessionId: null,
+      threadId: t.threadId,
+      messageId: null,
+      at: t.lastAt,
+      urgent: t.topPriority === 'urgent',
+      senders: [sessionId],
+    }));
+  await evaluateMain(
+    app,
+    ({ BrowserWindow }, state) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('to-webview', { type: 'mcp:state', state });
+    },
+    {
+      enabled: true,
+      sessions: {
+        [sessionId]: {
+          handle: 'claude-1',
+          unread: 0,
+          urgent: 0,
+          paused: false,
+          unavailable: null,
+          connected: true,
+          gate: null,
+        },
+      },
+      native: {},
+      notConnected: {},
+      threads,
+      attention,
+      requests: { open: [], ended: [] },
+      quiet: { sessions: {}, threads: {} },
+      awaitingApproval: [],
+      switchable: [],
+      youUnread: attention.length,
+      youUrgent: 1,
+      youUnreadByThread: [],
+      waitingAsks: 0,
+    },
+  );
+  if (messages) {
+    const { showRightView } = await import('../harness.mjs');
+    await showRightView(page, 'messages');
+    await page.locator('#right-pane .panel-head [role="toolbar"]').waitFor();
+  } else {
+    await page.locator('.needs-bell').click();
+    await page.locator('.needs-dialog .attention-row').first().waitFor();
+    if (history) await page.getByRole('button', { name: 'History', exact: true }).click();
+  }
+  await waitForOpenAnimations(page);
+  await shot(name);
+}
+
 const SCENES = {
+  async 'bell-1'(ctx) {
+    await captureAttention(ctx, 'bell-1');
+  },
+  async 'bell-2'(ctx) {
+    await captureAttention(ctx, 'bell-2', { history: true });
+  },
+  async 'bell-3'(ctx) {
+    await captureAttention(ctx, 'bell-3', { history: true, read: true });
+  },
+  async 'bell-4'(ctx) {
+    await captureAttention(ctx, 'bell-4', { read: true });
+  },
+  async 'messages-panel'(ctx) {
+    await captureAttention(ctx, 'messages-panel', { messages: true });
+  },
   async 'settings-mcp-roles-library'(ctx) {
     await captureLibrary(ctx, 'settings-mcp-roles-library');
   },

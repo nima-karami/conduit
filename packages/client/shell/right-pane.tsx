@@ -188,6 +188,7 @@ export function RightPane({
   );
   const navModel = useSyncExternalStore(subscribeReviewNav, getReviewNav);
   const [statusText, setStatusText] = useState('');
+  const [messageActions, setMessageActions] = useState<HTMLSpanElement | null>(null);
   const nextStatusText =
     reviewMode && navModel ? reviewModeStatusLabel(navModel.source) : 'Changes';
   useEffect(() => {
@@ -321,6 +322,7 @@ export function RightPane({
               {filesMenu.menu}
             </span>
           )}
+          {tab === 'messages' && <span ref={setMessageActions} className="panel-head__actions" />}
         </div>
       )}
       {tab === 'changes' && sessionId !== undefined && (
@@ -332,6 +334,7 @@ export function RightPane({
         <MessagesPane
           key={`${messagesNav.seq}/${messagePerson ?? ''}`}
           api={mcp}
+          headerActions={phone ? undefined : messageActions}
           networkTargets={messageTargets}
           queuePersonMail={messageNetwork?.personMail ? personMail.queue : undefined}
           mailReceipts={mailReceipts}

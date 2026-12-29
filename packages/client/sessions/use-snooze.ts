@@ -2,7 +2,7 @@ import { applySnooze, pruneSnoozed, type SnoozeMap } from '@conduit/workspace/at
 import type { QuietState } from '@conduit/workspace/conduit-mcp/ui-types';
 import type { Session } from '@conduit/workspace/types';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { snooze as snoozeAgent } from '../attention/marks';
+import { snooze as snoozeAgent } from '../attention/mark-state';
 import { getWindowSnoozes, subscribeWindowSnoozes } from '../attention/window-snooze';
 
 /**

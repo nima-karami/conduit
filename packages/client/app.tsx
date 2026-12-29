@@ -83,7 +83,7 @@ import {
   routeAttention,
   type TerminalActivation,
 } from './attention/attention-route';
-import { canSnooze, flushMarks, seeAgent, setMarkSource } from './attention/marks';
+import { canSnooze, flushMarks, seeAgent, setMarkSource, unmute } from './attention/mark-state';
 import { markedSessions, useOverlay } from './attention/marks-store';
 import { NeedsYou, projectBellNeeds, useNeedsYou } from './attention/needs-you';
 import { withRemoteNeeds } from './attention/remote-needs';
@@ -5298,6 +5298,9 @@ function Workbench() {
       ...items.map((item, i) =>
         i === 0 && pages.length ? { ...item, separatorBefore: true } : item,
       ),
+      ...(mcp.state?.quiet?.sessions[s.id] === 'muted'
+        ? [{ label: 'Unmute', onClick: () => unmute({ sessionId: s.id }) }]
+        : []),
     ]);
   };
   const onSessionContextMenu = (e: React.MouseEvent, s: Session, scope: RowMenuScope) => {
@@ -7227,6 +7230,7 @@ function Workbench() {
             onRowMenu={openSessionMenu}
             sessionsLoaded={sessionsLoaded}
             mcpBadges={mcp.state?.sessions ?? NO_MCP_BADGES}
+            quietSessions={mcp.state?.quiet?.sessions}
             mcpNotConnected={mcp.state?.notConnected ?? NO_NOT_CONNECTED}
             mcpEnabled={mcp.state?.enabled ?? false}
             renamingId={renamingId}

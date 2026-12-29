@@ -126,11 +126,15 @@ await runScenario(
     await bell.focus();
     await page.keyboard.press('Space');
     await list.waitFor();
-    await list.getByRole('radio', { name: /^Open \(/ }).focus();
-    await page.keyboard.press('ArrowRight');
-    const history = list.getByRole('radio', { name: 'History', exact: true });
-    assert(await focused(history), 'the arrow goes from Open to History');
-    assert((await history.getAttribute('aria-checked')) === 'true', 'the arrow shows History');
+    const history = list.getByRole('button', { name: 'History', exact: true });
+    await history.focus();
+    await page.keyboard.press('h');
+    assert(await focused(history), 'the History shortcut keeps focus on its toggle');
+    assert((await history.getAttribute('aria-pressed')) === 'true', 'the shortcut shows History');
+    assert(
+      await list.getByRole('listbox').isVisible(),
+      'open requests stay in view beside History',
+    );
     await page.keyboard.press('Escape');
     await list.waitFor({ state: 'detached' });
     assert(await focused(bell), 'Escape returns to the bell');

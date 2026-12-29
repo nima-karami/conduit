@@ -94,7 +94,7 @@ const agent = (machine: string | null, over: Record<string, unknown> = {}) => ({
 
 async function load() {
   const mcp = await import('../messages/use-conduit-mcp');
-  const marks = await import('./marks');
+  const marks = { ...(await import('./marks')), ...(await import('./mark-state')) };
   const store = await import('./marks-store');
   const toasts = await import('../overlays/toast-store');
   const machines = await import('../host/machine-store');
@@ -163,7 +163,7 @@ describe('Mark all read', () => {
       { seenCompletions: 2 },
     ]);
     expect(t.toasts.getToastsSnapshot()).toMatchObject([
-      { message: '3 marked read', action: { label: 'Undo' } },
+      { message: '3 read', announcement: '3 marked read', action: { label: 'Undo' } },
     ]);
     vi.advanceTimersByTime(4999);
     expect(bridge.posted).toEqual([]);
@@ -206,6 +206,65 @@ describe('Mark all read', () => {
     expect(calls('mcp:markAllRead')[0]).toMatchObject({ upTo: iso(AT) });
   });
 
+  it('undoes the batch belonging to the selected toast', async () => {
+    const t = await owner();
+    t.marks.markAllRead();
+    const firstUndo = t.toasts.getToastsSnapshot()[0]?.action;
+    say(
+      stateOf(null, {
+        threads: [thread(null, 't1'), thread(null, 't2', AT + 1)],
+        attention: [item(null, 't1'), item(null, 't2', { at: iso(AT + 1) })],
+      }),
+    );
+    t.marks.markAllRead({ sessionId: 's1' });
+    firstUndo?.run();
+    expect(t.store.getOverlay().seen.size).toBe(0);
+    expect(t.unread()).not.toContain('t2');
+  });
+
+  it('releases sent marks after allowing the state to catch up', async () => {
+    const t = await owner();
+    t.marks.markAllRead();
+    await vi.advanceTimersByTimeAsync(5000);
+    await answer(calls('mcp:markAllRead')[0], { ok: true, ids: ['m1'] });
+    expect(t.unread()).toEqual([]);
+    expect(t.store.getOverlay().seen.size).toBe(1);
+    say(stateOf(null, { threads: [], attention: [notice] }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.unread()).toEqual([]);
+    expect(t.store.getOverlay().seen.size).toBe(0);
+    expect(t.state()?.attention).toEqual([notice]);
+  });
+
+  it('keeps a newer batch when an already released part finishes', async () => {
+    const t = await owner();
+    say(stateOf(null, { threads: [], attention: [item(null, 't1', { threadId: null }), notice] }));
+    t.marks.markAllRead();
+    await vi.advanceTimersByTimeAsync(5000);
+    await answer(calls('mcp:markAllRead')[0], { ok: true, ids: ['m1'] });
+    await vi.advanceTimersByTimeAsync(9000);
+    say(stateOf(null, { threads: [thread(null, 't2')], attention: [item(null, 't2')] }));
+    t.marks.markAllRead({ sessionId: 's1' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.unread()).toEqual([]);
+    t.toasts.getToastsSnapshot()[0]?.action?.run();
+    expect(t.unread()).toEqual(['t2']);
+  });
+
+  it('marks error news locally and brings it back with Undo', async () => {
+    const t = await load();
+    t.toasts.pushToast({ message: 'Saved', variant: 'info' });
+    t.toasts.pushToast({ message: 'Upload failed', variant: 'error' });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.toasts.getToastsSnapshot()).toEqual([]);
+    expect(t.toasts.getErrorNews().map(({ message }) => message)).toEqual(['Upload failed']);
+    t.marks.markAllRead();
+    expect(t.toasts.getErrorNews()).toEqual([]);
+    t.toasts.getToastsSnapshot()[0]?.action?.run();
+    expect(t.toasts.getErrorNews()).toHaveLength(1);
+    expect(bridge.posted).toEqual([]);
+  });
+
   it('sends what waits as the window closes, once', async () => {
     const t = await owner();
     t.marks.markAllRead();
@@ -218,7 +277,6 @@ describe('Mark all read', () => {
     ]);
     vi.advanceTimersByTime(5000);
     expect(bridge.posted).toHaveLength(3);
-    t.marks.undoMarks();
     expect(t.unread()).toEqual([]);
   });
 
@@ -262,6 +320,7 @@ describe('Mark all read', () => {
     await vi.advanceTimersByTimeAsync(15_000);
     expect(t.unread()).toEqual(['t1']);
     expect(errors(t)).toHaveLength(1);
+    expect(t.toasts.getErrorNews()).toEqual([]);
   });
 
   it('calls a machine again while there is more, until a call marks nothing', async () => {
@@ -352,8 +411,13 @@ describe('Mark all read', () => {
     vi.advanceTimersByTime(5000);
     expect(bridge.posted).toEqual([]);
     expect(t.unread()).toEqual([]);
+    vi.advanceTimersByTime(10_000);
+    expect(t.unread()).toEqual([]);
     say(stateOf(THERE), THERE);
     expect(calls('mcp:markAllRead')).toHaveLength(1);
+    await answer(calls('mcp:markAllRead')[0], { ok: true, ids: ['m1'] }, THERE);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.unread()).toEqual([qualify(THERE, 't1')]);
   });
 });
 
@@ -420,10 +484,49 @@ describe('who is offered what', () => {
       { seenCompletions: 2 },
     ]);
     expect(bridge.posted).toEqual([]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.store.getOverlay().seen.has(qualify(THERE, 's1'))).toBe(true);
   });
 });
 
 describe('one row', () => {
+  it('holds an offline thread mark until the thread can be read', async () => {
+    const t = await load();
+    say(stateOf(THERE), THERE);
+    t.machines.machineStatus(THERE, 'offline');
+    const threadId = qualify(THERE, 't1');
+    await t.marks.markRead({
+      key: threadId,
+      kind: 'message',
+      sessionId: null,
+      threadId,
+      reason: 'message-to-you',
+      handle: 'you',
+      news: true,
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.unread()).toEqual([]);
+    expect(calls('mcp:thread:get')).toEqual([]);
+    say(stateOf(THERE), THERE);
+    const get = calls('mcp:thread:get')[0];
+    expect(get).toMatchObject({ threadId });
+    const messageId = qualify(THERE, 'm');
+    say(
+      {
+        type: 'mcp:thread',
+        requestId: get?.requestId,
+        thread: {
+          messages: [{ messageId, sentAt: iso(AT), recipients: { you: { status: 'queued' } } }],
+        },
+      },
+      THERE,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('mcp:markRead')).toEqual([{ type: 'mcp:markRead', messageIds: [messageId] }]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.unread()).toEqual([threadId]);
+  });
+
   it('marks the messages of a thread read, leaving an open question', async () => {
     const t = await load();
     say(stateOf(null, { open: [{ id: 'r', thread: 'other', messageId: 'q', session: 's1' }] }));
@@ -452,13 +555,23 @@ describe('one row', () => {
     });
     await done;
     expect(calls('mcp:markRead')).toEqual([{ type: 'mcp:markRead', messageIds: ['m'] }]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.unread()).toEqual(['t1']);
   });
 
   it('dismisses a notice, and shows a later one with the same id', async () => {
     const t = await load();
     const notice = item(null, 'x', { id: 'unsent-notice:codex-1:', reason: 'unsent-notice' });
     say(stateOf(null, { attention: [notice] }));
-    t.marks.dismiss(['unsent-notice:codex-1:']);
+    await t.marks.markRead({
+      key: 'unsent-notice:codex-1:',
+      kind: 'message',
+      sessionId: null,
+      threadId: null,
+      reason: 'unsent-notice',
+      handle: null,
+      news: true,
+    });
     expect(t.state()?.attention).toEqual([]);
     expect(calls('mcp:dismissItems')).toHaveLength(1);
     say(stateOf(null, { attention: [{ ...notice, at: iso(AT + 1) }] }));

@@ -240,7 +240,7 @@ arrives: the command stays, with Copy and what to check, after 60 s; two windows
 
 ## 7. Messages, chats and notifications
 
-**Today**
+**Before this change**
 - The bell counts questions, access requests, Library approvals, messages and agents that are blocked, stuck or rang
   (`attention/needs-you.tsx:138`). Agents that finished aren't in it (`packages/workspace/attention.ts:177`). Nothing can be
   marked read or dismissed. An agent leaves when its terminal is seen, unless it is stuck.
@@ -259,6 +259,8 @@ arrives: the command stays, with Copy and what to check, after 60 s; two windows
 
 - The bell shows Needs me first, News below. History is a toggle in its header that adds what was read or answered. Its
   number counts Needs me; News alone gives a dot without a number.
+- History uses the read conversations and ended requests the machine still lists. A seen finish is shown while the
+  machine still reports that run. History opens with the current Needs me and News rows still in place.
 - **Mark all read** is a check icon in the header of the bell and of Messages. It clears News only, so what is left is exactly
   what still needs me. Undo shows for 5 s. The rows go at once and the change is sent when the 5 s are over or the window
   closes, so Undo needs no way back in the message log. If Conduit stops before that, the items are simply still there.

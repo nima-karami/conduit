@@ -117,13 +117,19 @@ await runScenario('agent-status-text', async ({ page, log }) => {
     ),
     'attend request did not resolve',
   );
-  await page.getByRole('radio', { name: /^Open \(/ }).focus();
-  await page.keyboard.press('ArrowRight');
-  const history = page.getByRole('radio', { name: 'History', exact: true });
+  const history = page
+    .locator('.needs-dialog')
+    .getByRole('button', { name: 'History', exact: true });
+  await history.focus();
+  await page.keyboard.press('h');
   assert(
     await history.evaluate((button) => document.activeElement === button),
-    'the arrow did not reach History',
+    'the History shortcut moved focus off its toggle',
   );
-  await quote.filter({ hasText: after }).waitFor({ timeout: 20_000 });
+  assert((await history.getAttribute('aria-pressed')) === 'true', 'History did not open');
+  await page
+    .locator('.needs-history .needs-row__attend-text')
+    .filter({ hasText: after })
+    .waitFor({ timeout: 20_000 });
   log('quote below heading, same request after update, text preserved in History');
 });
