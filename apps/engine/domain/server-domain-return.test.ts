@@ -80,7 +80,7 @@ async function preparingReturn(opts: HarnessOptions = {}) {
   const held = Promise.withResolvers<void>();
   const preparing = Promise.withResolvers<void>();
   const resume = adapter.resume.bind(adapter);
-  vi.spyOn(adapter, 'resume').mockImplementation(async (...args) => {
+  const preparations = vi.spyOn(adapter, 'resume').mockImplementation(async (...args) => {
     preparing.resolve();
     await held.promise;
     return resume(...args);
@@ -90,7 +90,7 @@ async function preparingReturn(opts: HarnessOptions = {}) {
   h.domain.adopted([]);
   await settle();
   await preparing.promise;
-  return { ...h, release: held.resolve };
+  return { ...h, preparations, release: held.resolve };
 }
 
 it.each(['autoRelaunchStale', 'restoreSessions'] as const)(
@@ -129,14 +129,51 @@ it('cancels a prepared return as soon as the session starts closing', async () =
   expect(h.logs.filter((line) => line.startsWith('warn '))).toEqual([]);
 });
 
-it('keeps a prepared return when someone presses Relaunch after switching it off', async () => {
-  const h = await preparingReturn();
+it.each(['foreground', 'background'] as const)(
+  'retries a canceled automatic start for a %s Relaunch',
+  async (mode) => {
+    const h = await preparingReturn();
+    await h.call('serverSettings.patch', { patch: { autoRelaunchStale: false } });
+    const relaunch = h.call('sessions.relaunch', {
+      sessionIds: ['agent'],
+      background: mode === 'background',
+    });
+    const manual =
+      mode === 'foreground'
+        ? relaunch.then(() => h.call('sessions.start', { sessionId: 'agent' }))
+        : relaunch;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.preparations).toHaveBeenCalledOnce();
+    h.release();
+    expect(await manual).toMatchObject(
+      mode === 'foreground' ? { ok: true } : { relaunched: ['agent'] },
+    );
+    expect(h.preparations).toHaveBeenCalledTimes(2);
+    expect(h.started()).toEqual(['agent']);
+  },
+);
+
+it('refuses a joined background Relaunch if close has begun when recovery cancels', async () => {
+  const closing = Promise.withResolvers<void>();
+  const heard = Promise.withResolvers<void>();
+  const h = await preparingReturn({
+    closeHeard: () => {
+      closing.resolve();
+      return heard.promise;
+    },
+  });
   await h.call('serverSettings.patch', { patch: { autoRelaunchStale: false } });
-  await h.call('sessions.relaunch', { sessionIds: ['agent'] });
-  const manual = h.call('sessions.start', { sessionId: 'agent' });
+  const manual = h.call('sessions.relaunch', { sessionIds: ['agent'], background: true });
+  await vi.advanceTimersByTimeAsync(0);
+  const removed = h.call('sessions.remove', { sessionId: 'agent' });
+  await closing.promise;
   h.release();
-  expect(await manual).toHaveProperty('ok', true);
-  expect(h.started()).toEqual(['agent']);
+  const result = await manual;
+  heard.resolve();
+  await removed;
+  expect(result).toEqual({ relaunched: [] });
+  expect(h.preparations).toHaveBeenCalledOnce();
+  expect(h.started()).toEqual([]);
 });
 
 it('continues the conversation of an agent, and opens an empty shell for a terminal', async () => {

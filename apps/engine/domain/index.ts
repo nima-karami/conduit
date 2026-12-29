@@ -613,9 +613,9 @@ export function createDomain(deps: DomainDeps): Domain {
     }
   }
   function returnWanted(id: string) {
-    const session = mgr.get(id);
-    return !!session && !closing.has(id) && (returnEnabled() || session.status === 'running');
+    return !!mgr.get(id) && !closing.has(id) && returnEnabled();
   }
+  const stoppedAll = wasStoppedAll(userData);
   const comeBack = createSessionsReturn({
     file: file('sessions-return.json'),
     enabled: returnEnabled,
@@ -627,12 +627,23 @@ export function createDomain(deps: DomainDeps): Domain {
       }),
     start: (id) => relaunchInBackground(id, undefined, true),
     stopping: deps.stopping,
-    stopped: wasStoppedAll(userData) ? startup.sessions.map((s) => s.id) : [],
+    stopped: stoppedAll ? startup.sessions.map((s) => s.id) : [],
+    clearStopNote: stoppedAll ? clearStopNote : undefined,
     saveFailed: (error) =>
       log.warn('session', 'Could not save which sessions are to come back', { error }),
     startFailed: (sessionId, error) =>
       log.warn('session', 'A session did not come back', { sessionId, error }),
   });
+  function clearStopNote() {
+    if (deps.stopping()) return false;
+    try {
+      forgetStoppedAll(userData);
+      return true;
+    } catch (error) {
+      log.warn('session', 'Could not remove the stop-all note', { error });
+      return false;
+    }
+  }
   /** An agent goes on with its conversation, a terminal is an empty shell. Anything else would run its command again. */
   function canReturn(id: string): boolean {
     const s = mgr.get(id);
@@ -1180,9 +1191,9 @@ export function createDomain(deps: DomainDeps): Domain {
         });
       } else mgr.setStatus(t.sessionId, 'exited');
     }
-    if (comeBack.ready() && !reconciled) forgetStoppedAll(userData);
     reconciled = true;
     markReconciled();
+    comeBack.ready();
     changed();
   }
 
@@ -1413,7 +1424,18 @@ export function createDomain(deps: DomainDeps): Domain {
     if (closing.has(id))
       return Promise.reject(new RpcFault('not_found', 'Session no longer exists'));
     const inFlight = starts.get(id);
-    if (inFlight) return inFlight.then((r) => attachResult(id) ?? r);
+    if (inFlight) {
+      const relaunching = pendingRelaunchMarker.has(id);
+      return inFlight.then(
+        (r) => attachResult(id) ?? r,
+        (error: unknown) => {
+          if (automatic || !(error instanceof ReturnCanceled)) throw error;
+          // Canceling the automatic attempt cleared the marker before the manual retry.
+          if (relaunching && mgr.get(id) && !closing.has(id)) pendingRelaunchMarker.add(id);
+          return start(id, retry, startNew, beforeSpawn);
+        },
+      );
+    }
     if (!mgr.get(id)) return Promise.reject(new RpcFault('not_found', 'Session no longer exists'));
     const early = preflight(id, retry);
     if (early) return Promise.resolve(early);

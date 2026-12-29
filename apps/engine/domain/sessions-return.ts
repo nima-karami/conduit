@@ -48,6 +48,7 @@ export interface ReturnDeps {
   stopping(): boolean;
   /** Sessions that someone stopped together, although the engine may not have seen them end. */
   stopped: Iterable<string>;
+  clearStopNote?(): boolean;
   saveFailed(error: unknown): void;
   startFailed(id: string, error: unknown): void;
 }
@@ -89,7 +90,7 @@ export function createSessionsReturn(deps: ReturnDeps) {
   const stopped = new Set(deps.stopped);
   const waitingBeforeStop = state.waiting.length;
   state.waiting = state.waiting.filter((id) => !stopped.has(id));
-  const cleanedStopped =
+  let stoppedCleanupPending =
     state.waiting.length !== waitingBeforeStop || [...stopped].some((id) => id in state.ended);
   for (const id of stopped) delete state.ended[id];
   const starting = new Set<string>();
@@ -98,9 +99,17 @@ export function createSessionsReturn(deps: ReturnDeps) {
   let running = false;
   let known = false;
   let disposed = false;
+  let clearStopNote = deps.clearStopNote;
+
+  function clearSavedStopNote() {
+    if (known && clearStopNote?.()) clearStopNote = undefined;
+  }
 
   function save() {
-    if (!writable) return true;
+    if (!writable) {
+      clearSavedStopNote();
+      return;
+    }
     const now = Date.now();
     for (const [id, at] of Object.entries(state.started))
       if (now - at >= AGAIN_MS) delete state.started[id];
@@ -109,11 +118,12 @@ export function createSessionsReturn(deps: ReturnDeps) {
         deps.file,
         `${JSON.stringify({ version: SERVER_FILE_VERSION[FILE], ...state })}\n`,
       );
-      return true;
     } catch (error) {
       deps.saveFailed(error);
-      return false;
+      return;
     }
+    stoppedCleanupPending = false;
+    clearSavedStopNote();
   }
 
   function dropEnded(id: string) {
@@ -212,7 +222,7 @@ export function createSessionsReturn(deps: ReturnDeps) {
       const changed = [dropWaiting(id), dropEnded(id)].includes(true);
       const byPerson = !resumed && !starting.has(id) && id in state.started;
       if (byPerson) delete state.started[id];
-      if (changed || byPerson) save();
+      if (changed || byPerson || clearStopNote) save();
     },
     closed(id: string) {
       const had = [dropWaiting(id), dropEnded(id), id in state.started].includes(true);
@@ -235,17 +245,16 @@ export function createSessionsReturn(deps: ReturnDeps) {
     },
     /** It is known which terminals of the last run still live. */
     ready() {
-      const saveStopped = !known && cleanedStopped;
       known = true;
-      let saved = true;
       if (state.waiting.length && !deps.enabled()) {
         state.waiting = [];
-        saved = save();
-      } else if (saveStopped) {
-        saved = save();
+        save();
+      } else if (stoppedCleanupPending) {
+        save();
+      } else {
+        clearSavedStopNote();
       }
       soon();
-      return saved;
     },
     dispose() {
       disposed = true;

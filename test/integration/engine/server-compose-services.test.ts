@@ -430,6 +430,27 @@ describe('compose: sessions return after terminal loss', () => {
     expect(fs.existsSync(previous.marker)).toBe(false);
     expect(fs.readFileSync(previous.file, 'utf8')).toBe(before);
   });
+
+  it('recovers a new live session after a later save clears a retained stop-all note', async () => {
+    const previous = await stoppedWithWaiting();
+    let unwritable = true;
+    const write = atomicWrite.atomicWriteFileSync;
+    vi.spyOn(atomicWrite, 'atomicWriteFileSync').mockImplementation((file, ...args) => {
+      if (unwritable && file === previous.file) throw new Error('Recovery file is unwritable');
+      return write(file, ...args);
+    });
+    const next = await launchAgain(previous, 'original');
+    expect(fs.existsSync(previous.marker)).toBe(true);
+    unwritable = false;
+    const id = await next.services.openSession(RETURN_SHELL.id, previous.userData);
+    expect(fs.existsSync(previous.marker)).toBe(false);
+    await next.services.domain.persist();
+
+    const final = await launchAgain({ ...previous, services: next.services }, 'replacement');
+    await vi.waitFor(() => expect(snapshot(final.services, id)?.status).toBe('running'), waitFor);
+    expect(snapshot(final.services, previous.id)?.status).toBe('stale');
+    expect(spawns(final.fake)).toHaveLength(1);
+  }, 10_000);
 });
 
 describe('compose: sessions.changed carries attention', () => {
