@@ -751,6 +751,24 @@ describe('long literal terms', () => {
     expect(found.files[0]?.matches.map((match) => [match.line, match.column])).toEqual([[2, 1]]);
   });
 
+  // The length that an expression can't take differs between Node and Electron, so no expression may get such a term.
+  it.each([32_766, 32_767, 32_768])(
+    'are found at %i characters without an expression',
+    (length) => {
+      const term = 'n'.repeat(length);
+      const run = vi.spyOn(RegExp.prototype, 'exec');
+      const found = [{}, { matchCase: true }, { wholeWord: true }].map((extra) =>
+        ['n', term, `x ${term} x`].map((line) => matches(term, line, extra).map((hit) => hit.col)),
+      );
+      const longest = Math.max(
+        ...run.mock.contexts.map((expression) => (expression as RegExp).source.length),
+      );
+      run.mockRestore();
+      expect(found).toEqual(Array(3).fill([[], [0], [2]]));
+      expect(longest).toBeLessThan(100);
+    },
+  );
+
   it('over several lines are matched soon among many near misses', () => {
     const half = '\n'.repeat(16_000);
     soon(() => expect(matches(`${half}x${half}`, '\n'.repeat(200_000))).toEqual([]));
