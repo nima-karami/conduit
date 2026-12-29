@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { MCP_ADAPTERS } from '@conduit/workspace/conduit-mcp/adapters';
-import { inputBoxPrompt, inputBoxTop } from '@conduit/workspace/input-box-rows';
+import { cursorInInputBox, inputBoxPrompt } from '@conduit/workspace/input-box-rows';
 import { Terminal } from '@xterm/headless';
 import { describe, expect, it } from 'vitest';
 import { cursorLine, rowViews } from './terminal-line';
@@ -43,7 +43,7 @@ async function play(name: string, delay: number) {
     if (!at) throw new Error('no line');
     return {
       ...at,
-      agentBox: inputBoxTop(rowViews(term), at.row, { cols, rows, prompt }) !== null,
+      agentBox: cursorInInputBox(rowViews(term), at, { cols, rows, prompt }),
     };
   };
   const write = (data: string) => new Promise<void>((done) => term.write(data, done));
@@ -378,4 +378,11 @@ it('settles at the very moment it asked to be called, whatever the clock rounds 
     sent.check(box, sent.due(start) ?? 0);
     expect(sent.predicted(), `Enter at ${start}`).toBeNull();
   }
+});
+
+it('never puts the cursor in the middle of a wide character', () => {
+  const p = createTypingPrediction();
+  const wide = { ...line('> ', 2, true), cells: ['>', ' ', '日', '', ...' '.repeat(36)] };
+  p.typed('\x1b[C', 1, wide);
+  expect(p.predicted()).toBeNull();
 });

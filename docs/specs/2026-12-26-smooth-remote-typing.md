@@ -24,7 +24,10 @@ above other traffic between two machines.
 2. Nothing is written to the terminal. Its buffer, scrollback, copy and search hold only what the machine sent. The letters
    are drawn over the cursor's line, and the terminal's own cells there are cut out, as the surface may be see-through.
 3. Conduit guesses only when it has reason to:
-   - in the input box of an agent it knows, from the first letter or digit. A sign such as `!` or `?` can be a command there,
+   - in the input box of an agent it knows, from the first letter or digit, if the box has nothing but its prompt when
+     the cursor comes to it. The cursor has to be between the box's rules, on its prompt row, or on an indented row of the
+     same draft. That is stricter than for links in a terminal, as an agent that ended can leave its prompt row on screen.
+     Cursor keeps its cursor below its input, so its letters wait for the machine. A sign such as `!` or `?` can be a command there,
      so it needs the proof below, unless it follows a letter typed there;
    - anywhere else, once the program has echoed one letter since the last key nobody can foresee (Enter, Tab, Up, Ctrl, Escape,
      a paste). **A password is never drawn**, as its prompt echoes nothing.
@@ -32,9 +35,10 @@ above other traffic between two machines.
    keys work as before, a round trip later.
 5. **What was typed never goes back while the program is only late.** Letters go when the program shows something else:
    - at once and for good when the cursor is no longer in the agent's input box, or another prompt stands there (a permission
-     question, a menu, a request for a password). Nothing typed while the box is away is ever drawn, and what is typed next
-     waits until the program has shown a letter again;
-   - within 120 ms when the line has another text;
+     question, a menu, a request for a password). What is typed until the box is back is not drawn early, then or later, and
+     what is typed after that waits until the program has shown a letter again;
+   - at once, in a shell too, when the text left of the typed letters changes, as it does when a question comes;
+   - within 120 ms when the typed letters themselves come out differently;
    - when the line doesn't change at all, 5 s after the machine took the key in an agent's input box, and 300 ms after it
      everywhere else, where a program could be asking for a password.
 
@@ -105,6 +109,8 @@ that took over the age of the oldest one; and a line taken for current 40 ms aft
   short there because of passwords (rule 5).
 - Letters that an agent hasn't shown when Enter is pressed can be gone for a moment, if its output stalls just then and nothing
   of the line had come back yet.
+- Letters typed ahead in a shell, before a request for a password is on screen, can't be told from ordinary typing. The
+  terminal shows them itself.
 - When an agent ends and leaves a shell in the same terminal, that shell shows letters only when the machine does.
 - An answer that takes an agent more than 5 s makes the letters jump back once.
 - After a wrapped line, letters wait for the machine until the next word has begun, as programs move whole words between rows.

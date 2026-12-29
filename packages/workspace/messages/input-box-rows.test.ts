@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MCP_ADAPTERS } from '../conduit-mcp/adapters';
 import {
+  cursorInInputBox,
   type InputBoxOpts,
   inPromptEcho,
   inputBoxPrompt,
@@ -256,5 +257,41 @@ describe('inPromptEcho — submitted prompts echoed into history', () => {
 
   it('cursor has no echo shape (no reliable signal measured)', () => {
     expect(inputBoxPrompt(screenOf('cursor'))?.echo).toBeUndefined();
+  });
+});
+
+describe('cursorInInputBox', () => {
+  const at = (id: string, lines: string[], row: number, col: number) =>
+    cursorInInputBox(
+      (y) => plain(lines[y]),
+      { row, col },
+      {
+        cols: 40,
+        rows: 12,
+        prompt: inputBoxPrompt(screenOf(id)),
+      },
+    );
+
+  it('takes the box between rules, and a prompt row with the rows of its draft', () => {
+    expect(at('claude', [RULE, '❯ ', RULE], 1, 2)).toBe(true);
+    expect(at('codex', ['› '], 0, 2)).toBe(true);
+    expect(at('codex', ['› one', '  two', '  '], 2, 2)).toBe(true);
+    expect(at('cursor', ['→ '], 0, 2)).toBe(true);
+  });
+
+  it('takes no cursor before the prompt sign', () => {
+    expect(at('codex', ['› '], 0, 0)).toBe(false);
+  });
+
+  // A CLI that ended leaves its last rows on screen, and whatever runs next can ask for a password.
+  it.each(['codex', 'cursor'])('takes no row below what %s left behind', (id) => {
+    const sign = id === 'codex' ? '›' : '→';
+    for (const text of ['', '$ ', 'Password: ', '  Password: '])
+      for (let gap = 0; gap <= 9; gap++) {
+        // Right below the prompt row, only the indent tells a draft from something else.
+        if (gap === 0 && text.startsWith(' ')) continue;
+        const lines = [`${sign} ask`, ...Array<string>(gap).fill(''), text];
+        expect(at(id, lines, lines.length - 1, text.length), `${gap} rows, "${text}"`).toBe(false);
+      }
   });
 });

@@ -47,6 +47,8 @@ const NARROW = /^[ -~\u00a1-\u00ac\u00ae-\u02ff\u0370-\u0482\u048a-\u052f]$/u;
 /** One entry for each key; null where nobody can tell what a key does. */
 function keysOf(data: string): (string | null)[] {
   if (LEFT.has(data) || RIGHT.has(data)) return [data];
+  // Such as Alt+B: the letters in it are part of the key.
+  if (data.startsWith('\x1b')) return [null];
   return [...data].map((key) => (key === '\x7f' || NARROW.test(key) ? key : null));
 }
 
@@ -66,9 +68,13 @@ function endOfText(cells: readonly string[]) {
 function press(line: Line, key: string, floor: number): Line | null {
   const { col } = line;
   const cells = [...line.cells];
-  if (LEFT.has(key)) return col > floor ? { ...line, col: col - 1 } : null;
+  /** The second cell of a wide character. */
+  const inside = (at: number) => cells[at] === '';
+  if (LEFT.has(key)) return col > floor && !inside(col - 1) ? { ...line, col: col - 1 } : null;
   if (RIGHT.has(key))
-    return !line.hint && col < endOfText(cells) ? { ...line, col: col + 1 } : null;
+    return !line.hint && col < endOfText(cells) && !inside(col + 1)
+      ? { ...line, col: col + 1 }
+      : null;
   if (key === '\x7f') {
     if (col <= floor) return null;
     const end = line.hint ? col : runEnd(cells, col);
@@ -92,8 +98,9 @@ function same(a: Line, b: Line) {
 }
 
 const whole = (a: Line, b: Line) => same(a, b) && a.cells.every((cell, i) => b.cells[i] === cell);
+const leftOf = (line: Line) => line.cells.slice(0, line.col).join('').trim();
 /** Nothing is left of the cursor but the prompt. */
-const empty = (line: Line) => line.cells.slice(0, line.col).join('').trim().length <= 1;
+const empty = (line: Line) => leftOf(line).length <= 1;
 
 type Key = { key: string; seq: number };
 /** A key nobody could foresee, and what was typed after it. */
@@ -140,7 +147,7 @@ export function createTypingPrediction() {
   let handled = 0;
   /** This program echoed a letter since the last key that could have changed that. */
   let proven = false;
-  /** A guess in an agent's box was wrong: there too, only an echo counts from now on. */
+  /** A guess in an agent's box was wrong, or the box had text already: there too, only an echo counts from now on. */
   let burned = false;
   let oddSince: number | null = null;
   let barrier: Barrier | null = null;
@@ -325,8 +332,13 @@ export function createTypingPrediction() {
     );
   }
 
+  /** What stands before the cursor can also be the question of another program. */
+  function enter(line: Line) {
+    if (leftOf(line).length !== 1) burned = true;
+  }
   function see(line: Line) {
     if (line.agentBox) {
+      if (away || !seen?.agentBox) enter(line);
       away = false;
     } else if (seen?.agentBox && !away) leave();
     if (barrier && !base && !away) start(line);
@@ -400,11 +412,11 @@ export function createTypingPrediction() {
     } else if (steps.length === 0) return;
     oddSince ??= now;
     const prompt = Math.min(floor, line.cells.length);
-    if (
-      base.agentBox &&
-      !same({ ...base, col: prompt }, { ...line, col: Math.min(line.col, prompt) })
-    ) {
+    // Enter goes to an empty row first. What was typed before it stays, and nothing typed after it is drawn yet.
+    const entered = !base.agentBox && barrier !== null && leftOf(line) === '';
+    if (!entered && !same({ ...base, col: prompt }, { ...line, col: Math.min(line.col, prompt) })) {
       leave();
+      enter(line);
       away = false;
       return start(line);
     }

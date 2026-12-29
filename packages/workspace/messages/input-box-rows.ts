@@ -71,6 +71,9 @@ function ruledTop(rowAt: RowAt, cursorRow: number, o: InputBoxOpts) {
   return null;
 }
 
+/** The later rows of a draft start below its text, not below the prompt sign. */
+const DRAFT_INDENT = 2;
+
 function promptTop(rowAt: RowAt, cursorRow: number, o: InputBoxOpts, p: InputBoxPrompt) {
   for (let y = Math.max(0, cursorRow - o.rows + 1); y < cursorRow + o.rows; y += 1) {
     const text = rowAt(y)?.text;
@@ -96,6 +99,28 @@ export function inputBoxTop(rowAt: RowAt, cursorRow: number, opts: InputBoxOpts)
     ruledTop(rowAt, cursorRow, opts) ??
     (opts.prompt ? promptTop(rowAt, cursorRow, opts, opts.prompt) : null)
   );
+}
+
+/**
+ * Whether the cursor is where the next letter goes into the live input box. Stricter than `inputBoxTop`, for a use where
+ * a wrong yes does harm: a CLI that ended can leave its prompt row behind, with a shell a few rows below it.
+ */
+export function cursorInInputBox(
+  rowAt: RowAt,
+  cursor: { row: number; col: number },
+  opts: InputBoxOpts,
+): boolean {
+  if (ruledTop(rowAt, cursor.row, opts) !== null) return true;
+  const top = opts.prompt ? promptTop(rowAt, cursor.row, opts, opts.prompt) : null;
+  if (top === null) return false;
+  if (top === cursor.row)
+    return !!opts.prompt?.pattern.test(rowAt(top)?.text.slice(0, cursor.col) ?? '');
+  if (cursor.col < DRAFT_INDENT) return false;
+  for (let y = top + 1; y <= cursor.row; y += 1) {
+    const text = rowAt(y)?.text ?? '';
+    if (text.slice(0, DRAFT_INDENT).trim() || (y < cursor.row && !text.trim())) return false;
+  }
+  return true;
 }
 
 // Claude paints a submitted prompt's rows, `❯` (or bash mode's `!`) row first, on one background

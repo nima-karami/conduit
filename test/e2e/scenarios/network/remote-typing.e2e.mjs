@@ -9,6 +9,8 @@ const LATENCY_MS = 400;
 const PROOF_MS = 300;
 // Each way, while typing to an agent.
 const AGENT_RELAY_MS = 100;
+// Frames of one agent that may go unlooked at, as the font size changed under them.
+const UNSEEN_FRAMES = 5;
 // Echoes each key as a shell does, and nothing at all while it asks for a password.
 const PROGRAM = String.raw`process.stdin.setRawMode(true);let line='',hidden=false;const out=s=>process.stdout.write(s);out('$ ');process.stdin.on('data',d=>{for(const c of d.toString()){if(c==='\r'){if(line==='login'){hidden=true;out('\r\nPassword: ')}else{out('\r\nGOT:'+(hidden?line.length:line)+'\r\n$ ');hidden=false}line=''}else if(c==='\x7f'){if(line){line=line.slice(0,-1);if(!hidden)out('\b \b')}}else if(c>=' '){line+=c;if(!hidden)out(c)}}})`;
 const LINE_EDITOR = {
@@ -82,7 +84,7 @@ function watchLine(id) {
   const astray = [];
   /** What the line showed when the terminal changed its size. */
   const resizes = [];
-  const line = { seen, astray, resizes, picture: '' };
+  const line = { seen, astray, resizes, picture: '', unseen: 0 };
   /** For a case that failed: what the terminal has, which can be more than it shows. */
   window.__state = () => {
     const { active } = term.buffer;
@@ -116,7 +118,11 @@ function watchLine(id) {
   port.port1.onmessage = ({ data }) => {
     // The font size changed after this frame was drawn: the letters and the terminal are both still on screen in the old
     // size, and the next frame, which is looked at, is the first with the new one.
-    if (!rows || data !== screen.clientHeight) return;
+    if (!rows) return;
+    if (data !== screen.clientHeight) {
+      line.unseen++;
+      return;
+    }
     const y = rows.findIndex((row) => row.startsWith('❯'));
     let text = rows[y] ?? '';
     if (!layer.hidden) {
@@ -313,6 +319,7 @@ try {
         assert(await pollUntil(() => rowIs(TEXT), 15_000, 20), 'The agent never had just the text');
         const line = await page.evaluate(() => window.__line);
         assert.deepEqual(line.astray, [], 'Letters were drawn outside the input line');
+        assert(line.unseen <= UNSEEN_FRAMES, `${line.unseen} frames were not looked at`);
         return line;
       };
       const typeAndCount = async () => {

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { MCP_ADAPTERS } from '@conduit/workspace/conduit-mcp/adapters';
+import { inputBoxPrompt } from '@conduit/workspace/input-box-rows';
 import { Terminal } from '@xterm/headless';
 import type { Terminal as BrowserTerminal } from '@xterm/xterm';
 import { expect, it, vi } from 'vitest';
@@ -17,8 +19,9 @@ vi.stubGlobal(
   },
 );
 
-async function setup() {
-  const term = new Terminal({ cols: 20, rows: 5, allowProposedApi: true });
+async function setup({ agent = '', rows = 5 } = {}) {
+  const prompt = inputBoxPrompt(MCP_ADAPTERS.find(({ id }) => id === agent)?.screen);
+  const term = new Terminal({ cols: 20, rows, allowProposedApi: true });
   const element = document.createElement('div');
   element.innerHTML = '<div class="xterm-screen"><canvas></canvas></div>';
   const screen = element.firstElementChild as HTMLElement;
@@ -40,7 +43,7 @@ async function setup() {
       send = listener;
       return off;
     },
-    () => undefined,
+    () => prompt,
   );
   const parse = (data: string) => new Promise<void>((done) => term.write(data, done));
   const write = async (data: string) => {
@@ -313,5 +316,137 @@ it('draws letters in a shell again after one was typed during a resize', async (
   await t.write('c');
   t.type('d');
   expect(t.layer.textContent).toBe('d ');
+  t.dispose();
+});
+
+/** Every text the layer had from now on. */
+function watch(t: Awaited<ReturnType<typeof setup>>) {
+  const shown: string[] = [];
+  new MutationObserver(() => {
+    if (!t.layer.hidden) shown.push(t.layer.textContent ?? '');
+  }).observe(t.layer, { attributes: true, childList: true });
+  return shown;
+}
+
+it.each([
+  ['Alt and a letter', '\x1bb'],
+  ['Up in application mode', '\x1bOA'],
+  ['Home', '\x1b[H'],
+  ['a key with a modifier', '\x1b[1;5D'],
+])('draws nothing for %s', async (_, key) => {
+  const t = await setup();
+  await t.write(box(20));
+  for (const letter of 'foo') t.type(letter);
+  t.typed();
+  await t.write('foo');
+  const shown = watch(t);
+  t.type(key);
+  t.typed();
+  await t.write('\x1b[3;3H');
+  await later(100);
+  expect(shown).toEqual([]);
+  t.dispose();
+});
+
+const LEFTOVER = {
+  codex: '› ask\r\n\r\n  gpt · 80% left\r\n',
+  cursor: '→ ask\r\n\r\n  Auto\r\n',
+};
+it.each(Object.entries(LEFTOVER))(
+  'never draws a password below the box that %s left behind',
+  async (agent, left) => {
+    const t = await setup({ agent, rows: 8 });
+    await t.write(paint(`${left}$ `));
+    t.type('\r');
+    t.typed();
+    await t.write('\r\nPassword: ');
+    const shown = watch(t);
+    for (const key of 'hunter') t.type(key);
+    t.typed();
+    await later(50);
+    expect(shown).toEqual([]);
+    t.dispose();
+  },
+);
+
+it('never draws a password where an agent’s prompt sign stands before other text', async () => {
+  const t = await setup({ agent: 'codex' });
+  await t.write(paint('› Password: '));
+  const shown = watch(t);
+  for (const key of 'hunter') t.type(key);
+  t.typed();
+  await later(50);
+  expect(shown).toEqual([]);
+  t.dispose();
+});
+
+it('waits for the echo where an agent leaves the cursor below its input', async () => {
+  const t = await setup({ agent: 'cursor', rows: 8 });
+  await t.write(paint('→ \r\n\r\n  Auto\r\n  ~/work\r\n\r\n'));
+  const shown = watch(t);
+  t.type('a');
+  t.typed();
+  await later(50);
+  expect(shown).toEqual([]);
+  t.dispose();
+});
+
+it('draws the first letter in an empty Codex box, and goes on in the next row of the draft', async () => {
+  const t = await setup({ agent: 'codex' });
+  await t.write(paint('› '));
+  t.type('a');
+  expect(t.layer.textContent).toBe('a ');
+  t.typed();
+  await t.write('a');
+  await t.write(paint('› a\r\n  '));
+  t.type('b');
+  expect(t.layer.textContent).toBe('b ');
+  expect(t.layer.style.top).toBe('20px');
+  t.dispose();
+});
+
+it('takes a letter back in the very picture in which a program in a shell asks for a password', async () => {
+  const t = await setup();
+  await t.prove();
+  t.type('b');
+  expect(t.layer.hidden).toBe(false);
+  await t.write('\r\nPassword: ');
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+it('draws no letter between a resize and the next picture', async () => {
+  const t = await setup();
+  await t.write(box(20));
+  shrink(t);
+  t.type('b');
+  expect(t.layer.hidden).toBe(true);
+  t.dispose();
+});
+
+it('waits for an echo after letters that were typed while the box was away', async () => {
+  const t = await inBox();
+  t.type('\r');
+  t.typed();
+  await t.write(paint('Allow this?\r\n\r\n'));
+  t.type('y');
+  t.typed();
+  // Its cursor comes to its place in a second picture.
+  await t.write(`${box(20)}\x1b[3;2H`);
+  await t.write('\x1b[3;3H');
+  await later(100);
+  t.type('b');
+  expect(t.layer.hidden).toBe(true);
+  t.stop();
+});
+
+it('takes a letter back at once when a program in a shell reads from an empty row', async () => {
+  const t = await setup();
+  await t.prove();
+  t.type('b');
+  await t.write('\r\n');
+  expect(t.layer.hidden).toBe(true);
+  t.type('p');
+  expect(t.layer.hidden).toBe(true);
   t.dispose();
 });

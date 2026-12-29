@@ -1,4 +1,4 @@
-import { type InputBoxPrompt, inputBoxTop } from '@conduit/workspace/input-box-rows';
+import { cursorInInputBox, type InputBoxPrompt } from '@conduit/workspace/input-box-rows';
 import type { IBufferCell, Terminal } from '@xterm/xterm';
 import type { TerminalEvent } from '../host/remote-session';
 import { cursorLine, rowViews } from './terminal-line';
@@ -133,8 +133,10 @@ export function bindTypingOverlay(
   function look() {
     const { cols, rows } = term;
     const at = cursorLine(term);
-    const box = at && inputBoxTop(rowViews(term), at.row, { cols, rows, prompt: prompt() });
-    line = at && { ...at, agentBox: box !== null };
+    line = at && {
+      ...at,
+      agentBox: cursorInInputBox(rowViews(term), at, { cols, rows, prompt: prompt() }),
+    };
     viewportY = term.buffer.active.viewportY;
   }
   function update(now = performance.now()) {
