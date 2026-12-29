@@ -169,9 +169,12 @@ None of them says who ended it. On a Mac the system may know, for example when a
 counts as part of that app. Look for the holder's process id around that time:
 
 ```sh
-log show --info --debug --start "2026-01-31 16:55:00" --end "2026-01-31 17:00:00" \
-  --predicate 'eventMessage CONTAINS "_LSForceQuitApplication" OR eventMessage CONTAINS "<holder pid>"'
+/usr/bin/log show --info --debug --start "2026-01-31 16:55:00" --end "2026-01-31 17:00:00" \
+  --predicate 'process != "tccd" AND (eventMessage CONTAINS "_LSForceQuitApplication" OR eventMessage CONTAINS "<holder pid>")'
 ```
+
+A force quit shows as a line of the Dock with the app's name, then `killing coalition pid …` for each program it ended. The full
+path is needed because zsh has a `log` of its own, and without `tccd` left out its many lines hide the answer.
 
 ### App quit with agents running
 
