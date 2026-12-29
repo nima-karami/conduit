@@ -1,6 +1,7 @@
 import { buildMatcher, excerpt } from '@conduit/workspace/content-search';
 import { FIND_LIMITS, terminalRowLines } from '@conduit/workspace/contracts/find';
 import type { WindowsPtyInfo } from '@conduit/workspace/protocol';
+import { keepSecondScreenInSize } from '@conduit/workspace/second-screen';
 import { createCountCap, refuseHugeRepeats } from '@conduit/workspace/terminal-counts';
 import { type IBuffer, Terminal } from '@xterm/headless';
 import type { SearchedRing } from '../../sessions/scrollback-persistence';
@@ -59,6 +60,7 @@ export async function terminalLines(
       }
       if (geometry && (geometry.cols !== terminal.cols || geometry.rows !== terminal.rows)) {
         terminal.resize(geometry.cols, geometry.rows);
+        keepSecondScreenInSize(terminal);
         counts.resize(terminal);
         look();
       }

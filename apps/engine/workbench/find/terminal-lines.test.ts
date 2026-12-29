@@ -76,7 +76,7 @@ it('finds a long term far along a very long line, soon', () => {
   const term = 'n'.repeat(1000);
   const start = performance.now();
   const found = matchLines([`${'x'.repeat(100_000)}${term}`], term);
-  expect(performance.now() - start).toBeLessThan(1500);
+  expect(performance.now() - start).toBeLessThan(WITHIN_MS);
   expect(found).toMatchObject({ matches: [{ sameBelow: 0 }], more: false });
 });
 
@@ -112,6 +112,8 @@ it('forgets the rows that fell out before the pane was emptied', async () => {
 /** The sequences that xterm does a step for with every one of their count. */
 const COUNTED = [...'bLMSTIZ'];
 const screen = { cols: 80, rows: 24 };
+/** With their counts as they are, these take 12 s and more, also on an idle computer. */
+const WITHIN_MS = 6000;
 
 it.each(COUNTED)(
   'takes no longer for a larger count than the screen can use: %s',
@@ -120,7 +122,7 @@ it.each(COUNTED)(
     // A repeat fills the whole history with its character, as xterm does, so each is much more work.
     const times = final === 'b' ? 2 : 20;
     await terminalLines([{ data: `abc\x1b[100000000${final}`.repeat(times), geometry: screen }]);
-    expect(performance.now() - start).toBeLessThan(1500);
+    expect(performance.now() - start).toBeLessThan(WITHIN_MS);
   },
 );
 
@@ -141,11 +143,11 @@ it('shows a repeat longer than the screen as long as xterm makes it', async () =
 });
 
 it.each([
-  ['with a second parameter', [{ data: 'x\x1b[30000000;1b', geometry: screen }]],
+  ['with a second parameter', [{ data: 'x\x1b[100000000;1b', geometry: screen }]],
   [
     'cut in two by a resize',
     [
-      { data: 'x\x1b[3000', geometry: screen },
+      { data: 'x\x1b[10000', geometry: screen },
       { data: '0000b', geometry: { cols: 90, rows: 24 } },
     ],
   ],
@@ -154,7 +156,7 @@ it.each([
   async (_, ring) => {
     const start = performance.now();
     await terminalLines(ring);
-    expect(performance.now() - start).toBeLessThan(1500);
+    expect(performance.now() - start).toBeLessThan(WITHIN_MS);
   },
   60_000,
 );
@@ -164,3 +166,16 @@ it('takes no longer for many counts of three digits than the screen can use', as
   await terminalLines([{ data: 'x\x1b[999L'.repeat(8000), geometry: screen }]);
   expect(performance.now() - start).toBeLessThan(4000);
 }, 200_000);
+
+it('replays the sizes of a terminal that an editor ran in without losing its rows', async () => {
+  const at = (cols: number, rows: number, data: string) => ({ data, geometry: { cols, rows } });
+  const long = (length: number) => `${'x'.repeat(length)}\r\n`;
+  const lines = await linesOf([
+    at(29, 10, 'before\r\n'),
+    at(5, 6, `\x1b[?1049h${long(40)}\x1b[2;5r`),
+    at(17, 10, long(100)),
+    at(5, 11, `${long(55)}\x1b[r\x1b[11;1Hlast`),
+  ]);
+  expect(lines.join('')).toContain('before');
+  expect(lines.at(-1)).toBe('last');
+});

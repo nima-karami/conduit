@@ -741,6 +741,8 @@ const STUCK_ON_ONE = `
     parentPort.postMessage({ id, begun: true });
     while (session === 'stuck');
     if (session === 'ends') throw new Error('gone');
+    // As xterm does it: from its own timer, where nothing around the replay can catch it.
+    if (session === 'ends later') return setTimeout(() => { throw new Error('gone'); });
     parentPort.postMessage({ id, matches: [], more: false });
   });
 `;
@@ -777,18 +779,22 @@ it('fails only the terminal that takes longer than its time, and leaves it out u
   }
 }, 20_000);
 
-it('sends the others that wait to a new worker when one terminal ends it', async () => {
-  const search = createTerminalSearch({
-    entry: STUCK_ON_ONE,
-    start: (code) => new Worker(code, { eval: true }) as LinesWorker,
-    failed: () => {},
-  });
-  try {
-    const ends = search.search('ends', ring(1, 'x'), { term: 'x' });
-    const waiting = search.search('a', ring(1, 'x'), { term: 'x' });
-    expect(await ends).toBeNull();
-    expect(await waiting).toMatchObject({ matches: [] });
-  } finally {
-    search.close();
-  }
-}, 20_000);
+it.each(['ends', 'ends later'])(
+  'sends the others that wait to a new worker when one terminal %s it',
+  async (session) => {
+    const search = createTerminalSearch({
+      entry: STUCK_ON_ONE,
+      start: (code) => new Worker(code, { eval: true }) as LinesWorker,
+      failed: () => {},
+    });
+    try {
+      const ends = search.search(session, ring(1, 'x'), { term: 'x' });
+      const waiting = search.search('a', ring(1, 'x'), { term: 'x' });
+      expect(await ends).toBeNull();
+      expect(await waiting).toMatchObject({ matches: [] });
+    } finally {
+      search.close();
+    }
+  },
+  20_000,
+);
