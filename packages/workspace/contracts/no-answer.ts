@@ -57,7 +57,13 @@ export function noAnswer(
 ): NoAnswer | null {
   switch (message.type) {
     case 'readDir':
-      return { type: 'dirEntries', path: message.path, entries: [], error: why };
+      return {
+        type: 'dirEntries',
+        path: message.path,
+        entries: [],
+        error: why,
+        ...(message.asked === undefined ? {} : { asked: message.asked }),
+      };
     case 'term:submit':
       return { type: 'term:submitted', requestId: message.requestId, status: 'unavailable' };
     case 'mcp:personMessage':
@@ -123,6 +129,7 @@ export function noAnswer(
         path: message.path,
         lines: [],
         error: why,
+        ...(message.asked === undefined ? {} : { asked: message.asked }),
       };
     case 'git:headBlob':
       return {

@@ -274,7 +274,7 @@ export function FolderSection({
         setAnswered(true);
         setFailed(null);
       }
-      trees.set(root, msg.path, msg.unread ? null : msg.entries);
+      trees.set(root, msg.path, msg.unread ? null : msg.entries, msg.asked);
     });
   }, [trees, key, root]);
 

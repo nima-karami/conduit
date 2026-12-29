@@ -2888,16 +2888,26 @@ it('asks only a machine that is connected and can for a tree, and never connects
   s.transport.close();
 });
 
+it('numbers a read only for a machine that takes the number: an older one refuses it', async () => {
+  const s = setup();
+  const reads = () =>
+    s.received.mock.calls.flatMap(([{ post }]) => (post?.type === 'readFile' ? [post] : []));
+  const read = () => s.transport.post({ type: 'readFile', path: qualify(machine, '/a.md') });
+  read();
+  await vi.waitFor(() => expect(reads()).toEqual([{ type: 'readFile', path: '/a.md' }]));
+  const channel: Channel = s.received.mock.calls[0][1];
+  const state = { type: 'state', sessions: [{ id: 'one' }], readsAsked: true };
+  await channel.send(JSON.stringify({ message: state }));
+  read();
+  await vi.waitFor(() => expect(reads()[1]).toMatchObject({ asked: expect.any(Number) }));
+  s.transport.close();
+});
 it('opens a large image in parts only on a machine that serves them, and waits while parts come', async () => {
   const s = setup();
   const path = '/work/a.png';
   const image = Buffer.alloc(3 * DOWNLOAD_CHUNK_BYTES, 1);
   const read = () => s.transport.post({ type: 'readFile', path: qualify(machine, path) });
-  const requests = () =>
-    s.received.mock.calls.map(([{ post, ...body }]) => {
-      const { asked: _, ...rest } = post ?? {};
-      return post ? { ...body, post: rest } : body;
-    });
+  const requests = () => s.received.mock.calls.map(([body]) => body);
   read();
   await vi.waitFor(() => expect(requests()).toEqual([{ post: { type: 'readFile', path } }]));
   const channel: Channel = s.received.mock.calls[0][1];
@@ -2943,10 +2953,7 @@ it('asks for an image on a new connection once the list has told how, and not wh
   const s = setup();
   const at = (path: string) => qualify(machine, path);
   const posts = () =>
-    s.received.mock.calls.flatMap(([{ post }]) => {
-      const { asked: _, ...rest } = post ?? {};
-      return rest.type === 'readFile' ? [rest] : [];
-    });
+    s.received.mock.calls.flatMap(([{ post }]) => (post?.type === 'readFile' ? [post] : []));
   const read = (path: string) => s.transport.post({ type: 'readFile', path: at(path) });
   s.transport.post({ type: 'visible', ids: [sessionId] });
   for (const path of ['/a.png', '/closed.png', '/a.md']) read(path);

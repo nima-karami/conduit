@@ -8,6 +8,8 @@ export function createLatest<Key = string>() {
   return {
     /** Before asking. */
     ask: () => ++turns,
+    /** Whether nothing was asked for or written since, whatever the key. */
+    isLast: (turn: number) => turn === turns,
     /** Whether the answer to that turn still counts. */
     accept(key: Key, turn: number): boolean {
       if ((newest.get(key) ?? 0) > turn) return false;

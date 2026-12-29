@@ -26,6 +26,15 @@ it('takes the answer of a machine that does not say which read it answers', () =
   savedFile(path);
   expect(isNewestRead(answer())).toBe(true);
 });
+it('drops the authors of lines that were asked for before the ones on screen', () => {
+  const blame = () => asRead({ type: 'git:blame', sessionId: 's', path }) as { asked?: number };
+  const lines = ({ asked }: { asked?: number }) =>
+    isNewestRead({ type: 'git:blameResult', sessionId: 's', path, lines: [], asked });
+  const older = blame();
+  const newer = blame();
+  expect(lines(newer)).toBe(true);
+  expect(lines(older)).toBe(false);
+});
 it('leaves a check on the side as it is', () => {
   const check = { type: 'readFile' as const, path, requestId: 1 };
   expect(asRead(check)).toBe(check);

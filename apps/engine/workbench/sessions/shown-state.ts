@@ -111,6 +111,7 @@ export function shownState(
     sessionsLoaded: true,
     terminalSubmit: true,
     readsAhead: true,
+    readsAsked: true,
     fileParts: FILE_PARTS_AT_ONCE,
     windowsPty: all.windowsPty,
     windowFocus: true,

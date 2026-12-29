@@ -84,7 +84,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
   const watcher = d.watch((path) => d.emit({ type: 'fileChanged', path }));
   const uploads = createUploads(d.roots, d.trash, d.moves);
   const trees = createTreeWalks({ list: listDir, ignored: d.ignored.below, repoOf });
-  let watches = 0;
+  const watches = createLatest();
   let downloads = 0;
   let warned = false;
   // A watch reports only what changes once it is up. A change before that, while no shown session
@@ -116,7 +116,10 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
   // file away again for a moment, and move the rows under a click or a drag.
   const lists = createLatest();
   const reads = createLatest();
-  async function list(folder: string, reach: Reach): Promise<void> {
+  async function list(
+    { path: folder, asked }: Extract<WebviewToHost, { type: 'readDir' }>,
+    reach: Reach,
+  ): Promise<void> {
     const turn = lists.ask();
     const found = await reach.reads(folder, readDir);
     const entries = (found ?? []).filter((e) => reach.lists(path.join(folder, e.name)));
@@ -126,7 +129,13 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     );
     for (const e of entries) if (ignored.has(e.name)) e.ignored = true;
     if (!lists.accept(folder, turn)) return;
-    d.emit({ type: 'dirEntries', path: folder, entries, ...(!found && { unread: true }) });
+    d.emit({
+      type: 'dirEntries',
+      path: folder,
+      entries,
+      ...(!found && { unread: true }),
+      ...(asked === undefined ? {} : { asked }),
+    });
   }
 
   /** Null for a file that comes whole, and for one that can't be read: reading it whole says why. */
@@ -207,10 +216,10 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
 
   async function watch(asked: string[], reach: Reach): Promise<void> {
     if (!reach.here && asked.length > WATCHED) throw new RpcFault('refused', 'Too many files');
-    const turn = ++watches;
+    const turn = watches.ask();
     const paths = await reach.opensAll(asked);
     // A later list, or the end of this window, counts more than one whose check took longer.
-    if (turn !== watches) return;
+    if (!watches.isLast(turn)) return;
     watcher.set(paths);
     const added = paths.filter((p) => !watching.has(p));
     watching = new Set(paths);
@@ -287,7 +296,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     post(message, reach) {
       switch (message.type) {
         case 'readDir':
-          return list(message.path, reach);
+          return list(message, reach);
         case 'readFile':
           return read(message, reach);
         case 'md:image':
@@ -376,7 +385,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
       },
     }),
     close() {
-      watches += 1;
+      watches.ask();
       watcher.close();
       trees.close();
       return uploads.close();

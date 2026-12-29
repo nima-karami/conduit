@@ -1,18 +1,28 @@
 import { createLatest } from '@conduit/workspace/latest';
 import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 
-type ReadFile = Extract<WebviewToHost, { type: 'readFile' }>;
-const latest = createLatest();
+type Read = Extract<WebviewToHost, { type: 'readFile' | 'readDir' | 'git:blame' }>;
+type Answer = Extract<HostToWebview, { type: 'fileContent' | 'git:blameResult' }>;
+const contents = createLatest();
+const blames = createLatest();
+/** Shared with the kept trees, which also learn of folders from a walk. */
+export const folderReads = createLatest();
 
 /**
  * Marks a read as it leaves. The answer to a save passes the queue that file contents wait in, so only the client
  * can tell that a content was asked for before the save.
  */
-export function asRead<T extends WebviewToHost>(message: T): T | ReadFile {
+export function asRead<T extends WebviewToHost>(message: T): T | Read {
+  if (message.type === 'readDir') return { ...message, asked: folderReads.ask() };
+  if (message.type === 'git:blame') return { ...message, asked: blames.ask() };
   if (message.type !== 'readFile' || message.requestId !== undefined) return message;
-  return { ...message, asked: latest.ask() };
+  return { ...message, asked: contents.ask() };
 }
 /** Whether nothing newer is known of the file, from another read or from a save. */
-export const isNewestRead = ({ doc, asked }: Extract<HostToWebview, { type: 'fileContent' }>) =>
-  asked === undefined || latest.accept(doc.path, asked);
-export const savedFile = (path: string) => latest.wrote(path);
+export function isNewestRead(answer: Answer): boolean {
+  if (answer.asked === undefined) return true;
+  return answer.type === 'fileContent'
+    ? contents.accept(answer.doc.path, answer.asked)
+    : blames.accept(answer.path, answer.asked);
+}
+export const savedFile = (path: string) => contents.wrote(path);

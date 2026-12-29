@@ -175,6 +175,20 @@ it('answers the first visible request with sessions before the MCP and timer sna
   }
 });
 
+it('says which read of a file and of a folder it answers', async () => {
+  const { post, messages } = setup();
+  await post({ type: 'readFile', path: at('a.ts'), asked: 3 });
+  await post({ type: 'readDir', path: at(''), asked: 4 });
+  await vi.waitFor(() =>
+    expect(messages()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'fileContent', asked: 3 }),
+        expect.objectContaining({ type: 'dirEntries', asked: 4 }),
+      ]),
+    ),
+  );
+});
+
 it('reads a file for another person and answers a call under its own id', async () => {
   const { post, call, messages } = setup();
   await post({ type: 'readFile', path: at('a.ts') });

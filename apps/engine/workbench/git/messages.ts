@@ -76,7 +76,7 @@ export const gitMessages = z.discriminatedUnion('type', [
     requestId,
   }),
   z.strictObject({ type: z.literal('git:headBlob'), path, requestId }),
-  z.strictObject({ type: z.literal('git:blame'), sessionId, path }),
+  z.strictObject({ type: z.literal('git:blame'), sessionId, path, asked: z.number().optional() }),
   z.strictObject({
     type: z.literal('git:rangeDiff'),
     sessionId,
