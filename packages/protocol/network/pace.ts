@@ -21,6 +21,8 @@ export function createPace(now: () => number = () => performance.now()) {
   let since = now();
   /** The way there and back. Only one sent alone makes it longer: with others before it, it would grow with what queues. */
   let trip = Infinity;
+  /** What the last one sent alone took, if that was longer. Only the next one tells whether the way is, or one was late. */
+  let longer = Infinity;
   /** The last frame that tells it met others on its way. */
   let queued = false;
   let onItsWay = 0;
@@ -52,7 +54,13 @@ export function createPace(now: () => number = () => performance.now()) {
         onItsWay -= bytes;
         arrived += bytes;
         busySince = time;
-        trip = tellsTrip ? took : Math.min(trip, took);
+        if (took <= trip) {
+          trip = took;
+          longer = Infinity;
+        } else if (tellsTrip) {
+          if (longer < Infinity) trip = Math.min(longer, took);
+          longer = longer < Infinity ? Infinity : took;
+        }
         if (bytes >= TELLS_SPEED_BYTES) {
           if (time - since >= REMEMBER_MS) {
             speedBefore = speed;
