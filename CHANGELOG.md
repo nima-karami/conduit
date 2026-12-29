@@ -21,12 +21,17 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - A menu has the colour of what it opens from again. The **Sort and group**, **Filter** and panel menus were lighter.
-- With several busy agents open from another machine, keys you type, new terminals and files get through again. In 0.85.3 they could wait for as long as the agents kept printing.
 - **Jump to latest** in a terminal has a solid background, so the output under it no longer mixes with its words.
 
 ### Removed
 
 - **Set icon…** for an agent. An agent always shows its program's icon, also where you chose another one before.
+
+## [0.85.4] — 2026-12-29
+
+### Fixed
+
+- With several busy agents open from another machine, keys you type, new terminals and files get through again. In 0.85.3 they could wait for as long as the agents kept printing.
 
 ## [0.85.3] — 2026-12-29
 
