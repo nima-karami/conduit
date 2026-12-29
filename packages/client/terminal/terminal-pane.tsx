@@ -132,6 +132,7 @@ import {
   MAX_PATH_TOKENS,
 } from './terminal-links';
 import { buildLogicalLine, offsetAtCell, toBufferRange } from './terminal-logical-line';
+import { catchBroken } from './terminal-net';
 import { attachTerminalGpu, baseTerminalOptions } from './terminal-options';
 import { pasteIntoTerminal, type TerminalPasteSource } from './terminal-paste';
 import {
@@ -154,6 +155,7 @@ import { shouldFocusOnTerminalStart } from './terminal-start-focus';
 import { createTerminalTokenCache } from './terminal-token-cache';
 import { TerminalUnsent } from './terminal-unsent';
 import { bindTypingOverlay } from './typing-overlay';
+import { useMadeAnew } from './use-made-anew';
 import { buildXtermTheme } from './xterm-theme';
 
 const MENU_ICONS = {
@@ -308,7 +310,14 @@ const TerminalViewAccess = onDemandView(
   async () => (await import('./terminal-view-access')).TerminalViewAccess,
 );
 
-export function TerminalPane({
+type LiveTerminalProps = Parameters<typeof LiveTerminal>[0];
+
+export function TerminalPane(props: Omit<LiveTerminalProps, 'onBroken' | 'goesOn'>) {
+  const { key, ...made } = useMadeAnew();
+  return <LiveTerminal key={key} {...props} {...made} />;
+}
+
+function LiveTerminal({
   remote,
   sessionId,
   agentId,
@@ -328,7 +337,12 @@ export function TerminalPane({
   inputBox,
   startMode = 'run',
   exited = false,
+  onBroken,
+  goesOn,
 }: {
+  onBroken: () => void;
+  /** True while this terminal goes and another takes its place: the host is not told that it closed. */
+  goesOn: () => boolean;
   remote?: RemoteSession;
   sessionId: string;
   agentId?: string;
@@ -697,6 +711,7 @@ export function TerminalPane({
           },
         },
       });
+      catchBroken(term, onBroken);
       termRef.current = term;
       boundTerminalMemory(term);
       registerTerminalQuerySwallowHandlers(term);
@@ -1332,7 +1347,7 @@ export function TerminalPane({
       grid.dispose();
       gridRef.current = null;
       replayRef.current = { active: false, resyncDue: false };
-      if (started) post({ type: 'term:dispose', sessionId });
+      if (started && !goesOn()) post({ type: 'term:dispose', sessionId });
       unregisterGpu?.();
       disposeTerminal(term, [fit, search]);
       {
@@ -1345,10 +1360,10 @@ export function TerminalPane({
       termRef.current = null;
       searchRef.current = null;
     };
-    // Keyed on sessionId ONLY: agentId/cwd/fontMono are read via refs (above) or
+    // Keyed on sessionId ONLY (the other two never change): agentId/cwd/fontMono are read via refs (above) or
     // applied live by the re-theme/zoom effects below, so they never recreate the
     // terminal and kill the PTY. See the cwdRef/agentIdRef note for the crash this avoids.
-  }, [sessionId]);
+  }, [sessionId, onBroken, goesOn]);
 
   useEffect(() => {
     const textarea = termRef.current?.textarea;

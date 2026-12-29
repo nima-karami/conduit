@@ -18,7 +18,12 @@ const gpu = vi.hoisted(() => {
     listeners: new Set<(message: HostToWebview) => void>(),
     replayWrites: [] as (() => void)[],
     resizeCallbacks: [] as (() => void)[],
-    term: null as { cols: number; rows: number; resize(cols: number, rows: number): void } | null,
+    term: null as {
+      cols: number;
+      rows: number;
+      resize(cols: number, rows: number): void;
+      _core: { _writeBuffer: { _innerWrite(): void } };
+    } | null,
     input: null as ((data: string) => void) | null,
     fontRefresh: undefined as (() => void) | undefined,
     fitCols: 100,
@@ -73,6 +78,13 @@ vi.mock('@xterm/xterm', () => ({
     cols = 80;
     rows = 24;
     modes = { bracketedPasteMode: false };
+    _core = {
+      _writeBuffer: {
+        _innerWrite() {
+          throw new TypeError('a line is missing');
+        },
+      },
+    };
     parser = {
       registerCsiHandler: () => ({ dispose() {} }),
       registerOscHandler: () => ({ dispose() {} }),
@@ -494,6 +506,25 @@ describe('TerminalPane sizing wiring', () => {
     } finally {
       await h.close();
     }
+  });
+
+  it('a terminal that broke is started again, and its program is not told that it closed', async () => {
+    const h = await mount();
+    const told = (type: string) => gpu.state.posted.filter((m) => m.type === type).length;
+    try {
+      const first = gpu.state.term;
+      expect(told('term:start')).toBe(1);
+      await act(async () => {
+        first?._core._writeBuffer._innerWrite();
+        await new Promise((done) => setTimeout(done, 20));
+      });
+      expect(gpu.state.term).not.toBe(first);
+      expect(told('term:start')).toBe(2);
+      expect(told('term:dispose')).toBe(0);
+    } finally {
+      await h.close();
+    }
+    expect(told('term:dispose')).toBe(1);
   });
 
   it('a terminal on another machine starts without the service here', async () => {
