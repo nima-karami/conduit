@@ -1171,6 +1171,19 @@ export class LspManager {
     const gen = ++rec.generation;
     rec.stopping = false;
     rec.live = false;
+    try {
+      await this.startUp(rec, gen);
+    } catch (err) {
+      if (this.disposed || gen !== rec.generation || rec.stopping) return;
+      this.deps.log.warn(SCOPE, 'server failed to start', { binary: rec.spec.binary, error: err });
+      rec.generation++;
+      rec.handle?.killSync();
+      rec.handle = null;
+      this.crash(rec);
+    }
+  }
+
+  private async startUp(rec: ServerRecord, gen: number): Promise<void> {
     const languageId = primaryLanguageId(rec.spec);
     const active = () =>
       !this.disposed && gen === rec.generation && !rec.stopping && this.authorized(rec);
@@ -1223,20 +1236,7 @@ export class LspManager {
       );
       rec.watcher = watcher;
     }
-    try {
-      await handle.initialized;
-    } catch (err) {
-      if (this.disposed || gen !== rec.generation || rec.stopping) return;
-      this.deps.log.warn(SCOPE, 'server failed to initialize', {
-        binary: rec.spec.binary,
-        error: err,
-      });
-      rec.generation++;
-      rec.handle = null;
-      handle.killSync();
-      this.crash(rec);
-      return;
-    }
+    await handle.initialized;
     if (this.disposed || gen !== rec.generation || rec.stopping) return;
     for (const doc of this.docs.values()) {
       if (doc.serverKey === rec.key && this.totalRefs(doc) > 0) this.notifyOpen(rec, doc);

@@ -1,7 +1,7 @@
 // One bounded, cancellable git runner. Every git spawn in the app routes through here so timeouts,
 // output caps, and cancellation are uniform. See docs/specs/archive/2026-07-07-git-host-robustness.md.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { execFile } from 'node:child_process';
+import { type ChildProcess, execFile } from 'node:child_process';
 import { channel } from 'node:diagnostics_channel';
 import { existsSync } from 'node:fs';
 import { mkdtemp, realpath, rmdir } from 'node:fs/promises';
@@ -241,75 +241,83 @@ function spawnGit(
     const settle = (r: GitResult) => {
       void stdinSettled.then((err) => resolve(withStdinError(r, err)));
     };
-    const child = execFile(
-      gitBin,
-      scope?.config.length ? [...scope.config, ...args] : args,
-      {
-        cwd: opts.cwd,
-        // Without this, `git status` refreshes the index's stat cache and rewrites `.git/index`;
-        // the project watcher sees that, re-runs `git status`, and an idle repo loops on its own
-        // `fsChanged` (~3/s). Mutating commands take their required locks regardless.
-        env: {
-          ...inherited,
-          ...scope?.env,
-          GIT_OPTIONAL_LOCKS: '0',
-          // Keep inherited command settings, but never discover a bare repository by walking up.
-          GIT_CONFIG_PARAMETERS: [
-            scope?.env.GIT_CONFIG_PARAMETERS ?? inherited.GIT_CONFIG_PARAMETERS,
-            "'safe.bareRepository=explicit'",
-          ]
-            .filter(Boolean)
-            .join(' '),
-        },
-        windowsHide: true,
-        maxBuffer: opts.maxBuffer ?? DEFAULT_MAX_BUFFER,
-        timeout: opts.timeoutMs ?? 0, // 0 → execFile imposes no timeout
-        encoding: 'buffer',
-        signal: opts.signal,
-      },
-      (err, stdout, stderr) => {
-        const e = err as (NodeJS.ErrnoException & { killed?: boolean; signal?: string }) | null;
-        const buf = Buffer.isBuffer(stdout) ? stdout : EMPTY;
-        const errText = Buffer.isBuffer(stderr) ? stderr.toString('utf8') : '';
-        if (!e) {
-          settle({
-            ok: true,
-            stdout: buf.toString('utf8'),
-            stdoutBuffer: buf,
-            stderr: errText,
-            code: 0,
-            notFound: false,
-            timedOut: false,
-            aborted: false,
-            truncated: false,
-          });
-          return;
-        }
-        const aborted = opts.signal?.aborted === true || e.name === 'AbortError';
-        // spawn reports a missing cwd as ENOENT too; reading that as "no git" latches every later
-        // interrogation off (multi-repo-tracking engine review r2).
-        const enoent = e.code === 'ENOENT';
-        const cwdMissing = enoent && !!opts.cwd && !existsSync(opts.cwd);
-        const notFound = enoent && !cwdMissing;
-        const truncated =
-          e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' || /maxBuffer/i.test(e.message ?? '');
-        // execFile's own timeout kills with SIGTERM and sets `killed`; distinguish it from an abort.
-        const timedOut = !aborted && e.killed === true && (opts.timeoutMs ?? 0) > 0;
+    const finished = (err: Error | null, stdout: string | Buffer, stderr: string | Buffer) => {
+      const e = err as (NodeJS.ErrnoException & { killed?: boolean; signal?: string }) | null;
+      const buf = Buffer.isBuffer(stdout) ? stdout : EMPTY;
+      const errText = Buffer.isBuffer(stderr) ? stderr.toString('utf8') : '';
+      if (!e) {
         settle({
-          ok: false,
-          stdout: '',
-          stdoutBuffer: EMPTY,
+          ok: true,
+          stdout: buf.toString('utf8'),
+          stdoutBuffer: buf,
           stderr: errText,
-          code: typeof e.code === 'number' ? e.code : null,
-          ...(e.signal && { signal: e.signal }),
-          notFound,
-          ...(cwdMissing ? { cwdMissing } : {}),
-          timedOut,
-          aborted,
-          truncated,
+          code: 0,
+          notFound: false,
+          timedOut: false,
+          aborted: false,
+          truncated: false,
         });
-      },
-    );
+        return;
+      }
+      const aborted = opts.signal?.aborted === true || e.name === 'AbortError';
+      // spawn reports a missing cwd as ENOENT too; reading that as "no git" latches every later
+      // interrogation off (multi-repo-tracking engine review r2).
+      const enoent = e.code === 'ENOENT';
+      const cwdMissing = enoent && !!opts.cwd && !existsSync(opts.cwd);
+      const notFound = enoent && !cwdMissing;
+      const truncated =
+        e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' || /maxBuffer/i.test(e.message ?? '');
+      // execFile's own timeout kills with SIGTERM and sets `killed`; distinguish it from an abort.
+      const timedOut = !aborted && e.killed === true && (opts.timeoutMs ?? 0) > 0;
+      settle({
+        ok: false,
+        stdout: '',
+        stdoutBuffer: EMPTY,
+        stderr: errText,
+        code: typeof e.code === 'number' ? e.code : null,
+        ...(e.signal && { signal: e.signal }),
+        notFound,
+        ...(cwdMissing ? { cwdMissing } : {}),
+        timedOut,
+        aborted,
+        truncated,
+      });
+    };
+    let child: ChildProcess;
+    try {
+      child = execFile(
+        gitBin,
+        scope?.config.length ? [...scope.config, ...args] : args,
+        {
+          cwd: opts.cwd,
+          // Without this, `git status` refreshes the index's stat cache and rewrites `.git/index`;
+          // the project watcher sees that, re-runs `git status`, and an idle repo loops on its own
+          // `fsChanged` (~3/s). Mutating commands take their required locks regardless.
+          env: {
+            ...inherited,
+            ...scope?.env,
+            GIT_OPTIONAL_LOCKS: '0',
+            // Keep inherited command settings, but never discover a bare repository by walking up.
+            GIT_CONFIG_PARAMETERS: [
+              scope?.env.GIT_CONFIG_PARAMETERS ?? inherited.GIT_CONFIG_PARAMETERS,
+              "'safe.bareRepository=explicit'",
+            ]
+              .filter(Boolean)
+              .join(' '),
+          },
+          windowsHide: true,
+          maxBuffer: opts.maxBuffer ?? DEFAULT_MAX_BUFFER,
+          timeout: opts.timeoutMs ?? 0, // 0 → execFile imposes no timeout
+          encoding: 'buffer',
+          signal: opts.signal,
+        },
+        finished,
+      );
+    } catch (error) {
+      // Such as a command line that is too long. Nobody who runs git expects this to throw.
+      finished(error instanceof Error ? error : new Error(String(error)), EMPTY, EMPTY);
+      return;
+    }
     if (gitStarted.hasSubscribers) {
       const command =
         args[0] === 'status' && args.includes('--untracked-files=all')

@@ -1,9 +1,9 @@
-import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { recordCrashes } from '@conduit/node-support/record-crashes';
+import { spawn } from '@conduit/node-support/start-process';
 import { cloudTrace, withTrace } from '@conduit/node-support/trace';
 import { hostPlatformOf } from '@conduit/node-support/workbench/lsp-search-context';
 
@@ -2695,7 +2695,12 @@ app.whenReady().then(() => {
           // item is never dead. Detached + unref so the chooser UI outlives this turn.
           const cmd = openWithCommand(process.platform, m.path);
           if (cmd) {
-            spawn(cmd.command, cmd.args, { detached: true, windowsHide: false }).unref();
+            const chooser = spawn(cmd.command, cmd.args, { detached: true, windowsHide: false });
+            chooser.on('error', (error) => {
+              log.warn('shell', 'open-with failed', { error });
+              replyHere({ type: 'error', message: "Couldn't show the list of apps." });
+            });
+            chooser.unref();
           } else {
             void shell.openPath(m.path);
           }

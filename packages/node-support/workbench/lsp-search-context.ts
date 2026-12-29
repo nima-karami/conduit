@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import type { HostPlatform, SearchContext } from '@conduit/workspace/lsp-binary';
+import { spawn } from '../start-process';
 import { execFileBounded } from './exec-bounded';
 import { defaultTreeKillDeps } from './process-tree';
 

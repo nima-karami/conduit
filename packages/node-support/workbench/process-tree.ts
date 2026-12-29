@@ -1,7 +1,9 @@
 // PID-scoped tree kill. Never by image name: the user's own editors run the same binaries
 // (docs/specs/archive/2026-09-22-language-server-go.md §2.4).
-import * as childProcess from 'node:child_process';
+import type * as childProcess from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
+import { execFile } from '../start-process';
 
 export interface TreeKillDeps {
   platform: NodeJS.Platform;
@@ -53,8 +55,8 @@ export function defaultTreeKillDeps(): TreeKillDeps {
   return {
     platform: process.platform,
     systemRoot: process.env.SystemRoot ?? process.env.SYSTEMROOT ?? 'C:\\Windows',
-    execFile: childProcess.execFile,
-    execFileSync: childProcess.execFileSync,
+    execFile,
+    execFileSync,
     kill: (pid, signal) => process.kill(pid, signal),
   };
 }
