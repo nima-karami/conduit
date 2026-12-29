@@ -1119,3 +1119,5 @@ it('asks again as a message leaves, and never sends one whose right is gone', as
   await vi.waitFor(() => expect(refused).toHaveBeenCalledOnce());
   expect(s.messages()).not.toContainEqual(opened(at('b.ts')));
 });
+
+// A run on GitHub shows which checks this change selects.
