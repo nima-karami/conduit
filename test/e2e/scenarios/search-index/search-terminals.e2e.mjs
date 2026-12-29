@@ -133,8 +133,11 @@ runScenario('search-terminals', async ({ page, log }) => {
   await findBar.waitFor();
   assert((await findBar.inputValue()) === 'needle line', 'the find bar has the words');
   assert(await pollUntil(findBarFocused, 5000), 'the find bar has the keyboard');
-  // What the closing bar gives back comes later than the find bar's opening.
-  await page.waitForTimeout(600);
+  // The closing bar gives the keyboard back only as it goes, after the find bar opened.
+  await page.locator('.palette__input').waitFor({ state: 'detached' });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
   assert(await findBarFocused(), 'the find bar keeps the keyboard');
   const later = await selected(first);
   assert(later?.row === at.row, `the selection stays on its line: ${JSON.stringify(later)}`);

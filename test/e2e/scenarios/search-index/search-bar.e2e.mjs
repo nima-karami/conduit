@@ -262,11 +262,12 @@ runScenario('search-bar', async ({ page, log }) => {
     const [row, box] = [await more.boundingBox(), await list.boundingBox()];
     return !!row && !!box && row.y >= box.y && row.y + row.height <= box.y + box.height + 1;
   };
-  for (let turn = 0; turn < 80 && !(await inList()); turn++) {
+  const reached = await pollUntil(async () => {
+    if (await inList()) return true;
     await page.mouse.wheel(0, 1200);
-    await page.waitForTimeout(100);
-  }
-  assert(await inList(), 'the wheel reaches the last row, which opens the search in Files');
+    return false;
+  }, 15000);
+  assert(reached, 'the wheel reaches the last row, which opens the search in Files');
   assert((await more.innerText()).includes('200 shown'), 'the last row says how many are shown');
   await press(page, more, '"Open in Files"');
   await closed();
