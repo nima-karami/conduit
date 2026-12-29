@@ -4754,9 +4754,13 @@ body.gh-resizing {
   margin-inline-start: auto;
 }
 /* In a heading the branch is a line of text after the name, boxed only on approach. */
-.treehead .branch-chip:not(:hover, :focus-visible, [aria-expanded="true"]) {
+.treehead .branch-chip {
   border-color: transparent;
   background: transparent;
+}
+.treehead .branch-chip:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  border-color: var(--state-edge);
+  background: var(--state-hover-bg);
 }
 .files__bar > .branch-chip {
   height: 24px;

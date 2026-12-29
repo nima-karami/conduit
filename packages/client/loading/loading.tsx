@@ -17,9 +17,9 @@ import type { Kind } from './skeleton';
 import './loading.css';
 
 // The first load has a size limit: all the drawing comes later.
-const drawing = onDemand(async () => {
-  const { createPlace, createLogo, animateDrop } = await import('./arrival');
-  return { createPlace, createLogo, animateDrop };
+export const drawing = onDemand(async () => {
+  const { createPlace, createLogo, createLevel, animateDrop } = await import('./arrival');
+  return { createPlace, createLogo, createLevel, animateDrop };
 });
 whenIdle(() => {
   drawing.load().catch((error) =>
@@ -30,7 +30,7 @@ whenIdle(() => {
 });
 
 /** When the waiting began: the pause before any look counts from here, not from the code. */
-const useSince = () => useState(() => performance.now())[0];
+export const useSince = () => useState(() => performance.now())[0];
 
 interface Look {
   kind: Kind;
@@ -120,6 +120,25 @@ export function Loading({
         )}
       </div>
       {!ready && <Said label={label} />}
+    </>
+  );
+}
+
+/** For a place whose wait is drawn elsewhere: nothing until it is `ready`, and only said meanwhile. */
+export function Awaited({
+  ready,
+  label,
+  children,
+}: {
+  ready: boolean;
+  label: string;
+  children: ReactNode;
+}): JSX.Element {
+  if (ready) return <>{children}</>;
+  return (
+    <>
+      <div className="still-water" aria-busy="true" />
+      <Said label={label} />
     </>
   );
 }

@@ -22,7 +22,9 @@ import type { OpenMode } from '../editor/docs';
 import type { HtmlView } from '../html/html-view-store';
 import { IconFolder, IconMore, IconPlus } from '../icons';
 import { beginLoad, drawnLoad, folderLoad, leaveLoad } from '../load-times';
-import { Loading } from '../loading/loading';
+import { useArrivingRows } from '../loading/arriving-rows';
+import { LevelWater } from '../loading/level-water';
+import { Awaited } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { useMovingRows } from '../motion/moving-rows';
 import { useSlidingFill } from '../motion/sliding-fill';
@@ -282,6 +284,8 @@ export function FolderSection({
   }, [trees, key, root]);
 
   const waits = !loaded && !collapsed;
+  const listWaits = waits && failed === null && roots.length === 0;
+  const arrival = useArrivingRows(listWaits ? [key] : []);
   useLayoutEffect(() => {
     if (!waits) return;
     beginLoad(folderLoad(root), 'folder', root);
@@ -986,6 +990,7 @@ export function FolderSection({
     >
       <FolderBar
         branch={pane.branchOf?.(section)}
+        water={<LevelWater share={listWaits ? 'rising' : undefined} />}
         section={section}
         collapsed={collapsed}
         treeId={treeId}
@@ -1021,12 +1026,7 @@ export function FolderSection({
             setMenu(null);
           }}
         >
-          <Loading
-            ready={loaded || roots.length > 0 || failed !== null}
-            kind="folders"
-            label="Loading…"
-            room={160}
-          >
+          <Awaited ready={loaded || roots.length > 0 || failed !== null} label="Loading…">
             {!loaded && roots.length === 0 && failed !== null ? (
               <EmptyState
                 title={failed}
@@ -1053,7 +1053,7 @@ export function FolderSection({
                 {/* Flat, so each row's identity is its path key alone. A nested array per row keys
                   it by window index too, and every window shift then remounts every row — which
                   eats a click pressed across it (no auxclick/click on a replaced element). */}
-                {windowed.flatMap(({ node, depth }) => {
+                {windowed.flatMap(({ node, depth }, index) => {
                   if (draft?.mode === 'rename' && draft.path === node.path) {
                     return draftRow(draft, depth);
                   }
@@ -1063,9 +1063,10 @@ export function FolderSection({
                   // target lights up — never its siblings.
                   const isDropTarget = node.kind === 'dir' && pane.dropTargetPath === node.path;
                   const dotKind = rowChanges.get(folderKey(node.path));
+                  const arrives = arrival(key, win.startIndex + index);
                   const elems = [
                     <div
-                      className={`filerow${isSelected ? ' filerow--selected' : ''}${isRevealed ? ' filerow--revealed' : ''}${isDropTarget ? ' filerow--droptarget' : ''}${node.ignored ? ' filerow--ignored' : ''}`}
+                      className={`filerow${isSelected ? ' filerow--selected' : ''}${isRevealed ? ' filerow--revealed' : ''}${isDropTarget ? ' filerow--droptarget' : ''}${node.ignored ? ' filerow--ignored' : ''} ${arrives.className}`}
                       key={node.path}
                       data-path={node.path}
                       role="treeitem"
@@ -1074,7 +1075,7 @@ export function FolderSection({
                       aria-level={depth + 1}
                       aria-expanded={node.kind === 'dir' ? node.expanded : undefined}
                       tabIndex={node.path === rovingPath ? 0 : -1}
-                      style={{ ['--depth' as string]: depth }}
+                      style={{ ['--depth' as string]: depth, ...arrives.style }}
                       draggable={!pane.committing}
                       onDragStart={(e) => onDragStart(e, node)}
                       onDragEnd={pane.endDrag}
@@ -1140,7 +1141,7 @@ export function FolderSection({
                 <div style={{ height: win.padBottom }} aria-hidden />
               </>
             )}
-          </Loading>
+          </Awaited>
         </div>
       )}
     </div>

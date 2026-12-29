@@ -9,6 +9,7 @@ import { ContextMenu, type MenuState } from '../components/context-menu';
 import { clipboardPathText } from '../files/clipboard-paths';
 import { canUseLocalFileManager, downloadFile } from '../files/download-file';
 import { fileNameOf } from '../files/file-tree';
+import { formatBytes } from '../files/format-bytes';
 import { requestHost } from '../host-request';
 import { drawnLoad, fileLoad } from '../load-times';
 import { log } from '../log';
@@ -18,12 +19,6 @@ import { rendererPlatform } from '../workbench/platform-words';
 import { type ImageCopyOutcome, imageCopyFeedback } from './image-copy-feedback';
 import { type ImageMenuTrigger, ImageStage } from './image-stage';
 import { buildImageViewerMenu } from './image-viewer-menu';
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function reportImageCopy(outcome: ImageCopyOutcome, cause?: unknown): void {
   if (outcome !== 'copied') {

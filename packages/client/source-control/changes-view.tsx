@@ -15,7 +15,9 @@ import { FileTypeIcon } from '../files/file-icons';
 import { joinPath } from '../files/file-tree';
 import { TreeChevron } from '../files/tree-chevron';
 import { IconMore, IconReview } from '../icons';
-import { IconWorking, Loading } from '../loading/loading';
+import { type RowArrival, useArrivingRows } from '../loading/arriving-rows';
+import { LevelWater } from '../loading/level-water';
+import { Awaited, IconWorking } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { liftGhost } from '../motion/drag-ghost';
 import { useSlidingFill } from '../motion/sliding-fill';
@@ -113,6 +115,7 @@ export interface ChangesViewProps {
 }
 
 function ChangeRow({
+  arrives,
   change,
   repoRoot,
   lines,
@@ -123,6 +126,7 @@ function ChangeRow({
   onChangeContextMenu,
   onRepoContext,
 }: {
+  arrives: RowArrival;
   change: ChangeDTO;
   repoRoot: string;
   lines: boolean;
@@ -145,7 +149,8 @@ function ChangeRow({
   };
   return (
     <div
-      className={`change change--${change.kind}${active ? ' change--active' : ''}`}
+      className={`change change--${change.kind}${active ? ' change--active' : ''} ${arrives.className}`}
+      style={arrives.style}
       aria-current={active ? 'true' : undefined}
       onClick={() => open()}
       {...middleClickProps(() => open('background'))}
@@ -210,6 +215,7 @@ function ChangeRow({
 
 /** "Staged 4", which folds its rows and acts on all of them. */
 function SectionHead({
+  arrives,
   label,
   count,
   folded,
@@ -220,6 +226,7 @@ function SectionHead({
   bulkIcon,
   onBulk,
 }: {
+  arrives: RowArrival;
   label: string;
   count: number;
   folded: boolean;
@@ -231,7 +238,7 @@ function SectionHead({
   onBulk: () => void;
 }) {
   return (
-    <div className="changes__section">
+    <div className={`changes__section ${arrives.className}`} style={arrives.style}>
       <button
         type="button"
         className="iconbtn iconbtn--sm changes__fold"
@@ -374,6 +381,12 @@ export function ChangesView({
     activeTarget,
   );
   const hlId = highlightId(hl);
+  const awaited =
+    model.kind === 'ready'
+      ? model.heads.filter((h) => h.changes === undefined && !h.error && !isRepoCollapsed(h))
+      : [];
+  const arrival = useArrivingRows(awaited.map((h) => h.repo.root));
+  const water = (waits: boolean) => <LevelWater share={waits ? 'rising' : undefined} />;
   useLayoutEffect(() => {
     const target = focusAfterViewRef.current;
     if (!target || view === undefined) return;
@@ -455,8 +468,11 @@ export function ChangesView({
             </div>,
           ];
     const names = [...head.staged, ...head.unstaged].map((c) => c.path.split('/').pop());
+    let place = 0;
+    const next = () => arrival(root, place++);
     const row = (c: ChangeDTO, side: 's' | 'u') => (
       <ChangeRow
+        arrives={next()}
         key={`${side}:${c.path}`}
         change={c}
         repoRoot={root}
@@ -486,6 +502,7 @@ export function ChangesView({
           ? [
               <SectionHead
                 key={side}
+                arrives={next()}
                 label={staged ? STR.staged : STR.unstaged}
                 count={changes.length}
                 folded={folded}
@@ -539,6 +556,7 @@ export function ChangesView({
                 }
           }
         >
+          {solo && water(awaited.length > 0)}
           <HeaderSummary model={model} />
           <span className="changes__tools">
             <button
@@ -586,6 +604,7 @@ export function ChangesView({
             solo ? null : (
               <RepoHead
                 key={`head:${root}`}
+                water={water(loading && !isCollapsed)}
                 head={head}
                 view={model.view}
                 tag={head.repo.tag}
@@ -611,9 +630,9 @@ export function ChangesView({
               ? []
               : [
                   <div key={`list:${root}`} id={listId} className="repo-head__list">
-                    <Loading ready={!loading} kind="changes" label={STR.loading} room={80}>
+                    <Awaited ready={!loading} label={STR.loading}>
                       {rows}
-                    </Loading>
+                    </Awaited>
                   </div>,
                 ]),
           ];

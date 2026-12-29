@@ -183,7 +183,7 @@ async function runTheme(theme) {
     // AC1
     const ac1 = await page.evaluate(() =>
       [...document.querySelectorAll('.files__bar')].map((b) => {
-        const first = b.firstElementChild;
+        const first = b.querySelector(':scope > :not(.level-water)');
         return {
           isCollapse: first?.matches('button.files__collapse') ?? false,
           chevLeft: first?.getBoundingClientRect().left ?? 0,
