@@ -77,8 +77,19 @@ describe('SettingsProvider hydrate vs live DOM', () => {
   it('a rejected server patch cannot keep the UI settings echo gate closed', async () => {
     const seen = await mount();
     await act(async () => seen.update?.({ conduitMcp: false }));
+    await act(async () => seen.settleServerPatch?.(1, false, DEFAULT_SETTINGS));
     await act(async () => seen.hydrate?.({ ...clone(DEFAULT_SETTINGS), conduitMcp: true }));
     expect(seen.settings?.conduitMcp).toBe(true);
+  });
+
+  it('keeps an edit of a server setting while a state from before it arrives', async () => {
+    const seen = await mount();
+    await act(async () => seen.hydrate?.({ ...clone(DEFAULT_SETTINGS), conduitMcp: false }));
+    await act(async () => seen.update?.({ conduitMcp: true }));
+    await act(async () =>
+      seen.hydrate?.({ ...clone(DEFAULT_SETTINGS), conduitMcp: false, sidebarCollapsed: true }),
+    );
+    expect(seen.settings).toMatchObject({ conduitMcp: true, sidebarCollapsed: true });
   });
 
   it('mixed patch rejection settles independently and later host changes still hydrate', async () => {
@@ -193,6 +204,19 @@ it('flushes a browser edit before pagehide tears down the root even without befo
   } finally {
     window.removeEventListener('pagehide', close);
     dispose();
+    localStorage.clear();
+  }
+});
+
+it('keeps what another tab of the browser has changed since', async () => {
+  const { browserSettings } = await import('../host/browser-settings');
+  const mine = browserSettings('two tabs');
+  try {
+    const before = mine.load();
+    mine.save({ ...before, sidebarCollapsed: true }, ['sidebarCollapsed']);
+    mine.save({ ...before, terminalFontSize: 19 }, ['terminalFontSize']);
+    expect(mine.load()).toMatchObject({ sidebarCollapsed: true, terminalFontSize: 19 });
+  } finally {
     localStorage.clear();
   }
 });

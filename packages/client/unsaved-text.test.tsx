@@ -21,7 +21,18 @@ const fake = vi.hoisted(() => ({
   saveListeners: new Set<() => void>(),
   shown: new Map<string, object>(),
   closeDoc: (() => {}) as CloseDoc,
+  undoFailed: (_error: unknown) => {},
 }));
+vi.mock('./files/fs-undo', async (original) => {
+  const real = await original<typeof import('./files/fs-undo')>();
+  return {
+    ...real,
+    createUndoHistory(d: Parameters<typeof real.createUndoHistory>[0]) {
+      fake.undoFailed = d.failed;
+      return real.createUndoHistory(d);
+    },
+  };
+});
 vi.mock('./bridge', async (original) => ({
   ...(await original<typeof import('./bridge')>()),
   get isDesktop() {
@@ -66,6 +77,7 @@ vi.mock('./shell/center-pane', () => ({
   },
 }));
 
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import { FILE_GONE } from '@conduit/workspace/file-gone';
 import { App } from './app';
 // The bridge loads it on the first message, which may come after the test has ended.
@@ -73,6 +85,8 @@ import './host/fake-shell';
 import { createFakeNetwork, demoDirectory, MACHINES } from './dashboard/network.fake';
 import { clearDirty, updateDirty } from './editor/dirty-store';
 import { keepText, keptFor } from './editor/kept-text';
+import { notifySaved, registerSave } from './editor/save-registry';
+import { asRead } from './host/file-reads';
 import { machineStatus } from './host/machine-store';
 import { SettingsProvider } from './settings/settings';
 
@@ -200,6 +214,15 @@ async function pressSignOut() {
   );
   await vi.waitFor(() => expect(dialog()).not.toBeNull());
 }
+
+it('says in plain words why an undo on another machine threw', async () => {
+  await start();
+  await act(async () => fake.undoFailed(new ChannelClosed('remote_off')));
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain('Remote access is off on that machine'),
+  );
+  expect(document.body.textContent).not.toContain('Channel closed');
+});
 
 it('leaving asks first while a file has unsaved text', async () => {
   await start();
@@ -842,6 +865,53 @@ it('offers a copy when the person closed the file and no answer comes', async ()
   await vi.waitFor(() => expect(button('Copy')).toBeDefined());
   expect(document.body.textContent).toContain('Unsaved text of note.md');
   expect(keptFor(ME)).toEqual([kept]);
+});
+
+it('keeps the saved text when an answer from before the save arrives late, and reads the file once more', async () => {
+  keepText(ME, [kept]);
+  await start();
+  await agentHere();
+  await showAgent();
+  await vi.waitFor(() => expect(fake.visibleDocs).toEqual([PATH]), { timeout: 10_000 });
+  await fileHere('old');
+  expect(fake.shown.get(PATH)).toMatchObject({ content: 'old' });
+  const { asked } = asRead({ type: 'readFile', path: PATH }) as { asked?: number };
+  await act(async () => notifySaved(PATH, 'saved', 'h2'));
+  fake.post.mockClear();
+  const late = {
+    path: PATH,
+    content: 'old',
+    language: 'markdown',
+    truncated: false,
+    binary: false,
+  };
+  await say({ type: 'fileContent', asked, doc: late });
+  expect(fake.shown.get(PATH)).toMatchObject({ content: 'saved' });
+  // Marked as not asked for by the person, who is then not told when it fails.
+  expect(fake.post.mock.calls).toContainEqual([{ type: 'readFile', path: PATH, auto: true }]);
+});
+
+it('asks again when something was typed while closing with Save was saving', async () => {
+  await openWithText();
+  await showAgent();
+  await vi.waitFor(() => expect(fake.visibleDocs).toEqual([PATH]), { timeout: 10_000 });
+  const saved = Promise.withResolvers<boolean>();
+  const stop = registerSave(PATH, { save: () => saved.promise });
+  try {
+    await act(async () => {
+      // It ends with the answer to the dialog.
+      void fake.closeDoc(`file:${PATH}`, 1);
+    });
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    await act(async () => button('Save', dialog() ?? document)?.click());
+    expect(dialog()).toBeNull();
+    // The text that was typed meanwhile keeps it unsaved.
+    await act(async () => saved.resolve(true));
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain('note.md'));
+    expect(fake.visibleDocs).toEqual([PATH]);
+  } finally {
+    stop();
+  }
 });
 
 it('keeps the browser open during composition in a document editor', async () => {

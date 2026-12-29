@@ -44,6 +44,7 @@ import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import * as z from 'zod';
 import { CLOUD_UNREACHABLE } from './cloud-strings';
 import { comesInParts, createFileParts } from './file-parts';
+import { asRead } from './file-reads';
 import { createReplies, promised } from './reply';
 import { watchWindowFocus } from './window-focus';
 
@@ -156,11 +157,14 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   let lastLoss: NetworkErrorCode | undefined;
   let supportsSubmit: boolean | undefined;
   let readsAhead = false;
+  let readsAsked = false;
+  const stamped = <T extends WebviewToHost>(message: T) => (readsAsked ? asRead(message) : message);
   const fileParts = createFileParts({
     read: (request) => invoke('readFileChunk', [request], PART_MS),
     progress: (path) => sink.progress?.(path),
     done: (message) => sink.emit(message),
-    whole: (path, auto) => send({ post: { type: 'readFile', path, ...(auto && { auto }) } }),
+    whole: (path, auto) =>
+      send({ post: stamped({ type: 'readFile', path, ...(auto && { auto }) }) }),
   });
   type ReadFile = Extract<WebviewToHost, { type: 'readFile' }>;
   /** Images asked for on a new connection before its list came. Null once it has, or when none is on its way. */
@@ -278,6 +282,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
       }
       if (event.type === 'state') {
         readsAhead = event.readsAhead === true;
+        readsAsked = event.readsAsked === true;
         fileParts.allow(event.fileParts);
         release();
       }
@@ -313,6 +318,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     rpc = undefined;
     supportsSubmit = undefined;
     readsAhead = false;
+    readsAsked = false;
     fileParts.clear();
     forgetEarly();
     forgetWindow();
@@ -465,9 +471,9 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
       return;
     }
     if (opens && fileParts.opens(message.path, message.auto))
-      return send({ post: { ...message, parts: true } }, undefined, message);
+      return send({ post: stamped({ ...message, parts: true }) }, undefined, message);
     if (!message.type.startsWith('term:') || message.type === 'term:facts')
-      return send({ post: numbered(message) }, undefined, message);
+      return send({ post: numbered(stamped(message)) }, undefined, message);
     if (!('sessionId' in message) || !message.sessionId) return;
     const id = message.sessionId;
 

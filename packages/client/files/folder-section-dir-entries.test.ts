@@ -4,6 +4,7 @@ import { act, createElement, Profiler } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { folderKey } from '../../workspace/files/folder-key';
+import { folderText } from '../../workspace/files/tree-text';
 import type { HostToWebview, WebviewToHost } from '../../workspace/protocol';
 import { untilSaid } from '../loading/said.testing';
 import { createTreeStore } from '../prewarm/tree-store';
@@ -185,5 +186,19 @@ describe('FolderSection with no first list', () => {
     await emit({ type: 'dirEntries', path: '/w/a', entries: entries(['src']) });
     expect(host.textContent).toContain('src');
     expect(host.textContent).not.toContain('Can’t reach it.');
+  });
+});
+
+describe('a list that was asked for before what a walk found', () => {
+  it('does not replace it', async () => {
+    const trees = createTreeStore();
+    await render('/w/a', trees);
+    const older = trees.now();
+    await act(async () => {
+      trees.fill('/w/a', [['', folderText(entries(['found']))]], trees.now());
+    });
+    await emit({ type: 'dirEntries', path: '/w/a', entries: entries(['old']), asked: older });
+    expect(host.textContent).toContain('found');
+    expect(host.textContent).not.toContain('old');
   });
 });

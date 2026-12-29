@@ -1,4 +1,5 @@
 import type { FolderCalls, FolderEntry, FolderListing } from '@conduit/protocol/network/folders';
+import { createLatest } from '@conduit/workspace/latest';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FOLDER_STR, type FolderFailure } from './folder-browser-strings';
 import { folderName } from './folder-crumbs';
@@ -50,7 +51,7 @@ export function useFolderListing(
   const [notice, setNotice] = useState<FolderNotice | null>(null);
   const shown = useRef<FolderListing | null>(null);
   /** Only the newest request may change the screen. */
-  const turn = useRef(0);
+  const turns = useRef(createLatest());
   const asked = useRef(new Set<string>());
   const creating = useRef(false);
   const hiddenNow = useRef(hidden);
@@ -65,11 +66,11 @@ export function useFolderListing(
     async (path: string | null, mine: number, asks = 1): Promise<boolean> => {
       setLoading(true);
       let reply = await calls.list({ path, hidden: hiddenNow.current });
-      for (let asked = 1; asked < asks && mine === turn.current; asked++) {
+      for (let asked = 1; asked < asks && turns.current.isLast(mine); asked++) {
         if (reply.ok || reply.error !== 'timeout') break;
         reply = await calls.list({ path, hidden: hiddenNow.current });
       }
-      if (mine !== turn.current) return false;
+      if (!turns.current.isLast(mine)) return false;
       setLoading(false);
       if (reply.ok) {
         shown.current = reply.value;
@@ -105,16 +106,16 @@ export function useFolderListing(
     [calls, wentOffline],
   );
 
-  const open = useCallback((path: string) => load(path, ++turn.current), [load]);
+  const open = useCallback((path: string) => load(path, turns.current.ask()), [load]);
 
   const start = useCallback(async () => {
-    const mine = ++turn.current;
+    const mine = turns.current.ask();
     setLoading(true);
     let reply = await calls.recent();
     // A slow machine or link must not decide where the browser opens, so a late answer is asked for again.
-    if (!reply.ok && reply.error === 'timeout' && mine === turn.current)
+    if (!reply.ok && reply.error === 'timeout' && turns.current.isLast(mine))
       reply = await calls.recent();
-    if (mine !== turn.current) return;
+    if (!turns.current.isLast(mine)) return;
     if (!reply.ok && reply.error === 'offline') {
       setLoading(false);
       wentOffline();
@@ -132,7 +133,7 @@ export function useFolderListing(
   );
 
   const comeBack = useCallback(
-    () => (shown.current ? load(shown.current.path, ++turn.current, RETURN_ASKS) : start()),
+    () => (shown.current ? load(shown.current.path, turns.current.ask(), RETURN_ASKS) : start()),
     [load, start],
   );
 
@@ -140,7 +141,7 @@ export function useFolderListing(
   useEffect(() => {
     void refresh();
     return () => {
-      turn.current++;
+      turns.current.ask();
     };
   }, [refresh, hidden]);
 
@@ -166,11 +167,11 @@ export function useFolderListing(
     async (name: string) => {
       const at = shown.current;
       if (!at || creating.current) return null;
-      const mine = ++turn.current;
+      const mine = turns.current.ask();
       creating.current = true;
       const reply = await calls.create({ parent: at.path, name });
       creating.current = false;
-      if (mine !== turn.current) return null;
+      if (!turns.current.isLast(mine)) return null;
       if (!reply.ok) {
         if (reply.error === 'offline') wentOffline();
         else setNotice({ failure: reply.error, folder: name });

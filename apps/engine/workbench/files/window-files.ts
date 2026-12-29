@@ -17,6 +17,7 @@ import {
   writeFile,
 } from '@conduit/workspace/file-service';
 import { langFromPath } from '@conduit/workspace/lang';
+import { createLatest } from '@conduit/workspace/latest';
 import { MAX_PDF_BYTES, mediaKindForPath, pdfKindForPath } from '@conduit/workspace/media-kind';
 import { gitWriteDenied } from '@conduit/workspace/network/fs-deny';
 import type { FileContentDTO, HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
@@ -83,7 +84,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
   const watcher = d.watch((path) => d.emit({ type: 'fileChanged', path }));
   const uploads = createUploads(d.roots, d.trash, d.moves);
   const trees = createTreeWalks({ list: listDir, ignored: d.ignored.below, repoOf });
-  let watches = 0;
+  const watches = createLatest();
   let downloads = 0;
   let warned = false;
   // A watch reports only what changes once it is up. A change before that, while no shown session
@@ -113,10 +114,13 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
 
   // Git answers at its own pace, so an older list can be ready last. Shown then, it would take a new
   // file away again for a moment, and move the rows under a click or a drag.
-  let lists = 0;
-  const shown = new Map<string, number>();
-  async function list(folder: string, reach: Reach): Promise<void> {
-    const turn = ++lists;
+  const lists = createLatest();
+  const reads = createLatest();
+  async function list(
+    { path: folder, asked }: Extract<WebviewToHost, { type: 'readDir' }>,
+    reach: Reach,
+  ): Promise<void> {
+    const turn = lists.ask();
     const found = await reach.reads(folder, readDir);
     const entries = (found ?? []).filter((e) => reach.lists(path.join(folder, e.name)));
     const ignored = await d.ignored.names(
@@ -124,9 +128,14 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
       entries.map((e) => e.name),
     );
     for (const e of entries) if (ignored.has(e.name)) e.ignored = true;
-    if ((shown.get(folder) ?? 0) > turn) return;
-    shown.set(folder, turn);
-    d.emit({ type: 'dirEntries', path: folder, entries, ...(!found && { unread: true }) });
+    if (!lists.accept(folder, turn)) return;
+    d.emit({
+      type: 'dirEntries',
+      path: folder,
+      entries,
+      ...(!found && { unread: true }),
+      ...(asked === undefined ? {} : { asked }),
+    });
   }
 
   /** Null for a file that comes whole, and for one that can't be read: reading it whole says why. */
@@ -145,20 +154,27 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
   }
 
   async function read(
-    { path: file, requestId, parts }: Extract<WebviewToHost, { type: 'readFile' }>,
+    { path: file, requestId, parts, asked }: Extract<WebviewToHost, { type: 'readFile' }>,
     reach: Reach,
   ): Promise<void> {
-    const answer = (doc: FileContentDTO, first?: FirstPart | null) =>
+    const turn = reads.ask();
+    /** False when a later read of the file was faster. */
+    const answer = (doc: FileContentDTO, first?: FirstPart | null) => {
+      if (requestId === undefined && !reads.accept(file, turn)) return false;
       d.emit({
         type: 'fileContent',
         doc,
         ...(requestId === undefined ? {} : { requestId }),
+        ...(asked === undefined ? {} : { asked }),
         ...(first && { first }),
       });
+      return true;
+    };
     if (!(await reach.opens(file))) {
       const nothing = { content: '', truncated: false, binary: false };
       const doc = { path: file, language: langFromPath(file), ...nothing, error: NO_ACCESS };
-      return answer(doc);
+      answer(doc);
+      return;
     }
     const watched = watching.has(file);
     // Before the read: a write during it then counts as newer than what was read.
@@ -170,9 +186,9 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     // Leave to save exactly this file: a definition or a recent file can be outside every root. See read-grants.ts.
     const hash = reach.here ? undefined : writableFileHash(doc);
     if (!doc.error && !doc.binary && (reach.here || hash !== undefined)) await grants.add(file);
-    answer(hash === undefined ? doc : { ...doc, hash }, first);
+    const newest = answer(hash === undefined ? doc : { ...doc, hash }, first);
     // A read with a request id is a check on the side; the tab keeps what it had.
-    if (requestId !== undefined) return;
+    if (requestId !== undefined || !newest) return;
     readAs.set(file, before);
     // Only when the watch came up during this read. A watch from before it saw any later write, and
     // comparing then would read a growing log without end.
@@ -200,10 +216,10 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
 
   async function watch(asked: string[], reach: Reach): Promise<void> {
     if (!reach.here && asked.length > WATCHED) throw new RpcFault('refused', 'Too many files');
-    const turn = ++watches;
+    const turn = watches.ask();
     const paths = await reach.opensAll(asked);
     // A later list, or the end of this window, counts more than one whose check took longer.
-    if (turn !== watches) return;
+    if (!watches.isLast(turn)) return;
     watcher.set(paths);
     const added = paths.filter((p) => !watching.has(p));
     watching = new Set(paths);
@@ -280,7 +296,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
     post(message, reach) {
       switch (message.type) {
         case 'readDir':
-          return list(message.path, reach);
+          return list(message, reach);
         case 'readFile':
           return read(message, reach);
         case 'md:image':
@@ -369,7 +385,7 @@ export function createWindowFiles(d: WindowFilesDeps): WindowFiles {
       },
     }),
     close() {
-      watches += 1;
+      watches.ask();
       watcher.close();
       trees.close();
       return uploads.close();

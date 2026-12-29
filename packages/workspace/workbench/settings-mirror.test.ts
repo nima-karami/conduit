@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SERVER_SETTINGS_KEYS, type ServerSettings } from '../contracts/server-protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../settings';
-import { mirrorServerKeys, serverPatchOf, uiOnly } from './settings-mirror';
+import { mergeSettings, mirrorServerKeys, serverPatchOf, uiOnly } from './settings-mirror';
 
 const serverOf = (s: AppSettings): ServerSettings =>
   Object.fromEntries(SERVER_SETTINGS_KEYS.map((k) => [k, s[k]])) as ServerSettings;
@@ -32,6 +32,21 @@ describe('settings-mirror (D7)', () => {
     const { defaultAgentId: _, ...older } = serverOf(DEFAULT_SETTINGS);
     expect(mirrorServerKeys(ui, older).defaultAgentId).toBe('claude');
     expect(mirrorServerKeys(ui, { ...older, defaultAgentId: '' }).defaultAgentId).toBe('');
+  });
+
+  it('takes only what a window changed, and all from one that does not say', () => {
+    const current: AppSettings = { ...DEFAULT_SETTINGS, sidebarCollapsed: true };
+    const window: AppSettings = { ...DEFAULT_SETTINGS, terminalFontSize: 19 };
+    expect(mergeSettings(window, ['terminalFontSize'], current)).toMatchObject({
+      sidebarCollapsed: true,
+      terminalFontSize: 19,
+    });
+    expect(mergeSettings(window, undefined, current).sidebarCollapsed).toBe(
+      DEFAULT_SETTINGS.sidebarCollapsed,
+    );
+    expect(mergeSettings({ ...window, trackCwd: true }, ['trackCwd'], current).trackCwd).toBe(
+      current.trackCwd,
+    );
   });
 
   it('uiOnly keeps current server keys', () => {

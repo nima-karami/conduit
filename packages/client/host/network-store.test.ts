@@ -275,6 +275,15 @@ it('ends offline when a read from before the presence notice answers after it', 
   s.answers[1](false);
   await vi.waitFor(() => expect(shown(s.store)).toBe(false));
 });
+it('keeps who went offline while an older directory was on its way', async () => {
+  const s = await heldReads();
+  s.event({ t: 'access', revision: 2 });
+  await vi.waitFor(() => expect(s.answers).toHaveLength(1));
+  s.event({ t: 'presence', machine: s.id, online: false, at: 20 });
+  s.answers[0](true);
+  await new Promise((done) => setTimeout(done, 20));
+  expect(shown(s.store)).toBe(false);
+});
 it('does not read again without a notice, however long a change goes untold', async () => {
   vi.useFakeTimers();
   const s = setup();
@@ -285,6 +294,36 @@ it('does not read again without a notice, however long a change goes untold', as
   s.directory.machines = [machineOf(id, false, 10)];
   await vi.advanceTimersByTimeAsync(10 * 60_000);
   expect(s.fetch.mock.calls).toHaveLength(reads);
+});
+it('keeps a preference that was changed while the first ones were on their way', async () => {
+  const s = setup();
+  const cached = { lastView: 'editor' as const, showHiddenFolders: false, spaces: {} };
+  const saved = vi.fn();
+  const cloud = createCloudCaller({ origin: 'http://127.0.0.1', token: async () => null });
+  const store = createNetworkStore(cloud, undefined, {
+    load: () => cached,
+    save: saved,
+    clear: vi.fn(),
+  });
+  const first = Promise.withResolvers<void>();
+  s.fetch.mockImplementation((async (url: URL, { method }: RequestInit) => {
+    if (method === 'PATCH')
+      return Response.json({ ok: true, value: { ...cached, showHiddenFolders: true } });
+    if (!url.pathname.endsWith('directory')) return Response.json({ ok: true, value: cached });
+    await first.promise;
+    return Response.json({ ok: true, value: s.directory });
+  }) as never);
+  const connected = store.connect({
+    state: () => 'online',
+    onState: () => () => {},
+    onEvent: () => () => {},
+  });
+  store.setPreferences({ showHiddenFolders: true });
+  await vi.waitFor(() => expect(store.preferences()?.showHiddenFolders).toBe(true));
+  first.resolve();
+  await connected;
+  expect(store.preferences()?.showHiddenFolders).toBe(true);
+  expect(saved.mock.lastCall?.[0]).toMatchObject({ showHiddenFolders: true });
 });
 
 it('saves a preference again after a failure that can pass, with the newest choice', async () => {

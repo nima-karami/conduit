@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   affectedDirs,
   applyRedo,
   applyUndo,
+  createUndoHistory,
   type FsOp,
   type FsUndoState,
   invert,
@@ -237,4 +238,108 @@ describe('undo/redo round-trip', () => {
     expect(s.undo).toHaveLength(1);
     expect(s.redo).toHaveLength(0);
   });
+});
+
+describe('undo and redo while one is still under way', () => {
+  const made = (path: string): FsOp => ({ kind: 'create', path, isDir: false });
+  function history() {
+    const running: { path: string; end(ok: boolean): void; fail(error: Error): void }[] = [];
+    const failed = vi.fn();
+    const nothingTo = vi.fn();
+    const changed = vi.fn();
+    const all = createUndoHistory({
+      run: ([action]) =>
+        new Promise((end, fail) => {
+          if (action.call === 'mutate' && 'path' in action.req)
+            running.push({ path: action.req.path, end, fail });
+        }),
+      failed,
+      done: vi.fn(),
+      nothingTo,
+      changed,
+    });
+    const settled = () => new Promise((done) => setTimeout(done));
+    return { ...all, running, failed, nothingTo, changed, settled };
+  }
+  it('one whose machine is away is told, and leaves the way to the one before it', async () => {
+    const h = history();
+    h.record(made('/here'));
+    h.record(made('/away'));
+    const first = h.undo();
+    await h.settled();
+    h.running[0].fail(Error('The machine is offline'));
+    await first;
+    expect(h.failed).toHaveBeenCalledExactlyOnceWith(Error('The machine is offline'));
+    void h.undo();
+    await h.settled();
+    expect(h.running.map(({ path }) => path)).toEqual(['/away', '/here']);
+  });
+  it('two quick presses undo two operations, one after the other', async () => {
+    const h = history();
+    h.record(made('/a'));
+    h.record(made('/b'));
+    void h.undo();
+    void h.undo();
+    await h.settled();
+    expect(h.running.map(({ path }) => path)).toEqual(['/b']);
+    h.running[0].end(true);
+    await h.settled();
+    expect(h.running.map(({ path }) => path)).toEqual(['/b', '/a']);
+  });
+  it('keeps an operation that was done during an undo', async () => {
+    const h = history();
+    h.record(made('/a'));
+    void h.undo();
+    await h.settled();
+    h.record(made('/new'));
+    h.running[0].end(true);
+    void h.undo();
+    await h.settled();
+    expect(h.running.map(({ path }) => path)).toEqual(['/a', '/new']);
+  });
+  it('does not try one again that failed', async () => {
+    const h = history();
+    h.record(made('/a'));
+    void h.undo();
+    await h.settled();
+    h.running[0].end(false);
+    await h.undo();
+    await h.redo();
+    expect(h.nothingTo.mock.calls).toEqual([['undo'], ['redo']]);
+    expect(h.running).toHaveLength(1);
+  });
+  it('redoes what was undone, in order', async () => {
+    const h = history();
+    h.record(made('/a'));
+    void h.undo();
+    void h.redo();
+    void h.undo();
+    for (let i = 0; i < 3; i++) {
+      await h.settled();
+      h.running[i].end(true);
+    }
+    expect(h.running.map(({ path }) => path)).toEqual(['/a', '/a', '/a']);
+    expect(h.nothingTo).not.toHaveBeenCalled();
+    await h.settled();
+    expect(h.changed).toHaveBeenLastCalledWith({ undo: false, redo: true });
+  });
+});
+
+it('goes on undoing after a step that threw', async () => {
+  const run = vi.fn(async () => true);
+  const done = vi.fn().mockImplementationOnce(() => {
+    throw Error('broken');
+  });
+  const history = createUndoHistory({
+    run,
+    done,
+    failed() {},
+    nothingTo() {},
+    changed() {},
+  });
+  history.record({ kind: 'create', path: '/a', isDir: false });
+  history.record({ kind: 'create', path: '/b', isDir: false });
+  await expect(history.undo()).rejects.toThrow('broken');
+  await history.undo();
+  expect(run).toHaveBeenCalledTimes(2);
 });

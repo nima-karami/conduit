@@ -4,6 +4,7 @@ import type {
   MachineChange,
   MachineSettings,
 } from '@conduit/workspace/contracts/machine-settings';
+import { createLatest } from '@conduit/workspace/latest';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { callsOn } from '../../bridge';
 import { useNetworkStore } from '../../shell/seams';
@@ -28,10 +29,20 @@ const READ_AGAIN_MS = 5 * 60_000;
 export function useMachineSettings(machines: readonly OpenMachine[]) {
   const callsFor = useMachineCalls();
   const [known, setKnown] = useState<ReadonlyMap<string, MachineSettings | 'failed'>>(new Map());
-  const learn = useCallback(
+  // A repeated read can answer after a change that was made since it was asked.
+  const [latest] = useState(() => createLatest());
+  const show = useCallback(
     (machine: string, settings: MachineSettings | 'failed') =>
       setKnown((all) => new Map(all).set(machine, settings)),
     [],
+  );
+  /** What a change brought. */
+  const learn = useCallback(
+    (machine: string, settings: MachineSettings) => {
+      latest.wrote(machine);
+      show(machine, settings);
+    },
+    [latest, show],
   );
   /** How many reads of a machine are under way. */
   const reading = useRef(new Map<string, number>());
@@ -40,20 +51,21 @@ export function useMachineSettings(machines: readonly OpenMachine[]) {
       const count = (by: number) =>
         reading.current.set(machine, (reading.current.get(machine) ?? 0) + by);
       count(1);
+      const turn = latest.ask();
       const result = await answered(callsFor(machine).settings());
       count(-1);
-      return result;
+      return { result, isNewest: () => latest.accept(machine, turn) };
     },
-    [callsFor],
+    [callsFor, latest],
   );
   const read = useCallback(
     async (machine: string, wanted: () => boolean = () => true) => {
-      const result = await ask(machine);
+      const { result, isNewest } = await ask(machine);
       const settings = result.ok ? result.value : 'failed';
-      if (wanted()) learn(machine, settings);
+      if (wanted() && isNewest()) show(machine, settings);
       return settings;
     },
-    [ask, learn],
+    [ask, show],
   );
   // Another version has other updates to offer.
   const wanted = machines.map(({ id, version }) => `${id}@${version}`).join(' ');
@@ -70,8 +82,8 @@ export function useMachineSettings(machines: readonly OpenMachine[]) {
     const readAgain = () => {
       for (const id of ids)
         if (!reading.current.get(id))
-          void ask(id).then((result) => {
-            if (current && result.ok) learn(id, result.value);
+          void ask(id).then(({ result, isNewest }) => {
+            if (current && result.ok && isNewest()) show(id, result.value);
           });
     };
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -90,7 +102,7 @@ export function useMachineSettings(machines: readonly OpenMachine[]) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', seen);
     };
-  }, [wanted, read, ask, learn]);
+  }, [wanted, read, ask, show]);
   return useMemo(() => ({ known, learn, read }), [known, learn, read]);
 }
 export type KnownSettings = ReturnType<typeof useMachineSettings>;
