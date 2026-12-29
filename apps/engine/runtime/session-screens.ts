@@ -3,6 +3,7 @@ import {
   STYLE_DIM,
   STYLE_PLAIN,
 } from '@conduit/workspace/conduit-mcp/screen-verdict';
+import { keepSecondScreenInSize, lacksLines } from '@conduit/workspace/second-screen';
 import { createCountCap, refuseHugeRepeats } from '@conduit/workspace/terminal-counts';
 import { type IBufferLine, Terminal } from '@xterm/headless';
 
@@ -151,7 +152,14 @@ class OutputTail {
 }
 
 export function createSessionScreens(
-  opts: { scrollback?: number; tailBytes?: number } = {},
+  opts: {
+    scrollback?: number;
+    tailBytes?: number;
+    /** A resize broke this session's model, which is gone: only a full paint makes a right one. */
+    onBroken?(sessionId: string): void;
+    /** This xterm is built differently, so its second screen isn't kept in size. */
+    onUnknownXterm?(): void;
+  } = {},
 ): SessionScreens {
   const terms = new Map<string, Terminal>();
   const tails = new Map<string, OutputTail>();
@@ -160,7 +168,8 @@ export function createSessionScreens(
   const waiting = new Map<Terminal, Set<(s: ScreenSnapshot | undefined) => void>>();
   /** Each model's way in: capped output, and resizes in order with it (review F1). */
   const inputs = new WeakMap<Terminal, ModelInput>();
-  const scrollback = opts.scrollback ?? 0;
+  // Without history xterm 6 loses lines when a resize wraps text anew; one line is enough.
+  const scrollback = opts.scrollback ?? 1;
   const unparsed = new WeakMap<Terminal, number>();
 
   // A disposed model answers its waiters now: xterm may parse the dead backlog first, or never
@@ -194,7 +203,16 @@ export function createSessionScreens(
           throw new RangeError('A terminal size needs whole numbers.');
         counts.resize(to);
         term.write('', () => {
-          if (terms.get(sessionId) === term) term.resize(to.cols, to.rows);
+          if (terms.get(sessionId) !== term) return;
+          term.resize(to.cols, to.rows);
+          if (keepSecondScreenInSize(term) === 'unknown') opts.onUnknownXterm?.();
+          if (!lacksLines(term)) return;
+          // The net under both corrections: a later write to a missing line throws from xterm's own
+          // timer, which ends the process. It still parses what is queued after a dispose, so the
+          // lines come back first.
+          term.reset();
+          dispose(sessionId);
+          opts.onBroken?.(sessionId);
         });
       },
     };

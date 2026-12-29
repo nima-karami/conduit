@@ -9,6 +9,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - Output of a program can no longer hold up Conduit.
+- Conduit no longer stops when a terminal with long lines is resized.
 
 ## [0.85.3] — 2026-12-29
 
