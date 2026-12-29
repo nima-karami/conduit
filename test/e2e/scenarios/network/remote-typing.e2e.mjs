@@ -189,8 +189,10 @@ try {
         };
       }, id);
       const changes = () => page.evaluate(() => window.__changes);
-      // So the proof is the first letter that came back in time with no such change since it was typed.
+      // So the proof is a letter that came back in time with no such change since it was typed. Its echo can overtake the
+      // word that the other computer has the key, which has to come too. After one more letter's round trip it is here.
       let line = '$ ';
+      let inTime = false;
       let proven = false;
       const tries = [];
       for (const letter of 'hijkmn') {
@@ -202,10 +204,12 @@ try {
         const echoMs = Math.round(performance.now() - at - 2 * LATENCY_MS);
         const changed = (await changes()) - before;
         tries.push({ echoMs, changed });
-        proven = echoMs < PROOF_MS && changed === 0;
+        const earlier = inTime;
+        inTime = echoMs < PROOF_MS && changed === 0;
+        proven = earlier && inTime;
         if (proven) break;
       }
-      assert(proven, `No letter came back in time: ${JSON.stringify(tries)}`);
+      assert(proven, `No two letters in a row came back in time: ${JSON.stringify(tries)}`);
       const text = `${line.slice(2)}ello`;
 
       phase('later letters show before the other computer has them');
