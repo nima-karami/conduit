@@ -30,4 +30,9 @@ describe('highlightSegments', () => {
       { text: 'hello', hit: false },
     ]);
   });
+
+  it('marks nothing where an expression is too large to run', () => {
+    const query = { text: 'n'.repeat(40_000), regex: true };
+    expect(highlightSegments('nnn', query)).toEqual([{ text: 'nnn', hit: false }]);
+  });
 });

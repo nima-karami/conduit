@@ -14,10 +14,14 @@ export function highlightSegments(lineText: string, query: SearchQuery): Highlig
   if (!query.text) return [{ text: lineText, hit: false }];
   const built = buildMatcher(query);
   if ('error' in built) return [{ text: lineText, hit: false }];
-  const hits = built
-    .match(lineText)
-    .filter((h) => h.len > 0)
-    .sort((a, b) => a.col - b.col);
+  let hits: ReturnType<typeof built.match>;
+  try {
+    hits = built.match(lineText);
+  } catch {
+    // An expression that can't be run marks nothing.
+    hits = [];
+  }
+  hits = hits.filter((h) => h.len > 0).sort((a, b) => a.col - b.col);
   if (hits.length === 0) return [{ text: lineText, hit: false }];
 
   const segs: HighlightSegment[] = [];
