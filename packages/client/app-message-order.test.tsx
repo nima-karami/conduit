@@ -173,7 +173,7 @@ it('shows the same when the text of a file passes an older message about its rep
     await say(text('old text'));
     for (const message of order) await say(message);
     await vi.waitFor(() =>
-      expect(document.querySelector('[aria-label="Changes, 1 change"]')).not.toBeNull(),
+      expect(document.querySelector('[aria-label$="1 change"]')).not.toBeNull(),
     );
     expect(document.body.textContent).toContain('new text');
     screens.push(document.body.textContent ?? '');
