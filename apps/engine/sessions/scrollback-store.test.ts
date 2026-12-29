@@ -148,6 +148,15 @@ describe('ScrollbackStore', () => {
     expect(store.clearStamp('a', 'from:sam')).not.toBe(never);
   });
 
+  it("changes nobody else's stamp when one person loses their mark", () => {
+    const { store } = harness();
+    store.append('a', 'one', undefined);
+    store.markCleared('a', 'from:sam');
+    const theirs = store.clearStamp('a', 'local');
+    store.keepCleared('from:sam', () => false);
+    expect(store.clearStamp('a', 'local')).toBe(theirs);
+  });
+
   it('drop forgets the ring and its pending write', () => {
     const { store, writes } = harness();
     store.append('s1', 'a', { cols: 80, rows: 24 });

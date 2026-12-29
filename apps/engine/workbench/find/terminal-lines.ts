@@ -1,6 +1,8 @@
 import { buildMatcher, excerpt } from '@conduit/workspace/content-search';
 import { FIND_LIMITS, terminalRowLines } from '@conduit/workspace/contracts/find';
 import type { WindowsPtyInfo } from '@conduit/workspace/protocol';
+import { keepSecondScreenInSize } from '@conduit/workspace/second-screen';
+import { createCountCap, refuseHugeRepeats } from '@conduit/workspace/terminal-counts';
 import { type IBuffer, Terminal } from '@xterm/headless';
 import type { SearchedRing } from '../../sessions/scrollback-persistence';
 
@@ -43,6 +45,8 @@ export async function terminalLines(
     logLevel: 'off',
     ...(windowsPty ? { windowsPty } : {}),
   });
+  refuseHugeRepeats(terminal);
+  const counts = createCountCap({ cols: terminal.cols, rows: terminal.rows, scrollback });
   // A full buffer counts as one that has dropped rows: the terminal doesn't say which of the two it is.
   const look = () => {
     lost ||= terminal.buffer.normal.length >= terminal.rows + scrollback;
@@ -56,10 +60,14 @@ export async function terminalLines(
       }
       if (geometry && (geometry.cols !== terminal.cols || geometry.rows !== terminal.rows)) {
         terminal.resize(geometry.cols, geometry.rows);
+        keepSecondScreenInSize(terminal);
+        counts.resize(terminal);
         look();
       }
       // Written before the next resize: the bytes are only meaningful at their own size.
-      await new Promise<void>((done) => terminal.write(data, done));
+      const pieces = counts.cap(data);
+      for (const piece of pieces.slice(0, -1)) terminal.write(piece);
+      await new Promise<void>((done) => terminal.write(pieces.at(-1) ?? '', done));
       look();
     }
     const { active, normal, alternate } = terminal.buffer;

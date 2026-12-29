@@ -388,6 +388,7 @@ async function phaseActions({ app, page, log, sid }) {
   assert(
     JSON.stringify(homeItems) ===
       JSON.stringify([
+        'New file in src',
         'New folder in src',
         'Refresh rmb',
         revealLabel(),

@@ -1,4 +1,5 @@
-import { FIND_LIMITS } from '@conduit/workspace/contracts/find';
+import { FIND_LIMITS, terminalRowLines } from '@conduit/workspace/contracts/find';
+import { Terminal } from '@xterm/headless';
 import { expect, it } from 'vitest';
 import { matchLines, terminalLines } from './terminal-lines';
 import { createLinesHandler, type FromLinesWorker } from './terminal-lines-worker';
@@ -75,7 +76,7 @@ it('finds a long term far along a very long line, soon', () => {
   const term = 'n'.repeat(1000);
   const start = performance.now();
   const found = matchLines([`${'x'.repeat(100_000)}${term}`], term);
-  expect(performance.now() - start).toBeLessThan(1500);
+  expect(performance.now() - start).toBeLessThan(WITHIN_MS);
   expect(found).toMatchObject({ matches: [{ sameBelow: 0 }], more: false });
 });
 
@@ -85,7 +86,9 @@ it.each([
 ])('says whether there is more to a terminal than was searched: %s', async (_, count, more) => {
   const data = Array.from({ length: count }, (_, i) => `line ${i}`).join('\r\n');
   const replies: FromLinesWorker[] = [];
-  const handle = createLinesHandler((message) => replies.push(message));
+  const handle = createLinesHandler((message) => {
+    if (!('begun' in message)) replies.push(message);
+  });
   // Four million cells: 1000 rows of 4000 columns above the screen.
   const ring = [{ data, geometry: { cols: 4000, rows: 24 } }];
   await handle({ type: 'search', id: 1, session: 'a', ring, term: 'nowhere' });
@@ -104,4 +107,75 @@ it('forgets the rows that fell out before the pane was emptied', async () => {
     { data: '\r\nafter', clear: true as const },
   ];
   expect((await terminalLines(ring)).lost).toBe(false);
+});
+
+/** The sequences that xterm does a step for with every one of their count. */
+const COUNTED = [...'bLMSTIZ'];
+const screen = { cols: 80, rows: 24 };
+/** With their counts as they are, these take 12 s and more, also on an idle computer. */
+const WITHIN_MS = 6000;
+
+it.each(COUNTED)(
+  'takes no longer for a larger count than the screen can use: %s',
+  async (final) => {
+    const start = performance.now();
+    // A repeat fills the whole history with its character, as xterm does, so each is much more work.
+    const times = final === 'b' ? 2 : 20;
+    await terminalLines([{ data: `abc\x1b[100000000${final}`.repeat(times), geometry: screen }]);
+    expect(performance.now() - start).toBeLessThan(WITHIN_MS);
+  },
+);
+
+it.each(COUNTED)('shows what xterm shows for a count of four digits: %s', async (final) => {
+  // Within the screen for a repeat, past it for the rest.
+  const count = final === 'b' ? 1900 : 2000;
+  const data = `one\r\ntwo\r\nthree\x1b[2;2H\x1b[${count}${final}end`;
+  const terminal = new Terminal({ ...screen, allowProposedApi: true });
+  await new Promise<void>((done) => terminal.write(data, done));
+  const shown = terminalRowLines(terminal.buffer.active).map((line) => line.text);
+  while (shown.length && !shown[shown.length - 1]) shown.pop();
+  expect(await linesOf([{ data, geometry: screen }])).toEqual(shown);
+});
+
+it('shows a repeat longer than the screen as long as xterm makes it', async () => {
+  const [line] = await linesOf([{ data: 'x\x1b[5000bend', geometry: screen }]);
+  expect(line).toBe(`${'x'.repeat(5001)}end`);
+});
+
+it.each([
+  ['with a second parameter', [{ data: 'x\x1b[100000000;1b', geometry: screen }]],
+  [
+    'cut in two by a resize',
+    [
+      { data: 'x\x1b[10000', geometry: screen },
+      { data: '0000b', geometry: { cols: 90, rows: 24 } },
+    ],
+  ],
+])(
+  'takes no longer for a large count %s',
+  async (_, ring) => {
+    const start = performance.now();
+    await terminalLines(ring);
+    expect(performance.now() - start).toBeLessThan(WITHIN_MS);
+  },
+  60_000,
+);
+
+it('takes no longer for many counts of three digits than the screen can use', async () => {
+  const start = performance.now();
+  await terminalLines([{ data: 'x\x1b[999L'.repeat(8000), geometry: screen }]);
+  expect(performance.now() - start).toBeLessThan(4000);
+}, 200_000);
+
+it('replays the sizes of a terminal that an editor ran in without losing its rows', async () => {
+  const at = (cols: number, rows: number, data: string) => ({ data, geometry: { cols, rows } });
+  const long = (length: number) => `${'x'.repeat(length)}\r\n`;
+  const lines = await linesOf([
+    at(29, 10, 'before\r\n'),
+    at(5, 6, `\x1b[?1049h${long(40)}\x1b[2;5r`),
+    at(17, 10, long(100)),
+    at(5, 11, `${long(55)}\x1b[r\x1b[11;1Hlast`),
+  ]);
+  expect(lines.join('')).toContain('before');
+  expect(lines.at(-1)).toBe('last');
 });

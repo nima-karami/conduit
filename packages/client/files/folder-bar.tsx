@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { MenuItem, MenuState } from '../components/context-menu';
 import { hangOn } from '../components/menu-button';
-import { IconFolder, IconMore, IconPlus } from '../icons';
+import { IconFolder, IconMore } from '../icons';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { RepoTagPill } from '../source-control/repo-picker-menu';
 import { fileNameOf } from './file-tree';
@@ -54,6 +54,8 @@ export function FolderBar({
   const toggleLabel = `${collapsed ? 'Expand' : 'Collapse'} ${label}`;
   const openMenu = (at: FolderMenuPlace) =>
     onMenu(at, [
+      // The panel's own + isn't there on a phone.
+      { label: newFile, onClick: onNewFile },
       { label: newFolder, onClick: onNewFolder },
       { label: `Refresh ${label}`, onClick: onRefresh },
     ]);
@@ -98,15 +100,6 @@ export function FolderBar({
         </bdi>
         <RepoTagPill tag={section.kind} />
       </span>
-      <button
-        type="button"
-        className="iconbtn iconbtn--sm"
-        title={newFile}
-        aria-label={newFile}
-        onClick={onNewFile}
-      >
-        <IconPlus size={15} />
-      </button>
       <button
         ref={setMore}
         type="button"

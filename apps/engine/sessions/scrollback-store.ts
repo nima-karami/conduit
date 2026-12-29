@@ -48,8 +48,8 @@ export class ScrollbackStore {
    * the ring, and a stamp that no other Clear gets. Not written to disk.
    */
   private readonly cleared = new Map<string, Map<string, { at: number; stamp: number }>>();
-  /** For each terminal that has lost a mark: a stamp from when it last did. */
-  private readonly unmarked = new Map<string, number>();
+  /** For each person who has lost their mark of a terminal: a stamp from when they last did. */
+  private readonly unmarked = new Map<string, Map<string, number>>();
   private stamps = 0;
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly send: (sessionId: string, data: string) => void;
@@ -183,7 +183,8 @@ export class ScrollbackStore {
 
   private unmark(sessionId: string, asker: string): void {
     this.cleared.get(sessionId)?.delete(asker);
-    this.unmarked.set(sessionId, ++this.stamps);
+    const lost = this.unmarked.get(sessionId) ?? new Map<string, number>();
+    this.unmarked.set(sessionId, lost.set(asker, ++this.stamps));
   }
 
   clearMark(sessionId: string, asker: string): { at: number; stamp: number } | undefined {
@@ -191,11 +192,11 @@ export class ScrollbackStore {
   }
 
   /**
-   * Differs from what it was before every later Clear of this asker, also once that mark has gone. Without a mark,
-   * it differs after any mark of the terminal has gone.
+   * Differs from what it was before every later Clear of this asker, also once that mark has gone. Only their own
+   * Clears and marks change it.
    */
   clearStamp(sessionId: string, asker: string): number {
-    return this.clearMark(sessionId, asker)?.stamp ?? this.unmarked.get(sessionId) ?? 0;
+    return this.clearMark(sessionId, asker)?.stamp ?? this.unmarked.get(sessionId)?.get(asker) ?? 0;
   }
 
   /**

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, screen, userEvent } from 'storybook/test';
 import { useConduitMcp } from '../../../../../packages/client/messages/use-conduit-mcp';
 import { createTreeStore } from '../../../../../packages/client/prewarm/tree-store';
 import { RightPane } from '../../../../../packages/client/shell/right-pane';
@@ -72,6 +72,13 @@ export default meta;
 type Story = StoryObj<Pick<typeof meta, 'args' | 'render'>>;
 export const Files: Story = {
   play: async ({ canvas }) => expect(await canvas.findByText('catalogue.md')).toBeVisible(),
+};
+export const FilesNew: Story = {
+  play: async ({ canvas }) => {
+    (await canvas.findByRole('button', { name: 'New file or folder' })).focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await screen.findByRole('menuitem', { name: 'Attach directory…' })).toBeVisible();
+  },
 };
 export const NoSession: Story = { args: { sessionId: undefined, sections: [] } };
 export const ChangesLoading: Story = {
