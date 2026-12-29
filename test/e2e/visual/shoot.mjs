@@ -601,6 +601,36 @@ const SCENES = {
     await shot('history');
   },
 
+  // Every state a divider draws itself in, on the side panel's edge.
+  async dividers({ page, dismiss, shot, nap }) {
+    await dismiss();
+    const separator = page.getByRole('separator', { name: 'Resize the side panel' });
+    const box = await separator.boundingBox();
+    assert(box, 'the side panel has no divider');
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await shot('dividers-rest');
+    await page.mouse.move(at.x, at.y);
+    await nap(600);
+    await shot('dividers-near');
+    await page.mouse.down();
+    await page.mouse.move(at.x - 60, at.y, { steps: 6 });
+    await nap(600);
+    await shot('dividers-held');
+    await page.mouse.move(at.x - 600, at.y, { steps: 6 });
+    await nap(600);
+    await shot('dividers-limit');
+    await page.mouse.move(at.x + 500, at.y, { steps: 6 });
+    await nap(600);
+    await shot('dividers-closing');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await separator.press('ArrowLeft');
+    await nap(600);
+    await shot('dividers-focused');
+    await separator.press('ArrowRight');
+  },
+
   // Overlay scenes dismiss whatever the previous scene left open first: `click` here is a
   // synthetic .click(), which fires no mousedown, so a context menu or modal backdrop never
   // sees the outside-click that would close it and ends up stacked in the next shot.
