@@ -43,11 +43,17 @@ const DERIVE = Buffer.concat([
   uint32(0),
   uint32(256),
 ]);
-function contentKey(privateKey: KeyObject, publicKey: KeyObject) {
+/** Runs `use` with the key of one frame's content. Both buffers are cleared after it, also when it fails. */
+function withContentKey<T>(privateKey: KeyObject, publicKey: KeyObject, use: (key: Buffer) => T) {
   const secret = diffieHellman({ privateKey, publicKey });
-  const key = createHash('sha256').update(uint32(1)).update(secret).update(DERIVE).digest();
-  secret.fill(0);
-  return key;
+  let key: Buffer | undefined;
+  try {
+    key = createHash('sha256').update(uint32(1)).update(secret).update(DERIVE).digest();
+    return use(key);
+  } finally {
+    secret.fill(0);
+    key?.fill(0);
+  }
 }
 const signed = (header: string, payload: Uint8Array) =>
   Buffer.concat([Buffer.from(`${header}.`), payload]);
@@ -71,10 +77,10 @@ function encrypter(to: CryptoKey): Encrypter {
       const text = Buffer.from(
         JSON.stringify({ ...header, epk: { x, crv: 'P-256', kty: 'EC', y } }),
       ).toString('base64url');
-      const key = contentKey(once.privateKey, publicKey);
       const nonce = randomBytes(NONCE_BYTES);
-      const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_BYTES });
-      key.fill(0);
+      const cipher = withContentKey(once.privateKey, publicKey, (key) =>
+        createCipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_BYTES }),
+      );
       cipher.setAAD(Buffer.from(text));
       const data = Buffer.concat([cipher.update(plaintext), cipher.final()]);
       const parts = [nonce, data, cipher.getAuthTag()].map((part) => part.toString('base64url'));
@@ -98,9 +104,9 @@ function opener(privateKey: KeyObject): Opener {
         throw new Error('Invalid frame');
       const { epk } = JSON.parse(decode(text).toString());
       const once = createPublicKey({ key: readWireKey(epk, false), format: 'jwk' });
-      const key = contentKey(privateKey, once);
-      const decipher = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_BYTES });
-      key.fill(0);
+      const decipher = withContentKey(privateKey, once, (key) =>
+        createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_BYTES }),
+      );
       decipher.setAAD(Buffer.from(text));
       decipher.setAuthTag(tag);
       return Buffer.concat([decipher.update(data), decipher.final()]);

@@ -9,6 +9,7 @@ import {
 } from '@conduit/protocol/network/seal';
 import { type Opener, webOpener } from '@conduit/protocol/network/signed-encrypted';
 import { importWireKey } from '@conduit/protocol/public-key';
+import { compactDecrypt, flattenedVerify } from 'jose';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { nodeFrameKeys } from './frame-keys';
 
@@ -144,6 +145,37 @@ const VECTOR_KEY = {
 };
 const VECTOR =
   'eyJhbGciOiJFQ0RILUVTIiwiZW5jIjoiQTI1NkdDTSIsInR5cCI6ImNvbmR1aXQtY2hhbm5lbCtqd2UiLCJlcGsiOnsieCI6IjN6OU5wd0JMeW1xeDMtQnI0RnV6cnVyZ2t0cVFwdjhFRnZXZmUxd2kzOTQiLCJjcnYiOiJQLTI1NiIsImt0eSI6IkVDIiwieSI6IkE0UXNNZ1A4NGwxbklTMzROVTZOYmdpTEtZSndLdWF5RmlJVWZwbHhpencifX0..2W9-08NnVdtWILRz.ml0oOeKFD83Qxkoxrh8WlWE1P9Ryh9Rbj7X15XxXYOy2-Zi4sNgMYvpcoAUoMikx4OrCNGlLxODCMjtT5y_2D0ht6wqFlVjwPPOH-nez0sjBNTuRmRHr3sK-48s7nTZtajcTHOLFco5Hm3LCgxGBgdRzYuh1v2ICgRY1Ju8YnIx8TZM9xbI1xL_q_jvZkKoSVRxwCWpp8C1gXH4lEi01ZZyojyl0GbJSFONkkDLvEBA9wTHZSc3sGPgRWUCBA6MKRllS2Vjxf-WoJdscoIf-hqFbFnuoFl8EeRUibgpWQaoUDZw7RO_q_KAdqzt7dF623_qou6tfNvJkjVids1xcsgJCyiU966kqWRu5JyTq9CbTz3yTB29bOTwT7H12-P_1QRPH58o8-cFeqmp4nyrHHPRbzn3J1w_mWkGT21mrYRrKv0Qa2ZmCOM9Y0nqD8ZCNX7jb1RUOKjx9k3HYAWOjeEgVDRmvwCqUL9ovjwDlxUomqHyMsxP7R8ja4iPK.oGvHhOFmfKwOFk50TNMYZg';
+
+/** How 0.85.4 opens a frame, kept as it was, so what this version sends still opens there. */
+async function openAsReleased(ciphertext: string, key: CryptoKey) {
+  const { plaintext } = await compactDecrypt(ciphertext, key, {
+    keyManagementAlgorithms: ['ECDH-ES'],
+    contentEncryptionAlgorithms: ['A256GCM'],
+  });
+  const payload = plaintext.subarray(87);
+  await flattenedVerify(
+    {
+      protected: Buffer.from(
+        '{"alg":"ES256","typ":"conduit-channel+jws","b64":false,"crit":["b64"]}',
+      ).toString('base64url'),
+      signature: Buffer.from(plaintext.subarray(0, 86)).toString(),
+      payload,
+    },
+    await importWireKey(signPublic, true),
+    { algorithms: ['ES256'] },
+  );
+  return JSON.parse(Buffer.from(payload).toString()).payload;
+}
+it('seals a frame that an earlier version opens', async () => {
+  const reader = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, [
+    'deriveBits',
+  ]);
+  const keys = nodeFrameKeys(SIGN);
+  for (const payload of PAYLOADS) {
+    const frame = await sealFrame(header, payload, keys.signer, keys.encrypter(reader.publicKey));
+    expect(await openAsReleased(frame, reader.privateKey)).toEqual(payload);
+  }
+});
 
 it('opens a frame of an earlier version, with either crypto', async () => {
   const key = await crypto.subtle.importKey(

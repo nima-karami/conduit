@@ -187,7 +187,8 @@ const patterns = (Object.keys(cloudRoutes) as CloudRoute[])
 async function generate(name: 'ECDSA' | 'ECDH') {
   const pair = await crypto.subtle.generateKey(
     { name, namedCurve: 'P-256' },
-    false,
+    // So a test can hand a device's key to Node's own crypto.
+    true,
     name === 'ECDSA' ? ['sign', 'verify'] : ['deriveBits'],
   );
   const { x = '', y = '' } = await exportJWK(pair.publicKey);
