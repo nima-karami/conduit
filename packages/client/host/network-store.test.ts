@@ -257,3 +257,33 @@ it('does not read again without a notice, however long a change goes untold', as
   await vi.advanceTimersByTimeAsync(10 * 60_000);
   expect(s.fetch.mock.calls).toHaveLength(reads);
 });
+it('keeps a preference that was changed while the first ones were on their way', async () => {
+  const s = setup();
+  const cached = { lastView: 'editor' as const, showHiddenFolders: false, spaces: {} };
+  const saved = vi.fn();
+  const cloud = createCloudCaller({ origin: 'http://127.0.0.1', token: async () => null });
+  const store = createNetworkStore(cloud, undefined, {
+    load: () => cached,
+    save: saved,
+    clear: vi.fn(),
+  });
+  const first = Promise.withResolvers<void>();
+  s.fetch.mockImplementation((async (url: URL, { method }: RequestInit) => {
+    if (method === 'PATCH')
+      return Response.json({ ok: true, value: { ...cached, showHiddenFolders: true } });
+    if (!url.pathname.endsWith('directory')) return Response.json({ ok: true, value: cached });
+    await first.promise;
+    return Response.json({ ok: true, value: s.directory });
+  }) as never);
+  const connected = store.connect({
+    state: () => 'online',
+    onState: () => () => {},
+    onEvent: () => () => {},
+  });
+  store.setPreferences({ showHiddenFolders: true });
+  await vi.waitFor(() => expect(store.preferences()?.showHiddenFolders).toBe(true));
+  first.resolve();
+  await connected;
+  expect(store.preferences()?.showHiddenFolders).toBe(true);
+  expect(saved.mock.lastCall?.[0]).toMatchObject({ showHiddenFolders: true });
+});

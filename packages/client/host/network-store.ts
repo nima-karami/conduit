@@ -1,6 +1,7 @@
 import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
 import type { Directory, Preferences } from '@conduit/protocol/network/directory';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
+import { createLatest } from '@conduit/workspace/latest';
 import type {
   PendingLibraryChange,
   pendingLibraryChanges,
@@ -19,6 +20,7 @@ export function createNetworkStore(
 ) {
   let directory: Directory | null = null;
   let preferences: Preferences | null = null;
+  const choices = createLatest();
   let status: ReturnType<NetworkStore['status']> = 'signed-out';
   const listeners = new Set<() => void>();
   let controller: AbortController | undefined;
@@ -85,6 +87,7 @@ export function createNetworkStore(
         notify();
         return;
       }
+      const turn = choices.ask();
       const [result, prefs] = await Promise.all([
         cloud.call('GET directory', { signal }),
         fetched ? null : cloud.call('GET preferences', { signal }),
@@ -101,9 +104,11 @@ export function createNetworkStore(
       } else {
         directory = result.value;
         if (prefs) {
-          preferences = prefs.value;
           fetched = true;
-          cache?.save(preferences);
+          if (choices.accept('preferences', turn)) {
+            preferences = prefs.value;
+            cache?.save(preferences);
+          }
         }
         status = 'online';
         loadApprovals();
@@ -148,6 +153,7 @@ export function createNetworkStore(
       const result = await cloud.call('PATCH preferences', { body: change, signal });
       if (signal.aborted) return;
       if (result.ok) {
+        choices.wrote('preferences');
         preferences = result.value;
         cache?.save(preferences);
       } else if (result.error === 'signed_out') return disconnect();
