@@ -499,15 +499,16 @@ export function createTransport({
   function notHeardYet(machine: string, unsure: Unsure, code: NetworkErrorCode) {
     if (!refusing.has(machine)) askDirectory?.();
     const back = wasIn.has(machine);
-    const word = code === 'remote_off' ? code : 'invalid';
+    const off = code === 'remote_off';
+    const word = off ? code : 'invalid';
     const refusal = refusing.get(machine) ?? { since: Date.now(), told: false };
     refusing.set(machine, refusal);
     for (const [key, request] of incoming)
       if (split(key).machine === machine) request.lastFailure = code;
     // Said as plainly as this, a click has its answer now. The machine is asked again all the same.
-    if (code === 'remote_off') failOpening(machine, code);
-    if (code === 'remote_off' || Date.now() - refusal.since >= HEARD_MS) {
-      if (back && code !== 'remote_off') schedule(machine, retry);
+    if (off) failOpening(machine, code);
+    if (off || Date.now() - refusal.since >= HEARD_MS) {
+      if (back && !off) schedule(machine, retry);
       else {
         cancel(machine);
         retry.add(machine);

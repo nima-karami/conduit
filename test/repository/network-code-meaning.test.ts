@@ -28,7 +28,7 @@ const allowed: Record<string, number> = {
   'packages/client/shell/passkey.ts': 1,
   // They hold a claim until the directory answers, and choose the words for it.
   'packages/client/host/remote-session.ts': 26,
-  'packages/client/host/transport.ts': 14,
+  'packages/client/host/transport.ts': 13,
   'packages/client/terminal/terminal-control.ts': 2,
   // What one request shows. Nothing is closed or forgotten.
   'apps/desktop/main/workbench/remote-localhost.ts': 2,
