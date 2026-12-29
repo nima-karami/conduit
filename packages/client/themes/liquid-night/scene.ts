@@ -68,24 +68,33 @@ export const createLiquidNight: SceneFactory = (gl, first) => {
   }
 
   function switchTo(wanted: string) {
-    dropFade();
-    if (!state.still && size && paintedAt !== undefined) {
-      // The browser may discard the default buffer after presenting it.
-      paint(paintedAt.seconds, paintedAt.still);
-      outgoing = freezeFrame(gl, ...size);
+    let frozen: typeof outgoing;
+    try {
+      if (!state.still && size && paintedAt !== undefined) {
+        // The browser may discard the default buffer after presenting it.
+        paintFrame(paintedAt.seconds, paintedAt.still);
+        frozen = freezeFrame(gl, ...size);
+      }
+    } finally {
+      dropFade();
     }
+    outgoing = frozen;
     picture.painter.dispose();
     id = wanted;
     picture = build();
     time = 0;
   }
 
-  function paint(at: number, still: boolean) {
+  function paintFrame(at: number, still: boolean) {
     const { of, uniform, dye, painter } = picture;
     gl.uniform1fv(uniform.P, clocksAt(of, at, still));
     gl.uniform1f(uniform.G, of.glow);
     gl.uniform3fv(uniform.C, dye);
     painter.draw();
+    if (outgoing && size) {
+      outgoing.draw(...size, at);
+      painter.bind();
+    }
   }
 
   return {
@@ -101,17 +110,13 @@ export const createLiquidNight: SceneFactory = (gl, first) => {
       if (wanted !== id) switchTo(wanted);
       else time += passed;
 
-      const { of, dye, painter } = picture;
+      const { of, dye } = picture;
       const k = state.still ? 1 : 1 - Math.exp(-passed * EASE_PER_S);
       const to = dyesOf(of, state.options.colour);
       for (let i = 0; i < dye.length; i++) dye[i] += (to[i] - dye[i]) * k;
       paintedAt = { seconds: time, still: state.still };
       if (time >= SCENE_FADE_S) dropFade();
-      paint(paintedAt.seconds, paintedAt.still);
-      if (outgoing && size) {
-        outgoing.draw(...size, time);
-        painter.bind();
-      }
+      paintFrame(paintedAt.seconds, paintedAt.still);
     },
     update(next) {
       state = next;

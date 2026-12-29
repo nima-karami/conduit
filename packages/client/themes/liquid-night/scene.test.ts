@@ -5,12 +5,13 @@ import { clocksAt, createLiquidNight } from './scene';
 
 function fakeGl({ compiles = true } = {}) {
   const uniforms: Record<string, number[]> = {};
+  let textures = 0;
   const set = (name: string, ...values: number[]) => {
     uniforms[name] = values;
   };
   const gl = {
     NO_ERROR: 0,
-    getError: () => 0,
+    getError: vi.fn(() => 0),
     createProgram: () => 'program',
     createShader: () => 'shader',
     createBuffer: () => 'buffer',
@@ -19,7 +20,7 @@ function fakeGl({ compiles = true } = {}) {
     attachShader: vi.fn(),
     linkProgram: vi.fn(),
     useProgram: vi.fn(),
-    createTexture: () => 'texture',
+    createTexture: () => ++textures,
     bindTexture: vi.fn(),
     texParameteri: vi.fn(),
     copyTexImage2D: vi.fn(),
@@ -165,17 +166,35 @@ describe('a change of background', () => {
     expect(t.raw.deleteProgram).toHaveBeenCalledTimes(2);
   });
 
-  it('an interrupted fade releases the previous texture and the new fade is disposed', () => {
+  it('freezes the last blend at its original opacity before freeing it', () => {
     const t = started();
     t.scene.update(look(mist));
     t.scene.draw(0.05);
+    t.scene.draw(0.25);
+    const opacity = t.uniforms.opacity[0];
+    const previousBlend = t.raw.enable.mock.calls.length;
+    t.raw.copyTexImage2D.mockImplementationOnce(() => {
+      expect(t.raw.enable).toHaveBeenCalledTimes(previousBlend + 1);
+      expect(t.uniforms.opacity).toEqual([opacity]);
+      expect(t.raw.deleteTexture).not.toHaveBeenCalled();
+    });
     t.scene.update(look({ background: 'paper', colour: 'plum' }));
-    t.scene.draw(0.1);
-    expect(t.raw.deleteTexture).toHaveBeenCalledOnce();
+    t.scene.draw(0.28);
+    expect(t.raw.deleteTexture.mock.calls).toEqual([[1]]);
     expect(t.raw.copyTexImage2D).toHaveBeenCalledTimes(2);
-    expect(t.raw.deleteTexture.mock.invocationCallOrder[0]).toBeLessThan(
-      t.raw.copyTexImage2D.mock.invocationCallOrder[1],
-    );
+    t.scene.dispose();
+    expect(t.raw.deleteTexture.mock.calls).toEqual([[1], [2]]);
+  });
+
+  it('releases both textures when the interrupted freeze fails', () => {
+    const t = started();
+    t.scene.update(look(mist));
+    t.scene.draw(0.05);
+    t.scene.draw(0.25);
+    t.raw.getError.mockReturnValueOnce(1282);
+    t.scene.update(look({ background: 'paper', colour: 'plum' }));
+    expect(() => t.scene.draw(0.28)).toThrow('WebGL error 1282');
+    expect(t.raw.deleteTexture.mock.calls).toEqual([[2], [1]]);
     t.scene.dispose();
     expect(t.raw.deleteTexture).toHaveBeenCalledTimes(2);
   });

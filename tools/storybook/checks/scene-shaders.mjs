@@ -14,9 +14,10 @@ async function checkTransition(page) {
       powerPreference: 'low-power',
     });
     if (!gl) throw new Error('No WebGL2 for the background transition');
-    const [first, next] = [
+    const [first, next, last] = [
       window.looks[0],
       window.looks.find((look) => look.background === 'star-trails'),
+      window.looks.find((look) => look.background === 'dunes'),
     ];
     const scene = window.createBackgroundScene(gl, { options: first, still: false });
     const pixels = () => {
@@ -36,21 +37,25 @@ async function checkTransition(page) {
       scene.draw(100);
       if (error(old, pixels()) > 0.1)
         throw new Error('The first transition frame does not match the outgoing scene');
-      scene.draw(100.35);
+      scene.draw(100.2);
       const blended = pixels();
       if (scene.settled() || error(old, blended) < 1)
         throw new Error('The outgoing frame did not blend over the new scene');
-      scene.draw(100.71);
+      scene.update({ options: last, still: false });
+      scene.draw(100.23);
+      if (error(blended, pixels()) > 0.1)
+        throw new Error('An interrupted transition does not match its last blended frame');
+      scene.draw(100.95);
       finished = pixels();
       if (!scene.settled() || error(blended, finished) < 1)
         throw new Error('The outgoing frame did not disappear after the transition');
     } finally {
       scene.dispose();
     }
-    const incoming = window.createBackgroundScene(gl, { options: next, still: false });
+    const incoming = window.createBackgroundScene(gl, { options: last, still: false });
     try {
       incoming.resize(canvas.width, canvas.height);
-      incoming.draw(100.71 - 100);
+      incoming.draw(100.95 - 100.23);
       if (error(finished, pixels()) > 0.1)
         throw new Error('The last transition frame does not match the incoming scene');
     } finally {
@@ -61,6 +66,7 @@ async function checkTransition(page) {
 }
 
 export async function checkSceneShaders(chromium) {
+  const started = performance.now();
   const browser = await chromium.launch({
     headless: true,
     channel: process.env.CONDUIT_CHROMIUM_CHANNEL,
@@ -71,6 +77,14 @@ export async function checkSceneShaders(chromium) {
     await loadBackgroundRenderer(page);
     await checkTransition(page);
     const looks = await page.evaluate(() => window.looks);
+    await page.evaluate(() => {
+      const checked = new Set();
+      for (const look of window.looks) {
+        if (checked.has(look.background)) continue;
+        window.checkBackgroundMotion(look);
+        checked.add(look.background);
+      }
+    });
     for (const options of looks) {
       const { name, renderer, png, width, height } = await page.evaluate(
         (look) => window.renderStill(look),
@@ -116,6 +130,9 @@ export async function checkSceneShaders(chromium) {
         throw new Error(`${name} differs from its still frame (${difference})`);
       console.log(`${name} drew with SwiftShader and matches its AVIF (${difference})`);
     }
+    console.log(
+      `SwiftShader checked transitions, 10 moving frames and 18 stills in ${((performance.now() - started) / 1000).toFixed(2)}s`,
+    );
   } finally {
     await browser.close();
   }

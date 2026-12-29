@@ -136,7 +136,7 @@ return c;}`,
 float ring(float r,float a,float w,float s,out float h){
 float q=r/w,i=floor(q);h=hash(vec2(i,s));float u=hash(vec2(s,i+7.)),n=1.+floor(r/210.+h*2.);
 float k=fract(a*n+u-P[0]*n),l=.2*n*(.75+.5*u);l=min(l,.86);
-float b=smoothstep(0.,.02*n,k)*smoothstep(l,l-.05*n,k)*(.45+.55*k/l),d=(q-i-.5+.075*(w-7.)*(u-.5))*w;
+float b=smoothstep(0.,.02*n,k)*(1.-smoothstep(l-.05*n,l,k))*(.45+.55*k/l),d=(q-i-.5+.075*(w-7.)*(u-.5))*w;
 b*=.8+.2*sin(P[1]*floor(8.+16.*u)+h*40.+a*60.);
 return b*exp(-d*d*.42)*(.12+.95*h*h*h*h);}
 vec3 scene(vec2 p,vec2 S){
@@ -176,6 +176,6 @@ vec2 q=p/300.,m=vec2(S.x*(.12+.2*sin(P[1])),S.y*(.04+.24*cos(P[2])));
 float v=field(q),u=field(q+vec2(-.07,-.12)),l=floor(v),k=v-l,e=max(fwidth(v),.001);
 float r=length((p-m)/vec2(S.x*.62,S.y*.85)),g=.42+.58*exp(-r*r*1.6);
 vec3 c=mix(sheet(l-1.,g,smoothstep(0.,1.,u-l)),sheet(l,g,smoothstep(0.,1.,u-l-1.)),smoothstep(0.,e*1.5,k));
-return c*(1.+.35*smoothstep(e*4.,e,k)*smoothstep(0.,e,k));}`,
+return c*(1.+.35*(1.-smoothstep(e,e*4.,k))*smoothstep(0.,e,k));}`,
   },
 };

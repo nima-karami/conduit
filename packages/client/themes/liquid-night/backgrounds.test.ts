@@ -40,6 +40,14 @@ describe.each(offered.map(({ id }) => id))('%s', (id) => {
     expect(Math.max(...used)).toBeLessThan(clocks.length);
     expect(used.length).toBeGreaterThan(0);
   });
+
+  it('orders constant smoothstep edges from low to high', () => {
+    const number = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
+    const edges = new RegExp(`\\bsmoothstep\\(\\s*(${number})\\s*,\\s*(${number})\\s*,`, 'g');
+    for (const [call, low, high] of shader.matchAll(edges)) {
+      expect(Number(low), call).toBeLessThan(Number(high));
+    }
+  });
 });
 
 describe('the still pictures', () => {
