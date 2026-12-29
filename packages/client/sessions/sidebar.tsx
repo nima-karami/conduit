@@ -335,14 +335,21 @@ export function Sidebar({
       ...sessions.map((session) => {
         const node = withParentElsewhere<AgentNode>(session, thisMachine);
         const listed = directoryById.get(session.id);
-        if (!listed) return node;
+        if (!listed) {
+          // The directory lists a new agent a little later, and drops one that ended.
+          const { machine: machineId } = split(session.id);
+          const at = machineId === null ? undefined : remoteOf?.(session.id);
+          if (machineId === null || !at) return node;
+          const { machine: machineName, offline = false } = at;
+          return { ...node, remote: { machineId, machineName, offline } };
+        }
         // Someone else's machine doesn't say which agent of yours is the parent. The Cloud does.
         const { remote, treeParentId } = listed;
         return { ...node, remote, ...(node.treeParentId === undefined && { treeParentId }) };
       }),
       ...(directoryAgents?.filter(({ id }) => !attached.has(id)) ?? []),
     ];
-  }, [sessions, directoryAgents, directoryById, thisMachine]);
+  }, [sessions, directoryAgents, directoryById, thisMachine, remoteOf]);
   const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const treeParentOf = (id: string) => {
     const node = nodesById.get(id);
@@ -1278,9 +1285,8 @@ export function Sidebar({
     const row = model.rows[f.id];
     if (!row) return null;
     const preview = directoryById.get(f.id);
-    const machineMark = preview?.remote
-      ? { name: preview.remote.machineName, form: preview.form }
-      : undefined;
+    const at = nodesById.get(f.id)?.remote;
+    const machineMark = at && { name: at.machineName, form: preview?.form };
     const person = preview?.person;
     if (!s) {
       if (!preview) return null;
@@ -1290,7 +1296,7 @@ export function Sidebar({
           key={preview.id}
           session={preview}
           machine={machineMark}
-          remoteOffline={preview.remote?.offline}
+          remoteOffline={at?.offline}
           person={person}
           row={row}
           icon={preview.icon}
@@ -1338,7 +1344,7 @@ export function Sidebar({
         machine={machineMark}
         person={person}
         remote={remoteOf?.(s.id)}
-        remoteOffline={preview?.remote?.offline}
+        remoteOffline={at?.offline}
         refusal={refusalsBySession?.[s.id]}
         onRefusal={onRefusalClick ? (latest) => onRefusalClick(s.id, latest) : undefined}
         row={row}

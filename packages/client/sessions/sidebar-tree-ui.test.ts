@@ -15,6 +15,7 @@ import {
 import type { Project, Session } from '../../workspace/types';
 import { projectAnnouncer } from '../project-announcer';
 import type { DirectoryAgent } from './directory-agents';
+import type { RemoteOf } from './session-access';
 import { Sidebar } from './sidebar';
 import type { RowMenuScope } from './sidebar-selection';
 import { type SidebarTreeContextValue, SidebarTreeProvider } from './sidebar-tree-state';
@@ -105,6 +106,7 @@ interface Setup {
   remote?: DirectoryAgent[];
   directoryAgents?: DirectoryAgent[];
   thisMachine?: string | null;
+  remoteOf?: RemoteOf;
   onSelectDirectory?: (id: string) => void;
   spaces?: Project[];
   agentsView?: Partial<AgentsView>;
@@ -194,6 +196,7 @@ async function render(s: Setup) {
         sessionsLoaded: s.sessionsLoaded,
         directoryAgents: [...remoteRows, ...(s.directoryAgents ?? [])],
         thisMachine: s.thisMachine,
+        remoteOf: s.remoteOf,
         onSelectDirectory: s.onSelectDirectory,
         onMoveSession: (id, projectId, text) =>
           projectAnnouncer.moveSession(id, projectId, text, () => {}),
@@ -1307,6 +1310,23 @@ it('keeps an opened agent of someone else under the parent that only the directo
   expect(rowEl(id).getAttribute('aria-level')).toBe(
     String(Number(rowEl('lead').getAttribute('aria-level')) + 1),
   );
+});
+
+it('names the computer of an agent that the directory does not list yet', async () => {
+  const id = `machine:${SUBAGENT_MACHINE}:worker`;
+  const menus: RowMenuScope[] = [];
+  await render({
+    sessions: [session('lead'), session(id)],
+    thisMachine: PARENT_MACHINE,
+    remoteOf: (of) =>
+      of === id ? { level: 'owner', machine: 'Tower', owner: 'Me', offline: true } : undefined,
+    onContextMenu: (_e, _s, scope) => menus.push(scope),
+  });
+  expect(q(`.session[data-sessionid="${id}"] [title*="Tower"]`)).not.toBeNull();
+  await act(async () =>
+    rowEl('lead').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
+  );
+  expect(menus[0]?.move?.targets).toEqual([{ id, name: `${id} · Tower` }]);
 });
 
 const dragOnto = async (from: string, onto: string) => {

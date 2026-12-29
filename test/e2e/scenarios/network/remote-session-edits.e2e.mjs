@@ -45,7 +45,7 @@ try {
     await page.locator(`.session[data-sessionid="machine:${remote}:${parentId}"]`).waitFor();
     await row.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Move under…', exact: true }).hover();
-    await page.getByRole('menuitem', { name: 'Remote parent', exact: true }).click();
+    await page.getByRole('menuitem', { name: `Remote parent · ${bName}`, exact: true }).click();
     assert(
       await pollUntil(
         async () =>
