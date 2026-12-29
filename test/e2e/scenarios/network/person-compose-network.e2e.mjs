@@ -180,7 +180,11 @@ async function receipts({ page, guest, cloud, peer, bName, owner, remote, direct
             .getByRole('listitem')
             .filter({ hasText: `Not sent to ${title}` })
             .waitFor({ timeout: 60000 });
-          assert.equal(await tab.locator('.bones').count(), 0, `${surface} still loads`);
+          assert.equal(
+            await tab.locator('.still-water__under').count(),
+            0,
+            `${surface} still loads`,
+          );
           await tab.screenshot({ path: join(evidence, `${surface}-refused-${id}.png`) });
         }
     },

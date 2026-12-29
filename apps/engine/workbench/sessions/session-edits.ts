@@ -6,15 +6,6 @@ import { RpcFault } from '../../transport/pipe';
 import { allowed } from '../config/config-part';
 import { type ClientPart, parsed, typeOf } from '../part';
 
-const setIcon = z.strictObject({
-  type: z.literal('setSessionIcon'),
-  id: z.string(),
-  icon: z
-    .string()
-    .max(64)
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
-    .nullable(),
-});
 const rename = z.strictObject({
   type: z.literal('rename'),
   id: z.string(),
@@ -162,10 +153,6 @@ export function createSessionEdits(
         ...(busy ? { busy } : {}),
       });
     else if (!ok) throw new RpcFault('invalid', 'The agent was not changed');
-  }
-  async function setSessionIcon(message: unknown) {
-    const { id, icon } = parsed(setIcon, message);
-    await edit(id, { op: 'setIconOverride', icon });
   }
   async function setName(message: unknown) {
     const { id, name, requestId } = parsed(rename, message);
@@ -337,7 +324,6 @@ export function createSessionEdits(
       if (type === 'session:addRoot' || type === 'session:removeRoot' || type === 'session:setHome')
         return setFolders(message);
       if (type === 'session:locateFolder') return locateFolder(message);
-      if (type === 'setSessionIcon') return setSessionIcon(message);
       return type === 'rename' ? setName(message) : null;
     },
     call: () => null,

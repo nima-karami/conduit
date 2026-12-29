@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import type {
   ProjectSetupRequest,
   ProjectSetupResult,

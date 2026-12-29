@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, waitFor } from 'storybook/test';
+import { fn } from 'storybook/test';
 import type { AgentRowModel } from '../../../../../packages/client/sessions/session-card';
 import { AgentRow } from '../../../../../packages/client/sessions/session-card';
 import { demoSessions, LONG_TEXT } from '../../../fixtures/base';
@@ -28,7 +28,7 @@ const meta = {
   args: {
     session: demoSessions[0],
     row,
-    icon: { type: 'kind', kind: 'codex' },
+    icon: 'codex',
     label: demoSessions[0].name,
     tooltip: demoSessions[0].name,
     now: Date.parse('2026-01-15T10:00:00Z'),
@@ -74,11 +74,3 @@ export const NotSharedYet: Story = {
   args: { waiting: { label: 'Not shared yet', onAsk: fn() } },
 };
 export const Renaming: Story = { args: { editing: true } };
-export const ChosenIcon: Story = {
-  args: { icon: { type: 'lucide', name: 'rocket' } },
-  play: async ({ canvasElement }) => {
-    await waitFor(() => expect(canvasElement.querySelector('svg.lucide-rocket')).toBeVisible(), {
-      timeout: 10_000,
-    });
-  },
-};

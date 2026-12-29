@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../components/loading-dom.testing';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeAll, describe, expect, it, vi } from 'vitest';

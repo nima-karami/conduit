@@ -223,12 +223,6 @@ describe('timed-message tokens', () => {
     expect(CSS).toMatch(/\.session-bar\s*\{[^}]*flex:\s*0 0 auto/);
   });
 
-  it('drops the bar animation when motion is reduced or off', () => {
-    expect(CSS).toMatch(
-      /:root:is\(\[data-motion="reduced"\], \[data-motion="off"\]\) \.session-bar__spin\s*\{[^}]*animation:\s*none/,
-    );
-  });
-
   it('keeps the bar boundary visible under forced colors', () => {
     expect(CSS).toMatch(
       /@media \(forced-colors: active\)[\s\S]{0,400}\.session-bar\s*\{[^}]*border-color:\s*CanvasText/,

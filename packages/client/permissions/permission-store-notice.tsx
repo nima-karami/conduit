@@ -1,5 +1,6 @@
 import type { PolicyEditResult } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useState } from 'react';
+import { IconWorking } from '../loading/loading';
 
 export interface PermissionStoreNoticeProps {
   saveError: string | null;
@@ -41,8 +42,15 @@ export function PermissionStoreNotice(props: PermissionStoreNoticeProps) {
       )}
       {props.backupWarning && <p>Permissions backup: {props.backupWarning}</p>}
       {failure && <p>{failure}</p>}
-      <button type="button" className="btn" disabled={pending || props.readOnly} onClick={retry}>
-        {pending ? 'Saving…' : 'Retry saving current rules'}
+      <button
+        type="button"
+        className="btn"
+        disabled={pending || props.readOnly}
+        aria-busy={pending || undefined}
+        onClick={retry}
+      >
+        {pending && <IconWorking size={14} />}
+        Retry saving current rules
       </button>
     </div>
   );

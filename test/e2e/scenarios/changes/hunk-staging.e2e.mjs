@@ -46,7 +46,7 @@ const waitForCard = (page, path) =>
   page.waitForFunction(
     (p) => {
       const card = document.querySelector(`.review .rcard[data-path="${p}"]`);
-      return !!card && !card.querySelector('.rcard__notice--loading');
+      return !!card && !card.querySelector('.rcard__body > .still-water[aria-busy="true"]');
     },
     path,
     { timeout: 15000 },

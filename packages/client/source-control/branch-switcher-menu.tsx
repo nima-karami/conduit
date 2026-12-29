@@ -8,6 +8,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { post, subscribe } from '../bridge';
 import { IconBranch, IconCheck } from '../icons';
+import { IconWorking } from '../loading/loading';
 import { useHoverGate } from '../overlays/hover-gate';
 import { focusOpened } from '../shell/dashboard-pointer-focus';
 import { acceptsRepoResult } from './branch-chip-model';
@@ -150,6 +151,7 @@ function SwitchableList({
 
       {!refs.loaded && (
         <div className="ctxmenu__item" aria-disabled>
+          <IconWorking size={14} />
           {STR.loading}
         </div>
       )}
@@ -174,6 +176,7 @@ function SwitchableList({
                   isActive ? ' ctxmenu__item--active' : ''
                 }`}
                 disabled={row.disabled}
+                aria-busy={(switching && pending === b) || undefined}
                 onPointerMove={(e) => {
                   if (hover.moved(e) && !row.current) setActiveIndex(idx);
                 }}
@@ -182,14 +185,16 @@ function SwitchableList({
                 }}
               >
                 <span className="ctxmenu__icon">
-                  <IconBranch size={13} />
+                  {switching && pending === b ? (
+                    <IconWorking size={13} />
+                  ) : (
+                    <IconBranch size={13} />
+                  )}
                 </span>
                 <span className="git-branch-menu__name" dir="ltr">
                   {b}
                 </span>
-                {switching && pending === b && (
-                  <span className="git-branch-menu__hint">{STR.switching}</span>
-                )}
+                {switching && pending === b && <span className="sr-only">{STR.switching}</span>}
                 {row.current && <IconCheck size={13} className="ctxmenu__check" />}
               </button>
             );

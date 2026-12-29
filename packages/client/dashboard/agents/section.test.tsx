@@ -4,6 +4,7 @@ import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { untilSaid } from '../../loading/said.testing';
 
 const h = vi.hoisted(() => ({
   posted: [] as WebviewToHost[],
@@ -183,10 +184,21 @@ const choice = (label: string) => {
   if (!found) throw new Error(`no choice ${label}`);
   return found;
 };
-const groupBy = async (label: string) => {
-  await click(named('Group', main()));
-  await click(choice(label));
+/** A choice under one heading of "Sort and group", which stays open for the next. */
+const viewBy = async (heading: 'Sort' | 'Group', label: string) => {
+  const button = named('Sort and group', main());
+  await click(button);
+  const section = [...document.querySelectorAll('.viewmenu__section')].find(
+    (el) => el.querySelector('.viewmenu__label')?.textContent === heading,
+  );
+  const found = [...(section?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])].find(
+    (el) => el.textContent?.startsWith(label),
+  );
+  if (!found) throw new Error(`no ${heading} ${label}`);
+  await click(found);
+  await click(button);
 };
+const groupBy = (label: string) => viewBy('Group', label);
 const fromMore = async (label: string) => {
   await click(named('More', main().querySelector('header') as HTMLElement));
   await click(menuItem(label));
@@ -286,7 +298,8 @@ describe('the Agents page', () => {
   it('shows skeleton rows first, then the first machine to add, then that there are no agents', async () => {
     const network = createFakeNetwork({ directory: null, status: 'loading' });
     await show(network);
-    expect(main().querySelector('[aria-label="Loading agents"]')).not.toBeNull();
+    expect(main().querySelector('[aria-busy="true"] .still-water__under')).not.toBeNull();
+    await untilSaid('Loading agents');
     const empty = { ...demoDirectory, sessions: [], spaces: [], machines: [] };
     await act(async () => network.set(empty, 'online'));
     await click(named('Add your first machine'));
@@ -396,7 +409,6 @@ describe('grouping', () => {
       '3',
       '4',
     ]);
-    expect(named('Group', main()).className).toContain('iconbtn--on');
     await click(named('shop', main()));
     expect(go).toHaveBeenLastCalledWith(SHOP);
   });
@@ -615,9 +627,18 @@ describe('keyboard', () => {
 });
 
 describe('search, filter and view', () => {
+  it('sorts from the header too, and the same choice again turns it round', async () => {
+    await show();
+    await viewBy('Sort', 'Agent');
+    const names = titles();
+    expect(names).toEqual([...names].sort((a, b) => String(a).localeCompare(String(b))));
+    await viewBy('Sort', 'Agent');
+    expect(titles()).toEqual(names.reverse());
+  });
+
   it('search narrows, and Clear filters brings everything back', async () => {
     await show();
-    await fromMore('Search');
+    await click(named('Search', main()));
     await type(named('Search Agents'), 'payment');
     expect(titles()).toEqual(['Payment tests']);
     await type(named('Search Agents'), 'zzz');
@@ -628,7 +649,7 @@ describe('search, filter and view', () => {
 
   it('each place keeps its own filter', async () => {
     await show();
-    await fromMore('Search');
+    await click(named('Search', main()));
     await type(named('Search Agents'), 'payment');
     await act(async () => goTo(SHOP));
     expect(titles()).toHaveLength(4);
@@ -1258,7 +1279,8 @@ describe('making and changing a space', () => {
     await click(named('Create'));
     expect(main().querySelector('h1')?.textContent).toBe('docs');
     expect(main().textContent).not.toContain('This space is gone');
-    expect(main().querySelector('[aria-label="Loading agents"]')).not.toBeNull();
+    expect(main().querySelector('[aria-busy="true"] .still-water__under')).not.toBeNull();
+    await untilSaid('Loading agents');
     await act(async () =>
       network.set({ ...demoDirectory, spaces: [...demoDirectory.spaces, made] }),
     );
@@ -1326,7 +1348,8 @@ describe('what the app opens for this page', () => {
     const network = createFakeNetwork();
     await show(network);
     await groupBy('Space');
-    await click(named('Share infra'));
+    await click(named('More for infra'));
+    await click(menuItem('Share'));
     await openMenu('Payment tests');
     await click(menuItem('Share'));
     await act(async () => goTo(SHOP));

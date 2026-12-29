@@ -13,6 +13,7 @@ import {
   type SpacesView,
 } from '../../workspace/sidebar-view';
 import type { Project, Session } from '../../workspace/types';
+import { untilSaid } from '../loading/said.testing';
 import { projectAnnouncer } from '../project-announcer';
 import type { DirectoryAgent } from './directory-agents';
 import { Sidebar } from './sidebar';
@@ -567,6 +568,14 @@ describe('a row that changes group keeps its node', () => {
   });
 });
 
+/** The first row of the Agents panel's ⋯ menu. */
+const searchAgents = async () => {
+  await click(q('button[aria-label^="Agents view options"]'));
+  const row = q<HTMLElement>('[role="menu"] [role="menuitem"]');
+  expect(row.textContent).toBe('Search agents');
+  await click(row);
+};
+
 describe('focus repair', () => {
   it('a row closed from its own menu hands focus to the nearest row', async () => {
     const onContextMenu = vi.fn((e: React.MouseEvent, _s: Session) => e.preventDefault());
@@ -591,10 +600,10 @@ describe('focus repair', () => {
   it('focus moved to a control outside the tree is never pulled back', async () => {
     await render({ sessions: family() });
     await act(async () => rowEl('l').focus());
-    const search = q<HTMLButtonElement>('button[aria-label="Search agents"]');
-    await act(async () => search.focus());
+    const button = q<HTMLButtonElement>('button[aria-label="New agent"]');
+    await act(async () => button.focus());
     await act(async () => setSessions(family().filter((s) => s.id !== 'l')));
-    expect(document.activeElement).toBe(search);
+    expect(document.activeElement).toBe(button);
   });
 });
 
@@ -682,18 +691,15 @@ describe('pins and groups', () => {
 describe('search', () => {
   it('Search agents reveals the filter; Escape clears, hides and returns focus', async () => {
     await render({ sessions: family() });
-    const search = q<HTMLButtonElement>('button[aria-label="Search agents"]');
-    expect(search.getAttribute('aria-expanded')).toBe('false');
     expect(q('input.sessbar__filter')).toBeNull();
-    await click(search);
+    await searchAgents();
+    expect(q('[role="menu"]')).toBeNull();
     const input = q<HTMLInputElement>('input.sessbar__filter');
     expect(input.getAttribute('aria-label')).toBe('Filter sessions');
     expect(document.activeElement).toBe(input);
-    expect(search.getAttribute('aria-expanded')).toBe('true');
-    expect(document.getElementById(search.getAttribute('aria-controls') ?? '')).not.toBeNull();
     await key(input, 'Escape');
     expect(q('input.sessbar__filter')).toBeNull();
-    expect(document.activeElement).toBe(search);
+    expect(document.activeElement).toBe(q('button[aria-label^="Agents view options"]'));
   });
 
   it('a filter request from the App reveals and focuses it', async () => {
@@ -704,7 +710,7 @@ describe('search', () => {
 
   it('matching filters before ancestry, and a miss offers Clear filters', async () => {
     await render({ sessions: family() });
-    await click(q('button[aria-label="Search agents"]'));
+    await searchAgents();
     const input = q<HTMLInputElement>('input.sessbar__filter');
     await act(async () => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -763,7 +769,7 @@ describe('states and ages', () => {
 
   it('hydrating shows a loading placeholder, not the first-run state', async () => {
     await render({ sessions: [], sessionsLoaded: false });
-    expect(document.body.textContent).toContain('Loading agents…');
+    await untilSaid('Loading agents…');
     expect(document.body.textContent).not.toContain('No agents yet');
   });
 
@@ -831,7 +837,6 @@ describe('panel ⋯ view menus', () => {
       const btn = q(`button[aria-label="${name}"]`);
       expect(btn.getAttribute('aria-expanded')).toBe('false');
       expect(btn.closest('.panel-head')).not.toBeNull();
-      expect(btn.closest('.sidebar__more')).not.toBeNull();
     }
     expect(q('.viewmenu__dot')).toBeNull();
   });
@@ -916,7 +921,7 @@ function remoteRow(sessionId: string, parent: string | null, o: { label?: string
       treeParentId: parent,
     }),
     remote: { machineId: 'm1', machineName: 'win-box', offline: false },
-    icon: { type: 'kind' as const, kind: 'claude' as const },
+    icon: 'claude' as const,
     harness: 'claude',
   };
 }
@@ -1000,7 +1005,7 @@ describe('linked agent rows', () => {
   it('searches by machine name and shows a remote-only list', async () => {
     await render({ sessions: [], remote: [remoteRow('r1', null)] });
     expect(treeOrder()).toEqual(['group:working', 'm1/r1']);
-    await click(q('[aria-label="Search agents"]'));
+    await searchAgents();
     const input = q<HTMLInputElement>('input');
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     await act(async () => {
@@ -1137,7 +1142,7 @@ it('uses the reported icon when filtering for Codex', async () => {
   const claude = remoteRow('review', null);
   await render({
     sessions: [],
-    remote: [{ ...codex, icon: { type: 'kind', kind: 'codex' }, harness: 'codex' }, claude],
+    remote: [{ ...codex, icon: 'codex', harness: 'codex' }, claude],
     agentsView: { kinds: ['codex'] },
   });
   expect(rowIds()).toEqual([codex.id]);
@@ -1171,7 +1176,7 @@ it('lists the only directory agent before attachment and keeps one row after it 
       {
         ...agent,
         remote: { machineId: 'other-machine', machineName: 'Workstation', offline: false },
-        icon: { type: 'kind', kind: 'codex' },
+        icon: 'codex',
         harness: 'codex',
         form: 'lite',
       },

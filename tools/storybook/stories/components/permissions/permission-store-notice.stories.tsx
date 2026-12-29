@@ -23,7 +23,9 @@ export const Retrying: Story = {
   args: { onRetry: fn<() => Promise<PolicyEditResult | null>>(() => new Promise(() => {})) },
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: 'Retry saving current rules' }));
-    await expect(canvas.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    const button = canvas.getByRole('button', { name: 'Retry saving current rules' });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-busy', 'true');
   },
 };
 export const RetryFailed: Story = {

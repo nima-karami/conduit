@@ -1,6 +1,7 @@
 import type { Session } from '@conduit/workspace/types';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Segmented } from '../components/segmented';
+import { Waiting } from '../loading/loading';
 import { type ConduitMcpApi, useConduitMcp } from '../messages/use-conduit-mcp';
 import { type ActivityScope, PermissionsActivity } from '../permissions/permissions-activity';
 import type { ActivityExceptionSource } from '../permissions/permissions-activity-why';
@@ -183,7 +184,9 @@ export function McpSection({
         {(tab === 'agents' || tab === 'grants') &&
           !policy &&
           !policyProblem &&
-          policyProblem !== '' && <p>Loading permissions…</p>}
+          policyProblem !== '' && (
+            <Waiting kind="settings" label="Loading permissions…" room={200} />
+          )}
         {tab === 'agents' && policy && (
           <PermissionsAssignments
             policy={policy}

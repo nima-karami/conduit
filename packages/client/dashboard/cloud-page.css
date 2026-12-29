@@ -26,15 +26,14 @@
   color: var(--amber);
   font-size: calc(13px * var(--font-scale));
 }
-/* Once everything is there, what waited for it has no box of its own. */
-.page-loading,
-.page-loading > .loading[data-phase="ready"],
-.page-loading > .loading[data-phase="ready"] > .loading__content {
-  display: contents;
-}
-/* While it is uncovered it spaces the panels as the page does. */
-.page-loading > .loading > .loading__content {
+/* While it arrives it spaces the panels as the page does. */
+.cloud-page > .still-water > .still-water__content {
   display: flex;
   flex-direction: column;
   gap: var(--gutter);
+}
+/* Once everything is there, what waited for it has no box of its own. */
+.cloud-page > .still-water:not(:has(> .still-water__under)),
+.cloud-page > .still-water:not(:has(> .still-water__under)) > .still-water__content {
+  display: contents;
 }

@@ -249,9 +249,8 @@ runScenario('files-follow-tab', async ({ page, log }) => {
   await expectRevealed(page, ['zz.txt'], 'F7 zz.txt tab');
   await waitRevealedInView(page, 'F7 precondition');
   await setScrollTop(page, 0);
-  // A narrow folder bar shows its actions on hover only.
-  await page.locator('.files__bar').first().hover();
-  await page.locator(`.files__bar button[aria-label="Refresh ${sectionLabel}"]`).click();
+  await page.locator('.files__bar-more').first().click();
+  await page.getByRole('menuitem', { name: `Refresh ${sectionLabel}`, exact: true }).click();
   await assertAbsentFor(
     page,
     1500,

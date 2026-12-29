@@ -102,13 +102,14 @@ async function coversThePage(page, nav, sections) {
   await openNavigation();
   await arrowTo(page, nav, 'Machines');
   const machines = await content(page, 'Machines');
-  await tabTo(page, machines.getByRole('button', { name: 'More', exact: true }), 'More');
-  await page.keyboard.press('Enter');
-  // Search ends the menu.
-  await page.keyboard.press('End');
+  await tabTo(page, machines.getByRole('button', { name: 'Search', exact: true }), 'Search');
   await page.keyboard.press('Enter');
   const field = machines.getByRole('textbox', { name: 'Search Machines', exact: true });
   await field.waitFor();
+  assert(
+    await field.evaluate((element) => element === document.activeElement),
+    'the opened search has the keyboard',
+  );
   await page.keyboard.type(AGENT);
   await machines.locator('.machine-row').nth(1).waitFor({ state: 'detached' });
   await openNavigation();

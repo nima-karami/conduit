@@ -127,12 +127,6 @@ try {
     (await page.textContent('.sidebar .emptystate__title')) === 'No agents yet',
     'first-run title',
   );
-  // The filter is no longer a standing row: it hides behind Search agents (spec §9).
-  const search = page.getByRole('button', { name: 'Search agents', exact: true });
-  assert(
-    (await search.getAttribute('aria-expanded')) === 'false',
-    'first run: Search agents is collapsed',
-  );
   assert(
     (await page.locator('.sessbar, input.sessbar__filter').count()) === 0,
     'first run shows no filter input',

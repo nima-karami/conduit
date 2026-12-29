@@ -72,6 +72,20 @@ export const webBuild = (out = 'out') => ({
 });
 const web = webBuild();
 
+// What the page's start screen runs while the app's code is on its way (./browser-client.mjs
+// builds the browser's).
+const startScreen = {
+  ...common,
+  plugins: [bundleBoundaries('client')],
+  entryPoints: {
+    start: 'packages/client/start/start-screen.ts',
+    'start-worker': 'packages/client/start/start-worker.ts',
+  },
+  outdir: 'out',
+  platform: 'browser',
+  format: 'iife',
+};
+
 // Our TS worker adds the type-definition and implementation methods Monaco doesn't expose.
 const monacoWorker = {
   ...common,
@@ -113,7 +127,9 @@ const indexHtml = `<!DOCTYPE html>
      the sheet) and pin every theme to one near-black. -->
 <style>html,body{margin:0;height:100vh;overflow:hidden;}</style>
 </head>
-<body><div id="root"></div><script src="./webview.js"></script></body>
+<body><div id="root"></div>
+<div id="start"><img src="./logo.png" width="132" height="132" alt="" decoding="sync"><p>Control your agents from anywhere</p></div>
+<script src="./start.js"></script><script src="./webview.js"></script></body>
 </html>`;
 
 export function writeHtml(out = 'out') {
@@ -134,7 +150,16 @@ const samePath = (a, b) =>
   process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 const invoked =
   !!process.argv[1] && samePath(resolve(process.argv[1]), fileURLToPath(import.meta.url));
-const all = [main, preload, web, monacoWorker, pdfWorker, contentSearchWorker, serverShell];
+const all = [
+  main,
+  preload,
+  web,
+  startScreen,
+  monacoWorker,
+  pdfWorker,
+  contentSearchWorker,
+  serverShell,
+];
 
 if (invoked && watch) {
   const ctxs = await Promise.all(all.map((c) => esbuild.context(c)));

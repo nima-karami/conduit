@@ -5,7 +5,7 @@ import {
   type LaunchRanking,
   MAX_CUSTOM_LAUNCHERS,
 } from '@conduit/workspace/launchers';
-import { iconForAgent, type ResolvedSessionIcon } from '@conduit/workspace/session-icon';
+import { iconForAgent, type SessionIconKind } from '@conduit/workspace/session-icon';
 import type { AgentDefinition } from '@conduit/workspace/types';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ProgramMark } from '../agent-marks/live-mark';
@@ -62,12 +62,10 @@ export function NewSessionAgent({
   const nameOf = (id: string) => agents.find((a) => a.id === id)?.label ?? cliName(id);
   const labelOf = (id: string) => (id === ranking.shellId ? 'Shell' : nameOf(id));
   const kindOf = (id: string) => launchers.find((l) => l.id === id)?.kind;
-  const iconOf = (id: string): ResolvedSessionIcon => ({
-    type: 'kind',
-    kind: elsewhere.includes(id)
+  const iconOf = (id: string): SessionIconKind =>
+    elsewhere.includes(id)
       ? (agentIconKindFromText(id) ?? 'terminal')
-      : iconForAgent(agents.find((a) => a.id === id)),
-  });
+      : iconForAgent(agents.find((a) => a.id === id));
   const top = [...ranking.row, ...(ranking.shellId ? [ranking.shellId] : [])];
   // Launchers the ranking doesn't know (an older host sends none) can still be the pick.
   const listed = new Set([...top, ...ranking.more]);
@@ -167,7 +165,7 @@ function AgentMenu({
   labelOf: (id: string) => string;
   titleOf: (id: string) => string;
   kindOf: (id: string) => LauncherKind | undefined;
-  iconOf: (id: string) => ResolvedSessionIcon;
+  iconOf: (id: string) => SessionIconKind;
   atCap: boolean;
   onClose: () => void;
   onPick: (id: string) => void;

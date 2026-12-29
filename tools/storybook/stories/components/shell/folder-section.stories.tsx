@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import type { ComponentProps } from 'react';
 import { expect, fn, userEvent } from 'storybook/test';
 import { FolderSection } from '../../../../../packages/client/files/folder-section';
 import { createTreeStore } from '../../../../../packages/client/prewarm/tree-store';
@@ -53,6 +54,7 @@ const meta = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
+type OpenMenu = ComponentProps<typeof FolderSection>['pane']['openFolderMenu'];
 export const Populated: Story = {
   play: async ({ canvas }) => expect(await canvas.findByText('catalogue.md')).toBeVisible(),
 };
@@ -69,9 +71,16 @@ export const SelectedFile: Story = {
   },
 };
 export const CreatingFile: Story = {
+  args: {
+    // The Files view draws the menu: its own story opens the real one.
+    pane: {
+      ...meta.args.pane,
+      openFolderMenu: fn<OpenMenu>((_folder, _at, [first]) => first?.onClick()),
+    },
+  },
   play: async ({ canvas }) => {
     // By keyboard: a story's pointer is not a real one, and the row draws its actions on hover.
-    (await canvas.findByRole('button', { name: 'New file at root of orchard' })).focus();
+    (await canvas.findByRole('button', { name: 'Folder actions for orchard' })).focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByRole('textbox')).toHaveFocus();
   },

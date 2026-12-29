@@ -1,3 +1,4 @@
+import '../components/loading-dom.testing';
 import type { AttentionEntry } from '@conduit/workspace/attention';
 import type { PendingLibraryChange } from '@conduit/workspace/network/pending-library-changes';
 // @vitest-environment jsdom
@@ -264,14 +265,14 @@ it('opens before the list is here, and gives it the keyboard when it comes', asy
   await act(async () => bell().click());
   expect(document.querySelector('.needs-list')).toBeNull();
   expect(document.activeElement).toBe(list());
-  expect(list()?.getAttribute('aria-busy')).toBe('true');
+  expect(list()?.querySelector('.still-water[aria-busy="true"]')).not.toBeNull();
   await act(async () => {
     const loaded = import('./needs-you-list');
     listCode.resolve();
     await loaded;
   });
   await vi.waitFor(() => expect(document.activeElement).toBe(q('.needs-list')));
-  await vi.waitFor(() => expect(list()?.getAttribute('aria-busy')).toBe('false'));
+  await vi.waitFor(() => expect(list()?.querySelector('[aria-busy="true"]')).toBeNull());
 });
 
 it('has the list ready before it is opened, once the page has nothing else to do', async () => {

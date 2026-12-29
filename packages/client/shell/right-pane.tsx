@@ -1,17 +1,19 @@
 import type { Directory } from '@conduit/protocol/network/directory';
 import type { Handle } from '@conduit/workspace/conduit-mcp/types';
+import { split } from '@conduit/workspace/contracts/machine-id';
 import type { ChangeKind, RepoChanges } from '@conduit/workspace/protocol';
 import type { SpaceSelection } from '@conduit/workspace/sidebar-state';
 import type { Session } from '@conduit/workspace/types';
 import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { MenuState } from '../components/context-menu';
+import { useMenuButton } from '../components/menu-button';
 import type { OpenMode } from '../editor/docs';
 import type { DeleteOutcome } from '../files/delete-confirm';
 import { FilesView, type FilesViewHandle } from '../files/files-view';
 import type { FsOp } from '../files/fs-undo';
 import type { HtmlView } from '../html/html-view-store';
-import { IconSearch } from '../icons';
+import { IconMore, IconPlus, IconRefresh } from '../icons';
 import { changesLoad, useLoad } from '../load-times';
 import { networkComposeTargets } from '../messages/conduit-mcp-view-model';
 import { MessagesPane } from '../messages/messages-pane';
@@ -29,7 +31,6 @@ import type { FolderSectionModel } from '../sessions/session-sections';
 import { ChangesView, type ChangesViewProps } from '../source-control/changes-view';
 import type { ChangesModel } from '../source-control/changes-view-model';
 import { CHROME_STR } from './chrome-strings';
-import { isMouseClick } from './dashboard-pointer-focus';
 import { type MoveGrip, panelMoveDragProps } from './panel-move-grip';
 import type { NetworkStore } from './seams';
 import { useMarked } from './use-marked';
@@ -174,6 +175,8 @@ export function RightPane({
             !mcp.state.sessions[personTarget.session]?.handle,
         )
       : undefined;
+  const machineId = sessionId === undefined ? null : split(sessionId).machine;
+  const machine = messageDirectory?.machines.find(({ id }) => id === machineId);
   const [personMail] = useState(createPersonMailStatus);
   const mailReceipts = useSyncExternalStore(personMail.subscribe, personMail.snapshot);
   useEffect(
@@ -206,19 +209,30 @@ export function RightPane({
 
   // Held here so the field is still out after a visit to another view.
   const [searchOpen, setSearchOpen] = useState(false);
-  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const filesMenu = useMenuButton(() => [
+    {
+      label: CHROME_STR.searchInFiles,
+      onClick: (by) => {
+        flushSync(() => setSearchOpen(true));
+        searchPaneRef.current?.focusInput(by?.byMouse);
+      },
+    },
+  ]);
+  const newInFiles = useMenuButton(() => {
+    const files = filesPaneRef.current;
+    const create = files?.create;
+    return [
+      { label: CHROME_STR.newFile, disabled: !create, onClick: () => create?.('file') },
+      { label: CHROME_STR.newFolder, disabled: !create, onClick: () => create?.('dir') },
+      ...(files?.attach
+        ? [{ label: CHROME_STR.attachDirectory, separatorBefore: true, onClick: files.attach }]
+        : []),
+    ];
+  });
   const closeSearch = () => {
     searchPaneRef.current?.clear();
     setSearchOpen(false);
-    searchButtonRef.current?.focus();
-  };
-  const toggleSearch = (click: { detail: number }) => {
-    if (searchOpen) {
-      closeSearch();
-      return;
-    }
-    flushSync(() => setSearchOpen(true));
-    searchPaneRef.current?.focusInput(isMouseClick(click));
+    filesMenu.trigger.current?.focus();
   };
 
   useImperativeHandle(
@@ -277,16 +291,34 @@ export function RightPane({
           {tab === 'files' && sessionId !== undefined && (
             <span className="panel-head__actions">
               <button
-                ref={searchButtonRef}
                 type="button"
                 className="iconbtn iconbtn--sm"
-                title={CHROME_STR.searchInFiles}
-                aria-label={CHROME_STR.searchInFiles}
-                aria-expanded={searchOpen}
-                onClick={toggleSearch}
+                title={CHROME_STR.refreshFiles}
+                aria-label={CHROME_STR.refreshFiles}
+                onClick={() => filesPaneRef.current?.refresh()}
               >
-                <IconSearch size={14} />
+                <IconRefresh size={15} />
               </button>
+              <button
+                {...newInFiles.pressed}
+                type="button"
+                className="iconbtn iconbtn--sm"
+                title={CHROME_STR.newInFiles}
+                aria-label={CHROME_STR.newInFiles}
+              >
+                <IconPlus size={15} />
+              </button>
+              {newInFiles.menu}
+              <button
+                {...filesMenu.pressed}
+                type="button"
+                className="iconbtn iconbtn--sm"
+                title={CHROME_STR.filesMenu}
+                aria-label={CHROME_STR.filesMenu}
+              >
+                <IconMore size={15} />
+              </button>
+              {filesMenu.menu}
             </span>
           )}
         </div>
@@ -309,6 +341,9 @@ export function RightPane({
           spaceName={sidebarSpaceName}
           selectedAgentHandle={selectedAgentHandle}
           filterHandle={messagesFilterHandle}
+          offlineMachine={
+            machine && 'online' in machine && !machine.online ? machine.name : undefined
+          }
           onFilterHandleChange={onMessagesFilterHandleChange}
           onOpenSettings={onOpenSettings}
           initialThreadId={messagesNav.threadId}

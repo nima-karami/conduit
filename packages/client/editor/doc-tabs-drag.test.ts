@@ -44,7 +44,7 @@ async function render() {
         activeId: null,
         previewIds: new Set<string>(),
         terminalLabel: 'Terminal',
-        terminalIcon: { type: 'lucide', name: 'terminal' },
+        terminalIcon: 'terminal',
         onSelect: () => {},
         onClose: () => {},
         onReorder,

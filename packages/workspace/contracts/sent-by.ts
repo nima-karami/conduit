@@ -100,7 +100,6 @@ const SENT_BY: { readonly [T in WebviewToHost['type']]: 'app' | 'person' | 'here
   'timer:test': 'here',
   'git:resolveRange': 'person',
   rename: 'person',
-  setSessionIcon: 'person',
   relaunch: 'person',
   kill: 'person',
   duplicate: 'person',

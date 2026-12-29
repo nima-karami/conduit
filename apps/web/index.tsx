@@ -27,6 +27,16 @@ const loadPeer = () =>
   );
 /** Asked for now, so it downloads while the account is checked. A failure is told where it is used. */
 void loadPeer().catch(() => {});
+/** Under the start screen's logo, in the tagline's place; on the page, once that has gone. */
+function tell(element: HTMLElement, text: string) {
+  const line = document.querySelector('#start p');
+  if (!line) {
+    element.textContent = text;
+    return;
+  }
+  line.setAttribute('role', 'status');
+  line.textContent = text;
+}
 async function start(element: HTMLElement) {
   const client = await connectWhenAvailable(
     () =>
@@ -38,7 +48,7 @@ async function start(element: HTMLElement) {
         install: installTransport,
       }),
     () => {
-      element.textContent = 'Conduit could not reach the Cloud. Trying again…';
+      tell(element, 'Conduit could not reach the Cloud. Trying again…');
     },
   );
   const notifications = createBrowserNotifications(
@@ -115,5 +125,6 @@ async function start(element: HTMLElement) {
 const element = document.getElementById('root');
 if (!element) throw Error('Missing root element');
 void start(element).catch(() => {
-  element.textContent = 'Conduit could not connect. Check your connection and reload this page.';
+  document.getElementById('start')?.dispatchEvent(new Event('still'));
+  tell(element, 'Conduit could not connect. Check your connection and reload this page.');
 });
