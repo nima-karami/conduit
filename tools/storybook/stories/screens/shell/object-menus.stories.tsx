@@ -88,7 +88,6 @@ export const SessionRow = screenStory('object-menus/session-row', {
       const copy = names.indexOf('Copy home path');
       await expect(names.slice(rename, copy)).toEqual([
         'Rename',
-        'Set icon…',
         'Duplicate agent',
         'Move to space…',
         'Move to new window',

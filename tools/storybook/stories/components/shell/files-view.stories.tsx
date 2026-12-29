@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent } from 'storybook/test';
+import { expect, fn, screen, userEvent } from 'storybook/test';
 import { FilesView } from '../../../../../packages/client/files/files-view';
 import { createTreeStore } from '../../../../../packages/client/prewarm/tree-store';
 import { LONG_TEXT } from '../../../fixtures/base';
@@ -43,6 +43,16 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Populated: Story = {
   play: async ({ canvas }) => expect(await canvas.findByText('catalogue.md')).toBeVisible(),
+};
+export const CreatingFile: Story = {
+  play: async ({ canvas }) => {
+    // By keyboard: a story's pointer is not a real one, and the row draws its actions on hover.
+    (await canvas.findByRole('button', { name: 'Folder actions for orchard' })).focus();
+    await userEvent.keyboard('{Enter}');
+    await screen.findByRole('menuitem', { name: 'New file at root of orchard' });
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('textbox')).toHaveFocus();
+  },
 };
 export const Empty: Story = { parameters: { host: filesHost([]) } };
 export const WaitingForDirectory: Story = {
