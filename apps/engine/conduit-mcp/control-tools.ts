@@ -210,6 +210,11 @@ export interface ControlCallContext {
   deadlineMs?: number;
   /** close_session from an agent here: what it leads, and what other machines have to do. */
   close?: CloseHelp;
+  /**
+   * The session is somewhere below the caller, so closing it doesn't count against the limit. It says nothing about
+   * whether the caller may: `close` and `reach` do.
+   */
+  isBelow?(sessionId: string): boolean;
 }
 export interface ControlHandlers {
   prepareOpenSession(
@@ -233,6 +238,8 @@ export interface ControlHandlers {
     tool: ControlTool,
     caller: Caller,
     check: (who: CallWho) => Promise<CheckResult<T>>,
+    /** Nothing is reserved. A list then spends one token for each target that counts. */
+    uncounted?: boolean,
   ): Promise<Result<Prepared<T>>>;
 }
 
@@ -437,6 +444,12 @@ class Window {
     while (this.times.length && now - this.times[0] >= RATE_WINDOW_MS) this.times.shift();
     return this.times.length;
   }
+  /** In words, for when `max` is reached: until so many have left that one more fits. */
+  wait(now: number, max: number): string {
+    const left = this.times[this.times.length - max] + RATE_WINDOW_MS - now;
+    const seconds = Math.max(1, Math.ceil(left / 1000));
+    return `try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+  }
   add(t: number): void {
     this.times.push(t);
   }
@@ -458,6 +471,7 @@ interface Token {
   refund(): void;
   keep(): void;
 }
+const NO_TOKEN: Token = { refund() {}, keep() {} };
 /** spend() takes one more token from the call's budget, for a list call's further targets. */
 export type CallerPlace =
   | { sessionId: string; home: string; remote?: undefined }
@@ -553,9 +567,15 @@ class Budget {
       this.perCaller.set(handle, mine);
     }
     if (mine.count(now) >= this.perCallerMax)
-      return fail('rate_limited', `more than ${this.perCallerMax} ${this.what} in a minute`);
+      return fail(
+        'rate_limited',
+        `more than ${this.perCallerMax} ${this.what} in a minute; ${mine.wait(now, this.perCallerMax)}`,
+      );
     if (this.globalMax !== null && this.global.count(now) >= this.globalMax)
-      return fail('rate_limited', `too many ${this.what} in Conduit this minute`);
+      return fail(
+        'rate_limited',
+        `too many ${this.what} in Conduit this minute; ${this.global.wait(now, this.globalMax)}`,
+      );
     mine.add(now);
     this.global.add(now);
     const w = mine;
@@ -656,8 +676,9 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
     tool: ControlTool,
     caller: Caller,
     check: (who: CallWho) => Promise<CheckResult<T>>,
+    uncounted = false,
   ): Promise<Result<Prepared<T>>> {
-    const token = reserve(tool, caller);
+    const token = uncounted ? NO_TOKEN : reserve(tool, caller);
     if (isFail(token)) return token;
     let handed = false;
     try {
