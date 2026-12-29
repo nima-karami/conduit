@@ -42,6 +42,7 @@ import type {
 import type { ResolveConversationResume } from './contracts/agent-identity';
 import type { DisplayFacts } from './contracts/frames';
 import type { LibraryUiState } from './contracts/library';
+import type { LoadTimes } from './contracts/load-times';
 import type { MenuCommand, MenuState } from './contracts/mac-shell';
 import type { ConfigArea } from './contracts/machine-config';
 import type { CodexPostureView } from './contracts/native-launch';
@@ -558,6 +559,7 @@ export type HostToWebview =
       full: boolean;
       /** Keyed by RepoInfo.root. */
       repos: Record<string, RepoSnapshot | { removed: true }>;
+      times?: LoadTimes;
     }
   | { type: 'error'; message: string }
   | { type: 'session:attachTimedOut'; sessionId: string; message: string }
@@ -575,11 +577,18 @@ export type HostToWebview =
   | { type: 'term:data'; sessionId: string; data: string; replay?: ReplayRun[] }
   | { type: 'term:exit'; sessionId: string; code: number }
   /** `error`: the folder could not be asked for, which says nothing about what is in it. `unread`: it was, and can't be read. */
-  | { type: 'dirEntries'; path: string; entries: DirEntryDTO[]; error?: string; unread?: true }
-  | { type: 'fileContent'; doc: FileContentDTO; requestId?: number }
+  | {
+      type: 'dirEntries';
+      path: string;
+      entries: DirEntryDTO[];
+      error?: string;
+      unread?: true;
+      times?: LoadTimes;
+    }
+  | { type: 'fileContent'; doc: FileContentDTO; requestId?: number; times?: LoadTimes }
   // `base`/`side` echo the request so the renderer can key its cache per scope — a Staged
   // read and the diff tab's HEAD→worktree read are two different diffs of one path.
-  | ({ type: 'fileDiff'; doc: FileDiffDTO; maxBytes?: number } & DiffScope)
+  | ({ type: 'fileDiff'; doc: FileDiffDTO; maxBytes?: number; times?: LoadTimes } & DiffScope)
   // A whole commit's per-file diffs in one reply (sha-tagged), so several open
   // commit/commit-diff tabs can't cross-attribute streamed files and no settle-timer
   // guess is needed. `files` is the complete set for `sha` (empty = no file changes).
@@ -1051,8 +1060,16 @@ export type HostToWebview =
         /** This build can never update itself; `message` says why and what to do. */
         | 'unsupported'
         /** macOS rejected the downloaded update's signature; the installed version is untouched. */
-        | 'refused';
+        | 'refused'
+        /** The setting is Preview, and none was ever published. */
+        | 'no-preview'
+        /** The setting is Stable on an installed Preview, which stays: nothing is offered. */
+        | 'preview-kept';
       version?: string;
+      /** A newer Preview that lacks this system's files. */
+      notReady?: string;
+      /** macOS already has this version and installs it on quit, though the setting changed since. */
+      willInstall?: string;
       releaseNotes?: string;
       percent?: number;
       message?: string;
@@ -1188,6 +1205,8 @@ export type WebviewToHost =
       level?: LogLevel;
       scope?: string;
       data?: Record<string, unknown>;
+      /** Of the work this line is about, when another program did it. */
+      traceId?: string;
     }
   // Open the host logs folder in the OS file manager (shell.openPath).
   | { type: 'revealLogs' }

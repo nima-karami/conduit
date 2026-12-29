@@ -25,7 +25,7 @@ const electronUpdater = vi.hoisted(() => {
   return new EventEmitter();
 });
 vi.mock('electron', () => ({
-  app: { isPackaged: true },
+  app: { isPackaged: true, getVersion: () => '0.84.0' },
   autoUpdater: electronUpdater,
   shell: { openPath: updater.openPath },
 }));

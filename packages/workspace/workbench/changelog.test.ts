@@ -95,6 +95,13 @@ describe('changelogEntries', () => {
   });
 });
 
+it('finds the notes of a Preview under Unreleased', () => {
+  const md = '## [Unreleased]\n\n- Next\n\n## [1.0.0] — 2026-01-01\n\n- Now';
+  expect(changelogSection(md, '1.1.0-preview.4')).toBe('- Next');
+  expect(changelogSection(md, '1.0.0')).toBe('- Now');
+  expect(changelogSection(md, '1.1.0-beta.1')).toBeNull();
+});
+
 describe('defaultEntryIndex', () => {
   const entries = changelogEntries('## [2.0.0] — 2026-01-02\nA\n## [1.0.0] — 2026-01-01\nB');
   it('selects the installed version', () => expect(defaultEntryIndex(entries, '1.0.0')).toBe(1));

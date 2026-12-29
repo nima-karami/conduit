@@ -92,7 +92,11 @@ export function createProjectPart(
     /** The sessions this client may see, as they are now. */
     views(): SessionView[];
     /** For what is made for this client alone, so nobody has to check it. */
-    later(make: () => HostToWebview | null, type: HostToWebview['type']): void;
+    later(
+      make: () => HostToWebview | null,
+      type: HostToWebview['type'],
+      about?: HostToWebview,
+    ): void;
     /** Tells every client about these marks. */
     marked(repos: Marks): void;
     reviewOwner(): boolean;
@@ -146,7 +150,7 @@ export function createProjectPart(
       telling = telling.then(() => d.emit(message));
     }
     // It names no session or folder, so a check couldn't tell whose it is.
-    else if (message.type === 'fileIndexChanged') d.later(() => message, message.type);
+    else if (message.type === 'fileIndexChanged') d.later(() => message, message.type, message);
     else d.emit(message);
   }
 

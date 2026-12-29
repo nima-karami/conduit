@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { closed, listen, online, settle, until } from '../../test-support/network/peer-tests';
+import {
+  createTestCloud,
+  type TestCloud,
+  type TestDevice,
+} from '../../test-support/network/test-cloud';
+import type { Channel } from './channel';
+
+let cloud: TestCloud;
+let laptop: TestDevice;
+let engine: TestDevice;
+beforeEach(async () => {
+  cloud = await createTestCloud();
+  const { id } = cloud.person('Ana');
+  laptop = await cloud.device(id, 'client');
+  engine = await cloud.device(id, 'engine');
+});
+afterEach(() => cloud.close());
+
+/** Two windows and two terminals that are open and have said hello. */
+async function mixed() {
+  const client = cloud.connect(laptop);
+  const host = cloud.connect(engine);
+  const order: string[] = [];
+  const accepted = listen(host, async (body) => {
+    if (body !== 'hello') order.push(body);
+  });
+  await online(client, host);
+  const open = async (kind: 'rpc' | 'terminal', name: string) => {
+    const channel = await client.open(engine.id, kind, name);
+    await channel.send('hello');
+    return channel;
+  };
+  const reopen = async () => ({
+    a: await open('rpc', 'workbench'),
+    b: await open('rpc', 'workbench'),
+    loud: await open('terminal', 'loud'),
+    quiet: await open('terminal', 'quiet'),
+  });
+  return { client, host, order, accepted, reopen, ...(await reopen()) };
+}
+const say = (channel: Channel, body: string, first?: boolean) =>
+  channel.send(body, first).then(
+    () => 'arrived',
+    (error) => error.code,
+  );
+const numbers = (name: string, count: number) =>
+  Array.from({ length: count }, (_, i) => `${name}${i}`);
+const of = (order: string[], name: string) => order.filter((body) => body.startsWith(name));
+
+it('sends what a person waits for before what only waited longer', async () => {
+  const { a, b, loud, quiet, order } = await mixed();
+  const relay = cloud.stallRelay(laptop.id);
+  // Two places stay free for terminals.
+  const under = numbers('under', 6).map((body, i) => say([a, b][i % 2], body));
+  await until(() => relay.waiting() === 6);
+  const rest = [
+    ...numbers('a', 3).map((body) => say(a, body)),
+    say(b, 'b0'),
+    say(b, 'clicked', true),
+    ...numbers('loud', 3).map((body) => say(loud, body)),
+    say(quiet, 'quiet0'),
+  ];
+  relay.end();
+  await Promise.all([...under, ...rest]);
+  const after = order.filter((body) => !body.startsWith('under'));
+  expect(after.slice(0, 4).sort()).toEqual(['loud0', 'loud1', 'loud2', 'quiet0']);
+  expect(after.indexOf('quiet0')).toBeLessThan(2);
+  expect(after.slice(4)).toEqual(['b0', 'clicked', 'a0', 'a1', 'a2']);
+});
+
+it('delivers what a channel sent before it closed, and leaves the others alone', async () => {
+  const { a, b, order, accepted } = await mixed();
+  const there = closed(accepted[0].channel);
+  const relay = cloud.stallRelay(laptop.id);
+  const sent = [
+    ...numbers('b', 12).map((body) => say(b, body)),
+    ...numbers('a', 4).map((body) => say(a, body)),
+  ];
+  await until(() => relay.waiting() === 6);
+  a.close();
+  relay.end();
+  expect(await there).toBeNull();
+  await Promise.all(sent);
+  expect(of(order, 'a')).toEqual(numbers('a', 4));
+  expect(of(order, 'b')).toEqual(numbers('b', 12));
+});
+
+it.each(['a refusal', 'a lost connection'])(
+  'sends nothing of before again after %s, and works in order',
+  async (what) => {
+    const { client, host, a, b, loud, order, reopen } = await mixed();
+    const relay = cloud.stallRelay(laptop.id);
+    const old = [a, b, loud].flatMap((channel, i) =>
+      numbers(`old${i}-`, 6).map((body) => say(channel, body, i === 1)),
+    );
+    await until(() => relay.waiting() >= 6);
+    if (what === 'a refusal') cloud.goOffline(engine.id);
+    else cloud.setAvailable(false);
+    expect(new Set(await Promise.all(old))).toEqual(new Set(['machine_offline']));
+    relay.end();
+    cloud.goOnline(engine.id);
+    cloud.setAvailable(true);
+    await settle(50);
+    await online(client, host);
+    const next = await reopen();
+    const heard = order.length;
+    await Promise.all([
+      ...numbers('a', 10).map((body) => say(next.a, body)),
+      ...numbers('b', 10).map((body) => say(next.b, body, true)),
+      ...numbers('loud', 10).map((body) => say(next.loud, body)),
+    ]);
+    const after = order.slice(heard);
+    expect(after).toHaveLength(30);
+    for (const name of ['a', 'b', 'loud']) expect(of(after, name)).toEqual(numbers(name, 10));
+  },
+);
+
+it('lets terminals that never stop hold back neither their own windows nor another device', async () => {
+  const { client, a, loud, quiet, order } = await mixed();
+  const second = await cloud.device(laptop.person, 'engine');
+  const host = cloud.connect(second);
+  const there = listen(host);
+  await online(host);
+  const elsewhere = await client.open(second.id, 'rpc', 'workbench');
+  const relay = cloud.stallRelay(laptop.id);
+  let going = true;
+  // More than there are places, whatever has just arrived.
+  const endless = [loud, quiet].flatMap((channel) =>
+    Array.from({ length: 12 }, async () => {
+      while (going) if ((await say(channel, 'printed')) !== 'arrived') return;
+    }),
+  );
+  await until(() => relay.waiting() === 8);
+  const sent = [say(a, 'a'), say(elsewhere, 'b')];
+  const left = { a: 0, b: 0 };
+  for (let step = 1; step <= 60; step++) {
+    relay.next();
+    // Counted in frames: a busy computer may need long to send the one that takes the free place.
+    await until(() => relay.waiting() === 8);
+    if (order.includes('a')) left.a ||= step;
+    if (there[0]?.got.includes('b')) left.b ||= step;
+  }
+  going = false;
+  relay.end();
+  await Promise.all([...endless, ...sent]);
+  expect(left.a).toBeGreaterThan(0);
+  expect(left.a).toBeLessThanOrEqual(24);
+  expect(left.b).toBeGreaterThan(0);
+  expect(left.b).toBeLessThanOrEqual(24);
+});
+
+it('opens a window and a terminal on a busy link, and both work', async () => {
+  const { client, a, order } = await mixed();
+  const relay = cloud.stallRelay(laptop.id);
+  const busy = numbers('busy', 8).map((body) => say(a, body));
+  await until(() => relay.waiting() === 6);
+  const window = await client.open(engine.id, 'rpc', 'workbench');
+  const terminal = await client.open(engine.id, 'terminal', 'new');
+  const sent = [say(window, 'window'), say(terminal, 'terminal')];
+  relay.end();
+  expect(await Promise.all([...busy, ...sent])).toEqual(Array(10).fill('arrived'));
+  expect(order).toEqual(expect.arrayContaining(['window', 'terminal']));
+});
+
+it('sends the last message of a terminal and its close, though more came from the other side', async () => {
+  const { loud, quiet, accepted, order } = await mixed();
+  const there = accepted.find(({ channel }) => channel.name === 'quiet');
+  const ended = there && closed(there.channel);
+  const relay = cloud.stallRelay(laptop.id);
+  // They take every place, so what follows waits here.
+  const printed = numbers('loud', 8).map((body) => say(loud, body));
+  await until(() => relay.waiting() === 8);
+  void say(quiet, 'exit');
+  quiet.close();
+  void there?.channel.send('late').catch(() => {});
+  await settle(100);
+  relay.end();
+  expect(await ended).toBeNull();
+  await Promise.all(printed);
+  expect(order).toContain('exit');
+});
+
+it('sends nothing more on a channel once the other side has closed it', async () => {
+  const { a, accepted } = await mixed();
+  const { channel } = accepted[0];
+  const ended = closed(channel);
+  const relay = cloud.stallRelay(engine.id);
+  const sent = numbers('late', 8).map((body) => say(channel, body));
+  await until(() => relay.waiting() === 6);
+  a.close();
+  await ended;
+  for (let i = 0; i < 6; i++) relay.next();
+  await settle(100);
+  expect(relay.waiting()).toBe(0);
+  relay.end();
+  await Promise.all(sent);
+});
+
+it('keeps all its places when asking what may still be sent fails', async () => {
+  const { accepted, order, reopen } = await mixed();
+  let next = await reopen();
+  // More often than there are places.
+  for (let i = 0; i < 9; i++) {
+    const channel = accepted.findLast((one) => one.channel.name === 'workbench')?.channel;
+    if (!channel) throw new Error('Nothing was opened');
+    const relay = cloud.stallRelay(engine.id);
+    const sent = numbers('last', 8).map((body) => say(channel, body));
+    await until(() => relay.waiting() === 6);
+    let asked = false;
+    channel.mayStillSend(() => {
+      asked = true;
+      throw new Error('the check failed');
+    });
+    channel.close();
+    relay.end();
+    await until(() => asked);
+    await Promise.all(sent);
+    next = await reopen();
+  }
+  expect(await say(next.a, 'works')).toBe('arrived');
+  expect(order).toContain('works');
+});

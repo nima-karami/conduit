@@ -14,12 +14,18 @@ import { isHosted, logToHost } from './bridge';
 
 type Level = 'error' | 'warn' | 'info' | 'debug' | 'trace';
 
-function emit(level: Level, scope: string, message: string, data?: Record<string, unknown>): void {
+function emit(
+  level: Level,
+  scope: string,
+  message: string,
+  data?: Record<string, unknown>,
+  traceId?: string,
+): void {
   try {
     if (isHosted) {
       // An `Error` can't cross to the app, so it is described here, once for every caller.
       const sent = data && 'error' in data ? { ...data, error: describeError(data.error) } : data;
-      logToHost(message, { level, scope, data: sent });
+      logToHost(message, { level, scope, data: sent, ...(traceId && { traceId }) });
       return;
     }
     const fn = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
@@ -32,10 +38,10 @@ function emit(level: Level, scope: string, message: string, data?: Record<string
 export const log = {
   error: (scope: string, message: string, data?: Record<string, unknown>) =>
     emit('error', scope, message, data),
-  warn: (scope: string, message: string, data?: Record<string, unknown>) =>
-    emit('warn', scope, message, data),
-  info: (scope: string, message: string, data?: Record<string, unknown>) =>
-    emit('info', scope, message, data),
+  warn: (scope: string, message: string, data?: Record<string, unknown>, traceId?: string) =>
+    emit('warn', scope, message, data, traceId),
+  info: (scope: string, message: string, data?: Record<string, unknown>, traceId?: string) =>
+    emit('info', scope, message, data, traceId),
   debug: (scope: string, message: string, data?: Record<string, unknown>) =>
     emit('debug', scope, message, data),
   trace: (scope: string, message: string, data?: Record<string, unknown>) =>

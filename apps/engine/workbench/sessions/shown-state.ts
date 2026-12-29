@@ -79,7 +79,8 @@ export function shownSessions(all: Shown, viewer: Viewer) {
       shown.treeParentId = treeParentId;
     const next = pendingParent?.parentId;
     if (pendingParent && (files === 'owner' || next === null || (next && seen.has(next))))
-      shown.pendingParent = pendingParent;
+      shown.pendingParent =
+        files === 'owner' ? pendingParent : { ...pendingParent, byOther: undefined };
     // A session can be shared without the space it is in.
     const shared = space(view.id);
     if (

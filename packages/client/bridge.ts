@@ -68,7 +68,7 @@ import {
   type TerminalEvent,
 } from './host/remote-session';
 import { createRoute, MixedMachineError, partition, routeMessage, wholeSet } from './host/router';
-import type { AttachFor } from './host/transport';
+import type { AttachFor, createTransport } from './host/transport';
 import { setHandleDisplayHost } from './messages/display-handle';
 import { createMessageBus } from './messages/message-bus';
 import { isMonacoCancellation } from './monaco/monaco-cancellation';
@@ -234,7 +234,14 @@ export function subscribeSessionLoss(cb: (id: string, reason: string) => void) {
     lostSessions.delete(cb);
   };
 }
+type Left = NonNullable<Parameters<typeof createTransport>[0]['left']>;
+const departures = new Set<Left>();
+/** A request went to another machine. */
+export const subscribeLeft = (cb: Left) => void departures.add(cb);
 export const networkEvents = {
+  left(...sent: Parameters<Left>) {
+    for (const cb of departures) cb(...sent);
+  },
   closeViews(machine: string, reason: string) {
     for (const cb of lost) cb(machine, reason);
   },
@@ -525,7 +532,7 @@ export function post(asked: WebviewToHost): void {
  */
 export function logToHost(
   message: string,
-  opts?: { level?: LogLevel; scope?: string; data?: Record<string, unknown> },
+  opts?: { level?: LogLevel; scope?: string; data?: Record<string, unknown>; traceId?: string },
 ): void {
   post({ type: 'log', message, ...opts });
 }

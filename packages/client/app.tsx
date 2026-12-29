@@ -65,7 +65,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { activeCwd, gitRootForSession } from '../workspace/workbench/active-cwd';
-import { PLANS_DIR } from '../workspace/workbench/plan-path';
+import { PLANS_DIR, planRootFromPath } from '../workspace/workbench/plan-path';
 import {
   retainSessionScopes,
   type SearchScope,
@@ -163,6 +163,7 @@ import {
   docsReducer,
   filePathsClosedWithSession,
   GIT_HISTORY_DOC_PATH,
+  idOf,
   initialDocs,
   isDocDirty,
   REVIEW_DOC_ID,
@@ -297,6 +298,16 @@ import {
 } from './language-tools/lsp-status';
 import type { LspDocInput } from './language-tools/lsp-sync';
 import { createLiveAnnouncer } from './live-region';
+import {
+  beginLoad,
+  diffLoad,
+  drawnLoad,
+  fileLoad,
+  leaveLoad,
+  sessionLoad,
+  terminalLoad,
+  useSessionLoad,
+} from './load-times';
 import { log } from './log';
 import {
   closeTabOrWindow,
@@ -2977,6 +2988,16 @@ function Workbench() {
   const activeDocKind = activeDoc?.kind;
   const activeDocPath = activeDoc?.path;
   const activeDocScope = activeDoc?.diffScope;
+  useSessionLoad(
+    view === 'editor' ? active?.id : undefined,
+    activeDoc?.kind === 'file' && planRootFromPath(activeDoc.path) === null
+      ? fileLoad(activeDoc.path)
+      : activeDoc?.kind === 'diff'
+        ? diffLoad(activeDoc.path, scopeDiffArgs(activeDocScope ?? 'all'))
+        : !activeDoc && active?.status === 'running'
+          ? terminalLoad(active.id)
+          : null,
+  );
   // Keyed on primitives: the doc object is replaced on every dirty/title change.
   const activeTargetValue = useMemo(
     () =>
@@ -4334,6 +4355,13 @@ function Workbench() {
       // last read (agent/external editor). A cached copy stays shown until the host
       // replies (no flicker). If the buffer is dirty the read still keeps the map fresh
       // for the markdown view, but CodeViewer won't re-seed Monaco (keyed on path).
+      const onScreen =
+        intoShown &&
+        filesRef.current.has(path) &&
+        groupActive(docStateRef.current, effectiveSessionId, g) === `file:${path}`;
+      // A plan is read by its own store.
+      if (!background && !nav?.keepActive && !onScreen && planRootFromPath(path) === null)
+        beginLoad(fileLoad(path), 'file', path);
       post(readToShow(path, filesRef.current.get(path)));
       dispatchDocs({
         type: 'open',
@@ -4393,6 +4421,10 @@ function Workbench() {
         setActiveId(targetSessionId);
         dispatchDocs({ type: 'switchSession', sessionId: targetSessionId });
       }
+      const load = diffLoad(path, scopeDiffArgs(diffScope ?? 'all'));
+      const shownDoc = groupActive(docStateRef.current, effectiveSessionId, g);
+      const onScreen = shownDoc === idOf({ kind: 'diff', diffScope }, path, effectiveSessionId);
+      if (!background && !onScreen) beginLoad(load, 'diff', path);
       const warm = readAhead.now()?.diffs.get({ path, diffScope });
       if (warm) {
         const key = diffTabKey({ path, diffScope });
@@ -5861,7 +5893,10 @@ function Workbench() {
     hasSession: (id) => sessionsRef.current.some((s) => s.id === id),
     attachSession: async (id) => {
       if (attachTimeout.current?.session === id) attachTimeout.current = null;
+      beginLoad(sessionLoad(id), 'session', id);
       const how = await arrival.wait(id);
+      if (how === 'failed') drawnLoad(sessionLoad(id), true);
+      else if (how === 'left') leaveLoad(sessionLoad(id));
       if (how === 'failed') {
         const timeout = attachTimeout.current?.session === id ? attachTimeout.current : null;
         if (timeout) attachTimeout.current = null;

@@ -1,18 +1,26 @@
 import type { Principal } from '@conduit/protocol/network/access';
-import { ChannelClosed } from '@conduit/protocol/network/channel';
+import { type Channel, ChannelClosed } from '@conduit/protocol/network/channel';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import { HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import type { HostToWebview } from '@conduit/workspace/protocol';
+import { z } from 'zod';
 import type { ChannelHandler } from '../network/session/accept';
 import { RpcFault } from '../transport/pipe';
 import type { createHost, Files, HostDeps } from './host';
-import { createOutbox } from './outbox';
 import { typeOf } from './part';
 import { refusalFor } from './refusals';
+import { createSendQueue } from './send-queue';
 
 /** What one client may have going. Cancels aren't counted: they are what makes room. */
 const REQUESTS_AT_ONCE = 64;
 const CHARS_AT_ONCE = 64 * 1024 * 1024;
+const fileRead = z.object({
+  type: z.literal('readFile'),
+  path: z.string(),
+  auto: z.boolean().optional(),
+  requestId: z.number().optional(),
+});
+const tabFiles = z.object({ type: z.literal('watchFiles'), paths: z.array(z.string()) });
 const CANCELS = new Set<unknown>(['folders.cancelSearch', 'lsp:cancel']);
 
 const codes: Partial<Record<RpcFault['kind'], NetworkErrorCode>> = {
@@ -28,13 +36,13 @@ const codeOf = (error: unknown): NetworkErrorCode =>
  */
 export function openWorkbenchChannel(
   host: ReturnType<typeof createHost>,
-  channel: { send(text: string): Promise<void>; close(reason: NetworkErrorCode): void },
+  channel: Pick<Channel, 'send'> & { close(reason: NetworkErrorCode): void },
   who: Principal,
   log: HostDeps['log'],
 ): ChannelHandler {
-  const send = async (body: object): Promise<'sent' | 'too-large' | 'closed'> => {
+  const send = async (text: string, first?: boolean): Promise<'sent' | 'too-large' | 'closed'> => {
     try {
-      await channel.send(JSON.stringify(body));
+      await channel.send(text, first);
       return 'sent';
     } catch (error) {
       if (!(error instanceof ChannelClosed)) throw error;
@@ -43,8 +51,8 @@ export function openWorkbenchChannel(
     }
   };
 
-  async function whole(message: HostToWebview): Promise<boolean> {
-    const result = await send({ message });
+  async function whole(message: HostToWebview, text: string, click: boolean): Promise<boolean> {
+    const result = await send(text, click);
     if (result !== 'too-large') return result === 'sent';
     let instead: HostToWebview;
     if (message.type === 'fileContent') {
@@ -54,12 +62,12 @@ export function openWorkbenchChannel(
       instead = { ...message, doc: { path, language, ...nothing, error: why } };
     } else
       instead = { type: 'error', message: 'An answer was too large to send to another device.' };
-    return (await send({ message: instead })) === 'sent';
+    return (await send(JSON.stringify({ message: instead }))) === 'sent';
   }
 
-  // The channel cuts messages up itself.
-  const outbox = createOutbox({ whole });
-  const client = host.open(who, outbox.send);
+  // More than the channel sends at once would wait in there, past the last look at who may have it.
+  const queue = createSendQueue(whole);
+  const client = host.open(who, queue.send);
   let ended = false;
 
   let requests = 0;
@@ -80,8 +88,18 @@ export function openWorkbenchChannel(
     }
   }
 
+  /** What the queue learns from a request: a file somebody waits for, and which files still have a tab. */
+  function note(message: unknown): (() => void) | undefined {
+    const read = fileRead.safeParse(message).data;
+    // The app marks what it reads again by itself, and gives a check on the side an id.
+    if (read && read.requestId === undefined) return queue.reading(read.path, !read.auto);
+    const tabs = tabFiles.safeParse(message).data;
+    if (tabs) queue.tabs(tabs.paths);
+  }
+
   /** False when it was refused, so that a refused watch isn't taken for one that replaced the last. */
   async function post(message: unknown, files: Files): Promise<boolean> {
+    const answered = note(message);
     try {
       await limited(typeOf(message), message, () => client.post(message, files));
       // Access is watched while this runs, so nobody gets an answer after losing it.
@@ -92,8 +110,10 @@ export function openWorkbenchChannel(
       const known = typeof type === 'string' && Object.hasOwn(HOST_RULES, type);
       log.info('workbench', 'message refused', { type: known ? type : 'unknown' });
       const why = refusalFor(message);
-      if (why && !ended) outbox.send(why);
+      if (why && !ended) queue.send(why);
       return false;
+    } finally {
+      answered?.();
     }
   }
 
@@ -106,8 +126,8 @@ export function openWorkbenchChannel(
     } catch (error) {
       answer = { id, ok: false, error: codeOf(error) };
     }
-    if (!ended && (await send(answer)) === 'too-large')
-      await send({ id, ok: false, error: 'limit' satisfies NetworkErrorCode });
+    if (!ended && (await send(JSON.stringify(answer))) === 'too-large')
+      await send(JSON.stringify({ id, ok: false, error: 'limit' satisfies NetworkErrorCode }));
   }
 
   return {
@@ -121,7 +141,7 @@ export function openWorkbenchChannel(
     restrict() {},
     dispose() {
       ended = true;
-      outbox.close();
+      queue.close();
       client.close();
     },
   };

@@ -140,6 +140,8 @@ type Options = {
   closeSession?(id: string, reason: string): void;
   terminal?(id: string, event: TerminalEvent): void;
   log?: TerminalLog;
+  /** A request, as that machine names things, went out on this connection. */
+  left?(machine: string, message: WebviewToHost, connection: string): void;
 };
 /** A restore follows the workbench connection until the saved tab or its access goes away. */
 export type AttachFor = 'person' | 'app' | 'restore';
@@ -175,6 +177,7 @@ export function createTransport({
   owner,
   closeSession,
   log,
+  left,
 }: Options) {
   const listeners = new Set<Listener>();
   const snapshots = new Map<string, Extract<HostToWebview, { type: 'state' }>>();
@@ -248,6 +251,18 @@ export function createTransport({
       );
     waiting.set(key, request);
     return request;
+  }
+  /** The machine doesn't answer these any more. When their agent is shown again, they are asked for again. */
+  function forgetClosed(machine: string, before: WebviewToHost | undefined, now: string[]) {
+    if (before?.type !== 'watchFiles') return;
+    for (const path of before.paths) {
+      const question = awaited({ type: 'readFile', path: qualify(machine, path) });
+      const key = question && qualify(machine, question);
+      const request = key ? waiting.get(key) : undefined;
+      if (!key || !request?.owed || now.includes(path)) continue;
+      clearTimeout(request.timer);
+      waiting.delete(key);
+    }
   }
   function abandon(
     machine: string,
@@ -505,6 +520,7 @@ export function createTransport({
       let letIn = false;
       const made = createRemoteSession(machine, peer, {
         log,
+        left: (message, connection) => left?.(machine, message, connection),
         owner: () => owner?.(machine) ?? false,
         emit(event) {
           const shown = owner?.(machine) ? event : unobtrusive(event);
@@ -1016,6 +1032,7 @@ export function createTransport({
         if (set.groups.has(id)) used(id);
         const subset = set.subset(set.groups.get(id) ?? []);
         const sets = subscriptions.get(id) ?? new Map<string, WebviewToHost>();
+        if (subset.type === 'watchFiles') forgetClosed(id, sets.get('watchFiles'), subset.paths);
         if (set.groups.has(id)) sets.set(input.type, subset);
         else sets.delete(input.type);
         if (sets.size) subscriptions.set(id, sets);

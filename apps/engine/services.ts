@@ -750,6 +750,7 @@ export function createServices(o: ServicesOptions) {
           ).ok
         );
       },
+      byOther: (by) => !!by && !isOwner(by.person),
       moved: (change) =>
         void tellMove(change).catch(() =>
           log.warn('agents', 'An agent was not told about a move.'),

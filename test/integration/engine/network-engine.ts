@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { createCloudCaller, requestAdmission } from '@conduit/protocol/network/cloud-caller';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
 import { createTestCloud } from '@conduit/test-support/network/test-cloud';
+import type { Assignment } from '@conduit/workspace/conduit-mcp/policy-types';
 import { NodeHcClient } from '@conduit/workspace/hc-client';
 import { instanceNames } from '@conduit/workspace/instance-names';
 import type { AgentDefinition } from '@conduit/workspace/types';
@@ -40,7 +41,16 @@ export async function startNetworkEngine(
     listen = false,
     form = 'full',
     includeCodex = false,
-  }: { listen?: boolean; form?: 'full' | 'lite'; includeCodex?: boolean } = {},
+    log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+    // Agents may open others without a person at the window.
+    policy = { profileId: 'lead', onScreenOnly: false, exceptions: [] },
+  }: {
+    listen?: boolean;
+    form?: 'full' | 'lite';
+    includeCodex?: boolean;
+    log?: Parameters<typeof createServices>[0]['log'];
+    policy?: Assignment;
+  } = {},
 ) {
   const userData = mkdtempSync(join(tmpdir(), 'engine-services-'));
   const serverDir = join(userData, 'server');
@@ -66,9 +76,7 @@ export async function startNetworkEngine(
       for (const dir of [userData, work]) rmSync(dir, { recursive: true, force: true });
     }
   });
-  // Agents may open others without a person at the window.
   mkdirSync(join(userData, 'conduit-mcp'), { recursive: true });
-  const assignment = { profileId: 'lead', onScreenOnly: false, exceptions: [] };
   writeFileSync(
     join(userData, 'conduit-mcp', 'policy.json'),
     JSON.stringify({
@@ -77,7 +85,7 @@ export async function startNetworkEngine(
       overrides: [],
       migratedFrom: null,
       notes: { onScreenOnlyOffered: [] },
-      assignments: [{ point: { kind: 'default' }, assignment }],
+      assignments: [{ point: { kind: 'default' }, assignment: policy }],
     }),
   );
   function open() {
@@ -103,7 +111,7 @@ export async function startNetworkEngine(
       emitTo,
       stopping: () => false,
       onHealth: () => {},
-      log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+      log,
       detectShells: () => [
         { ...claude, id: 'shell:sh', label: 'sh', command: 'sh', icon: 'terminal' },
       ],
@@ -147,16 +155,18 @@ export async function startEngine({
   listen = false,
   form = 'full',
   beside,
+  log,
 }: {
   listen?: boolean;
   form?: 'full' | 'lite';
   beside?: { cloud: Cloud; owner: ReturnType<Cloud['person']> };
+  log?: Parameters<typeof createServices>[0]['log'];
 } = {}) {
   const cloud = beside?.cloud ?? (await createTestCloud());
   if (!beside) onTestFinished(() => cloud.close());
   const { origin } = cloud;
   const owner = beside?.owner ?? cloud.person('Owner');
-  const runtime = await startNetworkEngine(origin, { listen, form });
+  const runtime = await startNetworkEngine(origin, { listen, form, log });
   const { call } = runtime;
   /** An app or browser of its own, another device each time. */
   async function signIn(person = owner.id) {

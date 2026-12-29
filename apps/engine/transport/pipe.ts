@@ -10,8 +10,8 @@ import {
   type ServerErrorKind,
   type ServerEventNotification,
   type ServerRpcError,
-  type VersionOrder,
 } from '@conduit/workspace/contracts/server-protocol';
+import type { VersionOrder } from '@conduit/workspace/contracts/version-order';
 import { LineReader } from '@conduit/workspace/line-reader';
 import type { ServerEventSink } from '../contracts/server-ports';
 

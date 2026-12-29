@@ -155,6 +155,9 @@ export function parseSessions(blob: string | undefined): SessionsParse {
     if (s.treeParentId !== null && !nonEmpty(s.treeParentId)) delete s.treeParentId;
     const waiting = s.pendingParent?.parentId;
     if (waiting !== null && !nonEmpty(waiting)) delete s.pendingParent;
+    // Whatever else stands there, it was marked: the safe reading.
+    if (s.parentByOther) s.parentByOther = true;
+    else delete s.parentByOther;
     delete s.command;
     delete s.model;
     if (!validConversationRef(s.conversationRef)) delete s.conversationRef;

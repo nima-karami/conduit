@@ -1,6 +1,6 @@
 import type { ServerSettings } from '@conduit/workspace/contracts/server-protocol';
 import type { AppSettings } from '@conduit/workspace/settings';
-import { DEFAULT_SETTINGS, FONT_SIZE_SCALE } from '@conduit/workspace/settings';
+import { DEFAULT_SETTINGS, FONT_SIZE_SCALE, resetPatch } from '@conduit/workspace/settings';
 import { themeById, themeOptionValues } from '@conduit/workspace/themes';
 import type { ReactNode } from 'react';
 import {
@@ -26,7 +26,7 @@ interface SettingsCtx {
   update: (patch: Partial<AppSettings>) => void;
   /** Replace settings wholesale (used when the host pushes the persisted set). */
   hydrate: (s: AppSettings) => void;
-  /** Reset all settings to defaults (persisted). */
+  /** Reset the preferences to defaults (persisted); see `resetPatch` for what stays. */
   resetAll: () => void;
   /** Reset only the layout (panel order + widths) to defaults (persisted). */
   resetLayout: () => void;
@@ -209,11 +209,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const resetAll = useCallback(() => {
     const browser = isBrowserShell();
     onLocalEdit(gate.current);
-    setSettings(browser ? browserDefaults : { ...DEFAULT_SETTINGS });
+    const patch = resetPatch(browser ? browserDefaults : DEFAULT_SETTINGS);
+    setSettings((prev) => ({ ...prev, ...patch }));
     if (!browser) {
       const requestId = ++nextPatchId.current;
       latestServerPatch.current = requestId;
-      postServerPatch(DEFAULT_SETTINGS, requestId);
+      postServerPatch(patch, requestId);
     }
   }, []);
 

@@ -3,7 +3,9 @@ import * as path from 'node:path';
 import type { PolicyTarget } from '@conduit/workspace/conduit-mcp/policy-types';
 import type { ToolName } from '@conduit/workspace/conduit-mcp/tool-policy';
 import { HUMAN_HANDLE } from '@conduit/workspace/conduit-mcp/types';
+import { parseAddress } from '@conduit/workspace/network/addresses';
 import type { SessionOpener } from '@conduit/workspace/types';
+import { z } from 'zod';
 
 export interface PolicyTargetSession {
   id: string;
@@ -17,6 +19,8 @@ export interface TargetDeps {
   // Resolves a handle or a session id.
   sessionByHandle(h: string): PolicyTargetSession | null;
   childrenOf(sessionId: string): PolicyTargetSession[];
+  /** It has subagents on another machine. */
+  hasChildrenAway?(sessionId: string): boolean;
   /** Null when nothing is there, or when it has no place. */
   realPath(p: string): string | null;
   /** Where a path leads, also a missing one. See `placeOf` in packages/workspace/files/place.ts. */
@@ -55,6 +59,9 @@ function sessionTargets(sessions: readonly PolicyTargetSession[]): PolicyTarget[
   }
   return out;
 }
+
+/** A session on another machine: no rule here names its folder or space, so only the general ones hold. */
+const ELSEWHERE: PolicyTarget = { sessionId: null, path: null, folder: null, projectId: null };
 
 function handleRefs(handles: readonly string[], deps: TargetDeps): PolicyTargetSession[] {
   const found: PolicyTargetSession[] = [];
@@ -162,8 +169,24 @@ export function resolveTargets(
         args.children === true && caller.sessionId !== null
           ? deps.childrenOf(caller.sessionId)
           : [];
-      const explicit = handleRefs([...oneString(args.session), ...strings(args.sessions)], deps);
-      return sessionTargets([...children, ...explicit]);
+      const listed = strings(args.sessions);
+      const explicit = handleRefs([...oneString(args.session), ...listed], deps);
+      // Beside sessions here, those elsewhere need a verdict of their own: the strictest one holds.
+      const away =
+        listed.some((ref) => !deps.sessionByHandle(ref) && !!parseAddress(ref)?.machine) ||
+        (args.children === true &&
+          caller.sessionId !== null &&
+          deps.hasChildrenAway?.(caller.sessionId) === true);
+      // As a lead on another machine asks: the way down may go on to sessions here. See led-close.ts.
+      const path = z.array(z.object({ session: z.string() })).safeParse(args.path).data ?? [];
+      const further = handleRefs(
+        path.map(({ session }) => session),
+        deps,
+      );
+      return [
+        ...sessionTargets([...children, ...explicit, ...further]),
+        ...(away ? [ELSEWHERE] : []),
+      ];
     }
     case 'send_input':
     case 'read_screen':

@@ -31,6 +31,7 @@ import { createFoldersPart } from './folders/folders-part';
 import { createChanges } from './git/changes';
 import { createLanguagesPart } from './languages-part';
 import { createLibraryPart, type LibraryFor } from './library-part';
+import { createLoadTimes, timedReach } from './load-times';
 import { createLanguageServers } from './lsp/window-lsp';
 import type { Outgoing } from './outbox';
 import { type ClientPart, parsed, typeOf } from './part';
@@ -122,6 +123,7 @@ export function createHost(d: HostDeps) {
     return sessions.all().filter(may).flatMap(sessions.roots);
   }
 
+  const loads = createLoadTimes(d.log);
   const documents = createDocuments();
   const languages = createLanguageServers(d);
   const changes = createChanges();
@@ -241,7 +243,7 @@ export function createHost(d: HostDeps) {
   /** `remembered`: folders this computer's Desktop opened before, beside those of the sessions. */
   function open(
     who: Principal | 'local',
-    send: (message: Outgoing) => Promise<void>,
+    send: (message: Outgoing, about?: HostToWebview, moves?: () => boolean) => Promise<void>,
     remembered: () => readonly string[] = () => [],
     desktop?: LocalProject,
   ): WorkbenchClient {
@@ -256,7 +258,8 @@ export function createHost(d: HostDeps) {
         : createAudience({ ...d, who, roots, isSecret });
     const lost = ({ type }: Pick<HostToWebview, 'type'>) =>
       d.log.info('workbench', 'message lost', { type });
-    const { emit, later, sent } = sendInOrder(audience, send, ended.signal, lost);
+    const { emit: queue, later, sent } = sendInOrder(audience, send, ended.signal, lost);
+    const emit = (message: HostToWebview) => queue(loads.answered(message));
     const reachFor = (action: RemoteAction, files: Files = 'filtered'): Reach =>
       who === 'local'
         ? localReach(rootsFor(action))
@@ -271,7 +274,7 @@ export function createHost(d: HostDeps) {
       userData: d.userData,
       changes,
       views: () => (who === 'local' ? d.shown.read().sessions : viewsFor({ ...d, who })),
-      later: (make, type) => later(make, () => lost({ type })),
+      later: (make, type, about) => later(make, () => lost({ type }), about),
       marked(repos) {
         for (const one of projects) one.tellMarks(repos);
       },
@@ -456,7 +459,7 @@ export function createHost(d: HostDeps) {
               who,
               asked: questions.again,
               project,
-              later: (make) => later(make, () => lost({ type: 'state' })),
+              later: (make, moves) => later(make, () => lost({ type: 'state' }), undefined, moves),
             }),
             questions.part,
           ]),
@@ -479,7 +482,8 @@ export function createHost(d: HostDeps) {
         request(() => {
           // Opening an agent needs the session state before the panel snapshots.
           if (typeOf(message) !== 'visible') startPanels();
-          const posted = ask((part) => part.post(message, reachFor('files.read', files)));
+          const reach = timedReach(reachFor('files.read', files));
+          const posted = loads.request(message, () => ask((part) => part.post(message, reach)));
           startPanels();
           return posted;
         }),
@@ -532,6 +536,7 @@ export function createHost(d: HostDeps) {
     foldersChanged: sync,
     close() {
       for (const stop of stops) stop?.();
+      loads.close();
       documents.close();
       languages.close();
       d.terminals?.search.close();

@@ -50,13 +50,12 @@ Where security sits, using the four groups of NIST's Secure Software Development
 - **An app on Preview is only ever offered Previews.** It misses nothing, because `main` has every change that is in Stable. This matters: a Stable
   is made from a Preview some days old, yet `0.85.0` counts as newer than `0.85.0-preview.12`. If it were offered, older code would
   replace newer code and run on its files.
-- electron-updater does this with `allowPrerelease` and the channel `preview`: it takes the newest release whose tag has that word. The word `beta` would not
-  do, since the updater then takes Stables too (`GitHubProvider.js`, 6.8.9). Setting the channel turns on `allowDowngrade`, so the app turns that off again.
 - With Stable, the app sets `allowPrerelease` to false itself, because the updater turns it on by itself in an app that is a Preview.
 - **Each system has its own newest Preview**, because a Preview can lack one system's files (§4). The app reads the release list itself, takes the newest Preview that has the
-  update file of its system, and points the updater at that release.
-- electron-builder writes `latest.yml`, `latest-linux.yml` and `latest-mac.yml` for a Preview too. The updater asks for `preview*.yml` first and
-  falls back to those.
+  update file of its system, and points the updater at that release: `setFeedURL` with the provider `generic`, the release's download address and
+  `useMultipleRangeRequest: false`. Checked with electron-updater 6.8.9 against 0.84.0 and 0.85.0 for all three systems, without a real install.
+- electron-builder writes `latest.yml`, `latest-linux.yml` and `latest-mac.yml` for a Preview too. The app sets no channel: with one, the updater asks
+  for `preview*.yml`, and the provider `generic` doesn't fall back to the others. Without one, `allowDowngrade` stays off as well.
 
 | Setting | Installed | Newest Stable / Preview | Offered |
 |---|---|---|---|
@@ -83,7 +82,7 @@ Where security sits, using the four groups of NIST's Secure Software Development
    others add their files. A system's update file goes up last, so no app sees half a system.
    A system that fails gets one retry. After that it waits for the next Preview, and the summary of the run names it first. No free Mac counts as a failure too: GitHub cancels a job that no
    machine has taken, as it did on 26 December with the Mac part of Conduit Lite 0.84.0. The Mac has a run of its own, so waiting for one never holds up the next Preview.
-6. Its notes are the `[Unreleased]` section of `CHANGELOG.md`. `release-notes.mjs` needs that case; today it wants a section for the exact version.
+6. Its notes are the `[Unreleased]` section of `CHANGELOG.md`. When nothing is noted there, they say so.
 
 `release.yml` leaves out tags with `-preview.`. A tag made by a workflow doesn't start it anyway, but one pushed by hand would.
 
@@ -102,16 +101,16 @@ Where security sits, using the four groups of NIST's Secure Software Development
 
 ## 6. In the app
 
-**Settings → About → Updates** gets one choice next to the existing status: **Stable** or **Preview**.
+**Settings → About** gets one choice below the existing status of Updates, called Versions: **Stable** or **Preview**.
 
-- Stable: "Versions that were used as a Preview first."
-- Preview: "Every change soon after it is made. Something may break."
+- Only Preview has a line of its own: "Something may break."
 
 | State | What shows |
 |---|---|
-| Setting is Preview | A "Preview" label at the version; the check runs every 30 minutes instead of every 4 hours |
+| Setting is Preview | The check runs every 30 minutes instead of every 4 hours |
+| A Preview is installed | A "Preview" label at the version, whatever the setting is: a Stable must not call itself a Preview |
 | Switched to Preview | A check at once, then the states Updates has today |
-| Switched to Stable while on a Preview | "You keep this Preview. To return to Stable, install it from the releases page. Read this first." with a link to the steps below |
+| Switched to Stable while on a Preview | "You keep this Preview.", with a link to the steps below, which lead to the releases page |
 | Switched to Stable with a Preview already downloaded | It isn't installed when Conduit quits. On a Mac, macOS already has it, so the text says that it will still be installed |
 | Offline, or an app that can't update itself | The choice is saved; the message is the one Updates shows today |
 | A newer Preview exists without this system's files | "Preview 12 isn't ready for this system yet", never "up to date". The newest one that has them is offered, if it is newer than the installed one |
@@ -144,7 +143,7 @@ This becomes normal: one updates before the other. Conduit has a protocol number
 - A Preview works with the last Stable on the other machine. A new message is sent only when the other side said it understands it.
 - **Nothing in CI checks this today.** `npm run test:compatibility:builds` exists, but no workflow runs it. Slice 1 runs it against the last Stable for each Preview, and a failure stops
   the Preview for every system.
-- Two machines can run different Previews. Slice 2 measures whether the version check between machines covers that, and fixes it if not.
+- Two machines can run different Previews. Nothing checks that, and for now it stays so: both follow `main` closely. See [Later](../release/previews.md#later).
 - Conduit Cloud is updated first, and always works with the last Stable.
 
 Conduit Lite stays on Stable. Neither of the owner's machines uses it: Awby is a full install.

@@ -12,10 +12,10 @@ import {
   type ServerEvents,
   type ServerMethods,
   STOP_ALL_ANSWER_TIMEOUT_MS,
-  versionOrder,
 } from '@conduit/workspace/contracts/server-protocol';
 import type { InstanceNames } from '@conduit/workspace/contracts/session-identity';
 import type { AppLaunch } from '@conduit/workspace/contracts/tray-protocol';
+import { versionOrder } from '@conduit/workspace/contracts/version-order';
 import { HcRpcError } from '@conduit/workspace/hc-client';
 import { killSupervisor } from '../terminal/hc-cli';
 import type { createHcEvents } from '../terminal/hc-events';

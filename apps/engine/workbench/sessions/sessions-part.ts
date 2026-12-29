@@ -41,7 +41,8 @@ export function createSessionsPart(
     /** The client starts, or starts over. `seesNothing` holds from the list that was just asked for. */
     asked(seesNothing: () => boolean): void;
     project: Pick<ProjectPart, 'withRepos' | 'show' | 'onChange'>;
-    later(make: () => HostToWebview | null): void;
+    /** `moves`: whether the list that waits tells of other access or other folders. */
+    later(make: () => HostToWebview | null, moves: () => boolean): void;
   },
 ): ClientPart {
   const { access } = d;
@@ -52,6 +53,12 @@ export function createSessionsPart(
   /** They see nothing here, so they are told nothing. */
   let quiet = true;
   let hasSessions = false;
+  let moved = false;
+  const placesNow = () =>
+    JSON.stringify(
+      d.shown.read().sessions.map(({ id, home, cwd, roots }) => [id, home, cwd, roots]),
+    );
+  let places = placesNow();
 
   function list(): HostToWebview | null {
     const anyway = again;
@@ -76,16 +83,30 @@ export function createSessionsPart(
   function tell() {
     if (!asked || waiting) return;
     waiting = true;
-    d.later(() => {
-      waiting = false;
-      return list();
-    });
+    d.later(
+      () => {
+        waiting = false;
+        moved = false;
+        return list();
+      },
+      () => moved,
+    );
+  }
+  function tellSessions() {
+    const now = placesNow();
+    moved ||= now !== places;
+    places = now;
+    tell();
+  }
+  function tellAccess() {
+    moved = true;
+    tell();
   }
   const stops = [
-    d.shown.onChanged(tell),
+    d.shown.onChanged(tellSessions),
     d.project.onChange(tell),
     // A session that is shared or no longer shared changes this list, not the sessions.
-    ...(access ? [access.onChanged(tell)] : []),
+    ...(access ? [access.onChanged(tellAccess)] : []),
   ];
   return {
     post(message) {

@@ -93,6 +93,7 @@ async function mount(
   missingServerKeys?: 'defaultAgentId'[],
   initialMachineId?: string,
   phone?: boolean,
+  serverConnected?: boolean,
 ) {
   if (!root) {
     const host = document.createElement('div');
@@ -122,6 +123,7 @@ async function mount(
               initialTab={initialMachineId ? 'mcp' : undefined}
               initialMcpTab={initialMachineId ? 'agents' : undefined}
               missingServerKeys={missingServerKeys}
+              serverConnected={serverConnected}
               onClose={onClose}
               onSetChangesView={() => {}}
               signOut={() => {}}
@@ -271,6 +273,15 @@ describe('SettingsPage shell', () => {
         ?.click(),
     );
     expect(document.body.textContent).toContain('Reset all');
+  });
+
+  it('says what Reset all keeps, and can’t confirm it once Conduit’s server is away', async () => {
+    await mount(() => {});
+    expect(document.body.textContent).toContain('Keeps agent permissions and this computer’s name');
+    await act(async () => button('Reset all')?.click());
+    expect(button('Click again to confirm')?.disabled).toBe(false);
+    await mount(() => {}, undefined, undefined, undefined, false);
+    expect(button('Click again to confirm')?.disabled).toBe(true);
   });
 
   it('a link to a machine that isn’t there never opens this computer’s page', async () => {
