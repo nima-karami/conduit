@@ -1,5 +1,5 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { createDesktopKeys } from './desktop-keys';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
+import { createDesktopKeys, IdentityStorageUnavailable } from './desktop-keys';
 import { createDesktopNetwork } from './index';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -117,3 +117,71 @@ it.each(['slow', 'failed', 'refused', 'cancelled'])(
     }
   },
 );
+
+/** A signed-in computer whose keychain is not ready when the app starts. */
+async function unreadable(system: 'linux' | 'darwin') {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const keys = createDesktopKeys({ storage: null, file: 'unused' });
+  await keys.create('client');
+  const { id } = await keys.adopt(crypto.randomUUID());
+  const read = keys.load;
+  const load = vi.spyOn(keys, 'load').mockRejectedValue(new IdentityStorageUnavailable());
+  const clear = vi.spyOn(keys, 'clear');
+  const open = vi.fn();
+  const connect = vi.fn(() => ({
+    device: id,
+    state: () => 'online' as const,
+    open: vi.fn(),
+    accept: vi.fn(),
+    close: vi.fn(),
+    onState: vi.fn(),
+    onEvent: vi.fn(),
+  }));
+  const desktop = createDesktopNetwork({
+    origin: 'http://127.0.0.1',
+    version: '1',
+    system,
+    keys,
+    connect,
+    open,
+    focus: vi.fn(),
+    register: () => true,
+    onOpenUrl: () => vi.fn(),
+    engine: {
+      'network.state': vi.fn().mockResolvedValue({ ok: true, value: { state: 'signed_out' } }),
+      'network.adopt': vi.fn(),
+      'network.leave': vi.fn(),
+      'network.join': vi.fn(),
+    },
+  });
+  onTestFinished(() => desktop.close());
+  await vi.advanceTimersByTimeAsync(1);
+  expect(desktop.status()).toMatchObject({ state: 'signed-out', failure: 'identity_storage' });
+  return { desktop, connect, open, clear, load, ready: () => load.mockImplementation(read) };
+}
+it.each([
+  ['by itself', 'linux', () => vi.advanceTimersByTimeAsync(30_000)],
+  ['when the computer is unlocked', 'darwin', (d) => d.resumed()],
+  ['when the person presses Sign in, without a new sign-in', 'darwin', (d) => d.start()],
+] as [string, 'linux' | 'darwin', (d: ReturnType<typeof createDesktopNetwork>) => unknown][])(
+  'is signed in again %s once the keychain can be read',
+  async (_how, system, act) => {
+    const s = await unreadable(system);
+    s.ready();
+    await act(s.desktop);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.desktop.status()).toMatchObject({ state: 'signed-in', failure: null });
+    expect(s.connect).toHaveBeenCalledOnce();
+    expect(s.open).not.toHaveBeenCalled();
+    expect(s.clear).not.toHaveBeenCalled();
+  },
+);
+it('does not go on asking a Mac for its keychain by itself', async () => {
+  const s = await unreadable('darwin');
+  const asked = s.load.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(s.load).toHaveBeenCalledTimes(asked);
+});

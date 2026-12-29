@@ -75,7 +75,7 @@ function validRequest(route: string, request: object) {
   }
   return true;
 }
-type Source = Omit<Awaited<ReturnType<typeof createDesktopNetwork>>, 'close'>;
+type Source = Omit<Awaited<ReturnType<typeof createDesktopNetwork>>, 'close' | 'resumed'>;
 type PreviewWindow = {
   window: number;
   previews: ReturnType<typeof createDesktopRemotePreviews>;

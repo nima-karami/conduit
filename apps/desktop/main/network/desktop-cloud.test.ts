@@ -95,7 +95,13 @@ it('clears a device revoked while Desktop was closed on the next startup', async
       origin: cloud.origin,
       version: '1',
       system: 'linux',
-      keys: { load: async () => device.keys, clear, create: vi.fn(), adopt: vi.fn() },
+      keys: {
+        load: async () => device.keys,
+        clear,
+        create: vi.fn(),
+        adopt: vi.fn(),
+        discard: vi.fn(),
+      },
       connect: connectNetworkPeer,
       register: () => true,
       onOpenUrl: () => vi.fn(),
@@ -286,6 +292,7 @@ it.each([
       }),
       create: vi.fn(),
       adopt: vi.fn(),
+      discard: vi.fn(),
     };
     const calls: string[] = [];
     const leave = vi.fn(async () => {
@@ -433,7 +440,13 @@ it.each(['manual', 'background'])(
         origin: cloud.origin,
         version: '1',
         system: 'linux',
-        keys: { load: async () => device.keys, clear, create: vi.fn(), adopt: vi.fn() },
+        keys: {
+          load: async () => device.keys,
+          clear,
+          create: vi.fn(),
+          adopt: vi.fn(),
+          discard: vi.fn(),
+        },
         connect: connectNetworkPeer,
         onConnectionLimit,
         register: () => true,

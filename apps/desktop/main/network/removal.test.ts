@@ -71,6 +71,7 @@ it.each(['leave', 'lookup', 'revoked', 'person', 'changed', 'shown', 'automatic'
           },
           create: vi.fn(),
           adopt: vi.fn(),
+          discard: vi.fn(),
         },
         open: vi.fn(),
         cloud: { call } as unknown as CloudCaller,

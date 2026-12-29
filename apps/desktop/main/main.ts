@@ -1675,7 +1675,7 @@ app.whenReady().then(() => {
     openAsk: (requestId) => toFront({ type: 'showNeedsYou', requestId }),
     counts: (agents, questions) => needsCounts.remoteAgents(agents, questions),
   });
-  installDesktopNetwork({
+  const desktopNetwork = installDesktopNetwork({
     cloudHooks: cloudTrace((level, data) =>
       log[level]('network', 'A call to Conduit Cloud failed', data),
     ),
@@ -2101,8 +2101,12 @@ app.whenReady().then(() => {
     await lifecycle.start();
   }
 
-  powerMonitor.on('resume', () => serverClient()?.notify('system.resumed', {}));
-  powerMonitor.on('unlock-screen', () => serverClient()?.notify('system.resumed', {}));
+  const resumed = () => {
+    serverClient()?.notify('system.resumed', {});
+    desktopNetwork.resumed();
+  };
+  powerMonitor.on('resume', resumed);
+  powerMonitor.on('unlock-screen', resumed);
 
   const composePickers = new WeakMap<
     BrowserWindow,

@@ -7,11 +7,7 @@ import {
   createCloudCaller,
   requestAdmission,
 } from '@conduit/protocol/network/cloud-caller';
-import {
-  type DeviceKeyStore,
-  JOIN_LIFETIME_MS,
-  type NewDeviceKeys,
-} from '@conduit/protocol/network/identity';
+import { JOIN_LIFETIME_MS, type NewDeviceKeys } from '@conduit/protocol/network/identity';
 import type { NetworkResult } from '@conduit/protocol/network/result';
 import { signRegistration, verifyDeviceCertificate } from '@conduit/protocol/network/verify';
 import { samePublicKey } from '@conduit/protocol/public-key';
@@ -20,6 +16,7 @@ import type {
   LocalNetworkState,
   SignOutRemainder,
 } from '@conduit/workspace/contracts/local-network';
+import { type DesktopKeyStore, IdentityStorageUnavailable } from './desktop-keys';
 import { parseProtocolLink } from './protocol-link';
 import { type Removal, removalStore } from './removal';
 
@@ -27,7 +24,6 @@ export type PendingRemovalNotice = (
   cancel: (() => Promise<void>) | undefined,
   signal: AbortSignal,
 ) => void;
-export class IdentityStorageUnavailable extends Error {}
 type Options = {
   cloudHooks?: CloudCallerHooks;
   onRemovalPending?: PendingRemovalNotice;
@@ -37,7 +33,7 @@ type Options = {
   version: string;
   system: 'linux' | 'win32' | 'darwin';
   cloud: CloudCaller;
-  keys: DeviceKeyStore;
+  keys: DesktopKeyStore;
   engine: Pick<LocalNetworkCalls, 'network.state' | 'network.adopt' | 'network.leave'> &
     Partial<Pick<LocalNetworkCalls, 'network.acknowledgeRemovalWarning'>>;
   open(url: string): Promise<void>;
@@ -110,7 +106,7 @@ export function createSignIn({
   async function cancel() {
     if (state !== 'waiting' && state !== 'starting') return;
     reset();
-    await keys.clear();
+    await keys.discard();
     change('signed-out');
   }
   async function start() {
@@ -122,6 +118,12 @@ export function createSignIn({
     active = attempt;
     change('starting');
     try {
+      // The key may have been out of reach only when the app started.
+      if (await keys.load().catch(() => null)) {
+        if (!signal.aborted) change('signed-in');
+        return;
+      }
+      signal.throwIfAborted();
       const local = unwrap(await engine['network.state']({ prepare: true }));
       signal.throwIfAborted();
       showRemovalWarning(local);
@@ -274,7 +276,7 @@ export function createSignIn({
           for (const result of results) if (result.status === 'rejected') throw result.reason;
         }
       } finally {
-        await keys.clear();
+        await keys.discard();
         change('signed-out');
       }
       throw error;
@@ -483,7 +485,11 @@ export function createSignIn({
     retry = undefined;
     try {
       let task = await tasks.load();
-      const client = await keys.load();
+      // Signing out needs no key. A removal waits for it instead of being dropped.
+      const client = await keys.load().catch((error) => {
+        if (remove) throw error;
+        return null;
+      });
       if (
         task &&
         (task.origin !== origin ||
@@ -575,7 +581,9 @@ export function createSignIn({
       change('signed-out');
     },
     async restore() {
-      if (state === 'signed-out' && (await keys.load())) change('signed-in');
+      // Somebody may have pressed Sign in while the keychain answered.
+      if (state === 'signed-out' && (await keys.load()) && state === 'signed-out')
+        change('signed-in');
       const task = await tasks.load();
       if (task) {
         if (

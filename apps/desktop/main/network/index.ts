@@ -5,7 +5,7 @@ import {
   requestAdmission,
   signChallenge,
 } from '@conduit/protocol/network/cloud-caller';
-import type { Admission, DeviceKeyStore } from '@conduit/protocol/network/identity';
+import type { Admission } from '@conduit/protocol/network/identity';
 import type { ConnectNetworkPeer, NetworkPeer } from '@conduit/protocol/network/peer';
 import { personMailRequest } from '@conduit/protocol/network/person-mail-request';
 import { postPersonMail } from '@conduit/protocol/network/post-person-mail';
@@ -15,8 +15,9 @@ import type {
   SignOutRemainder,
 } from '@conduit/workspace/contracts/local-network';
 import { type createDesktopAgentAlerts, watchDirectory } from './agent-alerts';
+import { type DesktopKeyStore, IdentityStorageUnavailable } from './desktop-keys';
 import { watchLibraryApprovals } from './library-approvals';
-import { createSignIn, IdentityStorageUnavailable, type PendingRemovalNotice } from './sign-in';
+import { createSignIn, type PendingRemovalNotice } from './sign-in';
 
 type Options = {
   cloudHooks?: CloudCallerHooks;
@@ -28,7 +29,7 @@ type Options = {
   system: 'linux' | 'win32' | 'darwin';
   engine: Omit<LocalNetworkCalls, 'network.acknowledgeRemovalWarning'> &
     Partial<Pick<LocalNetworkCalls, 'network.acknowledgeRemovalWarning'>>;
-  keys: DeviceKeyStore;
+  keys: DesktopKeyStore;
   removalFile?: string;
   connect: ConnectNetworkPeer;
   onRemovalPending?: PendingRemovalNotice;
@@ -45,6 +46,7 @@ function unwrap<T>(result: NetworkResult<T>) {
   return result.value;
 }
 
+const UNREAD_RETRY_MS = 30_000;
 export function createDesktopNetwork(options: Options) {
   const { origin, keys, engine } = options;
   const registered = options.register('conduit');
@@ -241,7 +243,12 @@ export function createDesktopNetwork(options: Options) {
     await current?.close();
   }
   function report(error: unknown) {
-    failure = error instanceof ChannelClosed ? error.code : 'cloud_unreachable';
+    failure =
+      error instanceof IdentityStorageUnavailable
+        ? 'identity_storage'
+        : error instanceof ChannelClosed
+          ? error.code
+          : 'cloud_unreachable';
     notify();
   }
   async function finish(accepted: Promise<boolean>) {
@@ -251,10 +258,34 @@ export function createDesktopNetwork(options: Options) {
     return true;
   }
   const unlisten = options.onOpenUrl((url) => void finish(session.link(url)).catch(report));
-  const restored = session
-    .restore()
-    .catch(report)
-    .then(() => reconnect());
+  /** The key was there and could not be read, so nobody signed out. */
+  let unread = false;
+  let unreadRetry: ReturnType<typeof setTimeout> | undefined;
+  function restore() {
+    clearTimeout(unreadRetry);
+    return session
+      .restore()
+      .then(() => {
+        if (unread) failure = null;
+        unread = false;
+      })
+      .catch((error) => {
+        unread = error instanceof IdentityStorageUnavailable;
+        // Each try may ask for a password on a Mac, so there only waking, unlocking and Sign in try again.
+        if (unread && !closed && options.system !== 'darwin')
+          unreadRetry = setTimeout(restoreAgain, UNREAD_RETRY_MS);
+        report(error);
+      })
+      .then(() => reconnect());
+  }
+  let restoring: Promise<void> | undefined;
+  function restoreAgain() {
+    if (closed || restoring || !unread || session.state() !== 'signed-out') return;
+    restoring = restored = restore().finally(() => {
+      restoring = undefined;
+    });
+  }
+  let restored = restore();
   return {
     cloud,
     async personMail(raw: unknown): Promise<NetworkResult<Record<string, never>>> {
@@ -283,6 +314,8 @@ export function createDesktopNetwork(options: Options) {
         ...trust(identity, attempt, signal),
       });
     },
+    /** The computer woke up, or the person unlocked it. */
+    resumed: restoreAgain,
     peer: () => peer,
     status: () => ({
       origin,
@@ -304,6 +337,8 @@ export function createDesktopNetwork(options: Options) {
       failure = null;
       try {
         await session.start();
+        // It found the key it could not read before.
+        reconnect();
       } catch (error) {
         if (!(error instanceof IdentityStorageUnavailable)) throw error;
         failure = 'identity_storage';
@@ -322,6 +357,7 @@ export function createDesktopNetwork(options: Options) {
     },
     async close() {
       closed = true;
+      clearTimeout(unreadRetry);
       unlisten();
       off();
       listeners.clear();
