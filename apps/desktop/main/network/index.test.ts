@@ -1,3 +1,4 @@
+import type { ConnectNetworkPeer } from '@conduit/protocol/network/peer';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { createDesktopKeys, IdentityStorageUnavailable } from './desktop-keys';
 import { createDesktopNetwork } from './index';
@@ -179,6 +180,20 @@ it.each([
     expect(s.clear).not.toHaveBeenCalled();
   },
 );
+it('tells the connection that the computer woke up, for as long as there is one', async () => {
+  const s = await unreadable('linux');
+  s.ready();
+  await s.desktop.start();
+  await vi.advanceTimersByTimeAsync(1);
+  const [[options]] = s.connect.mock.calls as unknown as [[Parameters<ConnectNetworkPeer>[0]]];
+  const wake = vi.fn();
+  const off = options.onNetworkChange?.(wake);
+  s.desktop.resumed();
+  expect(wake).toHaveBeenCalledOnce();
+  off?.();
+  s.desktop.resumed();
+  expect(wake).toHaveBeenCalledOnce();
+});
 it('does not go on asking a Mac for its keychain by itself', async () => {
   const s = await unreadable('darwin');
   const asked = s.load.mock.calls.length;

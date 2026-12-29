@@ -165,6 +165,10 @@ export function createDesktopNetwork(options: Options) {
     peer = options.connect({
       keys: identity,
       origin,
+      onNetworkChange(wake) {
+        wakes.add(wake);
+        return () => wakes.delete(wake);
+      },
       cloudHooks: options.cloudHooks,
       onConnectionLimit(resume) {
         if (closed || attempt !== generation) return;
@@ -258,6 +262,7 @@ export function createDesktopNetwork(options: Options) {
     return true;
   }
   const unlisten = options.onOpenUrl((url) => void finish(session.link(url)).catch(report));
+  const wakes = new Set<() => void>();
   /** The key was there and could not be read, so nobody signed out. */
   let unread = false;
   let unreadRetry: ReturnType<typeof setTimeout> | undefined;
@@ -314,8 +319,11 @@ export function createDesktopNetwork(options: Options) {
         ...trust(identity, attempt, signal),
       });
     },
-    /** The computer woke up, or the person unlocked it. */
-    resumed: restoreAgain,
+    /** The computer woke up, or the person unlocked it. A line that died in a sleep still looks open. */
+    resumed() {
+      for (const wake of wakes) wake();
+      restoreAgain();
+    },
     peer: () => peer,
     status: () => ({
       origin,

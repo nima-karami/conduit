@@ -59,6 +59,8 @@ const READ_MS = 30_000;
 /** A machine that hasn't heard of new access by then won't soon. */
 const HEARD_MS = 30_000;
 const HEARD_PAUSE_MS = 4000;
+/** An update takes a person or a restart, and most often shows as the machine going away and coming back. */
+const NEEDS_UPDATE_RETRY_MS = 5 * 60_000;
 const ATTACH_MS = 30_000;
 const READS = new Set<WebviewToHost['type']>(['readFile', 'readDir', 'readDiff']);
 /** The rules of these are for this computer. A terminal's own channel also wants the right to type for a new size. */
@@ -634,6 +636,9 @@ export function createTransport({
           if (code === 'machine_needs_update') {
             cancel(machine);
             retry.delete(machine);
+            if (!hasWorkbenchDemand(machine)) return;
+            delays.set(machine, NEEDS_UPDATE_RETRY_MS);
+            schedule(machine, retry, NEEDS_UPDATE_RETRY_MS);
             return;
           }
           if (!wasOpening || hasWorkbenchDemand(machine)) schedule(machine, retry);

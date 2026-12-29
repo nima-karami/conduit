@@ -1239,6 +1239,12 @@ it.each(['machine_needs_update', 'limit', 'invalid'] as const)(
         { type: 'error', message: expect.stringContaining('Update') },
         machine,
       );
+      // Updated without ever going away.
+      const answered = letsIn(s);
+      await vi.advanceTimersByTimeAsync(300_000);
+      await answered();
+      expect(s.open).toHaveBeenCalledTimes(2);
+      expect(s.emit.mock.calls.filter(([m]) => m.type === 'error')).toHaveLength(1);
     }
     s.transport.close();
   },
