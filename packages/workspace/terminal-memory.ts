@@ -83,10 +83,12 @@ interface LinkEntry {
 function limitLinks(term: unknown): boolean {
   const links = inside(term, '_core', '_oscLinkService');
   const entries = field(links, '_dataByLinkId');
+  const withId = field(links, '_entriesWithId');
   const buffers = inside(term, '_core', 'buffers');
   const markers = () =>
     ['normal', 'alt'].map((name) => Number(inside(buffers, name, 'markers', 'length')));
-  if (!(entries instanceof Map) || markers().some(Number.isNaN)) return false;
+  if (!(entries instanceof Map) || !(withId instanceof Map)) return false;
+  if (markers().some(Number.isNaN)) return false;
   const kept = entries as Map<number, LinkEntry>;
   const dropOldest = () => {
     while (markers().some((count) => count > LINK_PLACES)) {
@@ -110,7 +112,15 @@ function limitLinks(term: unknown): boolean {
     // xterm asks for each character and looks through all lines of the link, where the newest is the last.
     if (kept.get(id)?.lines.at(-1)?.line !== y) addPlace.call(this, id as never, y as never);
   });
-  return limit(links, 'registerLink', after);
+  // A reset takes new screens and forgets the places on the old ones, but each link would keep its old screen.
+  const resets = limit(buffers, 'reset', (reset) => {
+    return function (this: unknown, ...args) {
+      kept.clear();
+      withId.clear();
+      return reset.apply(this, args);
+    };
+  });
+  return resets && limit(links, 'registerLink', after);
 }
 
 interface Payload {

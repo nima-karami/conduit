@@ -69,6 +69,39 @@ describe.each([
     expect(cells(term)[0]?.[0]).toBe('x');
   });
 
+  it.each([
+    [
+      'a program',
+      (_term: { reset(): void }, write: (data: string) => Promise<void>) => write('\x1bc'),
+    ],
+    ['Conduit', async (term: { reset(): void }) => term.reset()],
+  ])('keeps no link of the screens that %s reset', async (_by, reset) => {
+    const { term, write } = open();
+    const links = Reflect.get(Reflect.get(term, '_core'), '_oscLinkService');
+    const count = () => [links._dataByLinkId.size, links._entriesWithId.size];
+    const link = '\x1b]8;id=a;https://example.com\x07x\x1b]8;;https://example.com\x07y\x1b]8;;\x07';
+    await write(link);
+    expect(count()).toEqual([2, 1]);
+    await reset(term, write);
+    expect(count()).toEqual([0, 0]);
+    await write(link);
+    expect(count()).toEqual([2, 1]);
+  });
+
+  it('repeats a long cell over one screen at most, and a plain one over the history', async () => {
+    const { term, write } = open();
+    const print = vi.spyOn(Reflect.get(Reflect.get(term, '_core'), '_inputHandler'), 'print');
+    const longest = () =>
+      Math.max(
+        ...(print.mock.calls as [unknown, number, number][]).map(([, from, to]) => to - from),
+      );
+    await write(`e${MARK.repeat(2)}${CSI}5000b`);
+    expect(longest()).toBe(SIZE.cols * SIZE.rows * 3);
+    print.mockClear();
+    await write(`\r\ne${MARK}${CSI}5000b`);
+    expect(longest()).toBeGreaterThan(SIZE.cols * (SIZE.rows + SIZE.scrollback) * 2);
+  });
+
   it('looks through the lines of a link once for each line, not for each character', async () => {
     const { term, write } = open();
     const marker = vi.spyOn(Array.prototype, 'every');

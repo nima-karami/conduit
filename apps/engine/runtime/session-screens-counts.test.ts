@@ -78,6 +78,19 @@ describe('session screens and counted sequences', () => {
     expect((await s.snapshot('a'))?.lines[0]).toBe('on');
   });
 
+  it('keep no links', async () => {
+    const write = vi.spyOn(Terminal.prototype, 'write');
+    const s = createSessionScreens();
+    s.start('a', 20, 3);
+    s.feed('a', '\x1b]8;;https://example.com\x07text\x1b]8;;\x07');
+    expect((await s.snapshot('a'))?.lines[0]).toBe('text');
+    const links = Reflect.get(
+      Reflect.get(write.mock.contexts[0] as object, '_core'),
+      '_oscLinkService',
+    );
+    expect(links._dataByLinkId.size).toBe(0);
+  });
+
   it('keep only the first marks of a cell', async () => {
     const s = createSessionScreens();
     s.start('a', 20, 3);
