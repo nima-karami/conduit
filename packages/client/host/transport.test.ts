@@ -39,9 +39,8 @@ function setup(
       throw Error();
     },
   });
-  const open = vi.fn(async (_to: string, kind: Channel['kind'], name: string) =>
-    client.open(kind, name),
-  );
+  const opens = async (_to: string, kind: Channel['kind'], name: string) => client.open(kind, name);
+  const open = vi.fn(opens);
   const closeViews = vi.fn();
   const terminal = vi.fn();
   const closeSession = vi.fn();
@@ -83,6 +82,7 @@ function setup(
     received,
     closed,
     open,
+    opens,
     closeViews,
     terminal,
     closeSession,
@@ -2001,14 +2001,14 @@ describe('an agent on screen whose machine refused for half a minute', () => {
     expect(errorsOf(s)).toEqual([]);
     s.transport.close();
   });
-  it('asks once for each directory that brings nothing new, not for another half minute', async () => {
+  it('asks once more for the first directory after it, and not for changes elsewhere', async () => {
     const s = await dead();
     const asked = s.open.mock.calls.length;
-    for (let i = 1; i <= 3; i++) {
+    for (let second = 0; second < 240; second++) {
       s.transport.refresh(shared());
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(s.open).toHaveBeenCalledTimes(asked + i);
+      await vi.advanceTimersByTimeAsync(1000);
     }
+    expect(s.open).toHaveBeenCalledTimes(asked + 1);
     s.transport.close();
   });
   it.each<[string, (s: ReturnType<typeof setup>) => void]>([
@@ -2255,6 +2255,8 @@ it('says that an action did not happen while the machine has not heard yet, and 
   expect(said).not.toContain('no longer have access');
   s.transport.close();
 });
+/** Without news, a machine that goes on refusing is asked once in this time, however often a view asks. */
+const ASKED_AGAIN_MS = 5 * 60_000;
 it('a view that keeps asking a machine that refuses gets a plain answer in the end', async () => {
   vi.useFakeTimers();
   const s = setup();
@@ -2264,10 +2266,10 @@ it('a view that keeps asking a machine that refuses gets a plain answer in the e
   await vi.advanceTimersByTimeAsync(120_000);
   const asked = s.received.mock.calls.length;
   expect(asked).toBeLessThan(13);
-  await vi.advanceTimersByTimeAsync(600_000);
-  expect(s.received).toHaveBeenCalledTimes(asked);
-  expect(vi.getTimerCount()).toBe(0);
+  await vi.advanceTimersByTimeAsync(2 * ASKED_AGAIN_MS);
+  expect(s.received.mock.calls.length - asked).toBeLessThanOrEqual(2);
   s.transport.close();
+  expect(vi.getTimerCount()).toBe(0);
 });
 it('believes a refusal at once where the directory gives no access', async () => {
   const s = setup();
@@ -2558,7 +2560,7 @@ describe('a question on a machine where nothing is open', () => {
     },
   );
 
-  it('is given up without a word on a machine that refuses, until something changes', async () => {
+  it('is asked for now and then, without a word, on a machine that refuses, until nobody needs it', async () => {
     vi.useFakeTimers();
     const { transport, open, emit, received } = setup(true, here);
     received.mockImplementation((_body, ch: Channel) => ch.close('no_access'));
@@ -2566,14 +2568,15 @@ describe('a question on a machine where nothing is open', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     const tries = open.mock.calls.length;
     expect(tries).toBeLessThan(15);
-    await vi.advanceTimersByTimeAsync(600_000);
-    expect(open).toHaveBeenCalledTimes(tries);
+    await vi.advanceTimersByTimeAsync(2 * ASKED_AGAIN_MS);
+    const later = open.mock.calls.length;
+    expect(later - tries).toBeLessThanOrEqual(2);
     expect(types(emit)).not.toContain('error');
     transport.refresh(directory(row('working')));
-    await vi.advanceTimersByTimeAsync(600_000);
+    await vi.advanceTimersByTimeAsync(2 * ASKED_AGAIN_MS);
     transport.refresh(directory(row('working')));
     await vi.advanceTimersByTimeAsync(1000);
-    expect(open).toHaveBeenCalledTimes(tries);
+    expect(open).toHaveBeenCalledTimes(later);
   });
 
   it('says nothing of a machine that is too old or full', async () => {
@@ -2808,7 +2811,10 @@ it.each(['remote_off', 'no_access'] as const)(
     s.transport.refresh(view);
     await settled();
     expect(s.open).toHaveBeenCalledTimes(dials);
+    s.received.mockClear();
     expect(await s.transport.attachSession(sessionId, 'person')).toBe(true);
+    // The agent is still on screen, so only the call shows that the click reached the machine.
+    await vi.waitFor(() => expect(s.received).toHaveBeenCalled());
     await answered();
     s.transport.close();
   },
@@ -2847,13 +2853,14 @@ const repo: WebviewToHost = { type: 'openRepo', path: qualify(machine, '/w'), ag
 const sentTo = (s: ReturnType<typeof setup>) =>
   s.received.mock.calls.map(([body]) => body.post?.type ?? body.call);
 it.each([
-  ['is off', 'remote_off', true, 1],
-  ['is off, at the first try', 'remote_off', false, 1],
-  ['has no access for them, after it had let them in', 'no_access', true, 40],
-  ['has no access for them, at the first try', 'no_access', false, 12],
+  ['is off', 'remote_off', true, ASKED_AGAIN_MS],
+  ['is off, at the first try', 'remote_off', false, ASKED_AGAIN_MS],
+  // It let them in before, so it is more likely to do so again soon.
+  ['has no access for them, after it had let them in', 'no_access', true, 30_000],
+  ['has no access for them, at the first try', 'no_access', false, ASKED_AGAIN_MS],
 ] as const)(
   'a machine that says it %s is not dialled more often for views that go on asking',
-  async (_label, code, letInBefore, most) => {
+  async (_label, code, letInBefore, pause) => {
     vi.useFakeTimers();
     const s = letInBefore ? await switchedOff(code) : setup();
     s.open.mockRejectedValue(new ChannelClosed(code));
@@ -2867,11 +2874,19 @@ it.each([
       void calls.config({ op: 'launchers.get' });
       void calls.permissions({ op: 'native.get' });
     };
-    for (let second = 0; second < 600; second += 2) {
-      views();
-      await vi.advanceTimersByTimeAsync(2000);
-    }
-    expect(s.open.mock.calls.length).toBeLessThanOrEqual(most);
+    const goOn = async (ms: number) => {
+      for (let time = 0; time < ms; time += 2000) {
+        views();
+        await vi.advanceTimersByTimeAsync(2000);
+      }
+    };
+    // It has its half minute first.
+    await goOn(60_000);
+    const settled = s.open.mock.calls.length;
+    await goOn(2 * ASKED_AGAIN_MS);
+    const more = s.open.mock.calls.length - settled;
+    expect(more).toBeGreaterThan(0);
+    expect(more).toBeLessThanOrEqual((2 * ASKED_AGAIN_MS) / pause);
     // News of the machine is another matter.
     const before = s.open.mock.calls.length;
     s.transport.refresh(shared());
@@ -2880,6 +2895,75 @@ it.each([
     s.transport.close();
   },
 );
+describe('a machine that says no for a while and changes its mind, when no news comes and nobody clicks', () => {
+  it.each(
+    [
+      ['off for 5 seconds', 'remote_off', false, 5000],
+      ['refused for 20 seconds after the line was lost', 'no_access', true, 20_000],
+      ['refused for a minute after the line was lost', 'no_access', true, 60_000],
+      ['refused for ten minutes after the line was lost', 'no_access', true, 600_000],
+    ].flatMap(([label, ...rest]) => [
+      [`${label}, while views ask`, ...rest, true],
+      [`${label}, while nothing asks`, ...rest, false],
+    ]) as [string, 'remote_off' | 'no_access', boolean, number, boolean][],
+  )('%s', async (_label, code, lineLost, ms, viewsAsk) => {
+    vi.useFakeTimers();
+    const s = setup();
+    let answered = letsIn(s);
+    s.transport.refresh(shared());
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(100);
+    await answered();
+    if (lineLost) {
+      s.state(false);
+      await vi.advanceTimersByTimeAsync(45_000);
+      s.open.mockRejectedValue(new ChannelClosed(code));
+      s.state(true);
+    } else {
+      s.open.mockRejectedValue(new ChannelClosed(code));
+      s.received.mock.calls[0][1].close(code);
+    }
+    const pass = async (time: number) => {
+      for (let done = 0; done < time; done += 1000) {
+        if (viewsAsk)
+          s.transport.post({ type: 'readDir', path: qualify(machine, '/w'), auto: true });
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+    };
+    await pass(ms);
+    s.open.mockReset();
+    s.open.mockImplementation(s.opens);
+    answered = letsIn(s);
+    s.emit.mockClear();
+    await pass(ASKED_AGAIN_MS + 5000);
+    await answered();
+    expect(s.emit.mock.calls.some(([m]) => m.type === 'state' && m.sessions.length === 1)).toBe(
+      true,
+    );
+    s.transport.close();
+  });
+  it('is reached at once by a click on an agent that is still on screen', async () => {
+    vi.useFakeTimers();
+    const s = setup();
+    let answered = letsIn(s);
+    s.transport.refresh(shared());
+    s.transport.post({ type: 'visible', ids: [sessionId] });
+    await vi.advanceTimersByTimeAsync(100);
+    await answered();
+    s.open.mockRejectedValue(new ChannelClosed('remote_off'));
+    s.received.mock.calls[0][1].close('remote_off');
+    await vi.advanceTimersByTimeAsync(10_000);
+    s.open.mockReset();
+    s.open.mockImplementation(s.opens);
+    answered = letsIn(s);
+    s.received.mockClear();
+    expect(await s.transport.attachSession(sessionId, 'person')).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.received).toHaveBeenCalled();
+    await answered();
+    s.transport.close();
+  });
+});
 it('sends New agent to a machine that had said it was off', async () => {
   const s = await switchedOff();
   s.transport.post(repo);
