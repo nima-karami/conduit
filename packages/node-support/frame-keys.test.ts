@@ -195,3 +195,46 @@ it('needs no turn of the event loop', async () => {
   expect(await open(ciphertext, opener)).toEqual({ t: 'ping' });
   expect(turned).toBe(false);
 });
+
+it('lets others have a turn while very many frames are sealed or opened', async () => {
+  const { keys, encrypt, opener } = sides.node;
+  const encrypter = keys.encrypter(encrypt);
+  const from = (sequence: number, payload: unknown) =>
+    sealFrame({ ...header, sequence }, payload, keys.signer, encrypter);
+  let longest = 0;
+  let last = performance.now();
+  let on = true;
+  const turn = () => {
+    const now = performance.now();
+    longest = Math.max(longest, now - last);
+    last = now;
+    if (on) setImmediate(turn);
+  };
+  setImmediate(turn);
+  const frames = await Promise.all(Array.from({ length: 1500 }, (_, i) => from(i + 1, i)));
+  const opened: unknown[] = [];
+  let key = Infinity;
+  // One sender's frames go one after another; ten senders at once don't get ten shares.
+  const flood = Promise.all(
+    Array.from({ length: 10 }, async (_, sender) => {
+      for (let i = sender; i < frames.length; i += 10) opened.push(await open(frames[i], opener));
+    }),
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const pressed = opened.length;
+  const typed = from(1, 'a key').then(async (frame) => {
+    expect(await open(frame, opener)).toBe('a key');
+    key = opened.length - pressed;
+  });
+  await Promise.all([flood, typed]);
+  on = false;
+  expect(opened).toHaveLength(1500);
+  for (let sender = 0; sender < 10; sender++) {
+    const own = opened.filter((n) => Number(n) % 10 === sender);
+    expect(own).toEqual([...own].sort((a, b) => Number(a) - Number(b)));
+  }
+  // Within a few rounds of the ten, not behind all that waits.
+  expect(key).toBeLessThan(100);
+  // 8 ms and one frame on a quiet computer.
+  expect(longest).toBeLessThan(100);
+});

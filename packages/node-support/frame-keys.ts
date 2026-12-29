@@ -14,10 +14,14 @@ import {
 import type { FrameKeys } from '@conduit/protocol/network/seal';
 import type { Encrypter, Opener, Signer } from '@conduit/protocol/network/signed-encrypted';
 import { readWireKey } from '@conduit/protocol/public-key';
+import { loopShare } from './loop-share';
 
 /*
  * The steps of `webFrameKeys` with Node's own crypto, which answers at once. A KeyObject can be exported, unlike the
  * handles of WebCrypto, so none leaves this file: what it returns are functions, and its errors name no key.
+ *
+ * Nothing here waits by itself, so many frames at once would hold the event loop. The first step of each asks for its
+ * share. The second follows at once, or a frame would queue twice.
  */
 
 const decode = (text: string) => Buffer.from(text, 'base64url');
@@ -50,8 +54,11 @@ const signed = (header: string, payload: Uint8Array) =>
 
 function signer(key: KeyObject): Signer {
   return {
-    sign: (header, payload) =>
-      signBytes('sha256', signed(header.text, payload), { key, dsaEncoding }).toString('base64url'),
+    async sign(header, payload) {
+      await loopShare();
+      const bytes = signed(header.text, payload);
+      return signBytes('sha256', bytes, { key, dsaEncoding }).toString('base64url');
+    },
   };
 }
 
@@ -78,7 +85,8 @@ function encrypter(to: CryptoKey): Encrypter {
 
 function opener(privateKey: KeyObject): Opener {
   return {
-    decrypt(ciphertext) {
+    async decrypt(ciphertext) {
+      await loopShare();
       const [text, wrapped, ...rest] = ciphertext.split('.');
       const [nonce, data, tag] = rest.map((part) => decode(part));
       if (
