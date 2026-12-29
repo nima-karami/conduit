@@ -235,6 +235,7 @@ export async function createBrowserHost({
   const transport = createTransport({
     ...events,
     peer,
+    askDirectory: () => network.retry(),
     owner: (id) =>
       network.directory()?.machines.some((m) => m.id === id && m.owner === person.id) ?? false,
     online: (id) => network.status() === 'online' && machineReachable(network.directory(), id),

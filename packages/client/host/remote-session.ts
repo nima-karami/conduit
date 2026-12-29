@@ -210,7 +210,8 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     for (const call of pending.values()) call.lost(code);
     replies.clear();
     terminals.clear();
-    if (code === 'signed_out' || code === 'no_access') unconfirmed.clear();
+    // A machine's own no can pass, and then the keys that never arrived are still the person's.
+    if (by === 'here' && (code === 'signed_out' || code === 'no_access')) unconfirmed.clear();
     for (const channel of attached.values()) {
       lostSubmits(channel);
       channel.close(code);
@@ -449,7 +450,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
           ch.onClose((code) => {
             terminalEnded(sink.log, machine, id, code, ch.connectionId);
             lostSubmits(ch);
-            if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
+            if (code === 'session_ended') unconfirmed.delete(id);
             if (attached.get(id) === ch) attached.delete(id);
             if (terminals.get(id) !== opening) return;
             terminals.delete(id);
@@ -467,11 +468,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
             ) {
               lostSubmits(ch);
             }
-            if (
-              event.t === 'refused' &&
-              (event.error === 'no_access' || event.error === 'session_ended')
-            )
-              unconfirmed.delete(id);
+            if (event.t === 'refused' && event.error === 'session_ended') unconfirmed.delete(id);
             sink.terminal(id, event);
             // The machine says so before it acknowledges the input it refused.
             if (event.t === 'refused' && event.error === 'controlled_by_other')
@@ -611,7 +608,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     if (last && unconfirmed.get(id)?.size === 1) lost(id, last);
   }
   function refuse(id: string, code: NetworkErrorCode) {
-    if (code === 'no_access' || code === 'session_ended') unconfirmed.delete(id);
+    if (code === 'session_ended') unconfirmed.delete(id);
     terminals.delete(id);
     attached.get(id)?.close(code);
     sink.terminal(id, { t: 'refused', error: lineEnd(code) });
