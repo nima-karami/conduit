@@ -17,6 +17,7 @@ All notable user-facing changes to Conduit. Format follows
 - Add folder and Locate for an agent on another machine act on the agent you opened them for, also when you switch to another agent meanwhile.
 - When you cut files while an earlier paste is still running, the new cut stays.
 - The author shown beside a line of code can no longer come from an older version of the file.
+- In the branch menu, **Enter** switches to the branch you chose, also when the list changes just before.
 - When Conduit has to start its background service, your sessions often show about a quarter of a second sooner. Before, Conduit could look for the service just before it was ready, and then waited half a second to look again.
 - The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
 - The moving icons in the Agents list no longer start over when an agent moves up or down in the list.
