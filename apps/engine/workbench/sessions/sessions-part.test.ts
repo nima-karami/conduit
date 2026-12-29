@@ -279,6 +279,22 @@ it('says what could not be done when the person asked for it', async () => {
   ]);
 });
 
+it("tells a guest nothing of the owner's seen marks", async () => {
+  const { post, states, shown } = setup();
+  shown.sessions = [session('s', { completions: 2, episode: 7, seenCompletions: 1 })];
+  await post({ type: 'visible', ids: ['s'] });
+  const [view] = states()[0].sessions;
+  expect(view).toMatchObject({ completions: 2 });
+  expect(view).not.toHaveProperty('episode');
+  expect(view).not.toHaveProperty('seenCompletions');
+});
+
+it('says that it takes snoozes and mutes', async () => {
+  const { post, states } = setup('owner');
+  await post({ type: 'visible', ids: [] });
+  expect(states()[0]).toMatchObject({ quiets: true });
+});
+
 it("shows a guest nothing of the owner's other sessions, spaces and settings", async () => {
   const { post, states } = setup();
   await post({ type: 'visible', ids: ['s'] });

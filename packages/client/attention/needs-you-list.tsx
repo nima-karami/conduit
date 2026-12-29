@@ -208,7 +208,7 @@ export function NeedsYouList({
                           agents: [],
                           handle: entry.handle ?? undefined,
                         })}
-                        state="needs_you"
+                        state={entry.detail === 'Finished' ? 'done' : 'needs_you'}
                         size={20}
                         label=""
                       />

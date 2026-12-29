@@ -496,3 +496,35 @@ describe('attentionClass: a reason this build does not know', () => {
     expect(attentionClass({ kind: 'message', reason, urgent: false })).toBe('needs');
   });
 });
+
+describe('needYouEntries, agents that finished unseen', () => {
+  const NOW = 1_000_000;
+  const sessions = [
+    s('a'),
+    s('b', { attentionReason: 'blocked' }),
+    s('c', { attentionReason: 'bell' }),
+  ];
+  const done = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'far', name: 'Far on Tower' }];
+  const rows = (
+    snoozed = new Map<string, number>(),
+    quiet?: Parameters<typeof needYouEntries>[6],
+  ) => needYouEntries(sessions, [], snoozed, NOW, [], [], quiet, done);
+
+  it('lists one row of news for each, after what needs you', () => {
+    expect(rows().map((e) => [e.key, e.news ?? false])).toEqual([
+      ['session:b', false],
+      ['session:c', true],
+      ['session:a', true],
+      ['session:far', true],
+    ]);
+    expect(rows().find((e) => e.sessionId === 'far')?.agentStatus).toEqual({
+      name: 'Far on Tower',
+      text: 'Finished',
+    });
+  });
+
+  it('leaves out one that is snoozed or muted', () => {
+    const quiet = { sessions: { a: 'muted' as const, far: NOW + 1 }, threads: {} };
+    expect(rows(new Map([['c', NOW + 1]]), quiet).map((e) => e.key)).toEqual(['session:b']);
+  });
+});

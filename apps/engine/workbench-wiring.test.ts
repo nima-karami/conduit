@@ -14,14 +14,20 @@ const asks = vi.hoisted(() => ({ changed: vi.fn(), closed: vi.fn() }));
 type Workbench = typeof import('./workbench/module');
 const workbench = vi.hoisted((): { d?: Parameters<Workbench['createWorkbenchModule']>[0] } => ({}));
 type Mcp = typeof import('./mcp');
-const mcp = vi.hoisted((): { emit?: Parameters<Mcp['createMcp']>[0]['emit'] } => ({}));
+const mcp = vi.hoisted(
+  (): {
+    emit?: Parameters<Mcp['createMcp']>[0]['emit'];
+    made?: ReturnType<Mcp['createMcp']>;
+  } => ({}),
+);
 vi.mock('./mcp', async (original) => {
   const real = await original<Mcp>();
   return {
     ...real,
     createMcp(d: Parameters<Mcp['createMcp']>[0]) {
       mcp.emit = d.emit;
-      return real.createMcp(d);
+      mcp.made = real.createMcp(d);
+      return mcp.made;
     },
   };
 });
@@ -191,6 +197,8 @@ it("tells the owner's other devices about a change to the spaces to the agents a
     expect(reported()).toEqual(['idle']);
     attentionIs('blocked');
     expect(reported()).toEqual(['needs_you']);
+    // Nothing is asked, which is what lets another device snooze this need out of sight.
+    expect(relay.d?.sessions()[0]?.asks).toBe(0);
 
     // An agent that rang is still in the middle of its task: moving it asks first.
     const made = await dispatch('sessions.create', {
@@ -228,6 +236,15 @@ it("tells the owner's other devices about a change to the spaces to the agents a
     expect(runEnd()).toBe(0);
     attentionIs('blocked');
     expect(runEnd()).toBe(1);
+    // A snooze keeps the call back, and the engine is told to make it when the snooze ends.
+    if (!mcp.made) throw new Error('no MCP server');
+    const silenced = vi.spyOn(mcp.made, 'silenced');
+    await dispatch('mcp.fromRenderer', {
+      windowId: 1,
+      message: { type: 'attention:quiet', target: { sessionId }, until: Date.now() + 60_000 },
+    });
+    expect(runEnd()).toBe(0);
+    expect(silenced).toHaveBeenCalledExactlyOnceWith(sessionId);
     vi.mocked(services.attention.statusOf).mockRestore();
 
     const ended = {

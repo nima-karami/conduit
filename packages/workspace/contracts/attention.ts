@@ -61,6 +61,7 @@ export function readQuietThere(message: unknown) {
     .object({
       machines: z.array(z.unknown()),
       sessions: z.record(z.string(), z.unknown()),
+      needs: z.array(z.unknown()).optional(),
     })
     .safeParse(message);
   if (!outer.success) return null;
@@ -76,7 +77,12 @@ export function readQuietThere(message: unknown) {
       ? [[key, until.data] as const]
       : [];
   });
-  return { machines: known, sessions: new Map(sessions.slice(0, QUIET_THERE_MAX)) };
+  // Not held to `machines`: the bell also counts what a machine that is away still has.
+  const needs = (outer.data.needs ?? []).slice(0, QUIET_THERE_MAX).flatMap((value) => {
+    const item = itemId.safeParse(value);
+    return item.success && split(item.data).machine ? [item.data] : [];
+  });
+  return { machines: known, sessions: new Map(sessions.slice(0, QUIET_THERE_MAX)), needs };
 }
 
 export const markMessage = z.discriminatedUnion('type', [

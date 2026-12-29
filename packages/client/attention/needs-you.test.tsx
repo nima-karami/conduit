@@ -17,7 +17,7 @@ import { REQ_STR } from '../requests/request-strings';
 import type { MachineRef } from '../settings/settings-target';
 import type { IncomingAccessRequests } from '../sharing/access-request-inbox';
 import { type NetworkStore, NetworkStoreContext } from '../shell/seams';
-import { NeedsYou, useNeedsYou } from './needs-you';
+import { bellSummary, NeedsYou, useNeedsYou } from './needs-you';
 
 const remote = vi.hoisted(() => vi.fn());
 const browser = vi.hoisted(() => vi.fn(() => false));
@@ -950,4 +950,28 @@ it('leaves out the request Conduit raised for a snoozed agent, and keeps what an
   root = createRoot(host);
   act(() => root?.render(<Probe />));
   expect(ids).toEqual(['asked']);
+});
+
+it('gives news alone a dot and no number', () => {
+  const row = (key: string, news?: true): AttentionEntry => ({
+    key,
+    kind: 'session',
+    sessionId: key,
+    threadId: null,
+    reason: null,
+    handle: null,
+    ...(news ? { news } : {}),
+  });
+  const of = (...agentAttention: AttentionEntry[]) =>
+    bellSummary({ needs: { requests: null }, agentAttention } as unknown as Parameters<
+      typeof bellSummary
+    >[0]);
+  expect(of(row('a', true))).toMatchObject({ count: 0, dot: true, needs: [] });
+  expect(of(row('a', true), row('b'))).toMatchObject({
+    count: 1,
+    dot: false,
+    needs: [{ key: 'b' }],
+    news: [{ key: 'a' }],
+  });
+  expect(of()).toMatchObject({ count: 0, dot: false });
 });

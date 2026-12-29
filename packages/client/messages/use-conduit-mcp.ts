@@ -35,6 +35,7 @@ import { MARK_MAX_IDS } from '@conduit/workspace/contracts/attention';
 import type { CodexPostureView } from '@conduit/workspace/contracts/native-launch';
 import type { WebviewToHost } from '@conduit/workspace/protocol';
 import { useMemo, useSyncExternalStore } from 'react';
+import { getOverlay, markedState, subscribeOverlay } from '../attention/marks-store';
 import { post, subscribe } from '../bridge';
 import { createMachineStore } from '../host/machine-store';
 import { requestHost } from '../host-request';
@@ -130,7 +131,11 @@ export interface ConduitMcpApi {
 
 // A module singleton, like timer-store.ts: the host answers `ready` once, possibly before any
 // component has mounted, so the subscription can't wait for one.
-let snapshot: (McpUiState & { stale?: ReadonlySet<string> }) | null = null;
+type Snapshot = (McpUiState & { stale?: ReadonlySet<string> }) | null;
+let snapshot: Snapshot = null;
+/** As the machines say it, before what the person has marked. */
+let said: Snapshot = null;
+let away: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
 let quietMachines: string[] = [];
 /** The other machines whose quiet state this window hears now. */
@@ -141,7 +146,8 @@ const states = createMachineStore<McpUiState>((values, stale, ids) => {
   quietMachines = ids.flatMap((id) => (id && !stale.has(id) ? [id] : []));
   // Without a connection the directory decides, so what was heard before doesn't count.
   const heard = values.filter((_, at) => !stale.has(ids[at] ?? ''));
-  snapshot = !base
+  away = stale;
+  said = !base
     ? null
     : values.length === 1 && !stale.size
       ? base
@@ -170,8 +176,13 @@ const states = createMachineStore<McpUiState>((values, stale, ids) => {
             ended: values.flatMap((v) => v.requests.ended),
           },
         };
-  for (const cb of listeners) cb();
+  show();
 });
+function show() {
+  snapshot = said && markedState(said, getOverlay());
+  for (const cb of listeners) cb();
+}
+subscribeOverlay(show);
 subscribe((m, machine = null) => {
   if (m.type === 'mcp:state') states.set(machine, m.state);
 });
@@ -184,6 +195,26 @@ const subscribeState = (cb: () => void) => {
   };
 };
 const getState = () => snapshot;
+
+export const getMcpSnapshot = () => snapshot;
+/** That machine's own state (null for this one), as it last said it. */
+export const getMachineMcpState = (machine: string | null) => states.get(machine);
+export const isMachineAway = (machine: string | null) => machine !== null && away.has(machine);
+
+export async function getThread(threadId: string): Promise<McpThreadView | null> {
+  const r = await requestHost(
+    (requestId) => ({ type: 'mcp:thread:get', requestId, threadId }),
+    ['mcp:thread'],
+    REQUEST_TIMEOUT_MS,
+  );
+  return r?.thread ?? null;
+}
+
+export function markMessagesRead(ids: string[]) {
+  // The engine refuses a longer list whole.
+  for (let at = 0; at < ids.length; at += MARK_MAX_IDS)
+    post({ type: 'mcp:markRead', messageIds: ids.slice(at, at + MARK_MAX_IDS) });
+}
 
 /** Read by request-open.ts outside React, where the hook is not available. */
 export function getRequestsSnapshot(): RequestsUiState | null {
@@ -350,14 +381,7 @@ const api: Omit<LocalMcpApi, 'state'> = {
     );
     return r?.ok === true;
   },
-  async getThread(threadId) {
-    const r = await requestHost(
-      (requestId) => ({ type: 'mcp:thread:get', requestId, threadId }),
-      ['mcp:thread'],
-      REQUEST_TIMEOUT_MS,
-    );
-    return r?.thread ?? null;
-  },
+  getThread,
   async send(req) {
     const r = await requestHost(
       (requestId) => ({ type: 'mcp:compose', requestId, ...req }),
@@ -375,11 +399,7 @@ const api: Omit<LocalMcpApi, 'state'> = {
     if (!r) return null;
     return r.result.ok ? r.result.value : r.result.error;
   },
-  markRead(ids) {
-    // The engine refuses a longer list whole.
-    for (let at = 0; at < ids.length; at += MARK_MAX_IDS)
-      post({ type: 'mcp:markRead', messageIds: ids.slice(at, at + MARK_MAX_IDS) });
-  },
+  markRead: markMessagesRead,
   allowMore(threadId) {
     post({ type: 'mcp:allowMore', threadId });
   },

@@ -8,6 +8,7 @@ interface Deps {
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
   changed(sessions: QuietState['sessions']): void;
+  needs(ids: string[]): void;
 }
 
 type Report = NonNullable<ReturnType<typeof readQuietThere>>;
@@ -19,7 +20,16 @@ type Report = NonNullable<ReturnType<typeof readQuietThere>>;
 export function createQuietThere(d: Deps) {
   const windows = new Map<number, Report>();
   let told = '{}';
+  let toldNeeds = '[]';
   let timer: unknown;
+
+  const updateNeeds = () => {
+    const ids = [...new Set([...windows.values()].flatMap((w) => w.needs))];
+    const next = JSON.stringify(ids);
+    if (next === toldNeeds) return;
+    toldNeeds = next;
+    d.needs(ids);
+  };
 
   const update = () => {
     const now = d.now();
@@ -50,9 +60,12 @@ export function createQuietThere(d: Deps) {
       if (!report) return;
       windows.set(windowId, report);
       update();
+      updateNeeds();
     },
     drop(windowId: number) {
-      if (windows.delete(windowId)) update();
+      if (!windows.delete(windowId)) return;
+      update();
+      updateNeeds();
     },
   };
 }

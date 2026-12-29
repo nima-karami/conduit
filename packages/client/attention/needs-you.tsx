@@ -158,6 +158,18 @@ export function projectBellNeeds({
   });
 }
 
+/** The bell's two groups. News alone gives a dot without a number. */
+export function bellSummary(list: NeedsYouProps) {
+  const { rows, count } = projectBellNeeds(list);
+  const news = rows.filter((row) => row.news);
+  return {
+    needs: rows.filter((row) => !row.news),
+    news,
+    count,
+    dot: count === 0 && news.length > 0,
+  };
+}
+
 /** The bell and, under it, everything that waits for you (UX §5). Only a person opens it. */
 export function NeedsYou({
   open,

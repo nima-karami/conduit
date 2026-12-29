@@ -1673,6 +1673,7 @@ app.whenReady().then(() => {
       needsCounts.quietThere(sessions);
       otherAgents.quietThere(sessions);
     },
+    needs: (ids) => needsCounts.messagesThere(ids),
   });
   installDesktopNetwork({
     cloudHooks: cloudTrace((level, data) =>

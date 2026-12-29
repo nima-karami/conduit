@@ -1,5 +1,6 @@
 import type { Handle, McpAttentionItem, McpAttentionReason } from './conduit-mcp/types';
 import type { QuietState } from './conduit-mcp/ui-types';
+import { split } from './contracts/machine-id';
 import { type SessionStateFields, sessionIconState } from './sessions/session-icon';
 import type { AttentionReason } from './types';
 
@@ -333,6 +334,7 @@ export function needYouEntries<
   asks?: readonly AttentionAsk[],
   requests: readonly AttentionRequest[] = [],
   quiet?: QuietState,
+  done: readonly FinishedAgent[] = [],
 ): AttentionEntry[] {
   const projected = sessions.map((s) =>
     s.attentionReason != null
@@ -390,7 +392,49 @@ export function needYouEntries<
         },
       ];
     });
-  return oneRowPerAgent([...fromAsks, ...fromRequests, ...other]);
+  const finished = done.flatMap(({ id, name }): AttentionEntry[] => {
+    const about = { sessionId: id };
+    if ((snoozed.get(id) ?? 0) > now) return [];
+    if (!judgeAttention({ kind: 'agent', state: 'done' }, about, quiet, now)) return [];
+    return [
+      {
+        key: `session:${id}`,
+        kind: 'session',
+        sessionId: id,
+        threadId: null,
+        reason: null,
+        handle: null,
+        detail: 'Finished',
+        ...(name ? { agentStatus: { name, text: 'Finished' } } : {}),
+        news: true,
+      },
+    ];
+  });
+  return oneRowPerAgent([...fromAsks, ...fromRequests, ...other, ...finished]);
+}
+
+/** An agent whose run ended unseen, as its row in the Agents list says (sidebar-state.ts). */
+export interface FinishedAgent {
+  id: string;
+  /** For an agent whose name the window's own sessions don't give. */
+  name?: string | undefined;
+}
+
+/** The messages on other machines that need the owner: the app's process has no other way to them. */
+export function needsThere(
+  items: readonly McpAttentionItem[],
+  quiet: QuietState | undefined,
+  snoozed: SnoozeMap,
+  now: number,
+): string[] {
+  return items
+    .filter(
+      (item) =>
+        split(item.id).machine !== null &&
+        !(item.sessionId && (snoozed.get(item.sessionId) ?? 0) > now) &&
+        judgeItem(item, quiet, now) === 'needs',
+    )
+    .map((item) => item.id);
 }
 
 /** An agent that needs you keeps its news waiting, and has at most one row of news. */

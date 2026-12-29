@@ -41,6 +41,7 @@ vi.mock('./shell/center-pane', () => ({
 }));
 
 import { App } from './app';
+import { canMarkAll, flushMarks, markAllRead } from './attention/marks';
 // The bridge loads it on the first message, which may come after the test has ended.
 import './host/fake-shell';
 import type { MenuState } from './components/context-menu';
@@ -159,5 +160,58 @@ it('counts by another machine’s quiet state, and passes it on', async () => {
     type: 'attention:quietThere',
     machines: [MACHINES.workstation],
     sessions: { [agent]: until },
+    needs: [],
+  });
+});
+
+// What app.tsx gives the marks: the Agents list's "done", and the numbers to say it was seen.
+it('lists an agent that finished unseen as news, and marks it seen', async () => {
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  await act(async () =>
+    root.render(
+      <SettingsProvider>
+        <App />
+      </SettingsProvider>,
+    ),
+  );
+  const window = (completions: number) => ({
+    type: 'state',
+    agents: [],
+    projects: [],
+    repos: [],
+    launchers: [],
+    sessionsLoaded: true,
+    windowId: 1,
+    settings: DEFAULT_SETTINGS,
+    sessions: [
+      {
+        id: 'done-one',
+        name: 'Build',
+        agentId: 'shell',
+        home: '/w',
+        roots: ['/w'],
+        status: 'running',
+        createdAt: 1,
+        lastActiveAt: 1,
+        busy: false,
+        completions,
+        episode: completions + 4,
+      },
+    ],
+  });
+  await say(window(0));
+  await say({ type: 'mcp:state', state: state({ sessions: {}, threads: {} }) });
+  expect(canMarkAll()).toBe(false);
+  await say(window(1));
+  await vi.waitFor(() => expect(canMarkAll()).toBe(true));
+  expect(bell()).toBe(REQ_STR.panelTitle);
+  await act(async () => {
+    markAllRead();
+  });
+  expect(canMarkAll()).toBe(false);
+  await act(async () => flushMarks());
+  expect(posted).toHaveBeenCalledWith({
+    type: 'attention:seen',
+    episodes: [{ sessionId: 'done-one', episode: 5 }],
   });
 });

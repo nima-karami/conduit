@@ -186,6 +186,27 @@ describe('tray channel', () => {
     ]);
   });
 
+  it.each([
+    ['an approval as one with its blocked agent', { waitingAsks: 1, awaitingApproval: ['s1'] }, 1],
+    [
+      'no agent that is snoozed',
+      { waitingAsks: 1, quiet: { sessions: { s1: Number.MAX_SAFE_INTEGER }, threads: {} } },
+      1,
+    ],
+  ])('counts %s', (_, state, needsYou) => {
+    const x = harness();
+    x.channel.ready();
+    x.sent.length = 0;
+    const blocked = { id: 's1', status: 'running', attentionReason: 'blocked' };
+    x.emit('sessions.changed', { sessions: [blocked] } as never);
+    x.emit('ui.post', {
+      route: { kind: 'broadcast' },
+      message: { type: 'mcp:state', state: { requests: { open: [] }, ...state } },
+    } as never);
+    vi.advanceTimersByTime(WINDOW);
+    expect(x.sent.at(-1)).toMatchObject({ counts: { needsYou } });
+  });
+
   it('an unchanged count sends nothing', () => {
     const x = harness();
     x.channel.ready();

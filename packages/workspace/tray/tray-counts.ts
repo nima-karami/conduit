@@ -35,6 +35,8 @@ export interface TrayNeeds {
   /** Questions that wait on other machines, as the directory counts them. */
   machineQuestions?: number | undefined;
   quiet?: QuietState | undefined;
+  /** Messages on other machines that need the owner, already judged by the window that knows them. */
+  messagesThere?: readonly string[] | undefined;
 }
 
 const remoteSessionKey = (machine: string, session: string) => JSON.stringify([machine, session]);
@@ -72,9 +74,10 @@ export function trayCounts<
     libraryCount: needs.libraryCount ?? 0,
     approvals: (needs.awaitingApproval ?? []).map((sessionId) => ({ sessionId })),
     approvalCount: needs.waitingAsks + (needs.remoteAskCount ?? 0) + (needs.machineQuestions ?? 0),
-    messages: (needs.attention ?? []).filter(
-      (item) => judgeItem(item, needs.quiet, now) === 'needs',
-    ),
+    messages: [
+      ...(needs.attention ?? []).filter((item) => judgeItem(item, needs.quiet, now) === 'needs'),
+      ...(needs.messagesThere ?? []).map((id) => ({ id })),
+    ],
     agents: [
       ...attentionSessions(projected)
         .filter(({ id }) => !quietHides({ attention: 'needs', sessionId: id }, needs.quiet, now))

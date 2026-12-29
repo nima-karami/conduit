@@ -11,6 +11,7 @@ function setup() {
   let now = 1_000;
   let timer: { fn: () => void; ms: number } | null = null;
   const changed = vi.fn();
+  const needs = vi.fn();
   const there = createQuietThere({
     now: () => now,
     setTimer: (fn, ms) => {
@@ -21,12 +22,14 @@ function setup() {
       timer = null;
     },
     changed,
+    needs,
   });
   const report = (windowId: number, sessions: object, machines = [mac]) =>
     there.report(windowId, { type: 'attention:quietThere', machines, sessions });
   return {
     there,
     changed,
+    needs,
     report,
     last: () => changed.mock.lastCall?.[0],
     wait: () => timer?.ms,
@@ -79,5 +82,24 @@ describe('quiet state of other machines, as the windows heard it', () => {
     expect(Object.keys(t.last())).toHaveLength(1_000);
     t.there.report(1, { type: 'attention:quietThere', sessions: 'x' });
     expect(Object.keys(t.last())).toHaveLength(1_000);
+  });
+
+  it('counts a message once that any window says needs you, until none says so', () => {
+    const t = setup();
+    const say = (windowId: number, ...needs: unknown[]) =>
+      t.there.report(windowId, {
+        type: 'attention:quietThere',
+        machines: [mac],
+        sessions: {},
+        needs,
+      });
+    say(1, a, b, 'here', 7);
+    expect(t.needs).toHaveBeenLastCalledWith([a, b]);
+    say(2, a);
+    say(1);
+    expect(t.needs).toHaveBeenLastCalledWith([a]);
+    t.there.drop(2);
+    expect(t.needs).toHaveBeenLastCalledWith([]);
+    expect(t.changed).not.toHaveBeenCalled();
   });
 });

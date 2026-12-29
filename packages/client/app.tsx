@@ -1,4 +1,5 @@
 import type { Resource } from '@conduit/protocol/network/access';
+import type { AgentNode } from '@conduit/workspace/agent-node';
 import type { AttentionEntry } from '@conduit/workspace/attention';
 import {
   needYouEntries,
@@ -44,6 +45,7 @@ import { coupledAdapterId } from '@conduit/workspace/session-agent-identity';
 import { sessionNameFromPath } from '@conduit/workspace/session-name';
 import type { AppSettings, ChangesViewMode, RightPaneTab } from '@conduit/workspace/settings';
 import {
+  agentOwnState,
   defaultNewAgentProject,
   parseSidebarUi,
   type SidebarUiState,
@@ -81,6 +83,8 @@ import {
   routeAttention,
   type TerminalActivation,
 } from './attention/attention-route';
+import { canSnooze, flushMarks, seeAgent, setMarkSource } from './attention/marks';
+import { markedSessions, useOverlay } from './attention/marks-store';
 import { NeedsYou, projectBellNeeds, useNeedsYou } from './attention/needs-you';
 import { withRemoteNeeds } from './attention/remote-needs';
 import { useShareQuiet } from './attention/share-quiet';
@@ -1313,6 +1317,7 @@ function Workbench() {
         post,
         autoSaveMode: () => settingsRef.current.autoSave,
         flushPending: () => {
+          flushMarks();
           flushSettings();
           flushTabsRef.current();
         },
@@ -1644,18 +1649,24 @@ function Workbench() {
 
   const [restoredAgents, setRestoredAgents] = useState<readonly string[]>([]);
   const sessionsLoaded = state?.sessionsLoaded === true;
+  const marks = useOverlay();
   const hostSessions: Session[] = useMemo(() => {
-    const all = state?.sessions ?? [];
+    const all = markedSessions(state?.sessions ?? [], marks);
     if (!restoredAgents.length) return all;
     const positions = new Map(restoredAgents.map((id, index) => [id, index]));
     return [...all].sort(
       (a, b) => (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity),
     );
-  }, [state, restoredAgents]);
+  }, [state, restoredAgents, marks]);
+  const mcp = useConduitMcp();
   // Snooze is applied here, above everything that reads a session's attention state, so the
   // rail and the topbar's aggregate chip can never disagree about who is waiting (D16).
-  const { sessions, snooze, snoozed } = useSnooze(hostSessions);
-  const mcp = useConduitMcp();
+  const {
+    sessions,
+    snooze,
+    snoozed,
+    here: snoozedHere,
+  } = useSnooze(hostSessions, mcp.state?.quiet);
   useQuestionOf(questionOf, setQuestionOf, activeId, mcp.state);
   const policyNotice = mcp.state?.policy;
   const PermissionStoreNotice = useOnDemand(
@@ -3191,12 +3202,46 @@ function Workbench() {
     () => new Map((state?.projects ?? []).map((p) => [p.id, p.name])),
     [state?.projects],
   );
+  const projectsList = state?.projects;
+  const listedAgents = useMemo(
+    () =>
+      markedSessions(
+        directoryAgents(directory, networkStore.thisMachine, projectsList ?? []),
+        marks,
+      ),
+    [directory, networkStore.thisMachine, projectsList, marks],
+  );
+  const sidebarAgents = useMemo(() => {
+    const attached = new Set(treeSessions.map(({ id }) => id));
+    return [...treeSessions, ...listedAgents.filter(({ id }) => !attached.has(id))];
+  }, [treeSessions, listedAgents]);
+  const nextAgentRuntime = useAgentRuntime({
+    sessionsLoaded,
+    sessions: sidebarAgents,
+    askSessionIds,
+    viewedTerminalIds,
+  });
+  // The Agents list's own "done", so an agent is never new there and seen in the bell.
+  const finished = useMemo(
+    () =>
+      sidebarAgents.flatMap((s: AgentNode) => {
+        const seen = nextAgentRuntime.seen[s.id] ?? Number.POSITIVE_INFINITY;
+        if (agentOwnState(s, seen, askSessionIds.has(s.id)) !== 'done') return [];
+        return [{ id: s.id, name: s.remote && `${s.name} on ${s.remote.machineName}` }];
+      }),
+    [sidebarAgents, nextAgentRuntime, askSessionIds],
+  );
+  useEffect(() => {
+    const viewed = hostSessions.find((s) => s.id === viewedTerminalId);
+    // `mcp.state` says when its machine can be told.
+    if (viewed && mcp.state) seeAgent(viewed);
+  }, [hostSessions, viewedTerminalId, mcp.state]);
   const needYou = useMemo(
     () =>
       needYouEntries(
         hostSessions,
         mcp.state?.attention ?? [],
-        snoozed,
+        snoozedHere,
         Date.now(),
         asks,
         openRequests.map((r) => ({
@@ -3205,8 +3250,9 @@ function Workbench() {
           observedAttend: r.kind === 'attend' && r.source === 'observed',
         })),
         mcp.state?.quiet,
+        finished,
       ),
-    [hostSessions, mcp.state, snoozed, asks, openRequests],
+    [hostSessions, mcp.state, snoozedHere, asks, openRequests, finished],
   );
   const focusSessionsOnReveal = useRef(false);
   focusSessionsRef.current = () => {
@@ -3291,21 +3337,6 @@ function Workbench() {
       }),
     [sessions, activeId, shownMachine, needYou, openRequests],
   );
-  const projectsList = state?.projects;
-  const listedAgents = useMemo(
-    () => directoryAgents(directory, networkStore.thisMachine, projectsList ?? []),
-    [directory, networkStore.thisMachine, projectsList],
-  );
-  const sidebarAgents = useMemo(() => {
-    const attached = new Set(treeSessions.map(({ id }) => id));
-    return [...treeSessions, ...listedAgents.filter(({ id }) => !attached.has(id))];
-  }, [treeSessions, listedAgents]);
-  const nextAgentRuntime = useAgentRuntime({
-    sessionsLoaded,
-    sessions: sidebarAgents,
-    askSessionIds,
-    viewedTerminalIds,
-  });
   useEffect(() => {
     if (!sessionsLoaded || !sidebarSync.hydrated) return;
     const ui = sidebarSyncRef.current.ui;
@@ -3483,7 +3514,7 @@ function Workbench() {
       dismissInstalledToast,
     ],
   );
-  useShareQuiet(mcp.state, isDesktop);
+  useShareQuiet(mcp.state, snoozedHere, isDesktop);
   const reportMenu = useMemo(
     () => createMenuReporter((menu) => post({ type: 'menu:state', state: menu })),
     [],
@@ -5142,12 +5173,14 @@ function Workbench() {
       canRelease: terminalControl.get(s.id)?.you === true,
       pinned,
       hasApproval: askSessionIds.has(s.id),
-      ...sessionSnoozeInput(
-        hostSessions.find((x) => x.id === s.id) ?? s,
-        askSessionIds.has(s.id),
-        snoozed,
-        Date.now(),
-      ),
+      ...(canSnooze(s.id)
+        ? sessionSnoozeInput(
+            hostSessions.find((x) => x.id === s.id) ?? s,
+            askSessionIds.has(s.id),
+            snoozed,
+            Date.now(),
+          )
+        : {}),
       waitingTimers: waitingCountFor(getTimerSnapshot(), s.id),
       timedNext: armed ? describeArmed(armed, Date.now()) : undefined,
       // Messaging (spec §9 card menu): only a session with a handle can be messaged or paused.
@@ -7416,9 +7449,20 @@ function Workbench() {
   const agentAttention = withRemoteNeeds(
     needYou.filter((entry) => entry.kind !== 'request'),
     myAgents(reachable, networkStore.thisMachine),
-    snoozed,
+    snoozedHere,
     mcp.state?.quiet,
   );
+  setMarkSource({
+    sessions: sidebarAgents,
+    done: new Set(finished.map(({ id }) => id)),
+    entries: [...needYou.filter((entry) => entry.kind === 'request'), ...agentAttention],
+    snoozed: snoozedHere,
+    owns: (machine) =>
+      machine === null ||
+      directory?.machines.some(
+        (m) => m.id === machine && 'owner' in m && m.owner === directory.me,
+      ) === true,
+  });
   needsYouCount.current = projectBellNeeds({
     needs,
     accessRequests: incomingAccess,

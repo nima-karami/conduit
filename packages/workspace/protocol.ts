@@ -1666,7 +1666,13 @@ export type WebviewToHost =
   // registry; the new window owns no sessions until the user starts one in it.
   | { type: 'win:new' }
   /** The Dock and the system alerts run in the app, which hears no other machine's state itself. */
-  | { type: 'attention:quietThere'; machines: string[]; sessions: QuietState['sessions'] }
+  | {
+      type: 'attention:quietThere';
+      machines: string[];
+      sessions: QuietState['sessions'];
+      /** The ids of the messages on other machines that need the owner, for the Dock's count. */
+      needs: string[];
+    }
   | { type: 'menu:state'; state: MenuState }
   // The sender window's sidebar UI changed; the host validates it and persists it with that
   // window's layout entry.

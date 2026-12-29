@@ -11,6 +11,8 @@ export interface NeedsCounts {
   remoteAgents(list: NonNullable<TrayNeeds['remoteAgents']>, machineQuestions: number): void;
   /** Snoozes and mutes of agents on other machines, as the window heard them from there. */
   quietThere(sessions: NonNullable<TrayNeeds['quiet']>['sessions']): void;
+  /** Messages on other machines that need the owner, as the windows heard them from there. */
+  messagesThere(ids: readonly string[]): void;
   sessions(list: readonly (SessionStateFields & { id: string })[]): void;
   needs(state: {
     requests: { open: TrayNeeds['openRequests'] };
@@ -46,6 +48,7 @@ export function createNeedsCounts(d: {
   let remoteAgents: NonNullable<TrayNeeds['remoteAgents']> = [];
   let machineQuestions = 0;
   let there: NonNullable<TrayNeeds['quiet']>['sessions'] = {};
+  let messages: readonly string[] = [];
   let timer: unknown = null;
   let disposed = false;
 
@@ -61,6 +64,7 @@ export function createNeedsCounts(d: {
       libraryCount: libraryApprovals,
       remoteAgents,
       machineQuestions,
+      messagesThere: messages,
     });
   };
   const publish = (next: TrayCounts | null) => {
@@ -95,6 +99,10 @@ export function createNeedsCounts(d: {
       there = Object.fromEntries(
         Object.entries(list).filter(([key]) => split(key).machine !== null),
       );
+      changed();
+    },
+    messagesThere(ids) {
+      messages = ids;
       changed();
     },
     sessions(list) {

@@ -11340,6 +11340,23 @@ describe('createConduitMcpHost — marking, dismissing and quieting', () => {
     expect(reasons(h)).toEqual(['unsent-notice']);
   });
 
+  it('dismisses a new unsent notice whole, after typing cleared the one before', async () => {
+    const { h, one } = await unsentNotice();
+    h.host.onRendererInput('s2', '\r');
+    expect(reasons(h)).toEqual([]);
+    const tick = async () => {
+      h.clock.t += 60_000;
+      h.output('s2', '\r\x1b[2Kfake❯ ');
+      await h.host.tick();
+    };
+    await one.call('send_message', { to: ['fake-2'], body: 'and this' });
+    await tick();
+    expect(reasons(h)).toEqual(['unsent-notice']);
+    await dismiss(h);
+    await tick();
+    expect(reasons(h)).toEqual([]);
+  });
+
   it.each([
     ['normal', []],
     ['urgent', ['unread-after-renotice']],
@@ -11434,6 +11451,22 @@ describe('createConduitMcpHost — marking, dismissing and quieting', () => {
     expect(quieted(again)?.threads).toEqual({});
   });
 
+  it('drops the entry of a thread that retention removes while Conduit runs', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { h, one, send } = await inbox({ tickMs: DAY });
+      await send(one, 'plain');
+      const threadId = h.host.uiState().threads[0]?.threadId ?? '';
+      await quiet(h, { threadId }, 'muted');
+      await markAll(h);
+      h.clock.t += 31 * DAY;
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000);
+      await expect.poll(() => quieted(h)?.threads).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ['a snoozed', 60_000, []],
     ['a muted', 'muted', ['s1']],
@@ -11471,6 +11504,20 @@ describe('createConduitMcpHost — marking, dismissing and quieting', () => {
     h.host.silenced('s1');
     h.advance(61_000);
     expect(h.requestEdges).toEqual(['s1']);
+  });
+
+  it('calls about a second need that starts within the same snooze', async () => {
+    const { h } = await inbox({ manualTimers: true });
+    const open = () => h.host.uiState().requests.open.length;
+    blocked(h);
+    await expect.poll(open).toBe(1);
+    await quiet(h, { sessionId: 's1' }, h.clock.t + 60_000);
+    h.setNeedsYouFacts([]);
+    await expect.poll(open).toBe(0);
+    blocked(h);
+    await expect.poll(open).toBe(1);
+    h.advance(61_000);
+    expect(h.requestEdges).toEqual(['s1', 's1']);
   });
 
   it('does not call when the need is gone by the end of the snooze', async () => {

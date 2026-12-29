@@ -41,6 +41,18 @@ describe.each(messages)('$type from another device', (message) => {
   });
 });
 
+it('sends no reply once access is lost while marking', async () => {
+  let owner = true;
+  const emit = vi.fn();
+  const mark: MarkHandler = async (_m, reply) => {
+    owner = false;
+    reply({ type: 'mcp:markAllReadResult', requestId: 1, ok: true, ids: ['m'] });
+  };
+  const made = createMarksPart(person, () => owner, mark, emit);
+  await made.post(messages[1], undefined as never);
+  expect(emit).not.toHaveBeenCalled();
+});
+
 it('leaves every other message to the other parts', () => {
   const { made } = part(person);
   expect(made.post({ type: 'mcp:compose' }, undefined as never)).toBeNull();
