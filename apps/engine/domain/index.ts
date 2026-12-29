@@ -598,6 +598,7 @@ export function createDomain(deps: DomainDeps): Domain {
   const freshReplacements = new Set<string>();
   const restoredSessions = new Set(startup.sessions.map((s) => s.id));
   const starts = new Map<string, Promise<SessionStartResult>>();
+  const closing = new Map<string, ReturnType<typeof finishClose>>();
   /** Reserved sessions whose launch is known to have failed, although it had a generation. */
   /** The last run's exit code, from its transition to exited until the next run starts. */
   const exitCodes = new Map<string, number | null>();
@@ -606,6 +607,15 @@ export function createDomain(deps: DomainDeps): Domain {
 
   let onScreen: ReadonlySet<string> = new Set();
   const returnEnabled = () => settings().autoRelaunchStale && settings().restoreSessions;
+  class ReturnCanceled extends RpcFault {
+    constructor() {
+      super('refused', 'Automatic relaunch canceled');
+    }
+  }
+  function returnWanted(id: string) {
+    const session = mgr.get(id);
+    return !!session && !closing.has(id) && (returnEnabled() || session.status === 'running');
+  }
   const comeBack = createSessionsReturn({
     file: file('sessions-return.json'),
     enabled: returnEnabled,
@@ -615,7 +625,7 @@ export function createDomain(deps: DomainDeps): Domain {
         if (onScreen.has(a) !== onScreen.has(b)) return onScreen.has(a) ? a : b;
         return (mgr.get(b)?.lastActiveAt ?? 0) > (mgr.get(a)?.lastActiveAt ?? 0) ? b : a;
       }),
-    start: (id) => relaunch([id], true, () => !deps.stopping()),
+    start: (id) => relaunchInBackground(id, undefined, true),
     stopping: deps.stopping,
     stopped: wasStoppedAll(userData) ? startup.sessions.map((s) => s.id) : [],
     saveFailed: (error) =>
@@ -626,7 +636,14 @@ export function createDomain(deps: DomainDeps): Domain {
   /** An agent goes on with its conversation, a terminal is an empty shell. Anything else would run its command again. */
   function canReturn(id: string): boolean {
     const s = mgr.get(id);
-    if (!s || s.homeMissing || isLive(id) || starts.has(id) || factsOf(id).spawn !== 'none')
+    if (
+      !s ||
+      s.homeMissing ||
+      closing.has(id) ||
+      isLive(id) ||
+      starts.has(id) ||
+      factsOf(id).spawn !== 'none'
+    )
       return false;
     if (s.agentId.startsWith('shell:')) return true;
     const def = effectiveDef(s, registry);
@@ -1163,10 +1180,9 @@ export function createDomain(deps: DomainDeps): Domain {
         });
       } else mgr.setStatus(t.sessionId, 'exited');
     }
-    if (!reconciled) forgetStoppedAll(userData);
+    if (comeBack.ready() && !reconciled) forgetStoppedAll(userData);
     reconciled = true;
     markReconciled();
-    comeBack.ready();
     changed();
   }
 
@@ -1387,21 +1403,23 @@ export function createDomain(deps: DomainDeps): Domain {
     return undefined;
   };
 
-  const removingStopped = new Set<string>();
   function start(
     id: string,
     retry: boolean,
     startNew = false,
     beforeSpawn?: () => boolean,
+    automatic = false,
   ): Promise<SessionStartResult> {
-    if (removingStopped.has(id))
+    if (closing.has(id))
       return Promise.reject(new RpcFault('not_found', 'Session no longer exists'));
     const inFlight = starts.get(id);
     if (inFlight) return inFlight.then((r) => attachResult(id) ?? r);
     if (!mgr.get(id)) return Promise.reject(new RpcFault('not_found', 'Session no longer exists'));
     const early = preflight(id, retry);
     if (early) return Promise.resolve(early);
-    const run = coldStart(id, retry, startNew, beforeSpawn).finally(() => starts.delete(id));
+    const run = coldStart(id, retry, startNew, beforeSpawn, automatic).finally(() =>
+      starts.delete(id),
+    );
     starts.set(id, run);
     return run;
   }
@@ -1482,10 +1500,12 @@ export function createDomain(deps: DomainDeps): Domain {
     retry: boolean,
     startNew: boolean,
     beforeSpawn?: () => boolean,
+    automatic = false,
   ): Promise<SessionStartResult> {
     // Until the first reconcile a running terminal or an unconfirmed launch of this session is not
     // known yet, and spawning would start a second run of it.
     await reconciledReady;
+    if (automatic && !returnWanted(id)) throw new ReturnCanceled();
     if (!mgr.get(id)) throw new RpcFault('not_found', 'Session no longer exists');
     const early = preflight(id, retry);
     if (early) return early;
@@ -1499,6 +1519,7 @@ export function createDomain(deps: DomainDeps): Domain {
         !!openingDef &&
         identity.adapterFor(opening, openingDef.command)?.id === 'claude',
     );
+    if (automatic && !returnWanted(id)) throw new ReturnCanceled();
     const s = mgr.get(id);
     if (!s) throw new RpcFault('not_found', 'Session no longer exists');
     const previousRefusal = startRefusals.get(id);
@@ -1575,6 +1596,7 @@ export function createDomain(deps: DomainDeps): Domain {
         : undefined;
     if (ref && adapter) {
       const problem = await identity.check(adapter, ref, spec);
+      if (automatic && !returnWanted(id)) throw new ReturnCanceled();
       if (problem) return refuseResume(problem);
     }
     const native = def ? deps.launch.prepareNativeLaunch(id, def, spec) : undefined;
@@ -1612,6 +1634,11 @@ export function createDomain(deps: DomainDeps): Domain {
           spec = prepared.spec;
         }
       } catch (error) {
+        if (automatic && !returnWanted(id)) {
+          identity.close(id);
+          brief?.commit(false);
+          throw new ReturnCanceled();
+        }
         log.warn('session', 'agent launch preparation failed', {
           sessionId: id,
           error,
@@ -1623,9 +1650,11 @@ export function createDomain(deps: DomainDeps): Domain {
         identity.disable(id, 'Agent name sync could not start with this launcher.');
       }
     }
-    if (!mgr.get(id) || deps.stopping()) {
+    const canceled = automatic && !returnWanted(id);
+    if (canceled || !mgr.get(id) || deps.stopping()) {
       identity.close(id);
       brief?.commit(false);
+      if (canceled) throw new ReturnCanceled();
       if (!mgr.get(id)) throw new RpcFault('not_found', 'Session no longer exists');
       return refused({ reason: 'server_stopping' });
     }
@@ -2044,7 +2073,18 @@ export function createDomain(deps: DomainDeps): Domain {
     return { ok: true, sessionId: r.sessionId, label: mgr.get(r.sessionId)?.name ?? '' };
   }
 
-  async function closeSession(
+  function closeSession(id: string) {
+    const pending = closing.get(id);
+    if (pending) return pending;
+    comeBack.closed(id);
+    const close = Promise.resolve()
+      .then(() => finishClose(id))
+      .finally(() => closing.delete(id));
+    closing.set(id, close);
+    return close;
+  }
+
+  async function finishClose(
     id: string,
   ): Promise<{ ok: true } | { ok: false; code: 'unknown_session'; message: string }> {
     if (!mgr.get(id))
@@ -2146,6 +2186,24 @@ export function createDomain(deps: DomainDeps): Domain {
     return { sessionId: id, ok: true };
   }
 
+  async function relaunchInBackground(id: string, guard?: () => boolean, automatic = false) {
+    await folders.pending(id);
+    const session = mgr.get(id);
+    if (session?.status === 'running') return true;
+    if (!session || session.homeMissing || closing.has(id)) return false;
+    pendingRelaunchMarker.add(id);
+    let launched = false;
+    try {
+      launched = (await start(id, false, false, guard, automatic)).ok;
+      return launched;
+    } catch (error) {
+      if (automatic && error instanceof ReturnCanceled) return false;
+      throw error;
+    } finally {
+      if (!launched) pendingRelaunchMarker.delete(id);
+    }
+  }
+
   async function relaunch(
     ids: unknown,
     background = false,
@@ -2156,20 +2214,7 @@ export function createDomain(deps: DomainDeps): Domain {
       const targets = [...new Set(ids)];
       // A batch cannot depend on panes mounting or on one slow launch completing before another.
       const results = await Promise.allSettled(
-        targets.map(async (id) => {
-          await folders.pending(id);
-          const session = mgr.get(id);
-          if (session?.status === 'running') return true;
-          if (!session || session.homeMissing) return false;
-          pendingRelaunchMarker.add(id);
-          let launched = false;
-          try {
-            launched = (await start(id, false, false, guard)).ok;
-            return launched;
-          } finally {
-            if (!launched) pendingRelaunchMarker.delete(id);
-          }
-        }),
+        targets.map((id) => relaunchInBackground(id, guard)),
       );
       const relaunched = targets.filter((id, index) => {
         const result = results[index];
@@ -2187,7 +2232,7 @@ export function createDomain(deps: DomainDeps): Domain {
     for (const id of ids) {
       await folders.pending(id);
       const s = mgr.get(id);
-      if (!s || s.homeMissing) {
+      if (!s || s.homeMissing || closing.has(id)) {
         log.info('session', 'relaunch refused', {
           sessionId: id,
           reason: s ? 'homeMissing' : 'noSession',
@@ -2760,7 +2805,7 @@ export function createDomain(deps: DomainDeps): Domain {
       close: async (id, onlyStopped) => {
         if (!onlyStopped) return closeSession(id);
         const session = mgr.get(id);
-        if (!session || removingStopped.has(id))
+        if (!session || closing.has(id))
           return { ok: false, code: 'unknown_session', message: 'The agent no longer exists.' };
         if (
           session.status === 'running' ||
@@ -2769,12 +2814,7 @@ export function createDomain(deps: DomainDeps): Domain {
           factsOf(id).spawn === 'unconfirmed'
         )
           return { ok: false, code: 'still_running', message: 'The agent is still running.' };
-        removingStopped.add(id);
-        try {
-          return await closeSession(id);
-        } finally {
-          removingStopped.delete(id);
-        }
+        return closeSession(id);
       },
     },
     domain,

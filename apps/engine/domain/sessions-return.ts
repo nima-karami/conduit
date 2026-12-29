@@ -87,7 +87,10 @@ function load(file: string): Stored & { writable: boolean } {
 export function createSessionsReturn(deps: ReturnDeps) {
   const { writable, ...state }: Stored & { writable: boolean } = load(deps.file);
   const stopped = new Set(deps.stopped);
+  const waitingBeforeStop = state.waiting.length;
   state.waiting = state.waiting.filter((id) => !stopped.has(id));
+  const cleanedStopped =
+    state.waiting.length !== waitingBeforeStop || [...stopped].some((id) => id in state.ended);
   for (const id of stopped) delete state.ended[id];
   const starting = new Set<string>();
   const outlived = new Map<string, ReturnType<typeof setTimeout>>();
@@ -97,7 +100,7 @@ export function createSessionsReturn(deps: ReturnDeps) {
   let disposed = false;
 
   function save() {
-    if (!writable) return;
+    if (!writable) return true;
     const now = Date.now();
     for (const [id, at] of Object.entries(state.started))
       if (now - at >= AGAIN_MS) delete state.started[id];
@@ -106,8 +109,10 @@ export function createSessionsReturn(deps: ReturnDeps) {
         deps.file,
         `${JSON.stringify({ version: SERVER_FILE_VERSION[FILE], ...state })}\n`,
       );
+      return true;
     } catch (error) {
       deps.saveFailed(error);
+      return false;
     }
   }
 
@@ -230,12 +235,17 @@ export function createSessionsReturn(deps: ReturnDeps) {
     },
     /** It is known which terminals of the last run still live. */
     ready() {
+      const saveStopped = !known && cleanedStopped;
       known = true;
+      let saved = true;
       if (state.waiting.length && !deps.enabled()) {
         state.waiting = [];
-        save();
+        saved = save();
+      } else if (saveStopped) {
+        saved = save();
       }
       soon();
+      return saved;
     },
     dispose() {
       disposed = true;

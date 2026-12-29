@@ -1,14 +1,19 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ConversationReference } from '@conduit/workspace/contracts/agent-identity';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ServerFolderHealth } from './folder-health';
 import { SETTLE_MS } from './sessions-return';
 import { disposeHarnesses, fakeIdentity, type HarnessOptions, harness } from './testing/fakes';
 
-beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.spyOn(ServerFolderHealth.prototype, 'check');
+});
 afterEach(async () => {
   vi.useRealTimers();
   await disposeHarnesses();
+  vi.restoreAllMocks();
 });
 
 const HOME = process.cwd();
@@ -64,7 +69,75 @@ function restarted(
   const status = (id: string) => h.domain.sessions.get(id)?.status;
   return { ...h, lost, started, status };
 }
-const settle = () => vi.advanceTimersByTimeAsync(SETTLE_MS);
+async function settle() {
+  // Folder checks use real filesystem I/O, which must finish before advancing their fake timeout.
+  await Promise.all(vi.mocked(ServerFolderHealth.prototype.check).mock.results.map((r) => r.value));
+  await vi.advanceTimersByTimeAsync(SETTLE_MS);
+}
+
+async function preparingReturn(opts: HarnessOptions = {}) {
+  const { adapter } = fakeIdentity();
+  const held = Promise.withResolvers<void>();
+  const preparing = Promise.withResolvers<void>();
+  const resume = adapter.resume.bind(adapter);
+  vi.spyOn(adapter, 'resume').mockImplementation(async (...args) => {
+    preparing.resolve();
+    await held.promise;
+    return resume(...args);
+  });
+  const h = restarted([claude('agent')], { ...opts, identityAdapters: [adapter] });
+  h.lost('agent');
+  h.domain.adopted([]);
+  await settle();
+  await preparing.promise;
+  return { ...h, release: held.resolve };
+}
+
+it.each(['autoRelaunchStale', 'restoreSessions'] as const)(
+  'cancels a prepared return silently when %s is switched off',
+  async (key) => {
+    const h = await preparingReturn();
+    await h.call('serverSettings.patch', { patch: { [key]: false } });
+    h.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.started()).toEqual([]);
+    expect(h.status('agent')).toBe('stale');
+    expect(h.logs.filter((line) => line.startsWith('warn '))).toEqual([]);
+  },
+);
+
+it('cancels a prepared return as soon as the session starts closing', async () => {
+  const closing = Promise.withResolvers<void>();
+  const heard = Promise.withResolvers<void>();
+  const h = await preparingReturn({
+    closeHeard: () => {
+      closing.resolve();
+      return heard.promise;
+    },
+  });
+  const removed = h.call('sessions.remove', { sessionId: 'agent' });
+  await closing.promise;
+  const state = JSON.parse(readFileSync(join(h.userData, 'sessions-return.json'), 'utf8'));
+  h.release();
+  await vi.advanceTimersByTimeAsync(0);
+  const statusWhileClosing = h.status('agent');
+  heard.resolve();
+  await removed;
+  expect(state.started).toEqual({});
+  expect(statusWhileClosing).toBe('stale');
+  expect(h.started()).toEqual([]);
+  expect(h.logs.filter((line) => line.startsWith('warn '))).toEqual([]);
+});
+
+it('keeps a prepared return when someone presses Relaunch after switching it off', async () => {
+  const h = await preparingReturn();
+  await h.call('serverSettings.patch', { patch: { autoRelaunchStale: false } });
+  await h.call('sessions.relaunch', { sessionIds: ['agent'] });
+  const manual = h.call('sessions.start', { sessionId: 'agent' });
+  h.release();
+  expect(await manual).toHaveProperty('ok', true);
+  expect(h.started()).toEqual(['agent']);
+});
 
 it('continues the conversation of an agent, and opens an empty shell for a terminal', async () => {
   const h = restarted([claude('agent'), { id: 'terminal', agentId: 'shell:zsh' }]);

@@ -389,6 +389,47 @@ describe('compose: sessions return after terminal loss', () => {
     expect(state.waiting).toEqual([]);
     expect(fs.existsSync(path.join(h.userData, 'stopped-all.json'))).toBe(false);
   });
+
+  async function stoppedWithWaiting(version = 1) {
+    const h = await running();
+    await h.services.core.beginStopping('stopAll');
+    await h.services.mcp.tokens.revoke({ sessionId: h.id });
+    await h.services.close();
+    const file = path.join(h.userData, 'sessions-return.json');
+    fs.writeFileSync(file, JSON.stringify({ version, waiting: [h.id], holder: 'original' }));
+    return { ...h, file, marker: path.join(h.userData, 'stopped-all.json') };
+  }
+
+  it('keeps revoked sessions out of recovery across two starts after stop-all', async () => {
+    const previous = await stoppedWithWaiting();
+    const next = await launchAgain(previous, 'original');
+    expect(fs.existsSync(previous.marker)).toBe(false);
+    expect(spawns(next.fake)).toHaveLength(0);
+    const final = await launchAgain({ ...previous, services: next.services }, 'original');
+    expect(snapshot(final.services, previous.id)?.status).toBe('stale');
+    expect(JSON.parse(fs.readFileSync(previous.file, 'utf8')).waiting).toEqual([]);
+    expect(spawns(final.fake)).toHaveLength(0);
+  });
+
+  it('keeps the stop-all note if the cleaned recovery file could not be saved', async () => {
+    const previous = await stoppedWithWaiting();
+    const write = atomicWrite.atomicWriteFileSync;
+    vi.spyOn(atomicWrite, 'atomicWriteFileSync').mockImplementation((file, ...args) => {
+      if (file === previous.file) throw new Error('Recovery file is unwritable');
+      return write(file, ...args);
+    });
+    await launchAgain(previous, 'original');
+    expect(fs.existsSync(previous.marker)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(previous.file, 'utf8')).waiting).toEqual([previous.id]);
+  });
+
+  it('consumes the stop-all note when the recovery file belongs to a newer version', async () => {
+    const previous = await stoppedWithWaiting(2);
+    const before = fs.readFileSync(previous.file, 'utf8');
+    await launchAgain(previous, 'original');
+    expect(fs.existsSync(previous.marker)).toBe(false);
+    expect(fs.readFileSync(previous.file, 'utf8')).toBe(before);
+  });
 });
 
 describe('compose: sessions.changed carries attention', () => {
