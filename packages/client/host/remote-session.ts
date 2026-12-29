@@ -43,6 +43,7 @@ import type { HostToWebview, WebviewToHost } from '@conduit/workspace/protocol';
 import * as z from 'zod';
 import { CLOUD_UNREACHABLE } from './cloud-strings';
 import { comesInParts, createFileParts } from './file-parts';
+import { asRead } from './file-reads';
 import { createReplies, promised } from './reply';
 import { watchWindowFocus } from './window-focus';
 
@@ -155,7 +156,8 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     read: (request) => invoke('readFileChunk', [request], PART_MS),
     progress: (path) => sink.progress?.(path),
     done: (message) => sink.emit(message),
-    whole: (path, auto) => send({ post: { type: 'readFile', path, ...(auto && { auto }) } }),
+    whole: (path, auto) =>
+      send({ post: asRead({ type: 'readFile', path, ...(auto && { auto }) }) }),
   });
   type ReadFile = Extract<WebviewToHost, { type: 'readFile' }>;
   /** Images asked for on a new connection before its list came. Null once it has, or when none is on its way. */
@@ -441,9 +443,9 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
       return;
     }
     if (opens && fileParts.opens(message.path, message.auto))
-      return send({ post: { ...message, parts: true } }, undefined, message);
+      return send({ post: asRead({ ...message, parts: true }) }, undefined, message);
     if (!message.type.startsWith('term:') || message.type === 'term:facts')
-      return send({ post: numbered(message) }, undefined, message);
+      return send({ post: numbered(asRead(message)) }, undefined, message);
     if (!('sessionId' in message) || !message.sessionId) return;
     const id = message.sessionId;
 

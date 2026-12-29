@@ -128,6 +128,26 @@ describe('reading', () => {
     expect(sent).toMatchObject([{ type: 'fileContent', doc: { content: 'hi' } }]);
   });
 
+  it('never shows an older content of a file after a newer one, and says which read it answers', async () => {
+    const file = put(path.join(root, 'a.txt'), 'old');
+    const { as, sent } = open();
+    const reach = localReach(() => [root]);
+    const held = Promise.withResolvers<void>();
+    const opening = vi.fn(reach.open).mockImplementationOnce(async (...args) => {
+      const handle = await reach.open(...args);
+      await held.promise;
+      return handle;
+    });
+    const files = as({ ...reach, open: opening });
+    const older = files.post({ type: 'readFile', path: file, asked: 1 });
+    await vi.waitFor(() => expect(opening).toHaveBeenCalledOnce());
+    put(file, 'new');
+    await files.post({ type: 'readFile', path: file, asked: 2 });
+    held.resolve();
+    await older;
+    expect(sent).toMatchObject([{ type: 'fileContent', doc: { content: 'new' }, asked: 2 }]);
+  });
+
   it('gives a document an image from inside the roots only', async () => {
     const png = path.join(root, 'a.png');
     const { files, sent } = open();

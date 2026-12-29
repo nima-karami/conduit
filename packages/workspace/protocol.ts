@@ -590,6 +590,8 @@ export type HostToWebview =
       type: 'fileContent';
       doc: FileContentDTO;
       requestId?: number;
+      /** Missing from an Engine that is older than this. */
+      asked?: number;
       times?: LoadTimes;
       /** The doc is still without its image or PDF. Only for who asked with `parts`. */
       first?: FirstPart;
@@ -1329,7 +1331,15 @@ export type WebviewToHost =
   // `auto`: the app reads again by itself, so nobody is told when it fails. See contracts/sent-by.ts.
   | { type: 'readDir'; path: string; auto?: boolean }
   // `parts`: a large image or PDF may come in parts. Only for an Engine that said `fileParts`.
-  | { type: 'readFile'; path: string; auto?: boolean; requestId?: number; parts?: true }
+  // `asked`: comes back in the answer. See host/file-reads.ts in the client.
+  | {
+      type: 'readFile';
+      path: string;
+      auto?: boolean;
+      requestId?: number;
+      parts?: true;
+      asked?: number;
+    }
   // The full set of files currently open in editor/markdown tabs. The host watches them
   // and emits `fileChanged` when one changes on disk. Sent (and re-sent) whenever the set
   // changes; an empty array clears all watches. See packages/node-support/open-file-watcher.ts.

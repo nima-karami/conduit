@@ -2893,7 +2893,11 @@ it('opens a large image in parts only on a machine that serves them, and waits w
   const path = '/work/a.png';
   const image = Buffer.alloc(3 * DOWNLOAD_CHUNK_BYTES, 1);
   const read = () => s.transport.post({ type: 'readFile', path: qualify(machine, path) });
-  const requests = () => s.received.mock.calls.map(([body]) => body);
+  const requests = () =>
+    s.received.mock.calls.map(([{ post, ...body }]) => {
+      const { asked: _, ...rest } = post ?? {};
+      return post ? { ...body, post: rest } : body;
+    });
   read();
   await vi.waitFor(() => expect(requests()).toEqual([{ post: { type: 'readFile', path } }]));
   const channel: Channel = s.received.mock.calls[0][1];
@@ -2939,7 +2943,10 @@ it('asks for an image on a new connection once the list has told how, and not wh
   const s = setup();
   const at = (path: string) => qualify(machine, path);
   const posts = () =>
-    s.received.mock.calls.flatMap(([{ post }]) => (post?.type === 'readFile' ? [post] : []));
+    s.received.mock.calls.flatMap(([{ post }]) => {
+      const { asked: _, ...rest } = post ?? {};
+      return rest.type === 'readFile' ? [rest] : [];
+    });
   const read = (path: string) => s.transport.post({ type: 'readFile', path: at(path) });
   s.transport.post({ type: 'visible', ids: [sessionId] });
   for (const path of ['/a.png', '/closed.png', '/a.md']) read(path);

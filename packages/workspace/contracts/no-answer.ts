@@ -82,6 +82,7 @@ export function noAnswer(
         type: 'fileContent',
         doc,
         ...(message.requestId === undefined ? {} : { requestId: message.requestId }),
+        ...(message.asked === undefined ? {} : { asked: message.asked }),
       };
     }
     case 'readDiff': {

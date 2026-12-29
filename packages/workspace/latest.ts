@@ -1,0 +1,22 @@
+/**
+ * Answers can come back in another order than they were asked for. An answer counts only while nothing newer is
+ * known for its key, and what was written here is newer than every answer asked for before.
+ */
+export function createLatest<Key = string>() {
+  let turns = 0;
+  const newest = new Map<Key, number>();
+  return {
+    /** Before asking. */
+    ask: () => ++turns,
+    /** Whether the answer to that turn still counts. */
+    accept(key: Key, turn: number): boolean {
+      if ((newest.get(key) ?? 0) > turn) return false;
+      newest.set(key, turn);
+      return true;
+    },
+    /** After a write or a change. */
+    wrote(key: Key): void {
+      newest.set(key, ++turns);
+    },
+  };
+}
