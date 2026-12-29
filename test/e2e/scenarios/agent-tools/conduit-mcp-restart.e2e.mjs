@@ -4,8 +4,8 @@
  * conductor's endpoint-wait decision):
  *   run 1: A sends to B while B is busy, so nothing is noticed; quit, then stop the server and
  *   its agents: a plain quit leaves both running (F4), and the subject here is a cold restart.
- *   run 2 (same profile, autoRelaunchStale on, so both relaunch at startup): the session selected
- *   at startup mounts with no click and is wired; B reconnects under the same handle, the thread is
+ *   run 2 (same profile, both sessions explicitly relaunched): the session selected at startup
+ *   mounts with no click and is wired; B reconnects under the same handle, the thread is
  *   intact in the Messages tab, and exactly one notice arrives once B's gate opens. Whether A's
  *   launch actually beats the listen is up to timing; the race itself is pinned by the unit test
  *   "a launch waits for the endpoint" (conduit-mcp-host.test.ts).
@@ -97,8 +97,7 @@ await runScenario(
     try {
       const p2 = second.page;
       await tapMcp(p2);
-      // The selected session's pane mounts at startup, before any click: that launch is the one
-      // that can run ahead of the endpoint's listen.
+      // The selected session already has a mounted pane, so it can start without a selection click.
       const activeCard = p2.locator('.session.session--active');
       await activeCard.waitFor({ timeout: 10_000 });
       const startupId = await activeCard.getAttribute('data-sessionid');

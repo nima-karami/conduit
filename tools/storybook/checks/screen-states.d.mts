@@ -75,6 +75,7 @@ export type ScreenStateId =
   | 'history/nothing-to-review'
   | 'history/loading'
   | 'settings-general/populated'
+  | 'settings-general/nothing-restored'
   | 'settings-general/offline'
   | 'settings-shortcuts/populated'
   | 'settings-mcp-settings/populated'

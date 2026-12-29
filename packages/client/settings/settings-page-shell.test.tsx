@@ -13,7 +13,8 @@ import { createSignedOutNetwork } from '../shell/signed-out-network';
 import { SettingsProvider } from './settings';
 import { SettingsPage } from './settings-page';
 
-const { rows, old, desktop, files } = vi.hoisted(() => ({
+const { rows, old, desktop, files, restoration } = vi.hoisted(() => ({
+  restoration: { local: true, remote: true },
   desktop: { current: true },
   files: {
     on: [] as [string | null, ConfigOp][],
@@ -26,6 +27,9 @@ const { rows, old, desktop, files } = vi.hoisted(() => ({
 const go = vi.fn();
 vi.mock('../bridge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../bridge')>()),
+  get initialSettings() {
+    return { ...DEFAULT_SETTINGS, restoreSessions: restoration.local };
+  },
   get isDesktop() {
     return desktop.current;
   },
@@ -53,7 +57,11 @@ vi.mock('../bridge', async (importOriginal) => ({
       if (op === 'settings.get')
         return {
           ok: true,
-          result: { op: 'settings', rev: 'one', values: { ...DEFAULT_SETTINGS } },
+          result: {
+            op: 'settings',
+            rev: 'one',
+            values: { ...DEFAULT_SETTINGS, restoreSessions: restoration.remote },
+          },
         };
       if (op === 'file.get')
         return { ok: true, result: { op: 'file', file: 'agents', rev: 'one', text: '{}' } };
@@ -86,6 +94,8 @@ afterEach(async () => {
   files.on.length = 0;
   files.stale = false;
   files.saving = null;
+  restoration.local = true;
+  restoration.remote = true;
 });
 
 async function mount(
@@ -154,6 +164,26 @@ async function chooseLaptop() {
 }
 
 describe('SettingsPage shell', () => {
+  it.each([false, true])(
+    'uses each machine’s restore setting for relaunch availability (%s)',
+    async (local) => {
+      restoration.local = local;
+      restoration.remote = !local;
+      rows.push({ id: 'laptop', name: 'Laptop', online: true });
+      const relaunch = () =>
+        [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((control) => {
+          const labelId = control.getAttribute('aria-labelledby');
+          const label = labelId ? document.getElementById(labelId)?.textContent : control.ariaLabel;
+          return label === 'Relaunch unfinished sessions on startup';
+        });
+      await mount(() => {}, [], undefined, false, true);
+      expect(relaunch()?.disabled).toBe(!local);
+      await chooseLaptop();
+      expect(document.querySelector('h1')?.textContent).toBe('General on Laptop');
+      expect(relaunch()?.disabled).toBe(local);
+    },
+  );
+
   it('renders a labelled region with a Back button and no modal backdrop', async () => {
     await mount(() => {});
     expect(document.querySelector('.modal__backdrop')).toBeNull();

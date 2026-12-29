@@ -48,7 +48,8 @@ export interface ReturnDeps {
   stopping(): boolean;
   /** Sessions that someone stopped together, although the engine may not have seen them end. */
   stopped: Iterable<string>;
-  failed(message: string, data: Record<string, unknown>): void;
+  saveFailed(error: unknown): void;
+  startFailed(id: string, error: unknown): void;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -106,7 +107,7 @@ export function createSessionsReturn(deps: ReturnDeps) {
         `${JSON.stringify({ version: SERVER_FILE_VERSION[FILE], ...state })}\n`,
       );
     } catch (error) {
-      deps.failed('could not save which sessions are to come back', { error });
+      deps.saveFailed(error);
     }
   }
 
@@ -162,9 +163,7 @@ export function createSessionsReturn(deps: ReturnDeps) {
       let late: ReturnType<typeof setTimeout> | undefined;
       const started = deps
         .start(id)
-        .catch((error: unknown) =>
-          deps.failed('a session did not come back', { sessionId: id, error }),
-        )
+        .catch((error: unknown) => deps.startFailed(id, error))
         .finally(() => starting.delete(id));
       await Promise.race([
         started,

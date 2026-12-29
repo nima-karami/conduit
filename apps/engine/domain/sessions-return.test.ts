@@ -41,7 +41,8 @@ function engine(deps: Partial<ReturnDeps> = {}) {
     },
     stopping: () => state.stopping,
     stopped: [],
-    failed: vi.fn(),
+    saveFailed: vi.fn(),
+    startFailed: vi.fn(),
     ...deps,
   });
   open.push(back);

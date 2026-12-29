@@ -10,9 +10,11 @@ import {
   harness as domainHarness,
 } from '../../../apps/engine/domain/testing/fakes';
 import { FakeHc } from '../../../apps/engine/hc-client/testing/fake-hc';
+import { runServer } from '../../../apps/engine/main';
 import { createServices, type Services, type ServicesOptions } from '../../../apps/engine/services';
 import { serializeProjects } from '../../../apps/engine/sessions/project-store';
 import { type Peer, PipeTransport, type RpcAnswer } from '../../../apps/engine/transport/pipe';
+import * as hcCli from '../../../packages/runtime/hc-cli';
 import * as atomicWrite from '../../../packages/workspace/atomic-write';
 import { CONTROL_CHANNEL, FrameKind } from '../../../packages/workspace/contracts/frames';
 import { HC_PINNED_VERSION } from '../../../packages/workspace/contracts/hc';
@@ -40,6 +42,7 @@ const SHELL: AgentDefinition = {
   color: 'green',
   cwdStrategy: 'workspaceFolder',
 };
+const RETURN_SHELL = { ...SHELL, id: 'shell:sh' };
 const SECRET = 'services-test-secret'.padEnd(43, 'x');
 const noLog = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 type Sent = { type: ServerEvent; data: unknown; peer?: object };
@@ -236,6 +239,155 @@ describe('compose: startup order (F1.4)', () => {
     await h.fake.close();
     await expect(h.services.core.start()).rejects.toThrow();
     expect(h.startCore).toHaveBeenCalled();
+  });
+});
+
+describe('compose: sessions return after terminal loss', () => {
+  function holder(fake: FakeHc, instance: string) {
+    fake.onCall('server.status', () => ({
+      version: HC_PINNED_VERSION,
+      pid: process.pid,
+      live: 0,
+      finished: 0,
+      holder: { pid: process.pid, instance },
+    }));
+  }
+
+  const options = { detectShells: () => [RETURN_SHELL] };
+  const snapshot = (services: Services, id: string) =>
+    services.core.snapshot().sessions.find((s) => s.id === id);
+  const spawns = (fake: FakeHc) => fake.calls.filter((call) => call.method === 'terminal.run');
+  const waitFor = { timeout: 8_000 };
+
+  async function running() {
+    const userData = testTempDir('sessions-return-');
+    fs.writeFileSync(
+      path.join(userData, 'server-settings.json'),
+      JSON.stringify({ version: 1, settings: { autoRelaunchStale: true, restoreSessions: true } }),
+    );
+    const h = await harness(options, userData);
+    holder(h.fake, 'original');
+    await h.services.core.start();
+    const id = await h.services.openSession(RETURN_SHELL.id, h.userData);
+    expect(snapshot(h.services, id)?.status).toBe('running');
+    await h.services.domain.persist();
+    return { ...h, id };
+  }
+
+  const launchAgain = async (previous: Awaited<ReturnType<typeof running>>, instance: string) => {
+    await previous.services.close();
+    const next = await harness(options, previous.userData);
+    if (instance === 'status error') {
+      next.fake.onCall('server.status', () => {
+        throw new Error('Status unavailable');
+      });
+    } else if (instance !== 'no holder') {
+      holder(next.fake, instance);
+    }
+    await next.services.core.start();
+    return next;
+  };
+
+  it.each(['replacement', 'status error'])(
+    'restarts a persisted live session missing from the holder (%s)',
+    async (instance) => {
+      const previous = await running();
+      const next = await launchAgain(previous, instance);
+      await vi.waitFor(
+        () => expect(snapshot(next.services, previous.id)?.status).toBe('running'),
+        waitFor,
+      );
+      expect(spawns(next.fake)).toHaveLength(1);
+    },
+    10_000,
+  );
+
+  it('restarts a session whose holder disappears while the engine stays up', async () => {
+    const h = await running();
+    h.fake.terminals.splice(0);
+    holder(h.fake, 'replacement');
+    h.fake.disconnect();
+    await vi.waitFor(() => expect(spawns(h.fake)).toHaveLength(2), waitFor);
+    await vi.waitFor(() => expect(snapshot(h.services, h.id)?.status).toBe('running'));
+  }, 10_000);
+
+  it.each([
+    ['exited', 'replacement', 'exited', true],
+    ['exited', 'no holder', 'exited', true],
+    ['exited', 'original', 'exited', false],
+    ['signaled', 'replacement', 'stale', true],
+  ] as const)(
+    'handles %s before restarting with holder %s',
+    async (reason, instance, expectedStatus, returns) => {
+      const h = await running();
+      const channel = h.fake.channels.at(-1);
+      if (channel === undefined) throw new Error('Expected an attached terminal');
+      h.fake.end(channel, { reason, exit_code: 0, signal: null });
+      await vi.waitFor(() => expect(snapshot(h.services, h.id)?.status).toBe(expectedStatus));
+      const next = await launchAgain(h, instance);
+      if (returns) {
+        await vi.waitFor(
+          () => expect(snapshot(next.services, h.id)?.status).toBe('running'),
+          waitFor,
+        );
+        expect(spawns(next.fake)).toHaveLength(1);
+      } else {
+        expect(spawns(next.fake)).toHaveLength(0);
+        await vi.waitFor(() => {
+          const state = JSON.parse(
+            fs.readFileSync(path.join(h.userData, 'sessions-return.json'), 'utf8'),
+          );
+          expect(state).toMatchObject({ waiting: [], ended: {} });
+        });
+      }
+    },
+    10_000,
+  );
+
+  it('keeps an apparent natural exit pending until holder status can be read', async () => {
+    const h = await running();
+    const channel = h.fake.channels.at(-1);
+    if (channel === undefined) throw new Error('Expected an attached terminal');
+    h.fake.end(channel, { reason: 'exited', exit_code: 0, signal: null });
+    await vi.waitFor(() => expect(snapshot(h.services, h.id)?.status).toBe('exited'));
+    const next = await launchAgain(h, 'status error');
+    const state = JSON.parse(
+      fs.readFileSync(path.join(h.userData, 'sessions-return.json'), 'utf8'),
+    );
+    expect(state).toMatchObject({
+      holder: 'original',
+      waiting: [],
+      ended: { [h.id]: expect.any(Number) },
+    });
+
+    holder(next.fake, 'replacement');
+    next.fake.disconnect();
+    await vi.waitFor(() => expect(snapshot(next.services, h.id)?.status).toBe('running'), waitFor);
+    expect(spawns(next.fake)).toHaveLength(1);
+  }, 10_000);
+
+  it.each(['engine', 'direct'] as const)('suppresses recovery after %s stop-all', async (route) => {
+    const h = await running();
+    if (route === 'engine') {
+      await h.services.core.beginStopping('stopAll');
+    } else {
+      await h.services.close();
+      vi.spyOn(hcCli, 'hcClient').mockReturnValue(
+        new NodeHcClient({ connect: () => h.fake.openClient(), log: () => {} }),
+      );
+      vi.spyOn(hcCli, 'stopCore').mockResolvedValue(undefined);
+      expect((await runServer(['--user-data', h.userData, '--stop-all'])).code).toBe(0);
+      expect(h.fake.calls.filter((call) => call.method === 'terminal.kill')).toHaveLength(1);
+    }
+    expect(fs.existsSync(path.join(h.userData, 'stopped-all.json'))).toBe(true);
+    const next = await launchAgain(h, 'replacement');
+    expect(snapshot(next.services, h.id)?.status).not.toBe('running');
+    expect(spawns(next.fake)).toHaveLength(0);
+    const state = JSON.parse(
+      fs.readFileSync(path.join(h.userData, 'sessions-return.json'), 'utf8'),
+    );
+    expect(state.waiting).toEqual([]);
+    expect(fs.existsSync(path.join(h.userData, 'stopped-all.json'))).toBe(false);
   });
 });
 

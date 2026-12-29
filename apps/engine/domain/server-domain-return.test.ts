@@ -124,6 +124,39 @@ it('starts the one on screen first, then the one used last', async () => {
   await vi.waitFor(() => expect(h.started()).toEqual(['on screen', 'recent', 'old']));
 });
 
+it.each([true, false])(
+  'spawns once when automatic and manual relaunch overlap (automatic first: %s)',
+  async (automaticFirst) => {
+    const h = restarted([{ id: 'terminal', agentId: 'shell:zsh' }]);
+    const spawn = h.runtime.spawn.bind(h.runtime);
+    let allowSpawn = () => {};
+    const pending = new Promise<void>((resolve) => {
+      allowSpawn = resolve;
+    });
+    const attempt = vi.spyOn(h.runtime, 'spawn').mockImplementation(async (...args) => {
+      await pending;
+      return spawn(...args);
+    });
+    h.lost('terminal');
+    h.domain.adopted([]);
+
+    if (automaticFirst) {
+      await settle();
+      expect(attempt).toHaveBeenCalledOnce();
+    }
+    await h.call('sessions.relaunch', { sessionIds: ['terminal'] });
+    const manual = h.call('sessions.start', { sessionId: 'terminal' });
+    if (!automaticFirst) {
+      await vi.waitFor(() => expect(attempt).toHaveBeenCalledOnce());
+      await settle();
+    }
+    allowSpawn();
+    expect(await manual).toHaveProperty('ok', true);
+    expect(attempt).toHaveBeenCalledOnce();
+    expect(h.started()).toEqual(['terminal']);
+  },
+);
+
 it('a terminal lost while the engine runs never reads as exited, which would close it', async () => {
   const h = restarted([{ id: 'terminal', agentId: 'shell:zsh' }]);
   h.domain.adopted([]);
@@ -153,6 +186,23 @@ it.each([{ autoRelaunchStale: false }, { restoreSessions: false }])(
     expect(h.started()).toEqual([]);
   },
 );
+
+it('does not relaunch a live session if restoration is turned off before its loss', async () => {
+  const h = restarted([{ id: 'terminal', agentId: 'shell:zsh' }]);
+  h.domain.adopted([]);
+  await h.call('sessions.start', { sessionId: 'terminal' });
+  await h.call('serverSettings.patch', { patch: { restoreSessions: false } });
+  h.runtime.terminals.delete('terminal');
+  h.runtime.fire({
+    type: 'exit',
+    sessionId: 'terminal',
+    generation: 2,
+    code: null,
+    reason: 'lost',
+  });
+  await settle();
+  expect(h.started()).toEqual(['terminal']);
+});
 
 it('starts nothing after all agents were stopped, although nobody saw them end', async () => {
   const h = restarted([claude('agent')], { files: { 'stopped-all.json': '{"version":1}' } });

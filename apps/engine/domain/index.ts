@@ -605,9 +605,10 @@ export function createDomain(deps: DomainDeps): Domain {
   const cwdScanners = new Map<string, CwdScanner>();
 
   let onScreen: ReadonlySet<string> = new Set();
+  const returnEnabled = () => settings().autoRelaunchStale && settings().restoreSessions;
   const comeBack = createSessionsReturn({
     file: file('sessions-return.json'),
-    enabled: () => settings().autoRelaunchStale && settings().restoreSessions,
+    enabled: returnEnabled,
     canReturn,
     first: (ids) =>
       ids.reduce((a, b) => {
@@ -617,7 +618,10 @@ export function createDomain(deps: DomainDeps): Domain {
     start: (id) => relaunch([id], true, () => !deps.stopping()),
     stopping: deps.stopping,
     stopped: wasStoppedAll(userData) ? startup.sessions.map((s) => s.id) : [],
-    failed: (message, data) => log.warn('session', message, data),
+    saveFailed: (error) =>
+      log.warn('session', 'Could not save which sessions are to come back', { error }),
+    startFailed: (sessionId, error) =>
+      log.warn('session', 'A session did not come back', { sessionId, error }),
   });
   /** An agent goes on with its conversation, a terminal is an empty shell. Anything else would run its command again. */
   function canReturn(id: string): boolean {
@@ -1263,11 +1267,15 @@ export function createDomain(deps: DomainDeps): Domain {
         exitCodes.set(e.sessionId, e.code);
         setFacts(e.sessionId, { spawn: 'none', reportedStatus: null });
         const comesBack = comeBack.exit(e.sessionId, e);
+        const shellMayHaveLostHolder =
+          e.cause === 'signaled' &&
+          returnEnabled() &&
+          mgr.get(e.sessionId)?.agentId.startsWith('shell:');
         // A restored session stays stale (F1.4.5) unless its agent quit on its own: a leftover kill
         // from Conduit's own stop, or a vanished PTY, must not read as "the agent exited" (CON-138).
         if (resumeFailed) recordResumeRefusal(e.sessionId, 'resume-unconfirmed');
         // Never 'exited' then: the app closes an exited shell.
-        else if (comesBack) mgr.setStatus(e.sessionId, 'stale');
+        else if (comesBack || shellMayHaveLostHolder) mgr.setStatus(e.sessionId, 'stale');
         else if (mgr.get(e.sessionId)?.status === 'running' || e.reason === 'exited') {
           mgr.setStatus(e.sessionId, 'exited');
         }

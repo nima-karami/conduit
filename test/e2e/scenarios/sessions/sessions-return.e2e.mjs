@@ -16,7 +16,7 @@ import {
   probeProfile,
   runScenario,
 } from '../../harness.mjs';
-import { sleep, until } from '../../helpers/conduit-mcp-helpers.mjs';
+import { until } from '../../helpers/conduit-mcp-helpers.mjs';
 import { sampleProject } from '../../helpers/sample-project.mjs';
 
 const project = sampleProject();
@@ -56,12 +56,17 @@ await runScenario(
     const closed = await openSession(page, { path: project });
     for (const id of [a, b, probed, closed])
       assert(await until(() => running(page, id), 20_000), `${id} never ran`);
+    assert(
+      await until(() => probe.records('READY').length === 1, 20_000),
+      'Probe never became ready',
+    );
     await page.evaluate((id) => window.agentDeck.post({ type: 'kill', id }), closed);
     assert(
       await until(async () => !(await sessions(page)).some((s) => s.id === closed), 10_000),
       'the session was not closed',
     );
     const before = [a, b].map(addressOf);
+    assert(before.every(Boolean), 'A shell has no terminal address before the crash');
 
     phase('the holder is killed');
     killHolder();
@@ -81,8 +86,8 @@ await runScenario(
     phase('and again');
     killHolder();
     assert(await until(async () => !(await running(page, a)), 60_000), 'the loss was not noticed');
-    await sleep(15_000);
-    for (const id of [a, b]) assert(!addressOf(id), `${id} came back a second time`);
+    const restarted = await until(() => [a, b].some((id) => addressOf(id)), 15_000);
+    assert(!restarted, 'A shell came back a second time');
   },
   { userDataDir: probe.userDataDir },
 );
