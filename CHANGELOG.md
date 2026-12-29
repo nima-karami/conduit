@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- When Conduit has to start its background service, your sessions often show about a quarter of a second sooner. Before, Conduit could look for the service just before it was ready, and then waited half a second to look again.
+
 ## [0.85.3] — 2026-12-29
 
 ### Added

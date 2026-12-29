@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ServerClient } from '../../../apps/desktop/main/engine/server-client';
 import { createServerEventRouter } from '../../../apps/desktop/main/engine/server-events';
 import {
@@ -952,6 +952,31 @@ describe('createServerLifecycle F9 and explicit actions', () => {
     expect(await h.lifecycle.stopAll()).toEqual({ ok: true, killed: 3 });
     await until(() => h.supervisor() === undefined, 'supervisor gone');
     await new Promise((r) => setTimeout(r, 50));
+    expect(h.runs()).toBe(1);
+  });
+
+  it('looks often for a server that was just started, and less often for one that stays away', async () => {
+    const h = await harness();
+    await h.c2.close();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    onTestFinished(() => timers.mockRestore());
+    const PAUSES = [50, 500, 1000, 2000];
+    const pauses = () =>
+      timers.mock.calls.flatMap(([, ms]) => (ms && PAUSES.includes(ms) ? [ms] : []));
+    const waits = [50, 50, 50, 500, 1000, 2000];
+    const started = h.lifecycle.start();
+    for (const [i, delay] of waits.entries()) {
+      if (i === 2) h.clock.now += 2_999;
+      if (i === 3) h.clock.now += 1;
+      await until(() => pauses().length === i + 1, `pause ${i + 1}`);
+      expect(pauses()).toEqual(waits.slice(0, i + 1));
+      expect(h.clients()).toBe(i + 1);
+      if (i === waits.length - 1) await h.c2.listen();
+      vi.advanceTimersByTime(delay);
+    }
+    await started;
+    expect(h.state()).toBe('connected');
     expect(h.runs()).toBe(1);
   });
 
