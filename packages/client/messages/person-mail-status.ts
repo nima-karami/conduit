@@ -174,12 +174,15 @@ export function createPersonMailStatus() {
   }
   const queue: QueuePersonMail = async (request, names) => {
     const store = bound;
-    if (!store || !(await ready?.()) || store !== bound) return { ok: false, error: 'signed_out' };
+    /** Not ready yet, or replaced by a newer one, is no sign-out. */
+    const whyNot = () =>
+      !store || store.status() === 'signed-out' ? 'signed_out' : 'cloud_unreachable';
+    if (!store || !(await ready?.()) || store !== bound) return { ok: false, error: whyNot() };
     const parts = await Promise.all(
       request.parts.map(({ message, file, index }) => personMailPartId(message, file, index)),
     );
     const result = await store?.personMail?.(request);
-    if (!result) return { ok: false, error: 'signed_out' };
+    if (!result) return { ok: false, error: whyNot() };
     if (result.ok && store === bound && store?.status() !== 'signed-out') {
       const row: MailReceipt = {
         id: request.send.message,

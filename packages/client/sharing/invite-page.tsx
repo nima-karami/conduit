@@ -62,10 +62,19 @@ export function JoinNetwork({
   // One answer for every invite that is over: the Cloud keeps nothing about it to tell them apart.
   const over = (why: NetworkErrorCode | null) =>
     why === 'expired' || why === 'not_found' || why === 'invalid';
+  // Somebody signed out would only be asked to sign in.
+  const leave = status !== 'signed-out' && (
+    <div className="entry__actions">
+      <button type="button" className="btn btn--page" onClick={open}>
+        {STR.open}
+      </button>
+    </div>
+  );
   if (over(error) || over(failure))
     return (
       <EntryPage title={STR.over}>
         <p>{STR.askNew}</p>
+        {leave}
       </EntryPage>
     );
   if (!invite) return <EntryWaiting error={error} retry={retry} own={{}} />;
@@ -128,11 +137,17 @@ export function JoinNetwork({
 
   const tab = STR.tab(invite.network);
   if (step?.at === 'bring') return <BringMachines {...step} tab={invite.network} open={open} />;
-  if (step?.at === 'declined') return <EntryPage title={STR.declined} tab={tab} />;
+  if (step?.at === 'declined')
+    return (
+      <EntryPage title={STR.declined} tab={tab}>
+        {leave}
+      </EntryPage>
+    );
   if (step?.at === 'waiting')
     return (
       <EntryPage title={STR.waiting(invite.by.name)} tab={tab}>
         <p>{STR.waitingWhy(invite.by.name)}</p>
+        {leave}
       </EntryPage>
     );
   if (step?.at === 'already')

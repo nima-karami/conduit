@@ -18,6 +18,14 @@ All notable user-facing changes to Conduit. Format follows
 - Agents at work no longer turn idle for a moment, and change places in the list, when Conduit's background service restarts. An agent that has stopped meanwhile turns idle once.
 - On a slower computer, open terminals stay open when Conduit's background service restarts. Before, they could show **Session not running** for a moment and were then opened again.
 - An agent just opened on another machine shows that machine's name at once, in the list and under **Move under…**. Before, it looked like one on this computer for a moment.
+- When Conduit's background service takes too long to answer, for example right after your computer wakes, Conduit tries again by itself. Before, your terminals stayed paused until you clicked **Retry**.
+- After this computer slept for more than a few minutes, an agent on another machine could stay behind "You are signed out" until you restarted Conduit, although you were still signed in. It now comes back by itself. The same goes for one that stopped because the machine or Conduit Cloud took too long to answer.
+- One refused answer from Conduit Cloud no longer signs the whole window out. In a browser it also removed this browser from your account's devices.
+- When another machine refuses you for a moment, for example just after it started, its agents stay on screen and come back by themselves. They close once Conduit Cloud confirms that you lost access. If remote access was turned off there, Conduit now says that instead of "You no longer have access".
+- If your system's keychain isn't ready when Conduit starts, you are signed in again as soon as it is. Until then Conduit says that it can't read the sign-in. Starting a new sign-in and giving it up no longer deletes the one you had.
+- After your computer wakes, Conduit notices sooner that a connection to other machines has died, and connects again.
+- The load and icons of your machines, and the list of Library changes to approve, no longer stay missing after one request that failed. An agent on a machine that needed an update comes back within five minutes of it.
+- Conduit in the browser now has a **Reload** button when it could not connect. An invite that is over or declined has a button to open Conduit, and after too many wrong codes you can try again on the same page. The view you last had open is saved again if saving it failed.
 
 ## [0.85.5] — 2026-12-29
 

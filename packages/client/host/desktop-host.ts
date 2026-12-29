@@ -62,6 +62,7 @@ export function createDesktopHost(
         ...events,
         peer,
         here: next.machine,
+        askDirectory: () => current.retry(),
         owner(id) {
           const dir = current.directory();
           return dir?.machines.some((m) => m.id === id && m.owner === dir.me) ?? false;

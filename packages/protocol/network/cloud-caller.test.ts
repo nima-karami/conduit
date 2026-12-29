@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { exportJWK } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChannelClosed } from './channel';
 import { createCloudCaller, requestAdmission } from './cloud-caller';
 import { verifyChallengeProof } from './verify';
 
@@ -112,6 +113,53 @@ describe('createCloudCaller', () => {
     await caller().call('GET keys');
     await caller(null).call('GET directory');
     expect(seen.map((entry) => entry.headers.authorization)).toEqual([undefined, undefined]);
+  });
+
+  describe('when the Cloud refuses the token', () => {
+    /** The Cloud as it is: a token that has ended is refused before anything is done. */
+    function admits(valid: string) {
+      const done: string[] = [];
+      answer = ({ headers, body }, res) => {
+        if (headers.authorization !== `Bearer ${valid}`)
+          return json(res, { ok: false, error: 'signed_out' }, 401);
+        done.push(body);
+        json(res, { ok: true, value: {} });
+      };
+      return done;
+    }
+    const target = { params: { id: id(1) } };
+    it('gets another one and does the call once', async () => {
+      const done = admits('new');
+      const token = vi.fn(async (refused?: string) => (refused ? 'new' : 'old'));
+      const cloud = createCloudCaller({ origin, token });
+      expect(await cloud.call('DELETE devices/:id', target)).toMatchObject({ ok: true });
+      expect(token.mock.calls).toEqual([[undefined], ['old']]);
+      expect(seen).toHaveLength(2);
+      expect(done).toEqual(['{}']);
+    });
+    it('asks no third time', async () => {
+      const done = admits('never');
+      let n = 0;
+      const cloud = createCloudCaller({ origin, token: async () => `token${n++}` });
+      expect(await cloud.call('GET directory')).toEqual({ ok: false, error: 'signed_out' });
+      expect(seen).toHaveLength(2);
+      expect(done).toEqual([]);
+    });
+    it.each([
+      ['no_access', 'signed_out'],
+      ['signed_out', 'signed_out'],
+      ['cloud_unreachable', 'cloud_unreachable'],
+      ['timeout', 'timeout'],
+    ] as const)('says, when renewing it ends with %s, %s', async (why, said) => {
+      admits('new');
+      const token = async (refused?: string) => {
+        if (refused) throw new ChannelClosed(why);
+        return 'old';
+      };
+      const cloud = createCloudCaller({ origin, token });
+      expect(await cloud.call('GET directory')).toEqual({ ok: false, error: said });
+      expect(seen).toHaveLength(1);
+    });
   });
 
   it('calls the Library’s routes with their network and query', async () => {

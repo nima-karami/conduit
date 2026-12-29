@@ -14,6 +14,7 @@ function setup() {
   const failed = vi.fn();
   let folders = ['/kept'];
   let refused: Error | null = null;
+  let refusedPost: Error | null = null;
   let ready: () => Promise<unknown> = async () => {};
   function connection() {
     const closed: (() => void)[] = [];
@@ -48,6 +49,16 @@ function setup() {
       const c = connection();
       if (refused) c.server.subscribe.mockRejectedValueOnce(refused);
       refused = null;
+      const answer = c.call.getMockImplementation();
+      const error = refusedPost;
+      refusedPost = null;
+      let failed = false;
+      if (error)
+        c.call.mockImplementation(async (...asked) => {
+          if (asked[0] !== 'workbench.post' || failed) return answer?.(...asked);
+          failed = true;
+          throw error;
+        });
       connections.push(c);
       return c.server as unknown as ServerClient;
     },
@@ -64,6 +75,10 @@ function setup() {
     failed,
     remember: (next: string[]) => {
       folders = next;
+    },
+    /** The first post on the next connection fails. */
+    refusePost: (error: Error) => {
+      refusedPost = error;
     },
     refuseSubscribe: (error: Error) => {
       refused = error;
@@ -154,6 +169,22 @@ it('watches a window its files again after a restart, and has them read again', 
   expect(t.delivered).toEqual([
     [1, { type: 'fileChanged', path: '/a' }],
     [1, { type: 'fileChanged', path: '/b' }],
+  ]);
+});
+
+it('watches the files of a window when it is opened again after one of its messages failed', async () => {
+  const t = setup();
+  await t.client.post(1, { type: 'watchFiles', paths: ['/a'] });
+  t.connections[0].drop();
+  t.refusePost(gone);
+  await expect(t.client.call(1, 'folders.recent', [])).rejects.toThrow('gone');
+  // The connection itself is fine, so the window is opened on it once more.
+  t.connections[1].call.mockClear();
+  await t.client.call(1, 'folders.recent', []);
+  expect(t.connections).toHaveLength(2);
+  expect(t.connections[1].asked()).toContainEqual([
+    'workbench.post',
+    { client: '1', message: { type: 'watchFiles', paths: ['/a'] } },
   ]);
 });
 
@@ -255,6 +286,28 @@ it('comes back by itself when only this connection was lost', async () => {
   t.connections[1].drop();
   await settled();
   expect(t.connections).toHaveLength(2);
+});
+
+it('goes on trying to come back when the first try fails too', async () => {
+  vi.useFakeTimers();
+  try {
+    const t = setup();
+    await t.client.post(1, { type: 'watchFiles', paths: ['/a'] });
+    t.down(new ServerCallError('timeout', 'slow'));
+    t.connections[0].drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    t.up();
+    expect(t.connections).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.connections[1].methods()).toEqual(['workbench.open', 'workbench.post']);
+    t.client.close(1);
+    t.down(gone);
+    t.connections[1].drop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('leaves out an option that was not given, which JSON would turn into null', async () => {

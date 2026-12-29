@@ -99,7 +99,7 @@ export function createWorkbenchClient(d: WorkbenchClientDeps) {
         window.missed = true;
         window.languages.disconnected();
       }
-      later(restore());
+      restoreAgain();
     });
     try {
       await server.subscribe(
@@ -174,7 +174,6 @@ export function createWorkbenchClient(d: WorkbenchClientDeps) {
         }) as Promise<LspResult<LspCallType>>,
     );
     const { missed, watched, folders } = window;
-    window.missed = false;
     const ask = (message: WebviewToHost) =>
       c.server.call('workbench.post', { client: String(windowId), message });
     if (missed && window.visible) await ask(visibility(windowId, window.visible));
@@ -184,10 +183,13 @@ export function createWorkbenchClient(d: WorkbenchClientDeps) {
       await ask(message);
       window.linkRetries.delete(key);
     }
-    if (!missed || !watched) return;
-    window.unread = new Set(watched);
-    await ask(watching(windowId, watched));
-    for (const path of watched) d.deliver(windowId, { type: 'fileChanged', path });
+    if (missed && watched) {
+      window.unread = new Set(watched);
+      await ask(watching(windowId, watched));
+      for (const path of watched) d.deliver(windowId, { type: 'fileChanged', path });
+    }
+    // Only now: when one of these fails, the next connection has to be told all of it.
+    window.missed = false;
   }
 
   const visibility = (id: number, ids: string[]): WebviewToHost => ({
@@ -255,7 +257,22 @@ export function createWorkbenchClient(d: WorkbenchClientDeps) {
     await Promise.all([...windows.keys()].map(opened));
   }
 
-  /** The engine being away is not a fault: `restore` does it all again. */
+  let restoring: ReturnType<typeof setTimeout> | undefined;
+  /** Without it a window's file watches stay dead until the page happens to ask for something. */
+  function restoreAgain(delay = 500): void {
+    clearTimeout(restoring);
+    later(
+      restore().catch((error: unknown) => {
+        clearTimeout(restoring);
+        if (windows.size)
+          restoring = setTimeout(() => restoreAgain(Math.min(delay * 2, 30_000)), delay);
+        // Once is enough to say it.
+        if (delay === 500) throw error;
+      }),
+    );
+  }
+
+  /** The engine being away is not a fault: `restoreAgain` does it all again. */
   function later(work: Promise<unknown>): void {
     void work.catch((error: unknown) => {
       if (!isServerDown(error)) d.failed(faultCode(error));
@@ -414,7 +431,7 @@ export function createWorkbenchClient(d: WorkbenchClientDeps) {
     },
 
     /** The app's own connection is back. */
-    reconnected: () => later(restore()),
+    reconnected: () => restoreAgain(),
 
     close(windowId: number): void {
       gone.add(windowId);
@@ -432,6 +449,7 @@ export function createWorkbenchClient(d: WorkbenchClientDeps) {
     stop(): void {
       for (const { languages } of windows.values()) languages.close();
       windows.clear();
+      clearTimeout(restoring);
       later(current?.then((c) => c.server.close()) ?? Promise.resolve());
     },
   };

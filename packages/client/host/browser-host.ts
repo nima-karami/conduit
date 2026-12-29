@@ -183,11 +183,11 @@ export async function createBrowserHost({
   const { signal } = abort;
   const cloud = createCloudCaller({
     origin,
-    token: async () => {
-      if (signal.aborted) throw new ChannelClosed('signed_out');
-      if (!admission || admission.expiresAt <= Date.now() + 30000) {
+    token: async (refused) => {
+      if (signal.aborted) throw new ChannelClosed('cloud_unreachable');
+      if (!admission || admission.token === refused || admission.expiresAt <= Date.now() + 30000) {
         const result = await requestAdmission(cookie, origin, identity, signal);
-        if (signal.aborted) throw new ChannelClosed('signed_out');
+        if (signal.aborted) throw new ChannelClosed('cloud_unreachable');
         if (
           result.ok
             ? result.value.person !== person.id
@@ -235,6 +235,7 @@ export async function createBrowserHost({
   const transport = createTransport({
     ...events,
     peer,
+    askDirectory: () => network.retry(),
     owner: (id) =>
       network.directory()?.machines.some((m) => m.id === id && m.owner === person.id) ?? false,
     online: (id) => network.status() === 'online' && machineReachable(network.directory(), id),

@@ -1,6 +1,7 @@
 import { ChannelClosed } from '@conduit/protocol/network/channel';
 import { createCloudCaller } from '@conduit/protocol/network/cloud-caller';
 import type { Directory, NetworkEvent } from '@conduit/protocol/network/directory';
+import { networkErrorCode } from '@conduit/protocol/network/result';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createNetworkStore } from './network-store';
 
@@ -8,7 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-function setup() {
+function setup(cache?: Parameters<typeof createNetworkStore>[2]) {
   const directory: Directory = {
     revision: 1,
     me: crypto.randomUUID(),
@@ -28,7 +29,7 @@ function setup() {
   let event: (e: NetworkEvent) => void = () => {};
   let state: () => void = () => {};
   let online = true;
-  const store = createNetworkStore(cloud);
+  const store = createNetworkStore(cloud, null, cache);
   const peer = {
     state: () => (online ? ('online' as const) : ('offline' as const)),
     onState(cb: () => void) {
@@ -128,6 +129,34 @@ it('keeps a working directory online after a failed preference save', async () =
   expect(s.store.preferences()).toEqual(s.prefs);
   expect(s.store.status()).toBe('online');
 });
+it.each(networkErrorCode.options)(
+  'is not signed out by one failed call that says %s, and is back at the next',
+  async (error) => {
+    vi.useFakeTimers();
+    const cache = { load: () => null, save: vi.fn(), clear: vi.fn() };
+    const s = setup(cache);
+    await s.start();
+    s.fetch.mockResolvedValueOnce(Response.json({ ok: false, error }));
+    s.store.setPreferences({ showHiddenFolders: true });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.store.status()).toBe('online');
+    s.fetch.mockResolvedValueOnce(Response.json({ ok: false, error }));
+    s.event({ t: 'access', revision: 5 });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.store.status()).toBe('offline');
+    // Shown as in any outage, and nothing newer is.
+    expect(s.store.directory()).toEqual(s.directory);
+    expect(s.store.preferences()).toEqual(s.prefs);
+    s.directory.revision = 9;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(s.store.status()).toBe('online');
+    expect(s.store.directory()?.revision).toBe(9);
+    expect(cache.clear).not.toHaveBeenCalled();
+    s.event({ t: 'signed-out' });
+    expect(s.store.status()).toBe('signed-out');
+    expect(cache.clear).toHaveBeenCalledOnce();
+  },
+);
 it('preserves a final token refusal from the account check', async () => {
   const cloud = createCloudCaller({
     origin: 'http://127.0.0.1',
@@ -256,4 +285,27 @@ it('does not read again without a notice, however long a change goes untold', as
   s.directory.machines = [machineOf(id, false, 10)];
   await vi.advanceTimersByTimeAsync(10 * 60_000);
   expect(s.fetch.mock.calls).toHaveLength(reads);
+});
+
+it('saves a preference again after a failure that can pass, with the newest choice', async () => {
+  vi.useFakeTimers();
+  try {
+    const s = setup();
+    await s.start();
+    s.fetch.mockResolvedValueOnce(Response.json({ ok: false, error: 'cloud_unreachable' }));
+    s.store.setPreferences({ lastView: 'dashboard' });
+    await vi.advanceTimersByTimeAsync(1);
+    s.fetch.mockResolvedValueOnce(Response.json({ ok: false, error: 'timeout' }));
+    s.store.setPreferences({ showHiddenFolders: true });
+    s.store.setPreferences({ lastView: 'editor' });
+    await vi.advanceTimersByTimeAsync(1);
+    s.fetch.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    const [, sent] = s.fetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(JSON.parse(String(sent.body))).toEqual({ lastView: 'editor', showHiddenFolders: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(s.fetch).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });
