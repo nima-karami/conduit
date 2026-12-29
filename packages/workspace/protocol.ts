@@ -1569,7 +1569,8 @@ export type WebviewToHost =
   | { type: 'changes:subscribe'; sessionIds: string[] }
   // Explicit Retry of one repo's read; the host checks `root` against the session's repos.
   | { type: 'repo:refresh'; sessionId: string; root: string }
-  | { type: 'updateSettings'; settings: AppSettings }
+  // `changed`: only these keys count, so a window that has not heard of another one's change can't revert it.
+  | { type: 'updateSettings'; settings: AppSettings; changed?: (keyof AppSettings)[] }
   // Key-scoped and sent at once, so a stale window can't revert another window's change (D7). The
   // host forwards only the server's keys (SERVER_SETTINGS_KEYS); C2 imports this file, not the reverse.
   | { type: 'updateServerSettings'; patch: Partial<ServerSettings>; requestId: number }

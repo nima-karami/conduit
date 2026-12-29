@@ -80,12 +80,12 @@ describe('settings-sync gate (K1)', () => {
     expect(h.dirty).toBe(true); // still guarding until our value confirms
   });
 
-  it('confirming echo (matches posted value) clears dirty without re-setting', () => {
+  it('confirming echo (matches posted value) clears dirty and applies', () => {
     const h = harness();
     h.edit({ sidebarCollapsed: true });
     h.post();
     const applied = h.hydrate({ sidebarCollapsed: true }); // host confirms our change
-    expect(applied).toBe(false); // value already local; no redundant set
+    expect(applied).toBe(true); // it can bring another window's change along
     expect(h.dirty).toBe(false); // gate re-opens
     expect(h.value).toEqual({ sidebarCollapsed: true });
   });
@@ -115,7 +115,7 @@ describe('settings-sync gate (K1)', () => {
     // Now edit 2 posts and its confirming echo arrives -> clears dirty.
     h.post();
     const applied2 = h.hydrate({ sidebarCollapsed: false });
-    expect(applied2).toBe(false);
+    expect(applied2).toBe(true);
     expect(h.dirty).toBe(false);
     expect(h.value).toEqual({ sidebarCollapsed: false });
   });

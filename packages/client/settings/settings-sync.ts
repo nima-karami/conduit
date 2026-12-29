@@ -57,12 +57,12 @@ export function onPostFired(gate: SyncGate): number {
  *
  * - While dirty (a local change is pending/unconfirmed) we IGNORE the echo — it is
  *   either the stale pre-change value or a broadcast that raced our post.
- * - Once the echo matches what we last posted, we clear dirty and accept it (this is
+ * - Once the echo has what we last posted, we clear dirty and accept it (this is
  *   the host confirming our change; future echoes are authoritative again).
  * - When not dirty, hydrate always applies (host is the source of truth at idle).
  *
  * `postedEpoch` is the epoch captured at the last post; `incomingMatchesPosted` is
- * true when the hydrated value deep-equals the value we posted (the confirmation).
+ * true when the hydrated value has every key we changed as we posted it (the confirmation).
  */
 export function decideHydrate(
   gate: SyncGate,
@@ -76,7 +76,8 @@ export function decideHydrate(
   // confirmation — clear dirty and let subsequent (authoritative) echoes through.
   if (opts.incomingMatchesPosted) {
     gate.dirty = false;
-    return { apply: false }; // value already equals local state; no need to re-set
+    // It can bring another window's change along.
+    return { apply: true };
   }
   // Same epoch but value doesn't match yet -> a stale broadcast that raced our post.
   return { apply: false };

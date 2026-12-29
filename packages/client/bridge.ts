@@ -448,7 +448,7 @@ export function post(asked: WebviewToHost): void {
     if (msg.settings.osAttention !== initialSettings.osAttention)
       services?.notifications?.(msg.settings.osAttention);
     initialSettings = msg.settings;
-    browserSettings(services?.person).save(msg.settings);
+    browserSettings(services?.person).save(msg.settings, msg.changed);
     return;
   }
   if (releases) {

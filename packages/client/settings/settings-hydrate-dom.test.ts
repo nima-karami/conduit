@@ -196,3 +196,16 @@ it('flushes a browser edit before pagehide tears down the root even without befo
     localStorage.clear();
   }
 });
+
+it('keeps what another tab of the browser has changed since', async () => {
+  const { browserSettings } = await import('../host/browser-settings');
+  const mine = browserSettings('two tabs');
+  try {
+    const before = mine.load();
+    mine.save({ ...before, sidebarCollapsed: true }, ['sidebarCollapsed']);
+    mine.save({ ...before, terminalFontSize: 19 }, ['terminalFontSize']);
+    expect(mine.load()).toMatchObject({ sidebarCollapsed: true, terminalFontSize: 19 });
+  } finally {
+    localStorage.clear();
+  }
+});
