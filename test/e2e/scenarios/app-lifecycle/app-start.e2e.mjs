@@ -1,8 +1,8 @@
 /**
  * How the app starts (plan 2026-12-26-water-loading-and-app-start, group B): a real start plays the
  * entrance, a reload and a further window fade, and a person's mouse and keyboard reach the app
- * while the start screen is still over it. A machine without a graphics card fades a real start too;
- * the log says which of the two it saw.
+ * while the start screen is still over it. A real start fades too without a graphics card, or while
+ * the card is still busy with the first picture; the log says what it saw.
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -81,10 +81,14 @@ try {
   assert(first.screen, 'the page holds the start screen before the app renders');
   assert(first.start === 'first', 'the first start is a real one');
   assert(
-    first.software ? first.fade && !first.entrance : first.entrance && !first.fade,
-    `a real start ${first.software ? 'without a graphics card fades' : 'plays the entrance'}`,
+    first.software ? first.fade && !first.entrance : first.entrance !== first.fade,
+    `a real start ${first.software ? 'without a graphics card fades' : 'plays the entrance, or fades'}`,
   );
-  log(first.software ? 'SAW the fade (no graphics card)' : 'SAW the entrance');
+  log(
+    first.entrance
+      ? 'SAW the entrance'
+      : `SAW the fade (${first.software ? 'no graphics card' : 'the graphics card was busy'})`,
+  );
   assert(first.traces === 0, 'nothing of the start is left');
 
   const sid = await openSession(launched.page, { path: dir });

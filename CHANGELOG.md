@@ -14,6 +14,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - With **Relaunch unfinished sessions on startup** on, Conduit started every session that wasn't running, also ones that had ended by themselves and all of them after **Quit and stop all agents**. Now only sessions that were running when they were lost start again.
+- The first start on a Mac after installing Conduit no longer stands still while the graphics card prepares the first picture. The start animation waits for the card for up to 0.3 seconds, and Conduit fades in when the card needs longer.
 - A file you had just saved could show its older text again for a moment, and typing right then could undo the save. When a picture changed twice in a row, its tab could stay on the older one.
 - When you close a tab with **Save** and type while it is still saving, Conduit asks again instead of closing without the last words.
 - Undo and redo in Files run one after the other. Pressing **Undo** twice quickly undoes two steps, and a file you create meanwhile can still be undone.
