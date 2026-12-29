@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- The first start on a Mac after installing Conduit no longer stands still while the graphics card prepares the first picture. The start animation waits for the card for up to 0.3 seconds, and Conduit fades in when the card needs longer.
 - When Conduit has to start its background service, your sessions often show about a quarter of a second sooner. Before, Conduit could look for the service just before it was ready, and then waited half a second to look again.
 - The moving icon of a Claude Code or Codex agent that works or waits for you no longer disappears or jumps for a split second now and then.
 - The moving icons in the Agents list no longer start over when an agent moves up or down in the list.
