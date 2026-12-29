@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process';
 import { readdir, rename, rm } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
+import { execFile } from '@conduit/node-support/start-process';
 import { hcBinaryOf, hcClient, serverChildEnv, startCore } from '@conduit/runtime/hc-cli';
 import { type HcCliDeps, startSupervisor } from '@conduit/runtime/lifecycle/hc-supervisor';
 import { collectRuntimeGarbage } from '@conduit/runtime/runtime-dir/gc';

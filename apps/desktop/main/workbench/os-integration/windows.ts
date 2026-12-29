@@ -1,6 +1,6 @@
-import { execFile } from 'node:child_process';
 import { win32 } from 'node:path';
 import { promisify } from 'node:util';
+import { execFile } from '@conduit/node-support/start-process';
 import type { FileManagerStatus } from '@conduit/workspace/workbench/os-integration/status';
 
 const extensions = [
