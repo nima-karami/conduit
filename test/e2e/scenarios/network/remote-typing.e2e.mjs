@@ -22,7 +22,7 @@ const LINE_EDITOR = {
 };
 
 // Draws an input box like an agent's again and again, one redraw after the other in two pieces, some of them late, and takes a key only after `late` ms.
-const AGENT = String.raw`process.stdin.setRawMode(true);const late=Number(process.argv[1]);let line='',n=0,hung=false;const out=s=>process.stdout.write(s);function draw(){if(hung)return;const rule='─'.repeat(process.stdout.columns),at=3+line.length;const rows=['step '+n++,'',rule,'❯ '+line,rule].map(s=>s+'\x1b[K');out('\x1b[?2026h\x1b[H'+rows.slice(0,3).join('\r\n'));setTimeout(()=>{out('\r\n'+rows.slice(3).join('\r\n')+'\x1b[J\x1b[4;'+at+'H\x1b[?2026l');setTimeout(draw,n%15?34:400)},6)}draw();function take(c){if(c!=='\r'){line+=c;return}if(line==='hang'){hung=true;setTimeout(()=>out('\x1b[?2026h\x1b[H\x1b[2JAllow this? '),50)}line=''}process.stdin.on('data',d=>{for(const c of d.toString())setTimeout(take,late,c)})`;
+const AGENT = String.raw`process.stdin.setRawMode(true);const late=Number(process.argv[1]);let line='',n=0,got=0,hung=false;const out=s=>process.stdout.write(s);function draw(){if(hung)return;const rule='─'.repeat(process.stdout.columns),at=3+line.length;const rows=['step '+n+++', keys '+got,'',rule,'❯ '+line,rule].map(s=>s+'\x1b[K');out('\x1b[?2026h\x1b[H'+rows.slice(0,3).join('\r\n'));setTimeout(()=>{out('\r\n'+rows.slice(3).join('\r\n')+'\x1b[J\x1b[4;'+at+'H\x1b[?2026l');setTimeout(draw,n%15?34:400)},6)}draw();function take(c){got++;if(c!=='\r'){line+=c;return}if(line==='hang'){hung=true;setTimeout(()=>out('\x1b[?2026h\x1b[H\x1b[2JAllow this? '),50)}line=''}process.stdin.on('data',d=>{for(const c of d.toString())setTimeout(take,late,c)})`;
 const agent = (id, late) => ({
   ...LINE_EDITOR,
   id,
@@ -39,6 +39,37 @@ function wholeBox(rows, y, cols) {
   return (
     rows[y - 1] === full && rows[y + 1] === full && !isRule(rows[y - 2]) && !isRule(rows[y + 2])
   );
+}
+
+/** Notes in which order a terminal gets its keys, sizes and pictures, from its first moment on. */
+function noteEvents() {
+  window.__events = {};
+  window.__terms = new Proxy(window.__terms, {
+    set(terms, id, term) {
+      const start = performance.now();
+      const events = [];
+      window.__events[id] = events;
+      const note = (what) => events.push(`${Math.round(performance.now() - start)} ms ${what}`);
+      const mirrored = () =>
+        term.element?.closest('.terminal-grid-scroll')?.matches('.terminal-grid-scroll--mirror');
+      let mirror;
+      let writes = 0;
+      term.onData((data) => note(`key ${JSON.stringify(data)}`));
+      term.onResize(({ cols, rows }) => note(`size ${cols}x${rows}`));
+      term.onWriteParsed(() => {
+        if (++writes <= 3) note(`output ${writes}`);
+      });
+      let pictures = 0;
+      term.onRender(() => {
+        if (++pictures <= 3) note(`picture ${pictures}`);
+        if (mirror === mirrored()) return;
+        mirror = mirrored();
+        note(mirror ? 'without control' : 'with control');
+      });
+      terms[id] = term;
+      return true;
+    },
+  });
 }
 
 /** Keeps what each frame shows on the input line: the picture xterm drew last, with the letters over it. */
@@ -66,6 +97,7 @@ function watchLine(id) {
       held: term.modes.synchronizedOutputMode,
       focused: document.activeElement === term.textarea,
       last: seen.slice(-5),
+      events: window.__events[id].slice(0, 60),
     };
   };
   term.onResize(() => resizes.push(seen.at(-1)?.text ?? ''));
@@ -82,7 +114,8 @@ function watchLine(id) {
   const port = new MessageChannel();
   // After the frame's own callbacks, xterm's among them.
   port.port1.onmessage = ({ data }) => {
-    // Another font size since the frame began is not on screen before the next one.
+    // The font size changed after this frame was drawn: the letters and the terminal are both still on screen in the old
+    // size, and the next frame, which is looked at, is the first with the new one.
     if (!rows || data !== screen.clientHeight) return;
     const y = rows.findIndex((row) => row.startsWith('❯'));
     let text = rows[y] ?? '';
@@ -114,6 +147,7 @@ try {
     'remote-typing',
     async ({ cloud, page, peer, bName, remote }) => {
       await observeTerminals(page);
+      await page.evaluate(noteEvents);
       const { content } = await showMachines(page);
       const name = 'Typing';
       const { sessionId } = await peer.c2.call('sessions.create', {
@@ -303,7 +337,7 @@ try {
           await run();
         } catch (error) {
           console.error(`${label}:`, error);
-          console.error(await page.evaluate(() => window.__state?.()));
+          console.error(JSON.stringify(await page.evaluate(() => window.__state?.()), null, 1));
           failures.push(label);
         }
       };
