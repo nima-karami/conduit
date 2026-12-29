@@ -70,14 +70,16 @@ const backupEquals = (bytes) =>
   existsSync(file('sessions.pre-mf.bak.json')) &&
   readFileSync(file('sessions.pre-mf.bak.json')).equals(bytes);
 
-/** Launch on the shared userData, wait for the first `state`, run `fn`, always shut down. */
+/** Launch on the shared userData, wait for the first loaded `state`, run `fn`, always shut down. */
 async function withApp(fn) {
   const { app, page } = await launchApp({ userDataDir });
   try {
     await page.evaluate(() => {
       window.__mfmState = null;
       window.agentDeck.subscribe((m) => {
-        if (m.type === 'state') window.__mfmState = { projects: m.projects, sessions: m.sessions };
+        // A window is told what there is at once, also before the engine has sent its list.
+        if (m.type === 'state' && m.sessionsLoaded)
+          window.__mfmState = { projects: m.projects, sessions: m.sessions };
       });
       window.agentDeck.post({ type: 'ready' });
     });
