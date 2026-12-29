@@ -13,7 +13,7 @@ import type { DeleteOutcome } from '../files/delete-confirm';
 import { FilesView, type FilesViewHandle } from '../files/files-view';
 import type { FsOp } from '../files/fs-undo';
 import type { HtmlView } from '../html/html-view-store';
-import { IconMore } from '../icons';
+import { IconMore, IconPlus, IconRefresh } from '../icons';
 import { changesLoad, useLoad } from '../load-times';
 import { networkComposeTargets } from '../messages/conduit-mcp-view-model';
 import { MessagesPane } from '../messages/messages-pane';
@@ -218,6 +218,17 @@ export function RightPane({
       },
     },
   ]);
+  const newInFiles = useMenuButton(() => {
+    const files = filesPaneRef.current;
+    const create = files?.create;
+    return [
+      { label: CHROME_STR.newFile, disabled: !create, onClick: () => create?.('file') },
+      { label: CHROME_STR.newFolder, disabled: !create, onClick: () => create?.('dir') },
+      ...(files?.attach
+        ? [{ label: CHROME_STR.attachDirectory, separatorBefore: true, onClick: files.attach }]
+        : []),
+    ];
+  });
   const closeSearch = () => {
     searchPaneRef.current?.clear();
     setSearchOpen(false);
@@ -279,6 +290,25 @@ export function RightPane({
           <span className="panel-title">{CHROME_STR.view[tab]}</span>
           {tab === 'files' && sessionId !== undefined && (
             <span className="panel-head__actions">
+              <button
+                type="button"
+                className="iconbtn iconbtn--sm"
+                title={CHROME_STR.refreshFiles}
+                aria-label={CHROME_STR.refreshFiles}
+                onClick={() => filesPaneRef.current?.refresh()}
+              >
+                <IconRefresh size={15} />
+              </button>
+              <button
+                {...newInFiles.pressed}
+                type="button"
+                className="iconbtn iconbtn--sm"
+                title={CHROME_STR.newInFiles}
+                aria-label={CHROME_STR.newInFiles}
+              >
+                <IconPlus size={15} />
+              </button>
+              {newInFiles.menu}
               <button
                 {...filesMenu.pressed}
                 type="button"

@@ -102,6 +102,8 @@ export interface FolderSectionHandle {
   refreshAll(): void;
   refreshDir(dir: string): void;
   selectMany(paths: string[]): void;
+  /** Starts a file or folder beside the active row, or at the root. */
+  create(kind: 'file' | 'dir'): void;
   /** The bar's chevron button. */
   focusCollapse(): void;
   /** For the pane's conflict prompt, which names what already sits at the destination. */
@@ -829,6 +831,7 @@ export function FolderSection({
         setSelection(selectMany(paths));
         setFocusPath(paths[paths.length - 1]);
       },
+      create: (kind) => startCreate(createTarget, kind),
       focusCollapse() {
         collapseRef.current?.focus();
       },
