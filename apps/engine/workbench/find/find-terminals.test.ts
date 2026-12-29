@@ -24,11 +24,15 @@ import { createLinesHandler, type FromLinesWorker } from './terminal-lines-worke
 afterEach(() => vi.useRealTimers());
 
 /** The worker's handler in this thread. */
-function inThread() {
+function inThread(fails?: (session: string) => boolean) {
   const listeners: Record<string, ((message: FromLinesWorker) => void) | undefined> = {};
   const handle = createLinesHandler((message) => listeners.message?.(message));
   const worker = {
-    postMessage: vi.fn((message: Parameters<typeof handle>[0]) => void handle(message)),
+    postMessage: vi.fn((message: Parameters<typeof handle>[0]) => {
+      if (message.type === 'search' && fails?.(message.session))
+        listeners.message?.({ id: message.id, failed: true });
+      else void handle(message);
+    }),
     on: (event: string, listener: (message: FromLinesWorker) => void) => {
       listeners[event] = listener;
     },
@@ -38,13 +42,13 @@ function inThread() {
   return worker;
 }
 
-function setup() {
+function setup(fails?: (session: string) => boolean) {
   const workers: ReturnType<typeof inThread>[] = [];
   const failed = vi.fn();
   const search = createTerminalSearch({
     entry: 'worker.js',
     start: () => {
-      const worker = inThread();
+      const worker = inThread(fails);
       workers.push(worker);
       return worker as LinesWorker;
     },
@@ -152,6 +156,31 @@ it('searches the newest output first, and ended sessions only where scrollback i
       saved ? ['new', 'old', 'ended'] : ['new', 'old'],
     );
   }
+});
+
+it('searches a terminal whose drawing failed after healthy terminals with older output', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const { scrollback, read } = history({ live: ['old', 'new'], saved: true });
+  vi.setSystemTime(1000);
+  scrollback.record('old', 'needle old');
+  vi.setSystemTime(1001);
+  scrollback.record('new', 'needle new');
+  let fails = true;
+  const { search } = setup((id) => fails && id === 'new');
+  const first = read.read('new', 'launch', 'from:');
+  if (!first) throw new Error('Expected a terminal ring');
+  expect(await search.search('new', first, { term: 'needle' })).toBeNull();
+  fails = false;
+  const found: string[] = [];
+  await findTerminals(
+    { history: read, search },
+    ['old', 'new'].map((id) => ({ id, lastActiveAt: 1 })),
+    { term: 'needle' },
+    () => false,
+    (id) => found.push(id),
+  );
+  expect(found).toEqual(['old', 'new']);
+  search.close();
 });
 
 it('a forgotten session has no ring, and says so to who listens', async () => {

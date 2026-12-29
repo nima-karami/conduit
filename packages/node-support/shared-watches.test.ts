@@ -331,3 +331,19 @@ it('ends its helper with the last watch', () => {
   expect(started[0].stop).toHaveBeenCalledOnce();
   expect(started).toHaveLength(1);
 });
+
+it('waits before it starts again also when its helper dies while the one before still ends', () => {
+  const { started, add, settle, goLive } = setup();
+  add('/a');
+  goLive();
+  add('/b');
+  settle();
+  started[1].on.live();
+  started[1].on.ended(new Error('died'));
+  started[0].on.ended();
+  vi.advanceTimersByTime(RESTART_MS - 1);
+  expect(started).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+  expect(started).toHaveLength(3);
+  expect(started[2].dirs).toEqual(['/a', '/b']);
+});

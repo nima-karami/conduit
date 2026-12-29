@@ -14,10 +14,10 @@ import {
 } from 'react';
 import { mirrorServerKeys, serverPatchOf } from '../../workspace/workbench/settings-mirror';
 import { coupleThemeDefaults } from '../appearance/themes';
-import { initialSettings, isBrowserShell, post } from '../bridge';
+import { initialSettings, isBrowserShell, post, resetBrowserNotifications } from '../bridge';
 import { browserDefaults } from '../host/browser-settings';
 import { setMotionSettings } from '../motion/allowed';
-import { splitSettingsPatch, uiSettingsEqual } from './settings-hydration';
+import { changedSettings, splitSettingsPatch } from './settings-hydration';
 import { decideHydrate, jsonEqual, makeGate, onLocalEdit, onPostFired } from './settings-sync';
 
 interface SettingsCtx {
@@ -111,7 +111,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const confirmedPatchId = useRef(0);
   // The value we last posted, and the epoch at which we posted it, so an incoming
   // hydrate can be recognised as OUR change confirming (vs a stale broadcast).
-  const posted = useRef<{ value: AppSettings | null; epoch: number }>({ value: null, epoch: -1 });
+  const posted = useRef<{ value: AppSettings; changed: (keyof AppSettings)[]; epoch: number }>({
+    value: settings,
+    changed: [],
+    epoch: -1,
+  });
+  // What this window had before the edits it has not posted yet.
+  const base = useRef(settings);
   // Live mirror of `settings` so the unload flush reads the latest without a stale
   // closure (the flush listener is registered once).
   const latest = useRef(settings);
@@ -127,6 +133,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setMotionSettings(settings);
   }, [settings]);
 
+  const persist = useCallback((value: AppSettings) => {
+    const changed = changedSettings(base.current, value);
+    base.current = value;
+    if (!changed.length) {
+      // What was posted before is still what the host has to confirm.
+      posted.current.epoch = onPostFired(gate.current);
+      return;
+    }
+    posted.current = { value, changed, epoch: onPostFired(gate.current) };
+    post({ type: 'updateSettings', settings: value, changed });
+  }, []);
+
   // Flush the pending debounced persist synchronously. Returns true if it posted.
   const flush = useCallback((): boolean => {
     if (saveTimer.current) {
@@ -134,11 +152,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       saveTimer.current = null;
     }
     if (!gate.current.dirty) return false;
-    const epoch = onPostFired(gate.current);
-    posted.current = { value: latest.current, epoch };
-    post({ type: 'updateSettings', settings: latest.current });
+    persist(latest.current);
     return true;
-  }, []);
+  }, [persist]);
 
   // A debounced edit dropped on a reload or a non-quit teardown. A quit does NOT rely on this:
   // pagehide races the host's synchronous settings write — packages/client/shell/quit-responder.ts flushes.
@@ -159,12 +175,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!gate.current.dirty) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      const epoch = onPostFired(gate.current);
-      posted.current = { value: settings, epoch };
-      post({ type: 'updateSettings', settings });
-    }, 250);
-  }, [settings]);
+    saveTimer.current = setTimeout(() => persist(settings), 250);
+  }, [settings, persist]);
 
   const update = useCallback((patch: Partial<AppSettings>) => {
     const { ui, server } = splitSettingsPatch(patch);
@@ -195,21 +207,32 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const hydrate = useCallback((s: AppSettings) => {
     confirmedServer.current = serverPatchOf(s);
+    const { value, changed, epoch } = posted.current;
+    const confirms = changed.every((key) => jsonEqual(s[key], value[key]));
     const { apply } = decideHydrate(gate.current, {
-      postedEpoch: posted.current.epoch,
-      incomingMatchesPosted: posted.current.value
-        ? uiSettingsEqual(s, posted.current.value)
-        : jsonEqual(s, posted.current.value),
+      postedEpoch: epoch,
+      incomingMatchesPosted: confirms,
     });
+    // Also from a state that is ignored for a newer edit: taking that edit back posts nothing, so no other echo comes.
+    if (confirms || apply) posted.current.changed = [];
     // The host echoes settings on every `state` broadcast; keeping the old object when nothing
     // changed spares every settings consumer a re-render per broadcast.
-    if (apply) setSettings((prev) => (jsonEqual(prev, s) ? prev : s));
+    if (!apply) return;
+    base.current = s;
+    // Until the server has answered this window's change, its keys may be from before it.
+    const waiting = latestServerPatch.current !== null;
+    setSettings((prev) => {
+      const next = waiting ? mirrorServerKeys(s, serverPatchOf(prev) as ServerSettings) : s;
+      return jsonEqual(prev, next) ? prev : next;
+    });
   }, []);
 
   const resetAll = useCallback(() => {
     const browser = isBrowserShell();
+    if (browser) resetBrowserNotifications(browserDefaults.osAttention);
     onLocalEdit(gate.current);
     const patch = resetPatch(browser ? browserDefaults : DEFAULT_SETTINGS);
+    if (browser) delete patch.osAttention;
     setSettings((prev) => ({ ...prev, ...patch }));
     if (!browser) {
       const requestId = ++nextPatchId.current;

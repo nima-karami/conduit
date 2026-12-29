@@ -95,6 +95,7 @@ const monacoWorker = {
     'monaco-editor.worker': 'monaco-editor/esm/vs/editor/editor.worker.js',
     'ts.worker': 'packages/client/ts.worker.ts',
     'scene.worker': 'packages/client/themes/scene-worker.ts',
+    'gpu.worker': 'packages/client/motion/gpu-worker.ts',
     'monaco-html.worker': 'monaco-editor/esm/vs/language/html/html.worker.js',
     'monaco-css.worker': 'monaco-editor/esm/vs/language/css/css.worker.js',
     'monaco-json.worker': 'monaco-editor/esm/vs/language/json/json.worker.js',

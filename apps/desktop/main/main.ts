@@ -1,9 +1,9 @@
-import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { recordCrashes } from '@conduit/node-support/record-crashes';
+import { spawn } from '@conduit/node-support/start-process';
 import { cloudTrace, withTrace } from '@conduit/node-support/trace';
 import { hostPlatformOf } from '@conduit/node-support/workbench/lsp-search-context';
 import type { FolderCalls } from '@conduit/protocol/network/folders';
@@ -116,9 +116,9 @@ import type {
   GitActionResult,
 } from '../../../packages/workspace/workbench/git-actions';
 import {
+  mergeSettings,
   mirrorServerKeys,
   serverPatchOf,
-  uiOnly,
 } from '../../../packages/workspace/workbench/settings-mirror';
 import {
   assignOwner,
@@ -1584,6 +1584,8 @@ app.whenReady().then(() => {
   // Before the lifecycle: the start rule and its F6/F9 waits read this one subscription.
   const hcEvents = createHcEvents(hc, { 'conduit.instance': names.instance }, appLog);
   let lifecycle: ReturnType<typeof createServerLifecycle> | null = null;
+  powerMonitor.on('resume', () => lifecycle?.resumed());
+  powerMonitor.on('unlock-screen', () => lifecycle?.resumed());
   let trayAvailable = false;
   const serverCalls = createServerCalls(() => lifecycle);
   const serverClient = serverCalls.client;
@@ -1675,7 +1677,7 @@ app.whenReady().then(() => {
     },
     needs: (ids) => needsCounts.messagesThere(ids),
   });
-  installDesktopNetwork({
+  const desktopNetwork = installDesktopNetwork({
     cloudHooks: cloudTrace((level, data) =>
       log[level]('network', 'A call to Conduit Cloud failed', data),
     ),
@@ -2067,6 +2069,7 @@ app.whenReady().then(() => {
             if (revision === presenceRevision) break;
           }
           if (lifecycle?.client() !== c) return;
+          lifecycle.setupDone(c);
           serverCalls.connected(c);
           workbench.reconnected();
           void refreshRecentFolders();
@@ -2101,8 +2104,12 @@ app.whenReady().then(() => {
     await lifecycle.start();
   }
 
-  powerMonitor.on('resume', () => serverClient()?.notify('system.resumed', {}));
-  powerMonitor.on('unlock-screen', () => serverClient()?.notify('system.resumed', {}));
+  const resumed = () => {
+    serverClient()?.notify('system.resumed', {});
+    desktopNetwork.resumed();
+  };
+  powerMonitor.on('resume', resumed);
+  powerMonitor.on('unlock-screen', resumed);
 
   const composePickers = new WeakMap<
     BrowserWindow,
@@ -2614,8 +2621,9 @@ app.whenReady().then(() => {
           // Coerce before persisting: drops unknown keys, clamps ranges, whitelists enum strings,
           // and runs the legacy codeBg→surfaceColor migration. Server keys are not this message's.
           const before = settings;
-          settings = uiOnly(
+          settings = mergeSettings(
             coerceSettings(m.settings as unknown as Record<string, unknown>),
+            m.changed,
             settings,
           );
           persistFile(settingsFile(), serializeSettings(settings), 'settings.json');
@@ -2686,7 +2694,12 @@ app.whenReady().then(() => {
           // item is never dead. Detached + unref so the chooser UI outlives this turn.
           const cmd = openWithCommand(process.platform, m.path);
           if (cmd) {
-            spawn(cmd.command, cmd.args, { detached: true, windowsHide: false }).unref();
+            const chooser = spawn(cmd.command, cmd.args, { detached: true, windowsHide: false });
+            chooser.on('error', (error) => {
+              log.warn('shell', 'open-with failed', { error });
+              replyHere({ type: 'error', message: "Couldn't show the list of apps." });
+            });
+            chooser.unref();
           } else {
             void shell.openPath(m.path);
           }

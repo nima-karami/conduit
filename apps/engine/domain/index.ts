@@ -1220,7 +1220,12 @@ export function createDomain(deps: DomainDeps): Domain {
         if (e.reason === 'exited') noteRun(e.sessionId, 'ran');
         const resumeFailed = e.reason === 'exited' && identity.awaitingResume(e.sessionId);
         identity.close(e.sessionId);
-        log.info('pty', 'exit', { sessionId: e.sessionId, code: e.code, reason: e.reason });
+        log.info('pty', 'exit', {
+          sessionId: e.sessionId,
+          code: e.code,
+          reason: e.reason,
+          ...(e.cause ? { cause: e.cause } : {}),
+        });
         exitCodes.set(e.sessionId, e.code);
         setFacts(e.sessionId, { spawn: 'none', reportedStatus: null });
         // A restored session stays stale (F1.4.5) unless its agent quit on its own: a leftover kill

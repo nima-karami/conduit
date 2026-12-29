@@ -63,6 +63,7 @@ function start(...failures: object[]) {
     agentWork: { deliver: vi.fn() },
     tasksChanged: () => {},
     warn: vi.fn(),
+    peopleUnsaved: vi.fn(),
     notOpened,
     notCleared: vi.fn(),
   } as unknown as Deps);

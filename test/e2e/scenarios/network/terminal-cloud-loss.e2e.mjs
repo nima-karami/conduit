@@ -88,11 +88,12 @@ try {
     await proveLocal('localBefore');
     phase('switch remote access off while both terminals are attached');
     const reason = page.getByText(/You no longer have access/);
+    const offReason = page.getByText(/Remote access is off on that machine/);
     const switchedAt = performance.now();
     const off = await peer.c2.call('machine.change', { set: 'remoteAccess', to: false });
     assert.equal(off.value?.remoteAccess, false);
     const removed = await pollUntil(
-      async () => (await logicalLines(page, remoteId)) === null && (await reason.isVisible()),
+      async () => (await logicalLines(page, remoteId)) === null && (await offReason.isVisible()),
       Math.max(0, REMOTE_OFF_MS - (performance.now() - switchedAt)),
       25,
     );

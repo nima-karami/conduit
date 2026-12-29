@@ -88,7 +88,14 @@ export function createControl(options: Options) {
       else vacate();
     }
   }
+  /** Whether a viewer that attaches now gets control without asking. */
+  function given(viewer: Viewer, canType: boolean) {
+    if (!canType) return false;
+    if (!holder) return viewer.person === options.owner;
+    return !!grace && holder.device === viewer.device && holder.person === viewer.person;
+  }
   return {
+    given,
     pending(viewer: Viewer) {
       if (!owns(viewer) && viewer.person !== options.owner) return [];
       return [...requests.values()]
@@ -107,11 +114,7 @@ export function createControl(options: Options) {
         if (grace && holder?.device === viewer.device && holder.person === viewer.person) vacate();
         return;
       }
-      if (
-        (!holder && viewer.person === options.owner) ||
-        (grace && holder?.device === viewer.device && holder.person === viewer.person)
-      )
-        transfer(viewer);
+      if (given(viewer, canType)) transfer(viewer);
     },
     take: ask,
     /** A key pressed at the machine itself, `ago` milliseconds back. False when somebody else has control. */

@@ -57,6 +57,23 @@ it('ends at a loop, a way that is too long, and a machine of someone else', () =
   expect(led.wayTo(A, at(FAR, C))).toBeNull();
 });
 
+it('knows what is below an agent of another machine from its own record alone', () => {
+  const { records, elsewhere, led } = setup();
+  const lead = { machine: FAR, session: A, own: true };
+  records.set(B, at(FAR, A)).set(D, here(B));
+  expect(led.isBelow(lead, B)).toBe(true);
+  expect(led.isBelow(lead, D)).toBe(true);
+  expect(led.isBelow({ ...lead, session: C }, D)).toBe(false);
+  expect(led.isBelow({ ...lead, machine: THIRD }, D)).toBe(false);
+  expect(led.isBelow({ ...lead, own: false }, D)).toBe(false);
+  // What another machine says of its sessions proves nothing.
+  records.set(B, at(THIRD, C));
+  elsewhere.set(C, at(FAR, A));
+  expect(led.isBelow(lead, D)).toBe(false);
+  records.set(B, here(D));
+  expect(led.isBelow(lead, D)).toBe(false);
+});
+
 it('asks the next machine as the session in between', async () => {
   const { records, led, ask } = setup();
   records.set(B, here(A));

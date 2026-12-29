@@ -403,7 +403,7 @@ export function createFindPart(d: FindPartDeps): ClientPart {
 
   return {
     post: () => null,
-    call(name, args, _reach, outbound) {
+    call(name, args, _reach, _reads, outbound) {
       if (name !== 'find') return null;
       return (async () => {
         const [request] = parsed(z.tuple([findRequest]), args);

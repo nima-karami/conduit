@@ -28,6 +28,8 @@ function desktopAccount(state: DesktopStatus['state']): DesktopNetwork {
  */
 export function chooseShell(storyId: string) {
   if (storyId.startsWith('components-editor-browser-previews--')) delete window.agentDeck;
+  if (storyId === 'components-shell-settings-page--general-notifications-blocked')
+    delete window.agentDeck;
   if (storyId.startsWith('screens-desktop-account--'))
     Object.assign(window.agentDeck ?? {}, {
       network: desktopAccount(storyId.endsWith('--sign-out') ? 'signed-in' : 'signed-out'),

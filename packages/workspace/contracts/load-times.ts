@@ -1,3 +1,4 @@
+import { pdfKindForPath } from '../files/media-kind';
 import type { FileContentDTO, HostToWebview } from '../protocol';
 
 // see docs/specs/2026-12-26-observability.md §12
@@ -8,6 +9,9 @@ export interface LoadTimes {
   trace?: string;
   accessMs: number;
   readMs: number;
+  /** To another machine only: how long the answer waited for its turn, and behind how many messages to the same window. */
+  queueMs?: number;
+  ahead?: number;
 }
 
 /** First guesses, in ms. `here`: on this computer, and for its own part on a machine that answers another one. */
@@ -27,17 +31,25 @@ export type LoadKind = keyof typeof SLOW_MS;
 
 /** Longer than this isn't a wait any more: a computer slept, or the answer is lost. */
 export const LONGEST_MS = 120_000;
+const MOST_AHEAD = 100_000;
 const TRACE = /^[0-9a-f]{32}$/;
 const duration = (value: unknown): value is number =>
   typeof value === 'number' && value >= 0 && value <= LONGEST_MS;
+const count = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) >= 0 && Number(value) <= MOST_AHEAD;
 
 /** Another machine sent it, so it is checked like any input. Null drops the times and never the answer. */
 export function parseLoadTimes(value: unknown): LoadTimes | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { trace, accessMs, readMs } = value as Record<string, unknown>;
+  const { trace, accessMs, readMs, queueMs, ahead } = value as Record<string, unknown>;
   if (!duration(accessMs) || !duration(readMs)) return null;
-  if (trace === undefined) return { accessMs, readMs };
-  return typeof trace === 'string' && TRACE.test(trace) ? { trace, accessMs, readMs } : null;
+  const times: LoadTimes = { accessMs, readMs };
+  if (queueMs !== undefined || ahead !== undefined) {
+    if (!duration(queueMs) || !count(ahead)) return null;
+    Object.assign(times, { queueMs, ahead });
+  }
+  if (trace === undefined) return times;
+  return typeof trace === 'string' && TRACE.test(trace) ? { trace, ...times } : null;
 }
 
 export type TimedAnswer = Extract<
@@ -64,7 +76,13 @@ export function aboutAnswer(message: TimedAnswer): {
 } {
   switch (message.type) {
     case 'fileContent': {
-      const { doc } = message;
+      const { doc, first } = message;
+      if (first)
+        return {
+          kind: pdfKindForPath(doc.path) ? 'pdf' : 'image',
+          bytes: first.size,
+          failed: false,
+        };
       const bytes = doc.image?.bytes ?? doc.pdf?.bytes ?? bytesOf(doc.content);
       return { kind: kindOfFile(doc), bytes, failed: doc.error !== undefined };
     }

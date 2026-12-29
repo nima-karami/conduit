@@ -27,6 +27,8 @@ const COLS: Record<Exclude<MarkFigure, 'plain'>, Partial<Record<MarkState, reado
 
 const reels = new Map<string, Reel>();
 const sheets = new Set<string>();
+/** Reading a reel's keyframes takes a browser about 1 ms; a copy of what it has read is free. */
+const effects = new Map<string, KeyframeEffect>();
 
 function reelOf(
   svg: SVGSVGElement,
@@ -83,10 +85,12 @@ function addSheet(name: string, css: () => string) {
  */
 const LOOPS = 8;
 /** `stops` are the shares of one loop at which something changes, with what is said there. */
-const rounds = (name: string, stops: readonly (readonly [number, string])[], end: string) =>
-  `@keyframes ${name}{${Array.from({ length: LOOPS }, (_, loop) =>
-    stops.map(([at, says]) => `${(((loop + at) / LOOPS) * 100).toFixed(4)}%{${says}}`).join(''),
-  ).join('')}100%{${end}}}`;
+const rounds = (stops: readonly (readonly [number, Keyframe])[], end: Keyframe): Keyframe[] => [
+  ...Array.from({ length: LOOPS }, (_, loop) =>
+    stops.map(([at, says]) => ({ ...says, offset: (loop + at) / LOOPS })),
+  ).flat(),
+  { ...end, offset: 1 },
+];
 
 function reelSheet(name: string, reel: Reel, size: number): string {
   const margin = marginOf(size);
@@ -99,33 +103,42 @@ function reelSheet(name: string, reel: Reel, size: number): string {
     return `<g transform="translate(${x} ${y}) scale(${size / 24})">${picture}</g>`;
   });
   const image = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${pictures.join('')}</svg>`;
-  const at = (x: number, row: number) => `transform:translate(${-x}px,${-row * cell}px);`;
-  const stops = Array.from({ length: reel.rows }, (_, row) => [
-    [row / reel.rows, `${at(0, row)}animation-timing-function:steps(${reel.cols})`] as const,
-    // The next row begins at the same moment, a hair later in the list.
-    [(row + 1) / reel.rows - 0.00001, at(width, row)] as const,
-  ]).flat();
-  return `${rounds(name, stops, at(width, reel.rows - 1))}
-[data-reel="${name}"]{width:${cell}px;height:${cell}px;margin:-${margin}px}
+  return `[data-reel="${name}"]{width:${cell}px;height:${cell}px;margin:-${margin}px}
 [data-reel="${name}"]>i{width:${width}px;height:${height}px;background-image:url("data:image/svg+xml,${encodeURIComponent(resolved(image))}")}`;
 }
 
-const RISE = 'animation-timing-function:cubic-bezier(.33,.67,.67,1)';
-const FALL = 'animation-timing-function:cubic-bezier(.33,0,.67,.33)';
+function reelFrames(reel: Reel, size: number): Keyframe[] {
+  const cell = size + 2 * marginOf(size);
+  const at = (x: number, row: number) => ({ transform: `translate(${-x}px,${-row * cell}px)` });
+  const stops = Array.from({ length: reel.rows }, (_, row) => [
+    [row / reel.rows, { ...at(0, row), easing: `steps(${reel.cols})` }] as const,
+    // A hair early, so that no moment has two stops to choose from. A frame can fall in between, and
+    // has to show the next row already: past the end of this one the sheet is empty.
+    [
+      (row + 1) / reel.rows - 0.00001,
+      { ...at(cell * reel.cols, row), easing: 'step-start' },
+    ] as const,
+  ]).flat();
+  return rounds(stops, at(0, 0));
+}
+
+const RISE = 'cubic-bezier(.33,.67,.67,1)';
+const FALL = 'cubic-bezier(.33,0,.67,.33)';
 /** An icon of another program only moves as a whole: a bob, or a hop and a wait. */
-function plainSheet(name: string, state: MarkState, size: number): string {
-  const up = (units: number) => `transform:translateY(${((-units * size) / 24).toFixed(2)}px);`;
+function plainFrames(state: MarkState, size: number): Keyframe[] {
+  const up = (units: number) => ({
+    transform: `translateY(${((-units * size) / 24).toFixed(2)}px)`,
+  });
   const down = HOP_AIR_S / HOP_EVERY_S;
   return rounds(
-    name,
     state === 'working'
       ? [
-          [0, up(0) + RISE],
-          [0.5, up(1.8) + FALL],
+          [0, { ...up(0), easing: RISE }],
+          [0.5, { ...up(1.8), easing: FALL }],
         ]
       : [
-          [0, up(0) + RISE],
-          [down / 2, up(5.2) + FALL],
+          [0, { ...up(0), easing: RISE }],
+          [down / 2, { ...up(5.2), easing: FALL }],
           [down, up(0)],
         ],
     up(0),
@@ -134,6 +147,8 @@ function plainSheet(name: string, state: MarkState, size: number): string {
 
 export interface Film {
   readonly state: MarkState;
+  /** Out of view it stands still; back in view it is where it would have been. */
+  seen(inView: boolean): void;
   end(): void;
 }
 
@@ -149,16 +164,37 @@ export function startFilm(
   const seconds = loopOf(state, figure);
   if (!seconds) return null;
   const name = `mark-${figure}-${state}-${size}`;
-  const play = (element: HTMLElement) => {
-    element.style.animation = `${name} ${seconds * LOOPS}s ${-(at % seconds).toFixed(3)}s infinite`;
+  const began = performance.now() - (at % seconds) * 1000;
+  // Not a CSS animation: that starts over whenever its element is put back into the page, and React
+  // does so to every row that another one moves up past.
+  const play = (element: HTMLElement, frames: () => Keyframe[]): Animation | undefined => {
+    if (typeof KeyframeEffect !== 'function') return undefined;
+    let read = effects.get(name);
+    if (!read) {
+      read = new KeyframeEffect(null, frames(), {
+        duration: seconds * LOOPS * 1000,
+        iterations: Number.POSITIVE_INFINITY,
+      });
+      effects.set(name, read);
+    }
+    const effect = new KeyframeEffect(read);
+    effect.target = element;
+    const run = new Animation(effect);
+    run.startTime = began;
+    return run;
+  };
+  // Nobody runs a script animation of what is not rendered but the main thread, at every frame.
+  const seen = (run: Animation | undefined) => (inView: boolean) => {
+    if (!run) return;
+    if (inView) run.startTime = began;
+    else run.pause();
   };
   const svg = host.querySelector('svg');
   const body = host.querySelector<HTMLElement>('.live-mark__body');
   if (figure === 'plain' || !svg) {
     if (!body) return null;
-    addSheet(name, () => plainSheet(name, state, size));
-    play(body);
-    return { state, end: () => body.style.removeProperty('animation') };
+    const run = play(body, () => plainFrames(state, size));
+    return { state, seen: seen(run), end: () => run?.cancel() };
   }
   const reel = reelOf(svg, figure, state, draw);
   if (!reel) return null;
@@ -166,12 +202,15 @@ export function startFilm(
   const film = document.createElement('span');
   film.className = 'live-mark__film';
   film.dataset.reel = name;
-  play(film.appendChild(document.createElement('i')));
+  const sheet = film.appendChild(document.createElement('i'));
   host.dataset.film = '';
   host.append(film);
+  const run = play(sheet, () => reelFrames(reel, size));
   return {
     state,
+    seen: seen(run),
     end() {
+      run?.cancel();
       film.remove();
       delete host.dataset.film;
     },

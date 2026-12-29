@@ -1,8 +1,8 @@
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from '@conduit/node-support/start-process';
 import { LspManager } from '@conduit/node-support/workbench/lsp-manager';
 import { resolveServerRoot } from '@conduit/node-support/workbench/lsp-root';
 import {

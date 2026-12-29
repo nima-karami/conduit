@@ -2,7 +2,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MCP_ADAPTERS } from '../conduit-mcp/adapters';
+import { screenVerdict } from '../conduit-mcp/screen-verdict';
 import {
+  cursorInInputBox,
   type InputBoxOpts,
   inPromptEcho,
   inputBoxPrompt,
@@ -101,10 +103,12 @@ describe('inputBoxTop — adapter prompt rows', () => {
   const codex = inputBoxPrompt(screenOf('codex'));
   const cursor = inputBoxPrompt(screenOf('cursor'));
 
-  it('codex and cursor have a prompt shape; claude needs none', () => {
-    expect(codex).toBeDefined();
-    expect(cursor).toBeDefined();
-    expect(inputBoxPrompt(screenOf('claude'))).toBeUndefined();
+  it('Codex and Cursor have prompt shapes and Claude has only screen patterns', () => {
+    expect(codex?.row).toBeDefined();
+    expect(cursor?.row).toBeDefined();
+    const claude = inputBoxPrompt(screenOf('claude'));
+    expect(claude?.row).toBeUndefined();
+    expect(claude?.blocking.length).toBeGreaterThan(0);
     expect(inputBoxPrompt(null)).toBeUndefined();
   });
 
@@ -256,5 +260,98 @@ describe('inPromptEcho — submitted prompts echoed into history', () => {
 
   it('cursor has no echo shape (no reliable signal measured)', () => {
     expect(inputBoxPrompt(screenOf('cursor'))?.echo).toBeUndefined();
+  });
+});
+
+describe('cursorInInputBox', () => {
+  const at = (id: string, lines: string[], row: number, col: number) =>
+    cursorInInputBox(
+      (y) => plain(lines[y]),
+      { row, col },
+      {
+        cols: 40,
+        rows: 12,
+        prompt: inputBoxPrompt(screenOf(id)),
+      },
+    );
+
+  it('takes the box between rules, and a prompt row with the rows of its draft', () => {
+    expect(at('claude', [RULE, '❯ ', RULE], 1, 2)).toBe(true);
+    expect(at('codex', ['› '], 0, 2)).toBe(true);
+    expect(at('codex', ['› one', '  two', '  '], 2, 2)).toBe(true);
+    expect(at('cursor', ['→ '], 0, 2)).toBe(true);
+  });
+
+  it('takes no cursor before the prompt sign', () => {
+    expect(at('claude', [RULE, '❯ one', '', RULE], 2, 0)).toBe(false);
+    expect(at('codex', ['› '], 0, 0)).toBe(false);
+  });
+
+  // These fixtures use row shapes from the Codex 0.179.0 source with invented questions.
+  it.each(['codex-question', 'codex-mcp-form'])('%s replaces the input box', (name) => {
+    const { lines, cursorY } = fixture(name);
+    for (const answer of ['  › ', '  › ***']) {
+      const full = lines.map((row, index) => (index === cursorY ? answer : row));
+      expect(at('codex', full, cursorY, answer.length)).toBe(false);
+      expect(at('codex', [lines[0], answer], 1, answer.length)).toBe(false);
+      expect(at('codex', [answer, ...lines.slice(-2)], 0, answer.length)).toBe(false);
+    }
+  });
+
+  it('has no input-box prompt at API key entry even without the blocking row', () => {
+    const { lines, cursorY } = fixture('codex-api-key');
+    expect(at('codex', lines, cursorY, 8)).toBe(false);
+    expect(at('codex', lines.slice(1), cursorY - 1, 8)).toBe(false);
+  });
+
+  it('keeps the normal Codex input box when question words are ordinary output', () => {
+    const lines = [
+      '  Question 1/2 is about names',
+      'See Question 1/2',
+      '  press enter to submit',
+      '  API key',
+      '› ',
+    ];
+    expect(at('codex', lines, 4, 2)).toBe(true);
+  });
+
+  it.each([
+    'Question 1/2 (2 unanswered)',
+    'Question 1/2 (2 unans',
+    'Question 1/2 (',
+    'Question 1/2 (2 unanswered) · auto-resolves in',
+    'Question 1/2 ·',
+    'Question 1/2',
+    'Field 1/2 (2 required unanswered)',
+    'Field 1/2 (2 required una',
+    'Field 1/2 (',
+    'Field 2/2',
+    'page 2/4 · Q1/2',
+    'page 2/4 · auto-resolves in 1m 00s',
+  ])('recognizes the Codex heading %s without its footer', (heading) => {
+    for (const answer of ['  › ', '  › ***']) {
+      const lines = [`  ${heading}`, answer];
+      expect(at('codex', lines, 1, answer.length)).toBe(false);
+      expect(
+        screenVerdict(screenOf('codex'), {
+          lines,
+          cursorY: 1,
+          cursorX: answer.length,
+          cursorRowStyles: '.'.repeat(answer.length),
+        }),
+      ).toBe('blocking');
+    }
+  });
+
+  // A CLI that ended leaves its last rows on screen, and whatever runs next can ask for a password.
+  it.each(['codex', 'cursor'])('takes no row below what %s left behind', (id) => {
+    const sign = id === 'codex' ? '›' : '→';
+    for (const text of ['', '$ ', 'Password: ', '  Password: '])
+      for (let gap = 0; gap <= 9; gap++) {
+        // Right below the prompt row, only the indent tells a draft from something else.
+        if (gap === 0 && text.startsWith(' ')) continue;
+        const lines = [`${sign} ask`, ...Array<string>(gap).fill(''), text];
+        expect(at(id, lines, lines.length - 1, text.length), `${gap} rows, "${text}"`).toBe(false);
+      }
   });
 });

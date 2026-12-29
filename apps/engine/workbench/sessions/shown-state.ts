@@ -1,4 +1,5 @@
 import type { RemoteAction, Resource } from '@conduit/protocol/network/access';
+import { FILE_PARTS_AT_ONCE } from '@conduit/workspace/contracts/download';
 import type { AppSessionView, SessionView } from '@conduit/workspace/contracts/server-protocol';
 import { isInsideAnyRoot } from '@conduit/workspace/path-guard';
 import type { HostToWebview, WindowsPtyInfo } from '@conduit/workspace/protocol';
@@ -111,6 +112,8 @@ export function shownState(
     readsAhead: true,
     finds: true,
     quiets: true,
+    readsAsked: true,
+    fileParts: FILE_PARTS_AT_ONCE,
     windowsPty: all.windowsPty,
     windowFocus: true,
     projects: all.projects

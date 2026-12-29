@@ -19,6 +19,10 @@ import { scanInertOutput } from '../sessions/terminal-output';
 /** Today's sweep cadence: at most half the busy window, so idle detection lags ≤ 750 ms. */
 const ATTENTION_SWEEP_MS = 750;
 const STATUS_TEXT_RESEND_MS = 250;
+/** As long as a program may be quiet and still count as busy. */
+const QUIET_MS = 1500;
+/** Terminals that can't be looked up must not look busy forever. */
+const FIND_MS = 10_000;
 
 interface Reported {
   status: Exclude<ReportedStatus, null>;
@@ -113,6 +117,13 @@ export class ServerAttention implements AttentionPort {
   private readonly windows = new Set<number>();
   private readonly edgeListeners = new Set<(edge: AttentionEdge) => void>();
   private readonly changeListeners = new Set<() => void>();
+  /**
+   * Programs that ran before this engine did, until they show what they do; the time ends the wait. Only a report outlives
+   * an engine, so a quiet one could be at work.
+   */
+  private readonly unknown = new Map<string, number>();
+  /** While the terminals are looked up: those that are known already. Every other one is unknown. */
+  private finding: { known: Set<string>; until: number } | undefined;
   private readonly now: () => number;
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly off: () => void;
@@ -120,6 +131,7 @@ export class ServerAttention implements AttentionPort {
   constructor(private readonly deps: ServerAttentionDeps) {
     this.now = deps.now ?? Date.now;
     this.episodeBase = this.now();
+    this.finding = { known: new Set(), until: this.now() + FIND_MS };
     this.off = deps.runtime.on((e) => this.record(e));
     this.timer = setInterval(() => this.sweep(), deps.sweepMs ?? ATTENTION_SWEEP_MS);
     this.timer.unref();
@@ -136,6 +148,7 @@ export class ServerAttention implements AttentionPort {
       ...(this.seenCompletions.has(sessionId)
         ? { seenCompletions: this.seenCompletions.get(sessionId) }
         : {}),
+      ...(this.isUnknown(sessionId) ? { activityUnknown: true as const } : {}),
       ...this.publishedText.get(sessionId),
     };
     const base = this.activity.statusOf(sessionId);
@@ -149,6 +162,24 @@ export class ServerAttention implements AttentionPort {
       completedRun: base.completedRun || r.completedRun,
       ...facts,
     };
+  }
+
+  /** Every terminal that still runs was found. */
+  found(): void {
+    if (!this.finding) return;
+    this.finding = undefined;
+    this.changed();
+  }
+
+  private isUnknown(sessionId: string): boolean {
+    return this.unknown.has(sessionId) || this.finding?.known.has(sessionId) === false;
+  }
+
+  private known(sessionId: string): boolean {
+    const was = this.isUnknown(sessionId);
+    this.unknown.delete(sessionId);
+    this.finding?.known.add(sessionId);
+    return was;
   }
 
   needsYouFacts(): NeedsYouFact[] {
@@ -251,6 +282,7 @@ export class ServerAttention implements AttentionPort {
     this.publishedText.delete(sessionId);
     this.textSentAt.delete(sessionId);
     this.activity.forget(sessionId);
+    this.unknown.delete(sessionId);
     if (factBefore !== this.factKey()) this.changed();
   }
 
@@ -268,8 +300,11 @@ export class ServerAttention implements AttentionPort {
   }
 
   sweep(): void {
-    const swept = this.activity.sweep(this.now());
+    const now = this.now();
+    const swept = this.activity.sweep(now);
     let changed = swept.changed;
+    if (this.finding && now >= this.finding.until) this.found();
+    for (const [id, until] of this.unknown) if (now >= until && this.known(id)) changed = true;
     for (const edge of swept.edges)
       if (!this.reported.has(edge.id)) this.edge({ sessionId: edge.id, kind: edge.kind });
     // A reporting program's report is authoritative, so its output never counts twice.
@@ -287,11 +322,14 @@ export class ServerAttention implements AttentionPort {
       this.reset(e.sessionId);
       this.publishText(e.sessionId);
       this.activity.recordSpawn(e.sessionId, this.now());
+      if (e.resumed) this.unknown.set(e.sessionId, this.now() + QUIET_MS);
+      else this.known(e.sessionId);
       this.changed();
     } else if (e.type === 'exit') {
       this.reset(e.sessionId);
       this.publishText(e.sessionId);
       this.activity.recordExit(e.sessionId);
+      this.known(e.sessionId);
       this.changed();
     } else if (e.type === 'data') this.output(e.sessionId, e.data);
     else if (e.type === 'status') this.status(e.sessionId, e.status);
@@ -332,16 +370,19 @@ export class ServerAttention implements AttentionPort {
         reasonChanged = true;
       }
     }
-    if (becameBusy || reasonChanged) this.changed();
+    const becameKnown = this.known(sessionId);
+    if (becameBusy || reasonChanged || becameKnown) this.changed();
   }
 
   private status(sessionId: string, status: ReportedStatus): void {
     const before = this.statusOf(sessionId);
     const factBefore = this.factKey();
     this.applyStatus(sessionId, status);
+    if (status) this.known(sessionId);
     const after = this.statusOf(sessionId);
     if (
       before.busy !== after.busy ||
+      before.activityUnknown !== after.activityUnknown ||
       before.needsAttention !== after.needsAttention ||
       before.attentionReason !== after.attentionReason ||
       before.completions !== after.completions ||

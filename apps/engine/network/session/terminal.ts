@@ -14,6 +14,7 @@ import type { SessionStream } from './accept';
 import { createControl, type Viewer } from './control';
 import type { Desk } from './desk';
 import { snapshot } from './paint';
+import { redrawn } from './redraw';
 import type { AuditedRefusal } from './refused-audit';
 
 type Output = ReturnType<typeof terminalDown.parse>;
@@ -46,6 +47,10 @@ interface TerminalPort {
     size: TermGeometry;
     close(): void;
   } | null>;
+  /** The size of its terminal, or null when no program runs in it. */
+  running(session: string): TermGeometry | null;
+  /** Tells of each output, and of the end of the program. */
+  onOutput(session: string, listener: () => void): () => void;
   /** What a session with no running program printed; null when the session is gone. */
   ended(
     session: string,
@@ -64,6 +69,8 @@ type Client = {
 };
 type Control = ReturnType<typeof createControl>;
 const MAX_QUEUED_BYTES = 1024 * 1024;
+/** A picture may never arrive, while its connection lives on. */
+const LEND_MS = 5000;
 
 export function createTerminalService(port: TerminalPort) {
   const rooms = new Map<
@@ -143,6 +150,8 @@ export function createTerminalService(port: TerminalPort) {
       repaint = false,
       painting = false;
     let observer: AbortController | undefined;
+    /** Gives back the size that went ahead of control. Without effect once somebody has set one. */
+    let giveBack: (() => void) | undefined;
     const pending: { event: Output; bytes: number }[] = [];
     let lastControl: string | undefined;
     function schedule() {
@@ -240,11 +249,41 @@ export function createTerminalService(port: TerminalPort) {
         if (stream || signal.aborted || !repaint) return { stream, signal };
       }
     }
+    /**
+     * The first picture then has the size of the window that is about to get control. Only the size goes ahead, and it is
+     * only lent: a key pressed at this computer, or a size chosen there, still wins.
+     */
+    function sizeFirst() {
+      const before = port.running(name);
+      if (!before || (before.cols === client.size.cols && before.rows === client.size.rows)) return;
+      if (!control.given(who, port.canType(who, name))) return;
+      const onOutput = (listener: () => void) => port.onOutput(name, listener);
+      // Two that open together: the second waits for the redraw of the first.
+      const lend = () => {
+        const end = port.sizeOwner.lend(name, client.size);
+        if (!end) return;
+        const limit = setTimeout(end, LEND_MS);
+        giveBack = () => {
+          clearTimeout(limit);
+          end();
+        };
+      };
+      return redrawn(onOutput, lend, abort.signal);
+    }
     async function paint() {
       painting = true;
       observer?.abort();
       stop?.();
       stop = undefined;
+      const redraw = ready ? undefined : sizeFirst();
+      if (redraw) await redraw;
+      try {
+        await show();
+      } finally {
+        giveBack?.();
+      }
+    }
+    async function show() {
       const { stream, signal } = await observe();
       if (signal.aborted) return stream?.close();
       if (!stream) {
@@ -290,6 +329,7 @@ export function createTerminalService(port: TerminalPort) {
       abort.abort();
       observer?.abort();
       attaching.delete(client);
+      giveBack?.();
       stop?.();
       pending.length = 0;
       clients.delete(client);
@@ -306,7 +346,9 @@ export function createTerminalService(port: TerminalPort) {
     return {
       dispose,
       restrict() {
-        if (!port.canType(who, name)) control.release(who, false);
+        if (port.canType(who, name)) return;
+        giveBack?.();
+        control.release(who, false);
       },
       async handle(frame): Promise<AuditedRefusal | undefined> {
         if (abort.signal.aborted || frame.kind !== 'terminal') return;

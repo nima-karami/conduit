@@ -36,7 +36,7 @@ export function rowViews(term: Screen): (y: number) => RowView | undefined {
   };
 }
 
-export function cursorLine(term: Screen): Line | null {
+export function cursorLine(term: Screen): Omit<Line, 'agentBox'> | null {
   const buf = term.buffer.active;
   const row = buf.baseY + buf.cursorY;
   const line = buf.getLine(row);

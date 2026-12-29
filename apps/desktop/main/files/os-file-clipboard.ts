@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from '@conduit/node-support/start-process';
 import { OS_CLIPBOARD_TIMEOUT_MS } from '@conduit/workspace/workbench/drag-out-policy';
 import type { OsClipboardPayload, PowerShellSpawn } from '../workbench/os-clipboard-payload';
 

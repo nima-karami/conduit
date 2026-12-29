@@ -5,6 +5,7 @@ import { type ILinkProvider, Terminal } from '@xterm/xterm';
 import { ArrowDown as IconJumpDown } from 'lucide-react';
 import {
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -133,6 +134,7 @@ import {
   MAX_PATH_TOKENS,
 } from './terminal-links';
 import { buildLogicalLine, offsetAtCell, toBufferRange } from './terminal-logical-line';
+import { catchBroken } from './terminal-net';
 import { attachTerminalGpu, baseTerminalOptions } from './terminal-options';
 import { pasteIntoTerminal, type TerminalPasteSource } from './terminal-paste';
 import {
@@ -155,6 +157,7 @@ import { shouldFocusOnTerminalStart } from './terminal-start-focus';
 import { createTerminalTokenCache } from './terminal-token-cache';
 import { TerminalUnsent } from './terminal-unsent';
 import { bindTypingOverlay } from './typing-overlay';
+import { useMadeAnew } from './use-made-anew';
 import { buildXtermTheme } from './xterm-theme';
 
 const MENU_ICONS = {
@@ -309,7 +312,19 @@ const TerminalViewAccess = onDemandView(
   async () => (await import('./terminal-view-access')).TerminalViewAccess,
 );
 
-export function TerminalPane({
+const FULL_RESET = '\x1bc';
+const REOPENING = 'Opening the terminal again…';
+
+type LiveTerminalProps = Parameters<typeof LiveTerminal>[0];
+
+export function TerminalPane(
+  props: Omit<LiveTerminalProps, 'again' | 'waits' | 'onBroken' | 'goesOn' | 'started'>,
+) {
+  const { key, ...made } = useMadeAnew();
+  return <LiveTerminal key={key} {...props} {...made} />;
+}
+
+function LiveTerminal({
   remote,
   sessionId,
   agentId,
@@ -329,7 +344,21 @@ export function TerminalPane({
   inputBox,
   startMode = 'run',
   exited = false,
+  again,
+  waits,
+  onBroken,
+  goesOn,
+  started: hostStarted,
 }: {
+  /** It takes the place of one that broke. */
+  again: boolean;
+  /** It broke, and the one that takes its place comes in a while. */
+  waits: boolean;
+  onBroken: () => void;
+  /** True while this terminal goes and another takes its place: the host is not told that it closed. */
+  goesOn: () => boolean;
+  /** The host was asked to start it, by this terminal or by a broken one before it. */
+  started: RefObject<boolean>;
   remote?: RemoteSession;
   sessionId: string;
   agentId?: string;
@@ -651,6 +680,7 @@ export function TerminalPane({
     const suppressLinkMiddleDown = (e: MouseEvent) => {
       if (isMiddleButton(e) && hoveredLinkRef.current !== null) e.preventDefault();
     };
+    let broken = false;
     let term: Terminal;
     let fit: FitAddon;
     let search: SearchAddon;
@@ -698,6 +728,10 @@ export function TerminalPane({
             hoveredLinkRef.current = null;
           },
         },
+      });
+      catchBroken(term, () => {
+        broken = true;
+        onBroken();
       });
       termRef.current = term;
       boundTerminalMemory(term);
@@ -1156,6 +1190,9 @@ export function TerminalPane({
       report: (size, reason) => {
         if (reason === 'start') {
           started = true;
+          // The program of a broken one may have ended meanwhile, and must not be launched again.
+          const view = hostStarted.current || startModeRef.current === 'view';
+          hostStarted.current = true;
           beginLoad(terminalLoad(sessionId), 'terminal', sessionId);
           tellHostFacts(sessionId, term);
           scheduleFactsAfterFit();
@@ -1166,7 +1203,7 @@ export function TerminalPane({
             rows: size.rows,
             agentId: agentIdRef.current,
             cwd: cwdRef.current,
-            ...(startModeRef.current === 'view' ? { mode: 'view' as const } : {}),
+            ...(view ? { mode: 'view' as const } : {}),
           });
           const pane = ref.current;
           if (pane && shouldFocusOnTerminalStart(pane)) term.focus();
@@ -1211,11 +1248,14 @@ export function TerminalPane({
       if (serviceDownRef.current && isCountedInput(data)) terminalControl.keep(sessionId, data);
       else grid.input(data, source);
     });
-    const disposeTyping = bindTypingOverlay(
-      term,
-      (listener) => subscribeTerminal((id, event) => id === sessionId && listener(event)),
-      () => inputBoxRef.current,
-    );
+    const remote = split(sessionId).machine !== null;
+    const disposeTyping = remote
+      ? bindTypingOverlay(
+          term,
+          (listener) => subscribeTerminal((id, event) => id === sessionId && listener(event)),
+          () => inputBoxRef.current,
+        )
+      : undefined;
     // Capture the at-bottom state BEFORE the write: a large/chunked write can defeat
     // xterm's own auto-follow and strand a following user mid-scroll, so re-pin after.
     // If the user had scrolled up, leave their position alone.
@@ -1224,7 +1264,7 @@ export function TerminalPane({
       const stick = isViewportAtBottom(buf.viewportY, buf.baseY);
       term.write(data, stick ? () => term.scrollToBottom() : undefined);
     };
-    const writer = createTerminalWriter(term, split(sessionId).machine !== null);
+    const writer = createTerminalWriter(term, remote);
     // Behind the writes under way, so what is looked for is in the buffer.
     const paint = createPaintSettle(() => term.write('', () => handOverHit(sessionId)));
     paintRef.current = paint;
@@ -1234,10 +1274,16 @@ export function TerminalPane({
       drawnRef.current = true;
       writer.inOrder(() => term.write('', () => drawnLoad(terminalLoad(sessionId))));
     };
+    let painted = !again;
     const unsub = subscribe((msg) => {
+      // The one that takes its place gets all of it again from the host.
+      if (broken) return;
       if (msg.type === 'term:data' && msg.sessionId === sessionId) {
         const { data, replay } = msg;
         if (replay) {
+          // What was still on its way to the broken one came here first, and the paint has it too.
+          if (!painted) writer.inOrder(() => term.write(FULL_RESET));
+          painted = true;
           replayRef.current.active = true;
           paint.painting();
           writer.paint(data, replay.at(-1)?.geometry, (joined) => {
@@ -1298,7 +1344,7 @@ export function TerminalPane({
       // initialized); dispose addons before the terminal that owns them.
       try {
         disposeInput();
-        disposeTyping();
+        disposeTyping?.();
         for (const d of kittyParserDisposables) d.dispose();
         term.element?.removeEventListener('mousedown', suppressLinkMiddleDown, true);
       } catch {
@@ -1344,7 +1390,10 @@ export function TerminalPane({
       grid.dispose();
       gridRef.current = null;
       replayRef.current = { active: false, resyncDue: false };
-      if (started) post({ type: 'term:dispose', sessionId });
+      if (hostStarted.current && !goesOn()) {
+        hostStarted.current = false;
+        post({ type: 'term:dispose', sessionId });
+      }
       unregisterGpu?.();
       disposeTerminal(term, [fit, search]);
       {
@@ -1358,10 +1407,10 @@ export function TerminalPane({
       searchRef.current = null;
       paintRef.current = null;
     };
-    // Keyed on sessionId ONLY: agentId/cwd/fontMono are read via refs (above) or
+    // Keyed on sessionId ONLY (the others never change): agentId/cwd/fontMono are read via refs (above) or
     // applied live by the re-theme/zoom effects below, so they never recreate the
     // terminal and kill the PTY. See the cwdRef/agentIdRef note for the crash this avoids.
-  }, [sessionId]);
+  }, [sessionId, again, onBroken, goesOn, hostStarted]);
 
   useEffect(() => {
     const textarea = termRef.current?.textarea;
@@ -1910,9 +1959,10 @@ export function TerminalPane({
         ready={paused === null && !needsControl}
         onSent={focusTerminal}
       />
-      {paused === CONNECTING && (
+      {waits && <div className="term-reopens" />}
+      {(paused === CONNECTING || (paused === null && waits)) && (
         <div className="term-connecting">
-          <LogoWaiting label={CONNECTING} />
+          <LogoWaiting label={paused ?? REOPENING} />
         </div>
       )}
       {paused !== null && paused !== CONNECTING && (

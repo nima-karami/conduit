@@ -1,4 +1,5 @@
 import type { Resource } from '@conduit/protocol/network/access';
+import { ChannelClosed } from '@conduit/protocol/network/channel';
 import type { AgentNode } from '@conduit/workspace/agent-node';
 import type { AttentionEntry } from '@conduit/workspace/attention';
 import {
@@ -50,7 +51,7 @@ import {
   parseSidebarUi,
   type SidebarUiState,
 } from '@conduit/workspace/sidebar-state';
-import { THEMES, themeById, themeOptionValues } from '@conduit/workspace/themes';
+import { THEMES } from '@conduit/workspace/themes';
 import { formatDuration } from '@conduit/workspace/timed-messages';
 import type { AgentDefinition, Project, Session } from '@conduit/workspace/types';
 import { normalizeUrl } from '@conduit/workspace/web-url';
@@ -143,6 +144,7 @@ import { leftDropTarget, pointerInsertionIndex } from './drag-drop/reorder-drop'
 import { AUTO_SAVE_COPY } from './editor/auto-save-copy';
 import { afterCloseSave, type CloseStep, dirtyCloseStep } from './editor/auto-save-policy';
 import { closeAllIds, closeOthersIds } from './editor/bulk-close';
+import { closeAfterSave } from './editor/close-after-save';
 import { sessionExitAction, shouldConfirmClose } from './editor/close-decision';
 import { type ClosedTab, nextReopenTarget, pushClosedTab, toClosedTab } from './editor/closed-tabs';
 import { clearDirty, getDirtySnapshot, subscribeDirty } from './editor/dirty-store';
@@ -235,20 +237,11 @@ import { canUseLocalFileManager, clearBrowserDownloads, downloadFile } from './f
 import { shouldReplaceContent } from './files/file-freshness';
 import { type FileOpenRequest, planFileOpen } from './files/file-open-request';
 import { buildRowChangeMap } from './files/file-tree';
-import {
-  affectedDirs,
-  applyRedo,
-  applyUndo,
-  type FsOp,
-  type FsUndoState,
-  type InverseAction,
-  invert,
-  pushOp,
-  redoActions,
-} from './files/fs-undo';
+import { affectedDirs, createUndoHistory, type FsOp, type InverseAction } from './files/fs-undo';
 import { createReconnectRereads } from './files/reconnect-rereads';
 import { shownFilePaths } from './files/watched-files';
 import { subscribeAccessAnswers } from './host/access-request-events';
+import { droppedForSave, isNewestRead } from './host/file-reads';
 import { subscribeMachineBack, subscribeMachineStatus } from './host/machine-store';
 import { reason } from './host/remote-session';
 import { createStateMerger } from './host/router';
@@ -1361,10 +1354,7 @@ function Workbench() {
   );
 
   // ---- App-level undo/redo for file-explorer operations ----
-  const [fsUndoState, setFsUndoState] = useState<FsUndoState>({ undo: [], redo: [] });
-  // Keep undo state in a ref so the async executor can always read the latest value.
-  const fsUndoRef = useRef(fsUndoState);
-  fsUndoRef.current = fsUndoState;
+  const [fsCan, setFsCan] = useState({ undo: false, redo: false });
 
   // Subscribe to the shared dirty set so we can check dirty state on tab close.
   const dirtySet = useSyncExternalStore(subscribeDirty, getDirtySnapshot, getDirtySnapshot);
@@ -1415,6 +1405,11 @@ function Workbench() {
         setSnapshots((prev) => applyRepoDelta(prev, msg, visibleIdsRef.current));
       } else if (msg.type === 'fileContent') {
         if (msg.requestId !== undefined) return;
+        if (!isNewestRead(msg)) {
+          if (droppedForSave(msg.doc.path))
+            post({ type: 'readFile', path: msg.doc.path, auto: true });
+          return;
+        }
         // K3 dirty-buffer protection: a fresh disk read must NOT replace the map entry
         // for a path whose Monaco buffer is dirty — CodeViewer's seed effect is keyed on
         // `doc.content`, so re-seeding would destroy the user's unsaved edits. A clean
@@ -3529,7 +3524,7 @@ function Workbench() {
       menuStateOf({
         shortcuts: settings.shortcuts,
         focused: document.activeElement,
-        explorer: { undo: fsUndoState.undo.length > 0, redo: fsUndoState.redo.length > 0 },
+        explorer: fsCan,
         unavailable: {
           openShell: !plainShellTarget(state?.repos ?? [], agents, settings.defaultAgentId),
           reopenClosedTab: closedTabsRef.current.length === 0,
@@ -3773,11 +3768,6 @@ function Workbench() {
 
   // ---- FS undo/redo: record, execute, and refresh ----
 
-  /** Record a successful fs op into the undo stack (called by FilesView on success). */
-  const recordFsOp = useCallback((op: FsOp) => {
-    setFsUndoState((s) => pushOp(s, op));
-  }, []);
-
   /**
    * Execute a list of InverseActions sequentially via the bridge.
    * Returns true if all succeeded, false on the first failure (which is toasted).
@@ -3829,41 +3819,30 @@ function Workbench() {
       });
   }, []);
 
-  const doUndo = useCallback(async () => {
-    const { state: next, op } = applyUndo(fsUndoRef.current);
-    if (!op) {
-      pushToast({ message: 'Nothing to undo.', variant: 'info' });
-      return;
-    }
-    const ok = await execActions(invert(op));
-    if (ok) {
-      setFsUndoState(next);
-      refreshAfterFsOp(op);
-    }
-    // On failure: execActions already toasted; discard the entry so we don't retry.
-    else {
-      setFsUndoState(next);
-    }
-  }, [execActions, refreshAfterFsOp]);
-
-  const doRedo = useCallback(async () => {
-    const { state: next, op } = applyRedo(fsUndoRef.current);
-    if (!op) {
-      pushToast({ message: 'Nothing to redo.', variant: 'info' });
-      return;
-    }
-    const ok = await execActions(redoActions(op));
-    if (ok) {
-      setFsUndoState(next);
-      refreshAfterFsOp(op);
-    } else {
-      setFsUndoState(next);
-    }
-  }, [execActions, refreshAfterFsOp]);
+  const [fsHistory] = useState(() =>
+    createUndoHistory({
+      run: execActions,
+      failed: (error) =>
+        pushToast({
+          message:
+            error instanceof ChannelClosed
+              ? reason(error.code ?? 'machine_offline')
+              : error instanceof Error
+                ? error.message
+                : String(error),
+          variant: 'error',
+        }),
+      done: refreshAfterFsOp,
+      nothingTo: (what) => pushToast({ message: `Nothing to ${what}.`, variant: 'info' }),
+      changed: setFsCan,
+    }),
+  );
+  /** Record a successful fs op into the undo stack (called by FilesView on success). */
+  const recordFsOp = fsHistory.record;
 
   // Wire the stable refs so actionMap's undo/redo delegates hit the latest handlers.
-  doUndoRef.current = () => void doUndo();
-  doRedoRef.current = () => void doRedo();
+  doUndoRef.current = () => void fsHistory.undo();
+  doRedoRef.current = () => void fsHistory.redo();
 
   // Auto-refresh the change list when the window regains focus or becomes visible again
   // (R5.3). While the app is in the background an edit, an agent, or a terminal command
@@ -4176,10 +4155,11 @@ function Workbench() {
               close();
               return;
             }
-            void entry.save().then((ok) => {
-              // On failure: the save store already surfaced it — do not close.
-              if (ok) close();
-              else resolve(false);
+            void closeAfterSave(entry, {
+              unsaved: () => getDirtySnapshot().has(path),
+              close,
+              askAgain: () => prompt(null),
+              stay: () => resolve(false),
             });
           },
         });

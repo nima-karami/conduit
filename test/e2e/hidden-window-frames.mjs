@@ -127,6 +127,35 @@ export async function stopDrawingHidden(app) {
   });
 }
 
+/**
+ * Wait until the graphics card is through with the first picture that has the app in it. Before that
+ * no frame says anything about throttling: a Mac that has never run this Electron first compiles the
+ * shaders of the whole page, and draws nothing meanwhile (up to 5 s on a runner, run 52597111722).
+ * Reading a pixel of a canvas waits for all that the page sent before. `capturePage` would too, but
+ * it counts as showing the window, and that ends the throttling the check looks for (run 52607852821).
+ */
+export async function firstPicture(page, timeout) {
+  await page.locator('#root > *').first().waitFor({ state: 'attached', timeout });
+  const drawn = page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    // The second frame comes once the first is on its way to the card.
+    await frame();
+    await frame();
+    const gl = document.createElement('canvas').getContext('webgl2');
+    gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  });
+  // A window that never draws must reach the check after this, which says so.
+  let late;
+  await Promise.race([
+    drawn,
+    new Promise((resolve) => {
+      late = setTimeout(resolve, timeout);
+    }),
+  ]).finally(() => clearTimeout(late));
+  drawn.catch(() => {});
+}
+
 const LAUNCH_FRAMES = 10;
 /** Keep the startup check independent of how many frames the GPU can copy while the app loads. */
 const LAUNCH_FRAMES_WITHIN_MS = 5000;

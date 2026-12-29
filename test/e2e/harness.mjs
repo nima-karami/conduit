@@ -40,6 +40,7 @@ import { killMacTree, macLeftovers } from './helpers/mac-process-helpers.mjs';
 import {
   assertLaunchDraws,
   drawHiddenWindows,
+  firstPicture,
   launchFramesProbe,
   stopDrawingHidden,
 } from './hidden-window-frames.mjs';
@@ -569,7 +570,11 @@ export async function launchElectron(
   }
   startCapture(app, console.log, { webClient });
   startCoverage(app);
-  if (!headless && settleOpen) await settleColdOpen(app, await app.firstWindow());
+  if (!headless && settleOpen) {
+    const first = await app.firstWindow();
+    await settleColdOpen(app, first);
+    if (drawn) await firstPicture(first, COLD_OPEN_WAIT_MS);
+  }
   if (drawn) {
     assertLaunchDraws(
       await (await app.firstWindow()).evaluate(launchFramesProbe),
@@ -1911,6 +1916,15 @@ export function logicalLines(page, sessionId) {
     }
     return out;
   }, sessionId);
+}
+
+/**
+ * Whether the session's terminal shows `text`, wherever it folds. On Windows the picture that `hc` gives of a terminal
+ * opened again has a line break at each fold, so nothing marks the row as continued: spaces and folds are ignored.
+ */
+export async function showsText(page, sessionId, text) {
+  const plain = (s) => s.replace(/\s/g, '').toLowerCase();
+  return plain((await logicalLines(page, sessionId))?.join('') ?? '').includes(plain(text));
 }
 
 /**

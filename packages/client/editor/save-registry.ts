@@ -1,3 +1,4 @@
+import { savedFile } from '../host/file-reads';
 import type { SaveKind } from './auto-save-policy';
 import type { OpenDoc } from './docs';
 
@@ -36,6 +37,8 @@ export function onFileSaved(cb: SavedListener): () => void {
 
 /** Called by the save store after a successful writeFile to push content to listeners. */
 export function notifySaved(path: string, content: string, hash?: string): void {
+  // First, so that no reading from before the save can replace what the listeners show.
+  savedFile(path);
   savedListeners.forEach((cb) => {
     if (hash === undefined) cb(path, content);
     else cb(path, content, hash);

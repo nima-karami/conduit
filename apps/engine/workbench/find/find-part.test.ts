@@ -355,6 +355,7 @@ it('makes no further answer with hits until the one before has left', async () =
     'find',
     [{ do: 'start', id: 's', query: { kind: 'files', term: 'note' } }],
     null as never,
+    undefined,
     outbound,
   ) as Promise<FindReply>);
   expect(first.hits.length).toBeGreaterThan(0);

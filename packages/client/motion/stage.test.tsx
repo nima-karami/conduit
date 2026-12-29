@@ -10,6 +10,8 @@ const { startMotion, stopMotion } = vi.hoisted(() => {
   return { stopMotion, startMotion: vi.fn(() => stopMotion) };
 });
 vi.mock('./engine', () => ({ startMotion }));
+const gpu = vi.hoisted(() => ({ ready: Promise.resolve() }));
+vi.mock('./gpu-ready', () => ({ gpuReady: () => gpu.ready }));
 
 let root: Root;
 let whenIdle: () => void;
@@ -18,6 +20,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  gpu.ready = Promise.resolve();
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     addEventListener: () => {},
@@ -42,6 +45,19 @@ it('starts only when the page has nothing else to do', async () => {
   expect(startMotion).not.toHaveBeenCalled();
   await act(async () => whenIdle());
   await vi.waitFor(() => expect(startMotion).toHaveBeenCalledOnce());
+});
+
+it('waits for the graphics card, which would stop the page', async () => {
+  let free = () => {};
+  gpu.ready = new Promise((resolve) => {
+    free = resolve;
+  });
+  await mount();
+  await act(async () => whenIdle());
+  await vi.dynamicImportSettled();
+  expect(startMotion).not.toHaveBeenCalled();
+  await act(async () => free());
+  expect(startMotion).toHaveBeenCalledOnce();
 });
 
 it('stops when the person turns motion off, and starts again when they turn it on', async () => {

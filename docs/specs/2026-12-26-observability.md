@@ -226,7 +226,7 @@ Enforced in several ways, so that one mistake is not enough to leak:
 | A letter to another machine (mailbox) | **Known gap:** the sending machine writes no record of the call. A missing record doesn't mean it wasn't sent |
 | Desktop or a browser works in another machine's workbench | **Known gap:** only the other machine writes the call. The calling side writes none, so its id can't be looked up there |
 | Google can't be reached | The journal keeps 200 MB. Conduit Cloud never waits for a log to be sent |
-| Logging switched off | The app and server write nothing, uncaught errors included. The supervisor still notes each server exit, by time and exit code or signal only, within the same size limits. Conduit Cloud has no such switch |
+| Logging switched off | The app and server write nothing, uncaught errors included. The supervisor still notes each server exit, by time and exit code or signal only, and the signal that ends itself, within the same size limits. Conduit Cloud has no such switch |
 
 ## 7. Defaults and settings
 
@@ -333,17 +333,19 @@ The server of the machine that has the file writes `answered slowly` when its ow
 | `connectMs` | Another machine only: until the request left. After a reconnect it is the request that was answered, so the lost time is in here |
 | `accessMs` | On the answering machine: checks whether the reader may see it. For diffs most checks run inside `readMs` |
 | `readMs` | On the answering machine: the read, from its disk or git |
-| `restMs` | What is left between request and answer. **Not only the network:** also any wait on the other machine before it starts and after it is done. Never below 0 |
-| `waitMs` | In place of these three when the answer has no `times` |
+| `queueMs` | On the answering machine, for another one: how long the answer waited for its turn among the messages to the same window. `ahead` beside it is a count: the messages still on their way when it joined, and those that left before it |
+| `restMs` | What is left between request and answer. **Not only the network:** also any wait on the other machine before it starts, and at the link that its windows and terminals share. Never below 0 |
+| `waitMs` | In place of these four when the answer has no `times` |
 | `attachMs` | Terminals: from the request to the first output |
 | `drawMs` | From the answer to the content on screen |
 
 `bytes` is the size of what was shown: of an image or PDF its file, of text and of both sides of a diff their size as UTF-8.
 
-**`times` on an answer.** `fileContent`, `dirEntries`, `fileDiff` and `repoDelta` may carry `times: { trace?, accessMs, readMs }`. The
+**`times` on an answer.** `fileContent`, `dirEntries`, `fileDiff` and `repoDelta` may carry `times: { trace?, accessMs, readMs, queueMs?, ahead? }`. The
 record takes that trace id, so both machines' lines can be joined; a terminal is joined by its `connectionId`. It is optional both ways:
 0.84.0 and 0.85.2 ignore it, and an answer without it gives `waitMs`. The receiver checks it like any input; bad `times` are dropped and
-the file opens as ever. A refused or failed answer carries none, since its duration could tell a guest whether a file exists.
+the file opens as ever. A refused or failed answer carries none, since its duration could tell a guest whether a file exists. `ahead` counts only messages that
+this window got: one that the last access check dropped would tell a guest of something it may not see.
 
 **Slow** is one table, `SLOW_MS` in `packages/workspace/contracts/load-times.ts`. The limits are first guesses, to be set again from
 real records: half a second is where waiting for a small file is noticed, git and media get a second, and another machine gets more for

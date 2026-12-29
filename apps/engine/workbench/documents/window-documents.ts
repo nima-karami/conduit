@@ -11,6 +11,7 @@ import { PlanWatcher } from '@conduit/node-support/workbench/plan-watcher';
 import { PlanWriter } from '@conduit/node-support/workbench/plan-writer';
 import type { Principal } from '@conduit/protocol/network/access';
 import { HOST_RULES } from '@conduit/workspace/contracts/host-rules';
+import { createLatest } from '@conduit/workspace/latest';
 import { isEnginePathDenied } from '@conduit/workspace/network/fs-deny';
 import { isInsideRoot, UNPLACED_FOLDER } from '@conduit/workspace/path-guard';
 import { placeOf } from '@conduit/workspace/place';
@@ -78,6 +79,8 @@ export function createDocuments() {
   );
   const writer = new PlanWriter((root, slug, hash) => plans.recordWrite(root, slug, 'plan', hash));
   const tails = new Map<string, Promise<void>>();
+  const reads = createLatest();
+  const planKey = (root: string, slug: string) => `${root}\0${slug}`;
   function serialize(key: string, work: () => Promise<void>) {
     const prior = tails.get(key);
     const result = prior ? prior.then(work, work) : work();
@@ -143,8 +146,15 @@ export function createDocuments() {
         switch (m.type) {
           case 'plan:load': {
             const { slug } = m;
-            const doc = await readPlan(root, slug);
-            if (!valid()) return;
+            const key = planKey(root, slug);
+            let doc: Awaited<ReturnType<typeof readPlan>>;
+            let turn: number;
+            // Everyone gets this one, so it must not come after a write that it doesn't have.
+            do {
+              turn = reads.ask();
+              doc = await readPlan(root, slug);
+              if (!valid()) return;
+            } while (!reads.accept(key, turn));
             plans.recordShown(root, slug, 'plan', contentHash(doc.markdown ?? ''));
             plans.recordShown(root, slug, 'comments', commentsFingerprint(doc.comments));
             send({ type: 'plan:doc', root, slug, markdown: doc.markdown ?? null, origin: 'load' });
@@ -154,6 +164,7 @@ export function createDocuments() {
           case 'plan:write': {
             const { slug } = m;
             const result = await writer.write(root, slug, m.base, m.markdown, valid);
+            if (result.kind === 'written') reads.wrote(planKey(root, slug));
             requireWrite();
             if (result.kind === 'written')
               send({ type: 'plan:doc', root, slug, markdown: m.markdown, origin: 'write-ack' });
@@ -177,8 +188,11 @@ export function createDocuments() {
               requireWrite();
               const next = applyPlanCommentPatch(current, m.patch);
               const hash = commentsFingerprint(next);
-              if (hash !== commentsFingerprint(current))
+              if (hash !== commentsFingerprint(current)) {
                 await writePlanCommentsFile(root, slug, next);
+                // Only then: messages that change nothing would keep a load reading for ever.
+                reads.wrote(planKey(root, slug));
+              }
               requireWrite();
               plans.recordShown(root, slug, 'comments', hash);
               send({ type: 'plan:comments', root, slug, comments: next, origin: 'ack' });

@@ -153,6 +153,8 @@ const STEPS = [
   'waitMs',
   'accessMs',
   'readMs',
+  'queueMs',
+  'ahead',
   'restMs',
   'drawMs',
   'bytes',
@@ -180,7 +182,7 @@ function slowestOpens(lines: Line[]): string {
     });
   return [
     ...shown,
-    'restMs is what is left of the wait: the network, and any wait on the other machine before it starts and after it is done.',
+    'restMs is what is left of the wait: the network, any wait on the other machine before it starts, and what queueMs leaves out there.',
   ].join('\n');
 }
 

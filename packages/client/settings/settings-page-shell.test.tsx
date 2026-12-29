@@ -7,7 +7,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigOp } from '../../workspace/contracts/machine-config';
 import { DEFAULT_SETTINGS } from '../../workspace/settings';
+import { installBrowserShell } from '../bridge';
 import { demoDirectory } from '../dashboard/network.fake';
+import { createBrowserNotifications } from '../host/browser-host';
+import { browserSettings } from '../host/browser-settings';
 import { NavigationContext, NetworkStoreContext } from '../shell/seams';
 import { createSignedOutNetwork } from '../shell/signed-out-network';
 import { SettingsProvider } from './settings';
@@ -624,5 +627,102 @@ describe('in a browser', () => {
     rows[0].online = true;
     await mount(() => {});
     expect(picked()).toBe('Laptop');
+  });
+});
+
+describe('browser notification switch', () => {
+  const settings = browserSettings('notification-test');
+  let dispose = () => {};
+  afterEach(() => {
+    dispose();
+    localStorage.clear();
+  });
+
+  async function open(
+    read: () => NotificationPermission,
+    request: () => Promise<NotificationPermission>,
+    stored: boolean,
+  ) {
+    settings.save({ ...settings.load(), osAttention: stored });
+    desktop.current = false;
+    dispose = installBrowserShell('1', {
+      person: 'notification-test',
+      notifications: createBrowserNotifications(read, request, () => {}),
+    });
+    await mount(() => {}, undefined, undefined, undefined, true);
+  }
+
+  const row = () =>
+    [...document.querySelectorAll('.set')].find((element) =>
+      element.textContent?.includes('OS notifications when a background session finishes'),
+    );
+  const toggle = () => row()?.querySelector<HTMLButtonElement>('[role="switch"]');
+  const status = () => row()?.querySelector('[role="status"]')?.textContent;
+  const reset = async () => {
+    await act(async () => button('Reset all')?.click());
+    await act(async () => button('Click again to confirm')?.click());
+  };
+
+  it('announces the blocked state and clears it when permission is granted', async () => {
+    let permission: NotificationPermission = 'default';
+    const request = vi.fn(async () => (permission = 'denied' as const));
+    await open(() => permission, request, false);
+    expect(status()).toBe('');
+    await act(async () => toggle()?.click());
+    expect(status()).toBe('Blocked in this browser');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    permission = 'granted';
+    await act(async () => toggle()?.click());
+    expect(status()).toBe('');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps the empty status mounted and takes it out of the row layout', async () => {
+    const css = readFileSync(join(__dirname, '../styles.css'), 'utf8');
+    const style = document.createElement('style');
+    style.textContent = css.match(/\.set__desc \{[\s\S]*?(?=\.set__control \{)/)?.[0] ?? '';
+    document.head.append(style);
+    try {
+      await open(
+        () => 'default',
+        async () => 'denied',
+        false,
+      );
+      const region = row()?.querySelector('[role="status"]');
+      const label = region?.parentElement;
+      if (!region || !label) throw new Error('Expected a mounted notification status');
+      expect(getComputedStyle(label).position).toBe('absolute');
+      expect(getComputedStyle(label).display).not.toBe('none');
+      expect(getComputedStyle(region).visibility).toBe('visible');
+      await act(async () => toggle()?.click());
+      expect(row()?.querySelector('[role="status"]')).toBe(region);
+      expect(region.textContent).toBe('Blocked in this browser');
+      expect(getComputedStyle(label).position).not.toBe('absolute');
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('Reset all cancels a pending request and a late grant stays off', async () => {
+    const answer = Promise.withResolvers<NotificationPermission>();
+    const request = vi.fn(() => answer.promise);
+    await open(() => 'default', request, false);
+    await act(async () => toggle()?.click());
+    await reset();
+    await act(async () => answer.resolve('granted'));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    expect(settings.load().osAttention).toBe(false);
+  });
+
+  it('Reset all clears saved opt-in and the blocked message without asking again', async () => {
+    const request = vi.fn(async () => 'denied' as const);
+    await open(() => 'denied', request, true);
+    expect(status()).toBe('Blocked in this browser');
+    expect(settings.load().osAttention).toBe(true);
+    await reset();
+    expect(status()).toBe('');
+    expect(settings.load().osAttention).toBe(false);
+    expect(request).not.toHaveBeenCalled();
   });
 });

@@ -61,6 +61,7 @@ export interface TerminalSearch {
     query: { term: string; matchCase?: boolean; windowsPty?: WindowsPtyInfo | null },
     asker?: Asker,
   ): Promise<TerminalFound>;
+  failedDrawing(session: string, part: RingPart): boolean;
   forget(session: string): void;
   close(): void;
 }
@@ -120,6 +121,7 @@ export function createTerminalSearch(d: {
   const sent = new Map<string, TerminalRing['version']>();
   const keyOf = (session: string, part: RingPart) => `${part}\0${session}`;
   const waiting = new Map<number, Waiting>();
+  const failedDrawing = new Set<string>();
   /** The output of each ring that ran out of time or ended the worker: it is left out until then, or for a
    * shorter time once there is more. */
   const failing = new Map<
@@ -189,7 +191,10 @@ export function createTerminalSearch(d: {
       const to = waiting.get(message.id);
       if ('begun' in message) to?.begin();
       else if ('missing' in message) to?.send(true);
-      else to?.answer('failed' in message ? null : message);
+      else if ('failed' in message) {
+        if (to) failedDrawing.add(keyOf(to.session, to.part));
+        to?.answer(null);
+      } else to?.answer(message);
       listen();
     });
     made.on('error', () => broke(made));
@@ -223,7 +228,10 @@ export function createTerminalSearch(d: {
         callOff?.();
         if (!waiting.size) hear();
         if (!found) sent.delete(now.key);
-        else failing.delete(now.key);
+        else {
+          failing.delete(now.key);
+          failedDrawing.delete(now.key);
+        }
         if (!waiting.size && worker) {
           clearTimeout(idle);
           idle = setTimeout(stop, IDLE_MS);
@@ -306,13 +314,22 @@ export function createTerminalSearch(d: {
       });
       return found;
     },
+    failedDrawing(session, part) {
+      const key = keyOf(session, part);
+      return failedDrawing.has(key) || failing.has(key);
+    },
     forget(session) {
-      for (const part of ['all', 'launch'] as const) failing.delete(keyOf(session, part));
+      for (const part of ['all', 'launch'] as const) {
+        const key = keyOf(session, part);
+        failing.delete(key);
+        failedDrawing.delete(key);
+      }
       const kept = (['all', 'launch'] as const).filter((part) => sent.delete(keyOf(session, part)));
       if (kept.length) worker?.postMessage({ type: 'forget', session });
     },
     close() {
       closed = true;
+      failedDrawing.clear();
       stop();
     },
   };
@@ -339,7 +356,7 @@ const covers = (now: TerminalRing, then: TerminalRing) =>
   ((now.part ?? 'all') === 'all' || (then.part === 'launch' && now.launch === then.launch));
 
 /**
- * Searches these terminals one after another, the newest output first. One ring is read and handed over at a time, so
+ * Searches these terminals one after another, the newest output first among terminals of the same priority. One ring is read and handed over at a time, so
  * the engine's loop gets its turn between them.
  */
 export async function findTerminals(
@@ -358,19 +375,24 @@ export async function findTerminals(
   const asker = askerKey(local, person);
   const read = (session: string) => shownRing(history, session, local, asker);
   const nothing = () => false;
-  const rings: { id: string; newest: number }[] = [];
+  const rings: { id: string; newest: number; failed: boolean }[] = [];
   for (const { id, lastActiveAt } of sessions) {
     await nextTurn();
     if (cancelled()) return;
     try {
       const ring = read(id);
-      if (ring) rings.push({ id, newest: ring.at ?? lastActiveAt });
+      if (ring)
+        rings.push({
+          id,
+          newest: ring.at ?? lastActiveAt,
+          failed: search.failedDrawing(id, ring.part ?? 'all'),
+        });
     } catch {
       // The error can quote the output. The asker counts the terminal as skipped.
       found(id, null, nothing);
     }
   }
-  rings.sort((a, b) => b.newest - a.newest);
+  rings.sort((a, b) => Number(a.failed) - Number(b.failed) || b.newest - a.newest);
   const windowsPty = history.windowsPty();
   for (const { id } of rings) {
     if (cancelled()) return;

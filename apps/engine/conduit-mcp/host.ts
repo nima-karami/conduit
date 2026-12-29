@@ -3501,6 +3501,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           signal: inflight.signal,
           deadlineMs: verdicts.until,
           ...(plan ? { close: plan.help(asLead, verdicts) } : {}),
+          isBelow: (id) => ledClose.wayTo(sessionId, { machine: null, session: id }) !== null,
         };
         return flow.runControl<StructuredOutput>({
           inflight,
@@ -4132,6 +4133,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         },
         move: decision.rule.move ?? undefined,
         reach: decision.rule.reach ?? undefined,
+        isBelow: (id) =>
+          ledClose.isBelow(
+            { machine: remote.machineId, session: remote.handle, own: remote.trust === 'own' },
+            id,
+          ),
         // Only a granted close gets this far: the window that has the session open keeps its unsaved changes.
         ui: async (windowId, routedSessionId, action) => {
           if (!remote.granted) return { ok: false, error: windowNotReady() };

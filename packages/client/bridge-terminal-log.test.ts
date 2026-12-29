@@ -34,3 +34,16 @@ it('sends what a terminal on another machine reports to the app, which has the l
     });
   }
 });
+
+it('numbers a read for this computer, so that an answer from before a save is dropped', async () => {
+  vi.resetModules();
+  const post = vi.fn();
+  (window as { agentDeck?: unknown }).agentDeck = { post, subscribe: () => () => {}, network: {} };
+  const { post: send } = await import('./bridge');
+  send({ type: 'readFile', path: '/a.md' });
+  expect(post).toHaveBeenLastCalledWith({
+    type: 'readFile',
+    path: '/a.md',
+    asked: expect.any(Number),
+  });
+});

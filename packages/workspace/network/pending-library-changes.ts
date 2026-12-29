@@ -1,5 +1,6 @@
 import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
 import type { Directory } from '@conduit/protocol/network/directory';
+import { finality } from '@conduit/protocol/network/result';
 
 export type PendingLibraryChange = {
   id: string;
@@ -37,6 +38,8 @@ export function pendingLibraryChanges(source: Source) {
   let lastFullRead = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let online = false;
+  /** After a read that got no answer. */
+  let again: ReturnType<typeof setTimeout> | undefined;
   function publish() {
     const rows = networks.flatMap(({ id, name }) =>
       (pages.get(id)?.rows ?? []).map((row) => ({
@@ -66,18 +69,21 @@ export function pendingLibraryChanges(source: Source) {
     if (signal.aborted) return;
     requests.delete(network);
     if (result?.ok) pages.set(network, result.value);
-    else if (
-      result?.error === 'no_access' ||
-      result?.error === 'not_found' ||
-      result?.error === 'signed_out'
-    )
-      pages.delete(network);
-    else return;
+    else if (result && finality(result.error, 'call') === 'claim') pages.delete(network);
+    else {
+      again ??= setTimeout(() => {
+        again = undefined;
+        readAll();
+      }, revisionInterval);
+      return;
+    }
     publish();
   }
   function readAll() {
     clearTimeout(timer);
     timer = undefined;
+    clearTimeout(again);
+    again = undefined;
     lastFullRead = Date.now();
     for (const { id } of networks) void refresh(id);
   }
@@ -114,6 +120,8 @@ export function pendingLibraryChanges(source: Source) {
     if (!connected) {
       clearTimeout(timer);
       timer = undefined;
+      clearTimeout(again);
+      again = undefined;
     } else if (changed || reconnected) readAll();
     else if (revisionChanged && networks.length)
       timer ??= setTimeout(readAll, Math.max(0, lastFullRead + revisionInterval - Date.now()));
@@ -134,6 +142,7 @@ export function pendingLibraryChanges(source: Source) {
     close() {
       unsubscribe();
       clearTimeout(timer);
+      clearTimeout(again);
       cancelRequests();
       listeners.clear();
     },

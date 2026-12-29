@@ -132,7 +132,14 @@ export type RuntimeEvent =
    * The active attach is held: spawn, adopt, or a late-confirmed launch. Replaces the host's onSpawn:
    * W5 resets its per-spawn state and calls ScreenPort.ensure or keepTail.
    */
-  | { type: 'spawned'; sessionId: string; generation: number; size: TermGeometry }
+  | {
+      type: 'spawned';
+      sessionId: string;
+      generation: number;
+      size: TermGeometry;
+      /** It was running before this engine attached to it. */
+      resumed?: true;
+    }
   /** A launch's outcome became unknown; W4 shows Retry launch / Discard (D21). */
   | { type: 'unconfirmed'; sessionId: string; generation: number; launchId: string }
   /**
@@ -162,6 +169,8 @@ export type RuntimeEvent =
       generation: number;
       code: number | null;
       reason: RuntimeExitReason;
+      /** hc's own word, where `reason` says less. */
+      cause?: string;
     }
   /** OSC 7501, the primary attention source wherever the program reports (D34). */
   | { type: 'status'; sessionId: string; status: ReportedStatus }

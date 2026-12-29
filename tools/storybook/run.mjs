@@ -49,6 +49,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         'monaco-json.worker': 'monaco-editor/esm/vs/language/json/json.worker.js',
         'ts.worker': 'packages/client/ts.worker.ts',
         'scene.worker': 'packages/client/themes/scene-worker.ts',
+        'gpu.worker': 'packages/client/motion/gpu-worker.ts',
       },
     }),
     build({

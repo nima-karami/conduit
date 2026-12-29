@@ -20,10 +20,7 @@ const spawn = vi.hoisted(() => {
   return impl;
 });
 
-vi.mock('node:child_process', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:child_process')>();
-  return { ...actual, spawn };
-});
+vi.mock('@conduit/node-support/start-process', () => ({ spawn }));
 
 function trayRelay(): TrayRelay & { finish: ReturnType<typeof vi.fn> } {
   const finish = vi.fn(async () => {});

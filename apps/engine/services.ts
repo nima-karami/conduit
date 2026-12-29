@@ -464,6 +464,12 @@ export function createServices(o: ServicesOptions) {
     userData: o.userData,
     recording: () => domain.settings().scrollbackPersistence,
     sessionName: (id): string | undefined => domain.sessions.get(id)?.name,
+    holder: {
+      ended: (end) => log.error('runtime', 'Terminal holder ended', { ...end }),
+      restarted: (end) =>
+        log.info('runtime', 'Terminals ended with a computer restart', { ...end }),
+      core: (ids) => log.info('runtime', 'Terminal core', ids),
+    },
     log: (message) =>
       log.info('runtime', 'runtime notice', {
         // The strings end in the error's text, when there is one.
@@ -1225,6 +1231,7 @@ export function createServices(o: ServicesOptions) {
           log.error('runtime', 'reconcile failed', { error });
         }
         domain.adopted(adopted);
+        attention.found();
         server.resumeAdopted(adopted);
         adoptedOnce = true;
       }
@@ -1328,6 +1335,12 @@ export function createServices(o: ServicesOptions) {
       sizeOwner,
       observe: (id, events, signal) =>
         runtime.observe(id, events, { history: SERVER_REATTACH_HISTORY_LINES, signal }),
+      running: (id) => (runtime.get(id) && currentSize(id)) ?? null,
+      onOutput: (id, listener) =>
+        runtime.on((event) => {
+          if ((event.type === 'data' || event.type === 'exit') && event.sessionId === id)
+            listener();
+        }),
       ended: (id) => domain.ended(id),
       input: (id, data, viewer, grant) => applyHumanInput(id, data, null, viewer, grant),
       submit: (id, data, viewer, grant, keepsControl) =>
@@ -1407,6 +1420,7 @@ export function createServices(o: ServicesOptions) {
       dropped: (type) =>
         log.info('network', 'A message from another device was not allowed', { type }),
       warn: () => log.error('network', 'Could not activate the session relay'),
+      peopleUnsaved: () => log.error('network', 'Who is in a space could not be saved'),
       notOpened: (error) =>
         log.error('network', 'Could not open the sessions for other machines', { error }),
       reportRefused: (reason) => {

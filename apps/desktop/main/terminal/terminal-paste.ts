@@ -1,7 +1,7 @@
-import { execFile } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { execFile } from '@conduit/node-support/start-process';
 import { isTerminalImagePath, type TerminalImage } from '@conduit/workspace/terminal-attachments';
 import type { Clipboard, NativeImage } from 'electron';
 

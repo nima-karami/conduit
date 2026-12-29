@@ -136,7 +136,8 @@ export function createLoads(d: LoadsDeps) {
     const { answered, left, times } = load;
     if (answered === undefined) return { cached: true };
     const waited = left === undefined ? 0 : answered - left;
-    const rest = times && Math.max(0, Math.round(waited) - times.accessMs - times.readMs);
+    const { accessMs = 0, readMs = 0, queueMs, ahead } = times ?? {};
+    const restMs = Math.max(0, Math.round(waited) - accessMs - readMs - (queueMs ?? 0));
     return {
       ...(!load.here && {
         connectMs: Math.round((left ?? answered) - (load.arrived ?? load.since)),
@@ -144,7 +145,7 @@ export function createLoads(d: LoadsDeps) {
       ...(load.attached
         ? { attachMs: Math.round(waited) }
         : times
-          ? { accessMs: times.accessMs, readMs: times.readMs, restMs: rest }
+          ? { accessMs, readMs, ...(queueMs !== undefined && { queueMs, ahead }), restMs }
           : { waitMs: Math.round(waited) }),
       drawMs: Math.round(end - answered),
       ...(load.bytes !== undefined && { bytes: load.bytes }),

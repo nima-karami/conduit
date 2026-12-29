@@ -34,6 +34,11 @@
   font: 500 15px / 20px var(--font-ui);
   font-kerning: none;
 }
+/* The screen lets clicks through to the app under it. Without an app this is all there is. */
+#start p button {
+  margin-left: 8px;
+  pointer-events: auto;
+}
 #start p span[aria-hidden] > span {
   display: inline-block;
   white-space: pre;

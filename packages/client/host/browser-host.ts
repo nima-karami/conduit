@@ -90,25 +90,42 @@ export async function registerBrowser({ cloud, origin, version, keys, person }: 
   return keys.adopt(device.sub);
 }
 
+type BrowserNotificationPermission = NotificationPermission | 'unsupported' | 'failed';
+
 export function createBrowserNotifications(
-  request: () => Promise<boolean>,
+  read: () => NotificationPermission | 'unsupported',
+  request: () => Promise<NotificationPermission>,
   show: (title: string, onClick?: () => void) => void,
 ) {
-  let enabled = false;
-  let generation = 0;
+  let permission: BrowserNotificationPermission = read();
+  let pending: Promise<BrowserNotificationPermission> | undefined;
   return {
-    async enable() {
-      const current = ++generation;
-      const allowed = await request();
-      if (current === generation) enabled = allowed;
-      return enabled;
+    permission: () => permission,
+    refresh() {
+      const current = read();
+      if (current !== 'default' || permission !== 'failed') permission = current;
     },
-    disable() {
-      generation++;
-      enabled = false;
+    async ask() {
+      if (pending) return pending;
+      permission = read();
+      if (permission !== 'default') return permission;
+      // An off/on sequence can happen while the same browser prompt is still open.
+      pending = (async () => {
+        try {
+          permission = await request();
+        } catch {
+          permission = 'failed';
+        }
+        return permission;
+      })();
+      try {
+        return await pending;
+      } finally {
+        pending = undefined;
+      }
     },
     notify(title: string, onClick?: () => void) {
-      if (enabled) show(title, onClick);
+      if (read() === 'granted') show(title, onClick);
     },
   };
 }
@@ -183,11 +200,11 @@ export async function createBrowserHost({
   const { signal } = abort;
   const cloud = createCloudCaller({
     origin,
-    token: async () => {
-      if (signal.aborted) throw new ChannelClosed('signed_out');
-      if (!admission || admission.expiresAt <= Date.now() + 30000) {
+    token: async (refused) => {
+      if (signal.aborted) throw new ChannelClosed('cloud_unreachable');
+      if (!admission || admission.token === refused || admission.expiresAt <= Date.now() + 30000) {
         const result = await requestAdmission(cookie, origin, identity, signal);
-        if (signal.aborted) throw new ChannelClosed('signed_out');
+        if (signal.aborted) throw new ChannelClosed('cloud_unreachable');
         if (
           result.ok
             ? result.value.person !== person.id
@@ -235,6 +252,7 @@ export async function createBrowserHost({
   const transport = createTransport({
     ...events,
     peer,
+    askDirectory: () => network.retry(),
     owner: (id) =>
       network.directory()?.machines.some((m) => m.id === id && m.owner === person.id) ?? false,
     online: (id) => network.status() === 'online' && machineReachable(network.directory(), id),

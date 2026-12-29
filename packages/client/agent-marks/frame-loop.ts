@@ -14,6 +14,8 @@ interface LoopMark {
   frame(seconds: number, dt: number): number;
   /** Draws the held pose used when motion is off. */
   still(): void;
+  /** It came into view or left it, or what it stands in was shown or hidden. */
+  seen(inView: boolean): void;
 }
 
 interface Entry {
@@ -92,7 +94,9 @@ function listen(): () => void {
     onScreen = new IntersectionObserver((seen) => {
       for (const { target, isIntersecting } of seen) {
         const entry = entries.get(target);
-        if (entry) entry.onScreen = isIntersecting;
+        if (!entry || entry.onScreen === isIntersecting) continue;
+        entry.onScreen = isIntersecting;
+        entry.mark.seen(isIntersecting);
       }
       schedule();
     });
