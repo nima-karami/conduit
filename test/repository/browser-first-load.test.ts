@@ -67,6 +67,15 @@ it.each(['monaco-editor', 'pdfjs-dist', 'mermaid', '@xterm/xterm', '@xyflow/reac
   },
 );
 
+it('the encryption code comes with the connection, not before it', () => {
+  const early = firstLoad().flatMap((path) =>
+    Object.entries(web.outputs[path].inputs).flatMap(([file, { bytesInOutput }]) =>
+      /node_modules\/jose\/.*\/jwe/.test(file) && bytesInOutput > 0 ? [file] : [],
+    ),
+  );
+  expect(early, 'import from jose by the paths its package.json exports').toEqual([]);
+});
+
 /** `import { z }` holds on to the whole of zod with all its translations, 68 kB compressed. */
 it('no file of the browser client imports { z } from zod', () => {
   const offenders = Object.keys(web.inputs).filter(

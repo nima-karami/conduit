@@ -1,8 +1,17 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import {
+  createWriteStream,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { resolveHcBinary } from '../../test/e2e/hc-binary.mjs';
+import { checkMixes, MIXES } from './compatibility-mixes.mjs';
 
 const previous = process.argv[2];
 if (!previous)
@@ -36,43 +45,59 @@ const inventory = () =>
   );
 const hcDigest = () => createHash('sha256').update(readFileSync(resolveHcBinary())).digest('hex');
 const hcSha256 = hcDigest();
-const artifacts = inventory(),
-  passed = [];
-const record = () =>
+const artifacts = inventory();
+const only = process.argv[3];
+const mixes = MIXES.filter((mix) => !only || mix.label === only);
+if (!mixes.length) throw Error(`No mix is called ${only}`);
+const record = (results) =>
   writeFileSync(
     join(output, 'manifest.json'),
-    JSON.stringify({ hcSha256, artifacts, passed }, null, 2),
+    JSON.stringify({ hcSha256, artifacts, results }, null, 2),
   );
-record();
-for (const web of [0, 1])
-  for (const cloud of [0, 1])
-    for (const engine of [0, 1]) {
-      const label = 'web' + web + '-cloud' + cloud + '-engine' + engine;
-      console.log('Checking', label);
-      const result = spawnSync(
-        process.execPath,
-        [
-          'tools/verification/network-runtime-proof.mjs',
-          '--mode',
-          'compatibility',
-          '--output',
-          join(output, label),
-        ],
-        {
-          stdio: 'inherit',
-          env: {
-            ...process.env,
-            CLIENT_DIR: join(builds[web], 'client'),
-            CLOUD_DIR: join(builds[cloud], 'network'),
-            ENGINE_DIR: join(builds[engine], 'server'),
-            TMPDIR: output,
-          },
-        },
-      );
-      if (result.error) throw result.error;
-      if (result.status !== 0) throw Error('Compatibility failure: ' + label);
-      if (hcDigest() !== hcSha256 || JSON.stringify(artifacts) !== JSON.stringify(inventory()))
-        throw Error('Build changed during verification');
-      passed.push(label);
-      record();
-    }
+record([]);
+
+async function check({ web, cloud, engine, label }) {
+  console.log('Checking', label);
+  const evidence = join(output, label);
+  mkdirSync(evidence, { mode: 0o700 });
+  const child = spawn(
+    process.execPath,
+    [
+      'tools/verification/network-runtime-proof.mjs',
+      '--mode',
+      'compatibility',
+      '--output',
+      evidence,
+    ],
+    {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        CLIENT_DIR: join(builds[web], 'client'),
+        CLOUD_DIR: join(builds[cloud], 'network'),
+        ENGINE_DIR: join(builds[engine], 'server'),
+        TMPDIR: output,
+      },
+    },
+  );
+  const log = createWriteStream(join(evidence, 'proof.log'));
+  for (const [from, to] of [
+    [child.stdout, process.stdout],
+    [child.stderr, process.stderr],
+  ])
+    from.on('data', (chunk) => {
+      log.write(chunk);
+      to.write(chunk);
+    });
+  const [status] = await once(child, 'close');
+  log.end();
+  if (hcDigest() !== hcSha256 || JSON.stringify(artifacts) !== JSON.stringify(inventory()))
+    throw Error('Build changed during verification');
+  return status;
+}
+
+const results = await checkMixes(mixes, check, record);
+console.log('0 is the last Stable, 1 is this commit');
+for (const { mix, passed, seconds } of results)
+  console.log(`${passed ? 'passed' : 'FAILED'}  ${mix}  ${seconds} s`);
+if (results.some((result) => !result.passed)) process.exitCode = 1;

@@ -354,6 +354,7 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
         masterOn: input.masterOn,
         toYou: input.toYou,
         forceAsk: input.forceAsk === true,
+        ...(input.led ? { led: true } : {}),
       },
       decision: result.decision.decision,
       reason: result.decision.reason,
@@ -1100,6 +1101,7 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
           masterOn: trace.facts.masterOn,
           toYou: trace.facts.toYou,
           forceAsk: trace.facts.forceAsk,
+          led: trace.facts.led,
           now: Date.parse(trace.decidedAt),
         };
         const before = decideEngine(current, input);

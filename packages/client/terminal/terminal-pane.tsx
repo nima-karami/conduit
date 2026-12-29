@@ -59,6 +59,7 @@ import {
   IconSearch,
   IconTerminal,
 } from '../icons';
+import { beginLoad, drawnLoad, leaveLoad, terminalLoad } from '../load-times';
 import { log } from '../log';
 import { serveTerminalEditMenu } from '../menu-bridge';
 import { isMiddleButton, terminalLinkMiddleAction } from '../middle-click';
@@ -379,6 +380,8 @@ export function TerminalPane({
   // resize and its bytes would write them at the wrong width. Deferred fits rerun when it ends.
   const replayRef = useRef<ReplayState>({ active: false, resyncDue: false });
   const visibleRef = useRef(visible);
+  /** Something of this terminal is on the screen already. */
+  const drawnRef = useRef(false);
   const searchRef = useRef<SearchAddon | null>(null);
   const { settings, update } = useSettings();
   const palette = paletteKey(settings);
@@ -636,7 +639,8 @@ export function TerminalPane({
     visibleRef.current = visible;
     const term = termRef.current;
     if (term) terminalGpu.setVisible(term, visible);
-  }, [visible]);
+    if (visible && drawnRef.current) drawnLoad(terminalLoad(sessionId));
+  }, [visible, sessionId]);
 
   useEffect(() => {
     if (!ref.current) return;
@@ -1147,6 +1151,7 @@ export function TerminalPane({
       report: (size, reason) => {
         if (reason === 'start') {
           started = true;
+          beginLoad(terminalLoad(sessionId), 'terminal', sessionId);
           tellHostFacts(sessionId, term);
           scheduleFactsAfterFit();
           post({
@@ -1218,6 +1223,12 @@ export function TerminalPane({
       term.write(data, stick ? () => term.scrollToBottom() : undefined);
     };
     const writer = createTerminalWriter(term, remote);
+    drawnRef.current = false;
+    const drawnOnce = () => {
+      if (drawnRef.current) return;
+      drawnRef.current = true;
+      writer.inOrder(() => term.write('', () => drawnLoad(terminalLoad(sessionId))));
+    };
     const unsub = subscribe((msg) => {
       if (msg.type === 'term:data' && msg.sessionId === sessionId) {
         const { data, replay } = msg;
@@ -1236,6 +1247,7 @@ export function TerminalPane({
             });
           });
         } else writer.inOrder(() => writeAndStick(data));
+        drawnOnce();
       } else if (msg.type === 'term:size' && msg.sessionId === sessionId) {
         applyTerminalGrid(replayRef.current, msg, serverGrid);
         scheduleFactsAfterFit();
@@ -1244,6 +1256,7 @@ export function TerminalPane({
         writer.exit(() =>
           writeAndStick(`\r\n\x1b[2m[process exited with code ${code}]\x1b[0m\r\n`),
         );
+        drawnOnce();
       }
     });
 
@@ -1267,6 +1280,7 @@ export function TerminalPane({
     sync(); // attempt immediately for the already-visible (active) pane
 
     return () => {
+      leaveLoad(terminalLoad(sessionId));
       // Each step is independently guarded so one failing teardown can't abort the rest
       // (and can't throw out of React cleanup -> black screen). The WebGL addon is the
       // throwy one (its dispose reads `_isDisposed`, undefined if the GL context never

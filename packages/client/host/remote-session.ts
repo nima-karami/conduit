@@ -105,6 +105,7 @@ export type TerminalLog = Record<
 >;
 type Sink = {
   log?: TerminalLog;
+  left?(message: WebviewToHost, connection: string): void;
   emit(message: HostToWebview): void;
   owner(): boolean;
   workbench(ready: boolean, code?: NetworkErrorCode, unsure?: Unsure): void;
@@ -328,6 +329,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
           press = pressed(post);
         }
         const sending = ch.send(body);
+        if (post) sink.left?.(post, ch.connectionId);
         if (id) pending.get(id)?.progress();
         // Settles once the machine is done with the message, or has taken it on.
         await sending;
@@ -490,6 +492,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
                 }
             }
           });
+          sink.left?.(message, ch.connectionId);
           return ch.send(JSON.stringify(terminalUp.parse({ t: 'attach', cols, rows })));
         })
         .catch((error) => {

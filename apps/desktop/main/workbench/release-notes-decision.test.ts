@@ -30,7 +30,19 @@ describe('releaseNotesDecision', () => {
       releaseNotesDecision('0.53.0', lastSeen as string, notes as string | null, true).showToast,
     ).toBe(showToast);
   });
-  it('rejects prerelease versions without changing the stored stable version', () => {
+  it.each([
+    ['the first Preview', '0.84.0', '0.85.0-preview.1', true],
+    ['the next Preview', '0.85.0-preview.9', '0.85.0-preview.10', true],
+    ['the same Preview', '0.85.0-preview.9', '0.85.0-preview.9', false],
+    ['the Stable after it', '0.85.0-preview.10', '0.85.0', true],
+    ['an older Stable, going back', '0.85.0-preview.10', '0.84.0', false],
+  ])('shows the notes of %s only when it is newer', (_, seen, version, showToast) => {
+    expect(releaseNotesDecision(version, seen, 'notes', true).showToast).toBe(showToast);
+  });
+  it('remembers a Preview whose notes were shown', () => {
+    expect(releaseNotesAckVersion('0.85.0-preview.9', '0.85.0-preview.9')).toBe('0.85.0-preview.9');
+  });
+  it('rejects other prerelease versions without changing the stored stable version', () => {
     expect(releaseNotesDecision('0.54.0-beta.1', '0.53.0', 'notes', true)).toEqual({
       showToast: false,
       persistVersion: null,

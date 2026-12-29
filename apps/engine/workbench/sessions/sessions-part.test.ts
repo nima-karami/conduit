@@ -15,6 +15,7 @@ import { createPreviewTokens } from '../preview/confine';
 import { localReach } from '../reach';
 import { createResources } from '../resources';
 import { createSessionEdits } from './session-edits';
+import { createSessionsPart } from './sessions-part';
 import type { Shown, State } from './shown-state';
 
 const session = (id: string, more: Partial<SessionView> = {}): SessionView => ({
@@ -189,6 +190,7 @@ function setup(files: 'owner' | 'filtered' = 'filtered') {
       onClose(listener) {
         closed = listener;
       },
+      mayStillSend() {},
       async send(text) {
         got.push(JSON.parse(text).message);
         await line.busy;
@@ -206,6 +208,21 @@ function setup(files: 'owner' | 'filtered' = 'filtered') {
     await new Promise((resolve) => setTimeout(resolve, 5));
   };
   const states = () => got.filter((m): m is State => m.type === 'state');
+  const besidesRepos = ({ sessions, ...rest }: State) =>
+    JSON.stringify([rest, sessions.map(({ repos: _repos, repoPinned: _pinned, ...own }) => own)]);
+  /**
+   * Without the lists that only bring the repositories that were found. The search for those starts 150 ms after a
+   * session is shown, so a slow run gets one more. The same list twice stays in.
+   */
+  const lists = () =>
+    states().filter((state, i, all) => {
+      const before = all[i - 1];
+      return (
+        !before ||
+        JSON.stringify(state) === JSON.stringify(before) ||
+        besidesRepos(state) !== besidesRepos(before)
+      );
+    });
   return {
     shown,
     levels,
@@ -214,6 +231,7 @@ function setup(files: 'owner' | 'filtered' = 'filtered') {
     got,
     line,
     states,
+    lists,
     post,
     close,
     log,
@@ -326,19 +344,19 @@ it("keeps everything of a session for the owner's own device, except the command
 });
 
 it('tells about a change once, and nothing before it is asked or after it is closed', async () => {
-  const { post, states, change, watching, access, atRest, shown, close } = setup();
+  const { post, lists, change, watching, access, atRest, shown, close } = setup();
   // Connected, but it has not asked for the list yet.
   await post({ type: 'pathExists', path: '/w/s/a.ts', requestId: 1 });
   expect(watching.size + access.size).toBeGreaterThan(atRest);
   await change(watching);
-  expect(states()).toEqual([]);
+  expect(lists()).toEqual([]);
   await post({ type: 'visible', ids: ['s'] });
   shown.sessions = [session('s', { name: 'Renamed' }), session('mine')];
   await change(watching);
   await change(watching);
   shown.sessions = [session('s', { name: 'Renamed' }), session('mine', { name: 'Hidden' })];
   await change(watching);
-  expect(states().map(({ sessions }) => sessions[0].name)).toEqual(['Agent s', 'Renamed']);
+  expect(lists().map(({ sessions }) => sessions[0].name)).toEqual(['Agent s', 'Renamed']);
   close();
   expect(watching.size + access.size).toBe(atRest);
 });
@@ -354,13 +372,13 @@ it('answers again to who asks again, also when nothing changed', async () => {
 });
 
 it('adds a session that is shared and takes away one that no longer is', async () => {
-  const { post, states, change, access, levels } = setup();
+  const { post, lists, change, access, levels } = setup();
   await post({ type: 'visible', ids: ['s'] });
   levels.set('mine', 'view');
   await change(access);
   levels.delete('mine');
   await change(access);
-  expect(states().map(({ sessions }) => sessions.map(({ id }) => id))).toEqual([
+  expect(lists().map(({ sessions }) => sessions.map(({ id }) => id))).toEqual([
     ['s'],
     ['s', 'mine'],
     ['s'],
@@ -380,14 +398,14 @@ const launcher = (id: string, more = {}) => ({
 
 it('names only the agents of the sessions it shows, and only what a list shows of them', async () => {
   for (const files of ['filtered', 'owner'] as const) {
-    const { post, states, change, watching, shown } = setup(files);
+    const { post, states, lists, change, watching, shown } = setup(files);
     shown.agents = [launcher('claude', { later: 'secret-field' }), launcher('prod-shell')];
     await post({ type: 'visible', ids: files === 'owner' ? [] : ['s'] });
-    expect(states()[0].agents.map(({ id }) => id)).toEqual(['claude']);
+    expect(lists()[0].agents.map(({ id }) => id)).toEqual(['claude']);
     expect(JSON.stringify(states())).not.toMatch(/secret-field|prod-shell/);
     shown.agents = [...shown.agents, launcher('another-shell')];
     await change(watching);
-    expect(states()).toHaveLength(1);
+    expect(lists()).toHaveLength(1);
   }
 });
 
@@ -423,7 +441,7 @@ it('sends review capability when the first session is shared with an open window
 });
 
 it('says once that the last session is gone', async () => {
-  const { post, states, change, watching, access, shown, levels } = setup();
+  const { post, lists, change, watching, access, shown, levels } = setup();
   levels.clear();
   levels.set('s', 'view');
   await post({ type: 'visible', ids: [] });
@@ -432,8 +450,8 @@ it('says once that the last session is gone', async () => {
   shown.sessions = [session('mine', { name: 'Hidden' })];
   await change(watching);
   await post({ type: 'visible', ids: [] });
-  expect(states()).toHaveLength(2);
-  expect(states()[1]).toMatchObject({ sessions: [], agents: [], projects: [] });
+  expect(lists()).toHaveLength(2);
+  expect(lists()[1]).toMatchObject({ sessions: [], agents: [], projects: [] });
 });
 
 it('tells its owner that there are no sessions', async () => {
@@ -443,15 +461,26 @@ it('tells its owner that there are no sessions', async () => {
   expect(states()).toMatchObject([{ sessions: [], sessionsLoaded: true }]);
 });
 
-it('sends no list that was true before access was lost, however slow the connection', async () => {
-  const { post, states, line, change, watching, access, shown, levels } = setup();
+it.each([
+  ['one large message', 128 * 1024, 1],
+  ['seven small ones', 1, 7],
+])('sends no list that was true before access was lost, behind %s', async (_what, size, room) => {
+  const { post, got, states, line, change, watching, access, shown, levels } = setup();
   levels.set('space-1', 'view');
   levels.set('mine', 'view');
   let free = () => {};
   line.busy = new Promise((resolve) => {
     free = resolve;
   });
+  const sent = (n: number) => `sent ${n} `.padEnd(size, 'x');
+  shown.sessions = [session('s', { projectId: 'p1' }), session('mine', { name: sent(0) })];
   await post({ type: 'visible', ids: [] });
+  for (let n = 1; n < 10; n++) {
+    shown.sessions = [session('s', { projectId: 'p1' }), session('mine', { name: sent(n) })];
+    await change(watching);
+  }
+  expect(got).toHaveLength(room);
+  const before = states().length;
   let built = 0;
   const { agents } = shown;
   Object.defineProperty(shown, 'agents', {
@@ -467,16 +496,17 @@ it('sends no list that was true before access was lost, however slow the connect
   levels.delete('mine');
   levels.delete('space-1');
   await change(access);
-  expect(states()).toHaveLength(1);
+  expect(got).toHaveLength(room);
   line.busy = null;
   free();
   // One for all these changes, and at most one more for the repositories that were found meanwhile.
-  await vi.waitFor(() => expect(states().length).toBeGreaterThan(1));
+  await vi.waitFor(() => expect(states().length).toBeGreaterThan(before));
   await new Promise((resolve) => setTimeout(resolve, 5));
-  expect(states().length).toBeLessThan(4);
-  expect(built).toBe(states().length - 1);
-  for (const state of states().slice(1)) expect(state.sessions.map(({ id }) => id)).toEqual(['s']);
-  expect(JSON.stringify(states().slice(1))).not.toMatch(/One|Two|Three|Shop/);
+  expect(states().length).toBeLessThan(before + 3);
+  expect(built).toBe(states().length - before);
+  for (const state of states().slice(before))
+    expect(state.sessions.map(({ id }) => id)).toEqual(['s']);
+  expect(JSON.stringify(states().slice(before))).not.toMatch(/sent|One|Two|Three|Shop/);
 });
 
 it('does not tell how many other spaces there are, and keeps the order of the shown ones', async () => {
@@ -696,4 +726,46 @@ it('says why an agent has no new name, to who waits for it and to who does not',
       message: 'The agent could not be changed from another device.',
     },
   ]);
+});
+
+it('says of a list that waits whether access or folders changed since the last', async () => {
+  const shown: Shown = { ...setup().shown, sessions: [session('s')] };
+  const sessionsTold = new Set<() => void>();
+  const accessTold = new Set<() => void>();
+  const listen = (to: Set<() => void>) => (listener: () => void) => {
+    to.add(listener);
+    return () => {};
+  };
+  const waiting: { make(): unknown; moves(): boolean }[] = [];
+  const part = createSessionsPart({
+    who: { person: 'p', device: 'd', via: 'client' },
+    machine: () => null,
+    sessions: { space: () => null },
+    access: { decide: () => ({ ok: false, error: 'no_access' }), onChanged: listen(accessTold) },
+    shown: { read: () => shown, onChanged: listen(sessionsTold) },
+    asked() {},
+    project: { withRepos: () => [], show: async () => {}, onChange: () => () => {} },
+    later(make, moves) {
+      waiting.push({ make, moves });
+    },
+  });
+  const tell = (listeners: Set<() => void>) => {
+    for (const listener of listeners) listener();
+  };
+  const moves = () => waiting[0]?.moves();
+  const leaves = () => void waiting.shift()?.make();
+  void part.post({ type: 'visible', ids: [] }, null as never);
+  leaves();
+  shown.sessions = [session('s', { name: 'Other', completions: 3 })];
+  tell(sessionsTold);
+  expect(moves()).toBe(false);
+  // While the list waits already.
+  shown.sessions = [session('s', { roots: ['/w/more'] })];
+  tell(sessionsTold);
+  expect(moves()).toBe(true);
+  leaves();
+  tell(sessionsTold);
+  expect(moves()).toBe(false);
+  tell(accessTold);
+  expect(moves()).toBe(true);
 });

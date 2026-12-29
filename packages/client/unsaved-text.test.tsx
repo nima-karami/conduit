@@ -803,6 +803,7 @@ it('offers a copy when the person closed the file before it could be read', asyn
   await start();
   await agentHere();
   await showAgent();
+  await vi.waitFor(() => expect(fake.visibleDocs).toEqual([PATH]));
   await fileHere('', 'The machine is offline');
   await act(async () => fake.closeDoc(`file:${PATH}`, 1));
   await fileHere('old');
@@ -829,6 +830,19 @@ it.each([
     expect(asked()).toBe(false);
   },
 );
+
+it('offers a copy when the person closed the file and no answer comes', async () => {
+  keepText(ME, [kept]);
+  await start();
+  await agentHere();
+  await showAgent();
+  await vi.waitFor(() => expect(fake.visibleDocs).toEqual([PATH]));
+  expect(button('Copy')).toBeUndefined();
+  await act(async () => fake.closeDoc(`file:${PATH}`, 1));
+  await vi.waitFor(() => expect(button('Copy')).toBeDefined());
+  expect(document.body.textContent).toContain('Unsaved text of note.md');
+  expect(keptFor(ME)).toEqual([kept]);
+});
 
 it('keeps the browser open during composition in a document editor', async () => {
   await start();

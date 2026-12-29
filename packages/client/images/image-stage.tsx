@@ -36,6 +36,7 @@ export function ImageStage({
   showControls = true,
   className,
   onNatural,
+  onFailed,
   onImageMenu,
   focusKey,
 }: {
@@ -48,6 +49,8 @@ export function ImageStage({
   className?: string;
   /** Fired once the image decodes with its natural pixel dimensions. */
   onNatural?: (dims: { w: number; h: number }) => void;
+  /** Fired when it can't be decoded. */
+  onFailed?: () => void;
   onImageMenu?: (trigger: ImageMenuTrigger) => void;
   focusKey?: string;
 }) {
@@ -79,8 +82,10 @@ export function ImageStage({
   // lambda for onNatural would otherwise re-run it on every parent render, blanking
   // `natural` and making the image drop out and re-decode.
   const onNaturalRef = useRef(onNatural);
+  const onFailedRef = useRef(onFailed);
   useEffect(() => {
     onNaturalRef.current = onNatural;
+    onFailedRef.current = onFailed;
   });
 
   // Decode off-DOM first so the rendered <img> can carry its natural size from its very
@@ -101,7 +106,9 @@ export function ImageStage({
       onNaturalRef.current?.(dims);
     };
     probe.onerror = () => {
-      if (alive) setLoadError(true);
+      if (!alive) return;
+      setLoadError(true);
+      onFailedRef.current?.();
     };
     probe.src = src;
     return () => {

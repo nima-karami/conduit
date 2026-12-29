@@ -200,6 +200,15 @@ export function signedInNetwork(d: Deps): NetworkPort {
         label: target.label,
       };
     },
+    tree() {
+      const view = d.view();
+      const seen = view?.directory();
+      if (!view || !seen) return null;
+      const sessions = seen.sessions
+        .filter((s) => s.agents || s.machine === view.machine)
+        .map(({ machine, session, openedBy }) => ({ machine, session, parent: openedBy }));
+      return { here: view.machine, sessions };
+    },
     // Someone else's machine that may come here isn't always one that I may see.
     hasPeer: (id) => (byId(id) ? true : z.uuid().safeParse(id).success ? null : false),
     ownLinkName: (id) => byId(id)?.name,

@@ -67,7 +67,6 @@ import {
   STOP_ALL_ANSWER_TIMEOUT_MS,
   STOP_ALL_CONNECT_TIMEOUT_MS,
   STOP_TRANSITION_BUDGET_MS,
-  versionOrder,
 } from '../../packages/workspace/contracts/server-protocol';
 import {
   type ConduitLabels,
@@ -82,6 +81,7 @@ import type {
   TerminalRuntime,
 } from '../../packages/workspace/contracts/terminal-runtime';
 import * as terminalRuntime from '../../packages/workspace/contracts/terminal-runtime';
+import { versionOrder } from '../../packages/workspace/contracts/version-order';
 import { coreStartCwd } from '../../packages/workspace/runtime/instance-names';
 import type { AppSettings } from '../../packages/workspace/settings';
 import type {

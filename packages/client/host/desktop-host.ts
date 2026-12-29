@@ -35,7 +35,7 @@ export function createDesktopHost(
   bridge: DesktopNetwork,
   events: Pick<
     Parameters<typeof createTransport>[0],
-    'closeViews' | 'closeSession' | 'terminal' | 'log'
+    'closeViews' | 'closeSession' | 'terminal' | 'log' | 'left'
   >,
   install: (transport: ReturnType<typeof createTransport>) => () => void,
 ) {

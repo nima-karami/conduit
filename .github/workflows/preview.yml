@@ -1,0 +1,120 @@
+name: Preview
+
+# Makes a Preview: docs/specs/2026-12-26-preview-and-stable.md §4. For now only by hand. It builds and opens
+# everything, and publishes only when asked to, from main, for a commit whose checks have passed.
+# The Mac is not here: it needs the signing certificate, and waiting for one must hold up nobody.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the Preview that this makes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One at a time, so no two get the same number. GitHub keeps only the newest of those that wait.
+concurrency:
+  group: preview
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+      version: ${{ steps.plan.outputs.version }}
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Only a commit on main whose checks have passed is published
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Publishing works only from main"; exit 1; }
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow verify.yml --branch main --event push --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          [ "$passed" -gt 0 ] || { echo "::error::verify has not passed for $GITHUB_SHA"; exit 1; }
+      - id: plan
+        run: node tools/release/preview-version.mjs
+
+  compatibility:
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    uses: ./.github/workflows/compatibility.yml
+    with:
+      commit: ${{ needs.plan.outputs.commit }}
+
+  windows:
+    needs: [plan, compatibility]
+    uses: ./.github/workflows/preview-system.yml
+    permissions: &write
+      contents: write
+    with: &windows-inputs
+      system: windows
+      runner: windows-latest
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ needs.plan.outputs.commit }}
+      publish: ${{ inputs.publish }}
+
+  linux:
+    needs: [plan, compatibility]
+    uses: ./.github/workflows/preview-system.yml
+    permissions: *write
+    with: &linux-inputs
+      system: linux
+      runner: ubuntu-latest
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ needs.plan.outputs.commit }}
+      publish: ${{ inputs.publish }}
+
+  # One more try for each. After that the system waits for the next Preview.
+  windows-again:
+    needs: [plan, compatibility, windows]
+    if: ${{ !cancelled() && needs.windows.result == 'failure' }}
+    uses: ./.github/workflows/preview-system.yml
+    permissions: *write
+    with: *windows-inputs
+
+  linux-again:
+    needs: [plan, compatibility, linux]
+    if: ${{ !cancelled() && needs.linux.result == 'failure' }}
+    uses: ./.github/workflows/preview-system.yml
+    permissions: *write
+    with: *linux-inputs
+
+  summary:
+    needs: [plan, compatibility, windows, linux, windows-again, linux-again]
+    if: ${{ !cancelled() && needs.plan.outputs.needed == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMPATIBLE: ${{ needs.compatibility.result }}
+          WINDOWS: ${{ needs.windows.result }} ${{ needs.windows-again.result }}
+          LINUX: ${{ needs.linux.result }} ${{ needs.linux-again.result }}
+        run: |
+          missing=""
+          [[ "$WINDOWS" == *success* ]] || missing="$missing Windows"
+          [[ "$LINUX" == *success* ]] || missing="$missing Linux"
+          {
+            if [ "$COMPATIBLE" != success ]; then
+              echo "**No system gets $VERSION: it did not pass the check against the last Stable ($COMPATIBLE).**"
+            elif [ -n "$missing" ]; then
+              echo "**Without this Preview:$missing.** They wait for the next one."
+            else
+              echo "$VERSION passed on Windows and Linux."
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$COMPATIBLE" = success ] && [ -z "$missing" ]

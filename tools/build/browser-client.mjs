@@ -38,7 +38,8 @@ const onlyStyles = (keep) => ({
 });
 const fromLibrary = (path) => path.includes('/node_modules/');
 
-const common = (version) => ({
+/** What every script of the browser client is built with. */
+export const common = (version) => ({
   entryPoints: { client: 'apps/web/index.tsx' },
   bundle: true,
   platform: 'browser',

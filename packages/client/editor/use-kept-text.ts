@@ -69,6 +69,8 @@ export function useTextLeftBehind(signedOut: boolean): void {
 interface Reading {
   /** The machine's answer to this reading; what the app held before may be out of date. */
   doc: FileContentDTO | null;
+  /** Its tab was there. */
+  opened: boolean;
   delay: number;
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -154,6 +156,18 @@ export function useKeptText({
     [heard],
   );
 
+  // The machine doesn't answer for a tab that was closed, so its text is offered now.
+  useEffect(() => {
+    for (const [path, reading] of readings.current) {
+      const open = isOpen(path);
+      const file = waiting.find((entry) => entry.path === path);
+      if (reading.opened && !open && !reading.doc && file) {
+        settle(path);
+        offerCopy(file);
+      }
+      reading.opened = open;
+    }
+  });
   useEffect(() => {
     if (me) setWaiting(keptFor(me));
     // Whoever is here next must not be able to copy it.
@@ -183,7 +197,7 @@ export function useKeptText({
         const reading = readings.current.get(path);
         if (reading?.doc) giveBack(path);
         if (reading) continue;
-        readings.current.set(path, { doc: null, delay: READ_AGAIN_MS });
+        readings.current.set(path, { doc: null, opened: false, delay: READ_AGAIN_MS });
         openFile(file);
         post({ type: 'readFile', path });
         continue;

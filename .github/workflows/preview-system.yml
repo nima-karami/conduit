@@ -1,0 +1,145 @@
+name: Preview on one system
+
+# Builds one system's Preview, installs and opens it, and then publishes it (preview.yml).
+on:
+  workflow_call:
+    inputs:
+      system: { type: string, required: true }
+      runner: { type: string, required: true }
+      version: { type: string, required: true }
+      commit: { type: string, required: true }
+      publish: { type: boolean, required: true }
+
+permissions:
+  contents: read
+
+env:
+  # The version e2e.yml pins.
+  PLAYWRIGHT_VERSION: 1.63.0
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          HUSKY: '0'
+      # Before the build: the version is compiled into the app and its engine.
+      - run: npm version "$VERSION" --no-git-tag-version --ignore-scripts
+      - run: npm run build
+      - run: node tools/release/release-notes.mjs "v$VERSION"
+      - run: node apps/desktop/packaging/fetch-runtime.mjs
+
+      - uses: actions/cache@v4
+        if: inputs.system == 'windows'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .git/tray-target
+          key: tray-${{ runner.os }}-${{ hashFiles('apps/desktop/tray/Cargo.lock', 'apps/desktop/tray/rust-toolchain.toml') }}
+          restore-keys: |
+            tray-${{ runner.os }}-
+      - run: npm run tray:build
+        if: inputs.system == 'windows'
+
+      # Publishing is a job of its own, see release.yml for why electron-builder doesn't do it.
+      - name: Package
+        run: npx electron-builder "--$SYSTEM" --x64 --publish never "--config.releaseInfo.releaseNotesFile=apps/desktop/packaging/release-notes.md"
+        env:
+          SYSTEM: ${{ inputs.system }}
+
+      # Deliberately not a dependency; see e2e.yml.
+      - run: npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
+      - run: node node_modules/electron/install.js
+
+      - name: Install and open the Windows app
+        if: inputs.system == 'windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item "dist\Conduit-Setup-$env:VERSION.exe"
+          $install = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "The installer ended with $($install.ExitCode)" }
+          $app = @(Get-ChildItem "$env:LOCALAPPDATA\Programs" -Filter Conduit.exe -Recurse)
+          if ($app.Count -ne 1) { throw "Found $($app.Count) installed apps" }
+          $env:CONDUIT_E2E_PACKAGED_APP = $app[0].DirectoryName
+          node test/e2e/packaged-opens.mjs $env:VERSION
+          exit $LASTEXITCODE
+        env:
+          CONDUIT_E2E: '1'
+          E2E_ARTIFACT_DIR: opening
+
+      - name: Install and open the .deb, then open the AppImage
+        if: inputs.system == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "./dist/Conduit-$VERSION-linux-x64.deb"
+          CONDUIT_E2E_PACKAGED_APP=/opt/Conduit node test/e2e/packaged-opens.mjs "$VERSION"
+          chmod +x "dist/Conduit-$VERSION-linux-x64.AppImage"
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/Conduit-$VERSION-linux-x64.AppImage" --appimage-extract > extracted.log)
+          CONDUIT_E2E_PACKAGED_APP="$RUNNER_TEMP/squashfs-root" node test/e2e/packaged-opens.mjs "$VERSION"
+        env:
+          CONDUIT_E2E: '1'
+          E2E_ARTIFACT_DIR: opening
+
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-${{ inputs.system }}-opening-${{ github.run_attempt }}-${{ github.job }}
+          path: opening/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-${{ inputs.system }}
+          path: |
+            dist/Conduit-*.exe
+            dist/Conduit-*.exe.blockmap
+            dist/Conduit-*.deb
+            dist/Conduit-*.AppImage
+            dist/latest*.yml
+            apps/desktop/packaging/release-notes.md
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Only here, where nothing is built and no package's own code runs.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: preview-${{ inputs.system }}
+          path: preview
+      - run: node tools/release/publish-preview.mjs "$VERSION" "$COMMIT" preview
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}

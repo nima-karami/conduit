@@ -101,6 +101,16 @@ describe('verifyDeviceCertificate', () => {
     expect(await check(await issue({ encrypt: sign.jwk }))).toBe('invalid');
   });
 
+  it.each(['none', 'HS256', 'ES384', 'RS256'])('refuses the algorithm %s', async (alg) => {
+    const [, payload, signature] = (await issue()).split('.');
+    const header = btoa(JSON.stringify({ alg, typ: CERTIFICATE_TYPE, kid: cloud.kid }))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    expect(await check([header, payload, signature].join('.'))).toBe('invalid');
+    expect(await check(`${header}.${payload}.`)).toBe('invalid');
+  });
+
   it('allows a certificate signed a moment ago by a clock ahead of this one', async () => {
     const at = (iat: number) => issue({ iat, exp: iat + CERTIFICATE_LIFETIME_MS });
     expect(await check(await at(now + 30_000))).toBe('ok');

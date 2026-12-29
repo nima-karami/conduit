@@ -29,6 +29,7 @@ import {
   parseLspMessage,
 } from '@conduit/workspace/lsp-protocol';
 import {
+  compileIgnoredDirs,
   compileRootMarkers,
   compileWatchGlobs,
   LANGUAGE_SERVERS,
@@ -211,6 +212,7 @@ export function createLanguageServers({
         {
           matches: compileWatchGlobs(spec.watchGlobs, spec.watchIgnoreDirs),
           isMarker: compileRootMarkers(spec),
+          skips: compileIgnoredDirs(spec.watchIgnoreDirs),
         },
         onChanges,
         onMarker,

@@ -14,7 +14,8 @@ import {
 import { delay, waitFor } from '../../test/helpers/watch-test-helpers';
 import { contentHash } from '../workspace/review/review-marks';
 import { OpenFileWatcher } from './open-file-watcher';
-import { EXISTS_POLL_MS, watchDirWhilePresent } from './watch-dir';
+import type { Place, PlaceListener } from './shared-watches';
+import { EXISTS_POLL_MS, namesWatchedDir, watchDirWhilePresent } from './watch-dir';
 import { PlanWatcher } from './workbench/plan-watcher';
 
 type Listener = (event: string, filename: string | null) => void;
@@ -41,6 +42,30 @@ vi.mock('node:fs', async (importOriginal) => {
   };
   return { ...real, default: { ...real, watch }, watch };
 });
+
+// A Mac watches in a thread of its own, where neither the record nor `refuse` above reaches.
+vi.mock('./mac-watch', () => ({
+  macWatches: {
+    add({ dir, recursive }: Place, on: PlaceListener) {
+      let open = true;
+      const close = () => {
+        if (open) w.close();
+        open = false;
+      };
+      const gone = (error?: Error) => {
+        if (!open) return;
+        close();
+        on.gone(error);
+      };
+      const w = fs.watch(dir, { recursive }, (event, name) => {
+        if (name !== null && namesWatchedDir(dir, name)) gone();
+        else on.event(event, name);
+      });
+      w.on('error', gone);
+      return { close };
+    },
+  },
+}));
 
 const vanish = (x: RealWatch) => {
   for (let i = 0; i < 1000; i++) x.cb('rename', `\\\\?\\${x.dir}`);

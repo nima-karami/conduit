@@ -1,8 +1,6 @@
 import { parseStrictJson } from '@conduit/protocol/strict-json';
-import {
-  SERVER_PROTOCOL_GENERATION,
-  versionOrder,
-} from '@conduit/workspace/contracts/server-protocol';
+import { SERVER_PROTOCOL_GENERATION } from '@conduit/workspace/contracts/server-protocol';
+import { versionOrder } from '@conduit/workspace/contracts/version-order';
 import { z } from 'zod';
 import { version } from '../../../package.json';
 

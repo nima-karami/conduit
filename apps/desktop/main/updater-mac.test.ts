@@ -24,7 +24,11 @@ const h = vi.hoisted(() => {
   };
   return { native, updater, macInstall, delivered: true, hasFeed: true, writable: true };
 });
-vi.mock('electron', () => ({ app: { isPackaged: true }, autoUpdater: h.native, shell: {} }));
+vi.mock('electron', () => ({
+  app: { isPackaged: true, getVersion: () => '0.84.0' },
+  autoUpdater: h.native,
+  shell: {},
+}));
 vi.mock('electron-updater', () => ({ autoUpdater: h.updater }));
 vi.mock('node:fs', () => ({
   existsSync: () => h.hasFeed,

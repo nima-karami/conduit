@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -343,4 +345,12 @@ describe('a dialog', () => {
       expect(document.activeElement).toBe(editor);
     });
   });
+});
+
+it('Desktop has all its code before it first draws, so nothing comes late', () => {
+  const start = readFileSync(join(__dirname, 'index.tsx'), 'utf8');
+  expect(start.match(/root\.render\(/g)).toHaveLength(1);
+  expect(start).toMatch(
+    /Promise\.all\(\[[^\]]*loadEverything\(\)[^\]]*\]\)\.then\(\(\) =>\s*root\.render\(/,
+  );
 });

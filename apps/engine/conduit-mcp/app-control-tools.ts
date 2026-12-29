@@ -28,6 +28,7 @@ import type { CommitNode } from '@conduit/workspace/protocol';
 import type { SessionOpener } from '@conduit/workspace/types';
 import { normalizeUrl } from '@conduit/workspace/web-url';
 import { wantedBy } from '../mcp/viewers';
+import type { PlannedClose } from './close-plan';
 import {
   type Actor,
   type CallWho,
@@ -54,10 +55,12 @@ import type { Caller } from './tools';
 
 interface CloseSessionOutput {
   closed: string;
+  /** What is still open below it. */
+  note?: string;
 }
 /** One list-form entry: each target reports on its own, so one refusal never fails the call. */
 type CloseSessionEntry =
-  | { session: string; closed: true }
+  | { session: string; closed: true; note?: string }
   | { session: string; closed: false; error: { code: ToolErrorCode; message: string } };
 interface CloseSessionsOutput {
   results: CloseSessionEntry[];
@@ -65,7 +68,9 @@ interface CloseSessionsOutput {
 interface CloseEntry {
   /** The handle when it resolves, else the name as given. */
   name: string;
-  target: TargetSession | Fail;
+  target: TargetSession | Fail | { away: NonNullable<PlannedClose['away']> };
+  depth: number;
+  plan?: PlannedClose;
 }
 /** The session that closed another: a live caller, never a null-sessionId human. */
 type CloseOpener = SessionOpener;
@@ -123,6 +128,8 @@ export interface AppControlHandlers {
     /** Whether whoever closes it may read the names of its files. */
     names?: boolean,
   ): Promise<Result<CloseSessionOutput>>;
+  /** The reach alone lets this session close that one, whoever leads it. */
+  mayClose(sessionId: string, target: string, reach: Reach | undefined): boolean;
   prepareCloseSession: Prepare<CloseSessionOutput | CloseSessionsOutput>;
   prepareFocusSession: Prepare<FocusSessionOutput>;
   prepareAttachFolder: Prepare<AttachFolderOutput>;
@@ -133,6 +140,12 @@ export interface AppControlHandlers {
   prepareOpenUrl: Prepare<OpenUrlOutput>;
 }
 
+/** After these a session may have closed or not. */
+const UNKNOWN_OUTCOME: ReadonlySet<ToolErrorCode> = new Set([
+  'timed_out',
+  'ui_timeout',
+  'window_not_ready',
+]);
 const MAX_SESSION_CHARS = 128;
 const MAX_PATH_CHARS = 4096;
 const validSessionArg = (v: unknown): v is string =>
@@ -198,7 +211,8 @@ export function createAppControlHandlers(
     const all = deps.targets();
     const t = all.find((x) => x.handle === v) ?? all.find((x) => x.sessionId === v);
     if (t) return t;
-    const remote = remoteTargetRefusal(String(v));
+    // close_session takes an address, so one that gets here names nothing known.
+    const remote = tool === 'close_session' ? null : remoteTargetRefusal(String(v));
     if (remote) return { ok: false, error: remote };
     return fail('unknown_session', `no session "${v}" in list_sessions`, {
       hint: UNKNOWN_SESSION_HINT,
@@ -219,6 +233,12 @@ export function createAppControlHandlers(
       hint: `widen ${tool}'s reach in the agent’s Permissions side panel to act on this session`,
     });
   };
+
+  /** close_session's reach: a lead reaches what it leads, unless a person kept it to its own session. */
+  const closeReach = (ctx: ControlCallContext, actor: Actor, t: TargetSession): Fail | null =>
+    ctx.reach !== 'self' && ctx.close?.leads(t.sessionId)
+      ? null
+      : inReach('close_session', ctx.reach, actor, t);
 
   /** A local-only tool: home() keeps a remote lead out of it, and localOnly narrows the caller. */
   const preparedLocal = <T>(
@@ -276,11 +296,12 @@ export function createAppControlHandlers(
     tool: 'close_session' | 'focus_session' | 'attach_folder',
     targetId: string,
     actor: Actor,
-    reach: Reach | undefined,
+    ctx: ControlCallContext,
   ): Fail | null => {
+    const { reach } = ctx;
     const t = deps.targets().find((x) => x.sessionId === targetId);
     if (!t) return staleSession('that session is no longer in list_sessions', tool, actor, reach);
-    return inReach(tool, reach, actor, t);
+    return tool === 'close_session' ? closeReach(ctx, actor, t) : inReach(tool, reach, actor, t);
   };
 
   /** The repo must be the caller's own folder: home or an attached root (plan B6). */
@@ -450,13 +471,24 @@ export function createAppControlHandlers(
       error: { code: f.error.code, message: f.error.message },
     });
     let charge: { refund(): void } | undefined;
-    const targetId = isFail(e.target) ? undefined : e.target.sessionId;
+    const targetId = 'sessionId' in e.target ? e.target.sessionId : undefined;
     try {
       const current = staleCurrent(ctx);
       if (current) return refused(current);
       if (isFail(e.target)) return refused(e.target);
       const t = e.target;
-      const again = recheckTarget('close_session', t.sessionId, who, ctx.reach);
+      if ('away' in t) {
+        const spent = who.spend();
+        if (isFail(spent)) return refused(spent);
+        charge = spent;
+        const r = await t.away.close(ctx.signal);
+        if (r.ok) return { session: e.name, closed: true };
+        charge.refund();
+        return refused(r);
+      }
+      if (e.plan?.allowed?.() === false)
+        return refused(fail('tool_disabled', 'Permissions changed after this action was prepared'));
+      const again = recheckTarget('close_session', t.sessionId, who, ctx);
       if (again) return refused(again);
       const windowed = remoteWindowRefusal(who, t.sessionId);
       if (windowed) return refused(windowed);
@@ -485,13 +517,44 @@ export function createAppControlHandlers(
     }
   };
 
-  const childrenEntries = (who: CallWho): CloseEntry[] =>
+  const childrenEntries = (who: CallWho, ctx: ControlCallContext): CloseEntry[] =>
     isLocalWho(who)
       ? deps
           .targets()
           .filter((t) => t.parentSessionId === who.sessionId && t.sessionId !== who.sessionId)
-          .map((t) => ({ name: t.handle, target: t }))
+          .map((t) => ({ name: t.handle, target: t, depth: 1, plan: ctx.close?.named(t.handle) }))
       : [];
+  const awayEntry = (plan: PlannedClose): CloseEntry[] =>
+    plan.away ? [{ name: plan.name, depth: plan.depth, target: { away: plan.away }, plan }] : [];
+
+  /** Machines are asked side by side, so a silent one holds up only what is on it or above it. */
+  async function closeInOrder(
+    entries: readonly CloseEntry[],
+    close: (e: CloseEntry) => Promise<CloseSessionEntry>,
+  ): Promise<CloseSessionEntry[]> {
+    const started = new Map<CloseEntry, Promise<CloseSessionEntry>>();
+    const last = new Map<string, Promise<CloseSessionEntry>>();
+    // Once a session in between is closed, nobody leads the ones under it.
+    for (const e of entries.toSorted((a, b) => b.depth - a.depth)) {
+      const at = 'away' in e.target ? e.target.away.at : '';
+      const under = [...started].filter(([o]) => e.plan?.below.has(o.name)).map(([, r]) => r);
+      const turn = async () => {
+        const [below] = await Promise.all([Promise.all(under), last.get(at)]);
+        const silent = below.find((r) => !r.closed && UNKNOWN_OUTCOME.has(r.error.code));
+        if (!silent) return close(e);
+        const message = `There was no answer about ${silent.session}, which is below it. Nothing was closed.`;
+        return {
+          session: e.name,
+          closed: false as const,
+          error: { code: 'timed_out' as const, message },
+        };
+      };
+      const result = turn();
+      started.set(e, result);
+      last.set(at, result);
+    }
+    return Promise.all(entries.flatMap((e) => started.get(e) ?? []));
+  }
 
   const closeMany = (
     caller: Caller,
@@ -506,22 +569,33 @@ export function createAppControlHandlers(
       });
     const listed: CloseEntry[] =
       form.form === 'children'
-        ? childrenEntries(who)
+        ? [...childrenEntries(who, ctx), ...(ctx.close?.childrenAway ?? []).flatMap(awayEntry)]
         : form.sessions.map((raw) => {
+            const planned = ctx.close?.named(raw);
+            const [away] = planned ? awayEntry(planned) : [];
+            if (away) return away;
             const t = resolveTarget(raw, 'close_session', who, ctx.reach);
-            return { name: isFail(t) ? raw : t.handle, target: t };
+            return {
+              name: isFail(t) ? raw : t.handle,
+              target: t,
+              depth: planned?.depth ?? 0,
+              plan: planned,
+            };
           });
     // A session named twice (handle and id, say) closes once; unknown names have no session to match.
     const seen = new Set<string>();
     const entries = listed.filter((e) => {
       if (isFail(e.target)) return true;
-      if (seen.has(e.target.sessionId)) return false;
-      seen.add(e.target.sessionId);
+      const key = 'away' in e.target ? e.name : e.target.sessionId;
+      if (seen.has(key)) return false;
+      seen.add(key);
       return true;
     });
     // Nothing to close is known at prepare: no card, no token spent.
     if (entries.length === 0) return { done: { ok: true, value: { results: [] } } };
-    const routesUi = entries.some((e) => !isFail(e.target) && windowReadyOf(e.target.sessionId));
+    const routesUi = entries.some(
+      (e) => 'sessionId' in e.target && windowReadyOf(e.target.sessionId),
+    );
     return {
       summary: {
         tool: 'close_session',
@@ -532,8 +606,7 @@ export function createAppControlHandlers(
       exec: async (token) => {
         // The call's own token gives way to one per target attempted.
         token.refund();
-        const results: CloseSessionEntry[] = [];
-        for (const e of entries) results.push(await closeEntry(caller, who, e, ctx));
+        const results = await closeInOrder(entries, (e) => closeEntry(caller, who, e, ctx));
         return { ok: true, value: { results } };
       },
     };
@@ -541,6 +614,10 @@ export function createAppControlHandlers(
 
   return {
     closeRouted,
+    mayClose(sessionId, target, reach) {
+      const t = deps.targets().find((x) => x.sessionId === target);
+      return !!t && inReach('close_session', reach, { sessionId }, t) === null;
+    },
     prepareCloseSession: (caller, raw, ctx) =>
       prepared<CloseSessionOutput | CloseSessionsOutput>('close_session', caller, async (who) => {
         const form = closeFormOf(raw);
@@ -548,7 +625,7 @@ export function createAppControlHandlers(
         if (form.form !== 'session') return closeMany(caller, who, form, ctx);
         const t = resolveTarget(form.session, 'close_session', who, ctx.reach);
         if (isFail(t)) return t;
-        const out = inReach('close_session', ctx.reach, who, t);
+        const out = closeReach(ctx, who, t);
         if (out) return out;
         const windowed = remoteWindowRefusal(who, t.sessionId);
         if (windowed) return windowed;
@@ -558,7 +635,7 @@ export function createAppControlHandlers(
           summary: { tool: 'close_session', target: t.handle },
           ...(windowReady ? { routesUi: true as const } : {}),
           exec: async (token) => {
-            const again = recheckTarget('close_session', t.sessionId, who, ctx.reach);
+            const again = recheckTarget('close_session', t.sessionId, who, ctx);
             if (again) return again;
             const r = await closeRouted(t.sessionId, closerOf(caller, who), ctx, mayRead(caller));
             if (!r.ok) return r;
@@ -584,7 +661,7 @@ export function createAppControlHandlers(
         return {
           summary: { tool: 'focus_session', target: t.handle },
           exec: async (token) => {
-            const again = recheckTarget('focus_session', t.sessionId, who, ctx.reach);
+            const again = recheckTarget('focus_session', t.sessionId, who, ctx);
             if (again) return again;
             const w2 = routeWindow(t.sessionId);
             if (isFail(w2)) return w2;
@@ -636,7 +713,7 @@ export function createAppControlHandlers(
           summary: { tool: 'attach_folder', path: abs, target: target.handle },
           exec: async (token) => {
             if (named) {
-              const again = recheckTarget('attach_folder', target.sessionId, who, ctx.reach);
+              const again = recheckTarget('attach_folder', target.sessionId, who, ctx);
               if (again) return again;
             }
             const r = await deps.addRoot(target.sessionId, abs);
