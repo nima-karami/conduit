@@ -43,7 +43,12 @@ import { isUnderRoot } from '@conduit/workspace/repo-rel';
 import { normalizeRoot } from '@conduit/workspace/review-marks';
 import { coupledAdapterId } from '@conduit/workspace/session-agent-identity';
 import { sessionNameFromPath } from '@conduit/workspace/session-name';
-import type { AppSettings, ChangesViewMode, RightPaneTab } from '@conduit/workspace/settings';
+import {
+  type AppSettings,
+  type ChangesViewMode,
+  DEFAULT_SETTINGS,
+  type RightPaneTab,
+} from '@conduit/workspace/settings';
 import {
   defaultNewAgentProject,
   parseSidebarUi,
@@ -7095,7 +7100,10 @@ function Workbench() {
           hidden={narrow && drawer !== 'sessions'}
           drawer={drawer === 'sessions' ? drawer : undefined}
           edge={centerFacingEdge(visibleOrder, 'sessions')}
+          width={settings.leftWidth}
+          standardWidth={DEFAULT_SETTINGS.leftWidth}
           onWidthCommit={(w) => commitWidth('sessions', w)}
+          onClose={() => togglePanel('sessions')}
           dock={sdock}
           reorderEdge={reorderEdge}
           onPanelContextMenu={onPanelTogglesMenu}
@@ -7181,7 +7189,10 @@ function Workbench() {
             : undefined
         }
         edge={centerFacingEdge(visibleOrder, 'explorer')}
+        width={settings.rightWidth}
+        standardWidth={DEFAULT_SETTINGS.rightWidth}
         onWidthCommit={(w) => commitWidth('explorer', w)}
+        onClose={() => togglePanel('explorer')}
         dock={edock}
         reorderEdge={reorderEdge}
         onPanelContextMenu={(e) => onPanelTogglesMenu(e, 'explorer')}

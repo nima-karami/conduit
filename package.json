@@ -56,6 +56,7 @@
     "storybook:coverage": "node tools/storybook/checks/coverage.mjs",
     "storybook:check": "node tools/storybook/checks/render.mjs",
     "storybook:viewers": "node tools/storybook/checks/viewer-resources.mjs",
+    "design:background-stills": "node tools/design/background-stills.mjs",
     "verify:network:library": "node tools/verification/network-gate.mjs library",
     "verify:network:server": "node tools/verification/network-gate.mjs server",
     "build:network:server": "node tools/build/build-network.mjs server --out out/network",
@@ -82,7 +83,7 @@
     "node-gyp": {
       "undici": "^6.27.0"
     },
-    "tar": "^8.1.2"
+    "tar": "~8.1.5"
   },
   "devDependencies": {
     "@babel/parser": "7.29.9",

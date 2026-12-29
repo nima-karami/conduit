@@ -9,6 +9,7 @@ export type ScreenStateId =
   | 'main-window/split-panes'
   | 'settings-appearance/populated'
   | 'settings-appearance/colour'
+  | 'settings-appearance/background'
   | 'review/populated'
   | 'review/nothing-to-review'
   | 'review/loading'

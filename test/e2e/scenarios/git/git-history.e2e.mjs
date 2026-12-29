@@ -155,7 +155,9 @@ try {
     .locator('.gh__detail .commitview')
     .first()
     .waitFor({ state: 'attached', timeout: 15000 });
-  await page.locator('.gh__resizer').first().waitFor({ state: 'attached', timeout: 5000 });
+  await page
+    .getByRole('separator', { name: 'Resize commit detail' })
+    .waitFor({ state: 'attached', timeout: 5000 });
   await page.waitForFunction(() => (window.__gh?.commitDiffs?.length ?? 0) > 0, null, {
     timeout: 15000,
   });

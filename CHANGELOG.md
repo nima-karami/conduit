@@ -6,18 +6,28 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Four more animated backgrounds: Mist on the ridges, Night dunes, Star trails and Paper lantern. Choose one in **Settings > Appearance > Background**, each in its own colours.
+
 ### Changed
 
+- While a terminal connects, still water in the shape of its lines shows where the output will appear.
 - While a folder or a list of changes loads for the first time, its heading fills with water, and the rows then slide out from under it. While a file opens from another machine, the bar with its name does the same, and says how much of a large picture or PDF has arrived.
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
 - In Files and Changes, each folder's name is now a heading: larger and bold, with a line under it and more space above.
 - Files, Changes and Review are redrawn. The Changes count and its Filter, Review and Git actions buttons sit in the panel's title row, and **Refresh changes** moved into Git actions. Staged and Not staged can be folded, reviewed and staged or unstaged from their own line. Rows, repo headings and folders have a **⋯** menu, and each repository folder in Files shows its branch.
 - Numbers on the bell and on the Changes and Messages buttons sit on the icon's corner and stop at **99+**. A screen reader reads the number as part of the button's name.
+- The edges you drag (the side panels, two editors and History) look and behave the same. They light up near the pointer, work with the keyboard, and go back to their default size on a double-click. Escape cancels a drag, and dragging a side panel well under its smallest width closes it.
 
 ### Fixed
 
 - In a browser, Conduit asks to send notifications only when you turn them on in Settings, no longer while the page loads. If the browser refuses, the switch stays off and says so.
 - The first start on a Mac after installing Conduit no longer stands still while the graphics card prepares the first picture. The start animation waits for the card for up to 0.3 seconds, and Conduit fades in when the card needs longer.
+- When Codex asks a question on a screen of its own, Conduit no longer types new-message notices into the answer.
+- Text you type to an agent on another machine no longer jumps back and forth when that machine is busy or the connection stalls. Letters stay until the agent shows something else, or for 5 seconds if it shows nothing. Before, they disappeared after 0.3 seconds and came back later. In a plain shell on another machine this can still happen.
+- Letters typed on another machine no longer flicker or go missing for a moment while Claude Code or Codex redraws its screen.
+- Letters you type just as a terminal on another machine opens or changes its size can go for a moment. They are sent as usual and show once the agent has drawn them.
 - A file you had just saved could show its older text again for a moment, and typing right then could undo the save. When a picture changed twice in a row, its tab could stay on the older one.
 - When you close a tab with **Save** and type while it is still saving, Conduit asks again instead of closing without the last words.
 - Undo and redo in Files run one after the other. Pressing **Undo** twice quickly undoes two steps, and a file you create meanwhile can still be undone.
@@ -51,6 +61,10 @@ All notable user-facing changes to Conduit. Format follows
 - The load and icons of your machines, and the list of Library changes to approve, no longer stay missing after one request that failed. An agent on a machine that needed an update comes back within five minutes of it.
 - Conduit in the browser now has a **Reload** button when it could not connect. An invite that is over or declined has a button to open Conduit, and after too many wrong codes you can try again on the same page. The view you last had open is saved again if saving it failed.
 - Conduit's background service no longer stops when a language server or another program can't be started, for example because the computer has too many files open. Code help then shows that its server stopped.
+- A short piece of a program's output can no longer take up gigabytes of memory, or hold up Conduit's background service.
+- Conduit no longer stops when a terminal with long lines is resized.
+- A full-screen program, such as an editor, Claude Code or Codex, keeps all its rows when you change the size of the window. Before, its terminal could show wrong lines or stop until you opened the window again.
+- A terminal that can no longer draw is opened again by itself, with the text that Conduit has kept of it. What you had selected and how far you had scrolled up are lost then.
 
 ## [0.85.5] — 2026-12-29
 

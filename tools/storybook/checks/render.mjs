@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { availableParallelism } from 'node:os';
-import { resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -10,15 +10,18 @@ import { loadPlaywright } from '../../../test/e2e/load-playwright.mjs';
 import { auditTextFit } from '../../../test/e2e/visual/text-fit.mjs';
 import { localWorkerBudget } from '../../verification/test-budget.mjs';
 import { auditA11y } from './a11y.mjs';
+import { auditAppearancePicker } from './appearance-picker.mjs';
 import { auditControlFont } from './control-font.mjs';
 import { auditInkClip } from './ink-clip.mjs';
 import { judgeVisit, storyMedia, visitProblemDetail } from './render-judge.mjs';
 import { mergeProblems, planRender, renderJobs, renderOptions, shardJobs } from './render-plan.mjs';
 import { renderPool, renderPoolSize } from './render-pool.mjs';
+import { checkSceneShaders } from './scene-shaders.mjs';
 
 const site = fileURLToPath(new URL('../out/site', import.meta.url));
 const deadline = 20_000;
 const mimeTypes = {
+  avif: 'image/avif',
   css: 'text/css',
   html: 'text/html',
   js: 'text/javascript',
@@ -78,7 +81,7 @@ async function requestedRender() {
   const plan = values.plan
     ? JSON.parse(await readFile(values.plan, 'utf8'))
     : await planRender(values, positionals);
-  const jobs = renderJobs(plan.ids);
+  const jobs = renderJobs(plan.ids, plan.base);
   if (values.shard && !values.report) throw new Error('--shard needs --report <file>');
   return {
     plan,
@@ -214,8 +217,12 @@ function createVisitor(page, origin, session, all, axe) {
             inkClip: await auditInkClip(page),
             controlFont: await auditControlFont(page),
             a11y: await auditA11y(page, axe),
+            appearance:
+              id === 'screens-settings-appearance--populated'
+                ? await auditAppearancePicker(page)
+                : [],
           }
-        : { textFit: [], inkClip: [], controlFont: [], a11y: [] };
+        : { textFit: [], inkClip: [], controlFont: [], a11y: [], appearance: [] };
       await clearOrigin();
       return findings;
     };
@@ -241,6 +248,7 @@ function createVisitor(page, origin, session, all, axe) {
     return {
       problems: [
         ...judgeVisit(visitResult),
+        ...findings.appearance.map((problem) => `${id} [${theme}] ${problem}`),
         ...findings.inkClip.map(
           ({ path, text, cut }) =>
             `${id} [${theme}] letters cut off by ${cut} px at ${path}: ${JSON.stringify(text)}`,
@@ -285,8 +293,29 @@ async function main() {
   try {
     const origin = `http://127.0.0.1:${server.address().port}`;
     const { chromium } = loadPlaywright();
+    // The scene stories also cover fallback on hosts where software drawing is intentionally off.
+    const sceneJob = jobs.find(({ checkSceneShaders }) => checkSceneShaders);
+    let sceneShadersChecked = false;
+    let shaderProblem;
+    if (sceneJob) {
+      console.log(`Checking scene shaders with ${sceneJob.id} [${sceneJob.theme}]`);
+      const diagnostics = resolve(
+        report ? dirname(report) : resolve(site, '..'),
+        'scene-diagnostics',
+      );
+      try {
+        await checkSceneShaders(chromium, diagnostics);
+        sceneShadersChecked = true;
+      } catch (error) {
+        shaderProblem = error instanceof Error ? error.message : String(error);
+        console.error(shaderProblem);
+      }
+    }
     const axe = await readFile(resolve(site, 'axe.min.js'), 'utf8');
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch({
+      headless: true,
+      channel: process.env.CONDUIT_CHROMIUM_CHANNEL,
+    });
     try {
       const started = performance.now();
       const workers = renderPoolSize(
@@ -341,6 +370,7 @@ async function main() {
         console.log(`  ${(duration / 1000).toFixed(2)} s  ${label}`);
       }
       const visits = {
+        sceneShadersChecked,
         visited: results.map(({ label }) => label),
         renderedComponentIds: [
           ...new Set(results.flatMap(({ renderedComponentIds }) => renderedComponentIds)),
@@ -350,7 +380,7 @@ async function main() {
       if (report) writeFileSync(report, JSON.stringify(visits));
       const incomplete = report ? [] : mergeProblems(plan, [visits]);
       for (const problem of incomplete) console.error(problem);
-      if (incomplete.length || results.some(({ problems }) => problems.length))
+      if (shaderProblem || incomplete.length || results.some(({ problems }) => problems.length))
         process.exitCode = 1;
     } finally {
       await browser.close();

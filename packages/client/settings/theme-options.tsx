@@ -1,36 +1,48 @@
 import {
   type ThemeDefinition,
   type ThemeOptions,
+  type ThemePick,
   themeOptionValues,
 } from '@conduit/workspace/themes';
 import { Segmented } from '../components/segmented';
+import { stillName } from '../themes/scene';
 
-/** The picks the chosen theme offers, under its picture. Most themes offer none. */
-export function ThemeOptionPickers({
+/** One pick the chosen theme offers: by its pictures, or by its colours. */
+export function ThemeOptionPicker({
   theme,
   stored,
-  labelled = true,
+  pick: { key, option, value },
   onChange,
 }: {
   theme: ThemeDefinition;
   stored: ThemeOptions;
-  /** False where the row around it already names the pick. */
-  labelled?: boolean;
+  pick: ThemePick;
   onChange: (next: ThemeOptions) => void;
 }) {
-  const values = themeOptionValues(theme, stored);
-  return theme.options.map((option) => (
-    <div key={option.id} className="themeopt">
-      {labelled && <span className="themeopt__label">{option.label}</span>}
-      <Segmented
-        label={option.label}
-        size="small"
-        value={values[option.id]}
-        options={option.choices.map(({ id, label, swatch }) => ({ id, label, swatch }))}
-        onChange={(choice) =>
-          onChange({ ...stored, [theme.family]: { ...stored[theme.family], [option.id]: choice } })
-        }
-      />
-    </div>
-  ));
+  const picked = (choice: string): ThemeOptions => ({
+    ...stored,
+    [theme.family]: { ...stored[theme.family], [key]: choice },
+  });
+  const pictures = option.choices.some((choice) => choice.options);
+  return (
+    <Segmented
+      label={option.label}
+      size={pictures ? 'picture' : 'small'}
+      value={value}
+      options={option.choices.map(({ id, label, swatch, options }) => ({
+        id,
+        label,
+        swatch,
+        // In the colours it would come back in.
+        icon: options && (
+          <span
+            className="themepic"
+            data-still={stillName(themeOptionValues(theme, picked(id)))}
+            aria-hidden="true"
+          />
+        ),
+      }))}
+      onChange={(choice) => onChange(picked(choice))}
+    />
+  );
 }

@@ -236,10 +236,10 @@ export async function replaySplitToE6(page) {
   await untilDirty(page, 2);
   await page.keyboard.press('Control+S');
   await untilDirty(page, 0);
-  await page.locator('.editorgroups__divider').focus();
+  await page.getByRole('separator', { name: 'Resize editor groups' }).focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
   await sleep(200);
-  const div = await page.locator('.editorgroups__divider').boundingBox();
+  const div = await page.getByRole('separator', { name: 'Resize editor groups' }).boundingBox();
   const dx = div.x + div.width / 2;
   const dy = div.y + div.height / 2;
   await page.mouse.move(dx, dy);

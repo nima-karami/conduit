@@ -1,4 +1,7 @@
+import { terminalShape } from './terminal-shape';
+
 export type Kind =
+  | 'terminal'
   | 'code'
   | 'review'
   | 'rows'
@@ -40,6 +43,7 @@ function rows(height: number, pitch: number, tall: number, first = pitch / 2): n
 type Shapes = (width: number, height: number, column: number) => Segment[];
 
 const KINDS: Record<Kind, Shapes> = {
+  terminal: terminalShape,
   code: (_, height, column) =>
     rows(height, 34, 12).flatMap((y, i): Segment[] => {
       if (i % 7 === 4) return [];

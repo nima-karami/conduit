@@ -81,9 +81,9 @@ const LOADS = {
       await page.getByRole('tab', { name: 'Roles', exact: true }).click();
     },
   ],
-  'loading-dialog': [
-    ['server:state'],
-    '.term-connecting',
+  'loading-terminal': [
+    ['term:data', 'term:attach-complete'],
+    '.termpane-wrap',
     async (page) => {
       await page.reload();
       await page.locator('.tab[data-tabid="__terminal__"]').click();
