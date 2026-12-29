@@ -170,6 +170,7 @@
     "./sidebar-view": "./sidebar-view.ts",
     "./space-sync": "./space-sync.ts",
     "./terminal-attachments": "./messages/terminal-attachments.ts",
+    "./terminal-counts": "./terminal-counts.ts",
     "./themes": "./themes/registry.ts",
     "./timed-messages": "./messages/timed-messages.ts",
     "./tray-counts": "./tray/tray-counts.ts",

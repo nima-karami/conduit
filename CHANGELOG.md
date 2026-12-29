@@ -6,6 +6,10 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Output of a program can no longer hold up Conduit.
+
 ## [0.85.3] — 2026-12-29
 
 ### Added

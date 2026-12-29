@@ -3,6 +3,7 @@ import {
   STYLE_DIM,
   STYLE_PLAIN,
 } from '@conduit/workspace/conduit-mcp/screen-verdict';
+import { createCountCap, refuseHugeRepeats } from '@conduit/workspace/terminal-counts';
 import { type IBufferLine, Terminal } from '@xterm/headless';
 
 /** Spec §2.4 D6: a lazy model replays this much of the output it missed. */
@@ -51,6 +52,11 @@ export interface SessionScreens {
 interface Size {
   cols: number;
   rows: number;
+}
+
+interface ModelInput {
+  write(data: string, parsed?: () => void): void;
+  resize(size: Size): void;
 }
 
 /** What a seeded model replays: it starts at `size`, then applies `steps` in order. */
@@ -152,8 +158,8 @@ export function createSessionScreens(
   const tailBytes = opts.tailBytes ?? SCREEN_TAIL_BYTES;
   /** Snapshots waiting on a model's write callback, per model. */
   const waiting = new Map<Terminal, Set<(s: ScreenSnapshot | undefined) => void>>();
-  /** The session's size, for a model whose seed is still queued: its last step applies it (review F1). */
-  const seedTargets = new WeakMap<Terminal, Size>();
+  /** Each model's way in: capped output, and resizes in order with it (review F1). */
+  const inputs = new WeakMap<Terminal, ModelInput>();
   const scrollback = opts.scrollback ?? 0;
   const unparsed = new WeakMap<Terminal, number>();
 
@@ -170,29 +176,46 @@ export function createSessionScreens(
     term.dispose();
   };
 
+  /**
+   * xterm parses writes later but resizes at once, so a resize waits its turn: the bytes before it
+   * are parsed at their own size, which is also the size their counts are capped for.
+   */
+  const modelInput = (sessionId: string, term: Terminal, start: Size): ModelInput => {
+    const counts = createCountCap({ ...start, scrollback });
+    return {
+      write(data, parsed) {
+        const pieces = counts.cap(data);
+        for (const piece of pieces.slice(0, -1)) term.write(piece);
+        term.write(pieces.at(-1) ?? '', parsed);
+      },
+      resize(to) {
+        // xterm would refuse it too, but only later and from a timer, where nobody can catch it.
+        if (!Number.isInteger(to.cols) || !Number.isInteger(to.rows))
+          throw new RangeError('A terminal size needs whole numbers.');
+        counts.resize(to);
+        term.write('', () => {
+          if (terms.get(sessionId) === term) term.resize(to.cols, to.rows);
+        });
+      },
+    };
+  };
+
   return {
     start(sessionId, cols, rows) {
       const seed = tails.get(sessionId)?.replay();
       dispose(sessionId);
       const size = seed?.size ?? { cols, rows };
       const term = new Terminal({ ...size, allowProposedApi: true, scrollback });
+      refuseHugeRepeats(term);
       terms.set(sessionId, term);
-      // xterm parses writes later but resizes at once: a resize waits for the bytes before it.
-      const resizeInOrder = (to: Size) =>
-        term.write('', () => {
-          if (terms.get(sessionId) === term) term.resize(to.cols, to.rows);
-        });
-      for (const step of seed?.steps ?? []) {
-        if (typeof step === 'string') term.write(step);
-        else resizeInOrder(step);
-      }
+      const input = modelInput(sessionId, term, size);
+      inputs.set(term, input);
       if (!seed) return;
-      seedTargets.set(term, { cols, rows });
-      term.write('', () => {
-        const to = seedTargets.get(term);
-        seedTargets.delete(term);
-        if (to && terms.get(sessionId) === term) term.resize(to.cols, to.rows);
-      });
+      for (const step of seed.steps) {
+        if (typeof step === 'string') input.write(step);
+        else input.resize(step);
+      }
+      input.resize({ cols, rows });
     },
     keepTail(sessionId, cols, rows) {
       dispose(sessionId);
@@ -206,12 +229,11 @@ export function createSessionScreens(
       }
       const bytes = Buffer.byteLength(data);
       unparsed.set(term, (unparsed.get(term) ?? 0) + bytes);
-      term.write(data, () => unparsed.set(term, (unparsed.get(term) ?? 0) - bytes));
+      inputs.get(term)?.write(data, () => unparsed.set(term, (unparsed.get(term) ?? 0) - bytes));
     },
     resize(sessionId, cols, rows) {
       const term = terms.get(sessionId);
-      if (term && seedTargets.has(term)) seedTargets.set(term, { cols, rows });
-      else if (term) term.resize(cols, rows);
+      if (term) inputs.get(term)?.resize({ cols, rows });
       else tails.get(sessionId)?.resize(cols, rows);
     },
     dispose,
