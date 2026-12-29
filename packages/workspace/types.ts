@@ -88,6 +88,11 @@ export interface AgentStatusFacts {
 /** The server's runtime attention facts (ServerAttention); never persisted. */
 export interface SessionAttentionFacts extends AgentStatusFacts {
   attentionReason: AttentionReason;
+  /**
+   * The server started while this terminal was running, and can't tell yet whether it is at work: `busy` and the reason
+   * say nothing then. An older server never says so.
+   */
+  activityUnknown?: true;
   /** Why a `stuck` session needs the human, in the words the sidebar shows. Absent otherwise. */
   stuckReason?: string;
   /** Qualifying run ends this server lifetime; monotonic per session until it is forgotten. */

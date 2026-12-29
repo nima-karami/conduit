@@ -793,6 +793,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
         sessionId: t.sessionId,
         generation: t.generation,
         size: t.size,
+        ...(plan.resumed ? { resumed: true } : {}),
       });
     }
     this.wire(t, stream, plan);

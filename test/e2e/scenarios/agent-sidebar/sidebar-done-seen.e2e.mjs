@@ -9,7 +9,8 @@
  *     split all keep Done; only the focused, shown terminal of a looking window clears it, and a
  *     run that ends while viewed never shows Done at all (it still counts);
  *   - a renderer reload baselines every counter: no historical Done;
- *   - a server restart resets the counters and the renderer clamps seen, so the next run is Done.
+ *   - a server restart resets the counters and the renderer clamps seen, so the next run is Done;
+ *   - through that restart, who works and who waits for the person stay so, and don't change places.
  * (Ask → Needs you is in status-bar, which already holds an ask.)
  *
  * The window-level half of the strict rule uses App's e2e seam `window.__conduitWindowLooking`
@@ -47,6 +48,21 @@ const project = sampleProject();
 
 const rowsOf = (page, sid) =>
   page.locator(`[data-agent-tree] .session[data-sessionid="${sid}"]`).count();
+
+/** Every state and order of these rows that a frame showed, from now on. */
+const recordRows = (page, ids) =>
+  page.evaluate((wanted) => {
+    window.__rowsSeen = [];
+    const look = () => {
+      const now = [...document.querySelectorAll('[data-agent-tree] .session')]
+        .filter((row) => wanted.includes(row.dataset.sessionid))
+        .map((row) => row.getAttribute('aria-label')?.match(/, (Working|Needs you|Idle|Done)/)?.[1])
+        .join(' above ');
+      if (now !== window.__rowsSeen.at(-1)) window.__rowsSeen.push(now);
+      requestAnimationFrame(look);
+    };
+    look();
+  }, ids);
 
 await runScenario('sidebar-done-seen', async ({ app, page, userDataDir, log }) => {
   await tapBridge(page);
@@ -210,9 +226,22 @@ await runScenario('sidebar-done-seen', async ({ app, page, userDataDir, log }) =
   await waitRowState(page, R, 'Needs you', 'R after the reload');
   log('reload: no historical Done, reasons kept ✓');
 
-  phase('server restart clamps seen');
+  phase('a server restart leaves the rows alone');
+  // Says nothing of its state, so a new server learns of its work only from what it prints.
+  await typeLine(page, S, `node -e "setInterval(()=>process.stdout.write('.'),300)"`);
+  await waitRowState(page, S, 'Working', 'a program that prints without end');
+  await recordRows(page, [S, R]);
   const reply = await restartServer(userDataDir);
   log(`server.restart reply: ${JSON.stringify(reply)}`);
+  await waitCompletions(page, H, 0, 'the restarted server', 30_000);
+  // Longer than a new server waits for a quiet program to show itself.
+  await sleep(3_000);
+  const seen = await page.evaluate(() => window.__rowsSeen);
+  log('rows through the restart:', JSON.stringify(seen));
+  assert(seen.length === 1, `the rows changed ${seen.length - 1} times: ${JSON.stringify(seen)}`);
+  log('restart: Working and Needs you stay, in their order ✓');
+
+  phase('server restart clamps seen');
   await resyncAfterRestart(page, H);
   await waitCompletions(page, H, 0, 'the restarted server', 30_000);
   // The new server's attach may restart the spawn grace; a run inside it is not evidence.
