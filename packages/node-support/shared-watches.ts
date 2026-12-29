@@ -85,6 +85,7 @@ export function createSharedWatches(
   let retired: { close(): void }[] = [];
   /** The helper has them now, but their bridge can still hold a change from before. */
   const handedOver = new Set<Watcher>();
+  /** A helper died and none has been live since, so the next one waits. */
   let troubled = false;
   let turn = 0;
 
@@ -157,13 +158,13 @@ export function createSharedWatches(
     closing.unref();
   }
 
-  function change(delay = SETTLE_MS) {
+  function change() {
     // Two helpers at most: the end of this change looks again.
     if (timer || next || finishing) return;
     const wanted = new Set([...watchers].map((watcher) => watcher.key));
     const had = current?.keys ?? new Set();
     if (wanted.size === had.size && [...wanted].every((key) => had.has(key))) return;
-    timer = setTimeout(replace, delay);
+    timer = setTimeout(replace, troubled ? RESTART_MS : SETTLE_MS);
     timer.unref();
   }
 
@@ -259,7 +260,7 @@ export function createSharedWatches(
         watcher.missed();
       }
     }
-    change(RESTART_MS);
+    change();
   }
 
   function remove(watcher: Watcher) {

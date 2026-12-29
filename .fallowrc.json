@@ -18,6 +18,7 @@
     "packages/client/start/start-screen.ts",
     "packages/client/start/start-worker.ts",
     "packages/client/themes/scene-worker.ts",
+    "packages/client/motion/gpu-worker.ts",
     "packages/workspace/workbench/content-search-worker.ts",
     "tools/build/*.mjs",
     "tools/release/*.mjs",

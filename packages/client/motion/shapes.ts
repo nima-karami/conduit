@@ -146,6 +146,19 @@ function shadow(css: string, colour: (css: string) => Rgba): [number, number, nu
   return [Number.parseFloat(down), Math.max(1, Number.parseFloat(blur) / 2), colour(ink)[3]];
 }
 
+/**
+ * Compiles the shader and waits for it to have drawn: the card's driver keeps it for the page's own
+ * context, and some drivers only finish it at the first drawing.
+ */
+export function compileShapes(canvas: OffscreenCanvas): void {
+  const gl = openContext(canvas, true, () => {});
+  const { draw, dispose } = createPainter(gl, FRAGMENT);
+  draw();
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  dispose();
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+}
+
 /** Gives the renderer that was handed on to its next owner. */
 let handedOn: ((onLost: () => void) => Renderer) | null = null;
 
