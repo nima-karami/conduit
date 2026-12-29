@@ -136,7 +136,7 @@ vi.mock('@xterm/xterm', () => ({
           k in t
             ? (t as Record<string | symbol, unknown>)[k]
             : k === 'buffer'
-              ? { active: { viewportY: 0, baseY: 0, type: 'normal' } }
+              ? { active: { viewportY: 0, baseY: 0, type: 'normal', getLine: () => undefined } }
               : () => ({ dispose() {} }),
       });
     }

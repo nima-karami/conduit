@@ -1246,11 +1246,14 @@ function LiveTerminal({
       if (serviceDownRef.current && isCountedInput(data)) terminalControl.keep(sessionId, data);
       else grid.input(data, source);
     });
-    const disposeTyping = bindTypingOverlay(
-      term,
-      (listener) => subscribeTerminal((id, event) => id === sessionId && listener(event)),
-      () => inputBoxRef.current,
-    );
+    const remote = split(sessionId).machine !== null;
+    const disposeTyping = remote
+      ? bindTypingOverlay(
+          term,
+          (listener) => subscribeTerminal((id, event) => id === sessionId && listener(event)),
+          () => inputBoxRef.current,
+        )
+      : undefined;
     // Capture the at-bottom state BEFORE the write: a large/chunked write can defeat
     // xterm's own auto-follow and strand a following user mid-scroll, so re-pin after.
     // If the user had scrolled up, leave their position alone.
@@ -1259,7 +1262,7 @@ function LiveTerminal({
       const stick = isViewportAtBottom(buf.viewportY, buf.baseY);
       term.write(data, stick ? () => term.scrollToBottom() : undefined);
     };
-    const writer = createTerminalWriter(term, split(sessionId).machine !== null);
+    const writer = createTerminalWriter(term, remote);
     drawnRef.current = false;
     const drawnOnce = () => {
       if (drawnRef.current) return;
@@ -1330,7 +1333,7 @@ function LiveTerminal({
       // initialized); dispose addons before the terminal that owns them.
       try {
         disposeInput();
-        disposeTyping();
+        disposeTyping?.();
         for (const d of kittyParserDisposables) d.dispose();
         term.element?.removeEventListener('mousedown', suppressLinkMiddleDown, true);
       } catch {

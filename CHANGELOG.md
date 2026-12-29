@@ -14,6 +14,10 @@ All notable user-facing changes to Conduit. Format follows
 
 - In a browser, Conduit asks to send notifications only when you turn them on in Settings, no longer while the page loads. If the browser refuses, the switch stays off and says so.
 - The first start on a Mac after installing Conduit no longer stands still while the graphics card prepares the first picture. The start animation waits for the card for up to 0.3 seconds, and Conduit fades in when the card needs longer.
+- When Codex asks a question on a screen of its own, Conduit no longer types new-message notices into the answer.
+- Text you type to an agent on another machine no longer jumps back and forth when that machine is busy or the connection stalls. Letters stay until the agent shows something else, or for 5 seconds if it shows nothing. Before, they disappeared after 0.3 seconds and came back later. In a plain shell on another machine this can still happen.
+- Letters typed on another machine no longer flicker or go missing for a moment while Claude Code or Codex redraws its screen.
+- Letters you type just as a terminal on another machine opens or changes its size can go for a moment. They are sent as usual and show once the agent has drawn them.
 - A file you had just saved could show its older text again for a moment, and typing right then could undo the save. When a picture changed twice in a row, its tab could stay on the older one.
 - When you close a tab with **Save** and type while it is still saving, Conduit asks again instead of closing without the last words.
 - Undo and redo in Files run one after the other. Pressing **Undo** twice quickly undoes two steps, and a file you create meanwhile can still be undone.

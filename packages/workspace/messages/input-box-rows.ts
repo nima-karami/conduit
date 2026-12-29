@@ -2,8 +2,7 @@ import type { ScreenPatterns } from '../conduit-mcp/adapters';
 
 /** An adapter's prompt row, for CLIs that draw no rules around their input. */
 export interface InputBoxPrompt {
-  pattern: RegExp;
-  maxAbove: number;
+  row?: NonNullable<ScreenPatterns['inputBox']>;
   /** A dialog on screen replaces the input box. */
   blocking: readonly RegExp[];
   /** First row of a submitted prompt the CLI echoes into history (ScreenPatterns.promptEcho). */
@@ -31,9 +30,9 @@ export function inputBoxPrompt(
   screen: ScreenPatterns | null | undefined,
 ): InputBoxPrompt | undefined {
   const row = screen?.inputBox ?? screen?.inputRow;
-  return screen && row
+  return screen
     ? {
-        ...row,
+        ...(row ? { row } : {}),
         blocking: screen.blocking,
         ...(screen.promptEcho ? { echo: screen.promptEcho } : {}),
       }
@@ -71,17 +70,36 @@ function ruledTop(rowAt: RowAt, cursorRow: number, o: InputBoxOpts) {
   return null;
 }
 
-function promptTop(rowAt: RowAt, cursorRow: number, o: InputBoxOpts, p: InputBoxPrompt) {
-  for (let y = Math.max(0, cursorRow - o.rows + 1); y < cursorRow + o.rows; y += 1) {
+/** Text starts here in every row: after the prompt sign and its space, or below that. */
+const DRAFT_INDENT = 2;
+
+export function hasBlockingScreen(
+  rowAt: RowAt,
+  from: number,
+  to: number,
+  patterns: readonly RegExp[] | undefined,
+): boolean {
+  if (!patterns?.length) return false;
+  for (let y = from; y < to; y += 1) {
     const text = rowAt(y)?.text;
     if (text === undefined) break;
-    if (p.blocking.some((re) => re.test(text))) return null;
+    if (patterns.some((re) => re.test(text))) return true;
   }
-  for (let y = cursorRow; y >= Math.max(0, cursorRow - p.maxAbove); y -= 1) {
+  return false;
+}
+
+function promptTop(rowAt: RowAt, cursorRow: number, o: InputBoxOpts, p: InputBoxPrompt) {
+  if (
+    !p.row ||
+    hasBlockingScreen(rowAt, Math.max(0, cursorRow - o.rows + 1), cursorRow + o.rows, p.blocking)
+  )
+    return null;
+  const { pattern, maxAbove } = p.row;
+  for (let y = cursorRow; y >= Math.max(0, cursorRow - maxAbove); y -= 1) {
     const row = rowAt(y);
     // An echoed prompt (dim, ScreenPatterns.promptEcho) has the same glyph as the live row; taking
     // it for the box would unlink the agent output under it.
-    if (row && !row.dim0 && p.pattern.test(row.text)) return y;
+    if (row && !row.dim0 && pattern.test(row.text)) return y;
   }
   return null;
 }
@@ -96,6 +114,28 @@ export function inputBoxTop(rowAt: RowAt, cursorRow: number, opts: InputBoxOpts)
     ruledTop(rowAt, cursorRow, opts) ??
     (opts.prompt ? promptTop(rowAt, cursorRow, opts, opts.prompt) : null)
   );
+}
+
+/**
+ * Whether the cursor is where the next letter goes into the live input box. Stricter than `inputBoxTop`, for a use where
+ * a wrong yes does harm: a CLI that ended can leave its prompt row behind, with a shell a few rows below it.
+ */
+export function cursorInInputBox(
+  rowAt: RowAt,
+  cursor: { row: number; col: number },
+  opts: InputBoxOpts,
+): boolean {
+  if (cursor.col < DRAFT_INDENT) return false;
+  if (ruledTop(rowAt, cursor.row, opts) !== null) return true;
+  const top = opts.prompt ? promptTop(rowAt, cursor.row, opts, opts.prompt) : null;
+  if (top === null) return false;
+  if (top === cursor.row)
+    return !!opts.prompt?.row?.pattern.test(rowAt(top)?.text.slice(0, cursor.col) ?? '');
+  for (let y = top + 1; y <= cursor.row; y += 1) {
+    const text = rowAt(y)?.text ?? '';
+    if (text.slice(0, DRAFT_INDENT).trim() || (y < cursor.row && !text.trim())) return false;
+  }
+  return true;
 }
 
 // Claude paints a submitted prompt's rows, `❯` (or bash mode's `!`) row first, on one background
