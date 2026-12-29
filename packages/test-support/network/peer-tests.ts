@@ -1,4 +1,4 @@
-import type { Channel, ChannelFrame } from '@conduit/protocol/network/channel';
+import type { AcceptedChannel, Channel, ChannelFrame } from '@conduit/protocol/network/channel';
 import { createCloudCaller, requestAdmission } from '@conduit/protocol/network/cloud-caller';
 import type { DeviceCertificate } from '@conduit/protocol/network/identity';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
@@ -48,7 +48,7 @@ export const fakeClock = () =>
 
 // Peers
 
-type Accepted = { from: DeviceCertificate; channel: Channel; got: string[] };
+type Accepted = { from: DeviceCertificate; channel: AcceptedChannel; got: string[] };
 export function listen(peer: NetworkPeer, onMessage?: (body: string) => Promise<void>) {
   const accepted: Accepted[] = [];
   peer.accept((from, channel) => {

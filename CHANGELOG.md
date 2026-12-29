@@ -14,12 +14,15 @@ All notable user-facing changes to Conduit. Format follows
 ### Changed
 
 - **Reset all** in Settings now resets only your preferences, and says so. It no longer clears this computer's name, turns agent messaging back on, or brings back Conduit's permission rules that you removed from an agent's settings.
+- An agent can close every session it leads, on any of your machines, whoever opened it and also while it is not on screen. If you set **Close session** to ask, to never, or to work only while on screen, that still counts. Unsaved files still stop a close.
+- When an agent closes a session that has others below it, the answer names the ones that are still open. A list closes the lowest ones first, and can name sessions on other machines.
 
 ### Fixed
 
 - On a Mac, a file that changes just as Conduit opens or closes a project no longer stays out of date in the file tree or in Changes.
 - Code navigation no longer keeps an old view of a file when Conduit could have missed a change to it. Conduit then looks through the folder and tells the language server what is different.
 - A signed-in machine still learns of changes to spaces, machines and sessions while its disk is full. Before, it kept the old list until the change could be saved.
+- A file on another machine opens at once while agents work there. Before, it waited behind all other news from that machine, for seconds. Now a file you click goes first. The machine that has the file needs this version.
 
 ## [0.85.2] — 2026-12-28
 

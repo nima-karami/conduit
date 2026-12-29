@@ -168,6 +168,8 @@ export interface PolicyInput {
    * added (spec 4.6, RS-D6). Computed from the facts by policy-targets' forcesAsk.
    */
   forceAsk?: boolean;
+  /** close_session: the caller leads every session the call names. See apps/engine/conduit-mcp/led-close.ts. */
+  led?: boolean;
 }
 
 export interface PolicyDecision {
@@ -305,6 +307,8 @@ export interface ActivityDecisionTraceV1 {
     masterOn: boolean;
     toYou: boolean;
     forceAsk: boolean;
+    /** Only there when true, so older rows read the same. */
+    led?: true;
   };
   decision: Decision;
   reason: Reason;

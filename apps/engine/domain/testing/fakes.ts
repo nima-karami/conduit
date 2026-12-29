@@ -342,6 +342,7 @@ export function harness(opts: HarnessOptions = {}) {
       hasEnded: () => false,
       parentElsewhere: () => null,
       mayDirect: () => true,
+      byOther: () => false,
       moved: () => {},
     },
     placementRefusal: () => null,

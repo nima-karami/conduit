@@ -7,6 +7,7 @@
  *   - focus_session switches the human's view; move:no refuses move_not_allowed and stays;
  *   - reach self / opened / window / any each refuse out_of_reach outside their set, and nothing
  *     happens to the target; a session A opened is closable under opened;
+ *   - off screen and with the built-in rule, A closes a session it leads without a card, and not C;
  *   - an unknown target is unknown_session;
  *   - attach_folder asks by default, attaches on approve, is idempotent, and refuses another
  *     session under its default reach self without asking;
@@ -152,6 +153,34 @@ await runScenario(
     );
     assert(await isActive(page, a.sessionId), 'closing D moved the view');
     log('reach self / opened refuse out_of_reach and keep the target; opened closes D ✓');
+
+    phase('lead off screen');
+    await setSessionPolicy(page, a.sessionId, 'close_session', {
+      access: 'inherit',
+      reach: 'inherit',
+    });
+    const led = await callTool(page, a.sessionId, 'open_session', {
+      path: dirD,
+      agent: FAKE_AGENT_ID,
+      focus: false,
+    });
+    assert(led?.session_id, `open_session: ${JSON.stringify(led)}`);
+    const ledHandle = await handleOf(page, led.session_id);
+    await makeActive(b.sessionId);
+    const notLed = await callTool(page, a.sessionId, 'close_session', { session: c.handle });
+    assert(errCode(notLed) === 'caller_not_visible', `off screen, C: ${JSON.stringify(notLed)}`);
+    const closedLed = await callTool(page, a.sessionId, 'close_session', { session: ledHandle });
+    assert(closedLed?.closed === led.session_id, `off screen, led: ${JSON.stringify(closedLed)}`);
+    assert(
+      await until(async () => !(await exists(page, led.session_id)), 5_000),
+      'the led session survived its close',
+    );
+    assert(await exists(page, c.sessionId), 'C closed though A does not lead it');
+    assert((await card.count()) === 0, 'closing a led session asked');
+    assert(await isActive(page, b.sessionId), 'closing a led session moved the view');
+    await makeActive(a.sessionId);
+    await setSessionPolicy(page, a.sessionId, 'close_session', { access: 'on' });
+    log('off screen, A closes what it leads without a card, and C is refused ✓');
 
     phase('unknown');
     const unknown = await callTool(page, a.sessionId, 'close_session', { session: 'nope-9' });
