@@ -12,6 +12,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- In a browser, Conduit asks to send notifications only when you turn them on in Settings, no longer while the page loads. If the browser refuses, the switch stays off and says so.
 - A file you had just saved could show its older text again for a moment, and typing right then could undo the save. When a picture changed twice in a row, its tab could stay on the older one.
 - When you close a tab with **Save** and type while it is still saving, Conduit asks again instead of closing without the last words.
 - Undo and redo in Files run one after the other. Pressing **Undo** twice quickly undoes two steps, and a file you create meanwhile can still be undone.

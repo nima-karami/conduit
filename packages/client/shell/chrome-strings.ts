@@ -111,6 +111,7 @@ export const CHROME_STR = {
   settings: {
     osAttention: (mac: boolean) =>
       `${mac ? 'Dock bounce' : 'Taskbar flash'} and system notification when a session completes while the window is not focused`,
+    notificationsBlocked: 'Blocked in this browser',
     menuBarIcon: 'Show in menu bar',
     menuBarIconDesc: 'Conduit’s icon, with the number of requests that need you',
   },

@@ -1,5 +1,7 @@
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { afterEach, expect, it, vi } from 'vitest';
+import { createBrowserNotifications } from './browser-host';
+import { browserSettings } from './browser-settings';
 import { createRemoteCalls } from './remote-session';
 import { createTransport } from './transport';
 
@@ -182,18 +184,103 @@ it('refuses remote shell identifiers with a message', async () => {
   expect(local.post).not.toHaveBeenCalled();
   expect(listener).toHaveBeenCalledTimes(2);
 });
-it('defaults browser notifications off and applies only explicit changes', async () => {
+async function browserNotifications(
+  permission: NotificationPermission | 'unsupported' = 'default',
+  stored = false,
+) {
+  const window = new EventTarget();
+  vi.stubGlobal('window', window);
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key),
+    setItem: (key: string, value: string) => data.set(key, value),
+  };
+  vi.stubGlobal('localStorage', storage);
+  const settings = browserSettings('person');
+  settings.save({ ...settings.load(), osAttention: stored });
+  const request = vi.fn<() => Promise<NotificationPermission>>();
+  const notifications = createBrowserNotifications(() => permission, request, vi.fn());
   const bridge = await import('../bridge');
-  const changed = vi.fn();
-  const dispose = bridge.installBrowserShell('1.0', { notifications: changed });
+  const dispose = bridge.installBrowserShell('1.0', { person: 'person', notifications });
+  const storageEvent = (key: string | undefined) =>
+    window.dispatchEvent(Object.assign(new Event('storage'), { key, storageArea: storage }));
+  return { bridge, request, settings, dispose, storageEvent };
+}
+
+it.each(['granted', 'default', 'denied', 'unsupported'] as const)(
+  'restores saved opt-in with %s permission without prompting or rewriting it',
+  async (permission) => {
+    const { bridge, request, settings, dispose } = await browserNotifications(permission, true);
+    expect(bridge.browserNotificationState()).toBe(
+      permission === 'granted' ? 'on' : permission === 'default' ? 'off' : 'blocked',
+    );
+    expect(request).not.toHaveBeenCalled();
+    expect(settings.load().osAttention).toBe(true);
+    dispose();
+  },
+);
+
+it.each(['denied', 'default', 'failed', 'granted'] as const)(
+  'settles and saves the switch after a %s response',
+  async (permission) => {
+    const { bridge, request, settings, dispose } = await browserNotifications('default', true);
+    if (permission === 'failed') request.mockRejectedValue(new Error('Request failed'));
+    else request.mockResolvedValue(permission);
+    await bridge.toggleBrowserNotifications();
+    expect(request).toHaveBeenCalledTimes(1);
+    const enabled = permission === 'granted';
+    expect(settings.load().osAttention).toBe(enabled);
+    expect(bridge.browserNotificationState()).toBe(
+      enabled ? 'on' : permission === 'default' ? 'off' : 'blocked',
+    );
+    if (permission === 'default') {
+      await bridge.toggleBrowserNotifications();
+      expect(request).toHaveBeenCalledTimes(2);
+    }
+    dispose();
+  },
+);
+
+it('saves off for an unsupported browser without making a request', async () => {
+  const { bridge, request, settings, dispose } = await browserNotifications('unsupported', true);
+  await bridge.toggleBrowserNotifications();
+  expect(bridge.browserNotificationState()).toBe('blocked');
+  expect(settings.load().osAttention).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+  dispose();
+});
+
+it.each([false, true])(
+  'the last press wins during permission (press on again: %s)',
+  async (again) => {
+    const { bridge, request, settings, dispose } = await browserNotifications();
+    const answer = Promise.withResolvers<NotificationPermission>();
+    request.mockReturnValue(answer.promise);
+    const first = bridge.toggleBrowserNotifications();
+    expect(bridge.browserNotificationState()).toBe('off');
+    expect(settings.load().osAttention).toBe(false);
+    await bridge.toggleBrowserNotifications();
+    const last = again ? bridge.toggleBrowserNotifications() : undefined;
+    answer.resolve('granted');
+    await Promise.all([first, last]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(bridge.browserNotificationState()).toBe(again ? 'on' : 'off');
+    expect(settings.load().osAttention).toBe(again);
+    dispose();
+  },
+);
+
+it('applies another tab’s changes for the same person without asking for permission', async () => {
+  const { bridge, request, settings, dispose, storageEvent } = await browserNotifications();
+  settings.save({ ...settings.load(), osAttention: true, wordWrap: true });
+  storageEvent(browserSettings('someone-else').key);
   expect(bridge.initialSettings.osAttention).toBe(false);
-  const set = (osAttention: boolean) =>
-    bridge.post({ type: 'updateSettings', settings: { ...bridge.initialSettings, osAttention } });
-  set(false);
-  set(true);
-  set(true);
-  set(false);
-  expect(changed.mock.calls).toEqual([[true], [false]]);
+  expect(bridge.initialSettings.wordWrap).toBe(false);
+  storageEvent(settings.key);
+  expect(bridge.initialSettings.osAttention).toBe(true);
+  expect(bridge.initialSettings.wordWrap).toBe(true);
+  expect(bridge.browserNotificationState()).toBe('off');
+  expect(request).not.toHaveBeenCalled();
   dispose();
 });
 it('routes every Library operation to the selected workbench', async () => {
@@ -267,8 +354,7 @@ it('restores browser settings for only the same person, including notification c
     getItem: (key: string) => saved.get(key),
     setItem: (key: string, value: string) => saved.set(key, value),
   });
-  const notifications = vi.fn();
-  const install = (person: string) => bridge.installBrowserShell('1', { person, notifications });
+  const install = (person: string) => bridge.installBrowserShell('1', { person });
   const first = install('first');
   expect(bridge.initialSettings.osAttention).toBe(false);
   bridge.post({
@@ -286,14 +372,12 @@ it('restores browser settings for only the same person, including notification c
   expect(bridge.initialSettings.themeOptions).toEqual({});
   expect(bridge.initialSettings.osAttention).toBe(false);
   second();
-  notifications.mockClear();
   const again = install('first');
   expect(bridge.initialSettings).toMatchObject({
     themeOptions: { liquid: { colour: 'ember' } },
     fontUi: 'chakra',
     osAttention: true,
   });
-  expect(notifications).toHaveBeenCalledWith(true);
   again();
   for (const key of saved.keys()) saved.set(key, '{');
   const broken = install('first');

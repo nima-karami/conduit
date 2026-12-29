@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { mirrorServerKeys, serverPatchOf } from '../../workspace/workbench/settings-mirror';
 import { coupleThemeDefaults } from '../appearance/themes';
-import { initialSettings, isBrowserShell, post } from '../bridge';
+import { initialSettings, isBrowserShell, post, resetBrowserNotifications } from '../bridge';
 import { browserDefaults } from '../host/browser-settings';
 import { setMotionSettings } from '../motion/allowed';
 import { changedSettings, splitSettingsPatch } from './settings-hydration';
@@ -229,8 +229,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const resetAll = useCallback(() => {
     const browser = isBrowserShell();
+    if (browser) resetBrowserNotifications(browserDefaults.osAttention);
     onLocalEdit(gate.current);
     const patch = resetPatch(browser ? browserDefaults : DEFAULT_SETTINGS);
+    if (browser) delete patch.osAttention;
     setSettings((prev) => ({ ...prev, ...patch }));
     if (!browser) {
       const requestId = ++nextPatchId.current;

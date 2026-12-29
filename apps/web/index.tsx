@@ -1,5 +1,6 @@
 import {
   App,
+  initialSettings,
   installBrowserShell,
   installTransport,
   networkEvents,
@@ -51,9 +52,13 @@ async function start(element: HTMLElement) {
     },
   );
   const notifications = createBrowserNotifications(
-    async () => 'Notification' in window && (await Notification.requestPermission()) === 'granted',
+    () =>
+      typeof globalThis.Notification?.requestPermission === 'function'
+        ? Notification.permission
+        : 'unsupported',
+    () => Notification.requestPermission(),
     (title, onClick) => {
-      if (!document.hidden || Notification.permission !== 'granted') return;
+      if (!initialSettings.osAttention || !document.hidden) return;
       const notification = new Notification(title);
       if (!onClick) return;
       notification.onclick = () => {
@@ -67,10 +72,7 @@ async function start(element: HTMLElement) {
   const dispose = installBrowserShell(CONDUIT_VERSION, {
     person: client.person,
     network: client.network,
-    notifications(on) {
-      if (on) void notifications.enable().catch(() => notifications.disable());
-      else notifications.disable();
-    },
+    notifications,
     async preview(frame, target, path, warn, titled) {
       if (!client.preview) throw Error('Browser previews are unavailable.');
       const { mountPreview, previewSuffix } = await import('./preview');
@@ -116,7 +118,6 @@ async function start(element: HTMLElement) {
     stopWatching();
     root.unmount();
     off();
-    notifications.disable();
     dispose();
     void client.close();
   });

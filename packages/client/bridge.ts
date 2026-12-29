@@ -352,7 +352,10 @@ export function canReloadTabForUpdate() {
 type BrowserServices = {
   person?: string;
   network?: NetworkStore;
-  notifications?(on: boolean): void;
+  notifications?: Pick<
+    ReturnType<typeof import('./host/browser-host').createBrowserNotifications>,
+    'permission' | 'refresh' | 'ask'
+  >;
   preview?(
     frame: HTMLIFrameElement,
     target: import('./host/browser-host').PreviewTarget,
@@ -362,6 +365,64 @@ type BrowserServices = {
   ): Promise<() => void>;
 };
 let services: BrowserServices | undefined;
+let notificationRequest: object | undefined;
+let notificationAttempted = false;
+const notificationListeners = new Set<() => void>();
+
+export function subscribeBrowserNotifications(listener: () => void) {
+  if (!services?.notifications) return () => {};
+  notificationListeners.add(listener);
+  return () => notificationListeners.delete(listener);
+}
+
+export function browserNotificationState() {
+  const permission = services?.notifications?.permission();
+  if (!permission) return undefined;
+  if (permission === 'granted' && initialSettings.osAttention) return 'on';
+  if (
+    (notificationAttempted || initialSettings.osAttention) &&
+    (permission === 'denied' || permission === 'unsupported' || permission === 'failed')
+  )
+    return 'blocked';
+  return 'off';
+}
+
+function notifyBrowserSettingsChanged() {
+  for (const listener of notificationListeners) listener();
+}
+
+function saveBrowserNotifications(on: boolean) {
+  initialSettings = { ...initialSettings, osAttention: on };
+  browserSettings(services?.person).save(initialSettings, ['osAttention']);
+  notifyBrowserSettingsChanged();
+  emitBrowserState();
+}
+
+export function resetBrowserNotifications(on: boolean) {
+  if (!isBrowserShell()) return;
+  notificationRequest = undefined;
+  notificationAttempted = false;
+  saveBrowserNotifications(on);
+}
+
+export async function toggleBrowserNotifications() {
+  const notifications = services?.notifications;
+  if (!notifications) return;
+  if (notificationRequest || browserNotificationState() === 'on') {
+    resetBrowserNotifications(false);
+    return;
+  }
+  const request = {};
+  notificationRequest = request;
+  const permission = await notifications.ask();
+  if (notificationRequest !== request) {
+    notifyBrowserSettingsChanged();
+    return;
+  }
+  notificationRequest = undefined;
+  notificationAttempted = true;
+  saveBrowserNotifications(permission === 'granted');
+}
 export function mountBrowserDocument(
   frame: HTMLIFrameElement,
   path: string,
@@ -389,9 +450,35 @@ export function installBrowserShell(version: string, options: BrowserServices = 
   services = options;
   setHandleDisplayHost(options.network);
   if (options.network) spaces = createCloudSpaces(options.network, emit, emitBrowserState);
-  initialSettings = browserSettings(options.person).load();
-  if (initialSettings.osAttention) options.notifications?.(true);
+  const settings = browserSettings(options.person);
+  initialSettings = settings.load();
+  const refreshNotifications = () => {
+    options.notifications?.refresh();
+    notifyBrowserSettingsChanged();
+  };
+  const syncSettings = (event: StorageEvent) => {
+    if (
+      event.storageArea !== globalThis.localStorage ||
+      (event.key !== settings.key && event.key !== null)
+    )
+      return;
+    const next = settings.load();
+    if (next.osAttention !== initialSettings.osAttention) {
+      notificationRequest = undefined;
+      notificationAttempted = false;
+    }
+    initialSettings = next;
+    refreshNotifications();
+    emitBrowserState();
+  };
+  if (settings.key) globalThis.window?.addEventListener('storage', syncSettings);
+  if (options.notifications) globalThis.window?.addEventListener('focus', refreshNotifications);
   return () => {
+    if (settings.key) globalThis.window?.removeEventListener('storage', syncSettings);
+    if (options.notifications)
+      globalThis.window?.removeEventListener('focus', refreshNotifications);
+    notificationRequest = undefined;
+    notificationAttempted = false;
     releases?.close();
     releases = undefined;
     browserVersion = undefined;
@@ -445,10 +532,15 @@ export function post(asked: WebviewToHost): void {
   const answer = askers.size && sentBy(msg) !== 'app' ? awaited(msg) : null;
   if (answer) for (const cb of askers) cb(answer);
   if (browserVersion && msg.type === 'updateSettings') {
-    if (msg.settings.osAttention !== initialSettings.osAttention)
-      services?.notifications?.(msg.settings.osAttention);
-    initialSettings = msg.settings;
+    if (!msg.changed || msg.changed.includes('osAttention')) {
+      notificationRequest = undefined;
+      notificationAttempted = false;
+    }
+    const next = msg.changed ? { ...initialSettings } : msg.settings;
+    for (const key of msg.changed ?? []) Object.assign(next, { [key]: msg.settings[key] });
+    initialSettings = next;
     browserSettings(services?.person).save(msg.settings, msg.changed);
+    notifyBrowserSettingsChanged();
     return;
   }
   if (releases) {

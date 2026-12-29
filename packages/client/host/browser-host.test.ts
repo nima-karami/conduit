@@ -46,19 +46,32 @@ it('binds only a verified certificate for this device and person', async () => {
   expect((await register()).id).toBe(id);
   expect((await keys.load())?.id).toBe(id);
 });
-it('notifications require opt-in and carry no session content', async () => {
+it.each(['granted', 'default', 'denied', 'unsupported'] as const)(
+  'reads %s without requesting permission and only delivers with permission',
+  (permission) => {
+    const request = vi.fn(async () => 'granted' as const);
+    const show = vi.fn();
+    const notifications = createBrowserNotifications(() => permission, request, show);
+    notifications.notify('claude-1 on Mac is waiting');
+    expect(notifications.permission()).toBe(permission);
+    expect(request).not.toHaveBeenCalled();
+    expect(show.mock.calls).toEqual(
+      permission === 'granted' ? [['claude-1 on Mac is waiting', undefined]] : [],
+    );
+  },
+);
+it('shares an open prompt and lets a dismissal be retried', async () => {
   const show = vi.fn();
-  const request = vi.fn(async () => true);
-  const notifications = createBrowserNotifications(request, show);
-  notifications.notify('claude-1 on Mac is waiting');
-  expect(request).not.toHaveBeenCalled();
-  expect(show).not.toHaveBeenCalled();
-  await notifications.enable();
-  notifications.notify('claude-1 on Mac is waiting');
-  expect(show.mock.calls).toEqual([['claude-1 on Mac is waiting', undefined]]);
-  notifications.disable();
-  notifications.notify('claude-1 on Mac is waiting');
-  expect(show).toHaveBeenCalledTimes(1);
+  const answer = Promise.withResolvers<NotificationPermission>();
+  const request = vi.fn(() => answer.promise);
+  const notifications = createBrowserNotifications(() => 'default', request, show);
+  const first = notifications.ask();
+  const second = notifications.ask();
+  expect(request).toHaveBeenCalledTimes(1);
+  answer.resolve('default');
+  await expect(Promise.all([first, second])).resolves.toEqual(['default', 'default']);
+  await notifications.ask();
+  expect(request).toHaveBeenCalledTimes(2);
 });
 it('binds localhost opens to one session, including socket subchannels', async () => {
   const { createBrowserPreview } = await import('./browser-host');

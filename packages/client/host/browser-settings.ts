@@ -6,6 +6,7 @@ export const browserDefaults = { ...DEFAULT_SETTINGS, osAttention: false };
 export function browserSettings(person: string | undefined) {
   const key = person && `conduit.browser.settings.${person}`;
   return {
+    key,
     load(): AppSettings {
       if (!key) return browserDefaults;
       try {
