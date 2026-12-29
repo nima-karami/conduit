@@ -120,8 +120,9 @@ export function createSignIn({
     try {
       // The key may have been out of reach only when the app started.
       if (await keys.load().catch(() => null)) {
-        if (!signal.aborted) change('signed-in');
-        return;
+        if (signal.aborted) return;
+        change('signed-in');
+        return await resumeRemoval();
       }
       signal.throwIfAborted();
       const local = unwrap(await engine['network.state']({ prepare: true }));
@@ -236,7 +237,7 @@ export function createSignIn({
       }
       // A fresh client never takes over another client's removal.
       await tasks.save();
-      await keys.adopt(client.sub);
+      await keys.adopt(client.sub, pair);
       change('signed-in');
 
       return true;
@@ -480,6 +481,14 @@ export function createSignIn({
       leaving = undefined;
     }
   }
+  /** The removal that was still waiting when the app closed. */
+  async function resumeRemoval() {
+    const task = await tasks.load();
+    if (!task) return;
+    if (task.step === 'queued' && task.client === (await keys.load())?.id && task.origin === origin)
+      showPending(task);
+    await signOut(true, task.machine);
+  }
   async function runSignOut(remove: boolean, expected?: string | null) {
     clearTimeout(retry);
     retry = undefined;
@@ -584,16 +593,7 @@ export function createSignIn({
       // Somebody may have pressed Sign in while the keychain answered.
       if (state === 'signed-out' && (await keys.load()) && state === 'signed-out')
         change('signed-in');
-      const task = await tasks.load();
-      if (task) {
-        if (
-          task.step === 'queued' &&
-          task.client === (await keys.load())?.id &&
-          task.origin === origin
-        )
-          showPending(task);
-        await signOut(true, task.machine);
-      }
+      await resumeRemoval();
     },
     async link(url: string) {
       const handback = parseProtocolLink(url);

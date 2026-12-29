@@ -92,6 +92,8 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
   client(): ServerClient | null;
   onState(cb: (s: ServerLifecycleState) => void): () => void;
   onConnected(cb: (c: ServerClient) => void): () => void;
+  /** What `onConnected` began is done. Only then does a connection count again after one whose setup failed. */
+  setupDone(c: ServerClient): void;
   setupFailed(client: ServerClient, detail: string): void;
   retry(): Promise<void>;
   restartService(): Promise<void>;
@@ -121,6 +123,9 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
   let again: { timer: ReturnType<typeof setTimeout>; run(): void } | undefined;
   let againDelay: number = TRY_AGAIN_MS.first;
   let connectedAt = 0;
+  /** The last setup failed, so the next connection is shown once its own is done. */
+  let setupInDoubt = false;
+  let settingUp: { client: ServerClient; hello: Hello } | undefined;
   const begin = () => {
     clearTimeout(again?.timer);
     again = undefined;
@@ -299,7 +304,10 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
 
   const startRule = async (e: number, quiet = false): Promise<void> => {
     // What was said stays true until there is an answer.
-    if (!quiet) set({ state: 'connecting' });
+    if (!quiet) {
+      setupInDoubt = false;
+      set({ state: 'connecting' });
+    }
     if (d.names.hcEndpointError) {
       unavailable('start-failed', d.names.hcEndpointError);
       return;
@@ -315,6 +323,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       return;
     }
     if (supervisor !== 'live') {
+      if (quiet && !mayStartAgain()) return;
       const run = await startSupervisor(d.cli, {
         names: d.names,
         nodeExe: d.layout.nodeExe,
@@ -404,7 +413,8 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       if (conn === c && live(e)) void lostConnection(connectionEnded(c, why));
     });
     connectedAt = d.now();
-    set({ state: 'connected', hello });
+    if (setupInDoubt) settingUp = { client: c, hello };
+    else set({ state: 'connected', hello });
     for (const cb of [...connectedListeners]) {
       try {
         cb(c);
@@ -447,19 +457,21 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       await startRule(e);
       return;
     }
+    if (mayStartAgain()) await startRule(e);
+  };
+  /** One budget for every start that no person asked for. */
+  const mayStartAgain = () => {
     const now = d.now();
     vanishedAt = vanishedAt.filter((t) => now - t < VANISHED_RESTART_BUDGET.windowMs);
     vanishedAt.push(now);
-    if (vanishedAt.length > VANISHED_RESTART_BUDGET.attempts) {
-      d.log('error', "Conduit's background service stopped", { restarts: vanishedAt.length });
-      set({
-        state: 'stopped',
-        reason: `after ending ${vanishedAt.length} times within an hour`,
-        logPath,
-      });
-      return;
-    }
-    await startRule(e);
+    if (vanishedAt.length <= VANISHED_RESTART_BUDGET.attempts) return true;
+    d.log('error', "Conduit's background service stopped", { restarts: vanishedAt.length });
+    set({
+      state: 'stopped',
+      reason: `after ending ${vanishedAt.length} times within an hour`,
+      logPath,
+    });
+    return false;
   };
 
   const restoreAfterFailedStop = (
@@ -502,7 +514,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
     const e = begin();
     conn = null;
     connHello = null;
-    set({ state: 'reconnecting' });
+    if (!setupInDoubt) set({ state: 'reconnecting' });
     const supervisor = await supervisorLive(e);
     if (!live(e)) return;
     if (supervisor === 'timeout') {
@@ -575,7 +587,7 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       await startRule(fresh());
     },
     current: () => state,
-    client: () => (state.state === 'connected' ? conn : null),
+    client: () => (state.state === 'connected' || settingUp?.client === conn ? conn : null),
     onState(cb) {
       stateListeners.add(cb);
       return () => stateListeners.delete(cb);
@@ -585,10 +597,18 @@ export function createServerLifecycle(d: ServerLifecycleDeps): {
       return () => connectedListeners.delete(cb);
     },
     setupFailed(c, detail) {
-      if (conn !== c || state.state !== 'connected') return;
+      if (conn !== c || (state.state !== 'connected' && settingUp?.client !== c)) return;
+      setupInDoubt = true;
       begin();
       drop();
       unanswered('start-failed', detail);
+    },
+    setupDone(c) {
+      if (conn !== c || settingUp?.client !== c) return;
+      const { hello } = settingUp;
+      settingUp = undefined;
+      setupInDoubt = false;
+      set({ state: 'connected', hello });
     },
     async retry() {
       const e = fresh();

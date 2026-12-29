@@ -354,8 +354,7 @@ it('a sign-in that is given up or fails leaves the key it could not read', async
 });
 it('signs out while the key cannot be read', async () => {
   const { session, keys } = setup();
-  await keys.create('client');
-  await keys.adopt(crypto.randomUUID());
+  await keys.adopt(crypto.randomUUID(), await keys.create('client'));
   await session.restore();
   vi.spyOn(keys, 'load').mockRejectedValue(new IdentityStorageUnavailable());
   const clear = vi.spyOn(keys, 'clear');

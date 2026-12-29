@@ -255,7 +255,13 @@ async function createConnection(
   }
   let own = await ownCertificate();
   admission = need(await requestAdmission(cloud, origin, keys, stop));
-  let admittedAt = Date.now();
+  /** By the clock that counts a sleep and the one that nobody can set back, whichever says more. */
+  const stopwatch = () => {
+    const wall = Date.now();
+    const steady = performance.now();
+    return () => Math.max(Date.now() - wall, performance.now() - steady);
+  };
+  let sinceAdmitted = stopwatch();
   stop.throwIfAborted();
 
   const frameClock = options.frameClock ?? (() => Date.now());
@@ -831,13 +837,13 @@ async function createConnection(
     while (!signal.aborted) {
       // In short waits, as a timer doesn't count the time a computer sleeps, and an admission does.
       for (let left = Infinity; left > 0 && !signal.aborted; ) {
-        left = admittedAt + RENEW_AFTER_MS - Date.now();
+        left = RENEW_AFTER_MS - sinceAdmitted();
         if (left > 0) await wait(Math.min(left, RENEW_CHECK_MS), signal);
       }
       while (!signal.aborted) {
         try {
           const next = await readmit();
-          const receivedAt = Date.now();
+          const received = stopwatch();
           if (!liveKey) return;
           const proof = await liveKey.record(origin, me, epoch, next.expiresAt, keys.signKey);
           await within(
@@ -851,11 +857,11 @@ async function createConnection(
             HANDSHAKE_MS,
             signal,
           );
-          admittedAt = receivedAt;
+          sinceAdmitted = received;
           break;
         } catch (error) {
           if (handlers.refuse(error)) return end();
-          if (Date.now() >= admittedAt + ADMISSION_LIFETIME_MS) return end();
+          if (sinceAdmitted() >= ADMISSION_LIFETIME_MS) return end();
           await wait(RENEW_RETRY_MS, signal);
         }
       }

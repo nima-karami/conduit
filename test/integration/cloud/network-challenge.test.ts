@@ -180,7 +180,7 @@ it.each(['desktop', 'browser', 'engine'])(
         proof: await signRegistration(pair, origin, now),
       })
     )();
-    await keys.adopt(machine);
+    await keys.adopt(machine, pair);
     let status: () => string;
     if (kind === 'desktop') {
       const desktop = createDesktopNetwork({

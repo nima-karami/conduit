@@ -59,6 +59,8 @@ const READ_MS = 30_000;
 /** A machine that hasn't heard of new access by then won't soon. */
 const HEARD_MS = 30_000;
 const HEARD_PAUSE_MS = 4000;
+/** With the pauses between them, about as long. */
+const REFUSED_ALONE = 10;
 /** An update takes a person or a restart, and most often shows as the machine going away and coming back. */
 const SLOW_RETRY_MS = 5 * 60_000;
 const ATTACH_MS = 30_000;
@@ -395,7 +397,8 @@ export function createTransport({
   const subscriptions = new Map<string, Map<string, WebviewToHost>>();
   const visibility = new Map<string, unknown[]>();
   const offline = new Set<string>();
-  const revoked = new Set<string>();
+  /** With what the directory said, for whoever still asks. */
+  const revoked = new Map<string, 'no_access' | 'remote_off'>();
   const retry = new Set<string>();
   const terminalRetry = new Set<string>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -424,8 +427,15 @@ export function createTransport({
     delays.set(key, SLOW_RETRY_MS);
     schedule(key, queue, SLOW_RETRY_MS);
   }
-  /** Since when a machine that lets the person in has refused one terminal. */
+  /**
+   * How often a machine that lets the person in has refused one terminal, on one connection. Counted, as a
+   * clock would also count a sleep.
+   */
   const refusedAlone = new Map<string, number>();
+  function forgetRefusals(machine: string) {
+    for (const key of refusedAlone.keys())
+      if (split(key).machine === machine) refusedAlone.delete(key);
+  }
   function stopTerminal(key: string) {
     cancel(key);
     refusedAlone.delete(key);
@@ -448,7 +458,7 @@ export function createTransport({
   /** Only for what the directory says. A machine's own word is held until then. */
   function revoke(machine: string, code: 'no_access' | 'remote_off' = 'no_access') {
     if (revoked.has(machine)) return;
-    revoked.add(machine);
+    revoked.set(machine, code);
     wasIn.delete(machine);
     asking.delete(machine);
     background.delete(machine);
@@ -513,6 +523,8 @@ export function createTransport({
       (session !== undefined && !!sessionAccess.get(machine)?.has(session))
     );
   }
+  /** Why nothing may be asked of a machine that the directory gives no access to. */
+  const shutOut = (machine: string) => revoked.get(machine) ?? 'no_access';
   function listed(machine: string) {
     return !revoked.has(machine) && (machineAccess.has(machine) || sessionAccess.has(machine));
   }
@@ -575,10 +587,11 @@ export function createTransport({
         typing: (id, event) => terminal?.(qualify(machine, id), event),
         terminal(id, event) {
           const key = qualify(machine, id);
-          if (event.t !== 'refused') {
+          // Anything less, such as the first word of a connection, is no sign that this one works.
+          if (event.t === 'snapshot') {
             cancel(key);
             terminalRetry.delete(key);
-            if (event.t === 'snapshot') refusedAlone.delete(key);
+            refusedAlone.delete(key);
           }
           if (event.t === 'ended') {
             stopTerminal(key);
@@ -586,8 +599,8 @@ export function createTransport({
           if (event.t === 'refused') {
             // The workbench finds out whether the machine lets this person in at all. If it does and goes on
             // refusing this one, that is its word on its own agent.
-            const since = refusedAlone.get(key);
-            const settledNo = letIn && since !== undefined && Date.now() - since >= HEARD_MS;
+            const refusals = refusedAlone.get(key) ?? 0;
+            const settledNo = letIn && refusals >= REFUSED_ALONE;
             if (
               event.error === 'no_access' &&
               !settledNo &&
@@ -598,10 +611,8 @@ export function createTransport({
               holdTerminal(key);
               if (!letIn) sessions.get(machine)?.reconnect();
               else {
-                if (since === undefined) {
-                  refusedAlone.set(key, Date.now());
-                  askDirectory?.();
-                }
+                if (refusals === 0) askDirectory?.();
+                refusedAlone.set(key, refusals + 1);
                 schedule(key, terminalRetry, HEARD_PAUSE_MS);
               }
               return;
@@ -635,6 +646,7 @@ export function createTransport({
               if (split(key).machine === machine) restore(key, terminalRetry);
             return;
           }
+          forgetRefusals(machine);
           const wasOpening = hasPendingOpen(machine);
           machineStatus(machine, 'offline');
           abandon(machine, code ?? offlineReason(), unsure);
@@ -664,6 +676,7 @@ export function createTransport({
           // Let go on purpose.
           if (sessions.get(machine) !== made) return;
           sessions.delete(machine);
+          forgetRefusals(machine);
           const claim = code === 'no_access' || code === 'remote_off';
           if (claim && !disposed && listed(machine)) {
             if (letIn) wasIn.add(machine);
@@ -806,6 +819,8 @@ export function createTransport({
         if (up !== false) offline.delete(id);
         else presence(id, false);
       }
+      // Nothing of theirs is open, so there is only the reason to keep.
+      for (const id of disabled) if (!known.has(id)) revoked.set(id, 'remote_off');
       for (const id of known)
         if (!availability.has(id)) revoke(id, disabled.has(id) ? 'remote_off' : 'no_access');
       for (const [key, request] of incoming) {
@@ -1173,9 +1188,12 @@ export function createTransport({
     }
     const rule = HOST_RULES[message.type];
     if (rule.owner === 'engine' && rule.on === 'machine' && upToDate && !knownAccess(machine))
-      return refuseAction(message, reason('no_access'), (event) => emit(event, machine));
+      return refuseAction(message, reason(shutOut(machine)), (event) => emit(event, machine));
     if (message.type === 'term:start' && upToDate && !knownAccess(machine, message.sessionId)) {
-      terminal?.(qualify(machine, message.sessionId), { t: 'refused', error: 'no_access' });
+      terminal?.(qualify(machine, message.sessionId), {
+        t: 'refused',
+        error: shutOut(machine),
+      });
       return;
     }
     const session = remote(machine);
@@ -1188,7 +1206,7 @@ export function createTransport({
         if (!revoked.has(machine)) terminalRetry.add(key);
         terminal?.(key, {
           t: 'refused',
-          error: revoked.has(machine) ? 'no_access' : offlineReason(),
+          error: revoked.get(machine) ?? offlineReason(),
         });
         return;
       }
@@ -1196,7 +1214,7 @@ export function createTransport({
     if (session && message.type === 'openRepo') return launch(machine, session, message);
     const request = awaitAnswer(machine, input, message);
     if (session) return session.post(message);
-    const code = revoked.has(machine) ? 'no_access' : offlineReason();
+    const code = revoked.get(machine) ?? offlineReason();
     const why = reason(code);
     // Only here is it certain that the answer never left.
     if (input.type === 'mcp:requestAnswer') {
@@ -1245,7 +1263,7 @@ export function createTransport({
       if (machine === null && local) return local.calls(null);
       return createRemoteCalls((name, args) => {
         if (machine && upToDate && CALL_RULES[name].on === 'machine' && !knownAccess(machine))
-          return Promise.reject(new ChannelClosed('no_access'));
+          return Promise.reject(new ChannelClosed(shutOut(machine)));
         if (name === 'readTree')
           return (
             (machine && sessions.get(machine)?.invoke(name, args)) ||
@@ -1258,9 +1276,7 @@ export function createTransport({
         const session = machine === null ? undefined : remote(machine);
         return session
           ? session.invoke(name, args)
-          : Promise.reject(
-              new ChannelClosed(machine && revoked.has(machine) ? 'no_access' : offlineReason()),
-            );
+          : Promise.reject(new ChannelClosed((machine && revoked.get(machine)) || offlineReason()));
       });
     },
     control(

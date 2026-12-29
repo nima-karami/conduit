@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { type DeviceKeyStore, publicJwk } from '@conduit/protocol/network/identity';
+import {
+  type DeviceKeyStore,
+  type NewDeviceKeys,
+  publicJwk,
+} from '@conduit/protocol/network/identity';
 import { id as deviceId } from '@conduit/protocol/network/result';
 import type { SafeStorage } from 'electron';
 
@@ -72,7 +76,9 @@ async function importPair({ sign, encrypt }: Saved) {
 }
 /** There is a key, and it can't be read now: the keychain is locked, not started yet, or no longer knows it. */
 export class IdentityStorageUnavailable extends Error {}
-export type DesktopKeyStore = DeviceKeyStore & {
+export type DesktopKeyStore = Omit<DeviceKeyStore, 'adopt'> & {
+  /** `created` is what `create` gave this sign-in. Another one may have begun since. */
+  adopt(id: string, created: Pick<NewDeviceKeys, 'sign'>): ReturnType<DeviceKeyStore['adopt']>;
   /** Gives up the sign-in that `create` began. A key from an earlier one stays. */
   discard(): Promise<void>;
 };
@@ -153,13 +159,19 @@ export function createDesktopKeys({
         ...(await importPair(keys)),
       };
     },
-    async adopt(id) {
+    async adopt(id, created) {
       deviceId.parse(id);
       const begun = pending ?? (await read(pendingFile));
-      if (!begun) throw Error('No matching sign-in');
+      if (begun?.sign.x !== created.sign.x || begun.sign.y !== created.sign.y)
+        throw Error('No matching sign-in');
       const keys = await importPair(begun);
       const adopted = { ...begun, id };
-      memory = (await save(file, adopted)) ? undefined : adopted;
+      if (await save(file, adopted)) memory = undefined;
+      else {
+        // Left there, whoever was signed in before would be again at the next start.
+        if (storage) await rm(file, { force: true });
+        memory = adopted;
+      }
       await discard()
         .then(clearBackups)
         // Signed in by now. What is left over is cleared by the next sign-out.
@@ -168,9 +180,17 @@ export function createDesktopKeys({
     },
     async clear() {
       memory = undefined;
-      await discard();
-      if (storage) await rm(file, { force: true });
-      await clearBackups();
+      // The key itself first, and what is left over can't keep it.
+      const steps = [
+        async () => {
+          if (storage) await rm(file, { force: true });
+        },
+        discard,
+        clearBackups,
+      ];
+      const failures: unknown[] = [];
+      for (const step of steps) await step().catch((error) => failures.push(error));
+      if (failures.length) throw failures[0];
     },
   };
 }

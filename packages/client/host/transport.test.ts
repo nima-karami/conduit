@@ -2115,6 +2115,46 @@ describe('a terminal whose machine refuses the first try after a reconnect', () 
     expect(s.closeSession).toHaveBeenCalledExactlyOnceWith(sessionId, 'You no longer have access');
     s.transport.close();
   });
+  it.each(['the line dropped', 'the computer slept'])(
+    'is not closed for a second refusal long after the first, when %s in between',
+    async (what) => {
+      const s = await running();
+      s.received.mockImplementation((msg, ch: Channel) => {
+        if (msg.t === 'attach') ch.close('no_access');
+        else
+          void ch.send(JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one' }] } }));
+      });
+      s.state(true);
+      s.transport.refresh(shared());
+      await vi.advanceTimersByTimeAsync(400);
+      expect(terminals(s).length).toBeGreaterThan(0);
+      if (what === 'the line dropped') {
+        s.state(false);
+        await vi.advanceTimersByTimeAsync(600_000);
+        s.state(true);
+        s.transport.refresh(shared());
+      } else vi.setSystemTime(Date.now() + 600_000);
+      const before = terminals(s).length;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(terminals(s).length).toBeGreaterThan(before);
+      expect(s.closeSession).not.toHaveBeenCalled();
+      s.transport.close();
+    },
+  );
+  it('is asked for less and less while the machine is at its limit', async () => {
+    const s = await running();
+    s.received.mockImplementation((msg, ch: Channel) => {
+      if (msg.t === 'attach') ch.close('limit');
+      else void ch.send(JSON.stringify({ message: { type: 'state', sessions: [{ id: 'one' }] } }));
+    });
+    s.state(true);
+    s.transport.refresh(shared());
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(terminals(s).length).toBeGreaterThan(15);
+    expect(terminals(s).length).toBeLessThan(40);
+    expect(s.closeSession).not.toHaveBeenCalled();
+    s.transport.close();
+  });
 });
 it('a machine that had let the person in and refuses them now has taken it back once the directory says so', async () => {
   const s = setup();
@@ -3135,4 +3175,17 @@ describe('a code that is answered once and never again', () => {
       s.transport.close();
     },
   );
+});
+it('goes on saying that remote access is off once the directory has said so', async () => {
+  const s = setup();
+  const view = shared();
+  s.transport.refresh({
+    ...view,
+    machines: view.machines.map((m) => ({ ...m, remoteAccess: false })) as typeof view.machines,
+  });
+  const failed = s.transport.calls(machine).config({ op: 'launchers.rescan' });
+  expect(await failed).toMatchObject({ message: 'Remote access is off on that machine' });
+  s.transport.post({ ...start, sessionId });
+  expect(s.terminal).toHaveBeenLastCalledWith(sessionId, { t: 'refused', error: 'remote_off' });
+  s.transport.close();
 });

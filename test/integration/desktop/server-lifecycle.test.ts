@@ -819,6 +819,51 @@ describe('createServerLifecycle F9 and explicit actions', () => {
     expect(h.state()).toBe('connected');
   });
 
+  it('a setup that goes on failing stays unavailable until one works', async () => {
+    const h = await harness({ supervisorLive: true });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let works = false;
+    let setups = 0;
+    h.lifecycle.onConnected((c) => {
+      setups++;
+      expect(h.lifecycle.client()).toBe(c);
+      queueMicrotask(() =>
+        works ? h.lifecycle.setupDone(c) : h.lifecycle.setupFailed(c, 'no presence'),
+      );
+    });
+    await h.lifecycle.start();
+    for (let setup = 2; setup <= 4; setup++) {
+      vi.advanceTimersByTime(30_000);
+      await until(() => setups === setup, `setup ${setup}`);
+    }
+    expect(h.states.map(({ state }) => state)).toEqual([
+      'connecting',
+      'connected',
+      ...Array(4).fill('unavailable'),
+    ]);
+    works = true;
+    vi.advanceTimersByTime(30_000);
+    await until(() => h.state() === 'connected', 'connected');
+    expect(h.lifecycle.client()).not.toBeNull();
+  });
+  it('trying again by itself starts the service no more often than the budget allows', async () => {
+    const h = await harness();
+    let hangs = false;
+    h.fake.onCall('terminal.get', () => {
+      // The first look finds nothing, and the one after the start gets no answer.
+      hangs = !hangs;
+      if (hangs) throw new HcRpcError(-32000, 'missing', { kind: 'not_found' });
+      return new Promise(() => {});
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    void h.lifecycle.start();
+    for (let i = 0; i < 40 && h.state() !== 'stopped'; i++) {
+      vi.advanceTimersByTime(30_000);
+      for (let turn = 0; turn < 50; turn++) await new Promise((r) => setImmediate(r));
+    }
+    expect(h.state()).toBe('stopped');
+    expect(h.runs()).toBe(1 + VANISHED_RESTART_BUDGET.attempts);
+  });
   it('stopAll reports unavailable after the server connection drops', async () => {
     const h = await harness({ supervisorLive: true });
     await h.lifecycle.start();

@@ -23,11 +23,12 @@ export function readMessageFile(file: File): Promise<ArrayBuffer> {
   return file.arrayBuffer();
 }
 
-/** The Cloud keeps the message until the machine takes it. */
+/**
+ * The Cloud keeps the message until the machine takes it. Not while its owner has remote access off, which may
+ * be for weeks: the person hears that now.
+ */
 const canWait = (error: NetworkErrorCode) =>
-  finality(error, 'call') === 'passing' ||
-  error === 'remote_off' ||
-  error === 'machine_needs_update';
+  finality(error, 'call') === 'passing' || error === 'machine_needs_update';
 
 function ask(sessionId: string, command: PersonMessageCommand): Promise<CallOutcome> {
   const requestId = crypto.randomUUID();

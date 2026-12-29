@@ -513,6 +513,24 @@ describe('time', () => {
     await moving((await moving(client.open(engine.id, 'terminal', 'abc'))).send('awake'));
     expect(accepted.at(-1)?.got).toEqual(['awake']);
   });
+  it('renews in time although the clock was set back', async () => {
+    await begin();
+    const client = cloud.connect(laptop);
+    await online(client);
+    const admissions = () => cloud.requests.filter((route) => route === 'POST admissions').length;
+    let steady = performance.now();
+    vi.spyOn(performance, 'now').mockImplementation(() => steady);
+    const ticking = setInterval(() => {
+      steady += 1000;
+    }, 1000);
+    const before = admissions();
+    sleep(-600_000);
+    await pass(cloud, 160_000);
+    clearInterval(ticking);
+    expect(admissions()).toBeGreaterThan(before);
+    expect(client.state()).toBe('online');
+    await moving(client.close());
+  });
   it('ends the peer when the Cloud refuses its device at renewal', async () => {
     await begin();
     const client = cloud.connect(laptop);

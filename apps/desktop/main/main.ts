@@ -2069,6 +2069,7 @@ app.whenReady().then(() => {
             if (revision === presenceRevision) break;
           }
           if (lifecycle?.client() !== c) return;
+          lifecycle.setupDone(c);
           serverCalls.connected(c);
           workbench.reconnected();
           void refreshRecentFolders();

@@ -280,6 +280,12 @@ export function createDesktopNetwork(options: Options) {
   /** The key was there and could not be read, so nobody signed out. */
   let unread = false;
   let unreadRetry: ReturnType<typeof setTimeout> | undefined;
+  function readLater() {
+    // Each try may ask for a password on a Mac, so there only waking, unlocking and Sign in try again.
+    if (!unread || closed || options.system === 'darwin') return;
+    clearTimeout(unreadRetry);
+    unreadRetry = setTimeout(restoreAgain, UNREAD_RETRY_MS);
+  }
   function restore() {
     clearTimeout(unreadRetry);
     return session
@@ -290,16 +296,19 @@ export function createDesktopNetwork(options: Options) {
       })
       .catch((error) => {
         unread = error instanceof IdentityStorageUnavailable;
-        // Each try may ask for a password on a Mac, so there only waking, unlocking and Sign in try again.
-        if (unread && !closed && options.system !== 'darwin')
-          unreadRetry = setTimeout(restoreAgain, UNREAD_RETRY_MS);
+        readLater();
         report(error);
       })
       .then(() => reconnect());
   }
   let restoring: Promise<void> | undefined;
   function restoreAgain() {
-    if (closed || restoring || !unread || session.state() !== 'signed-out') return;
+    if (closed || restoring || !unread) return;
+    const state = session.state();
+    if (state === 'signed-in') unread = false;
+    // A sign-in is under way, and may be given up.
+    else if (state !== 'signed-out') readLater();
+    if (state !== 'signed-out') return;
     restoring = restored = restore().finally(() => {
       restoring = undefined;
     });
@@ -355,12 +364,11 @@ export function createDesktopNetwork(options: Options) {
     },
     async start() {
       await restored;
-      if (closed) return;
+      if (closed || session.state() !== 'signed-out') return;
       failure = null;
       try {
-        await session.start();
-        // It found the key it could not read before.
-        reconnect();
+        // It may find the key it could not read before, and stay signed in although a removal is refused.
+        await session.start().finally(() => reconnect());
       } catch (error) {
         if (!(error instanceof IdentityStorageUnavailable)) throw error;
         failure = 'identity_storage';
