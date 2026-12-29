@@ -133,8 +133,8 @@ sequenceDiagram
   ([apps/engine/network/session/redraw.ts](../../apps/engine/network/session/redraw.ts)). The size
   is only lent until control follows the picture
   ([apps/engine/runtime/size-owner.ts](../../apps/engine/runtime/size-owner.ts)): a key pressed or a size chosen at the
-  machine itself wins, and the engine gives the size back when control isn't given. A window that only watches
-  resizes nothing.
+  machine itself wins, and the engine gives the size back when control isn't given, or after
+  5 seconds. A window that only watches resizes nothing.
 - **Windows needs `windowsPty`.** Each xterm is told it is talking to ConPTY and which build
   ([packages/client/terminal/terminal-conpty.ts](../../packages/client/terminal/terminal-conpty.ts)). Without it, growing the
   terminal pulls scrollback into the viewport, where ConPTY's repaint overwrites it (T3). The

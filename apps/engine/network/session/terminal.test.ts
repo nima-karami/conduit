@@ -788,6 +788,37 @@ it('gives the size back at once when the right to type is withdrawn, also with a
   sizeOwner.report('abc', { kind: 'app' }, { claim: false, size: { cols: 150, rows: 50 } });
   expect(sizeNow()).toEqual({ cols: 150, rows: 50 });
 });
+it.each(['is never confirmed', 'is always too large'])(
+  'gives the size back after 5 s when the picture %s, and takes it with control',
+  async (how) => {
+    const { opening, observe, sizeNow, service } = setupLarger();
+    let arrived = () => {};
+    let tooLarge = how === 'is always too large';
+    const picture = observe.getMockImplementation();
+    observe.mockImplementation(async (id, events, signal) => {
+      if (!tooLarge) return (await picture?.(id, events, signal)) ?? null;
+      events.gap();
+      return null;
+    });
+    const { done } = await opening(
+      () =>
+        new Promise((confirmed) => {
+          arrived = confirmed;
+          if (how === 'is always too large') confirmed();
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(sizeNow()).toEqual(OURS);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(sizeNow()).toEqual(LARGER);
+    tooLarge = false;
+    arrived();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await done;
+    expect(service.controller('abc')).toBe(owner);
+    expect(sizeNow()).toEqual(OURS);
+  },
+);
 it.each(['fails', 'finds no program'])('gives the size back when the picture %s', async (how) => {
   const { opening, observe, sizeNow, service } = setupLarger();
   if (how === 'fails') observe.mockRejectedValueOnce(new Error('no picture'));

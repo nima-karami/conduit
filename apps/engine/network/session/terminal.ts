@@ -69,6 +69,8 @@ type Client = {
 };
 type Control = ReturnType<typeof createControl>;
 const MAX_QUEUED_BYTES = 1024 * 1024;
+/** A picture may never arrive, while its connection lives on. */
+const LEND_MS = 5000;
 
 export function createTerminalService(port: TerminalPort) {
   const rooms = new Map<
@@ -258,7 +260,13 @@ export function createTerminalService(port: TerminalPort) {
       const onOutput = (listener: () => void) => port.onOutput(name, listener);
       // Two that open together: the second waits for the redraw of the first.
       const lend = () => {
-        giveBack = port.sizeOwner.lend(name, client.size);
+        const end = port.sizeOwner.lend(name, client.size);
+        if (!end) return;
+        const limit = setTimeout(end, LEND_MS);
+        giveBack = () => {
+          clearTimeout(limit);
+          end();
+        };
       };
       return redrawn(onOutput, lend, abort.signal);
     }
