@@ -4,7 +4,8 @@ import { motionLevel, onMotionLevelChange } from '../motion/allowed';
 import { Waiting } from './loading';
 import './terminal-water.css';
 
-const WANTS = ['keydown', 'pointerdown', 'click', 'wheel', 'scroll', 'touchstart'] as const;
+// No 'scroll': the terminal scrolls by itself when its kept text comes back.
+const WANTS = ['keydown', 'pointerdown', 'click', 'wheel', 'touchstart'] as const;
 const PASSIVE_CAPTURE = { passive: true, capture: true } as const;
 
 export function TerminalWater({
