@@ -1,0 +1,19 @@
+{
+  "cli": "codex",
+  "version": "0.179.0",
+  "cols": 54,
+  "rows": 8,
+  "cursorY": 5,
+  "cursorX": 4,
+  "cursorRowStyles": "....",
+  "lines": [
+    "  Field 1/2 (2 required unanswered)",
+    "  Server: example",
+    "",
+    "  Enter a label for this sample",
+    "",
+    "  › ",
+    "  ⌃x enter to submit | f6 to decline",
+    "  esc to cancel"
+  ]
+}

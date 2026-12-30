@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { CLOCK_SKEW_MS } from './channel';
 import type { DeviceCertificate } from './identity';
 import { compactJwe, FRAME_CHARS } from './relay';
@@ -14,16 +14,16 @@ const frameHeader = z.strictObject({
   /** The connection of the reader this frame is for, and the sender's own. */
   epoch: id,
   senderEpoch: id,
-  sequence: z.int().positive(),
+  sequence: z.int().check(z.positive()),
   issuedAt: time,
   expiresAt: time,
   /** In the first frame of each epoch, and again when the sender's certificate is renewed. */
-  certificate: compactJws.max(8192).optional(),
+  certificate: z.optional(compactJws.check(z.maxLength(8192))),
 });
 export type FrameHeader = z.infer<typeof frameHeader>;
 const sealedFrame = z.strictObject({
   header: frameHeader,
-  payload: z.unknown().refine((value) => value !== undefined),
+  payload: z.unknown().check(z.refine((value) => value !== undefined)),
 });
 const channelSeal = signedEncrypted('conduit-channel');
 

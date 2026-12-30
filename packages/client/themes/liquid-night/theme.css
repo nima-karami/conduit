@@ -1,6 +1,6 @@
 /* Liquid Night: colour, shadow and wash. The default, so it is stated on :root and another theme
    starts from it. Shape and type are in ../liquid/shape.css.
-   Look: design/reference/liquid-night/. The Colour option's four hues are at the end. */
+   Look: design/reference/liquid-night/. The other backgrounds and colours: backgrounds.css. */
 :root {
   color-scheme: dark;
   --bg: #060409;
@@ -152,31 +152,4 @@
   --syn-literal: #ee7ae8;
   --syn-meta: #7f87a3;
   --syn-tag: #ee7ae8;
-}
-
-:root[data-theme="liquid-night"][data-opt-colour="violet"] {
-  --accent: #b6a0ff;
-  --accent-fill: #9a7bff;
-  --hot: 154, 123, 255;
-  --cool: #0d3f8c;
-  --code-cursor: #9a7bff;
-  --code-selection: rgba(154, 123, 255, 0.26);
-}
-
-:root[data-theme="liquid-night"][data-opt-colour="ember"] {
-  --accent: #ffa271;
-  --accent-fill: #ff8446;
-  --hot: 255, 132, 70;
-  --cool: #5a1046;
-  --code-cursor: #ff8446;
-  --code-selection: rgba(255, 132, 70, 0.26);
-}
-
-:root[data-theme="liquid-night"][data-opt-colour="lagoon"] {
-  --accent: #7be3d3;
-  --accent-fill: #4fd8c5;
-  --hot: 79, 216, 197;
-  --cool: #1b2f92;
-  --code-cursor: #4fd8c5;
-  --code-selection: rgba(79, 216, 197, 0.26);
 }

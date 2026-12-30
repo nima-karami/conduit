@@ -13,7 +13,9 @@ import { FileTypeIcon } from '../files/file-icons';
 import { joinPath } from '../files/file-tree';
 import { TreeChevronSpacer } from '../files/tree-chevron';
 import { IconMore, IconRefresh } from '../icons';
-import { IconWorking, Loading } from '../loading/loading';
+import { type RowArrival, useArrivingRows } from '../loading/arriving-rows';
+import { LevelWater } from '../loading/level-water';
+import { Awaited, IconWorking } from '../loading/loading';
 import { middleClickProps } from '../middle-click';
 import { liftGhost } from '../motion/drag-ghost';
 import { useSlidingFill } from '../motion/sliding-fill';
@@ -97,6 +99,7 @@ export interface ChangesViewProps {
 }
 
 function ChangeRow({
+  arrives,
   change,
   repoRoot,
   lines,
@@ -108,6 +111,7 @@ function ChangeRow({
   onChangeContextMenu,
   onRepoContext,
 }: {
+  arrives: RowArrival;
   change: ChangeDTO;
   repoRoot: string;
   lines: boolean;
@@ -132,7 +136,8 @@ function ChangeRow({
   };
   return (
     <div
-      className={active ? 'change change--active' : 'change'}
+      className={`${active ? 'change change--active' : 'change'} ${arrives.className}`}
+      style={arrives.style}
       aria-current={active ? 'true' : undefined}
       onClick={() => open()}
       {...middleClickProps(() => open('background'))}
@@ -263,6 +268,12 @@ export function ChangesView({
     activeTarget,
   );
   const hlId = highlightId(hl);
+  const awaited =
+    model.kind === 'ready'
+      ? model.heads.filter((h) => h.changes === undefined && !h.error && !isRepoCollapsed(h))
+      : [];
+  const arrival = useArrivingRows(awaited.map((h) => h.repo.root));
+  const water = (waits: boolean) => <LevelWater share={waits ? 'rising' : undefined} />;
   useLayoutEffect(() => {
     const target = focusAfterViewRef.current;
     if (!target || view === undefined) return;
@@ -397,8 +408,19 @@ export function ChangesView({
             </div>,
           ];
     const names = [...head.staged, ...head.unstaged].map((c) => c.path.split('/').pop());
+    let place = 0;
+    const next = () => arrival(root, place++);
+    const section = (key: string, name: string) => {
+      const arrives = next();
+      return (
+        <div key={key} className={`changes__section ${arrives.className}`} style={arrives.style}>
+          <span>{name}</span>
+        </div>
+      );
+    };
     const row = (c: ChangeDTO, side: 's' | 'u') => (
       <ChangeRow
+        arrives={next()}
         key={`${side}:${c.path}`}
         change={c}
         repoRoot={root}
@@ -422,23 +444,12 @@ export function ChangesView({
     return [
       ...notices,
       ...(head.staged.length > 0
-        ? [
-            <div key="staged" className="changes__section">
-              <span>{STR.staged}</span>
-            </div>,
-            ...head.staged.map((c) => row(c, 's')),
-          ]
+        ? [section('staged', STR.staged), ...head.staged.map((c) => row(c, 's'))]
         : []),
       ...(head.unstaged.length > 0
         ? [
             // With nothing staged, every change is one list and needs no name.
-            ...(head.staged.length > 0
-              ? [
-                  <div key="unstaged" className="changes__section">
-                    <span>{STR.unstaged}</span>
-                  </div>,
-                ]
-              : []),
+            ...(head.staged.length > 0 ? [section('unstaged', STR.unstaged)] : []),
             ...head.unstaged.map((c) => row(c, 'u')),
           ]
         : []),
@@ -468,6 +479,7 @@ export function ChangesView({
               }
         }
       >
+        {solo && water(awaited.length > 0)}
         <HeaderSummary model={model} />
         {hasReviewButton && (
           <button
@@ -519,6 +531,7 @@ export function ChangesView({
             solo ? null : (
               <RepoHead
                 key={`head:${root}`}
+                water={water(loading && !isCollapsed)}
                 head={head}
                 view={model.view}
                 tag={head.repo.tag}
@@ -544,9 +557,9 @@ export function ChangesView({
               ? []
               : [
                   <div key={`list:${root}`} id={listId} className="repo-head__list">
-                    <Loading ready={!loading} kind="changes" label={STR.loading} room={80}>
+                    <Awaited ready={!loading} label={STR.loading}>
                       {rows}
-                    </Loading>
+                    </Awaited>
                   </div>,
                 ]),
           ];

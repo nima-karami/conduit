@@ -34,11 +34,14 @@ export interface RepoHeadProps {
     onShowAll: () => void;
   };
   chip: React.ReactNode;
+  /** Behind the head's words. */
+  water?: React.ReactNode;
   onActivate: () => void;
   onContextMenu: (e: React.MouseEvent | React.KeyboardEvent) => void;
 }
 
 export function RepoHead({
+  water,
   head,
   view,
   tag,
@@ -77,6 +80,7 @@ export function RepoHead({
         onContextMenu(e);
       }}
     >
+      {water}
       <div className="repo-head__line">
         {view === 'all' ? (
           <button

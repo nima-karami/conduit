@@ -1,5 +1,5 @@
+import * as z from '@conduit/protocol/zod-mini';
 import { base64url, CompactEncrypt, compactDecrypt, FlattenedSign, flattenedVerify } from 'jose';
-import * as z from 'zod';
 import { importWireKey } from '../public-key';
 import { parseStrictJson } from '../strict-json';
 import type { PublicJwk } from './identity';
@@ -7,7 +7,7 @@ import type { PublicJwk } from './identity';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-const coordinate = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const coordinate = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/));
 
 /**
  * Signed inside encrypted, for one kind of content. The names of the kind are in both layers, so one kind

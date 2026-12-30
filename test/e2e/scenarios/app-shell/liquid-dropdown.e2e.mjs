@@ -16,7 +16,8 @@ import {
 import { pretendGpu, stoppableClock } from '../../helpers/motion-page.mjs';
 import { sampleProject } from '../../helpers/sample-project.mjs';
 
-const MENU = '.popover:not([data-farewell] *)';
+// A menu that has gone fades in a copy, which is the marked element itself when it stood in the body.
+const MENU = '.popover:not([data-farewell], [data-farewell] *)';
 const tick = (page, ms) => page.evaluate((time) => window.__tick(time), ms);
 
 /** Colours of points of the window as it is painted. */

@@ -27,6 +27,8 @@ type Load = Asked & {
   first: FirstPart;
   /** In base64. A part's length divides by three, so they join as they are. */
   parts: string[];
+  /** Of the file's own bytes. */
+  loaded: number;
   next: number;
   missing: number;
 };
@@ -52,9 +54,10 @@ const usable = ({ size, base64, version }: FirstPart) =>
   size > 0 &&
   size <= MAX_PDF_BYTES &&
   base64.length === lengthOf(size, 0);
+const bytesIn = (size: number, part: number) =>
+  Math.min(DOWNLOAD_CHUNK_BYTES, size - part * DOWNLOAD_CHUNK_BYTES);
 /** In base64, of the part with this number. */
-const lengthOf = (size: number, part: number) =>
-  Math.ceil(Math.min(DOWNLOAD_CHUNK_BYTES, size - part * DOWNLOAD_CHUNK_BYTES) / 3) * 4;
+const lengthOf = (size: number, part: number) => Math.ceil(bytesIn(size, part) / 3) * 4;
 
 /**
  * Large images and PDFs from one machine. A channel keeps its order, so a whole one would hold up what is clicked
@@ -64,6 +67,8 @@ export function createFileParts(d: {
   read: ReadFileChunk;
   /** A part has come: who waits for the file can go on waiting. */
   progress(path: string): void;
+  /** How much of a file is here. Null: nothing is known of it any more. */
+  loaded(path: string, bytes: { loaded: number; size: number } | null): void;
   done(message: FileContent): void;
   /** Reading it whole always answers, also with why it can't be read. */
   whole(path: string, auto: boolean): void;
@@ -85,7 +90,10 @@ export function createFileParts(d: {
   /** No longer wanted, or done. */
   const leave = (load: Load) => {
     loads = loads.filter((one) => one !== load);
+    d.loaded(load.message.doc.path, null);
   };
+  const report = ({ message, loaded, first }: Load) =>
+    d.loaded(message.doc.path, { loaded, size: first.size });
 
   function arrived(since: number, among: number) {
     const took = now() - since;
@@ -115,7 +123,9 @@ export function createFileParts(d: {
       if (typeof base64 === 'string' && base64.length === lengthOf(size, part)) {
         load.parts[part] = base64;
         load.missing -= 1;
+        load.loaded += bytesIn(size, part);
         d.progress(path);
+        report(load);
         finish(load);
       } else {
         leave(load);
@@ -184,12 +194,16 @@ export function createFileParts(d: {
         return true;
       }
       // Opened again while it loads, it goes on where it was.
-      if (before && same) loads.push(Object.assign(before, how));
-      else {
+      if (before && same) {
+        loads.push(Object.assign(before, how));
+        report(before);
+      } else {
         const parts = Array<string>(Math.ceil(first.size / DOWNLOAD_CHUNK_BYTES)).fill('');
         parts[0] = first.base64;
-        const load = { ...how, message, first, parts, next: 1, missing: parts.length - 1 };
+        const loaded = bytesIn(first.size, 0);
+        const load = { ...how, message, first, parts, loaded, next: 1, missing: parts.length - 1 };
         loads.push(load);
+        report(load);
         finish(load);
       }
       if (asking) arrived(asking.at, asked + 1);
@@ -201,14 +215,15 @@ export function createFileParts(d: {
     tabs(files: readonly string[]) {
       const now = new Set(files);
       const closed = (path: string) => shown.has(path) && !now.has(path);
-      loads = loads.filter((one) => one.replaces || !closed(one.message.doc.path));
+      for (const load of loads.filter((one) => !one.replaces && closed(one.message.doc.path)))
+        leave(load);
       for (const [path, asking] of opened) if (!asking.replaces && closed(path)) asking.gone = true;
       for (const path of unsettled) if (closed(path)) unsettled.delete(path);
       shown = now;
     },
     /** The connection is gone. On the next one the app asks for the file again. */
     clear() {
-      loads = [];
+      for (const load of loads) leave(load);
       opened.clear();
       unsettled.clear();
       fits = 1;

@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import { parseStrictJson } from '../strict-json';
 import { ChannelClosed } from './channel';
 import { type CloudAnswer, type CloudBody, type CloudRoute, cloudRoutes } from './cloud-api';
@@ -28,7 +28,7 @@ type Argument<Request> = Record<string, never> extends Request ? [Request?] : [R
 export type LibraryRoute = keyof typeof libraryRoutes;
 type LibraryTable = typeof libraryRoutes;
 type Query<Route extends LibraryRoute> = LibraryTable[Route] extends {
-  query: infer Q extends z.ZodType;
+  query: infer Q extends z.ZodMiniType;
 }
   ? { query: z.input<Q> }
   : { query?: undefined };
@@ -67,7 +67,7 @@ type Outgoing = {
   body?: unknown;
   signal?: AbortSignal;
 };
-type Table = { body: z.ZodType; query?: z.ZodType; result: z.ZodType };
+type Table = { body: z.ZodMiniType; query?: z.ZodMiniType; result: z.ZodMiniType };
 
 export function isCloudOrigin(origin: string): boolean {
   try {

@@ -22,7 +22,8 @@ themes: Liquid Night is the one theme, and a light counterpart with the same sha
    `test/repository/theme-names.test.ts` holds this.
 4. **Options belong to the family**, so a picked colour stays when the mode changes. They are
    stored as `themeOptions[family]` (unknown ones dropped on read) and reach CSS as
-   `data-opt-<option>="<choice>"`.
+   `data-opt-<option>="<choice>"`. A choice may bring options of its own: each background has its
+   colours and remembers the one picked, stored as `colour-<background>`.
 5. **A removed theme id is read as the default.** A pinned font, code colour or icon pack stays.
 
 6. **Motion belongs to the app, not to a theme.** It lives in `packages/client/motion/` and draws in
@@ -39,6 +40,21 @@ themes: Liquid Night is the one theme, and a light counterpart with the same sha
    `:root[data-theme="<id>"]`; only the default sits on bare `:root`.
 3. A new family adds its own `shape.css`. A `scene` ground adds its factory in
    `themes/scene-worker.ts`.
+
+## Adding a background to Liquid Night
+
+1. Its name and colours in the registry.
+2. Its scene, by the same ids, in `packages/client/themes/liquid-night/backgrounds.ts`. Nothing
+   moves by a time that grows for ever: a clock there says after what period it repeats.
+3. Its accents and still pictures in `backgrounds.css` and `stills/`. The picture is the scene at
+   its still moment, for the picker and for a machine without a GPU. Run
+   `npm run design:background-stills` on macOS to generate the pictures from the scene factory at
+   the drawing size of a 1440 × 900 window.
+
+`backgrounds.test.ts` fails until all three agree.
+
+The worker keeps one scene program. For a moving background change, it preserves the previous
+frame in a texture and fades it over the incoming scene, which starts at its own still moment.
 
 The palette shows its theme commands once there are two. Appearance has no theme picker, so a second
 theme brings one.

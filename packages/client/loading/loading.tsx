@@ -17,9 +17,9 @@ import type { Kind } from './skeleton';
 import './loading.css';
 
 // The first load has a size limit: all the drawing comes later.
-const drawing = onDemand(async () => {
-  const { createPlace, createLogo, animateDrop } = await import('./arrival');
-  return { createPlace, createLogo, animateDrop };
+export const drawing = onDemand(async () => {
+  const { createPlace, createLogo, createLevel, animateDrop } = await import('./arrival');
+  return { createPlace, createLogo, createLevel, animateDrop };
 });
 whenIdle(() => {
   drawing.load().catch((error) =>
@@ -30,7 +30,7 @@ whenIdle(() => {
 });
 
 /** When the waiting began: the pause before any look counts from here, not from the code. */
-const useSince = () => useState(() => performance.now())[0];
+export const useSince = () => useState(() => performance.now())[0];
 
 interface Look {
   kind: Kind;
@@ -124,6 +124,25 @@ export function Loading({
   );
 }
 
+/** For a place whose wait is drawn elsewhere: nothing until it is `ready`, and only said meanwhile. */
+export function Awaited({
+  ready,
+  label,
+  children,
+}: {
+  ready: boolean;
+  label: string;
+  children: ReactNode;
+}): JSX.Element {
+  if (ready) return <>{children}</>;
+  return (
+    <>
+      <div className="still-water" aria-busy="true" />
+      <Said label={label} />
+    </>
+  );
+}
+
 /** Only the waiting half, where the content comes in another element. */
 export function Waiting({
   kind,
@@ -131,7 +150,7 @@ export function Waiting({
   room,
   inline,
 }: Look & {
-  label: string;
+  label?: string;
   /** Spans, for a place in the middle of a text: a `div` can't stand in a paragraph. */
   inline?: boolean;
 }): JSX.Element {
@@ -141,7 +160,7 @@ export function Waiting({
       <Box className="still-water" aria-busy="true">
         <Under kind={kind} room={room} box={Box} />
       </Box>
-      <Said label={label} />
+      {label && <Said label={label} />}
     </>
   );
 }

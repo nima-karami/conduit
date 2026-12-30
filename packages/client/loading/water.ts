@@ -28,8 +28,9 @@ const MELTING = [
   [5, 2],
   [11, 2],
 ] as const;
+export const LIGHT_RGB = [238, 120, 176] as const;
 /** The colour of the light, as one pixel without its alpha (ABGR). */
-const LIGHT = (176 << 16) | (120 << 8) | 238;
+const LIGHT = (LIGHT_RGB[2] << 16) | (LIGHT_RGB[1] << 8) | LIGHT_RGB[0];
 /** The map that bends content has one pixel for this many CSS px. */
 const MAP_CELL = 10;
 

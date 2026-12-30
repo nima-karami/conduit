@@ -1,5 +1,7 @@
 import { networkErrorCode } from '@conduit/protocol/network/result';
+import * as mini from '@conduit/protocol/zod-mini';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import * as z from 'zod';
 import { createCloudLog, declaredRoutes, type EventName, events } from './log';
 
 function collect(now: () => number = () => 0) {
@@ -110,6 +112,26 @@ describe('the Cloud log', () => {
     expect(second.error).toMatchObject({ type: 'TypeError', code: 'ENOENT' });
     expect(first.stack_trace.split('\n')[0]).toBe('fault');
     expect(first.stack_trace).toMatch(/\n {4}at .*log\.test\.ts:\d+:\d+/);
+  });
+
+  it('reports validation faults under the same type without exposing validation details', () => {
+    const { log, lines, records } = collect();
+    const input = { privateField: 'privateValue' };
+    for (const schema of [
+      z.object({ privateField: z.number('privateMessage') }),
+      mini.object({ privateField: mini.number('privateMessage') }),
+    ]) {
+      try {
+        schema.parse(input);
+      } catch (error) {
+        log.event('handler.fault', {}, error);
+      }
+    }
+    expect(records().map(({ error }) => [error.type, error.code])).toEqual([
+      ['ZodError', 'UNKNOWN'],
+      ['ZodError', 'UNKNOWN'],
+    ]);
+    expect(lines.join()).not.toMatch(/privateField|privateValue|privateMessage/);
   });
 
   it('counts errors by group, the most frequent first', () => {

@@ -98,14 +98,11 @@ await runScenario(
     await toggleBadge.waitFor({ timeout: 5_000 });
     const badgeText = (await toggleBadge.textContent())?.trim() ?? '';
     assert(badgeText.startsWith('1'), `toggle badge: ${badgeText}`);
-    // The toggle keeps its name "Messages" and carries the count as its description.
     const toggleName = await messagesToggle.getAttribute('aria-label');
-    assert(toggleName === 'Messages', `toggle name: ${JSON.stringify(toggleName)}`);
-    const described = await messagesToggle.evaluate((el) => {
-      const id = el.getAttribute('aria-describedby');
-      return id ? (document.getElementById(id)?.textContent ?? null) : null;
-    });
-    assert(described === '1 unread message', `toggle description: ${JSON.stringify(described)}`);
+    assert(
+      toggleName === 'Messages, 1 unread message',
+      `toggle name: ${JSON.stringify(toggleName)}`,
+    );
     // The row names the handle the footer and threads use.
     const connectedTip = `Connected to Conduit as ${a.handle}`;
     assert(
@@ -297,13 +294,10 @@ await runScenario(
     // The badge counts what the list can show, so the unread outside Space A is left out.
     const inSpaceA = scopedUnreadState.youUnread - 1;
     await until(async () => (await toggleBadge.textContent())?.trim() === String(inSpaceA), 10_000);
-    const scopedDescription = await messagesToggle.evaluate((el) => {
-      const id = el.getAttribute('aria-describedby');
-      return id ? (document.getElementById(id)?.textContent ?? null) : null;
-    });
+    const scopedName = await messagesToggle.getAttribute('aria-label');
     assert(
-      scopedDescription?.startsWith(`${inSpaceA} unread message`),
-      `tooltip counts what the list shows, ${inSpaceA}: ${JSON.stringify(scopedDescription)}`,
+      scopedName?.startsWith(`Messages, ${inSpaceA} unread message`),
+      `the name counts what the list shows, ${inSpaceA}: ${JSON.stringify(scopedName)}`,
     );
 
     await selectSpace(page, 'all');

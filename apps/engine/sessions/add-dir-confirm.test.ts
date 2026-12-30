@@ -32,6 +32,14 @@ describe('scanAddDirOutput (mf-live-edits §2.3, measured claude 2.1.282 lines)'
     expect(scan([ADDED], [SPACE]).all).toEqual([{ path: SPACE, outcome: 'added' }]);
   });
 
+  it('does not keep a sequence that never ends, and reads on after it', () => {
+    const { state } = scan(['\u001b]0;', ...Array(50).fill('t'.repeat(100))], [SPACE]);
+    expect(state.raw.length).toBeLessThan(2000);
+    expect(scan([`\u0007${ALREADY}`], [SPACE], state).all).toEqual([
+      { path: SPACE, outcome: 'added' },
+    ]);
+  });
+
   it('"is already added" and "is inside the current working directory" → added', () => {
     expect(scan([ALREADY], [SPACE]).all).toEqual([{ path: SPACE, outcome: 'added' }]);
     const sub = `${BASE}\\T home\\sub`;

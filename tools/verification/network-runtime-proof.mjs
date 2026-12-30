@@ -341,6 +341,7 @@ async function executeProof() {
           json: 'application/json',
           ttf: 'font/ttf',
           png: 'image/png',
+          avif: 'image/avif',
         }[path.split('.').at(-1)] ?? 'text/plain',
       );
       res.end(content);

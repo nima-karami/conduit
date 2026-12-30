@@ -10,7 +10,7 @@ export const createFoldersPart = (calls: FolderCalls): ClientPart => ({
 });
 
 function callFolders(calls: FolderCalls, call: string, args: unknown[]): Promise<unknown> | null {
-  const q = <T>(schema: z.ZodType<T>): T => parsed(z.tuple([schema]), args)[0];
+  const q = <T>(schema: z.core.$ZodType<T>): T => parsed(z.tuple([schema]), args)[0];
   switch (call) {
     case 'folders.list':
       return calls.list(q(folderRequests.list));

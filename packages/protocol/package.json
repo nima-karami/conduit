@@ -7,6 +7,7 @@
     "./log-record": "./log-record.ts",
     "./reconnect": "./reconnect.ts",
     "./strict-json": "./strict-json.ts",
+    "./zod-mini": "./zod-mini.ts",
     "./public-key": "./public-key.ts",
     "./network/access": "./network/access.ts",
     "./network/channel": "./network/channel.ts",

@@ -779,20 +779,12 @@ async function capturePass({
     await sleep(2500);
 
     if (panels === 'min') {
-      for (const sel of ['.panel__resize--right', '.panel__resize--left']) {
-        const handles = await page.$$(sel);
-        for (const h of handles) {
-          const b = await h.boundingBox();
-          if (!b) continue;
-          const x = b.x + b.width / 2;
-          const y = b.y + b.height / 2;
-          await page.mouse.move(x, y);
-          await page.mouse.down();
-          // Toward the panel shrinks it: a right-edge handle belongs to a left panel.
-          await page.mouse.move(sel.endsWith('right') ? x - 600 : x + 600, y, { steps: 8 });
-          await page.mouse.up();
-          await sleep(400);
-        }
+      for (const name of ['Resize the agents panel', 'Resize the side panel']) {
+        const separator = page.getByRole('separator', { name });
+        if (!(await separator.isVisible())) continue;
+        // Home is the smallest width; a drag that far would close the panel.
+        await separator.press('Home');
+        await sleep(400);
       }
       const widths = await page.evaluate(() => {
         const s = getComputedStyle(document.documentElement);

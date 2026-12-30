@@ -265,6 +265,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
       sizeOf: (id) => this.sessions.get(id)?.size ?? this.lastSize.get(id),
       reseed: (id) => setImmediate(() => void this.reseed(id)),
       maxBacklog: deps.screenBacklogMaxBytes,
+      log: (message) => deps.log(message),
     });
     this.offConnection = deps.hc.onConnection((state, hello) => {
       if (hello) {

@@ -3,6 +3,7 @@ import { copyFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { catalogue } from './checks/components.mjs';
 
 export function availablePort() {
   return new Promise((resolve, reject) => {
@@ -49,6 +50,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         'monaco-json.worker': 'monaco-editor/esm/vs/language/json/json.worker.js',
         'ts.worker': 'packages/client/ts.worker.ts',
         'scene.worker': 'packages/client/themes/scene-worker.ts',
+        'scene-check': 'tools/storybook/checks/scene-check.ts',
         'gpu.worker': 'packages/client/motion/gpu-worker.ts',
       },
     }),
@@ -81,6 +83,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   ];
   // The runners that render stories install nothing, so axe travels in the built site.
   const copies = [...icons, ['tools/storybook/node_modules/axe-core/axe.min.js', 'axe.min.js']];
+  if (mode === 'build') {
+    const privateIds = catalogue(repo)
+      .filter(({ exported }) => !exported)
+      .map(({ id }) => id);
+    writeFileSync(
+      new URL('./out/workers/private-components.json', import.meta.url),
+      JSON.stringify(privateIds),
+    );
+  }
   const inputs = [
     ...builds.flatMap(({ metafile }) => Object.keys(metafile.inputs)),
     ...icons.map(([source]) => source),
