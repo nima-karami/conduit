@@ -152,7 +152,10 @@ async function noMessagesFor(page, others) {
   assert.equal(await pane.locator('[aria-busy="true"]').count(), 0);
   assert.equal(await pane.getByRole('listitem').count(), 0);
   for (const subject of others) {
-    assert.equal(await pane.getByText(subject, { exact: true }).count(), 0);
+    assert.equal(
+      await pane.locator('.attention-row__name').getByText(subject, { exact: true }).count(),
+      0,
+    );
   }
   return pane;
 }
@@ -208,7 +211,10 @@ try {
       phase('keep a shared conversation and leave an unsent reply with its own conversation');
       await showRightView(page, 'messages');
       const pane = page.locator('#right-pane[data-right-view="messages"]');
-      const thread = (subject) => pane.locator('.attention-row__open').filter({ hasText: subject });
+      const thread = (subject) =>
+        pane.locator('.attention-row__open').filter({
+          has: page.locator('.attention-row__name').and(page.getByText(subject, { exact: true })),
+        });
       const reply = pane.getByRole('button', { name: 'Reply', exact: true });
       const back = pane.getByRole('button', { name: 'Back to threads', exact: true });
       const log = pane.getByRole('log');
@@ -290,7 +296,10 @@ try {
       await agentRow(page, shell).locator('[data-agent-action="select"]').click();
       await noMessagesFor(page, subjects);
       await plain.getByRole('button', { name: 'Show all', exact: true }).click();
-      await plain.getByText(first.subject, { exact: true }).waitFor();
+      await plain
+        .locator('.attention-row__name')
+        .getByText(first.subject, { exact: true })
+        .waitFor();
       await pickAgent(page, first);
       await setMessageFilter(page, 'This agent', true);
       await messages(page, first, second);

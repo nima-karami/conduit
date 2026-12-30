@@ -43,6 +43,13 @@ try {
     .locator('.attention-row:not([data-farewell], [data-farewell] *)')
     .filter({ hasText: 'Release notes' });
   await row.waitFor();
+  const pane = page.locator('#right-pane[data-right-view="messages"]');
+  const agentName = await pane.locator('.mcpmsg__scopetext').textContent();
+  const bulkMark = pane.getByRole('button', {
+    name: `Mark all read for ${agentName}`,
+    exact: true,
+  });
+  await bulkMark.waitFor({ state: 'visible' });
   await row.locator('.attention-row__open').focus();
   await page.keyboard.press('Shift+E');
   await row.waitFor({ state: 'hidden' });
@@ -50,7 +57,7 @@ try {
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await row.waitFor();
 
-  const bulkMark = page.getByRole('button', { name: 'Mark all read in all Spaces', exact: true });
+  await bulkMark.waitFor({ state: 'visible' });
   await bulkMark.click();
   await row.waitFor({ state: 'hidden' });
   const urgent = await callTool(page, agent.sessionId, 'send_message', {

@@ -9,6 +9,7 @@ import {
 } from '../../harness.mjs';
 import { mcpState, tapMcp, until } from '../../helpers/conduit-mcp-helpers.mjs';
 import { sampleProject } from '../../helpers/sample-project.mjs';
+import { patchMain } from '../../main-process-patch.mjs';
 
 try {
   const { app, page } = await launchApp();
@@ -18,7 +19,7 @@ try {
   const path = sampleProject().replace(/\\/g, '/');
   const ringing = await openSession(page, { path });
   await openSession(page, { path });
-  await evaluateMain(app, ({ ipcMain }) => {
+  await patchMain(app, ({ ipcMain }) => {
     globalThis.__seenCalls = [];
     ipcMain.on('to-host', (_event, message) => {
       if (message?.type === 'attention:seen') globalThis.__seenCalls.push(message.episodes);
