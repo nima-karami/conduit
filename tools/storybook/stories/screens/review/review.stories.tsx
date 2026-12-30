@@ -14,7 +14,7 @@ export default meta;
 
 async function openWorkingReview(page: HTMLElement) {
   const ui = within(page);
-  await userEvent.click(await ui.findByRole('button', { name: /^Changes$/ }));
+  await userEvent.click(await ui.findByRole('button', { name: /^Changes(,|$)/ }));
   await userEvent.click(await ui.findByRole('button', { name: /^Review changes$/ }));
 }
 
@@ -29,7 +29,7 @@ export const NothingToReview = screenStory('review/nothing-to-review', {
   open: [
     // A clean tree has no Review button; the shortcut still opens it.
     async (page) => {
-      await userEvent.click(await within(page).findByRole('button', { name: /^Changes$/ }));
+      await userEvent.click(await within(page).findByRole('button', { name: /^Changes(,|$)/ }));
       await userEvent.keyboard('{Control>}{Shift>}R{/Shift}{/Control}');
     },
   ],

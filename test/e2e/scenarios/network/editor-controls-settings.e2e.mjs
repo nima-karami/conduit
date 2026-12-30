@@ -172,9 +172,11 @@ async function launcherFile(page, userData) {
       null,
       2,
     );
-  const text = panel.locator('#config-file-agents');
-  const save = panel.locator('.config-file-editor__actions').getByRole('button', { name: /^Sav/ });
-  const conflict = panel.locator('.settings-conflict');
+  // limits.json has its own editor on the same page.
+  const editor = panel.locator('.config-file-editor[data-setting="agents.json"]');
+  const text = editor.locator('#config-file-agents');
+  const save = editor.locator('.config-file-editor__actions').getByRole('button', { name: /^Sav/ });
+  const conflict = editor.locator('.settings-conflict');
   await eventually(
     async () => (await text.inputValue()).includes('"id"'),
     'agents.json not loaded',

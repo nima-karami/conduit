@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { evaluateMain, finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
+import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mjs';
 import { openAgentOnMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
+import { evaluateMain } from '../../main-process-patch.mjs';
 
 const LATENCY_MS = 400;
 // Conduit takes an echo that comes later than this after the machine had the key for no proof.

@@ -18,6 +18,7 @@ let host: HTMLElement;
 let root: Root;
 let finish: (() => void) | undefined;
 let selection: (() => void) | undefined;
+let selected = false;
 const cancel = vi.fn();
 const animate = vi.fn<HTMLElement['animate']>();
 const dispose = vi.fn();
@@ -26,6 +27,7 @@ const terminal = {
     selection = listener;
     return { dispose };
   },
+  hasSelection: () => selected,
 };
 
 beforeEach(() => {
@@ -34,6 +36,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   finish = selection = undefined;
+  selected = false;
   animate.mockReset().mockImplementation(
     () =>
       ({
@@ -116,8 +119,10 @@ it.each(['keydown', 'pointerdown', 'click', 'wheel', 'selection'])(
     input?.addEventListener(type, observed);
     const event = new Event(type, { cancelable: true });
     await act(async () => {
-      if (type === 'selection') selection?.();
-      else input?.dispatchEvent(event);
+      if (type === 'selection') {
+        selected = true;
+        selection?.();
+      } else input?.dispatchEvent(event);
     });
     expect(water()).toBeNull();
     expect(cancel).toHaveBeenCalledOnce();
@@ -126,11 +131,12 @@ it.each(['keydown', 'pointerdown', 'click', 'wheel', 'selection'])(
   },
 );
 
-it('goes on when the terminal scrolls by itself', async () => {
+it('goes on when the terminal scrolls or resizes by itself', async () => {
   await show('waiting');
   paint();
   await show('output');
   await act(async () => host.querySelector('textarea')?.dispatchEvent(new Event('scroll')));
+  await act(async () => selection?.());
   expect(water()).not.toBeNull();
   expect(cancel).not.toHaveBeenCalled();
 });
