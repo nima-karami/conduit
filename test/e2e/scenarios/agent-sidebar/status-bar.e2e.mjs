@@ -273,9 +273,7 @@ await runScenario(
     );
     await waitBellAttention(page, 1, 'after the ask');
     await openNeedsYou(page);
-    await page
-      .locator('.needs-dialog .attention-row:not([data-news]) [data-attention-kind="session"]')
-      .press('o');
+    await page.locator('.needs-list').press('o');
     await page.waitForFunction(
       (id) =>
         document
