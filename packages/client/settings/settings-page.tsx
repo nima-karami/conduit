@@ -164,7 +164,8 @@ export function SettingsPage({
   const picked = useSettingsMachine(pickedId);
   const signedIn = useDirectory() !== null;
   const store = useNetworkStore();
-  const signedOut = useSyncExternalStore(store.subscribe, store.status) === 'signed-out';
+  const account = useSyncExternalStore(store.subscribe, store.status);
+  const signedOut = account === 'signed-out';
   const env = {
     phone,
     signedIn,
@@ -357,8 +358,10 @@ export function SettingsPage({
     });
   }, [navSeq, navigate, setQuery]);
 
-  // With an account there is a Dashboard, and the Library is there.
-  const leavesForLibrary = requestedTab === 'library' && !signedOut;
+  // With an account there is a Dashboard, and the Library is there. While that isn't known yet,
+  // Settings stays: without one it has the only way to the local folders.
+  const libraryElsewhere = !signedOut && account !== 'loading';
+  const leavesForLibrary = requestedTab === 'library' && libraryElsewhere;
   useEffect(() => {
     if (!leavesForLibrary) return;
     onClose();
@@ -372,7 +375,7 @@ export function SettingsPage({
 
   function openLibrary() {
     navigate(() => {
-      if (signedOut) return setTab('library');
+      if (!libraryElsewhere) return setTab('library');
       onClose();
       navigation?.go({ view: 'dashboard', section: 'library' });
     });

@@ -34,8 +34,24 @@ beforeEach(() => {
   close.mockClear();
 });
 afterEach(() => unmount());
-async function show(status: 'signed-out' | 'online', tab: 'permissions' | 'library') {
-  const store = { ...createSignedOutNetwork(), status: () => status };
+type Status = 'loading' | 'signed-out' | 'online';
+let become = async (_: Status) => {};
+async function show(first: Status, tab: 'permissions' | 'library') {
+  let status = first;
+  const heard = new Set<() => void>();
+  const store = {
+    ...createSignedOutNetwork(),
+    status: () => status,
+    subscribe: (hear: () => void) => {
+      heard.add(hear);
+      return () => heard.delete(hear);
+    },
+  };
+  become = (next) =>
+    act(async () => {
+      status = next;
+      for (const hear of heard) hear();
+    });
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   unmount = async () => {
@@ -103,4 +119,20 @@ it('signed out, Roles leads to the folders of this computer', async () => {
   await vi.waitFor(() => expect(folders()).not.toBeNull());
   expect(close).not.toHaveBeenCalled();
   expect(go).not.toHaveBeenCalled();
+});
+
+it.each(['a link', 'Roles'])('waits for the sign-in to be known before %s leaves', async (from) => {
+  await show('loading', from === 'Roles' ? 'permissions' : 'library');
+  if (from === 'Roles') await press('Open Library');
+  expect(close).not.toHaveBeenCalled();
+  await become('signed-out');
+  await vi.waitFor(() => expect(folders()).not.toBeNull());
+  expect(go).not.toHaveBeenCalled();
+});
+
+it('leaves for the Dashboard once the sign-in turns out to be there', async () => {
+  await show('loading', 'library');
+  await become('online');
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(go).toHaveBeenCalledWith({ view: 'dashboard', section: 'library' });
 });
