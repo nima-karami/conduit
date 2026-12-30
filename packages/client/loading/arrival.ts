@@ -2,8 +2,10 @@
 // It comes on demand, with all the drawing code.
 import { log } from '../log';
 import { motionAllowed, motionLevel } from '../motion/allowed';
+import { inSteps } from '../motion/frames';
 import { halt, type Mover, move } from './clock';
 import { drawDrop } from './drop';
+import { drawLevel } from './level';
 import { drawLogo, type Logo, loadLogo } from './logo';
 import { clamp, ramp } from './ramp';
 import { type Kind, skeleton } from './skeleton';
@@ -151,7 +153,7 @@ class Place implements Mover {
       if (!this.width) return false;
       this.build();
     }
-    this.opacity = come(this.age);
+    this.opacity = this.kind === 'terminal' && motionLevel() !== 'full' ? 1 : come(this.age);
     this.fade(this.opacity);
     return this.opacity === 0 || this.paint(seconds);
   }
@@ -265,6 +267,119 @@ export type { Place };
 /** `since`: when the waiting began, as `performance.now()` tells it. */
 export function createPlace(host: HTMLElement, kind: Kind, since: number): Place {
   return new Place(host, kind, Math.min(DELAY, (performance.now() - since) / 1000));
+}
+
+/** A number: that far. 'rising': no number is known, and it fills as a wait goes on. Null: it sways. */
+export type Share = number | 'rising' | null;
+
+/** How far 'rising' goes, and where it stands where nothing moves. */
+const RISEN = 0.9;
+const RISEN_STILL = 0.5;
+/** The spring of the fill: stiffness and damping. */
+const FILL = [46, 11] as const;
+
+/** Water that fills `host` from the left, after the same pause as every look. */
+export function createLevel(host: HTMLElement, since: number) {
+  const canvas = document.createElement('canvas');
+  canvas.style.opacity = '0';
+  host.append(canvas);
+  let share: Share = null;
+  let age = Math.min(DELAY, (performance.now() - since) / 1000);
+  let shown = 0;
+  let speed = 0;
+  let known = 0;
+  let opacity = 0;
+  let leaving: { age: number; from: number; opacity: number; done: () => void } | null = null;
+
+  function remove(): void {
+    halt(mover);
+    canvas.remove();
+  }
+  function end(done: () => void): void {
+    leaving = null;
+    remove();
+    done();
+  }
+
+  function goal(still: boolean): number {
+    if (typeof share === 'number') return share;
+    if (share === null) return 0;
+    return still ? RISEN_STILL : RISEN * (1 - Math.exp(-(age - DELAY) / 0.9));
+  }
+
+  function fill(seconds: number, still: boolean): void {
+    const target = goal(still);
+    if (still) {
+      shown = target;
+      known = Number(share !== null);
+      return;
+    }
+    const [stiffness, damping] = FILL;
+    inSteps(seconds, (part) => {
+      speed += (stiffness * (target - shown) - damping * speed) * part;
+      shown = clamp(shown + speed * part);
+    });
+    known = share === null ? 0 : Math.min(1, known + seconds / COME);
+  }
+
+  function draw(still: boolean): void {
+    const { clientWidth: width, clientHeight: height } = host;
+    const context = canvas.getContext('2d');
+    if (!context || !width || !height) return;
+    const ratio = window.devicePixelRatio || 1;
+    const [wide, tall] = [Math.round(width * ratio), Math.round(height * ratio)];
+    if (canvas.width !== wide || canvas.height !== tall) {
+      canvas.width = wide;
+      canvas.height = tall;
+    }
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    drawLevel(context, width, height, { share: shown, known, time: age, moving: !still });
+    canvas.style.opacity = String(opacity);
+  }
+
+  const mover: Mover = {
+    step(seconds) {
+      age += seconds;
+      if (age < DELAY) return true;
+      const still = motion() !== 'water';
+      fill(seconds, still);
+      if (!leaving) opacity = come(age);
+      else {
+        leaving.age += seconds;
+        // The last of the fill runs out to the end of the bar as the water leaves.
+        if (share !== null) shown = leaving.from + (1 - leaving.from) * ramp(0, 0.2, leaving.age);
+        opacity = leaving.opacity * (1 - ramp(0.14, 0.46, leaving.age));
+        if (leaving.age >= 0.46) {
+          end(leaving.done);
+          return false;
+        }
+      }
+      draw(still);
+      return !still || opacity < 1;
+    },
+    finish() {
+      if (leaving) end(leaving.done);
+    },
+  };
+  move(mover);
+
+  return {
+    set(next: Share): void {
+      share = next;
+      leaving = null;
+      move(mover);
+    },
+    /** The load is over. */
+    finish(done: () => void): void {
+      if (motion() !== 'water' || opacity < SEEN) {
+        end(done);
+        return;
+      }
+      leaving = { age: 0, from: shown, opacity, done };
+      move(mover);
+    },
+    remove,
+  };
 }
 
 /** The app bar's picture. On the web a page may be a level down (/invite/…); Desktop's is a file. */

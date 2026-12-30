@@ -1,7 +1,6 @@
 import type { Meta } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import { App } from '../../../../../packages/client/app';
-import { connected, stateMessage } from '../../../fixtures/base';
 import { openSettings, settingsHost } from '../../../fixtures/screens-settings';
 import { screenStory } from '../../../lib/screen-story';
 
@@ -12,21 +11,22 @@ const meta = {
 } satisfies Meta<typeof App>;
 export default meta;
 
-export const Populated = screenStory('settings-appearance/populated', {
-  host: {
-    on: {
-      ready(_, emit) {
-        emit(stateMessage());
-        emit(connected());
-      },
+const appearanceHost = settingsHost({
+  on: {
+    'menu:state'() {
+      // The desktop consumes this menu notification without sending a reply.
     },
   },
+});
+
+export const Populated = screenStory('settings-appearance/populated', {
+  host: appearanceHost,
   open: [openSettings('Appearance')],
   settled: '.settings__pane .range-slider',
 });
 
 export const Colour = screenStory('settings-appearance/colour', {
-  host: settingsHost(),
+  host: appearanceHost,
   open: [
     openSettings('General'),
     async (page) => {
@@ -35,9 +35,21 @@ export const Colour = screenStory('settings-appearance/colour', {
       await userEvent.click(await settings.findByRole('button', { name: 'Appearance' }));
       await userEvent.click(await settings.findByRole('radio', { name: 'Ember' }));
       expect(document.documentElement.dataset.optColour).toBe('ember');
-      expect(settings.queryByText('Background')).toBeNull();
-      expect(page.querySelector('.bgfx')).toBeNull();
     },
   ],
-  settled: '.settings__pane .themeopt .segmented__option--on',
+  settled: '.settings__pane .segmented__option--on',
+});
+
+export const Background = screenStory('settings-appearance/background', {
+  host: appearanceHost,
+  open: [
+    openSettings('Appearance'),
+    async (page) => {
+      const settings = within(await within(page).findByRole('region', { name: 'Settings' }));
+      await userEvent.click(await settings.findByRole('radio', { name: 'Star trails' }));
+      expect(document.documentElement.dataset.optBackground).toBe('star-trails');
+      expect(document.documentElement.dataset.optColour).toBe('indigo');
+    },
+  ],
+  settled: '.settings__pane .segmented__option--on',
 });

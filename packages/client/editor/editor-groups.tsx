@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Divider } from '../components/divider';
 import type { CenterLayout, GroupIndex, GroupView } from './doc-groups';
 import type { OpenDoc } from './docs';
-import { clampSplitRatio, stepSplitRatio } from './editor-split';
+import { splitRatioBounds } from './editor-split';
 import { SPLIT_COPY } from './split-editor-copy';
 import {
   acceptTabDrop,
@@ -14,11 +15,7 @@ import {
   tabDragOf,
 } from './tab-drag';
 
-const STEP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
-
-/** The width the two fr columns share: the grid's, less the divider's own column. */
-const groupsWidth = (grid: HTMLElement, divider: HTMLElement) =>
-  grid.clientWidth - divider.offsetWidth;
+const HALF = 0.5;
 
 type DropKind = 'group' | 'edge';
 
@@ -63,7 +60,6 @@ export function EditorGroups({
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const [liveRatio, setLiveRatio] = useState(ratio);
-  const [dragging, setDragging] = useState(false);
   useEffect(() => setLiveRatio(ratio), [ratio]);
   // Stable per group, so a web view's listeners don't rebind on every render.
   const focusGroupOf = useMemo<Record<GroupIndex, () => void>>(
@@ -80,41 +76,13 @@ export function EditorGroups({
   const r = split ? liveRatio : 1;
   const columns = split ? `minmax(0, ${r}fr) auto minmax(0, ${1 - r}fr)` : 'minmax(0, 1fr)';
 
-  const onDividerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  /** The width the two fr columns share: the grid's, less the divider's own column. */
+  const dividerRange = () => {
     const grid = gridRef.current;
-    const divider = e.currentTarget;
-    if (!grid || e.button !== 0) return;
-    e.preventDefault();
-    let next = liveRatio;
-    const onMove = (ev: PointerEvent) => {
-      const width = groupsWidth(grid, divider);
-      const left = ev.clientX - grid.getBoundingClientRect().left - divider.offsetWidth / 2;
-      next = clampSplitRatio(left / width, width);
-      setLiveRatio(next);
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      setDragging(false);
-      onRatioCommit(next);
-    };
-    setDragging(true);
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  const onDividerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const grid = gridRef.current;
-    if (!grid || !STEP_KEYS.has(e.key)) return;
-    e.preventDefault();
-    const next = stepSplitRatio(
-      liveRatio,
-      groupsWidth(grid, e.currentTarget),
-      e.key as 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End',
-      e.shiftKey,
-    );
-    setLiveRatio(next);
-    onRatioCommit(next);
+    const gap = grid?.querySelector<HTMLElement>(':scope > .editorgroups__divider');
+    const width = (grid?.clientWidth ?? 0) - (gap?.offsetWidth ?? 0);
+    const [least, most] = splitRatioBounds(width);
+    return { least, most, unit: width || 1 };
   };
 
   return (
@@ -123,20 +91,21 @@ export function EditorGroups({
       className="editorgroups"
       data-split={split || undefined}
       data-single-group={singleGroup}
-      data-resizing={dragging || undefined}
       style={{ gridTemplateColumns: columns }}
     >
       {layout.groups.map((view) => renderGroup(view))}
       {split && (
-        <div
+        <Divider
           className="editorgroups__divider"
-          role="separator"
-          aria-orientation="vertical"
-          aria-valuenow={Math.round(liveRatio * 100)}
-          aria-label={SPLIT_COPY.divider}
-          tabIndex={0}
-          onPointerDown={onDividerPointerDown}
-          onKeyDown={onDividerKeyDown}
+          label={SPLIT_COPY.divider}
+          grows="right"
+          format="percent"
+          value={liveRatio}
+          standard={HALF}
+          holdAt={HALF}
+          range={dividerRange}
+          onChange={setLiveRatio}
+          onCommit={onRatioCommit}
         />
       )}
       {tabDrag !== null &&

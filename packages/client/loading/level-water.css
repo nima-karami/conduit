@@ -1,0 +1,20 @@
+/* Under the words of its bar, whichever bar that is. */
+:where(.breadcrumb-bar, .treehead, .changes__header):has(> .level-water) {
+  position: relative;
+  isolation: isolate;
+}
+.level-water {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.treehead > .level-water {
+  border-radius: 8px;
+}
+.level-water > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

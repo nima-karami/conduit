@@ -8,6 +8,7 @@ import type { WaitingMachine } from '@conduit/workspace/network/agent-alerts';
 import { Bell } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { callsOn, isBrowserShell, personAsks, subscribe } from '../bridge';
+import { Counted } from '../components/count-badge';
 import { Popover } from '../components/popover';
 import { pressedAfresh } from '../components/pressed-afresh';
 import { mapShape } from '../host/qualify-message';
@@ -210,17 +211,11 @@ export function NeedsYou({
         onMouseDown={(e) => pressedAfresh(e.currentTarget)}
         onClick={() => onOpenChange(!open)}
       >
-        <span ref={bellMark} className="needs-bell__mark">
-          <Bell size={15} aria-hidden />
-        </span>
-        {count > 0 && (
-          <span
-            className={`topbar__badge${urgent ? ' topbar__badge--urgent' : ''}`}
-            aria-hidden="true"
-          >
-            {count}
+        <Counted count={count} urgent={urgent}>
+          <span ref={bellMark} className="needs-bell__mark">
+            <Bell size={15} aria-hidden />
           </span>
-        )}
+        </Counted>
       </button>
       {anchor && (
         <Popover

@@ -21,6 +21,7 @@ function setup(atOnce: unknown = 2) {
         asked.push({ ...request, answer, lose: () => lost(Error('lost')) });
       }),
     progress: vi.fn(),
+    loaded: vi.fn(),
     done: vi.fn(),
     whole: vi.fn(),
   };
@@ -335,4 +336,29 @@ it('keeps a newer picture that is on its way when the file is clicked and anothe
   s.arrive('/work/a.png', bytesOf(3, 1), 'v2');
   while (s.asked.length) await s.answer();
   expect(s.shown()).toHaveLength(1);
+});
+
+it('says how many bytes of a file are here as its parts come, and takes it back after', async () => {
+  const s = setup();
+  const bytes = bytesOf(3, 7);
+  const size = bytes.length;
+  const said = () => s.loaded.mock.calls.map(([, now]) => now);
+  s.open('/work/a.png', bytes);
+  expect(said().at(-1)).toEqual({ loaded: DOWNLOAD_CHUNK_BYTES, size });
+  // The last part, which is shorter, comes before the middle one.
+  await s.answer(1);
+  expect(said().at(-1)).toEqual({ loaded: size - DOWNLOAD_CHUNK_BYTES, size });
+  await s.answer();
+  expect(said().at(-1)).toBeNull();
+});
+
+it('takes the bytes back when a tab closes or the line is gone', () => {
+  const s = setup();
+  s.parts.tabs(['/work/a.png', '/work/b.png']);
+  s.open('/work/a.png', bytesOf(3, 7));
+  s.open('/work/b.png', bytesOf(3, 7));
+  s.parts.tabs(['/work/b.png']);
+  expect(s.loaded.mock.lastCall).toEqual(['/work/a.png', null]);
+  s.parts.clear();
+  expect(s.loaded.mock.lastCall).toEqual(['/work/b.png', null]);
 });

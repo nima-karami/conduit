@@ -15,13 +15,13 @@ import {
   UnsafePrivateStorage,
 } from '../private-storage';
 
-const privateJwk = publicJwk.extend({ d: digest });
+const privateJwk = z.strictObject(publicJwk.shape).extend({ d: digest });
 const stored = z.strictObject({
   sign: privateJwk,
   encrypt: privateJwk,
-  id: id.optional(),
+  id: z.optional(id),
   membership: z.strictObject({ origin: z.url(), person: id }).optional(),
-  certificate: compactJws.optional(),
+  certificate: z.optional(compactJws),
 });
 type Stored = z.infer<typeof stored>;
 export class DamagedDeviceKeys extends Error {}

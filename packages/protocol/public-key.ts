@@ -1,17 +1,18 @@
 // By its own path: see network/verify.ts.
-import * as base64url from 'jose/base64url';
-import * as z from 'zod';
 
-const publicPoint = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+import * as z from '@conduit/protocol/zod-mini';
+import * as base64url from 'jose/base64url';
+
+const publicPoint = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/));
 const publicKey = z.strictObject({
   kty: z.literal('EC'),
   crv: z.literal('P-256'),
   x: publicPoint,
   y: publicPoint,
-  ext: z.boolean().optional(),
-  key_ops: z.array(z.string()).max(1).optional(),
-  alg: z.string().max(16).optional(),
-  use: z.enum(['sig', 'enc']).optional(),
+  ext: z.optional(z.boolean()),
+  key_ops: z.optional(z.array(z.string()).check(z.maxLength(1))),
+  alg: z.optional(z.string().check(z.maxLength(16))),
+  use: z.optional(z.enum(['sig', 'enc'])),
 });
 
 export async function importWireKey(input: JsonWebKey, signing: boolean): Promise<CryptoKey> {

@@ -440,33 +440,29 @@ input:where(
 .panel__bar:active {
   cursor: grabbing;
 }
-.panel__resize {
+.panel__divider {
+  margin-inline: calc(-1 * var(--gutter));
+}
+.panel[data-shutting] > .panel__body {
+  opacity: 0.3;
+}
+.panel__closing {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 9px;
-  z-index: 6;
-  cursor: col-resize;
-}
-.panel__resize--right {
-  right: -4px;
-}
-.panel__resize--left {
-  left: -4px;
-}
-.panel__resize::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 4px;
-  width: 1px;
-  background: transparent;
-  transition: background calc(0.12s * var(--motion));
-}
-.panel__resize:hover::after,
-body.resizing .panel__resize::after {
-  background: var(--accent);
+  top: 50%;
+  left: 50%;
+  z-index: 9;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--border-2);
+  border-radius: 99px;
+  background: var(--raise);
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+  pointer-events: none;
 }
 /* A panel states the drop on its ring, not with an `outline`: an inset outline is painted
    UNDER the panel's opaque fill, so it only ever surfaced as a sliver in the corner curve
@@ -769,7 +765,11 @@ body.resizing .panel__resize::after {
     background calc(0.12s * var(--motion)),
     color calc(0.12s * var(--motion));
 }
+.topbar__toggle:hover {
+  --counted-ground: var(--state-hover-bg);
+}
 .topbar__toggle[aria-pressed="true"] {
+  --counted-ground: var(--state-sel-bg);
   background: var(--state-sel-bg);
   color: var(--text);
 }
@@ -1718,10 +1718,6 @@ body.resizing .panel__resize::after {
   grid-template-rows: auto auto 1fr;
   isolation: isolate;
 }
-.editorgroups[data-resizing] {
-  cursor: col-resize;
-  user-select: none;
-}
 .editor-group {
   grid-row: 1 / span 3;
   display: grid;
@@ -1890,10 +1886,6 @@ body.resizing .panel__resize::after {
   border-radius: var(--r-panel);
   overflow: hidden;
 }
-/* A <webview> guest swallows pointer events, which would strand a divider drag over it. */
-.editorgroups[data-resizing] > .webhost {
-  pointer-events: none;
-}
 /* A tab drag's drop targets over each group body, above the web hosts (split-editor spec §8).
    Static tints, no transition (spec §10 reduced motion). */
 .editorgroups__drop {
@@ -1937,34 +1929,6 @@ body.resizing .panel__resize::after {
 .editorgroups__divider {
   grid-row: 2 / span 2;
   grid-column: 2;
-  position: relative;
-  z-index: 7;
-  width: var(--gutter);
-  cursor: col-resize;
-  touch-action: none;
-}
-/* The hit area outgrows the gutter, which a theme may set to 0. */
-.editorgroups__divider::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -4px;
-  right: -4px;
-}
-.editorgroups__divider::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 0;
-  translate: -50% 0;
-}
-.editorgroups__divider:hover::after,
-.editorgroups__divider:focus-visible::after,
-.editorgroups[data-resizing] > .editorgroups__divider::after {
-  border-left: 2px solid var(--accent);
 }
 /* Outer wrapper: full-width flex row containing the scrollable strip + the
    fixed overflow button. The border-bottom lives here so it spans the full
@@ -3052,24 +3016,21 @@ body.resizing .panel__resize::after {
   color: var(--text-dim);
   cursor: pointer;
 }
-/* Draggable seam between the ledger and the detail pane. A thin grab strip with a centered
-   grip; the whole row is the hit target (row-resize cursor). */
-.gh__resizer {
-  flex: 0 0 auto;
-  height: 6px;
-  cursor: row-resize;
-  background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat;
-  position: relative;
-  outline: none;
+/* The ledger and the detail are one surface, so the gap draws the two borders that face in it. */
+.gh__divider::before,
+.gh__divider::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--border);
 }
-.gh__resizer:hover,
-.gh__resizer:focus-visible {
-  background-image: linear-gradient(var(--accent), var(--accent));
+.gh__divider::before {
+  top: -1px;
 }
-/* Keep the row-resize cursor and suppress text selection while dragging the seam. */
-body.gh-resizing {
-  cursor: row-resize;
-  user-select: none;
+.gh__divider::after {
+  bottom: -1px;
 }
 .gh__detail-head {
   /* Reserve the top-right gutter for the absolutely-positioned .gh__detail-close (right:8px,
@@ -3426,17 +3387,21 @@ body.gh-resizing {
 
 /* Over the whole terminal while C2 is down: keys are dropped host-side (D29), so say so. Above
    the follow pill and find bar, which act on input that isn't reaching the agent. */
-.term-paused,
-.term-connecting {
+.term-paused {
   position: absolute;
   inset: 0;
   z-index: 45;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.term-paused {
   background: color-mix(in srgb, var(--term-bg) 70%, transparent);
+}
+.term-reopens {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  display: grid;
+  background: var(--term-bg);
 }
 .term-paused__label {
   padding: 8px 14px;
@@ -6880,7 +6845,7 @@ body.gh-resizing {
   align-items: center;
   gap: 10px;
 }
-.set__control:has(> .selectfield, > .settings-launcher-form) {
+.set__control:has(> .selectfield, > .settings-launcher-form, > .segmented[data-size="picture"]) {
   flex-shrink: 1;
   min-width: 0;
 }
@@ -6959,15 +6924,6 @@ body.gh-resizing {
   border-radius: 14px;
 }
 
-.themeopt {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.themeopt__label {
-  font-size: calc(11px * var(--font-scale));
-  color: var(--text-dim);
-}
 /* shortcuts list */
 .shortcuts {
   display: flex;
@@ -7709,14 +7665,6 @@ body[data-palette-hung] .omnibar {
   /* Keep the terminal container flush with the translucent xterm canvas. */
   --term-bg: var(--code-base);
   --term-surface: color-mix(in srgb, var(--term-bg) calc(var(--code-alpha) * 100%), transparent);
-}
-
-body.resizing {
-  cursor: col-resize;
-  user-select: none;
-}
-body.resizing .termpane {
-  pointer-events: none;
 }
 
 /* ---------- range slider ---------- */
@@ -14639,16 +14587,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   padding: 0;
   border-radius: 9px;
 }
-/* Over the icon's corner, so a count never moves the next icon. */
-.right-rail .topbar__badge {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  padding: 1px 3px;
-  gap: 1px;
-  font-size: calc(9px * var(--font-scale));
-}
-.panel--explorer:not([data-has-view]) > .panel__resize {
+.panel__divider:has(+ .panel--explorer:not([data-has-view])),
+.panel--explorer:not([data-has-view]) + .panel__divider {
   display: none;
 }
 .statusbar__dot[data-connection="offline"] {
@@ -14826,7 +14766,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     .winctl__btn,
     .tabbar__overflow-btn,
     .tabbar__split,
-    .editorgroups__divider,
     .tab,
     .tab__close,
     .topbar__toggle,
@@ -14938,7 +14877,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     .winctl__btn,
     .tabbar__overflow-btn,
     .tabbar__split,
-    .editorgroups__divider,
     .tab,
     .tab__close,
     .topbar__toggle,

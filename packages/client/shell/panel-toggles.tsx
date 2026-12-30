@@ -1,7 +1,8 @@
 import type { McpUiState } from '@conduit/workspace/conduit-mcp/ui-types';
 import type { RightPaneTab } from '@conduit/workspace/settings';
 import { MessageSquare } from 'lucide-react';
-import { type ReactNode, useId, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, useRef, useSyncExternalStore } from 'react';
+import { Counted } from '../components/count-badge';
 import { IconBranch, IconDoc, IconWarning } from '../icons';
 import { tabBadge } from '../messages/conduit-mcp-view-model';
 import { useSlidingFill } from '../motion/sliding-fill';
@@ -42,7 +43,6 @@ function ViewToggle({
   badge: Badge | null;
 }) {
   const chrome = useWorkbenchChromeState();
-  const descId = useId();
   const pressed = chrome.rightOpen && chrome.rightTab === id;
   const label = CHROME_STR.view[id];
   return (
@@ -50,28 +50,19 @@ function ViewToggle({
       type="button"
       className="topbar__toggle"
       data-right-view={id}
-      aria-label={label}
+      aria-label={badge ? `${label}, ${badge.text}` : label}
       aria-pressed={pressed}
       aria-controls="right-pane"
-      aria-describedby={badge ? descId : undefined}
       title={badge ? `${label} — ${badge.text}` : label}
       onClick={(event) => chrome.togglePanel(id, event.currentTarget)}
     >
-      {icon}
-      {badge && (
-        <>
-          <span
-            className={`topbar__badge${badge.urgent ? ' topbar__badge--urgent' : ''}`}
-            aria-hidden
-          >
-            {badge.urgent && <IconWarning size={10} />}
-            {badge.count.toLocaleString()}
-          </span>
-          <span id={descId} className="sr-only">
-            {badge.text}
-          </span>
-        </>
-      )}
+      <Counted
+        count={badge?.count ?? 0}
+        urgent={badge?.urgent}
+        mark={badge?.urgent && <IconWarning size={8} />}
+      >
+        {icon}
+      </Counted>
     </button>
   );
 }

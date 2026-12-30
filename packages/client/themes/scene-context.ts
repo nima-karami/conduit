@@ -24,6 +24,7 @@ export function openContext(
 
 export interface Painter {
   at(name: string): WebGLUniformLocation | null;
+  bind(): void;
   draw(): void;
   dispose(): void;
 }
@@ -49,18 +50,26 @@ export const createPainter = (gl: WebGL2RenderingContext, fragment: string): Pai
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS))
     throw new Error(`program: ${gl.getProgramInfoLog(program)}`);
-  gl.useProgram(program);
   // One triangle that covers the whole canvas.
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const corner = gl.getAttribLocation(program, 'p');
-  gl.enableVertexAttribArray(corner);
-  gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+  const bindProgram = gl.useProgram.bind(gl);
+  function bind() {
+    bindProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(corner);
+    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+  }
+  bind();
   return {
     at: (name) => gl.getUniformLocation(program, name),
+    bind,
     draw: () => gl.drawArrays(gl.TRIANGLES, 0, 3),
     dispose() {
+      // WebGL defers deleting a program while it is current.
+      bindProgram(null);
       for (const shader of shaders) gl.deleteShader(shader);
       gl.deleteProgram(program);
       gl.deleteBuffer(buffer);

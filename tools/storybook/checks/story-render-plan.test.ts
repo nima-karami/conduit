@@ -21,6 +21,24 @@ it('rejects an empty exact selection', async () => {
 });
 
 describe('splitting the render', () => {
+  it.each([1, 2, 3, 4])('checks scene shaders once across %i shards without Magenta', (total) => {
+    const scene = 'surfaces-theme-scene--mist';
+    const jobs = renderJobs([
+      ...ids.slice(0, 5),
+      scene,
+      'surfaces-theme-scene--paper',
+      ...ids.slice(5),
+    ]);
+    const assigned = shardNames(total).flatMap((shard) =>
+      shardJobs(jobs, shard).filter(({ checkSceneShaders }) => checkSceneShaders),
+    );
+    expect(assigned).toEqual([{ id: scene, theme: 'liquid-night', checkSceneShaders: true }]);
+  });
+
+  it('rejects a full plan without theme scene stories', () => {
+    expect(() => renderJobs(ids, 'all')).toThrow('needs at least one theme scene story');
+  });
+
   it.each([1, 2, 4])('%i runners visit every story in every theme exactly once', (total) => {
     const jobs = renderJobs(ids);
     const split = shardNames(total).map((shard) => shardJobs(jobs, shard));
@@ -41,7 +59,7 @@ describe('splitting the render', () => {
 });
 
 describe('merging the reports', () => {
-  const plan = { ids: ['a', 'b'], privateIds: ['x.tsx#Hidden'] };
+  const plan = { base: null, ids: ['a', 'b'], privateIds: ['x.tsx#Hidden'] };
   const visits = renderJobs(plan.ids).map(({ id, theme }) => `${id} [${theme}]`);
   const full = { visited: visits.slice(0, -1), renderedComponentIds: [] };
   const rest = { visited: visits.slice(-1), renderedComponentIds: ['x.tsx#Hidden'] };
@@ -52,7 +70,26 @@ describe('merging the reports', () => {
       `${visits.at(-1)} was planned but never visited`,
       'Private component never rendered: x.tsx#Hidden',
     ]);
-    expect(mergeProblems({ ids: [], privateIds: [] }, [])).toEqual([]);
+    expect(mergeProblems({ base: null, ids: [], privateIds: [] }, [])).toEqual([]);
+  });
+
+  it('requires the scene check even when an old report shows every story was visited', () => {
+    const plan = { base: null, ids: ['surfaces-theme-scene--paper'], privateIds: [] };
+    const visited = renderJobs(plan.ids).map(({ id, theme }) => `${id} [${theme}]`);
+    const report = { visited, renderedComponentIds: [] };
+    expect(mergeProblems(plan, [report])).toEqual([
+      'The planned theme scene shader check was not run',
+    ]);
+    expect(mergeProblems(plan, [{ ...report, sceneShadersChecked: false }])).toHaveLength(1);
+    expect(mergeProblems(plan, [{ ...report, sceneShadersChecked: true }])).toEqual([]);
+  });
+
+  it('needs no scene check for a partial plan with no theme scene stories', () => {
+    const plan = { base: 'commit', ids: ['dashboard'], privateIds: [] };
+    const jobs = renderJobs(plan.ids, plan.base);
+    expect(jobs.some(({ checkSceneShaders }) => checkSceneShaders)).toBe(false);
+    const visited = jobs.map(({ id, theme }) => `${id} [${theme}]`);
+    expect(mergeProblems(plan, [{ visited, renderedComponentIds: [] }])).toEqual([]);
   });
 });
 

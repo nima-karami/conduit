@@ -76,6 +76,7 @@ it('a viewer receives what is about their session', async () => {
     'repoDelta',
     'term:size',
     'term:data',
+    'term:attach-complete',
     'term:exit',
     'review:notes',
     'plan:doc',

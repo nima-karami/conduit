@@ -389,6 +389,7 @@ jobs:
           node tools/storybook/checks/render.mjs --plan plan.json --shard "$SHARD" --report "report/${SHARD%/*}.json"
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: storybook-report-${{ strategy.job-index }}
           path: report/

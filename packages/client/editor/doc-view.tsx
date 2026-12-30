@@ -1,3 +1,4 @@
+import { split } from '@conduit/workspace/contracts/machine-id';
 import { isGoldenPath, langFromPath } from '@conduit/workspace/lang';
 import { isHtmlDocPath, mediaKindForPath, pdfKindForPath } from '@conduit/workspace/media-kind';
 import type { FileContentDTO, FileDiffDTO } from '@conduit/workspace/protocol';
@@ -5,6 +6,7 @@ import type { Session } from '@conduit/workspace/types';
 import { planRootFromPath } from '@conduit/workspace/workbench/plan-path';
 import { type ReactNode, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { post } from '../bridge';
+import { FileBarWait } from '../files/file-bar-wait';
 import { getHtmlView, type HtmlView, subscribeHtmlView } from '../html/html-view-store';
 import { HtmlViewer } from '../html/html-viewer';
 import { diffLoad, drawnLoad, fileLoad, leaveLoad } from '../load-times';
@@ -87,6 +89,8 @@ export function DocView({
     doc.kind === 'file' &&
     !isGoldenPath(doc.path) &&
     (file?.language === 'markdown' || (isHtmlDocPath(doc.path) && htmlView === 'preview'));
+  // A plan is read by its own store.
+  const onItsWay = !file && split(doc.path).machine !== null && planRootFromPath(doc.path) === null;
   return (
     <div className={`docpanel${docPage ? ' docpage' : ''}`}>
       {/* Frame 8b / §7.7: the breadcrumb is the doc panel's own top edge, not a fifth stacked
@@ -97,7 +101,9 @@ export function DocView({
           language={file?.language ?? ''}
           activeSession={activeSession}
           onOpenFile={onOpenFile}
-        />
+        >
+          <FileBarWait key={doc.path} path={doc.path} waiting={onItsWay} />
+        </BreadcrumbBar>
       )}
       <div className="docpanel__body">
         <DocBody

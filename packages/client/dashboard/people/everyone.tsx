@@ -1,3 +1,4 @@
+import * as z from '@conduit/protocol/zod-mini';
 import { AtSign as IconAt, LogOut as IconLeave } from 'lucide-react';
 import {
   type KeyboardEvent,
@@ -7,7 +8,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import * as z from 'zod';
 import { EmptyState } from '../../components/empty-state';
 import { PersonMark } from '../../components/person-mark';
 import { IconCheck, IconClose, IconCopy } from '../../icons';

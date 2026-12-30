@@ -1,0 +1,18 @@
+{
+  "cli": "codex",
+  "version": "0.179.0",
+  "cols": 54,
+  "rows": 7,
+  "cursorY": 3,
+  "cursorX": 4,
+  "cursorRowStyles": "....",
+  "lines": [
+    "  Question 2/2 (1 unanswered) · auto-resolves in 1m 00s",
+    "  What should the sample report be called?",
+    "",
+    "  › ",
+    "",
+    "  ⌃j to submit all | ⌃p / ⌃n change question",
+    "  esc to interrupt"
+  ]
+}

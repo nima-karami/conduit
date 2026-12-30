@@ -15,6 +15,7 @@ import { collectRefs, scrollTopToShow, visibleRange } from '@conduit/workspace/g
 import type { CommitNode, GitRef, GraphLayout, HostToWebview } from '@conduit/workspace/protocol';
 import { repoGitFingerprint } from '@conduit/workspace/repo-git';
 import type { RepoInfo } from '@conduit/workspace/repo-scan';
+import { DEFAULT_SETTINGS } from '@conduit/workspace/settings';
 import {
   useCallback,
   useEffect,
@@ -25,6 +26,7 @@ import {
   useState,
 } from 'react';
 import { post, subscribe } from '../bridge';
+import { Divider } from '../components/divider';
 import { EmptyState } from '../components/empty-state';
 import type { OpenMode } from '../editor/docs';
 import { registerFocusTarget } from '../editor/focus-targets';
@@ -97,7 +99,7 @@ const STR = {
   clearSearch: 'Clear search',
   noMatch: 'No commits match',
   filteredCount: (shown: number, total: number) => `${shown} of ${total}`,
-  resizeDetail: 'Resize commit detail (drag, or Up/Down arrows)',
+  resizeDetail: 'Resize commit detail',
   closeDetail: 'Close commit detail',
   repoMenu: 'History repository',
   showingRepo: (name: string) => `Showing history for ${name}`,
@@ -123,7 +125,6 @@ const SEARCH_DEBOUNCE_MS = 250;
 const DETAIL_MIN_H = 140;
 /** Min space kept for the ledger above the detail pane so it can't be dragged shut. */
 const LEDGER_MIN_H = 160;
-const DETAIL_KEY_STEP = 24;
 
 const selectedRowIn = (el: HTMLElement) => el.querySelector<HTMLElement>('.gh__row[tabindex="0"]');
 
@@ -368,49 +369,10 @@ export function GitHistoryView({
     return Math.max(DETAIL_MIN_H, Math.min(splitH - LEDGER_MIN_H, h));
   }, []);
 
-  // Drag the seam: track the pointer against the split's bottom edge. Window-level listeners
-  // (not the handle's) so a fast drag that outruns the 6px strip keeps resizing.
-  const onResizeStart = useCallback(
-    (e: React.PointerEvent) => {
-      e.preventDefault();
-      const split = splitRef.current;
-      if (!split) return;
-      let next = detailH;
-      const onMove = (ev: PointerEvent) => {
-        const rect = split.getBoundingClientRect();
-        next = clampDetailH(rect.bottom - ev.clientY);
-        setDetailH(next);
-      };
-      // Persist on release (not per pointermove); the settings store debounces + flushes.
-      const onUp = () => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        document.body.classList.remove('gh-resizing');
-        update({ historyDetailHeight: next });
-      };
-      document.body.classList.add('gh-resizing');
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-    },
-    [clampDetailH, detailH, update],
-  );
-
-  const onResizeKey = useCallback(
-    (e: React.KeyboardEvent) => {
-      // Up grows the detail pane (seam moves up), Down shrinks it — matching the drag.
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        const delta = e.key === 'ArrowUp' ? DETAIL_KEY_STEP : -DETAIL_KEY_STEP;
-        setDetailH((h) => {
-          const next = clampDetailH(h + delta);
-          // Persist each keyboard step the same as a drag release (debounced by the store).
-          update({ historyDetailHeight: next });
-          return next;
-        });
-      }
-    },
-    [clampDetailH, update],
-  );
+  const detailRange = () => ({
+    least: DETAIL_MIN_H,
+    most: Math.max(DETAIL_MIN_H, (splitRef.current?.clientHeight ?? 0) - LEDGER_MIN_H),
+  });
 
   // Refs present in the loaded set drive the filter control. Computed off the FULL set so a
   // ref filtered out of view is still listed (the user can switch to it).
@@ -817,17 +779,15 @@ export function GitHistoryView({
           )}
           {selectedCommit && (
             <>
-              <div
-                className="gh__resizer"
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label={STR.resizeDetail}
-                aria-valuenow={Math.round(clampDetailH(detailH))}
-                aria-valuemin={DETAIL_MIN_H}
-                title={STR.resizeDetail}
-                tabIndex={0}
-                onPointerDown={onResizeStart}
-                onKeyDown={onResizeKey}
+              <Divider
+                className="gh__divider"
+                label={STR.resizeDetail}
+                grows="up"
+                value={clampDetailH(detailH)}
+                standard={DEFAULT_SETTINGS.historyDetailHeight}
+                range={detailRange}
+                onChange={setDetailH}
+                onCommit={(height) => update({ historyDetailHeight: height })}
               />
               {/* Clamp at render so a height restored from settings (or a shrunk window) always
                 fits the current split — the upper bound is only known at runtime (splitH). */}

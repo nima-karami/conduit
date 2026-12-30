@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@conduit/protocol/zod-mini';
 import {
   ATTACHMENT_ITEMS,
   ATTACHMENT_PART_BYTES,
@@ -21,40 +21,42 @@ export const personMailRequest = z
     session: sessionId,
     expiresAt: time,
     send: personMessageSend,
-    parts: z.array(attachmentPart).max(ATTACHMENT_PARTS + ATTACHMENT_ITEMS - 1),
+    parts: z.array(attachmentPart).check(z.maxLength(ATTACHMENT_PARTS + ATTACHMENT_ITEMS - 1)),
   })
-  .refine(({ send, parts, expiresAt }) => {
-    if (!send.attachments) return parts.length === 0;
-    if (send.attachments.expiresAt !== expiresAt) return false;
-    const files = new Map(send.attachments.files.map((file) => [file.id, file]));
-    const count = send.attachments.files.reduce((total, file) => total + file.parts, 0);
-    const totalBytes = send.attachments.files.reduce((sum, file) => sum + file.size, 0);
-    if (parts.length !== count) return false;
-    const seen = new Set<string>();
-    for (const part of parts) {
-      const slot = `${part.file}/${part.index}`;
-      const file = files.get(part.file);
-      if (
-        !file ||
-        part.index >= file.parts ||
-        part.message !== send.message ||
-        part.expiresAt !== expiresAt ||
-        (part.totalBytes !== undefined && part.totalBytes !== totalBytes) ||
-        seen.has(slot)
-      )
-        return false;
-      const length = Math.min(
-        ATTACHMENT_PART_BYTES,
-        file.size - part.index * ATTACHMENT_PART_BYTES,
-      );
-      const decoded =
-        (part.data.length / 4) * 3 -
-        (part.data.endsWith('==') ? 2 : part.data.endsWith('=') ? 1 : 0);
-      if (length !== decoded) return false;
-      seen.add(slot);
-    }
-    return true;
-  });
+  .check(
+    z.refine(({ send, parts, expiresAt }) => {
+      if (!send.attachments) return parts.length === 0;
+      if (send.attachments.expiresAt !== expiresAt) return false;
+      const files = new Map(send.attachments.files.map((file) => [file.id, file]));
+      const count = send.attachments.files.reduce((total, file) => total + file.parts, 0);
+      const totalBytes = send.attachments.files.reduce((sum, file) => sum + file.size, 0);
+      if (parts.length !== count) return false;
+      const seen = new Set<string>();
+      for (const part of parts) {
+        const slot = `${part.file}/${part.index}`;
+        const file = files.get(part.file);
+        if (
+          !file ||
+          part.index >= file.parts ||
+          part.message !== send.message ||
+          part.expiresAt !== expiresAt ||
+          (part.totalBytes !== undefined && part.totalBytes !== totalBytes) ||
+          seen.has(slot)
+        )
+          return false;
+        const length = Math.min(
+          ATTACHMENT_PART_BYTES,
+          file.size - part.index * ATTACHMENT_PART_BYTES,
+        );
+        const decoded =
+          (part.data.length / 4) * 3 -
+          (part.data.endsWith('==') ? 2 : part.data.endsWith('=') ? 1 : 0);
+        if (length !== decoded) return false;
+        seen.add(slot);
+      }
+      return true;
+    }),
+  );
 export type PersonMailRequest = z.infer<typeof personMailRequest>;
 
 /** The same part keeps its envelope ID across a retry of the whole message. */

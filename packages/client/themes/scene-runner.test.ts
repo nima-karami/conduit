@@ -14,6 +14,7 @@ function setup({ renderer = 'ANGLE (NVIDIA GeForce)', webgl = true, factoryError
     resize: vi.fn((w: number, h: number) => void sizes.push([w, h])),
     draw: vi.fn((seconds: number) => void drawn.push(seconds)),
     update: vi.fn(),
+    settled: vi.fn(() => true),
     dispose: vi.fn(),
   };
   const factory = vi.fn<SceneFactory>(() => {
@@ -126,13 +127,15 @@ describe('frames', () => {
     expect(t.drawn.length).toBe(3);
   });
 
-  it('holds its time while still', () => {
+  it("shows the scene's chosen moment while still, and goes on from where it was", () => {
     const t = setup();
     t.start();
     run(1000);
     t.send({ type: 'state', state: { options: {}, still: true } });
     run(5000);
-    const held = t.drawn.at(-1) as number;
+    expect(t.drawn.at(-1)).toBe(0);
+    const held = t.drawn.at(-2) as number;
+    expect(held).toBeGreaterThan(0.9);
     t.send({ type: 'state', state });
     run(0);
     run(30);
@@ -188,6 +191,39 @@ describe('visible but unfocused', () => {
     expect(t.scene.update).toHaveBeenLastCalledWith({ options: { colour: 'ember' }, still: true });
   });
 
+  it('restores animated state when focus returns after a background switch', () => {
+    const t = start();
+    const next = { options: { background: 'mist', colour: 'dusk' }, still: false };
+    t.send({ type: 'state', state: next });
+    run(100);
+    expect(t.drawn).toEqual([0, 0]);
+    expect(t.scene.update).toHaveBeenLastCalledWith({ ...next, still: true });
+
+    t.send(focused);
+    run(100);
+    expect(t.scene.update).toHaveBeenLastCalledWith(next);
+    expect(t.drawn.at(-1)).toBeGreaterThan(0);
+  });
+
+  it('draws a hidden background change whole before resuming animation', () => {
+    const t = setup();
+    t.start();
+    run(100);
+    const before = t.scene.draw.mock.calls.length;
+    t.send(hidden);
+    const next = { options: { background: 'mist', colour: 'dusk' }, still: false };
+    t.send({ type: 'state', state: next });
+    run(100);
+    expect(t.scene.draw).toHaveBeenCalledTimes(before);
+    t.send(focused);
+    run(0);
+    const calls = t.scene.update.mock.invocationCallOrder;
+    const firstVisible = t.scene.draw.mock.invocationCallOrder[before];
+    expect(t.scene.update.mock.calls.slice(-2)).toEqual([[{ ...next, still: true }], [next]]);
+    expect(calls.at(-2)).toBeLessThan(firstVisible);
+    expect(calls.at(-1)).toBeGreaterThan(firstVisible);
+  });
+
   it('finishes a change that had no frame yet when the focus left', () => {
     const t = setup();
     t.start();
@@ -198,6 +234,19 @@ describe('visible but unfocused', () => {
     run(10_000);
     expect(t.drawn.length).toBe(count + 1);
     expect(t.scene.update).toHaveBeenLastCalledWith({ options: { colour: 'ember' }, still: true });
+  });
+
+  it('finishes what a scene was in the middle of', () => {
+    const t = setup();
+    t.start();
+    run(100);
+    const count = t.drawn.length;
+    t.scene.settled.mockReturnValue(false);
+    t.send(unfocused);
+    t.scene.settled.mockReturnValue(true);
+    run(10_000);
+    expect(t.drawn.length).toBe(count + 1);
+    expect(t.scene.update).toHaveBeenLastCalledWith({ options: {}, still: true });
   });
 
   it('keeps its picture when nothing is new', () => {

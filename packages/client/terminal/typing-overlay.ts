@@ -1,8 +1,12 @@
-import { type InputBoxPrompt, inputBoxTop } from '@conduit/workspace/input-box-rows';
+import {
+  cursorInInputBox,
+  hasBlockingScreen,
+  type InputBoxPrompt,
+} from '@conduit/workspace/input-box-rows';
 import type { IBufferCell, Terminal } from '@xterm/xterm';
 import type { TerminalEvent } from '../host/remote-session';
 import { cursorLine, rowViews } from './terminal-line';
-import { createTypingPrediction, type PredictedLine } from './typing-prediction';
+import { createTypingPrediction, type Line, type PredictedLine } from './typing-prediction';
 
 const ANSI = [
   'black',
@@ -51,9 +55,9 @@ function createOverlay(term: Terminal, screen: HTMLElement) {
     cut = [];
   }
   return {
-    draw(line: PredictedLine | null) {
+    draw(line: PredictedLine | null, viewportY: number) {
       const buf = term.buffer.active;
-      const y = line ? line.row - buf.viewportY : -1;
+      const y = line ? line.row - viewportY : -1;
       const source = line && buf.getLine(line.row);
       const width = screen.clientWidth / term.cols;
       const height = screen.clientHeight / term.rows;
@@ -111,7 +115,8 @@ function createOverlay(term: Terminal, screen: HTMLElement) {
 
 /**
  * Shows what is typed to another machine at once instead of a round trip later. Nothing is written
- * to the terminal: its buffer holds only what the machine sent. Call after `term.open`.
+ * to the terminal: its buffer holds only what the machine sent. Call after `term.open`, and only for
+ * a terminal of another machine: it looks at every picture.
  */
 export function bindTypingOverlay(
   term: Terminal,
@@ -123,53 +128,82 @@ export function bindTypingOverlay(
   const typing = createTypingPrediction();
   const overlay = createOverlay(term, screen);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  function update() {
-    overlay.draw(typing.predicted());
+  /**
+   * The line in the picture on screen. The buffer can be ahead of it, by a frame or for as long as a program holds
+   * its redraw back (mode 2026); what is drawn over the picture has to change with the picture.
+   */
+  let line: Line | null = null;
+  let viewportY = 0;
+  function look() {
+    const { cols, rows } = term;
+    const input = prompt();
+    const at = rows < (input?.row?.minPredictionRows ?? 0) ? null : cursorLine(term);
+    viewportY = term.buffer.active.viewportY;
+    if (!at) {
+      line = null;
+      return;
+    }
+    const rowAt = rowViews(term);
+    const agentBox = cursorInInputBox(rowAt, at, { cols, rows, prompt: input });
+    line =
+      agentBox || !hasBlockingScreen(rowAt, viewportY, viewportY + rows, input?.blocking)
+        ? { ...at, agentBox }
+        : null;
+  }
+  function update(now = performance.now()) {
+    overlay.draw(typing.predicted(), viewportY);
     clearTimeout(timer);
     // A wrong guess must go even if the program draws nothing more.
-    const due = typing.due();
-    timer = due === null ? undefined : setTimeout(check, Math.max(0, due - performance.now()) + 1);
+    const due = typing.due(now);
+    timer = due === null ? undefined : setTimeout(check, due - now + 1);
   }
+  /** One reading of the clock for both: what falls due between two would be settled by neither. */
   function check() {
-    const line = cursorLine(term);
-    if (line) typing.check(line, performance.now());
-    update();
+    const now = performance.now();
+    if (line) typing.check(line, now);
+    update(now);
+  }
+  function rendered() {
+    look();
+    if (!line) return repainted();
+    if (typing.waiting()) check();
   }
   function reset() {
     typing.reset();
     update();
   }
+  function repainted() {
+    typing.repainted();
+    line = null;
+    update();
+  }
   const off = events((event) => {
     switch (event.t) {
-      case 'typing': {
-        const line = cursorLine(term);
-        if (!line) return;
-        const { cols, rows } = term;
-        const box = inputBoxTop(rowViews(term), line.row, { cols, rows, prompt: prompt() });
-        typing.typed(event.data, event.seq, line, box !== null);
-        return update();
-      }
-      case 'typed': {
-        const line = cursorLine(term);
-        if (line) typing.handled(event.seq, line, performance.now());
-        return update();
-      }
+      case 'typing':
+        typing.typed(event.data, event.seq, line);
+        // Not `update`: it replaces the timer of what is due by now.
+        return check();
+      case 'typed':
+        typing.handled(event.seq, line, performance.now());
+        return check();
       case 'control':
         return event.you ? undefined : reset();
       case 'unsent':
       case 'refused':
       case 'ended':
-      case 'snapshot':
         return reset();
+      case 'snapshot':
+        return repainted();
     }
   });
-  const subscriptions = [
-    term.onWriteParsed(() => typing.waiting() && check()),
-    term.onRender(() => typing.waiting() && overlay.draw(typing.predicted())),
-    term.onResize(reset),
-  ];
+  look();
+  const subscriptions = [term.onRender(rendered), term.onResize(repainted)];
+  // Another font size moves every cell, and xterm may not draw for a while.
+  const sizes = new ResizeObserver(() => update());
+  sizes.observe(screen);
   return () => {
     off();
+    sizes.disconnect();
     clearTimeout(timer);
     for (const subscription of subscriptions) subscription.dispose();
     overlay.dispose();

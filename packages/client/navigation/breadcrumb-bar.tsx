@@ -13,6 +13,7 @@ import type { typescript as monacoTs } from 'monaco-editor';
 import * as monaco from 'monaco-editor';
 import {
   Fragment,
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -54,6 +55,8 @@ const LSP_SYMBOLS_SETTLE_MS = 500;
 let symbolsSeq = 0;
 
 interface BreadcrumbBarProps {
+  /** What the bar holds besides its path. */
+  children?: ReactNode;
   /** Absolute path of the currently open file. */
   filePath: string;
   /** Language id of the file (from FileContentDTO). */
@@ -79,6 +82,7 @@ export function BreadcrumbBar({
   language,
   activeSession,
   onOpenFile,
+  children,
 }: BreadcrumbBarProps) {
   const group = useEditorGroup();
   const rootCwd = activeSession ? activeCwd(activeSession) : '';
@@ -392,6 +396,9 @@ export function BreadcrumbBar({
             </button>
           </Fragment>
         ))}
+
+      {/* After the segments: the folding measures the first child. */}
+      {children}
 
       {menu && <ContextMenu menu={menu} onClose={() => closeMenu(menu)} />}
     </div>
