@@ -117,7 +117,11 @@ await runScenario(
     await waitBellAttention(page, 1, 'approval appears in the bell');
     await page.locator('.needs-bell').click();
     const focusIn = (sel) => page.evaluate((s) => !!document.activeElement?.closest(s), sel);
-    await page.locator('.needs-dialog .attention-row__open[data-attention-kind="ask"]').click();
+    await page
+      .locator('.needs-dialog')
+      .getByRole('option', { name: /^Approve,.*fake-1/ })
+      .click();
+    await page.getByRole('button', { name: 'Show approval card', exact: true }).click();
     assert(await until(() => focusIn('.askcard'), 5_000), 'the bell did not focus the card');
     await page.keyboard.press('Escape');
     assert(

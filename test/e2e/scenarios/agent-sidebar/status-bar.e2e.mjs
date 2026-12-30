@@ -254,7 +254,11 @@ await runScenario(
     await waitRowState(page, A.sessionId, 'Needs you', 'a pending ask on its caller');
     assert((await rowState(page, D)) === 'Done', `D left Done: ${await rowState(page, D)}`);
     await openNeedsYou(page);
-    await page.locator('.needs-dialog .attention-row__open[data-attention-kind="ask"]').click();
+    await page
+      .locator('.needs-dialog')
+      .getByRole('option', { name: /^Approve,.*fake-1/ })
+      .click();
+    await page.getByRole('button', { name: 'Show approval card', exact: true }).click();
     assert(
       await until(() => page.evaluate(() => !!document.activeElement?.closest('.askcard')), 5_000),
       'the footer did not focus the approval card',
