@@ -9,6 +9,14 @@ const meta = {
   component: RepoHead,
   title: 'Components/Review/RepoHead',
   parameters: { layout: 'centered' },
+  // A size container takes no width from its content.
+  decorators: [
+    (Story) => (
+      <div style={{ width: 320 }}>
+        <Story />
+      </div>
+    ),
+  ],
   args: {
     head: {
       repo: reviewRepo,

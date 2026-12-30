@@ -205,7 +205,7 @@ runScenario('split-editor-focus-views', async ({ page, log }) => {
     .waitFor({ timeout: 5000 });
   await page.keyboard.press('Control+Shift+P');
   await page.locator('.palette__input').waitFor({ state: 'visible', timeout: 5000 });
-  await page.locator('.palette__input').fill('>Focus Left Editor Group');
+  await page.locator('.palette__input').fill('Focus Left Editor Group');
   await page
     .locator('.palette__title', { hasText: /^Focus Left Editor Group$/ })
     .waitFor({ timeout: 5000 });

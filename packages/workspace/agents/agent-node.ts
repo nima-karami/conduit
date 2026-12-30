@@ -12,6 +12,7 @@ export type AgentNode = Pick<
       | 'attentionReason'
       | 'stuckReason'
       | 'completions'
+      | 'seenCompletions'
       | 'statusText'
       | 'blockedStatusText'
       | 'finishedMessage'

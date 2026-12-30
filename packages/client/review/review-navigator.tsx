@@ -1,11 +1,13 @@
 import { plural } from '@conduit/ui/count';
 import { folderKey } from '@conduit/workspace/folder-key';
 import type { ChangeDTO, RepoChanges } from '@conduit/workspace/protocol';
-import { useRef, useState } from 'react';
-import { ContextMenu, type MenuState } from '../components/context-menu';
+import { Funnel } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { EmptyState } from '../components/empty-state';
-import { IconMore, IconRefresh } from '../icons';
+import { useMenuButton } from '../components/menu-button';
+import { IconMore, IconReview } from '../icons';
 import { Waiting } from '../loading/loading';
+import { inHead } from '../shell/in-head';
 import {
   type BulkScope,
   buildBulkMenuItems,
@@ -13,9 +15,8 @@ import {
 } from '../source-control/changes-actions';
 import { gitErrorText } from '../source-control/git-error-text';
 import type { GitActionIntent } from '../source-control/git-intent';
-import { HeaderDiffstat, headerStat, headerStatText } from '../source-control/lines-pending';
-import { triggerMenu } from '../workbench/menu-position';
-import { menuToggleIntent } from '../workbench/menu-toggle';
+import { HeaderTotals, headerStat } from '../source-control/lines-pending';
+import { rowActionIcon } from '../source-control/row-action-icons';
 import { reviewSourceLabel } from './review-commit';
 import { type NavBlock, type NavSection, ReviewFileNav } from './review-file-nav';
 import type { ReviewNavGroup, ReviewNavModel } from './review-nav-store';
@@ -31,6 +32,7 @@ import type { ReviewScope } from './review-scope';
 
 const STR = {
   filter: 'Filter files',
+  review: 'Review changes',
   refresh: 'Refresh changes',
   gitActions: 'Git actions',
   noMatch: 'No files match',
@@ -38,7 +40,7 @@ const STR = {
   loading: 'Loading…',
   retry: 'Retry',
   staged: 'Staged',
-  changes: 'Changes',
+  changes: 'Not staged',
   perRepoFirst: 'Pick one repo first',
 };
 
@@ -128,6 +130,9 @@ export function ReviewNavigator({
   onAction,
   onRefresh,
   onReviewScope,
+  headSlot,
+  reviewTitle = STR.review,
+  onCloseReview,
 }: {
   model: ReviewNavModel | null;
   repoChanges: readonly RepoChanges[] | undefined;
@@ -135,10 +140,18 @@ export function ReviewNavigator({
   onRefresh?: () => void;
   /** Keeps the review's repo (spec 2026-09-23-mf-review §2.1 S2). */
   onReviewScope: (scope: ReviewScope, repoRoot?: string) => void;
+  /** The panel's title row, which holds the summary and the controls (`inHead`). */
+  headSlot?: HTMLElement | null;
+  reviewTitle?: string;
+  onCloseReview?: () => void;
 }) {
-  const [bulkMenu, setBulkMenu] = useState<MenuState | null>(null);
-  const kebabRef = useRef<HTMLButtonElement | null>(null);
-  const wasOpenRef = useRef(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLInputElement>(null);
+  // A filter that is already narrowing the list is never out of sight.
+  const filterShown = model !== null && (filterOpen || model.filter !== '');
+  useLayoutEffect(() => {
+    if (filterOpen) filterRef.current?.focus();
+  }, [filterOpen]);
 
   const source = model?.source;
   const working = source === undefined || source.kind === 'working';
@@ -151,67 +164,68 @@ export function ReviewNavigator({
   );
   const linesPending = files.some((f) => linesPendingRoots.has(folderKey(f.repoRoot)));
 
-  const openBulkMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (menuToggleIntent(wasOpenRef.current) === 'close') {
-      setBulkMenu(null);
-      return;
-    }
-    if (model === null) return;
-    const placement = triggerMenu(e.currentTarget.getBoundingClientRect());
+  const gitMenu = useMenuButton(() => {
+    if (model === null) return [];
     const { scope, staged, unstaged } = bulkScope(model, repoChanges ?? []);
-    const items = buildBulkMenuItems(staged, unstaged, onAction, () => setBulkMenu(null), scope);
-    setBulkMenu({ ...placement, items });
-  };
+    const bulk = buildBulkMenuItems(staged, unstaged, onAction, () => {}, scope);
+    return onRefresh
+      ? [...bulk, { label: STR.refresh, separatorBefore: true, onClick: onRefresh }]
+      : bulk;
+  });
 
   const count = model?.groups
     ? `${plural(files.length, 'change')} · ${plural(model.groups.length, 'repo')}`
     : plural(files.length, working ? 'change' : 'file');
   const stat = headerStat(linesPending, totalAdd, totalDel);
-  const statText = headerStatText(stat);
 
-  const header = (
+  const header = inHead(
+    headSlot,
     <div className="changes__header">
-      <span
-        className="changes__header-summary"
-        title={files.length === 0 ? undefined : statText ? `${count} ${statText}` : count}
-      >
-        {/* With no files the list below says so. */}
-        {files.length > 0 && (
-          <>
-            <span className="changes__header-count">{count}</span>
-            <HeaderDiffstat stat={stat} />
-          </>
+      {/* With no files the list below says so. */}
+      {files.length > 0 ? (
+        <HeaderTotals words={count} stat={stat} />
+      ) : (
+        <span className="changes__header-summary" />
+      )}
+      <span className="changes__tools">
+        <button
+          type="button"
+          className="iconbtn iconbtn--sm changes__filter"
+          title={STR.filter}
+          aria-label={STR.filter}
+          aria-pressed={filterShown}
+          disabled={model === null}
+          onClick={() => {
+            if (filterShown) model?.onFilter('');
+            setFilterOpen(!filterShown);
+          }}
+        >
+          <Funnel size={14} aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="iconbtn iconbtn--sm changes__review"
+          title={reviewTitle}
+          aria-label={STR.review}
+          aria-pressed
+          onClick={onCloseReview}
+        >
+          <IconReview size={15} />
+        </button>
+        {model !== null && working && (
+          <button
+            {...gitMenu.pressed}
+            type="button"
+            className="iconbtn iconbtn--sm changes__kebab"
+            title={STR.gitActions}
+            aria-label={STR.gitActions}
+          >
+            <IconMore size={15} />
+          </button>
         )}
       </span>
-      {model !== null && working && onRefresh && (
-        <button
-          type="button"
-          className="iconbtn iconbtn--sm changes__refresh"
-          title={STR.refresh}
-          aria-label={STR.refresh}
-          onClick={onRefresh}
-        >
-          <IconRefresh size={14} />
-        </button>
-      )}
-      {model !== null && working && (
-        <button
-          ref={kebabRef}
-          type="button"
-          className="iconbtn iconbtn--sm changes__kebab"
-          title={STR.gitActions}
-          aria-label={STR.gitActions}
-          aria-haspopup="menu"
-          aria-expanded={bulkMenu !== null}
-          onMouseDown={() => {
-            wasOpenRef.current = bulkMenu !== null;
-          }}
-          onClick={openBulkMenu}
-        >
-          <IconMore size={15} />
-        </button>
-      )}
-    </div>
+      {gitMenu.menu}
+    </div>,
   );
 
   if (model === null)
@@ -232,29 +246,32 @@ export function ReviewNavigator({
     <div className="rnav">
       {header}
       {!working && <div className="rnav__caption">{reviewSourceLabel(source)}</div>}
-      <div className="review__filter">
-        <input
-          className="review__filterinput"
-          type="text"
-          placeholder={STR.filter}
-          aria-label={STR.filter}
-          value={model.filter}
-          onChange={(e) => model.onFilter(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape' || model.filter === '') return;
-            // Clearing the field IS this Esc; stop it before Review's chain reads it as
-            // "close search / close Review".
-            e.preventDefault();
-            e.stopPropagation();
-            model.onFilter('');
-          }}
-        />
-        {filtering && (
-          <span className="review__filtercount" aria-live="polite">
-            {files.length} of {model.totalCount}
-          </span>
-        )}
-      </div>
+      {filterShown && (
+        <div className="review__filter">
+          <input
+            ref={filterRef}
+            className="review__filterinput"
+            type="text"
+            placeholder={STR.filter}
+            aria-label={STR.filter}
+            value={model.filter}
+            onChange={(e) => model.onFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || model.filter === '') return;
+              // Clearing the field IS this Esc; stop it before Review's chain reads it as
+              // "close search / close Review".
+              e.preventDefault();
+              e.stopPropagation();
+              model.onFilter('');
+            }}
+          />
+          {filtering && (
+            <span className="review__filtercount" aria-live="polite">
+              {files.length} of {model.totalCount}
+            </span>
+          )}
+        </div>
+      )}
       {files.length === 0 ? (
         !filtering ? (
           // A commit or comparison says why it lists nothing in Review itself.
@@ -281,9 +298,6 @@ export function ReviewNavigator({
           linesPendingRoots={linesPendingRoots}
           showReviewed={source?.kind !== 'patch'}
         />
-      )}
-      {bulkMenu && (
-        <ContextMenu menu={bulkMenu} onClose={() => setBulkMenu(null)} triggerRef={kebabRef} />
       )}
     </div>
   );

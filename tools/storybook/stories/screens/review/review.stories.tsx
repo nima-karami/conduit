@@ -26,13 +26,7 @@ export const Populated = screenStory('review/populated', {
 
 export const NothingToReview = screenStory('review/nothing-to-review', {
   host: reviewHost('empty'),
-  open: [
-    // A clean tree has no Review button; the shortcut still opens it.
-    async (page) => {
-      await userEvent.click(await within(page).findByRole('button', { name: /^Changes(,|$)/ }));
-      await userEvent.keyboard('{Control>}{Shift>}R{/Shift}{/Control}');
-    },
-  ],
+  open: [openWorkingReview],
   settled: '.review__scroll .emptystate--pane:not([role="status"])',
 });
 
@@ -58,9 +52,7 @@ export const Loading = screenStory('review/loading', {
       await userEvent.click(
         await ui.findByRole('button', { name: /Search sessions, agents, files$/ }),
       );
-      const palette = await ui.findByPlaceholderText(
-        'Search files & sessions, or type > for commands…',
-      );
+      const palette = await ui.findByRole('combobox', { name: 'Search' });
       await userEvent.type(palette, '>View commit history');
       const command = await ui.findByText(
         (_, element) =>

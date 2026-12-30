@@ -34,8 +34,24 @@ beforeEach(() => {
   close.mockClear();
 });
 afterEach(() => unmount());
-async function show(status: 'signed-out' | 'online', tab: 'mcp' | 'library') {
-  const store = { ...createSignedOutNetwork(), status: () => status };
+type Status = 'loading' | 'signed-out' | 'online';
+let become = async (_: Status) => {};
+async function show(first: Status, tab: 'permissions' | 'library') {
+  let status = first;
+  const heard = new Set<() => void>();
+  const store = {
+    ...createSignedOutNetwork(),
+    status: () => status,
+    subscribe: (hear: () => void) => {
+      heard.add(hear);
+      return () => heard.delete(hear);
+    },
+  };
+  become = (next) =>
+    act(async () => {
+      status = next;
+      for (const hear of heard) hear();
+    });
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   unmount = async () => {
@@ -52,7 +68,7 @@ async function show(status: 'signed-out' | 'online', tab: 'mcp' | 'library') {
             <SettingsPage
               agents={[]}
               initialTab={tab}
-              initialMcpTab="roles"
+              initialPermissionsTab="roles"
               onClose={close}
               onSetChangesView={() => {}}
               signOut={() => {}}
@@ -70,7 +86,7 @@ const press = (name: string) =>
 const folders = () => document.querySelector('[aria-label="Local folders"]');
 
 it('opens the Library page from Roles, and asks first when there is an edit to lose', async () => {
-  await show('online', 'mcp');
+  await show('online', 'permissions');
   await press('Edit');
   await press('Open Library');
   expect(go).not.toHaveBeenCalled();
@@ -79,10 +95,9 @@ it('opens the Library page from Roles, and asks first when there is an edit to l
   expect(go).toHaveBeenCalledWith({ view: 'dashboard', section: 'library' });
 });
 
-it('signed in, the Library tab leads to the Dashboard', async () => {
+it('signed in, a way to the Library page leads to the Dashboard at once', async () => {
   await show('online', 'library');
   expect(folders()).toBeNull();
-  await press('Open Library');
   expect(close).toHaveBeenCalledTimes(1);
   expect(go).toHaveBeenCalledWith({ view: 'dashboard', section: 'library' });
 });
@@ -92,10 +107,11 @@ it('signed out, the Library tab has the folders of this computer', async () => {
   await show('signed-out', 'library');
   await vi.waitFor(() => expect(folders()).not.toBeNull());
   expect(document.body.textContent).not.toContain('Open Library');
+  expect(document.querySelector('.settings__navitem--active')?.textContent).toBe('Library');
 });
 
 it('signed out, Roles leads to the folders of this computer', async () => {
-  await show('signed-out', 'mcp');
+  await show('signed-out', 'permissions');
   await press('Edit');
   await press('Open Library');
   expect(folders()).toBeNull();
@@ -103,4 +119,20 @@ it('signed out, Roles leads to the folders of this computer', async () => {
   await vi.waitFor(() => expect(folders()).not.toBeNull());
   expect(close).not.toHaveBeenCalled();
   expect(go).not.toHaveBeenCalled();
+});
+
+it.each(['a link', 'Roles'])('waits for the sign-in to be known before %s leaves', async (from) => {
+  await show('loading', from === 'Roles' ? 'permissions' : 'library');
+  if (from === 'Roles') await press('Open Library');
+  expect(close).not.toHaveBeenCalled();
+  await become('signed-out');
+  await vi.waitFor(() => expect(folders()).not.toBeNull());
+  expect(go).not.toHaveBeenCalled();
+});
+
+it('leaves for the Dashboard once the sign-in turns out to be there', async () => {
+  await show('loading', 'library');
+  await become('online');
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(go).toHaveBeenCalledWith({ view: 'dashboard', section: 'library' });
 });

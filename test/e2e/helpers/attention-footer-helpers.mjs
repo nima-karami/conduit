@@ -244,7 +244,9 @@ export async function waitBellAttention(page, count, what, ms = 10_000) {
 export async function attentionRow(page, reason) {
   const bell = page.locator(BELL);
   if ((await bell.getAttribute('aria-expanded')) !== 'true') await bell.click();
-  const row = page.locator('.needs-dialog button[data-attention-kind]').filter({ hasText: reason });
+  const row = page
+    .locator('.needs-dialog button[data-attention-kind]')
+    .and(page.getByRole('button', { name: reason }));
   await row.first().waitFor({ state: 'visible', timeout: 10_000 });
   return row.first();
 }

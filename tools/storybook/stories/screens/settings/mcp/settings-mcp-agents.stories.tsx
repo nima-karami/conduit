@@ -11,12 +11,12 @@ import { screenStory } from '../../../../lib/screen-story';
 
 const meta = {
   component: App,
-  title: 'Screens/Settings MCP agents',
+  title: 'Screens/Settings permissions agents',
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof App>;
 export default meta;
 
-const agents = openSettings('MCP', 'Agents');
+const agents = openSettings('Permissions', 'Agents');
 const host = settingsHost({ bridge: mcpBridge });
 
 async function selectAgent(page: HTMLElement) {

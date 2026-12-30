@@ -36,6 +36,7 @@ export const WORKBENCH_REPLIES = {
   'review:setNotes': 'review:writeResult',
   'review:setMark': 'review:writeResult',
   'mcp:compose': 'mcp:sent',
+  'mcp:markAllRead': 'mcp:markAllReadResult',
   'mcp:thread:get': 'mcp:thread',
   'mcp:attachment:get': 'mcp:attachment',
   'mcp:requestAnswer': 'mcp:requestResult',

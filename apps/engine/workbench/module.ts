@@ -31,12 +31,14 @@ import { openWorkbenchChannel } from './channel';
 import { type ConfigDeps, createConfigService } from './config/config-service';
 import { createLinksReplaced } from './config/links-replaced';
 import { describePaths } from './describe-paths';
+import { createTerminalSearch, type TerminalHistory } from './find/find-terminals';
 import { createFolderRunner, type FolderRunner } from './folders/folder-runner';
 import { createFolderService, OWNER } from './folders/folder-service';
 import { createRecentFolders } from './folders/recent-folders';
 import { createHost, type HostDeps, type WorkbenchClient } from './host';
 import { createInspection } from './inspection';
 import type { LibraryFor } from './library-part';
+import type { MarkHandler } from './marks-part';
 import { createOutbox } from './outbox';
 import { parsed } from './part';
 import type { PersonMessageHandler } from './person-message-part';
@@ -80,6 +82,7 @@ export interface WorkbenchDeps {
   trash(path: string): Promise<void>;
   suspect(session: string, folder: string): void;
   terminalFacts?: HostDeps['terminalFacts'];
+  terminalHistory?: TerminalHistory;
   run?: SessionEditsDeps['run'];
   timers?: TimersDeps;
   editSession: SessionEditsDeps['editSession'];
@@ -89,6 +92,7 @@ export interface WorkbenchDeps {
   mcpState: { read(): McpUiState; answer: RequestService['answerFromDevice'] } | null;
   viewers?: HostDeps['viewers'];
   personMessage?: PersonMessageHandler;
+  marks?: MarkHandler;
   permissions: PermissionPort;
   config: ConfigDeps;
   /** Null where this engine can't join a network. */
@@ -217,7 +221,26 @@ export function createWorkbenchModule(d: WorkbenchDeps): WorkbenchModule {
       terminalAttachmentRoot(path.join(d.userData, 'workbench'), true),
       () => d.log.warn('terminal', 'Could not remove a staged image'),
     );
-  const host = createHost({ ...d, moves, folders, tokens, config, links, shown, attachments });
+  const history = d.terminalHistory;
+  const terminals = history && {
+    history,
+    search: createTerminalSearch({
+      entry: path.join(d.serverDir, 'terminal-lines-worker.js'),
+      failed: () => d.log.warn('find', 'The search of terminals stopped'),
+    }),
+  };
+  history?.onForgotten((session) => terminals?.search.forget(session));
+  const host = createHost({
+    ...d,
+    moves,
+    folders,
+    tokens,
+    config,
+    links,
+    shown,
+    attachments,
+    terminals,
+  });
   const previewRoot = (token: string) => tokens.rootOf(token, host.sessionRoots());
   const resolve = createResources({
     ...d,

@@ -69,6 +69,18 @@ export const IconRotate = glyph(
   </>,
 );
 export const IconChevron = glyph('chevron', <path d="M6 4l4 4-4 4" />);
+export const IconList = glyph(
+  'list',
+  <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" />,
+);
+export const IconRobot = glyph(
+  'robot',
+  <path d="M4 5.5h8a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM8 5.5V3M6.2 8.5V10M9.8 8.5V10" />,
+);
+export const IconCloudOff = glyph(
+  'cloud-off',
+  <path d="M2.5 2.5l11 11M5 5.5A3 3 0 0 0 5 12h6M13 11a2.5 2.5 0 0 0-1.5-4.5A3.8 3.8 0 0 0 7.5 4" />,
+);
 export const IconChevronDown = glyph('chevron-down', <path d="M4 6l4 4 4-4" />);
 export const IconFolder = glyph(
   'folder',

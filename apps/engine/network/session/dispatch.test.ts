@@ -32,3 +32,22 @@ it('carries no call for the saved Library copy: it is for this computer’s own 
   expect(rpc('library.status')).not.toBeNull();
   for (const call of ['library.copy', 'library.copyFile']) expect(() => rpc(call)).toThrow();
 });
+
+const marks = [
+  { type: 'mcp:markRead', messageIds: ['m'] },
+  { type: 'mcp:markAllRead', requestId: 1, upTo: '2026-12-28T10:00:00.000Z' },
+  { type: 'mcp:dismissItems', itemIds: ['i'] },
+  { type: 'attention:seen', episodes: [{ sessionId: 's', episode: 1 }] },
+  { type: 'attention:quiet', target: { sessionId: 's' }, until: 'muted' },
+];
+
+it.each(marks)('asks for the machine’s settings before $type, whatever is shared', (post) => {
+  const target = route('here', from, channel, { post }, () => [machine('here')]);
+  // A guest has no right to these on the machine, however many of its agents are shared with them.
+  expect(target).toMatchObject({ action: 'machine.settings', resources: [machine('here')] });
+});
+
+it.each(marks)('takes no $type from the engine that speaks for an agent', (post) => {
+  const engine = { kind: 'engine', person: 'ben', sub: 'other' } as DeviceCertificate;
+  expect(route('here', engine, channel, { post }, () => [machine('here')])).toBeNull();
+});

@@ -10,6 +10,8 @@ spec/ADR/test, not here.
 - **Fix root causes, no band-aids**: no specificity escalation, source-order reliance,
   `!important`, magic offsets, swallowed errors, `as any`/`@ts-ignore`. If a reusable thing forces
   consumers to override it, fix the thing. If the clean fix is bigger, say so and let the user choose.
+- **No backward compatibility.** Change settings, file formats, protocols and APIs directly: no
+  migrations, legacy readers or support for older versions.
 - **Gate: `npm run verify`**. Pre-commit runs `lint-staged`. Never disable, narrow or defer a check.
   Inner loop: `npm run verify:quick`. CI runs on **ubuntu** — never rely on win32 behaviour
   (`path`, `\`, drive-letter casing, `process.platform`) in a unit test; normalise in the code.

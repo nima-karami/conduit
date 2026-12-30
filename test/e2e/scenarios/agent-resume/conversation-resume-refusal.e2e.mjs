@@ -93,7 +93,7 @@ writeFileSync(
   join(userDataDir, 'settings.json'),
   JSON.stringify({
     version: 1,
-    settings: { restoreSessions: true, autoRelaunchStale: true },
+    settings: { restoreSessions: true },
   }),
 );
 
@@ -101,6 +101,11 @@ await runScenario(
   'conversation-resume-refusal',
   async ({ page }) => {
     await tapBridge(page);
+    await page.waitForFunction(() => (window.__sessions || []).length >= 2);
+    await page.evaluate(
+      (ids) => ids.map((sessionId) => window.agentDeck.post({ type: 'relaunch', id: sessionId })),
+      [id, openCodeId],
+    );
     const select = (sessionId) => page.locator(`.session[data-sessionid="${sessionId}"]`).click();
     await select(id);
     const refused = page.getByRole('heading', { name: 'Could not resume conversation' });

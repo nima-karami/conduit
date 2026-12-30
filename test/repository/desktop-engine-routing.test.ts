@@ -76,3 +76,18 @@ it('delegates Desktop handlers for engine-owned messages', () => {
   }
   expect(violations.sort()).toEqual([]);
 });
+
+// The two halves of what a window says is quiet elsewhere: heard, and forgotten with the window.
+it('hands a window’s quiet state to its keeper, and drops it with the window', () => {
+  const root = parser('apps/desktop/main/main.ts');
+  const calls = (value: unknown) =>
+    [...nodes(value)].flatMap((n) => (n.type === 'CallExpression' ? [name(n.callee)] : []));
+  const handled = [...nodes(root)].find(
+    (n) => n.type === 'SwitchCase' && name(n.test) === 'attention:quietThere',
+  );
+  expect(calls(handled)).toContain('quietThere.report');
+  const closed = [...nodes(root)].find(
+    (n) => n.type === 'ObjectProperty' && name(n.key) === 'onClosed' && calls(n.value).length > 3,
+  );
+  expect(calls(closed)).toContain('quietThere.drop');
+});

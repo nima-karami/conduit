@@ -290,6 +290,8 @@ describe('server ports', () => {
       activityUnknown?: true;
       stuckReason?: string;
       completions: number;
+      episode?: number;
+      seenCompletions?: number;
       statusText?: AgentStatusText;
       blockedStatusText?: AgentStatusText;
       finishedMessage?: AgentStatusText;

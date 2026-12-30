@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 type Heard = (message: { type: string; command?: string }, machine: null) => void;
 const heard = new Set<Heard>();
 // These never arrive: what the tests are about is the time before they do.
-vi.doMock('./navigation/command-palette', () => new Promise(() => {}));
+vi.doMock('./navigation/search-bar', () => new Promise(() => {}));
 vi.doMock('./new-session/new-session-modal', () => new Promise(() => {}));
 vi.doMock('./bridge', async (original) => ({
   ...(await original<typeof import('./bridge')>()),

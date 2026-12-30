@@ -378,7 +378,7 @@ async function editorScenarios(app, page, sid, dir, log) {
   });
   await page.keyboard.press('Control+Shift+P');
   await page.locator('.palette__input').waitFor({ state: 'visible', timeout: 5000 });
-  await page.locator('.palette__input').fill('>Restart Go language server');
+  await page.locator('.palette__input').fill('Restart Go language server');
   const row = page.locator('.palette__title', { hasText: /^Restart Go language server$/ });
   await row.first().waitFor({ state: 'visible', timeout: 5000 });
   await row.first().click();
@@ -563,7 +563,7 @@ runScenario('go-lsp', async ({ app, page, userDataDir, log }) => {
   const revokedTree = recordTree(running.pid);
   await page.keyboard.press('Control+Shift+P');
   await page.locator('.palette__input').waitFor({ state: 'visible', timeout: 5000 });
-  await page.locator('.palette__input').fill('>Workspace Trust: Remove');
+  await page.locator('.palette__input').fill('Workspace Trust: Remove');
   const removeRow = page.locator('.palette__title', {
     hasText: new RegExp(`Workspace Trust: Remove .*${basename(dir)}$`),
   });

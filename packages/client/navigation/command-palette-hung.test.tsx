@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CommandPalette } from './command-palette';
+import { NO_SEARCH } from './palette-search.testing';
 
 let root: Root | null = null;
 
@@ -20,7 +21,7 @@ afterEach(() => {
 function open(onClose = () => {}) {
   const host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  act(() => root?.render(<CommandPalette items={[]} placeholder="Search" onClose={onClose} />));
+  act(() => root?.render(<CommandPalette items={[]} search={NO_SEARCH} onClose={onClose} />));
   return document.querySelector<HTMLElement>('.palette');
 }
 

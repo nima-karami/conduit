@@ -59,6 +59,7 @@ try {
       'runtime/server/search-worker': 'apps/engine/library/search-worker.ts',
       'runtime/server/content-search-worker':
         'packages/workspace/workbench/content-search-worker.ts',
+      'runtime/server/terminal-lines-worker': 'apps/engine/workbench/find/terminal-lines-worker.ts',
       'runtime/server/instance-names': 'packages/workspace/runtime/instance-names.ts',
     },
   });

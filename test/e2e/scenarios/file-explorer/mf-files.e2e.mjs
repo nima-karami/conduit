@@ -95,7 +95,10 @@ const bars = (page) =>
   page.$$eval('.files-section > .files__bar', (els) =>
     els.map((b) => [
       b.querySelector('.files__root-name')?.textContent ?? '',
-      b.querySelector('.repo-head__tag')?.textContent ?? '',
+      b
+        .querySelector('.files__root')
+        ?.getAttribute('title')
+        ?.match(/^(\w+): /)?.[1] ?? 'Home',
     ]),
   );
 
@@ -105,7 +108,10 @@ async function waitBars(page, want, what) {
       (w) => {
         const got = [...document.querySelectorAll('.files-section > .files__bar')].map((b) => [
           b.querySelector('.files__root-name')?.textContent ?? '',
-          b.querySelector('.repo-head__tag')?.textContent ?? '',
+          b
+            .querySelector('.files__root')
+            ?.getAttribute('title')
+            ?.match(/^(\w+): /)?.[1] ?? 'Home',
         ]);
         return JSON.stringify(got) === JSON.stringify(w);
       },
@@ -137,19 +143,18 @@ async function phaseSections({ page, log, sid }) {
   );
   log('two sections, rmb Home then ci-image Attached ✓');
 
-  // A folder's row is a tree row like any other in the final design (editor-files reference):
-  // the mono face, not the header style.
+  // A folder's name is a heading over its tree, in the interface face.
   const face = await page.$eval('.files__root-name', (el) => {
     const cs = getComputedStyle(el);
-    const mono = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim();
-    return { family: cs.fontFamily, mono, weight: cs.fontWeight };
+    const ui = getComputedStyle(document.documentElement).getPropertyValue('--font-ui').trim();
+    return { family: cs.fontFamily, ui, weight: cs.fontWeight };
   });
   const bare = (f) => f.replace(/["'\s]/g, '');
   assert(
-    bare(face.family) === bare(face.mono) && face.weight === '400',
-    `F1: bar name should be --font-mono (${face.mono}) 400, got ${face.family} ${face.weight}`,
+    bare(face.family) === bare(face.ui) && face.weight === '600',
+    `F1: bar name should be --font-ui (${face.ui}) 600, got ${face.family} ${face.weight}`,
   );
-  log('bar names in --font-mono 400 ✓');
+  log('bar names in --font-ui 600 ✓');
 
   // D13: a home-repo change at src/index.ts dots rmb's row, never ci-image's same-named one.
   await rowIn(page, 'rmb', 'src').first().click();
@@ -755,6 +760,8 @@ async function phaseQuickOpen({ page, log }) {
     util?.[1] === 'ci-image' && key(util?.[2] ?? '') === key(ciImage),
     `AC12: lib/util.ts tagged ci-image with its folder path as title, got ${JSON.stringify(util)}`,
   );
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.locator('.palette__input').waitFor({ state: 'detached', timeout: 5000 });
   log('quick open: every file row tagged; lib/util.ts → ci-image ✓');
@@ -882,6 +889,8 @@ async function phaseQuickOpenSingle({ page, log }) {
     rows.every(([, badge]) => badge === null),
     `AC12: a home-only session's Files rows carry no tag, got ${JSON.stringify(rows)}`,
   );
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   log('quick open in a home-only session: no folder tags ✓');
 }

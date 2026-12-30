@@ -198,6 +198,8 @@ await runScenario(
     await page.locator('.palette').waitFor({ state: 'visible', timeout: 10_000 });
     await page.locator('.palette__input').focus();
     await enabledIs(app, 'Edit', 'Undo', true);
+    // The first Escape empties the field, the second closes.
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.locator('.palette').waitFor({ state: 'hidden', timeout: 10_000 });
     log('clicking an item ran its command once; Undo is on in a text field ✓');

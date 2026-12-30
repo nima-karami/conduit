@@ -1,6 +1,8 @@
 /** Which agents on other machines alert and count, on Desktop and in the browser (spec core §5 "Alerts"). */
 import type { Directory } from '@conduit/protocol/network/directory';
-import { qualify } from '../contracts/machine-id';
+import { remoteQuieted } from '../attention';
+import type { QuietState } from '../conduit-mcp/ui-types';
+import { qualify, split } from '../contracts/machine-id';
 
 export interface RemoteAgent {
   /** The id the app knows this session by. */
@@ -14,7 +16,12 @@ export interface RemoteAgent {
   turns: number | undefined;
   /** Its open questions; 0 where it needs you for another reason. */
   questions: number;
+  /** Its machine says that nothing is asked of its owner, so snooze may take it out of sight. */
+  quietable: boolean;
 }
+
+/** A timer stands still while the computer sleeps, so none waits longer than this. */
+export const wakeIn = (at: number, now: number) => Math.min(60_000, Math.max(0, at - now));
 
 /** Questions that wait on another machine for its owner, of agents that run elsewhere. */
 export interface WaitingMachine {
@@ -60,6 +67,7 @@ export function myAgents(directory: Directory | null, thisMachine: string | null
         working: row.state === 'working',
         turns: row.turns,
         questions: row.asks ?? 0,
+        quietable: row.asks === 0,
       },
     ];
   });
@@ -102,11 +110,15 @@ export function createAgentAlerts() {
   const asked = new Set<string>();
   /** Alerts still standing, each with whether the agent waited when it was raised. */
   const standing = new Map<string, boolean>();
+  /** Needs that started during a snooze, each with when that ends: they alert then, once. */
+  const deferred = new Map<string, number>();
   return {
     next(
       directory: Directory | null,
       thisMachine: string | null,
-    ): { alerts: AgentAlert[]; ended: string[] } {
+      /** Where it is known: what the owner snoozed or muted on those machines. */
+      quiet?: QuietState,
+    ): { alerts: AgentAlert[]; ended: string[]; wakeAt?: number } {
       if (!directory) {
         previous = null;
         return { alerts: [], ended: [] };
@@ -135,6 +147,25 @@ export function createAgentAlerts() {
           asked.delete(machine);
           ended.push(`machine:${machine}`);
         }
+      const alert = ({ key, machine, session, title, machineName, needsYou }: RemoteAgent) => {
+        standing.set(key, needsYou);
+        return { key, machine, session, title, machineName };
+      };
+      const answering = reachable(directory);
+      const now = Date.now();
+      for (const [key, until] of deferred) {
+        const agent = agents.get(key);
+        // A machine that is gone for now may still wait when it is back.
+        if (!agent && !answering.has(split(key).machine as string)) continue;
+        const kept = quiet?.sessions[key];
+        const end = typeof kept === 'number' && kept > now ? kept : until;
+        if (!agent?.needsYou || kept === 'muted') deferred.delete(key);
+        else if (agent.quietable && end > now) deferred.set(key, end);
+        else {
+          deferred.delete(key);
+          alerts.push({ ...alert(agent), finished: false });
+        }
+      }
       for (const agent of agents.values()) {
         if (!previous?.machines.has(agent.machine)) continue;
         const before = previous.agents.get(agent.key);
@@ -147,12 +178,20 @@ export function createAgentAlerts() {
         const finished =
           before?.turns !== undefined && agent.turns !== undefined && agent.turns > before.turns;
         if (!finished && !(agent.needsYou && !before?.needsYou)) continue;
-        const { key, machine, session, title, machineName } = agent;
-        standing.set(key, agent.needsYou);
-        alerts.push({ key, machine, session, title, machineName, finished });
+        if (remoteQuieted(agent, agent.needsYou ? 'needs' : 'news', quiet, now)) {
+          const until = quiet?.sessions[agent.key];
+          if (agent.needsYou && !before?.needsYou && typeof until === 'number')
+            deferred.set(agent.key, until);
+          continue;
+        }
+        alerts.push({ ...alert(agent), finished });
       }
-      previous = { agents, machines: new Set(reachable(directory).keys()), questions };
-      return { alerts, ended };
+      previous = { agents, machines: new Set(answering.keys()), questions };
+      return {
+        alerts,
+        ended,
+        ...(deferred.size ? { wakeAt: Math.min(...deferred.values()) } : {}),
+      };
     },
   };
 }

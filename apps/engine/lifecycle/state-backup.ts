@@ -24,6 +24,8 @@ const KEEP = 3;
  */
 const KEPT: Record<ServerFile, boolean> = {
   'sessions.json': true,
+  'sessions-return.json': false,
+  'stopped-all.json': false,
   'server-settings.json': true,
   'projects.json': true,
   'launchers.json': true,
@@ -37,6 +39,7 @@ const KEPT: Record<ServerFile, boolean> = {
   'conduit-mcp/policy.json': true,
   'conduit-mcp/policy.last-good.json': true,
   'conduit-mcp/grants.json': true,
+  'conduit-mcp/quiet.json': true,
   'conduit-mcp/remote-policy.json': true,
   'conduit-mcp/activity/<day>.jsonl': false,
   'conduit-mcp/activity/ask-args.json': false,

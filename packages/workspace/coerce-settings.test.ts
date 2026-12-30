@@ -212,8 +212,8 @@ describe('coerceSettings — osAttention setting (T1A)', () => {
 });
 
 describe('coerceSettings — autoRelaunchStale setting (T1B)', () => {
-  it('defaults autoRelaunchStale to false', () => {
-    expect(coerce({}).autoRelaunchStale).toBe(false);
+  it('defaults autoRelaunchStale to true', () => {
+    expect(coerce({}).autoRelaunchStale).toBe(true);
   });
 
   it('round-trips explicit true/false values', () => {
@@ -221,10 +221,10 @@ describe('coerceSettings — autoRelaunchStale setting (T1B)', () => {
     expect(coerce({ autoRelaunchStale: false }).autoRelaunchStale).toBe(false);
   });
 
-  it('replaces non-boolean with default (false)', () => {
-    expect(coerce({ autoRelaunchStale: 'yes' }).autoRelaunchStale).toBe(false);
-    expect(coerce({ autoRelaunchStale: 1 }).autoRelaunchStale).toBe(false);
-    expect(coerce({ autoRelaunchStale: null }).autoRelaunchStale).toBe(false);
+  it('replaces non-boolean with default (true)', () => {
+    expect(coerce({ autoRelaunchStale: 'yes' }).autoRelaunchStale).toBe(true);
+    expect(coerce({ autoRelaunchStale: 1 }).autoRelaunchStale).toBe(true);
+    expect(coerce({ autoRelaunchStale: null }).autoRelaunchStale).toBe(true);
   });
 });
 

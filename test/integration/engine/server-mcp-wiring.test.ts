@@ -174,6 +174,7 @@ function harness(
       }),
       lastOutputAt: () => undefined,
       setStuck: () => undefined,
+      seen: () => undefined,
       setResumeIssue: () => undefined,
       needsYouFacts: () => [],
       setVisible: (w: number, ids: readonly string[]) => {

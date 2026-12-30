@@ -3,16 +3,18 @@ import { countNoun } from '@conduit/workspace/menu-selection';
 import type { ChangeDTO, DiffTabScope } from '@conduit/workspace/protocol';
 import type { RepoInfo } from '@conduit/workspace/repo-scan';
 import type { ChangesViewMode } from '@conduit/workspace/settings';
+import { Funnel } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ActiveTarget } from '../active-target';
-import { ContextMenu, type MenuItem, type MenuState } from '../components/context-menu';
+import type { MenuItem } from '../components/context-menu';
 import { EmptyState } from '../components/empty-state';
+import { useMenuButton } from '../components/menu-button';
 import type { OpenMode } from '../editor/docs';
 import { stampFileDrag } from '../files/file-drag-data';
 import { FileTypeIcon } from '../files/file-icons';
 import { joinPath } from '../files/file-tree';
-import { TreeChevronSpacer } from '../files/tree-chevron';
-import { IconMore, IconRefresh } from '../icons';
+import { TreeChevron } from '../files/tree-chevron';
+import { IconMore, IconReview } from '../icons';
 import { type RowArrival, useArrivingRows } from '../loading/arriving-rows';
 import { LevelWater } from '../loading/level-water';
 import { Awaited, IconWorking } from '../loading/loading';
@@ -21,18 +23,19 @@ import { liftGhost } from '../motion/drag-ghost';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { type Group, useUnfolding } from '../motion/unfolding';
 import { relativeTime } from '../relative-time';
+import type { ReviewScope } from '../review/review-scope';
 import { useSettings } from '../settings/settings';
-import { triggerMenu } from '../workbench/menu-position';
-import { menuToggleIntent } from '../workbench/menu-toggle';
+import { inHead } from '../shell/in-head';
 import { highlightedChange, highlightId } from './change-highlight';
 import { type BulkScope, buildBulkMenuItems, rowActionsFor } from './changes-actions';
 import type { ChangesModel, RepoHeadModel } from './changes-view-model';
 import { changeRowTooltip, diffScopeForChange } from './diff-tab-scope';
 import { gitErrorText } from './git-error-text';
 import type { GitActionIntent } from './git-intent';
-import { HeaderDiffstat, headerStat, headerStatText, LinesPending } from './lines-pending';
+import { HeaderTotals, headerStat, LinesPending } from './lines-pending';
 import { repoLabel, repoSub } from './repo-display';
 import { RepoHead } from './repo-head';
+import { rowActionIcon } from './row-action-icons';
 import '../components/loading-places.css';
 
 /** A repository folds its list, and those below ride. */
@@ -48,14 +51,20 @@ const STR = {
   noChanges: 'No changes',
   changes: (n: number) => countNoun(n, 'change', 'changes'),
   repos: (n: number) => countNoun(n, 'repo', 'repos'),
-  review: 'Review',
   reviewName: 'Review changes',
   refresh: 'Refresh changes',
   actions: 'Git actions',
+  filter: 'Filter',
   viewAll: 'All repos',
   viewActive: 'Active repo',
   staged: 'Staged',
-  unstaged: 'Changes',
+  unstaged: 'Not staged',
+  reviewStaged: 'Review staged',
+  reviewUnstaged: 'Review not staged',
+  stageAll: 'Stage all',
+  unstageAll: 'Unstage all',
+  more: (name: string) => `More for ${name}`,
+  fold: (name: string, folded: boolean) => `${folded ? 'Expand' : 'Collapse'} ${name}`,
   noRepos: 'No git repos',
   retry: 'Retry',
   updating: 'Updating…',
@@ -89,13 +98,25 @@ export interface ChangesViewProps {
     mode?: OpenMode,
   ) => void;
   onAction: (intent: GitActionIntent) => Promise<void>;
-  onChangeContextMenu: (e: React.MouseEvent, relPath: string, repoRoot: string) => void;
+  onChangeContextMenu: (
+    e: React.MouseEvent,
+    relPath: string,
+    repoRoot: string,
+    scope: DiffTabScope | undefined,
+  ) => void;
   onRepoHeadContextMenu: (e: React.MouseEvent | React.KeyboardEvent, repoRoot: string) => void;
   onRepoContext: (repoRoot: string) => void;
   onPickActiveRepo: (root: string | null) => void;
   renderChip: (repo: RepoInfo, headName: string) => React.ReactNode;
   /** The branch is offered elsewhere, so the session's one home repo needs no head. */
   bareRepo?: boolean;
+  /** The panel's title row, which holds the summary and the controls (`inHead`). */
+  headSlot?: HTMLElement | null;
+  /** Review is on screen, so its button is down and closes it. */
+  reviewing?: boolean;
+  onCloseReview?: () => void;
+  /** Review one side of one repo; absent, its section offers none. */
+  onReviewScope?: (scope: ReviewScope, repoRoot?: string) => void;
 }
 
 function ChangeRow({
@@ -104,7 +125,6 @@ function ChangeRow({
   repoRoot,
   lines,
   active,
-  solo,
   named,
   onOpenDiff,
   onAction,
@@ -116,8 +136,6 @@ function ChangeRow({
   repoRoot: string;
   lines: boolean;
   active: boolean;
-  /** No repo head above, so no chevron column to line up with. */
-  solo: boolean;
   /** No other row has this file name, so the folder need not be drawn. */
   named: boolean;
   onOpenDiff: ChangesViewProps['onOpenDiff'];
@@ -136,12 +154,14 @@ function ChangeRow({
   };
   return (
     <div
-      className={`${active ? 'change change--active' : 'change'} ${arrives.className}`}
+      className={`change change--${change.kind}${active ? ' change--active' : ''} ${arrives.className}`}
       style={arrives.style}
       aria-current={active ? 'true' : undefined}
       onClick={() => open()}
       {...middleClickProps(() => open('background'))}
-      onContextMenu={(e) => onChangeContextMenu(e, change.path, repoRoot)}
+      onContextMenu={(e) =>
+        onChangeContextMenu(e, change.path, repoRoot, diffScopeForChange(change))
+      }
       title={changeRowTooltip(change)}
       // A deleted file has nothing on disk to hand out.
       draggable={change.kind !== 'D'}
@@ -154,43 +174,110 @@ function ChangeRow({
         liftGhost(e, e.currentTarget);
       }}
     >
-      {!solo && <TreeChevronSpacer />}
       <FileTypeIcon name={file} pack={settings.iconPack} className="change__icon" />
       <span className={`change__path${named ? ' change__path--named' : ''}`}>
         {dir && <span className="change__dir">{dir}/</span>}
         <span className="change__file">{file}</span>
       </span>
-      {/* Modified and added are told by the figures; the letter stays for a screen reader. */}
-      <span
-        className={
-          change.kind === 'M' || change.kind === 'A'
-            ? 'sr-only'
-            : `change__kind change__kind--${change.kind}`
-        }
-      >
-        {change.kind}
-      </span>
       <span className="change__stat">
         {!lines && <LinesPending />}
         {lines && change.added > 0 && <span className="diffstat--add">+{change.added}</span>}
-        {lines && change.removed > 0 && <span className="diffstat--del"> -{change.removed}</span>}
+        {lines && change.removed > 0 && <span className="diffstat--del">−{change.removed}</span>}
       </span>
+      <span className={`change__kind change__kind--${change.kind}`}>{change.kind}</span>
       <span className="change__row-actions">
         {actions.map((a) => (
           <button
             key={a.op}
             type="button"
-            className={`change__action ${a.danger ? 'change__action--danger' : ''}`}
+            className={`iconbtn iconbtn--sm change__action${a.danger ? ' change__action--danger' : ''}`}
             title={a.title}
+            aria-label={a.title}
             onClick={(e) => {
               e.stopPropagation();
               onRepoContext(repoRoot);
               void onAction({ op: a.op, path: change.path, repoRoot });
             }}
           >
-            {a.label}
+            {rowActionIcon(a.op)}
           </button>
         ))}
+        <button
+          type="button"
+          className="iconbtn iconbtn--sm change__more"
+          title={STR.more(file)}
+          aria-label={STR.more(file)}
+          aria-haspopup="menu"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChangeContextMenu(e, change.path, repoRoot, diffScopeForChange(change));
+          }}
+        >
+          <IconMore size={14} />
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** "Staged 4", which folds its rows and acts on all of them. */
+function SectionHead({
+  arrives,
+  label,
+  count,
+  folded,
+  onFold,
+  onReview,
+  reviewLabel,
+  bulkLabel,
+  bulkIcon,
+  onBulk,
+}: {
+  arrives: RowArrival;
+  label: string;
+  count: number;
+  folded: boolean;
+  onFold: () => void;
+  onReview?: () => void;
+  reviewLabel: string;
+  bulkLabel: string;
+  bulkIcon: React.ReactNode;
+  onBulk: () => void;
+}) {
+  return (
+    <div className={`changes__section ${arrives.className}`} style={arrives.style}>
+      <button
+        type="button"
+        className="iconbtn iconbtn--sm changes__fold"
+        aria-label={STR.fold(label, folded)}
+        aria-expanded={!folded}
+        onClick={onFold}
+      >
+        <TreeChevron open={!folded} />
+      </button>
+      <span className="changes__sectionname">{label}</span>
+      <span className="changes__sectioncount">{count}</span>
+      <span className="changes__sectionactions">
+        {onReview && (
+          <button
+            type="button"
+            className="iconbtn iconbtn--sm"
+            title={reviewLabel}
+            aria-label={reviewLabel}
+            onClick={onReview}
+          >
+            <IconReview size={14} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="iconbtn iconbtn--sm"
+          title={bulkLabel}
+          aria-label={bulkLabel}
+          onClick={onBulk}
+        >
+          {bulkIcon}
+        </button>
       </span>
     </div>
   );
@@ -204,26 +291,15 @@ function HeaderSummary({ model }: { model: ChangesViewProps['model'] }) {
     return (
       <span className="changes__header-summary" title={STR.loading}>
         <IconWorking size={12} />
-        <span className="changes__header-count">{STR.loading}</span>
+        <span className="sr-only">{STR.loading}</span>
       </span>
     );
   // The list below says why there is nothing to count.
   if (model.count === 0) return <span className="changes__header-summary" />;
   const repoPart =
     model.view === 'all' && model.repos.length >= 2 ? ` · ${STR.repos(model.repos.length)}` : '';
-  const changes = STR.changes(model.count);
-  const count = `${changes}${repoPart}`;
   const stat = headerStat(model.linesPending, model.added, model.removed);
-  const statText = headerStatText(stat);
-  return (
-    <span className="changes__header-summary" title={statText ? `${count} ${statText}` : count}>
-      <span className="changes__header-count">
-        {changes}
-        {repoPart && <span className="changes__header-repos">{repoPart}</span>}
-      </span>
-      <HeaderDiffstat stat={stat} />
-    </span>
-  );
+  return <HeaderTotals words={`${STR.changes(model.count)}${repoPart}`} stat={stat} />;
 }
 
 export function ChangesView({
@@ -243,17 +319,61 @@ export function ChangesView({
   onPickActiveRepo,
   renderChip,
   bareRepo = false,
+  headSlot,
+  reviewing = false,
+  onCloseReview,
+  onReviewScope,
 }: ChangesViewProps) {
   const baseId = useId();
-  const [bulkMenu, setBulkMenu] = useState<MenuState | null>(null);
   const [, setCollapseTick] = useState(0);
-  const kebabRef = useRef<HTMLButtonElement | null>(null);
-  const wasOpenRef = useRef(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   // Where focus goes once a view change has rendered: the control that caused it may have
   // unmounted with the old view (spec §10 "Focus after view changes").
-  const focusAfterViewRef = useRef<'kebab' | 'first-chevron' | null>(null);
+  const focusAfterViewRef = useRef<'filter' | 'first-chevron' | null>(null);
   const view = model.kind === 'ready' ? model.view : undefined;
+  const setView = (next: ChangesViewMode, focus: 'filter' | 'first-chevron') => {
+    if (next === view) return;
+    focusAfterViewRef.current = focus;
+    onSetView(next);
+  };
+  const radio = (label: string, value: ChangesViewMode): MenuItem => ({
+    label,
+    radio: true,
+    checked: view === value,
+    onClick: () => setView(value, 'filter'),
+  });
+  const filterMenu = useMenuButton(() => [
+    radio(STR.viewAll, 'all'),
+    radio(STR.viewActive, 'active'),
+  ]);
+  const filterTrigger = filterMenu.trigger;
+  const gitMenu = useMenuButton(() => {
+    if (model.kind !== 'ready') return [];
+    const staged = model.heads.flatMap((h) => h.staged);
+    const unstaged = model.heads.flatMap((h) => h.unstaged);
+    const scope: BulkScope =
+      model.view === 'all'
+        ? {
+            kind: 'all',
+            stage: model.heads
+              .filter((h) => h.unstaged.length > 0)
+              .map((h) => ({ root: h.repo.root })),
+            unstage: model.heads
+              .filter((h) => h.staged.length > 0)
+              .map((h) => ({ root: h.repo.root })),
+          }
+        : { kind: 'repo', repoRoot: model.activeRoot };
+    return [
+      ...buildBulkMenuItems(
+        staged,
+        unstaged,
+        (intent) => void onAction(intent),
+        () => {},
+        scope,
+      ),
+      { label: STR.refresh, separatorBefore: true, onClick: onRefresh },
+    ];
+  });
   // A nested or attached repo's head is what says which folder this is.
   const solo =
     bareRepo && model.kind === 'ready' && model.repos.length === 1 && model.repos[0].tag === 'home';
@@ -278,9 +398,9 @@ export function ChangesView({
     const target = focusAfterViewRef.current;
     if (!target || view === undefined) return;
     focusAfterViewRef.current = null;
-    if (target === 'kebab') kebabRef.current?.focus();
+    if (target === 'filter') filterTrigger.current?.focus();
     else bodyRef.current?.querySelector<HTMLElement>('.repo-head__chev')?.focus();
-  }, [view]);
+  }, [view, filterTrigger]);
 
   // Keyed on identity, not the row: a git refresh re-renders the same highlight and must not
   // pull the list back to it (changes-active-highlight spec §2 "Scroll-into-view").
@@ -297,69 +417,16 @@ export function ChangesView({
   if (model.kind === 'no-repos') return <EmptyState title={STR.noRepos} />;
 
   if (model.kind === 'detecting')
-    return (
+    return inHead(
+      headSlot,
       <div className="changes__header">
         <HeaderSummary model={model} />
-      </div>
+      </div>,
     );
 
-  const setView = (next: ChangesViewMode, focus: 'kebab' | 'first-chevron') => {
-    if (next === model.view) return;
-    focusAfterViewRef.current = focus;
-    onSetView(next);
-  };
-
-  const bulkScope = (): BulkScope =>
-    model.view === 'all'
-      ? {
-          kind: 'all',
-          stage: model.heads
-            .filter((h) => h.unstaged.length > 0)
-            .map((h) => ({ root: h.repo.root })),
-          unstage: model.heads
-            .filter((h) => h.staged.length > 0)
-            .map((h) => ({ root: h.repo.root })),
-        }
-      : { kind: 'repo', repoRoot: model.activeRoot };
-
-  const hasReviewButton = model.kind === 'ready' && model.count > 0;
-  const openBulkMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (menuToggleIntent(wasOpenRef.current) === 'close') {
-      setBulkMenu(null);
-      return;
-    }
-    const placement = triggerMenu(e.currentTarget.getBoundingClientRect());
-    const close = () => setBulkMenu(null);
-    const radio = (label: string, value: ChangesViewMode): MenuItem => ({
-      label,
-      radio: true,
-      checked: model.view === value,
-      onClick: () => setView(value, 'kebab'),
-    });
-    const staged = model.heads.flatMap((h) => h.staged);
-    const unstaged = model.heads.flatMap((h) => h.unstaged);
-    const [first, ...rest] = buildBulkMenuItems(
-      staged,
-      unstaged,
-      (intent) => void onAction(intent),
-      close,
-      bulkScope(),
-    );
-    const items: MenuItem[] = [
-      // Review also shows commits and comparisons, so it stays in reach without changes.
-      ...(hasReviewButton ? [] : [{ label: STR.reviewName, onClick: onReview }]),
-      radio(STR.viewAll, 'all'),
-      radio(STR.viewActive, 'active'),
-      ...(first ? [{ ...first, separatorBefore: true }] : []),
-      ...rest,
-    ];
-    setBulkMenu({ ...placement, items });
-  };
-
-  const toggle = (root: string) => {
-    const k = folderKey(root);
-    if (collapsedRepos.has(k)) collapsedRepos.delete(k);
-    else collapsedRepos.add(k);
+  const toggle = (key: string) => {
+    if (collapsedRepos.has(key)) collapsedRepos.delete(key);
+    else collapsedRepos.add(key);
     setCollapseTick((t) => t + 1);
   };
 
@@ -410,14 +477,6 @@ export function ChangesView({
     const names = [...head.staged, ...head.unstaged].map((c) => c.path.split('/').pop());
     let place = 0;
     const next = () => arrival(root, place++);
-    const section = (key: string, name: string) => {
-      const arrives = next();
-      return (
-        <div key={key} className={`changes__section ${arrives.className}`} style={arrives.style}>
-          <span>{name}</span>
-        </div>
-      );
-    };
     const row = (c: ChangeDTO, side: 's' | 'u') => (
       <ChangeRow
         arrives={next()}
@@ -425,7 +484,6 @@ export function ChangesView({
         change={c}
         repoRoot={root}
         lines={head.lines}
-        solo={solo}
         named={
           names.indexOf(c.path.split('/').pop()) === names.lastIndexOf(c.path.split('/').pop())
         }
@@ -441,84 +499,106 @@ export function ChangesView({
         onRepoContext={onRepoContext}
       />
     );
+    const section = (side: 's' | 'u', changes: readonly ChangeDTO[], named: boolean) => {
+      const staged = side === 's';
+      const key = `${folderKey(root)}\0${side}`;
+      // With nothing to open it again, a section is never folded.
+      const folded = named && collapsedRepos.has(key);
+      return [
+        ...(named
+          ? [
+              <SectionHead
+                key={side}
+                arrives={next()}
+                label={staged ? STR.staged : STR.unstaged}
+                count={changes.length}
+                folded={folded}
+                onFold={() => toggle(key)}
+                reviewLabel={staged ? STR.reviewStaged : STR.reviewUnstaged}
+                onReview={
+                  onReviewScope && (() => onReviewScope(staged ? 'staged' : 'unstaged', root))
+                }
+                bulkLabel={staged ? STR.unstageAll : STR.stageAll}
+                bulkIcon={rowActionIcon(staged ? 'unstageFile' : 'stageFile')}
+                onBulk={() => {
+                  onRepoContext(root);
+                  void onAction({ op: staged ? 'unstageAll' : 'stageAll', repoRoot: root });
+                }}
+              />,
+            ]
+          : []),
+        ...(folded ? [] : changes.map((c) => row(c, side))),
+      ];
+    };
     return [
       ...notices,
-      ...(head.staged.length > 0
-        ? [section('staged', STR.staged), ...head.staged.map((c) => row(c, 's'))]
-        : []),
-      ...(head.unstaged.length > 0
-        ? [
-            // With nothing staged, every change is one list and needs no name.
-            ...(head.staged.length > 0 ? [section('unstaged', STR.unstaged)] : []),
-            ...head.unstaged.map((c) => row(c, 'u')),
-          ]
-        : []),
+      ...(head.staged.length > 0 ? section('s', head.staged, true) : []),
+      // With nothing staged, every change is one list and needs no name.
+      ...(head.unstaged.length > 0 ? section('u', head.unstaged, head.staged.length > 0) : []),
     ];
   };
 
   const soleRoot = solo ? model.heads[0]?.repo.root : undefined;
   return (
     <>
-      <div
-        className="changes__header"
-        onContextMenu={
-          soleRoot === undefined
-            ? undefined
-            : (e) => {
-                e.preventDefault();
-                onRepoHeadContextMenu(e, soleRoot);
-              }
-        }
-        onKeyDown={
-          soleRoot === undefined
-            ? undefined
-            : (e) => {
-                if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
-                e.preventDefault();
-                onRepoHeadContextMenu(e, soleRoot);
-              }
-        }
-      >
-        {solo && water(awaited.length > 0)}
-        <HeaderSummary model={model} />
-        {hasReviewButton && (
-          <button
-            type="button"
-            className="btn btn--primary btn--sm btn--pill changes__review"
-            title={reviewTitle}
-            aria-label={STR.reviewName}
-            onClick={onReview}
-          >
-            {STR.review}
-          </button>
-        )}
-        <div className="changes__tools">
-          <button
-            type="button"
-            className="iconbtn iconbtn--sm changes__refresh"
-            title={STR.refresh}
-            aria-label={STR.refresh}
-            onClick={onRefresh}
-          >
-            <IconRefresh size={14} />
-          </button>
-          <button
-            ref={kebabRef}
-            type="button"
-            className="iconbtn iconbtn--sm changes__kebab"
-            title={STR.actions}
-            aria-label={STR.actions}
-            aria-haspopup="menu"
-            aria-expanded={bulkMenu !== null}
-            onMouseDown={() => {
-              wasOpenRef.current = bulkMenu !== null;
-            }}
-            onClick={openBulkMenu}
-          >
-            <IconMore size={15} />
-          </button>
-        </div>
-      </div>
+      {inHead(
+        headSlot,
+        <div
+          className="changes__header"
+          onContextMenu={
+            soleRoot === undefined
+              ? undefined
+              : (e) => {
+                  e.preventDefault();
+                  onRepoHeadContextMenu(e, soleRoot);
+                }
+          }
+          onKeyDown={
+            soleRoot === undefined
+              ? undefined
+              : (e) => {
+                  if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+                  e.preventDefault();
+                  onRepoHeadContextMenu(e, soleRoot);
+                }
+          }
+        >
+          {solo && water(awaited.length > 0)}
+          <HeaderSummary model={model} />
+          <span className="changes__tools">
+            <button
+              {...filterMenu.pressed}
+              type="button"
+              className="iconbtn iconbtn--sm changes__filter"
+              title={STR.filter}
+              aria-label={STR.filter}
+            >
+              <Funnel size={14} aria-hidden />
+            </button>
+            <button
+              type="button"
+              className="iconbtn iconbtn--sm changes__review"
+              title={reviewTitle}
+              aria-label={STR.reviewName}
+              aria-pressed={reviewing}
+              onClick={reviewing ? onCloseReview : onReview}
+            >
+              <IconReview size={15} />
+            </button>
+            <button
+              {...gitMenu.pressed}
+              type="button"
+              className="iconbtn iconbtn--sm changes__kebab"
+              title={STR.actions}
+              aria-label={STR.actions}
+            >
+              <IconMore size={15} />
+            </button>
+          </span>
+          {filterMenu.menu}
+          {gitMenu.menu}
+        </div>,
+      )}
       <div ref={bodyRef} className="rightpane__scroll">
         {model.heads.flatMap((head, i) => {
           const root = head.repo.root;
@@ -537,7 +617,7 @@ export function ChangesView({
                 tag={head.repo.tag}
                 collapsed={isCollapsed}
                 listId={listShown ? listId : undefined}
-                onToggle={() => toggle(root)}
+                onToggle={() => toggle(folderKey(root))}
                 picker={
                   model.view === 'active' && model.repos.length >= 2
                     ? {
@@ -566,9 +646,6 @@ export function ChangesView({
         })}
         {model.allClean && <EmptyState title={STR.noChanges} />}
       </div>
-      {bulkMenu && (
-        <ContextMenu menu={bulkMenu} onClose={() => setBulkMenu(null)} triggerRef={kebabRef} />
-      )}
     </>
   );
 }

@@ -160,20 +160,21 @@ async function openFromAccount(page: HTMLElement) {
   await userEvent.click(await within(page).findByRole('menuitem', { name: /^Settings/ }));
 }
 
-export function openSettings(tab: string, mcpTab?: string) {
+export function openSettings(name: string, permissionsTab?: string) {
   return async (page: HTMLElement) => {
     const ui = within(page);
     await openFromAccount(page);
     const settings = within(await ui.findByRole('region', { name: 'Settings' }, DOWNLOADED));
-    await userEvent.click(await settings.findByRole('button', { name: tab }));
-    if (mcpTab) await userEvent.click(await settings.findByRole('tab', { name: mcpTab }));
+    await userEvent.click(await settings.findByRole('button', { name }));
+    if (permissionsTab)
+      await userEvent.click(await settings.findByRole('tab', { name: permissionsTab }));
   };
 }
 
 export async function chooseSettingsMachine(page: HTMLElement) {
   const ui = within(page);
-  await userEvent.click(await ui.findByRole('combobox', { name: 'Settings machine' }));
-  await userEvent.click(await ui.findByRole('option', { name: /Build bench/ }));
+  await userEvent.click(await ui.findByRole('button', { name: 'Settings machine' }));
+  await userEvent.click(await ui.findByRole('menuitem', { name: /Build bench/ }));
 }
 
 export const libraryBridge = (library: LibraryUiState): StoryHostSpec['bridge'] => ({
@@ -200,7 +201,20 @@ export const libraryBridge = (library: LibraryUiState): StoryHostSpec['bridge'] 
 });
 
 export const mcpBridge: StoryHostSpec['bridge'] = {
-  async config({ op }) {
+  async config(asked) {
+    const { op } = asked;
+    if (op === 'launchers.get')
+      return {
+        ok: true,
+        result: {
+          op: 'launchers',
+          rev: 'demo-launchers',
+          launchers: [{ id: 'cli:claude', kind: 'cli', uses: 0 }],
+          agents: [{ id: 'cli:claude', label: 'Claude Code' }],
+        },
+      };
+    if (op === 'file.get')
+      return { ok: true, result: { op: 'file', file: asked.file, rev: 'demo-file', text: '[]' } };
     if (op === 'sessionRules.get')
       return {
         ok: true,
@@ -240,7 +254,7 @@ export function benchConfig({ op }: ConfigOp): ConfigReply {
       values: {
         conduitMcp: true,
         autoResume: 'ask',
-        autoRelaunchStale: false,
+        autoRelaunchStale: true,
         restoreSessions: true,
         scrollbackPersistence: false,
         trackCwd: true,

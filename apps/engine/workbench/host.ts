@@ -26,14 +26,17 @@ import { createDocuments } from './documents/window-documents';
 import { createDocumentsPart } from './documents-part';
 import { createFilesPart } from './files/files-part';
 import { createIgnoredNames } from './files/ignored-names';
+import { createFindPart, type FindPartDeps } from './find/find-part';
+import { askerKey } from './find/find-terminals';
 import { createFoldersPart } from './folders/folders-part';
 import { createChanges } from './git/changes';
 import { createLanguagesPart } from './languages-part';
 import { createLibraryPart, type LibraryFor } from './library-part';
 import { createLoadTimes, timedReach } from './load-times';
 import { createLanguageServers } from './lsp/window-lsp';
+import { createMarksPart, type MarkHandler } from './marks-part';
 import type { Outgoing } from './outbox';
-import { type ClientPart, parsed, typeOf } from './part';
+import { type ClientPart, type Outbound, parsed, typeOf } from './part';
 import { createPermissionPart } from './permission-part';
 import { createPersonMessagePart, type PersonMessageHandler } from './person-message-part';
 import { openPreviewChannel } from './preview/channel';
@@ -83,6 +86,9 @@ export interface HostDeps {
   /** Where an agent's work can be shown on other devices; without one, on none. */
   viewers?: { add(viewer: Viewer): ClientWindow };
   personMessage?: PersonMessageHandler;
+  marks?: MarkHandler;
+  /** What `find` searches of the terminals; without it, none. */
+  terminals?: FindPartDeps['terminals'];
   permissions: PermissionPort;
   config: ReturnType<typeof createConfigService>;
   links: LinksReplacedFile;
@@ -95,17 +101,19 @@ export interface HostDeps {
   };
 }
 const factsMessage = z.object({ sessionId: z.string(), facts: z.unknown() });
+const clearedMessage = z.object({ sessionId: z.string() });
 export type Files = 'owner' | 'filtered';
 /** One client's work on this machine. `files` is what access said about this very request; this computer gives none. */
 export interface WorkbenchClient {
   post(message: unknown, files?: Files): Promise<void>;
-  call(name: string, args: unknown[], files?: Files): Promise<unknown>;
+  call(name: string, args: unknown[], files?: Files, outbound?: Outbound): Promise<unknown>;
   /** Settles once every message made so far has left. */
   sent(): Promise<void>;
   close(): void;
 }
 
 export function createHost(d: HostDeps) {
+  const folderSearches = new Map<string, () => void>();
   const ignored = createIgnoredNames();
   const isSecret = secretsOf(d.userData);
   const sessionRoots = () => d.sessions.all().flatMap(d.sessions.roots);
@@ -224,12 +232,25 @@ export function createHost(d: HostDeps) {
   const accessChanged = () => {
     for (const project of projects) project.accessChanged();
   };
+  /** Who has cleared a terminal from elsewhere, also once they are gone. */
+  const clearers = new Map<string, Principal>();
+  /** A Clear mark goes when its person loses the agent, and stays while that can't be told. */
+  function dropLostClears() {
+    const machine = d.machine();
+    if (!machine) return;
+    for (const [asker, who] of clearers)
+      d.terminals?.history.keepCleared(asker, (session) => {
+        const answer = d.access?.decide(who, 'view', { kind: 'session', machine, session });
+        return answer?.ok !== false || answer.error !== 'no_access';
+      });
+  }
   // The language servers listen to access themselves.
   const stops = [
     d.shown.onChanged(sessionsChanged),
     d.shown.onChanged(projectsChanged),
     d.access?.onChanged(documents.sync),
     d.access?.onChanged(accessChanged),
+    d.access?.onChanged(dropLostClears),
     d.shown.onChanged(stateChanged),
     d.access?.onChanged(stateChanged),
     d.access?.onChanged(timersChanged),
@@ -386,6 +407,12 @@ export function createHost(d: HostDeps) {
     }
     const terminals: ClientPart = {
       post(message) {
+        if (typeOf(message) === 'term:cleared') {
+          const { sessionId } = parsed(clearedMessage, message);
+          const asker = askerKey(who === 'local', who === 'local' ? undefined : who.person);
+          if (who !== 'local' && who.via === 'client') clearers.set(asker, who);
+          return (async () => d.terminals?.history.cleared(sessionId, asker))();
+        }
         if (typeOf(message) !== 'term:facts') return null;
         const { sessionId, facts } = parsed(factsMessage, message);
         return (async () => d.terminalFacts?.(sessionId, facts))();
@@ -393,6 +420,26 @@ export function createHost(d: HostDeps) {
       call: () => null,
       close() {},
     };
+    const find = createFindPart({
+      scope: {
+        ...scope,
+        owner: who === 'local',
+        roots: (id) => (id === undefined ? roots() : rootsOfSession(who, id)),
+      },
+      sessions: () => (who === 'local' ? d.shown.read().sessions : viewsFor({ ...d, who })),
+      may(action, session) {
+        if (who === 'local') return true;
+        const machine = d.machine();
+        const on = machine ? ({ kind: 'session', machine, session } as const) : null;
+        return !!on && !!d.access?.decide(who, action, on).ok;
+      },
+      sources: () => project.sources(),
+      local: who === 'local',
+      folderSearches,
+      terminals: d.terminals,
+      person: who === 'local' ? undefined : who.person,
+      warn: (message) => d.log.info('find', message, {}),
+    });
     const parts: ClientPart[] = [
       // First, to see which agents are on screen before the part that takes that message.
       createWindowPart(window, (ids) => {
@@ -423,12 +470,14 @@ export function createHost(d: HostDeps) {
       createPermissionPart({ ...d, who, emit }),
       createConfigPart({ ...d, who, emit }),
       createPersonMessagePart(who, d.personMessage, emit),
+      createMarksPart(who, () => allowed({ ...d, who }), d.marks, emit),
       createSessionEdits({ ...d, who, emit }),
       ...(timers ? [timers.part] : []),
       createDocumentsPart(documents.open(scope, who === 'local' ? sessionRoots : roots)),
       createLanguagesPart(languages.open(scope)),
       createLibraryPart(d.library, who, folders),
       createPreviewPart({ tokens: d.tokens, roots: rootsFor('files.read'), emit }),
+      find,
       ...(who === 'local' || !questions
         ? []
         : [
@@ -465,7 +514,7 @@ export function createHost(d: HostDeps) {
           startPanels();
           return posted;
         }),
-      call: async (name, args, files) =>
+      call: async (name, args, files, outbound) =>
         request(() => {
           startPanels();
           return name === 'pasteFiles'
@@ -476,6 +525,7 @@ export function createHost(d: HostDeps) {
                   args,
                   reachFor(name === 'readTree' ? 'files.read' : 'files.write', files),
                   reachFor('files.read', files),
+                  outbound,
                 ),
               );
         }),
@@ -518,6 +568,7 @@ export function createHost(d: HostDeps) {
       loads.close();
       documents.close();
       languages.close();
+      d.terminals?.search.close();
     },
   };
 }

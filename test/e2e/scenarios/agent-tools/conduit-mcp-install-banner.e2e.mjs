@@ -72,7 +72,7 @@ await runScenario(
         (document.querySelector(`[data-agent-tree] .session[data-sessionid="${id}"]`)?.title ?? '')
           .split('\n')
           .includes(tip),
-      { id: sid, tip: 'Not connected: install Conduit for Claude Code in Settings → MCP' },
+      { id: sid, tip: 'Not connected: install Conduit for Claude Code in Settings → Agents' },
       { timeout: 10_000 },
     );
     await banner.waitFor({ timeout: 10_000 });
@@ -101,11 +101,11 @@ await runScenario(
       .waitFor({ timeout: 5_000 });
     await page.keyboard.press('Enter');
     await page
-      .locator('.settings__navitem--active', { hasText: 'MCP' })
+      .locator('.settings__navitem--active', { hasText: 'Agents' })
       .waitFor({ timeout: 5_000 });
     await page.keyboard.press('Escape');
     await settingsGone(page);
-    log('palette Set up Conduit MCP… opens the MCP tab ✓');
+    log('palette Set up Conduit MCP… opens the Agents page ✓');
 
     await banner.getByRole('button', { name: 'Set up Claude Code' }).click();
     await page.waitForFunction(

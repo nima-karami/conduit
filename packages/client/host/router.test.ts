@@ -221,3 +221,33 @@ it('uses a remote base without a local engine', async () => {
   const first = { sessions: [{ id: 'x' }] };
   expect(createStateMerger()(first, machine)).toEqual(first);
 });
+
+it('sends Mark all read to the machine it names, or to the one of its agent', () => {
+  const call = { type: 'mcp:markAllRead', requestId: 1, upTo: '2026-12-28T10:00:00.000Z' } as const;
+  expect(routeMessage(call)).toEqual({ machine: null, message: call });
+  expect(routeMessage({ ...call, machine })).toEqual({ machine, message: call });
+  expect(routeMessage({ ...call, sessionId: prefix('s') })).toEqual({
+    machine,
+    message: { ...call, sessionId: 's' },
+  });
+  expect(() =>
+    routeMessage({ ...call, machine: crypto.randomUUID(), sessionId: prefix('s') }),
+  ).toThrow('Multiple machines');
+});
+
+it('takes the machine off what names an agent or an item there', () => {
+  const sent = routeMessage({
+    type: 'attention:seen',
+    episodes: [{ sessionId: prefix('s'), episode: 1 }],
+  });
+  expect(sent).toEqual({
+    machine,
+    message: { type: 'attention:seen', episodes: [{ sessionId: 's', episode: 1 }] },
+  });
+  const quiet = routeMessage({
+    type: 'attention:quiet',
+    target: { threadId: prefix('t') },
+    until: null,
+  });
+  expect(quiet).toMatchObject({ machine, message: { target: { threadId: 't' } } });
+});

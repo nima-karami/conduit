@@ -18,10 +18,7 @@ export async function openProjectCommand(page: HTMLElement, label: string) {
   );
   const ui = within(page);
   await userEvent.click(await ui.findByRole('button', { name: /Search sessions, agents, files$/ }));
-  await userEvent.type(
-    await ui.findByPlaceholderText('Search files & sessions, or type > for commands…'),
-    `>${label}`,
-  );
+  await userEvent.type(await ui.findByRole('combobox', { name: 'Search' }), `>${label}`);
   const command = await ui.findByText(
     (_, element) => element?.matches('.palette__title') === true && element.textContent === label,
   );

@@ -209,10 +209,12 @@ runScenario('split-editor-focus', async ({ page, log }) => {
   // PT: the palette names the command "Split Editor Right" (spec §9).
   await page.keyboard.press('Control+Shift+P');
   await page.locator('.palette__input').waitFor({ state: 'visible', timeout: 5000 });
-  await page.locator('.palette__input').fill('>split editor');
+  await page.locator('.palette__input').fill('split editor');
   await page.locator('.palette__title', { hasText: /split/i }).first().waitFor({ timeout: 5000 });
   const titles = await page.locator('.palette__title').allTextContents();
   assert(titles.includes('Split Editor Right'), `PT: palette titles ${JSON.stringify(titles)}`);
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   // SR: Split Right on rendered markdown.

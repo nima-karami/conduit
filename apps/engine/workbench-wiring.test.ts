@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { NodeHcClient } from '../../packages/workspace/hc-client';
 import { instanceNames } from '../../packages/workspace/runtime/instance-names';
 import { testTempDir } from '../../test/helpers/temp-roots';
+import type { AttentionEdge } from './contracts/server-ports';
 import { FakeHc } from './hc-client/testing/fake-hc';
 import { createServices } from './services';
 
@@ -13,14 +14,20 @@ const asks = vi.hoisted(() => ({ changed: vi.fn(), closed: vi.fn() }));
 type Workbench = typeof import('./workbench/module');
 const workbench = vi.hoisted((): { d?: Parameters<Workbench['createWorkbenchModule']>[0] } => ({}));
 type Mcp = typeof import('./mcp');
-const mcp = vi.hoisted((): { emit?: Parameters<Mcp['createMcp']>[0]['emit'] } => ({}));
+const mcp = vi.hoisted(
+  (): {
+    emit?: Parameters<Mcp['createMcp']>[0]['emit'];
+    made?: ReturnType<Mcp['createMcp']>;
+  } => ({}),
+);
 vi.mock('./mcp', async (original) => {
   const real = await original<Mcp>();
   return {
     ...real,
     createMcp(d: Parameters<Mcp['createMcp']>[0]) {
       mcp.emit = d.emit;
-      return real.createMcp(d);
+      mcp.made = real.createMcp(d);
+      return mcp.made;
     },
   };
 });
@@ -72,6 +79,7 @@ vi.mock('./workbench/module', async (original) => {
 
 it("tells the owner's other devices about a change to the spaces to the agents and to what they ask", async () => {
   const userData = testTempDir('workbench-wiring-');
+  const emitted = vi.fn();
   const fake = new FakeHc();
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const services = createServices({
@@ -91,7 +99,7 @@ it("tells the owner's other devices about a change to the spaces to the agents a
     hc: new NodeHcClient({ connect: () => fake.openClient(), log: () => {} }),
     startCore: async () => {},
     shim: { execPath: process.execPath, shimPath: join(userData, 'shim.cjs') },
-    emit: () => {},
+    emit: emitted,
     emitTo: async () => true,
     stopping: () => false,
     onHealth: () => {},
@@ -177,6 +185,68 @@ it("tells the owner's other devices about a change to the spaces to the agents a
     expect(asks.changed).toHaveBeenLastCalledWith([]);
     expect(reported()).toEqual(before);
     expect(relay.asked).toHaveBeenCalledTimes(3);
+    const { statusOf } = services.attention;
+    const attentionIs = (attentionReason: 'bell' | 'blocked') =>
+      vi.spyOn(services.attention, 'statusOf').mockImplementation((id) => ({
+        ...statusOf.call(services.attention, id),
+        busy: false,
+        attentionReason,
+      }));
+    // A ring is news: another machine counts only what needs the person.
+    attentionIs('bell');
+    expect(reported()).toEqual(['idle']);
+    attentionIs('blocked');
+    expect(reported()).toEqual(['needs_you']);
+    // Nothing is asked, which is what lets another device snooze this need out of sight.
+    expect(relay.d?.sessions()[0]?.asks).toBe(0);
+
+    // An agent that rang is still in the middle of its task: moving it asks first.
+    const made = await dispatch('sessions.create', {
+      agentId: 'custom:mine',
+      home: userData,
+      background: true,
+    });
+    if (!('result' in made)) throw new Error(JSON.stringify(made));
+    const child = (made.result as { sessionId: string }).sessionId;
+    vi.mocked(services.attention.statusOf).mockRestore();
+    const move = (parentId: string | null) =>
+      dispatch('sessions.reparent', { sessionIds: [child], parentId });
+    expect(await move(sessionId)).toMatchObject({ result: { ok: true } });
+    expect(await dispatch('sessions.start', { sessionId: child })).toMatchObject({
+      result: { ok: true },
+    });
+    attentionIs('bell');
+    expect(await move(null)).toMatchObject({ result: { ok: false, reason: 'busy' } });
+    vi.mocked(services.attention.statusOf).mockRestore();
+
+    // Muting silences the sound of a finished run, never of an agent that is blocked.
+    const runEnd = () => {
+      emitted.mockClear();
+      (services.attention as unknown as { edge(e: AttentionEdge): void }).edge({
+        sessionId,
+        kind: 'run-end',
+      });
+      return emitted.mock.calls.filter(([type]) => type === 'attention.edge').length;
+    };
+    expect(runEnd()).toBe(1);
+    await dispatch('mcp.fromRenderer', {
+      windowId: 1,
+      message: { type: 'attention:quiet', target: { sessionId }, until: 'muted' },
+    });
+    expect(runEnd()).toBe(0);
+    attentionIs('blocked');
+    expect(runEnd()).toBe(1);
+    // A snooze keeps the call back, and the engine is told to make it when the snooze ends.
+    if (!mcp.made) throw new Error('no MCP server');
+    const silenced = vi.spyOn(mcp.made, 'silenced');
+    await dispatch('mcp.fromRenderer', {
+      windowId: 1,
+      message: { type: 'attention:quiet', target: { sessionId }, until: Date.now() + 60_000 },
+    });
+    expect(runEnd()).toBe(0);
+    expect(silenced).toHaveBeenCalledExactlyOnceWith(sessionId);
+    vi.mocked(services.attention.statusOf).mockRestore();
+
     const ended = {
       type: 'mcp:askClosed',
       askId: 'a',

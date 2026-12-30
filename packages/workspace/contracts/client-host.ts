@@ -7,6 +7,7 @@ import type { DndOpts, DndResult } from '../workbench/fs-dnd';
 import type { FsMutationRequest, MutationResult } from '../workbench/fs-mutations';
 import type { GitActionRequest, GitActionResult } from '../workbench/git-actions';
 import type { ReadFileChunk } from './download';
+import type { FindCalls } from './find';
 import type { LibraryCopyCalls, LibraryMachineCalls } from './library-machine';
 import type { LinksReplacedCalls } from './links-replaced';
 import type { ConfigOp, ConfigReply } from './machine-config';
@@ -16,7 +17,7 @@ import type { ReadTreeRequest, ReadTreeResult } from './read-tree';
 import type { UploadPart, UploadResult } from './upload';
 
 /** Today's request and reply bridge functions that work on a machine's files. */
-export interface HostCalls extends PermissionCalls {
+export interface HostCalls extends PermissionCalls, FindCalls {
   writeFile(path: string, content: string, options?: WriteOptions): Promise<WriteResult>;
   gitAction(request: GitActionRequest): Promise<GitActionResult>;
   lsp(message: LspMessage): Promise<LspResult<LspCallType>>;

@@ -169,6 +169,13 @@ export interface RemoteAsk {
   machineId: string;
 }
 
+/** Snoozed until that epoch ms, or muted until somebody unmutes. */
+export type QuietUntil = number | 'muted';
+export interface QuietState {
+  sessions: Readonly<Record<string, QuietUntil>>;
+  threads: Readonly<Record<string, QuietUntil>>;
+}
+
 export interface McpUiState {
   native: Record<string, NativeSessionUi>;
   enabled: boolean;
@@ -195,6 +202,8 @@ export interface McpUiState {
   remoteAsks?: RemoteAsk[];
   requests: RequestsUiState;
   policy: PolicyUiState;
+  /** What the owner snoozed or muted. Absent from an engine that keeps none, and from a guest's state. */
+  quiet?: QuietState;
 }
 
 /** A session where an agent CLI was started but never reached this host (spec 2026-10-27-conduit-mcp-install §2.5). */

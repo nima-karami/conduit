@@ -7,6 +7,7 @@
     "./hc-cli": "./hc-cli.ts",
     "./lifecycle/hc-supervisor": "./lifecycle/hc-supervisor.ts",
     "./lifecycle/stop-all": "./lifecycle/stop-all.ts",
+    "./lifecycle/stopped-all": "./lifecycle/stopped-all.ts",
     "./runtime-dir/gc": "./runtime-dir/gc.ts",
     "./runtime-dir/prepare": "./runtime-dir/prepare.ts"
   },

@@ -163,9 +163,10 @@ export function createCountCap(start: TerminalSize): CountCap {
   };
   return {
     cap,
-    resize(to) {
-      size = { ...size, ...to };
-      tallest = Math.max(tallest, to.rows);
+    resize({ cols, rows }) {
+      // Each by its name: a spread leaves out the size of a terminal, which has getters for it.
+      size = { ...size, cols, rows };
+      tallest = Math.max(tallest, rows);
     },
   };
 }

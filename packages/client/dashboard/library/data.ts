@@ -7,7 +7,7 @@ import type {
 } from '@conduit/protocol/network/library';
 import { libraryItemLabel, sameLibraryPaths } from '@conduit/protocol/network/library-policy';
 import type { NetworkResult } from '@conduit/protocol/network/result';
-import type { z } from 'zod';
+import type * as z from '@conduit/protocol/zod-mini';
 import { Unanswered } from '../../host/remote-session';
 import { approve, contentOf, reviewDigest, type Sign } from './approval';
 import type { BrowserReview, FolderPreview, LibraryMachine } from './machine';

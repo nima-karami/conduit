@@ -1,5 +1,5 @@
 /**
- * conduit-mcp-install — Install from Settings → MCP, then a CLI typed in a plain shell joins
+ * conduit-mcp-install — Install from Settings → Agents, then a CLI typed in a plain shell joins
  * messaging through that entry (spec docs/specs/archive/2026-10-27-conduit-mcp-install.md AC2–AC4, AC7;
  * plan T5.2). Every config file lives in an isolated home inside the profile.
  *   1. The Claude Code row reads Not installed; Install writes exactly the §3.4 entry, keeps
@@ -155,7 +155,10 @@ await runScenario(
     await nameRecipient(sid, shellName);
     const compose = async (recipientName, body) => {
       await showRightView(page, 'messages');
-      await page.locator('.mcpmsg__bar button[aria-label="New message"]').click();
+      await page
+        .locator('#right-pane')
+        .getByRole('button', { name: 'New message', exact: true })
+        .click();
       await page.getByRole('checkbox', { name: recipientName, exact: true }).check();
       await page.locator('.mcpmsg-compose__body').click();
       await page.keyboard.type(body);

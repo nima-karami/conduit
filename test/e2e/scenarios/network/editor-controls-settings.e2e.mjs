@@ -20,6 +20,7 @@ import {
 } from '../../helpers/conduit-mcp-helpers.mjs';
 import { button, eventually, item, visibleControl } from '../../helpers/editor-controls.mjs';
 import { machineOption } from '../../helpers/machine-option.mjs';
+import { openMessageFilter } from '../../helpers/messages-controls.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 
 const findings = [];
@@ -94,13 +95,12 @@ async function settingsPages(page, bName) {
     'Account',
     'Network',
     'General',
-    'Agents and launchers',
-    'Usage limits',
-    /^MCP\b/,
-    'Library',
     'Appearance',
     'Shortcuts',
     'About',
+    'Machine',
+    'Agents',
+    'Permissions',
   ]) {
     await finding(page, `This computer, Settings ${title}`, async () => {
       await openSection(page, panel, title);
@@ -108,29 +108,29 @@ async function settingsPages(page, bName) {
         await flipAll(panel, `This computer ${title}`);
     });
   }
-  await finding(page, 'MCP tabs', async () => {
-    await openSection(page, panel, /^MCP\b/);
-    for (const label of ['Roles', 'Agents', 'Grants', 'Activity', 'Settings']) {
+  await finding(page, 'Permissions tabs', async () => {
+    await openSection(page, panel, 'Permissions');
+    for (const label of ['Agents', 'Grants', 'Activity', 'Roles']) {
       const tab = panel.getByRole('tab', { name: new RegExp(`^${label}`) });
       await tab.click();
       await eventually(
         async () => (await tab.getAttribute('aria-selected')) === 'true',
-        `MCP ${label}`,
+        `Permissions ${label}`,
       );
     }
   });
-  const machine = panel.getByRole('combobox', { name: 'Settings machine', exact: true });
+  const machine = panel.getByRole('button', { name: 'Settings machine', exact: true });
   await visibleControl(page, machine, 'Settings machine picker');
   await machine.click();
-  await page.getByRole('option', { name: bName, exact: true }).click();
-  for (const title of ['General', 'Agents and launchers', 'Usage limits', /^MCP\b/]) {
+  await machineOption(page, bName).click();
+  for (const title of ['Machine', 'Agents', 'Permissions']) {
     await finding(page, `The other computer, Settings ${title}`, async () => {
       await openSection(page, panel, title);
-      if (title === 'General') await flipAll(panel, 'The other computer General');
+      if (title === 'Machine') await flipAll(panel, 'The other computer Machine');
     });
   }
   await machine.click();
-  await page.getByRole('option', { name: 'This computer', exact: true }).click();
+  await machineOption(page, 'This computer').click();
 
   await finding(page, 'Shortcuts record, use and reset', async () => {
     await openSection(page, panel, 'Shortcuts');
@@ -163,7 +163,7 @@ async function settingsPages(page, bName) {
 async function launcherFile(page, userData) {
   phase('agents.json: edit, save, read back, and a stale save');
   const panel = page.getByRole('region', { name: 'Settings', exact: true });
-  await openSection(page, panel, 'Agents and launchers');
+  await openSection(page, panel, 'Agents');
   const path = join(userData, 'agents.json');
   const onDisk = () => JSON.parse(readFileSync(path, 'utf8'));
   const labelled = (list, label) =>
@@ -172,9 +172,11 @@ async function launcherFile(page, userData) {
       null,
       2,
     );
-  const text = panel.locator('#config-file-agents');
-  const save = panel.locator('.config-file-editor__actions').getByRole('button', { name: /^Sav/ });
-  const conflict = panel.locator('.settings-conflict');
+  // limits.json has its own editor on the same page.
+  const editor = panel.locator('.config-file-editor[data-setting="agents.json"]');
+  const text = editor.locator('#config-file-agents');
+  const save = editor.locator('.config-file-editor__actions').getByRole('button', { name: /^Sav/ });
+  const conflict = editor.locator('.settings-conflict');
   await eventually(
     async () => (await text.inputValue()).includes('"id"'),
     'agents.json not loaded',
@@ -216,19 +218,22 @@ async function messages(page, subject) {
   phase('Needs you and the Messages pane');
   await openNeedsYou(page);
   const bell = page.locator('.needs-dialog');
-  await bell.getByRole('radio', { name: 'History', exact: true }).click();
+  const history = bell.getByRole('button', { name: 'History', exact: true });
+  await history.click();
+  assert.equal(await history.getAttribute('aria-pressed'), 'true');
   await pressEscape(page);
   await bell.waitFor({ state: 'hidden' });
 
   await showRightView(page, 'messages');
   const pane = page.locator('#right-pane');
-  const thread = pane.getByRole('option').filter({ hasText: subject });
-  for (const label of ['Unread only', 'This agent']) {
-    const toggle = pane.getByRole('button', { name: label, exact: true });
+  const thread = pane.locator('.attention-row__open').filter({ hasText: subject });
+  for (const label of ['Unread', 'This agent']) {
+    const toggle = await openMessageFilter(page, label);
     await visibleControl(page, toggle, label);
-    const was = await toggle.getAttribute('aria-pressed');
+    const was = await toggle.getAttribute('aria-checked');
     await toggle.click();
-    await eventually(async () => (await toggle.getAttribute('aria-pressed')) !== was, label);
+    await openMessageFilter(page, label);
+    await eventually(async () => (await toggle.getAttribute('aria-checked')) !== was, label);
     await thread.first().waitFor();
     await toggle.click();
   }

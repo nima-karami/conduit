@@ -4,7 +4,7 @@ import { split } from '@conduit/workspace/contracts/machine-id';
 import type { SessionIconKind } from '@conduit/workspace/session-icon';
 import { formatStateAge } from '@conduit/workspace/sidebar-state';
 import type { AgentStatusText, Session } from '@conduit/workspace/types';
-import { EyeOff as IconEyeOff, CornerDownRight as IconMove, RotateCw } from 'lucide-react';
+import { EyeOff as IconEyeOff, CornerDownRight as IconMove, RotateCw, VolumeX } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { LiveMark } from '../agent-marks/live-mark';
 import { markState } from '../agent-marks/mark-state';
@@ -63,6 +63,7 @@ export function AgentRow({
   selectionExplicit = false,
   tabbable,
   pinned,
+  muted,
   editing,
   onEditStart,
   onEditEnd,
@@ -99,6 +100,7 @@ export function AgentRow({
   selectionExplicit?: boolean;
   tabbable: boolean;
   pinned?: boolean;
+  muted?: boolean;
   editing?: boolean;
   onEditStart?: () => void;
   onEditEnd?: () => void;
@@ -248,6 +250,7 @@ export function AgentRow({
             >
               {session.name}
             </span>
+            {muted && <VolumeX size={12} aria-label="Muted" />}
           </span>
         </button>
       )}

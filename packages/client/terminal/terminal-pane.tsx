@@ -100,7 +100,7 @@ import {
 } from './term-menu';
 import { initialTermSearchState, termSearchReducer } from './term-search';
 import { TermSearchBar } from './term-search-bar';
-import { notifyTerminalBus, registerTerminal } from './terminal-bus';
+import { handOverHit, notifyTerminalBus, registerTerminal } from './terminal-bus';
 import { terminalClipboardAction } from './terminal-clipboard';
 import { matchConhostCellWidths, writeReplay } from './terminal-conpty';
 import { CONTEXT_WINDOW_LINES, inferContextRoot } from './terminal-context-root';
@@ -123,6 +123,7 @@ import {
   proposeInOwnerLayout,
   registerGridView,
 } from './terminal-grid';
+import { createPaintSettle, findHit } from './terminal-hit';
 import { rowViews } from './terminal-line';
 import { CONNECTING, mayStart, useInputPaused } from './terminal-link';
 import { lastPick, notePick } from './terminal-link-picks';
@@ -416,6 +417,7 @@ function LiveTerminal({
   const drawnRef = useRef(false);
   const [attach, setAttach] = useState<{ id: string; reveal: boolean } | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
+  const paintRef = useRef<ReturnType<typeof createPaintSettle> | null>(null);
   const { settings, update } = useSettings();
   const palette = paletteKey(settings);
 
@@ -1265,6 +1267,9 @@ function LiveTerminal({
       term.write(data, stick ? () => term.scrollToBottom() : undefined);
     };
     const writer = createTerminalWriter(term, remote);
+    // Behind the writes under way, so what is looked for is in the buffer.
+    const paint = createPaintSettle(() => term.write('', () => handOverHit(sessionId)));
+    paintRef.current = paint;
     drawnRef.current = false;
     const drawnOnce = () => {
       if (drawnRef.current) return;
@@ -1282,6 +1287,7 @@ function LiveTerminal({
           if (!painted) writer.inOrder(() => term.write(FULL_RESET));
           painted = true;
           replayRef.current.active = true;
+          paint.painting();
           writer.paint(data, replay.at(-1)?.geometry, (joined) => {
             const buf = term.buffer.active;
             const stay = joined.kept && !isViewportAtBottom(buf.viewportY, buf.baseY);
@@ -1292,9 +1298,14 @@ function LiveTerminal({
             writeReplay(term, joined.data, runs, fitIfVisible, () => {
               finishTerminalReplay(replayRef.current, serverGrid, sync);
               if (!stay) term.scrollToBottom();
+              paint.painted();
             });
           });
-        } else writer.inOrder(() => writeAndStick(data));
+        } else
+          writer.inOrder(() => {
+            writeAndStick(data);
+            paint.live();
+          });
         if (!drawnRef.current)
           setAttach((before) =>
             before?.id === sessionId ? before : { id: sessionId, reveal: !!data },
@@ -1360,6 +1371,7 @@ function LiveTerminal({
       }
       try {
         writer.dispose();
+        paint.dispose();
         unsub();
       } catch {
         /* no-op */
@@ -1405,6 +1417,7 @@ function LiveTerminal({
       }
       termRef.current = null;
       searchRef.current = null;
+      paintRef.current = null;
     };
     // Keyed on sessionId ONLY (the others never change): agentId/cwd/fontMono are read via refs (above) or
     // applied live by the re-theme/zoom effects below, so they never recreate the
@@ -1455,10 +1468,11 @@ function LiveTerminal({
   // arrows step matches.
   useEffect(() => {
     const addon = searchRef.current;
-    if (!addon || !search.open || !search.query) return;
+    if (!addon || !search.open || !search.query || search.shown) return;
+    const options = { caseSensitive: search.matchCase };
     try {
-      if (search.direction === 'prev') addon.findPrevious(search.query);
-      else addon.findNext(search.query);
+      if (search.direction === 'prev') addon.findPrevious(search.query, options);
+      else addon.findNext(search.query, options);
     } catch {
       /* addon may be mid-teardown; ignore */
     }
@@ -1480,9 +1494,37 @@ function LiveTerminal({
         // would make the user's highlight vanish the moment they searched it.
         getSelection: () => termRef.current?.getSelection() ?? '',
         openDetectedLink: () => void openDetectedLinkRef.current(),
+        showHit: (hit) => {
+          const term = termRef.current;
+          // A selection made off screen, or during a paint, would not survive its next layout.
+          if (!term || !visibleRef.current || !paintRef.current?.ready()) return false;
+          if (replayRef.current.active) return false;
+          const place = findHit(term.buffer, term.cols, hit);
+          term.clearSelection();
+          if (place) {
+            term.select(place.col, place.row, place.length);
+            term.scrollToLine(Math.max(0, place.row - Math.floor(term.rows / 2)));
+          }
+          dispatchSearch({
+            type: 'show',
+            query: hit.term,
+            matchCase: hit.matchCase,
+            found: !!place,
+          });
+          return true;
+        },
       }),
     [sessionId],
   );
+
+  // A pane that was hidden takes what waited for it once it is laid out again.
+  useEffect(() => {
+    if (!visible) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => handOverHit(sessionId));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visible, sessionId]);
 
   // Bracketed paste is owned by the foreground program, so it flips with no React state behind it
   // — an agent TUI starting or the user dropping back to a bare prompt. onWriteParsed is the only
@@ -1638,6 +1680,9 @@ function LiveTerminal({
       void pasteToPane({ kind: 'clipboard' });
     } else if (action === 'clear') {
       term.clear();
+      // So that a search no longer finds what was cleared away. The host drops it for a machine
+      // that can't be searched.
+      post({ type: 'term:cleared', sessionId });
     } else if (action === 'findInFiles') {
       onFindInFiles?.(selection || undefined);
     } else if (action === 'find') {
@@ -1970,6 +2015,7 @@ function LiveTerminal({
           onNext={() => dispatchSearch({ type: 'next' })}
           onPrev={() => dispatchSearch({ type: 'prev' })}
           onClose={closeSearch}
+          note={search.shown === 'missing' ? TERM_LINK_STR.lineNotFound : undefined}
         />
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}

@@ -110,6 +110,8 @@ export function shownState(
     sessionsLoaded: true,
     terminalSubmit: true,
     readsAhead: true,
+    finds: true,
+    quiets: true,
     readsAsked: true,
     fileParts: FILE_PARTS_AT_ONCE,
     windowsPty: all.windowsPty,

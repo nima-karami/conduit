@@ -6,6 +6,26 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Search in the top bar also finds text in files and in terminals, and agents and files on your other machines. Start with a sign to search one kind: `@` agents, `/` files, `#` text in files, `$` terminals, `>` commands, and `~` before any of them for one machine only. Clearing a terminal empties only your own view of it, so people you share the agent with can still find and see that text.
+
+### Changed
+
+- The bell lists what needs you first, with unread news below it. Turn on History to see read conversations and answered requests. Use Mark all read in the bell or Messages, with five seconds to undo.
+- Messages puts New message and the Unread, Urgent and This agent filters above the list. Open the menu on a row to snooze or mute it where your machine supports it.
+- Settings are sorted anew into **You**, **This app** and the machine you pick, with pages for **Machine**, **Agents** and **Permissions** in place of Agents and launchers, Usage limits and MCP. A search at the top finds a setting, also by its old name, and the Library page is in the list only while you are signed out.
+- After a crash or a restart of the computer, sessions that were running can start again by themselves: Claude Code and Codex continue their conversation, and a terminal opens empty in its folder. They come back one after another, the one on screen first, and wait for you. This is the setting **Relaunch unfinished sessions on startup**. It is on by default. It no longer runs the command of a terminal again, and it also works while Conduit stays open. A session that is lost again within 15 minutes waits until you start it.
+- In Files and Changes, each folder's name is now a heading: larger and bold, with a line under it and more space above.
+- Files, Changes and Review are redrawn. The Changes count and its Filter, Review and Git actions buttons sit in the panel's title row, and **Refresh changes** moved into Git actions. Staged and Not staged can be folded, reviewed and staged or unstaged from their own line. Rows, repo headings and folders have a **⋯** menu, and each repository folder in Files shows its branch.
+
+### Fixed
+
+- Searching in Files with include or exclude patterns stays fast, whatever the pattern.
+- Searching in Files for long text, such as a selection of many lines, stays fast and works at any length up to 262,144 characters. A longer one is refused with a message.
+- Output of a program can no longer hold up Conduit.
+- With **Relaunch unfinished sessions on startup** on, Conduit started every session that wasn't running, also ones that had ended by themselves and all of them after **Quit and stop all agents**. Now only sessions that were running when they were lost start again.
+
 ## [0.86.0] — 2026-12-30
 
 ### Added

@@ -260,6 +260,31 @@ const hostRules = {
     on: 'machine',
     fields: { messageIds: 'lookup' },
   },
+  // One state per machine, its owner's: what the owner has seen and quieted.
+  'mcp:markAllRead': {
+    owner: 'engine',
+    action: 'machine.settings',
+    on: 'machine',
+    fields: { sessionId: 'session' },
+  },
+  'mcp:dismissItems': {
+    owner: 'engine',
+    action: 'machine.settings',
+    on: 'machine',
+    fields: { itemIds: 'lookup' },
+  },
+  'attention:seen': {
+    owner: 'engine',
+    action: 'machine.settings',
+    on: 'machine',
+    fields: { episodes: 'nested' },
+  },
+  'attention:quiet': {
+    owner: 'engine',
+    action: 'machine.settings',
+    on: 'machine',
+    fields: { target: 'nested' },
+  },
   'mcp:allowMore': {
     owner: 'engine',
     action: 'message',
@@ -454,6 +479,13 @@ const hostRules = {
     fields: { sessionId: 'session' },
   },
   'term:facts': { owner: 'engine', action: 'type', on: 'fields', fields: { sessionId: 'session' } },
+  // It only changes what the sender's own search looks at.
+  'term:cleared': {
+    owner: 'engine',
+    action: 'view',
+    on: 'fields',
+    fields: { sessionId: 'session' },
+  },
   'term:resize': {
     owner: 'engine',
     action: 'view',
@@ -512,6 +544,7 @@ const hostRules = {
     fields: { sessionId: 'session' },
   },
   'win:new': shell,
+  'attention:quietThere': shell,
   'menu:state': shell,
   'window:sidebar': shell,
   'session:move': shell,
@@ -610,6 +643,8 @@ export const CALL_RULES: CallRules = {
   fsCopy: { action: 'files.write', on: 'fields' },
   readFileChunk: { action: 'files.read', on: 'fields' },
   readTree: { action: 'files.read', on: 'fields' },
+  // What it may show is decided hit by hit, see apps/engine/workbench/find/find-part.ts.
+  find: { action: 'view', on: 'fields' },
   upload: { action: 'files.write', on: 'fields' },
   pasteFiles: { action: 'type', on: 'fields' },
   previewOrigin: { action: 'files.read', on: 'fields' },
@@ -681,6 +716,7 @@ export const EMIT_RULES: EmitRules = {
   'mcp:state': { to: 'filtered', fields: { state: 'nested' } },
   'mcp:personMessageResult': { to: 'reply', fields: {} },
   'mcp:requestResult': { to: 'reply', fields: { requestId: 'lookup' } },
+  'mcp:markAllReadResult': { to: 'reply', fields: { ids: 'lookup' } },
   'mcp:permissionResult': { to: 'reply', fields: { requestId: 'lookup' } },
   'mcp:thread': { to: 'reply', fields: { thread: 'nested' } },
   'mcp:sent': { to: 'reply', fields: { result: 'nested' } },

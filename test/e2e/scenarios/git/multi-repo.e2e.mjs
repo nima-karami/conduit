@@ -142,9 +142,24 @@ runScenario('multi-repo', async ({ page, log }) => {
   );
   log('All view: two repo heads in display order, each with only its own file ✓');
 
-  // The header ··· holds the View radio pair; the per-repo bulk items are listed disabled (L11).
-  await page.click('.changes__kebab');
+  // Filter holds the View radio pair; in ··· the per-repo bulk items are listed disabled (L11).
+  await page.click('.changes__filter');
   await page.locator('.ctxmenu [role="menuitemradio"]').first().waitFor({
+    state: 'visible',
+    timeout: 5000,
+  });
+  const radios = await page
+    .locator('.ctxmenu:not([data-farewell]) [role="menuitemradio"]')
+    .evaluateAll((els) =>
+      els.map((r) => ({
+        label: r.textContent?.trim(),
+        checked: r.getAttribute('aria-checked'),
+      })),
+    );
+  await page.keyboard.press('Escape');
+  await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
+  await page.click('.changes__kebab');
+  await page.locator('.ctxmenu [role="menuitem"]').first().waitFor({
     state: 'visible',
     timeout: 5000,
   });
@@ -164,21 +179,17 @@ runScenario('multi-repo', async ({ page, log }) => {
         : null;
     };
     return {
-      radios: Array.from(menu?.querySelectorAll('[role="menuitemradio"]') ?? [], (r) => ({
-        label: r.textContent?.trim(),
-        checked: r.getAttribute('aria-checked'),
-      })),
       stageAll: state('Stage all'),
       perRepo: ['Stash changes', 'Pop stash', 'Discard all changes'].map(state),
     };
   });
   assert(
-    JSON.stringify(kebab.radios) ===
+    JSON.stringify(radios) ===
       JSON.stringify([
         { label: 'All repos', checked: 'true' },
         { label: 'Active repo', checked: 'false' },
       ]),
-    `header ··· shows the View radio pair, All checked: ${JSON.stringify(kebab.radios)}`,
+    `Filter shows the View radio pair, All checked: ${JSON.stringify(radios)}`,
   );
   assert(kebab.stageAll && !kebab.stageAll.disabled, 'All view: Stage all fans out, enabled');
   assert(
@@ -187,11 +198,11 @@ runScenario('multi-repo', async ({ page, log }) => {
   );
   await page.keyboard.press('Escape');
   await page.locator('.ctxmenu').first().waitFor({ state: 'detached', timeout: 5000 });
-  log('header ··· : 2 menuitemradio; Stash / Pop / Discard disabled with the per-repo title ✓');
+  log('Filter: 2 menuitemradio; ···: Stash / Pop / Discard disabled with the per-repo title ✓');
 
-  // Switch to the Active repo view through the header ··· radio; the pin/Auto assertions below
+  // Switch to the Active repo view through the Filter radio; the pin/Auto assertions below
   // run against its single head's picker.
-  await page.click('.changes__kebab');
+  await page.click('.changes__filter');
   await page
     .locator('.ctxmenu [role="menuitemradio"]', { hasText: 'Active repo' })
     .click({ timeout: 5000 });

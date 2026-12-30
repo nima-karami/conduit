@@ -1,12 +1,13 @@
 import { basename } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { waitingIn } from '../workbench/place-new';
 import {
   buildMatcher,
   type ContentSearchDeps,
   type Dirent,
-  globToRegExp,
+  globMatcher,
   isStaleResponse,
+  literalMatcher,
   noResultsMessage,
   parseGlobs,
   pathPasses,
@@ -74,20 +75,51 @@ describe('buildMatcher — regex mode', () => {
   });
 });
 
-describe('globToRegExp', () => {
+describe('globMatcher', () => {
   it('* matches any run including slashes', () => {
-    expect(globToRegExp('*.ts').test('src/a.ts')).toBe(true);
-    expect(globToRegExp('src/*').test('src/deep/a.ts')).toBe(true);
+    expect(globMatcher('*.ts').test('src/a.ts')).toBe(true);
+    expect(globMatcher('src/*').test('src/deep/a.ts')).toBe(true);
   });
 
   it('? matches exactly one char', () => {
-    expect(globToRegExp('a?.ts').test('ab.ts')).toBe(true);
-    expect(globToRegExp('a?.ts').test('abc.ts')).toBe(false);
+    expect(globMatcher('a?.ts').test('ab.ts')).toBe(true);
+    expect(globMatcher('a?.ts').test('abc.ts')).toBe(false);
   });
 
   it('escapes regex metachars so a glob cannot inject a pattern', () => {
-    expect(globToRegExp('a.b').test('a.b')).toBe(true);
-    expect(globToRegExp('a.b').test('axb')).toBe(false);
+    expect(globMatcher('a.b').test('a.b')).toBe(true);
+    expect(globMatcher('a.b').test('axb')).toBe(false);
+  });
+});
+
+describe('globMatcher', () => {
+  it.each([
+    ['', '', true],
+    ['', 'a', false],
+    ['*', '', true],
+    ['**/*.ts', 'src/deep/a.ts', true],
+    ['**/*.ts', 'a.ts', false],
+    ['src/**', 'src/', true],
+    ['*a*a*b', 'aaab', true],
+    ['*a*a*b', 'ab', false],
+    ['a*a', 'a', false],
+    ['*.ts', 'a.TS', false],
+    ['a(1)+[x].ts', 'a(1)+[x].ts', true],
+    ['a?b', 'a\nb', false],
+    ['a*b', 'a\u2028b', false],
+    ['a*', 'ab\n', false],
+    ['*\n*', 'a\nb', true],
+  ])('reads %j over %j as %s', (glob, path, matches) => {
+    expect(globMatcher(glob).test(path)).toBe(matches);
+  });
+
+  it('answers a long pattern on a long path soon', () => {
+    const path = 'part-'.repeat(60);
+    const start = performance.now();
+    expect(globMatcher(`${'*part-'.repeat(30)}*`).test(path)).toBe(true);
+    expect(globMatcher(`${'*part-'.repeat(30)}*.ts`).test(path)).toBe(false);
+    expect(globMatcher(`${'*part?'.repeat(30)}*.ts`).test(path)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 
@@ -658,6 +690,14 @@ describe('noResultsMessage', () => {
     expect(m.title).toBe('Search stopped early');
     expect(m.hint).not.toMatch(/Nothing matches/);
     expect(m.hint).toMatch(/time limit/);
+    expect(noResultsMessage('foo', true, 'time')).toEqual(m);
+  });
+
+  it('names the size limit, and offers no retry, when a limit cut the search short', () => {
+    expect(noResultsMessage('foo', true, 'limit')).toEqual({
+      title: 'Search stopped early',
+      hint: 'No matches for "foo" before the size limit.',
+    });
   });
 });
 
@@ -683,5 +723,230 @@ describe('multi-line query end to end', () => {
     const res = await searchContentAsync('/p', { text: spanning }, deps);
     expect(res.files.map((f) => f.rel)).toEqual(['hit.ts']);
     expect(res.files[0]?.matches).toEqual([{ line: 1, column: 1, lineText: 'const a = 1;' }]);
+  });
+});
+
+describe('very long lines', () => {
+  const matcher = (text: string, extra: object = {}) => {
+    const built = buildMatcher({ text, ...extra });
+    if ('error' in built) throw new Error(built.error);
+    return built;
+  };
+  const far = (tail: string) => `${'x'.repeat(200_000)}${tail}`;
+
+  it('searches the whole of a long line for a short term', () => {
+    expect(matcher('needle').match(far('needle'))).toEqual([{ col: 200_000, len: 6 }]);
+  });
+
+  it.each([
+    ['literal', {}],
+    ['whole word', { wholeWord: true }],
+    ['regular expression', { regex: true }],
+  ])('finds a long term far along a very long line, soon: %s', (_, mode) => {
+    const term = 'n'.repeat(1000);
+    const { match } = matcher(term, mode);
+    const start = performance.now();
+    const hits = match(far(` ${term}`));
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect(hits).toEqual([{ col: 200_001, len: 1000 }]);
+  });
+
+  it('finds a long term of several lines far into a text', async () => {
+    const term = `${'n'.repeat(1000)}\nz`;
+    const tree: MemTree = { '/p': { a: { content: `${'x'.repeat(600_000)}${term}` } } };
+    const caps = { perFileCap: 200, totalCap: 200, timeBudgetMs: 2000 };
+    const found = await searchContentAsync('/p', { text: term }, memDepsAsync(tree).deps, caps);
+    expect(found).toMatchObject({ truncated: false });
+    expect(found.files[0]?.matches).toHaveLength(1);
+  });
+
+  it('finds a long selection of several lines near the end of a large file', () => {
+    const selection = Array.from({ length: 40 }, (_, i) => `const value${i} = ${i};`).join('\n');
+    const long = `${selection}\n${'y'.repeat(1000 - selection.length - 1)}`;
+    const before = 'const other = 0;\n'.repeat(20_000);
+    const tree: MemTree = { '/p': { a: { content: `${before}${long}` } } };
+    const found = searchContent('/p', { text: long }, memDeps(tree));
+    expect(found.truncated).toBe(false);
+    expect(found.files[0]?.matches[0]?.line).toBe(20_001);
+  });
+
+  it('trims a line once however many hits it has', () => {
+    const built = matcher('ab');
+    const trims = vi.spyOn(String.prototype, 'trim');
+    const found = scanText(`  ${'ab '.repeat(40)}`, built.match, 0, undefined, false, 60);
+    const calls = trims.mock.calls.length;
+    trims.mockRestore();
+    expect(found.matches).toHaveLength(40);
+    expect(calls).toBe(1);
+  });
+});
+
+describe('long literal terms', () => {
+  const matches = (text: string, line: string, extra: object = {}) => {
+    const built = buildMatcher({ text, ...extra });
+    if ('error' in built) throw new Error(built.error);
+    return built.match(line);
+  };
+  const soon = (run: () => unknown) => {
+    const start = performance.now();
+    run();
+    expect(performance.now() - start).toBeLessThan(1500);
+  };
+
+  it.each([
+    ['any case', 'Ab', {}, 'ab AB aB', [0, 3, 6]],
+    ['the same case', 'Ab', { matchCase: true }, 'ab Ab', [3]],
+    ['no two that overlap', 'a\na', {}, 'a\na\na\na\na', [0, 4]],
+    ['whole words', 'ab', { wholeWord: true }, 'abc ab xab ab_ .ab.', [4, 16]],
+    ['a whole word that overlaps one inside a word', 'a a', { wholeWord: true }, 'xa a a', [3]],
+    ['a term that does not start a word', '(a)', { wholeWord: true }, 'x (a) x(a)y', []],
+    ['one code unit for one', 'é ß ſ K', {}, 'É ß ſ k \u212a', [0]],
+    ['neither half of a letter that becomes two', 'ss', {}, 'ß SS', [2]],
+  ])('match the same without an expression: %s', (_, text, mode, line, cols) => {
+    expect(literalMatcher(text, mode)(line).map((hit) => hit.col)).toEqual(cols);
+  });
+
+  it('are found at a length that an expression does not take', () => {
+    const term = 'n'.repeat(100_000);
+    expect(matches(term, `x ${term} x`)).toEqual([{ col: 2, len: term.length }]);
+    const tree: MemTree = { '/p': { a: { content: `one\n${term}\ntwo\n` } } };
+    const found = searchContent('/p', { text: `${term}\ntwo` }, memDeps(tree));
+    expect(found.files[0]?.matches.map((match) => [match.line, match.column])).toEqual([[2, 1]]);
+  });
+
+  // The length that an expression can't take differs between Node and Electron, so no expression may get such a term.
+  it.each([32_766, 32_767, 32_768])(
+    'are found at %i characters without an expression',
+    (length) => {
+      const term = 'n'.repeat(length);
+      const run = vi.spyOn(RegExp.prototype, 'exec');
+      const found = [{}, { matchCase: true }, { wholeWord: true }].map((extra) =>
+        ['n', term, `x ${term} x`].map((line) => matches(term, line, extra).map((hit) => hit.col)),
+      );
+      const longest = Math.max(
+        ...run.mock.contexts.map((expression) => (expression as RegExp).source.length),
+      );
+      run.mockRestore();
+      expect(found).toEqual(Array(3).fill([[], [0], [2]]));
+      expect(longest).toBeLessThan(100);
+    },
+  );
+
+  it('over several lines are matched soon among many near misses', () => {
+    const half = '\n'.repeat(16_000);
+    soon(() => expect(matches(`${half}x${half}`, '\n'.repeat(200_000))).toEqual([]));
+  });
+
+  it('on one line are matched soon among many near misses', () => {
+    const half = 'a'.repeat(16_000);
+    soon(() => expect(matches(`${half}b${half}`, 'a'.repeat(400_000))).toEqual([]));
+  });
+
+  it('are the error of the search where a regular expression is too large', async () => {
+    const query = { text: 'n'.repeat(40_000), regex: true };
+    const refused = { files: [], truncated: false, error: expect.stringContaining('too large') };
+    const tree: MemTree = { '/p': { a: { content: 'one\n' } } };
+    expect(await searchContentAsync('/p', query, memDepsAsync(tree).deps)).toEqual(refused);
+    expect(searchContent('/p', query, memDeps(tree))).toEqual(refused);
+  });
+
+  it('stop inside a file once the time budget is used up', async () => {
+    const tree: MemTree = {
+      '/p': { a: { content: `${`${'x'.repeat(100_000)}\n`.repeat(8)}needle` } },
+    };
+    let now = 0;
+    const found = await searchContentAsync(
+      '/p',
+      { text: 'needle' },
+      { ...memDepsAsync(tree).deps, now: () => now++ },
+      { perFileCap: 200, totalCap: 200, timeBudgetMs: 2 },
+    );
+    expect(found).toMatchObject({ files: [], truncated: true, truncatedBy: 'time' });
+  });
+});
+
+it('stops the files of one place at what is left of its matches', async () => {
+  const tree: MemTree = {
+    '/p': { a: { content: 'needle\n'.repeat(3) }, b: { content: 'needle\n'.repeat(9) } },
+  };
+  const found = await searchContentAsync(
+    '/p',
+    { text: 'needle' },
+    {
+      ...memDepsAsync(tree).deps,
+      files: ['a', 'b'].map((rel) => ({ rel, abs: `/p/${rel}`, place: 0 })),
+    },
+    { perFileCap: 200, totalCap: 100, timeBudgetMs: 2000, placeCap: 5 },
+  );
+  expect(found.files.map((file) => file.matches.length)).toEqual([3, 2]);
+  expect(found).toMatchObject({ truncated: true, truncatedBy: 'limit' });
+});
+
+it('finds a long term far along a very long line, and says nothing was cut', async () => {
+  const term = 'n'.repeat(2000);
+  const tree: MemTree = { '/p': { a: { content: `${'x'.repeat(100_000)}${term}` } } };
+  const caps = { perFileCap: 200, totalCap: 200, timeBudgetMs: 2000 };
+  const found = await searchContentAsync('/p', { text: term }, memDepsAsync(tree).deps, caps);
+  expect(found).toMatchObject({ truncated: false });
+  expect(found.files[0]?.matches).toMatchObject([{ line: 1, column: 100_001 }]);
+  expect(searchContent('/p', { text: term }, memDeps(tree))).toMatchObject({ truncated: false });
+});
+
+describe('a search that shares the loop', () => {
+  const soon = (run: () => unknown, ms: number) => {
+    const start = performance.now();
+    run();
+    expect(performance.now() - start).toBeLessThan(ms);
+  };
+  /** A clock that moves 5 ms each time it is read. */
+  const ticking = () => {
+    let t = 0;
+    return () => (t += 5);
+  };
+  const caps = { perFileCap: 200, totalCap: 200, timeBudgetMs: 1e9 };
+
+  it('only reads an expression when it builds the matcher', () => {
+    const run = vi.spyOn(RegExp.prototype, 'exec');
+    const built = buildMatcher({ text: 'a+b', regex: true });
+    const ran = run.mock.contexts.map((expression) => (expression as RegExp).source);
+    run.mockRestore();
+    expect(built).toHaveProperty('match');
+    expect(ran).not.toContain('a+b');
+  });
+
+  it('gives turns by the clock while it walks files that the patterns leave out', async () => {
+    const tree: MemTree = {
+      '/p': Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`f${i}`, { content: '' }])),
+    };
+    const { deps, reads, getYields } = memDepsAsync(tree, { now: ticking() });
+    await searchContentAsync('/p', { text: 'x', include: 'none' }, deps, caps);
+    expect(reads).toEqual([]);
+    expect(getYields()).toBeGreaterThan(5);
+  });
+
+  it('gives turns inside a long file', async () => {
+    const tree: MemTree = { '/p': { a: { content: `${'x'.repeat(100)}\n`.repeat(5000) } } };
+    const { deps, getYields } = memDepsAsync(tree, { now: ticking() });
+    await searchContentAsync('/p', { text: 'needle' }, deps, caps);
+    expect(getYields()).toBeGreaterThan(5);
+  });
+
+  it('matches many patterns with `?` soon', () => {
+    const patterns = parseGlobs(Array.from({ length: 800 }, () => '*a?b').join(','));
+    const paths = Array.from({ length: 5000 }, (_, i) => `${'a'.repeat(115)}/${1000 + i}`);
+    soon(
+      () => expect(paths.filter((path) => pathPasses(path, [], patterns))).toHaveLength(5000),
+      1000,
+    );
+  });
+
+  it.each([
+    ['a?c', ['abc', 'xabc', 'ac'], ['abc']],
+    ['*a?c*', ['xxabcxx', 'aac', 'a\nc', 'ac'], ['xxabcxx', 'aac']],
+    ['??', ['ab', 'a', 'abc', 'a\n'], ['ab']],
+    ['*??b*??b', ['xxbxxb', 'xxbb', 'aab-aab'], ['xxbxxb', 'aab-aab']],
+    ['*a?', ['ba', 'bab', 'a\n'], ['bab']],
+  ])('matches the pieces of %s in order', (glob, paths, matched) => {
+    expect(paths.filter((path) => globMatcher(glob).test(path))).toEqual(matched);
   });
 });

@@ -21,7 +21,7 @@ export function headerStatText(stat: HeaderStat): string {
     .join(' ');
 }
 
-export function HeaderDiffstat({ stat }: { stat: HeaderStat }) {
+function HeaderDiffstat({ stat }: { stat: HeaderStat }) {
   return (
     <span className="diffstat">
       {stat.pending ? (
@@ -33,6 +33,21 @@ export function HeaderDiffstat({ stat }: { stat: HeaderStat }) {
           {stat.removed > 0 && <span className="diffstat--del">-{stat.removed}</span>}
         </>
       )}
+    </span>
+  );
+}
+
+/** A list's totals in the panel's title row: drawn as the number, told in words. */
+export function HeaderTotals({ words, stat }: { words: string; stat: HeaderStat }) {
+  const [figure, ...rest] = words.split(' ');
+  const statText = headerStatText(stat);
+  return (
+    <span className="changes__header-summary" title={statText ? `${words} ${statText}` : words}>
+      <span className="changes__header-count">
+        {figure}
+        <span className="sr-only"> {rest.join(' ')}</span>
+      </span>
+      <HeaderDiffstat stat={stat} />
     </span>
   );
 }

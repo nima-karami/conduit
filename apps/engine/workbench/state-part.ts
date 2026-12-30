@@ -103,6 +103,7 @@ function stateFor(d: StateDeps, s: McpUiState): McpUiState {
     sessions,
     threads: owner ? s.threads : [],
     attention: owner ? s.attention : [],
+    ...(owner && s.quiet ? { quiet: s.quiet } : {}),
     youUnread: owner ? s.youUnread : 0,
     youUrgent: owner ? s.youUrgent : 0,
     youUnreadByThread: owner ? s.youUnreadByThread : [],

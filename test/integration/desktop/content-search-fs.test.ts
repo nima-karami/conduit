@@ -107,7 +107,8 @@ it('bounds queued searches, cancels active and queued work, and accepts later re
     timeout: 4500,
   });
   const { results, elapsed, next } = JSON.parse(stdout);
-  expect(results.filter((result: { error?: string }) => result.error)).toHaveLength(2);
+  // Of the twelve, three run and eight wait.
+  expect(results.filter((result: { error?: string }) => result.error)).toHaveLength(1);
   expect(results.every((result: { truncated: boolean }) => result.truncated)).toBe(true);
   expect(elapsed).toBeLessThan(1500);
   expect(next.files[0].matches[0].column).toBe(81);

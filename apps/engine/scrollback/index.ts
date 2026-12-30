@@ -8,6 +8,13 @@ import type { ScrollbackPort, ServerEventSink } from '../contracts/server-ports'
 import type { RuntimeRing } from '../runtime/runtime';
 import { ScrollbackWriteGate } from '../sessions/persistence-write-gates';
 import { scrollbackFileName } from '../sessions/scrollback-files';
+import {
+  restoreScrollback,
+  ringFrom,
+  type ScrollbackRing,
+  type SearchedRing,
+  withClearAt,
+} from '../sessions/scrollback-persistence';
 import { ScrollbackStore } from '../sessions/scrollback-store';
 
 /**
@@ -75,6 +82,8 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   private readonly forgotten = new Set<string>();
   private readonly pendingFiles = new Map<string, PendingFile>();
   private readonly writeFailures = new Map<string, { error: unknown; snapshot: SnapshotWrite }>();
+  private readonly outputAt = new Map<string, number>();
+  private readonly forgetting = new Set<(sessionId: string) => void>();
 
   constructor(private readonly deps: ServerScrollbackDeps) {
     this.gate = new ScrollbackWriteGate((name) => deps.files.read(name));
@@ -94,7 +103,74 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   /** PTY output from the active stream; the caller grants hc credit after this returns. */
   append(sessionId: string, data: string, size: TermGeometry | undefined): void {
     if (!this.hydrate(sessionId)) return;
+    if (data) this.outputAt.set(sessionId, Date.now());
     this.store.append(sessionId, data, size);
+  }
+
+  /**
+   * The ring as a search reads it: `version` changes with what `segments` answers, which joins it only when asked.
+   * `launch`: only what the launch of `generation` wrote, which is the one of the terminal that runs. `at`: when
+   * output last came in this run. `asker`: whose Clear marks apply. `launch` and `clears` change only when a search
+   * would no longer cover what an earlier one did.
+   */
+  read(sessionId: string, part: 'all' | 'launch' = 'all', generation?: number, asker?: string) {
+    if (this.forgotten.has(sessionId)) return null;
+    // Reading for a search keeps nothing in memory and writes nothing.
+    if (!this.hydrated.has(sessionId)) return this.readFile(sessionId, part, generation);
+    const ring = this.store.ring(sessionId);
+    if (!ring) return null;
+    const from = () => (part === 'all' ? 0 : this.store.writtenBy(sessionId, generation));
+    const mark = () => (asker === undefined ? undefined : this.store.clearMark(sessionId, asker));
+    return {
+      part,
+      launch: part === 'launch' ? generation : undefined,
+      clears: asker === undefined ? 0 : this.store.clearStamp(sessionId, asker),
+      version: `${ring.version}:${from()}:${mark()?.at ?? ''}`,
+      output: ring.version,
+      at: this.outputAt.get(sessionId),
+      segments: (): SearchedRing => {
+        if (this.forgotten.has(sessionId)) return [];
+        const start = from();
+        const kept = ringFrom(ring.toRing(), start);
+        const at = mark()?.at;
+        return at === undefined || at <= start ? kept : withClearAt(kept, at - start);
+      },
+    };
+  }
+
+  /** `asker` emptied their pane: their searches pass over what the ring holds now. Nothing is deleted. */
+  cleared(sessionId: string, asker: string): void {
+    if (this.hydrate(sessionId)) this.store.markCleared(sessionId, asker);
+  }
+
+  /** Drops the asker's Clear marks of the sessions that `keep` says no to. */
+  keepCleared(asker: string, keep: (sessionId: string) => boolean): void {
+    this.store.keepCleared(asker, keep);
+  }
+
+  /** `read` of a session this run has not touched: its file, which then doesn't change until it is. */
+  private readFile(sessionId: string, part: 'all' | 'launch', generation: number | undefined) {
+    return {
+      part,
+      launch: part === 'launch' ? generation : undefined,
+      clears: 0,
+      version: `file:${part === 'all' ? '' : generation}`,
+      output: 'file',
+      at: undefined,
+      segments: (): ScrollbackRing => {
+        if (this.forgotten.has(sessionId)) return [];
+        const restored = restoreScrollback(this.deps.files.read(scrollbackFileName(sessionId)));
+        if (restored.kind !== 'ok') return [];
+        const { segments, beforeLaunch, launchGeneration } = restored.scrollback;
+        if (part === 'all') return segments;
+        if (generation === undefined || generation !== launchGeneration) return [];
+        return ringFrom(segments, beforeLaunch ?? 0);
+      },
+    };
+  }
+
+  onForgotten(listener: (sessionId: string) => void): void {
+    this.forgetting.add(listener);
   }
 
   /** The ring never resets on a gap: it records that output may be missing, then the repaint. */
@@ -108,10 +184,10 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
   }
 
   /** A launch is about to run: what the ring holds now precedes it (`replayBeforeLaunch`). */
-  launchStarted(sessionId: string): void {
+  launchStarted(sessionId: string, generation?: number): void {
     if (this.forgotten.delete(sessionId)) this.hydrated.add(sessionId);
     this.hydrate(sessionId);
-    this.store.markLaunch(sessionId);
+    this.store.markLaunch(sessionId, undefined, generation);
   }
 
   replayBeforeLaunch(sessionId: string): FirstPaint | null {
@@ -151,6 +227,8 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
     this.forgotten.add(sessionId);
     this.store.drop(sessionId);
     this.hydrated.delete(sessionId);
+    this.outputAt.delete(sessionId);
+    for (const listener of this.forgetting) listener(sessionId);
     const name = scrollbackFileName(sessionId);
     this.writeFailures.delete(name);
     this.updateFile(name, undefined);
@@ -180,7 +258,8 @@ export class ServerScrollback implements ScrollbackPort, RuntimeRing {
     for (const segment of restored?.segments ?? [])
       this.store.append(sessionId, segment.data, segment.geometry);
     if (restored?.beforeLaunch !== undefined)
-      this.store.markLaunch(sessionId, restored.beforeLaunch);
+      this.store.markLaunch(sessionId, restored.beforeLaunch, restored.launchGeneration);
+    this.store.markRestored(sessionId);
     return true;
   }
 

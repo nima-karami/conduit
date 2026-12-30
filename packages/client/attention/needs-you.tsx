@@ -1,4 +1,4 @@
-import { projectNeedsYou } from '@conduit/workspace/attention';
+import { type AttentionEntry, projectNeedsYou, requestsShown } from '@conduit/workspace/attention';
 import type {
   OwnerPermissionView,
   RequestView,
@@ -6,7 +6,15 @@ import type {
 import { qualify, split } from '@conduit/workspace/contracts/machine-id';
 import type { WaitingMachine } from '@conduit/workspace/network/agent-alerts';
 import { Bell } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { callsOn, isBrowserShell, personAsks, subscribe } from '../bridge';
 import { Counted } from '../components/count-badge';
 import { Popover } from '../components/popover';
@@ -18,23 +26,27 @@ import { useSurface } from '../motion/surfaces';
 import { useSwing } from '../motion/swing';
 import { hasEverything } from '../on-demand';
 import { onDemandView } from '../on-demand-view';
+import { getErrorNews, subscribeErrorNews } from '../overlays/toast-store';
 import { machineRequests } from '../permissions/machine-requests';
 import { readPermissions, useOwnerPermissions } from '../permissions/use-owner-permissions';
 import { useAsks } from '../requests/mcp-ask-store';
 import { REQ_STR } from '../requests/request-strings';
 import type { MachineRef } from '../settings/settings-target';
 import type { AskAccessConfirmation } from '../sharing/access-request-inbox';
-import { ConfirmControl } from '../sharing/confirm-control';
 import { BAR_INSET, BarOutline, barMenuSurface, hangFromBar } from '../shell/bar-menu';
 import { whenIdle } from '../when-idle';
 import type { NeedsYouProps } from './needs-you-list';
 import './needs-you.css';
 import { Waiting } from '../loading/loading';
+import { log } from '../log';
 
 const loadList = () => import('./needs-you-list').then((m) => m.NeedsYouList);
 const NeedsYouList = onDemandView(loadList, () => (
   <Waiting kind="rows" label="Loading requests" room={162} />
 ));
+const ConfirmAccess = onDemandView(() =>
+  import('../sharing/confirm-control').then(({ ConfirmControl }) => ConfirmControl),
+);
 
 /** Loads the list before it is asked for. That it can't be is what the list says itself. */
 function useListAhead(open: boolean): void {
@@ -106,14 +118,17 @@ export function useNeedsYou(
       }),
     [],
   );
+  const quiet = mcp.state?.quiet;
   return useMemo(() => {
     const rows = [...local, ...others.rows];
     const views = rows.map(permissionView);
+    // Here, so that the count and the list leave out the same ones.
+    const asked = requests && requestsShown(requests.open, quiet, Date.now());
     return {
       requests:
         requests || (browser && (!others.loading || views.length > 0))
           ? {
-              open: [...(requests?.open ?? []), ...views.filter((r) => r.state === 'open')],
+              open: [...(asked ?? []), ...views.filter((r) => r.state === 'open')],
               ended: [...(requests?.ended ?? []), ...views.filter((r) => r.state !== 'open')],
             }
           : null,
@@ -129,7 +144,7 @@ export function useNeedsYou(
       },
       reload: () => setRevision((n) => n + 1),
     };
-  }, [requests, browser, local, others, asks, error, retry, waiting, machines]);
+  }, [requests, quiet, browser, local, others, asks, error, retry, waiting, machines]);
 }
 export type NeedsYouState = ReturnType<typeof useNeedsYou>;
 
@@ -144,7 +159,7 @@ export function projectBellNeeds({
   const approvals = agentAttention.filter(
     ({ kind, key }) => kind === 'ask' && !requestIds.has(key.slice('ask:'.length)),
   );
-  return projectNeedsYou({
+  const projected = projectNeedsYou({
     requests,
     requestSession: ({ session }) => session,
     accessCount: accessRequests?.length ?? 0,
@@ -154,6 +169,18 @@ export function projectBellNeeds({
     messages: agentAttention.filter(({ kind }) => kind === 'message'),
     agents: agentAttention.filter(({ kind }) => kind === 'session'),
   });
+  return { ...projected, ...bellSummary(projected) };
+}
+
+/** The bell's two groups. News alone gives a dot without a number. */
+function bellSummary({ rows, count }: { rows: AttentionEntry[]; count: number }) {
+  const news = rows.filter((row) => row.news);
+  return {
+    needs: rows.filter((row) => !row.news),
+    news,
+    count,
+    dot: count === 0 && news.length > 0,
+  };
 }
 
 /** The bell and, under it, everything that waits for you (UX §5). Only a person opens it. */
@@ -176,7 +203,9 @@ export function NeedsYou({
   const [hung, setHung] = useState<{ x: number; y: number } | null>(null);
   const bellMark = useRef<HTMLSpanElement>(null);
   useListAhead(open);
-  const { rows: agentAttention, count } = projectBellNeeds(list);
+  const { needs, news, count, dot: hasNews } = projectBellNeeds(list);
+  const errors = useSyncExternalStore(subscribeErrorNews, getErrorNews);
+  const dot = hasNews || (count === 0 && errors.length > 0);
   const urgent = list.needs.requests?.open.some((r) => r.waiting || r.priority === 'urgent');
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
@@ -193,11 +222,21 @@ export function NeedsYou({
   useSwing(bellMark, count);
   useLayoutEffect(() => {
     if (!anchor) return;
-    const rows = frame.current?.querySelector<HTMLElement>('.needs-list');
+    const panel = frame.current?.querySelector<HTMLElement>('.needs-panel');
+    if (panel) panel.scrollTop = 0;
+    const rows =
+      frame.current?.querySelector<HTMLElement>('.needs-list') ??
+      frame.current?.querySelector<HTMLElement>('.attention-row__open') ??
+      frame.current?.querySelector<HTMLElement>('[role="toolbar"] button');
     (rows ?? frame.current)?.focus({ preventScroll: true });
   }, [anchor]);
 
-  const label = count > 0 ? `${REQ_STR.panelTitle}, ${count}` : REQ_STR.panelTitle;
+  const label =
+    count > 0
+      ? `${REQ_STR.panelTitle}, ${count}`
+      : dot
+        ? `${REQ_STR.panelTitle}, unread news`
+        : REQ_STR.panelTitle;
   return (
     <>
       <button
@@ -216,6 +255,7 @@ export function NeedsYou({
             <Bell size={15} aria-hidden />
           </span>
         </Counted>
+        {dot && <span className="needs-bell__dot" aria-hidden="true" />}
       </button>
       {anchor && (
         <Popover
@@ -229,6 +269,22 @@ export function NeedsYou({
           {...(hung ? { at: hung } : { anchor })}
           stays
           triggerRef={bell}
+          onKeyDown={(event) => {
+            if (
+              event.defaultPrevented ||
+              event.target !== event.currentTarget ||
+              !event.shiftKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.altKey ||
+              event.key.toLowerCase() !== 'e'
+            )
+              return;
+            event.preventDefault();
+            void import('./marks')
+              .then(({ markAllRead }) => markAllRead())
+              .catch((error) => log.error('attention', 'could not load mark all read', { error }));
+          }}
           onClose={close}
           onEscape={() => {
             close();
@@ -236,10 +292,9 @@ export function NeedsYou({
           }}
         >
           {hung && <BarOutline end={BAR_INSET} />}
-          <h2 className="needs-dialog__title">{REQ_STR.panelTitle}</h2>
           <NeedsYouList
             {...list}
-            agentAttention={agentAttention}
+            agentAttention={[...needs, ...news]}
             confirmAccess={confirmAccess}
             frame={frame}
             onLeave={() => {
@@ -250,7 +305,7 @@ export function NeedsYou({
         </Popover>
       )}
       {confirm && list.accessRequests?.some(({ id }) => id === confirm.id) && (
-        <ConfirmControl {...confirm.question} onClose={() => setConfirm(null)} />
+        <ConfirmAccess {...confirm.question} onClose={() => setConfirm(null)} />
       )}
     </>
   );

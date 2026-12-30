@@ -34,3 +34,12 @@ it('constructs an id-matched result for every engine request in the protocol', (
     });
   }
 });
+
+it('tells a refused Mark all read that nothing was marked', () => {
+  expect(refusalFor({ type: 'mcp:markAllRead', requestId: 4 })).toEqual({
+    type: 'mcp:markAllReadResult',
+    requestId: 4,
+    ok: false,
+    ids: [],
+  });
+});

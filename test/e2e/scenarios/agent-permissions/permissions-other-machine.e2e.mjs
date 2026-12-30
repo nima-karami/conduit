@@ -92,15 +92,15 @@ try {
     await page.locator('.ctxmenu__item', { hasText: 'Customize…' }).click();
     await drawer.getByRole('button', { name: 'View Activity', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Settings', exact: true });
-    await settings.getByRole('heading', { name: `MCP on ${bName}`, exact: true }).waitFor();
+    await settings.getByRole('heading', { name: `Permissions on ${bName}`, exact: true }).waitFor();
     const filter = settings.getByRole('combobox', { name: 'Session', exact: true });
     await visibleBox(page, filter, 'session filter');
     assert.equal(await filter.inputValue(), sessionId);
     await settings.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
     await openMenu();
     await page.locator('.ctxmenu__item', { hasText: 'Customize…' }).click();
-    await drawer.getByRole('button', { name: 'Open in MCP › Agents', exact: true }).click();
-    await settings.getByRole('heading', { name: `MCP on ${bName}`, exact: true }).waitFor();
+    await drawer.getByRole('button', { name: 'Open in Permissions › Agents', exact: true }).click();
+    await settings.getByRole('heading', { name: `Permissions on ${bName}`, exact: true }).waitFor();
     await settings.locator('.permissions-drawer__title', { hasText: name }).waitFor();
     await settings.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
 
@@ -145,7 +145,7 @@ try {
     assert(deny.reply?.result?.ok);
     await agent.typedThere(`call attach_folder ${JSON.stringify({ path: peer.work })}`);
     await page.getByRole('button', { name: 'Why?', exact: true }).click();
-    await settings.getByRole('heading', { name: `MCP on ${bName}`, exact: true }).waitFor();
+    await settings.getByRole('heading', { name: `Permissions on ${bName}`, exact: true }).waitFor();
     await settings.getByRole('cell', { name: 'attach_folder', exact: true }).first().waitFor();
   });
 } catch (error) {

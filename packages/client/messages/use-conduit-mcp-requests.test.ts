@@ -153,3 +153,17 @@ describe('grantLifecycle', () => {
     await expect(pending).resolves.toBeNull();
   });
 });
+
+describe('markRead', () => {
+  it('splits a list the engine would refuse whole', async () => {
+    const api = await mountApi();
+    const ids = Array.from({ length: 1_201 }, (_, i) => `m${i}`);
+    bridge.post.mockClear();
+    api.markRead(ids);
+    const sent = bridge.post.mock.calls.map(([m]) =>
+      m.type === 'mcp:markRead' ? m.messageIds : [],
+    );
+    expect(sent.map((chunk) => chunk.length)).toEqual([500, 500, 201]);
+    expect(sent.flat()).toEqual(ids);
+  });
+});

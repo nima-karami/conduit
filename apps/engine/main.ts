@@ -14,6 +14,7 @@ import {
   stopCore,
 } from '@conduit/runtime/hc-cli';
 import { stopAll } from '@conduit/runtime/lifecycle/stop-all';
+import { noteStoppedAll } from '@conduit/runtime/lifecycle/stopped-all';
 import { SHIM_LEAF } from '@conduit/workspace/conduit-mcp/install-entries';
 import type { InstanceNames } from '@conduit/workspace/contracts/session-identity';
 import { instanceNames } from '@conduit/workspace/instance-names';
@@ -95,12 +96,14 @@ export async function runServer(
       auth: readServerSecret(userData) ?? undefined,
       directFallback:
         dependencies.directFallback ??
-        (() =>
-          directStopAll(
+        (() => {
+          noteStoppedAll(userData);
+          return directStopAll(
             hcClient(names, hcEnv, (m) => process.stderr.write(`${m}\n`)),
             names,
             () => stopCore(hcBin, hcEnv),
-          )),
+          );
+        }),
     });
     if (!result.ok) process.stderr.write(`${result.reason}\n`);
     return { code: result.ok ? 0 : 1 };
@@ -256,7 +259,9 @@ export async function runServer(
                 needs: {
                   openRequests: snap.mcp.requests.open,
                   waitingAsks: snap.mcp.waitingAsks,
+                  awaitingApproval: snap.mcp.awaitingApproval,
                   attention: snap.mcp.attention,
+                  quiet: snap.mcp.quiet,
                 },
                 health: shell.lifecycle.runtime.state,
               };

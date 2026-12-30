@@ -28,6 +28,7 @@ import {
 import * as z from '@conduit/protocol/zod-mini';
 import { isCountedInput } from '@conduit/workspace/conduit-mcp/draft-input';
 import type { HostCallName, HostCalls } from '@conduit/workspace/contracts/client-host';
+import { type FindReply, type FindRequest, findReply } from '@conduit/workspace/contracts/find';
 import { givenArguments } from '@conduit/workspace/contracts/given-arguments';
 import { EMIT_RULES, HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import { linksReplaced } from '@conduit/workspace/contracts/links-replaced';
@@ -81,11 +82,24 @@ export const UNKNOWN = 'The connection was lost. What you did last may not have 
 export class Unanswered extends ChannelClosed {}
 /** Nobody waits longer for the answer to something they did. */
 const PROMISE_MS = 30_000;
+/** A search that takes longer to get through is no longer waited for. */
+const FIND_MS = 5000;
+export const STOPPED_SEARCH: FindReply = { hits: [], end: 'stopped', skipped: 0 };
 /** For a file that opens in parts: several are on their way at once, and share a slow line. A download shows its own wait. */
 const PART_MS = 120_000;
 /** How long an image waits for the list of agents, which says whether this machine serves files in parts. */
 const LIST_MS = 2000;
 export const READING = new Set<string>(['list', 'view', 'files.read']);
+/**
+ * `mcp:markRead` is not among them: this computer's engine takes it, and a remote one that doesn't say
+ * `quiets` answers it with "Unknown workbench request", so nothing is marked there.
+ */
+const QUIETING = new Set<string>([
+  'mcp:markAllRead',
+  'mcp:dismissItems',
+  'attention:seen',
+  'attention:quiet',
+]);
 type Typed = { data: string; seq: number; sent: boolean };
 /** Of the channel's window, so a key held down leaves room for a resize or for giving up control. */
 const KEYS_IN_FLIGHT = 4;
@@ -158,6 +172,13 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   let lastLoss: NetworkErrorCode | undefined;
   let supportsSubmit: boolean | undefined;
   let readsAhead = false;
+  let quiets = false;
+  /** Unknown until the machine sent its state on this connection. */
+  let finds: boolean | undefined;
+  const awaitingState = new Set<(error?: ChannelClosed) => void>();
+  function stateKnown(error?: ChannelClosed) {
+    for (const done of [...awaitingState]) done(error);
+  }
   let readsAsked = false;
   const stamped = <T extends WebviewToHost>(message: T) => (readsAsked ? asRead(message) : message);
   const fileParts = createFileParts({
@@ -239,6 +260,7 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
       by,
     });
     forgetWindow();
+    stateKnown(new ChannelClosed(code));
     forgetEarly();
     fileParts.clear();
     for (const call of pending.values()) call.lost(code);
@@ -284,6 +306,9 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
       }
       if (event.type === 'state') {
         readsAhead = event.readsAhead === true;
+        quiets = event.quiets === true;
+        finds = event.finds === true;
+        stateKnown();
         readsAsked = event.readsAsked === true;
         fileParts.allow(event.fileParts);
         release();
@@ -320,6 +345,9 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     rpc = undefined;
     supportsSubmit = undefined;
     readsAhead = false;
+    quiets = false;
+    finds = undefined;
+    stateKnown(new ChannelClosed(code));
     readsAsked = false;
     fileParts.clear();
     forgetEarly();
@@ -414,11 +442,51 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
         if (code !== 'limit') disconnected(opening, code, 'channel');
       });
   }
+  /** A machine sends its state only once something is asked of it. Every version answers this, for anyone. */
+  function firstState(until: Promise<never>): Promise<void> {
+    if (finds !== undefined) return Promise.resolve();
+    let done: (error?: ChannelClosed) => void = () => {};
+    const state = new Promise<void>((resolve, reject) => {
+      done = (error) => (error ? reject(error) : resolve());
+      awaitingState.add(done);
+    });
+    const unanswered = request('lsp:statusSnapshot', [{ type: 'lsp:statusSnapshot' }]).then(
+      // The state may still be on its way behind the answer.
+      () => state,
+    );
+    return Promise.race([state, unanswered, until]).finally(() => awaitingState.delete(done));
+  }
+  /** Searches that wait for the first state. One that is stopped meanwhile is never sent. */
+  const unsentSearches = new Set<string>();
+  async function find(args: unknown[]): Promise<unknown> {
+    const { do: op, id } = args[0] as FindRequest;
+    if (op === 'stop') unsentSearches.delete(id);
+    // Where no search was let through there is none to stop.
+    if (op === 'stop' && !finds) return STOPPED_SEARCH;
+    if (op === 'start') unsentSearches.add(id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ChannelClosed('timeout')), FIND_MS);
+    });
+    try {
+      await firstState(late);
+      if (!finds) throw new ChannelClosed('machine_needs_update');
+      if (op === 'start' && !unsentSearches.delete(id)) return STOPPED_SEARCH;
+      return await Promise.race([request('find', args), late]);
+    } finally {
+      clearTimeout(timer);
+      if (op === 'start') unsentSearches.delete(id);
+    }
+  }
   function invoke<T>(call: HostCallName, args: unknown[], longest = 30_000): Promise<T> {
     if (stopped) return Promise.reject(new ChannelClosed(stopped));
+    if (call === 'find') return find(args) as Promise<T>;
     // Nobody asked for a tree, so it neither opens a connection nor waits for one.
     if (call === 'readTree' && !readsAhead)
       return Promise.reject(new ChannelClosed('machine_needs_update'));
+    return request<T>(call, args, longest);
+  }
+  function request<T>(call: HostCallName, args: unknown[], longest = PROMISE_MS): Promise<T> {
     const id = crypto.randomUUID();
     return new Promise<T>((resolve, reject) => {
       const delay =
@@ -461,6 +529,19 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
   function post(message: WebviewToHost) {
     if (stopped) return;
     if (message.type === 'readDiff' && message.maxBytes !== undefined && !readsAhead) return;
+    // A machine without `find` has nothing to forget, and doesn't know the message.
+    if (message.type === 'term:cleared' && !finds) return;
+    if (QUIETING.has(message.type) && !quiets) {
+      // The one of them somebody waits on an answer to.
+      if (message.type === 'mcp:markAllRead')
+        sink.emit({
+          type: 'mcp:markAllReadResult',
+          requestId: message.requestId,
+          ok: false,
+          ids: [],
+        });
+      return;
+    }
     if (message.type === 'visible' && supportsSubmit === undefined) early ??= [];
     if (message.type === 'watchFiles') {
       fileParts.tabs(message.paths);
@@ -474,7 +555,11 @@ export function createRemoteSession(machine: string, peer: RemotePeer, sink: Sin
     }
     if (opens && fileParts.opens(message.path, message.auto))
       return send({ post: stamped({ ...message, parts: true }) }, undefined, message);
-    if (!message.type.startsWith('term:') || message.type === 'term:facts')
+    if (
+      !message.type.startsWith('term:') ||
+      message.type === 'term:facts' ||
+      message.type === 'term:cleared'
+    )
       return send({ post: numbered(stamped(message)) }, undefined, message);
     if (!('sessionId' in message) || !message.sessionId) return;
     const id = message.sessionId;
@@ -901,6 +986,12 @@ export function createRemoteCalls(raw: Invoke): HostCalls {
       }
     },
     readTree: (...args) => invoke('readTree', args),
+    // Rejects, unlike the calls around it: the asker tells an old machine from an offline one by the code.
+    async find(request) {
+      const reply = findReply.safeParse(await raw('find', [request]));
+      if (!reply.success) throw new ChannelClosed('invalid');
+      return reply.data;
+    },
     pasteFiles: (...args) => invoke('pasteFiles', args),
     previewOrigin: (...args) => invoke('previewOrigin', args),
     lsp: (...args) => invoke(args[0].type, args),

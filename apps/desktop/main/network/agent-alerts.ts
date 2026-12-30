@@ -1,13 +1,14 @@
 import type { CloudCaller } from '@conduit/protocol/network/cloud-caller';
 import type { Directory } from '@conduit/protocol/network/directory';
 import type { NetworkPeer } from '@conduit/protocol/network/peer';
-import type { RemoteAsk } from '@conduit/workspace/conduit-mcp/ui-types';
+import type { QuietState, RemoteAsk } from '@conduit/workspace/conduit-mcp/ui-types';
 import {
   agentAlertText,
   createAgentAlerts,
   myAgents,
   type RemoteAgent,
   waitingMachines,
+  wakeIn,
 } from '@conduit/workspace/network/agent-alerts';
 
 type Peer = Pick<NetworkPeer, 'state' | 'onState' | 'onEvent'>;
@@ -103,7 +104,26 @@ export function createDesktopAgentAlerts(deps: Deps) {
     // The request's own words come from the agent, and those never reach a system notice.
     return `${agent?.title ?? 'An agent'} on ${machine ?? 'another machine'} needs your approval`;
   }
+  let quiet: QuietState | undefined;
+  let here: string | null = null;
+  let wake: ReturnType<typeof setTimeout> | undefined;
+  function read(directory: Directory | null) {
+    const { alerts, ended, wakeAt } = tracker.next(directory, here, quiet);
+    clearTimeout(wake);
+    if (wakeAt !== undefined) wake = setTimeout(() => read(last), wakeIn(wakeAt, Date.now()));
+    for (const key of ended) close(key);
+    for (const alert of alerts)
+      raise(alert.key, agentAlertText(alert), () => {
+        if (alert.session === null) {
+          if (machines.has(alert.machine)) deps.openAsk();
+        } else if (mine.has(alert.key)) deps.open(alert.key, !alert.finished);
+      });
+  }
   return {
+    /** As the window heard it from the agents' machines. */
+    quietThere(sessions: QuietState['sessions']) {
+      quiet = { sessions, threads: {} };
+    },
     /** This computer's engine; null while it can't be heard, so what waits next was already there. */
     asks(list: readonly RemoteAsk[] | null) {
       if (!list) {
@@ -122,7 +142,7 @@ export function createDesktopAgentAlerts(deps: Deps) {
           });
     },
     directory(directory: Directory | null, thisMachine: string | null) {
-      const { alerts, ended } = tracker.next(directory, thisMachine);
+      here = thisMachine;
       last = directory ?? last;
       const agents = myAgents(directory, thisMachine);
       const waitingThere = waitingMachines(directory, thisMachine);
@@ -132,16 +152,11 @@ export function createDesktopAgentAlerts(deps: Deps) {
       );
       machines = new Set(waitingThere.map(({ machine }) => machine));
       if (directory) mine = new Set(agents.map(({ key }) => key));
-      for (const key of ended) close(key);
-      for (const alert of alerts)
-        raise(alert.key, agentAlertText(alert), () => {
-          if (alert.session === null) {
-            if (machines.has(alert.machine)) deps.openAsk();
-          } else if (mine.has(alert.key)) deps.open(alert.key, !alert.finished);
-        });
+      read(directory);
     },
     /** Signed out, or this computer lost its access. */
     closed() {
+      clearTimeout(wake);
       tracker = createAgentAlerts();
       mine = new Set();
       machines = new Set();

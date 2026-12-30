@@ -64,3 +64,26 @@ describe('termSearchReducer', () => {
     expect(termSearchReducer(s, { type: 'next' }).query).toBe('grep');
   });
 });
+
+describe('a match asked for by a search of the machine', () => {
+  const shown = (found: boolean) =>
+    termSearchReducer(initialTermSearchState, {
+      type: 'show',
+      query: 'Err',
+      matchCase: true,
+      found,
+    });
+
+  it('opens the bar on the words, and says whether the line is here', () => {
+    expect(shown(true)).toMatchObject({ open: true, query: 'Err', shown: 'found' });
+    expect(shown(false)).toMatchObject({ matchCase: true, shown: 'missing' });
+  });
+
+  it('searches again once the person steps or types, typing without the case', () => {
+    const stepped = termSearchReducer(shown(false), { type: 'next' });
+    expect(stepped.shown).toBeUndefined();
+    expect(stepped.matchCase).toBe(true);
+    const typed = termSearchReducer(shown(true), { type: 'setQuery', query: 'err' });
+    expect(typed).toEqual({ open: true, query: 'err', direction: 'next' });
+  });
+});

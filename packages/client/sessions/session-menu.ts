@@ -278,7 +278,7 @@ const PERM = MCP_FIRST.permissionsMenu;
 export interface SessionPermissionSummary {
   profileId: ProfileId;
   roleName: string;
-  /** The session's own changes; inherited assignments count as none, as in MCP › Agents. */
+  /** The session's own changes; inherited assignments count as none, as in Permissions › Agents. */
   changes: number;
 }
 
@@ -298,7 +298,7 @@ export function sessionPermissionSummary(
 }
 
 /**
- * The Permissions submenu (canvas E1). Every pick lands in MCP › Agents on this agent's drawer:
+ * The Permissions submenu (canvas E1). Every pick lands in Permissions › Agents on this agent's drawer:
  * a role or a reset is staged and opened at Review, never applied from the menu (spec §2).
  */
 export function buildPermissionsSubmenu(input: {

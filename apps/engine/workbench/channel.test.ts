@@ -27,7 +27,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { testTempDir } from '../../../test/helpers/temp-roots';
 import { emptySnapshot } from '../compose';
 import type { Viewer } from '../mcp/viewers';
-import { acceptChannel } from '../network/session/accept';
+import { acceptChannel, type Hold } from '../network/session/accept';
 import { openWorkbenchChannel } from './channel';
 import { fakeConfigDeps } from './config/config-deps.fake';
 import { createConfigService } from './config/config-service';
@@ -651,7 +651,7 @@ it("gives no address and no page of a secret or of another session's files", asy
       { kind: 'preview', body: { id: randomUUID(), path: url } },
       ben,
       'filtered',
-      vi.fn(),
+      vi.fn<Hold>(),
     );
     return JSON.parse(send.mock.calls[0][0]);
   };

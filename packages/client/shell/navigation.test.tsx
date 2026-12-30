@@ -104,8 +104,8 @@ const machines = { view: 'dashboard', section: 'machines' } as const;
 
 it('Settings open for the machine that was asked for', async () => {
   await start(network('online').store);
-  await go({ view: 'settings', section: 'mcp', machine: 'm1' });
-  expect(editor.openSettings).toHaveBeenLastCalledWith('mcp', 'm1');
+  await go({ view: 'settings', section: 'agents', machine: 'm1' });
+  expect(editor.openSettings).toHaveBeenLastCalledWith('agents', 'm1');
   await go({ view: 'settings', section: 'account' });
   expect(editor.openSettings).toHaveBeenLastCalledWith('account', undefined);
 });

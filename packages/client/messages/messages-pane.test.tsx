@@ -21,6 +21,12 @@ import type { ConduitMcpApi } from './use-conduit-mcp';
 
 const installChange = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
 const shell = vi.hoisted(() => ({ browser: false }));
+const bulkMarks = vi.hoisted(() => ({ enabled: false, markAllRead: vi.fn() }));
+vi.mock('../attention/marks', async (orig) => ({
+  ...(await orig<typeof import('../attention/marks')>()),
+  canMarkAll: () => bulkMarks.enabled,
+  markAllRead: bulkMarks.markAllRead,
+}));
 vi.mock('../bridge', async (orig) => ({
   ...(await orig<typeof import('../bridge')>()),
   isBrowserShell: () => shell.browser,
@@ -56,6 +62,8 @@ afterEach(async () => {
   document.body.innerHTML = '';
   forgetComposeDrafts();
   shell.browser = false;
+  bulkMarks.enabled = false;
+  bulkMarks.markAllRead.mockClear();
   vi.useRealTimers();
 });
 
@@ -170,6 +178,37 @@ function fakeApi(state: McpUiState | null, o: Partial<ConduitMcpApi> = {}): Cond
 
 const SESSIONS: Session[] = [];
 
+it('names the bulk mark for all, all Spaces, and the chosen agent', async () => {
+  const api = fakeApi(
+    uiState({
+      threads: [summary({ unreadForYou: true })],
+      sessions: {
+        agent: {
+          handle: 'fake-1',
+          unread: 1,
+          urgent: 0,
+          paused: false,
+          unavailable: null,
+          connected: true,
+          gate: null,
+        },
+      },
+    }),
+  );
+  bulkMarks.enabled = true;
+  const check = (name: string) =>
+    expect(q(`button[aria-label="${name}"]`).getAttribute('title')).toBe(name);
+  const rerender = await render(props(api));
+  check('Mark all read');
+  const space = { kind: 'space', projectId: 'p1' } as const;
+  await rerender(props(api, { selection: space, spaceName: 'Project' }));
+  check('Mark all read in all Spaces');
+  await rerender(props(api, { selection: space, filterHandle: 'fake-1' }));
+  check('Mark all read for fake-1');
+  act(() => q<HTMLButtonElement>('button[aria-label="Mark all read for fake-1"]').click());
+  expect(bulkMarks.markAllRead).toHaveBeenCalledWith({ sessionId: 'agent', messagesOnly: true });
+});
+
 function props(api: ConduitMcpApi, o: Partial<MessagesPaneProps> = {}): MessagesPaneProps {
   return {
     api,
@@ -274,14 +313,19 @@ describe('MessagesPane states (spec §8)', () => {
     const rerender = await render(p);
     expect(document.body.textContent).toContain('Space Conduit · 2 threads');
     expect(
-      [...document.querySelectorAll('[role="option"]')].map((row) => row.textContent),
+      [...document.querySelectorAll('[role="listitem"]')].map((row) => row.textContent),
     ).toHaveLength(2);
-    await click(byText('This agent'));
+    await click(byText('Filter messages'));
+    expect(
+      [...document.querySelectorAll('[role="menuitemcheckbox"]')].map((el) => el.textContent),
+    ).toEqual(['Unread (0)', 'Urgent (0)', 'This agent (1)']);
+    await click(byText('This agent (1)'));
     expect(p.onFilterHandleChange).toHaveBeenCalledWith('claude-1');
     await rerender({ ...p, filterHandle: 'claude-1' });
-    expect(document.querySelector('.mcpmsg__scopetext')).toBeNull();
-    expect(document.querySelectorAll('[role="option"]')).toHaveLength(1);
-    await click(byText('This agent'));
+    expect(q('.mcpmsg__scopetext').textContent).toBe('Checkout refactor');
+    expect(document.querySelectorAll('[role="listitem"]')).toHaveLength(1);
+    await click(byText('Filter messages'));
+    await click(byText('This agent (1)'));
     expect(p.onFilterHandleChange).toHaveBeenLastCalledWith(null);
     await rerender({ ...p, filterHandle: 'claude-1', selectedAgentHandle: 'codex-1' });
     expect(q('.mcpmsg__scopetext').textContent).toBe('Checkout refactor');
@@ -290,7 +334,7 @@ describe('MessagesPane states (spec §8)', () => {
     await rerender({ ...p, selection: { kind: 'space', projectId: 'p-b' }, spaceName: 'Other' });
     expect(document.body.textContent).toContain('Space Other · 1 thread');
     expect(
-      [...document.querySelectorAll('[role="option"]')].map((row) => row.textContent),
+      [...document.querySelectorAll('[role="listitem"]')].map((row) => row.textContent),
     ).toHaveLength(1);
     await rerender({ ...p, selection: { kind: 'none' }, filterHandle: null });
     expect(document.body.textContent).toContain('No space · 1 thread');
@@ -321,15 +365,19 @@ describe('MessagesPane states (spec §8)', () => {
     expect(byText('New message')).toBeTruthy();
   });
 
-  it('a row is headed by the other side, and the resting controls are quiet but focusable', async () => {
+  it('shows the conversation and preview beneath the toolbar', async () => {
     await render(props(fakeApi(uiState({ threads: [summary()] }))));
-    expect(q('.mcpmsg-row__who').textContent).toBe('fake-1');
-    expect(q('.mcpmsg-row__title').textContent).toBe('Build fix');
-    expect(q('.mcpmsg__bar').classList.contains('mcpmsg__bar--quiet')).toBe(true);
+    expect(q('.attention-row__name').textContent).toBe('Build fix');
+    expect(q('.attention-row__detail').textContent).toBe('the build is red');
+    expect(q('.attention-row__open').getAttribute('aria-label')).toContain('fake-1');
+    expect(q('.mcpmsg__bar').compareDocumentPosition(q('.mcpmsg__scroll'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     byText('New message').focus();
     expect(document.activeElement).toBe(byText('New message'));
-    await click(byText('Unread only'));
-    expect(q('.mcpmsg__bar').classList.contains('mcpmsg__bar--quiet')).toBe(false);
+    await click(byText('Filter messages'));
+    await click(q('[role="menuitemcheckbox"]'));
+    expect(q('[role="toolbar"]').contains(byText('Filter messages'))).toBe(true);
   });
 
   describe('empty state setup prompt (install spec §2.6)', () => {
@@ -451,13 +499,25 @@ describe('MessagesPane states (spec §8)', () => {
 
   it('"No unread messages" + Show all under the unread filter', async () => {
     await render(props(fakeApi(uiState({ threads: [summary()] }))));
-    await click(byText('Unread only'));
+    await click(byText('Filter messages'));
+    await click(q('[role="menuitemcheckbox"]'));
     expect(text()).toContain('No unread messages');
     await click(byText('Show all'));
-    expect(document.body.querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(document.body.querySelectorAll('[role="listitem"]')).toHaveLength(1);
   });
 
-  it('populated list is a listbox of options driven by ↑/↓/Home/End/Enter', async () => {
+  it('disables Clear filters until a filter is selected', async () => {
+    await render(props(fakeApi(uiState({ threads: [summary()] }))));
+    await click(byText('Message options'));
+    expect(byText('Clear filters').hasAttribute('disabled')).toBe(true);
+    await key(q('[role="menu"]'), 'Escape');
+    await click(byText('Filter messages'));
+    await click(q('[role="menuitemcheckbox"]'));
+    await click(byText('Message options'));
+    expect(byText('Clear filters').hasAttribute('disabled')).toBe(false);
+  });
+
+  it('focus moves between thread buttons with arrows, Home and End', async () => {
     const api = fakeApi(
       uiState({
         threads: [
@@ -474,23 +534,25 @@ describe('MessagesPane states (spec §8)', () => {
       }),
     );
     await render(props(api));
-    const list = q('[role="listbox"]');
-    const opts = [...list.querySelectorAll('[role="option"]')];
+    const list = q('[role="list"]');
+    const opts = [...list.querySelectorAll<HTMLButtonElement>('.attention-row__open')];
     expect(opts.map((o) => o.getAttribute('aria-label')?.split(',')[0])).toEqual(['A', 'B', 'C']);
     expect(opts[1].getAttribute('aria-label')).toMatch(/unread.*urgent/);
-    const selected = () =>
-      list.querySelector('[aria-selected="true"]')?.getAttribute('aria-label')?.split(',')[0];
+    expect(opts[1].closest('[role="listitem"]')?.hasAttribute('data-unread')).toBe(true);
+    expect(opts[1].closest('[role="listitem"]')?.hasAttribute('data-news')).toBe(false);
+    const selected = () => document.activeElement?.getAttribute('aria-label')?.split(',')[0];
+    act(() => opts[0].focus());
     expect(selected()).toBe('A');
-    await key(list, 'ArrowDown');
+    await key(opts[0], 'ArrowDown');
     expect(selected()).toBe('B');
-    await key(list, 'End');
+    await key(opts[1], 'End');
     expect(selected()).toBe('C');
-    await key(list, 'Home');
+    await key(opts[2], 'Home');
     expect(selected()).toBe('A');
-    await key(list, 'ArrowUp');
+    await key(opts[0], 'ArrowUp');
     expect(selected()).toBe('A');
-    await key(list, 'ArrowDown');
-    await key(list, 'Enter');
+    await key(opts[0], 'ArrowDown');
+    await click(opts[1]);
     expect(api.getThread).toHaveBeenCalledWith('b');
   });
 
@@ -570,7 +632,7 @@ describe('MessagesPane states (spec §8)', () => {
   it('opening a thread marks the human’s unread messages read', async () => {
     const api = fakeApi(uiState({ threads: [summary({ unreadForYou: true })] }));
     await render(props(api));
-    await click(q('[role="option"]'));
+    await click(q('.attention-row__open'));
     expect(api.markRead).toHaveBeenCalledWith(['m1']);
   });
 
@@ -613,7 +675,7 @@ describe('MessagesPane states (spec §8)', () => {
     expect(region()).toBe(first);
     expect(first.textContent).not.toBe(said);
     expect(first.textContent).toBe(`1 new message${String.fromCharCode(0x200b)}`);
-    await click(q('[role="option"]'));
+    await click(q('.attention-row__open'));
     expect(q('[role="log"]')).toBeTruthy();
     expect(document.body.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
     expect(region()).toBe(first);
@@ -624,11 +686,11 @@ describe('MessagesPane states (spec §8)', () => {
     const b = summary({ threadId: 'b', subject: 'B', lastAt: '2026-10-25T11:00:00.000Z' });
     const z = summary({ threadId: 'z', subject: 'Z', lastAt: '2026-10-25T13:00:00.000Z' });
     const rerender = await render(props(fakeApi(uiState({ threads: [a, b] }))));
-    await key(q('[role="listbox"]'), 'ArrowDown');
+    const first = q<HTMLButtonElement>('.attention-row__open');
+    act(() => first.focus());
+    await key(first, 'ArrowDown');
     await rerender(props(fakeApi(uiState({ threads: [a, b, z] }))));
-    const list = q('[role="listbox"]');
-    const activeId = list.getAttribute('aria-activedescendant') ?? '';
-    expect(document.getElementById(activeId)?.getAttribute('aria-label')?.split(',')[0]).toBe('B');
+    expect(document.activeElement?.getAttribute('aria-label')?.split(',')[0]).toBe('B');
   });
 });
 
@@ -659,7 +721,7 @@ describe('MessagesPane picked-agent scope', () => {
     expect(text()).toContain('First agent message');
 
     await rerender(props(api, { filterHandle: undefined }));
-    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.querySelector('[role="list"]')).toBeNull();
     expect(q('.still-water[aria-busy="true"]')).toBeTruthy();
 
     // A machine that is offline won't report, so nothing is loading.
@@ -680,7 +742,7 @@ describe('MessagesPane picked-agent scope', () => {
   it('leaves a thread outside the new picked-agent scope when switching agents', async () => {
     const api = fakeApi(uiState({ threads: [first, second] }));
     const rerender = await render(scope(api, 'fake-1'));
-    await click(q('[role="option"]'));
+    await click(q('.attention-row__open'));
     expect(document.querySelector('[role="log"]')).toBeTruthy();
 
     await rerender(scope(api, 'fake-2'));
@@ -699,7 +761,7 @@ describe('MessagesPane picked-agent scope', () => {
       getThread: vi.fn(async () => inThread('shared', 'Shared reply')),
     });
     const rerender = await render(scope(api, 'fake-1'));
-    await click(q('[role="option"]'));
+    await click(q('.attention-row__open'));
     await rerender(scope(api, 'fake-2'));
     expect(q('[role="log"]').textContent).toContain('Shared reply');
   });
@@ -709,7 +771,7 @@ describe('MessagesPane picked-agent scope', () => {
       getThread: vi.fn(async (id) => inThread(id, id)),
     });
     const rerender = await render(scope(api, 'fake-1'));
-    await click(q('[role="option"]'));
+    await click(q('.attention-row__open'));
     await click(byText('Reply'));
     await act(async () => {
       const field = q<HTMLTextAreaElement>('textarea');
@@ -722,12 +784,12 @@ describe('MessagesPane picked-agent scope', () => {
 
     await rerender(scope(api, 'fake-2'));
     expect(document.querySelector('textarea')).toBeNull();
-    await click(q('[role="option"]'));
+    await click(q('.attention-row__open'));
     await click(byText('Reply'));
     expect(q<HTMLTextAreaElement>('textarea').value).toBe('');
 
     await rerender(scope(api, 'fake-1'));
-    await click(q('[role="option"]'));
+    await click(q('.attention-row__open'));
     await click(byText('Reply'));
     expect(q<HTMLTextAreaElement>('textarea').value).toBe('Draft for the first agent');
   });
@@ -740,9 +802,9 @@ describe('MessagesPane picked-agent scope', () => {
       ),
     });
     const rerender = await render(scope(api, 'fake-1'));
-    await click(q('[role="option"]'));
+    await click(q('.attention-row__open'));
     await rerender(scope(api, 'fake-2'));
-    await click(q('[role="option"]'));
+    await click(q('.attention-row__open'));
     await act(async () => late.resolve(inThread('first', 'Late first conversation')));
     expect(q('[role="log"]').textContent).toContain('The second conversation');
     expect(text()).not.toContain('Late first conversation');
@@ -758,10 +820,10 @@ describe('MessagesPane for a picked session with no handle', () => {
     const p = terminal(fakeApi(uiState({ threads: [other] })));
     await render(p);
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
-    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.querySelector('[role="list"]')).toBeNull();
     expect(text()).toContain('No messages match this filter');
     expect(text()).not.toContain('All ·');
-    expect(document.querySelector('.mcpmsg__scope')).toBeNull();
+    expect(document.querySelector('.mcpmsg__scopetext')).toBeNull();
     await click(byText('Show all'));
     expect(p.onFilterHandleChange).toHaveBeenCalledWith(null);
   });
@@ -785,23 +847,19 @@ describe('MessagesPane focus (spec §10)', () => {
         summary({ threadId: 'c', subject: 'C', lastAt: '2026-10-25T10:00:00.000Z' }),
       ],
     });
-  const selected = () =>
-    q('[role="listbox"]')
-      .querySelector('[aria-selected="true"]')
-      ?.getAttribute('aria-label')
-      ?.split(',')[0];
+  const selected = () => document.activeElement?.getAttribute('aria-label')?.split(',')[0];
 
   it('opening a thread focuses its first message', async () => {
     await render(props(fakeApi(threeThreads())));
-    await click(document.body.querySelectorAll('[role="option"]')[1]);
+    await click(document.body.querySelectorAll('.attention-row__open')[1]);
     expect(document.activeElement).toBe(q('[role="log"] article'));
   });
 
   it('Back focuses the list with the thread just left active', async () => {
     await render(props(fakeApi(threeThreads())));
-    await click(document.body.querySelectorAll('[role="option"]')[1]);
+    await click(document.body.querySelectorAll('.attention-row__open')[1]);
     await click(q('button[aria-label="Back to threads"]'));
-    expect(document.activeElement).toBe(q('[role="listbox"]'));
+    expect(document.activeElement?.classList.contains('attention-row__open')).toBe(true);
     expect(selected()).toBe('B');
   });
 
@@ -830,7 +888,7 @@ it('formats remote participants in the thread list, the open thread and its repl
   expect(q('.mcpmsg__scopetext').textContent).toBe('reader-7 · another machine');
   expect(document.body.textContent).toContain('reader-7 · another machine');
   expectNoMachineAddresses(document.body);
-  const thread = document.querySelector('.mcpmsg-row');
+  const thread = document.querySelector('.attention-row__open');
   if (!thread) throw Error('Missing conversation');
   await click(thread);
   expect(document.body.textContent).toContain('reader-7 · another machine');

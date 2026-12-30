@@ -13,7 +13,7 @@ import { installBrowserShell, openLink } from './bridge';
 import { createFakeNetwork, demoDirectory, MACHINES, withOffline } from './dashboard/network.fake';
 import type { OpenDoc } from './editor/docs';
 import { browserTabs } from './host/browser-tabs';
-import './navigation/command-palette';
+import './navigation/search-bar';
 import { SettingsProvider } from './settings/settings';
 
 const heard = vi.hoisted(() => new Set<(message: HostToWebview, machine: string) => void>());
@@ -216,7 +216,7 @@ async function prompt(address: string) {
     if (!input) throw Error('no palette');
     return input;
   }, LAZY);
-  await type(search, '>Open web page');
+  await type(search, 'Open web page');
   const command = await vi.waitFor(() => {
     const row = [...document.querySelectorAll<HTMLElement>('.palette__title')].find((item) =>
       item.textContent?.includes('Open web page'),

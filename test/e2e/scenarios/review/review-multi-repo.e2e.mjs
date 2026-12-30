@@ -28,6 +28,8 @@ import {
   openReview,
   openSession,
   pollUntil,
+  refreshChanges,
+  reviewSettled,
   runScenario,
   tapBridge,
   windowsOnlyScenario,
@@ -235,6 +237,7 @@ const pressed = (page, sel) => page.getAttribute(`${sel} .rcard__reviewed`, 'ari
 
 async function toggleMark(page, sel, want) {
   await waitMarkable(page, sel);
+  await reviewSettled(page);
   await page.click(`${sel} .rcard__reviewed`);
   await waitFor(
     page,
@@ -408,7 +411,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
     JSON.stringify(groups) === JSON.stringify(wantGroups),
     `groups must be ${JSON.stringify(wantGroups)}; got ${JSON.stringify(groups)}`,
   );
-  const navSummary = (await page.textContent('.rnav .changes__header-summary')) ?? '';
+  const navSummary = (await page.textContent('.panel-head .changes__header-summary')) ?? '';
   assert(
     navSummary.trim().startsWith('6 changes · 3 repos'),
     `navigator summary was "${navSummary}"`,
@@ -680,7 +683,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
   );
   await closeMenu(page);
 
-  await page.click('.rnav .changes__kebab');
+  await page.click('.panel-head .changes__kebab');
   await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
   const kebab = await menuRows(page);
   log(`nav kebab: ${JSON.stringify(kebab)}`);
@@ -765,11 +768,11 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
       git(fx.ci, 'diff', '--cached', '--name-only').split('\n').includes('README.md'),
     'ci/README.md must be staged and edited again',
   );
-  await page.click('.rnav .changes__refresh');
+  await refreshChanges(page);
   let mmKebab = [];
   const menuReady = await pollUntil(
     async () => {
-      await page.click('.rnav .changes__kebab');
+      await page.click('.panel-head .changes__kebab');
       await page.locator('.ctxmenu').first().waitFor({ state: 'visible', timeout: 5000 });
       mmKebab = await menuRows(page);
       await closeMenu(page);
@@ -787,7 +790,7 @@ runScenario('review-multi-repo', async ({ app, page, log }) => {
 
   // Narrowed Discard all counts and discards the two files Review lists, never the notes file.
   const ciNotesBefore = notesOf(fx.ci).length;
-  await page.click('.rnav .changes__kebab');
+  await page.click('.panel-head .changes__kebab');
   await page
     .locator('.ctxmenu [role="menuitem"]', { hasText: 'Discard all changes' })
     .click({ timeout: 5000 });

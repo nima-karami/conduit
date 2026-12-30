@@ -450,6 +450,21 @@ export function profileDir(label = '') {
   return mkdtempSync(join(profileRoot(), `${profilePrefix(runId())}${label ? `${label}-` : ''}`));
 }
 
+/**
+ * For a scenario that starts its lost sessions by hand: by default Conduit does that by itself
+ * (sessions-return covers it). Call it before the profile's first launch.
+ * @param {string} dir
+ */
+export function leaveLostSessionsStopped(dir) {
+  writeFileSync(
+    join(dir, 'server-settings.json'),
+    JSON.stringify({
+      version: 1,
+      settings: { autoRelaunchStale: false },
+    }),
+  );
+}
+
 const userDataDirOf = (args) =>
   args.find((a) => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
 
@@ -1095,6 +1110,16 @@ export async function openChangesTab(page) {
   await page.locator('.changes__header').first().waitFor({ state: 'visible', timeout: 15000 });
 }
 
+/** Read the changes again, from the Git actions menu in the panel's head. */
+export async function refreshChanges(page) {
+  await page.locator('.changes__kebab').click();
+  await page
+    .locator('[role="menuitem"]:not([data-farewell], [data-farewell] *)', {
+      hasText: 'Refresh changes',
+    })
+    .click();
+}
+
 /**
  * Run a command palette command by its exact title. The palette is opened from
  * outside any terminal so the app combo is not eaten by the xterm.
@@ -1108,10 +1133,11 @@ export async function runCommand(page, title) {
   });
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+P' : 'Control+Shift+P');
   // Returning an unused element handle can time out after Playwright already saw the palette.
-  const palette = page.locator('.palette');
+  // The one closed just before can still be there, as a copy that fades.
+  const palette = page.locator('.palette:not([data-farewell], [data-farewell] *)');
   await palette.waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.type(title);
-  const row = page
+  const row = palette
     .locator('.palette__row')
     .filter({ has: page.locator('.palette__title').getByText(title, { exact: true }) })
     .first();
@@ -1243,21 +1269,28 @@ export async function revealSessionRow(page, id) {
 }
 
 /**
- * Open Review from the Changes tab header: its Review button, or its menu when nothing changed. While Review is already the active doc
- * the pane shows its navigator instead of that header, so there is nothing to click.
+ * Open Review from the Changes head. While Review is already the active doc the same button
+ * would close it, so there is nothing to click.
  */
 export async function openReview(page) {
   if (await page.isVisible('.review')) return;
   await openChangesTab(page);
-  const button = page.locator('.changes__review').first();
-  const clean = page.locator('.rightpane .emptystate__title', { hasText: 'No changes' });
-  await button.or(clean).first().waitFor({ state: 'visible', timeout: 25000 });
-  if (await button.isVisible()) await button.click();
-  else {
-    await page.locator('.changes__kebab').click();
-    await page.getByRole('menuitem', { name: 'Review changes', exact: true }).click();
-  }
+  await page.locator('.changes__review').first().click();
   await page.locator('.review').first().waitFor({ state: 'visible', timeout: 20000 });
+}
+
+/**
+ * Wait until no card is still filling in. A card keeps its loading height until its lines have
+ * faded in, then the cards below move, and a click on one of them can miss.
+ */
+export async function reviewSettled(page) {
+  await page.waitForFunction(
+    () =>
+      !!document.querySelector('.review .rcard') &&
+      !document.querySelector('.review .still-water__under'),
+    null,
+    { timeout: 25000 },
+  );
 }
 
 /** Wait until the active session's first repo interrogation has landed (any non-`none` GitInfo). */

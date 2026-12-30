@@ -22,6 +22,7 @@ import {
   closeApp,
   finishScenario,
   launchElectron,
+  leaveLostSessionsStopped,
   makeLog,
   openSession,
   profileDir,
@@ -55,6 +56,7 @@ $s = -join ($acc.ToArray() | ForEach-Object { [char]$_ })
 `;
 
 const userDataDir = profileDir('timed');
+leaveLostSessionsStopped(userDataDir);
 const workDir = mkdtempSync(join(tmpdir(), 'conduit-timed-work-'));
 const shotDir = join(process.env.TEMP || tmpdir(), 'claude-scratch');
 mkdirSync(shotDir, { recursive: true });

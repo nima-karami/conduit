@@ -1,5 +1,6 @@
 import type { Resource } from '@conduit/protocol/network/access';
 import { ChannelClosed } from '@conduit/protocol/network/channel';
+import type { AgentNode } from '@conduit/workspace/agent-node';
 import type { AttentionEntry } from '@conduit/workspace/attention';
 import {
   needYouEntries,
@@ -50,11 +51,12 @@ import {
   type RightPaneTab,
 } from '@conduit/workspace/settings';
 import {
+  agentOwnState,
   defaultNewAgentProject,
   parseSidebarUi,
   type SidebarUiState,
 } from '@conduit/workspace/sidebar-state';
-import { THEMES, themeById, themeOptionValues } from '@conduit/workspace/themes';
+import { THEMES } from '@conduit/workspace/themes';
 import { formatDuration } from '@conduit/workspace/timed-messages';
 import type { AgentDefinition, Project, Session } from '@conduit/workspace/types';
 import { normalizeUrl } from '@conduit/workspace/web-url';
@@ -79,7 +81,6 @@ import {
 } from '../workspace/workbench/search-scope';
 import { DRAG_STAY_INSET_PX, pointWellInside } from '../workspace/workbench/window-registry';
 import { activeTarget } from './active-target';
-import type { McpTabId } from './agent-setup/agent-setup-strings';
 import { planCloseFiles, runCloseFiles, useMcpUi } from './agent-setup/mcp-ui';
 import { useAgentRuntime } from './agent-setup/use-agent-runtime';
 import {
@@ -87,8 +88,11 @@ import {
   routeAttention,
   type TerminalActivation,
 } from './attention/attention-route';
+import { canSnooze, flushMarks, seeAgent, setMarkSource, unmute } from './attention/mark-state';
+import { markedSessions, useOverlay } from './attention/marks-store';
 import { NeedsYou, projectBellNeeds, useNeedsYou } from './attention/needs-you';
 import { withRemoteNeeds } from './attention/remote-needs';
+import { useShareQuiet } from './attention/share-quiet';
 import {
   attachSession,
   callsOn,
@@ -330,7 +334,7 @@ import {
 } from './messages/timer-store';
 import { hasMessagingState, useConduitMcp } from './messages/use-conduit-mcp';
 import { MotionStage } from './motion/stage';
-import type { PaletteEntry } from './navigation/command-palette';
+import type { PaletteSearch } from './navigation/command-palette';
 import type { ApplyResult } from './navigation/nav-history';
 import { sessionRow } from './navigation/palette-state';
 import {
@@ -346,6 +350,7 @@ import {
   recentPaletteId,
   recentSubtitle,
 } from './navigation/recent-docs';
+import type { PaletteEntry } from './navigation/search-results';
 import { hasEverything, onDemand, useOnDemand } from './on-demand';
 import { onDemandDialog, onDemandView, onDemandViews } from './on-demand-view';
 import { dismissTopOverlay, getOverlays } from './overlays/overlay-store';
@@ -385,7 +390,7 @@ import {
   workingSource,
 } from './review/review-scope';
 import { useReviewModeLayout } from './review/use-review-mode-layout';
-import type { SearchScopeModel } from './search/search-pane';
+import type { SearchPaneToggles, SearchScopeModel } from './search/search-pane';
 import { selectionInActiveDoc } from './selection-registry';
 import { selectionSourceFor } from './selection-source';
 import { keepActiveSession, pickAutoSwitch } from './sessions/auto-switch';
@@ -425,17 +430,18 @@ import {
   SidebarTreeProvider,
   stepSidebarUi,
 } from './sessions/sidebar-tree-state';
-import {
-  autoRelaunchTargets,
-  canRelaunch,
-  relaunchableSessionIds,
-  staleSessionIds,
-} from './sessions/stale-sessions';
+import { canRelaunch, relaunchableSessionIds, staleSessionIds } from './sessions/stale-sessions';
 import { useSnooze } from './sessions/use-snooze';
 import { useWithheld } from './sessions/withheld';
 import { useSettings } from './settings/settings';
 import { useSettingsMachines } from './settings/settings-machines';
-import type { SettingsTab } from './settings/settings-page';
+import {
+  PAGE_NAMES,
+  type PermissionsTab,
+  type SettingsPageId,
+  type SettingsSection,
+  settingsPlace,
+} from './settings/settings-route';
 import { nameOf as shareNameOf } from './sharing/access';
 import { useAccessRequests } from './sharing/cloud-values';
 import { createAccessLoss } from './shell/access-loss';
@@ -527,6 +533,7 @@ import {
   requestTerminalFocus,
   selectionInTerminal,
   shouldFocusActiveTerminal,
+  showInTerminal,
   subscribeTerminalBus,
 } from './terminal/terminal-bus';
 import { terminalControl, typeToAgent } from './terminal/terminal-control';
@@ -765,9 +772,7 @@ const SettingsPage = onDemandDialog(() =>
 const NewSessionModal = onDemandDialog(() =>
   import('./new-session/new-session-modal').then((m) => m.NewSessionModal),
 );
-const CommandPalette = onDemandDialog(() =>
-  import('./navigation/command-palette').then((m) => m.CommandPalette),
-);
+const SearchBar = onDemandDialog(() => import('./navigation/search-bar').then((m) => m.SearchBar));
 const WhatsNewDialog = onDemandDialog(() =>
   import('./release-notes/whats-new-dialog').then((m) => m.WhatsNewDialog),
 );
@@ -1045,10 +1050,10 @@ function Workbench() {
     };
   }, [reconnectRereads, openFilePaths]);
   const [palette, setPalette] = useState<{ initialQuery: string } | null>(null);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>();
+  const [settingsTab, setSettingsTab] = useState<SettingsPageId>();
   const [settingsAboutReleaseNotes, setSettingsAboutReleaseNotes] = useState(false);
   const [settingsFocusCli, setSettingsFocusCli] = useState<AgentCli | undefined>(undefined);
-  const [settingsMcpTab, setSettingsMcpTab] = useState<McpTabId>('settings');
+  const [settingsPermissionsTab, setSettingsPermissionsTab] = useState<PermissionsTab>();
   const [settingsAgentKey, setSettingsAgentKey] = useState<string | undefined>(undefined);
   const [settingsSeq, setSettingsSeq] = useState(0);
   const [recentsBySession, setRecentsBySession] = useState<Record<string, RecentDoc[]>>({});
@@ -1310,6 +1315,7 @@ function Workbench() {
         post,
         autoSaveMode: () => settingsRef.current.autoSave,
         flushPending: () => {
+          flushMarks();
           flushSettings();
           flushTabsRef.current();
         },
@@ -1643,18 +1649,24 @@ function Workbench() {
 
   const [restoredAgents, setRestoredAgents] = useState<readonly string[]>([]);
   const sessionsLoaded = state?.sessionsLoaded === true;
+  const marks = useOverlay();
   const hostSessions: Session[] = useMemo(() => {
-    const all = state?.sessions ?? [];
+    const all = markedSessions(state?.sessions ?? [], marks);
     if (!restoredAgents.length) return all;
     const positions = new Map(restoredAgents.map((id, index) => [id, index]));
     return [...all].sort(
       (a, b) => (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity),
     );
-  }, [state, restoredAgents]);
+  }, [state, restoredAgents, marks]);
+  const mcp = useConduitMcp();
   // Snooze is applied here, above everything that reads a session's attention state, so the
   // rail and the topbar's aggregate chip can never disagree about who is waiting (D16).
-  const { sessions, snooze, snoozed } = useSnooze(hostSessions);
-  const mcp = useConduitMcp();
+  const {
+    sessions,
+    snooze,
+    snoozed,
+    here: snoozedHere,
+  } = useSnooze(hostSessions, mcp.state?.quiet);
   useQuestionOf(questionOf, setQuestionOf, activeId, mcp.state);
   const policyNotice = mcp.state?.policy;
   const PermissionStoreNotice = useOnDemand(
@@ -1717,19 +1729,20 @@ function Workbench() {
 
   const openSettingsAt = useCallback(
     (
-      tab: SettingsTab | undefined,
+      section: SettingsSection | undefined,
       cli?: AgentCli,
       opts?: {
         releaseNotes?: boolean;
-        mcpTab?: McpTabId;
+        tab?: PermissionsTab;
         agentKey?: string;
         machineId?: string;
       },
     ) => {
-      setSettingsTab(tab);
+      const place = settingsPlace(section, opts?.tab);
+      setSettingsTab(place.page);
       setSettingsFocusCli(cli);
       setSettingsAboutReleaseNotes(!!opts?.releaseNotes);
-      setSettingsMcpTab(opts?.mcpTab ?? 'settings');
+      setSettingsPermissionsTab(place.tab);
       setSettingsAgentKey(opts?.agentKey);
       if (opts?.machineId) personAsks(opts.machineId);
       setSettingsMachineId(opts?.machineId);
@@ -1746,14 +1759,14 @@ function Workbench() {
     [],
   );
 
-  /** The Agents page of the machine a session runs on, at that session. */
+  /** Permissions of the machine a session runs on, at that agent. */
   const openAgentSettings = (sessionId: string) => {
-    openSettingsAt('mcp', undefined, { mcpTab: 'agents', ...settingsOf(sessionId) });
+    openSettingsAt('permissions', undefined, { tab: 'agents', ...settingsOf(sessionId) });
   };
 
   /** Conduit is set up per machine, so for an agent it opens on the one that agent runs on. */
   const openSetUp = (cli: AgentCli | undefined, sessionId: string) => {
-    openSettingsAt('mcp', cli, { machineId: settingsOf(sessionId).machineId });
+    openSettingsAt('agents', cli, { machineId: settingsOf(sessionId).machineId });
   };
 
   const [activityScope, setActivityScope] = useState<ActivityScope>({});
@@ -1767,7 +1780,7 @@ function Workbench() {
     (scope: ActivityScope = {}) => {
       setActivityScope(scope);
       const machineId = scope.sessionId && settingsOf(scope.sessionId).machineId;
-      openSettingsAt('mcp', undefined, { mcpTab: 'activity', machineId });
+      openSettingsAt('permissions', undefined, { tab: 'activity', machineId });
     },
     [openSettingsAt],
   );
@@ -1829,24 +1842,6 @@ function Workbench() {
     for (const s of added) suppressed.delete(s.id);
     if (pick) setActiveId(pick);
   }, [sessions, settings.autoSwitchSession]);
-
-  // Auto-relaunch stale sessions on the first state that carries the server's sessions (T1B).
-  // A ref guards against re-firing on every subsequent state broadcast. Only fires
-  // when the setting is ON; default is OFF so no behavior change for existing users.
-  const autoRelaunchDoneRef = useRef(false);
-  useEffect(() => {
-    if (autoRelaunchDoneRef.current) return;
-    if (!state) return;
-    const targets = autoRelaunchTargets(
-      { sessionsLoaded: state.sessionsLoaded, sessions },
-      settings.autoRelaunchStale,
-    );
-    if (!targets) return;
-    autoRelaunchDoneRef.current = true;
-    for (const id of targets) {
-      post({ type: 'relaunch', id });
-    }
-  }, [state, sessions, settings.autoRelaunchStale]);
 
   // When a session's PTY exits on its own (e.g. the user typed `exit`), close plain
   // shells automatically — warning first if the session owns open editor tabs. Agent
@@ -1925,7 +1920,8 @@ function Workbench() {
   );
   // Open global search: ensure the Explorer panel is visible, then focus the Search tab.
   const openGlobalSearch = useCallback(
-    (seed?: string) => runInPane('files', (pane) => pane.openSearch(seed), true),
+    (seed?: string, toggles?: SearchPaneToggles) =>
+      runInPane('files', (pane) => pane.openSearch(seed, toggles), true),
     [runInPane],
   );
   // The Messages tab lives in the Explorer panel: it opens first, as openGlobalSearch does.
@@ -3189,12 +3185,46 @@ function Workbench() {
     () => new Map((state?.projects ?? []).map((p) => [p.id, p.name])),
     [state?.projects],
   );
+  const projectsList = state?.projects;
+  const listedAgents = useMemo(
+    () =>
+      markedSessions(
+        directoryAgents(directory, networkStore.thisMachine, projectsList ?? []),
+        marks,
+      ),
+    [directory, networkStore.thisMachine, projectsList, marks],
+  );
+  const sidebarAgents = useMemo(() => {
+    const attached = new Set(treeSessions.map(({ id }) => id));
+    return [...treeSessions, ...listedAgents.filter(({ id }) => !attached.has(id))];
+  }, [treeSessions, listedAgents]);
+  const nextAgentRuntime = useAgentRuntime({
+    sessionsLoaded,
+    sessions: sidebarAgents,
+    askSessionIds,
+    viewedTerminalIds,
+  });
+  // The Agents list's own "done", so an agent is never new there and seen in the bell.
+  const finished = useMemo(
+    () =>
+      sidebarAgents.flatMap((s: AgentNode) => {
+        const seen = nextAgentRuntime.seen[s.id] ?? Number.POSITIVE_INFINITY;
+        if (agentOwnState(s, seen, askSessionIds.has(s.id)) !== 'done') return [];
+        return [{ id: s.id, name: s.remote && `${s.name} on ${s.remote.machineName}` }];
+      }),
+    [sidebarAgents, nextAgentRuntime, askSessionIds],
+  );
+  useEffect(() => {
+    const viewed = hostSessions.find((s) => s.id === viewedTerminalId);
+    // `mcp.state` says when its machine can be told.
+    if (viewed && mcp.state) seeAgent(viewed);
+  }, [hostSessions, viewedTerminalId, mcp.state]);
   const needYou = useMemo(
     () =>
       needYouEntries(
         hostSessions,
         mcp.state?.attention ?? [],
-        snoozed,
+        snoozedHere,
         Date.now(),
         asks,
         openRequests.map((r) => ({
@@ -3202,8 +3232,10 @@ function Workbench() {
           session: r.session,
           observedAttend: r.kind === 'attend' && r.source === 'observed',
         })),
+        mcp.state?.quiet,
+        finished,
       ),
-    [hostSessions, mcp.state, snoozed, asks, openRequests],
+    [hostSessions, mcp.state, snoozedHere, asks, openRequests, finished],
   );
   const focusSessionsOnReveal = useRef(false);
   focusSessionsRef.current = () => {
@@ -3288,21 +3320,6 @@ function Workbench() {
       }),
     [sessions, activeId, shownMachine, needYou, openRequests],
   );
-  const projectsList = state?.projects;
-  const listedAgents = useMemo(
-    () => directoryAgents(directory, networkStore.thisMachine, projectsList ?? []),
-    [directory, networkStore.thisMachine, projectsList],
-  );
-  const sidebarAgents = useMemo(() => {
-    const attached = new Set(treeSessions.map(({ id }) => id));
-    return [...treeSessions, ...listedAgents.filter(({ id }) => !attached.has(id))];
-  }, [treeSessions, listedAgents]);
-  const nextAgentRuntime = useAgentRuntime({
-    sessionsLoaded,
-    sessions: sidebarAgents,
-    askSessionIds,
-    viewedTerminalIds,
-  });
   useEffect(() => {
     if (!sessionsLoaded || !sidebarSync.hydrated) return;
     const ui = sidebarSyncRef.current.ui;
@@ -3480,6 +3497,7 @@ function Workbench() {
       dismissInstalledToast,
     ],
   );
+  useShareQuiet(mcp.state, snoozedHere, isDesktop);
   const reportMenu = useMemo(
     () => createMenuReporter((menu) => post({ type: 'menu:state', state: menu })),
     [],
@@ -5123,12 +5141,14 @@ function Workbench() {
       canRelease: terminalControl.get(s.id)?.you === true,
       pinned,
       hasApproval: askSessionIds.has(s.id),
-      ...sessionSnoozeInput(
-        hostSessions.find((x) => x.id === s.id) ?? s,
-        askSessionIds.has(s.id),
-        snoozed,
-        Date.now(),
-      ),
+      ...(canSnooze(s.id)
+        ? sessionSnoozeInput(
+            hostSessions.find((x) => x.id === s.id) ?? s,
+            askSessionIds.has(s.id),
+            snoozed,
+            Date.now(),
+          )
+        : {}),
       waitingTimers: waitingCountFor(getTimerSnapshot(), s.id),
       timedNext: armed ? describeArmed(armed, Date.now()) : undefined,
       // Messaging (spec §9 card menu): only a session with a handle can be messaged or paused.
@@ -5246,6 +5266,9 @@ function Workbench() {
       ...items.map((item, i) =>
         i === 0 && pages.length ? { ...item, separatorBefore: true } : item,
       ),
+      ...(mcp.state?.quiet?.sessions[s.id] === 'muted'
+        ? [{ label: 'Unmute', onClick: () => unmute({ sessionId: s.id }) }]
+        : []),
     ]);
   };
   const onSessionContextMenu = (e: React.MouseEvent, s: Session, scope: RowMenuScope) => {
@@ -5683,16 +5706,33 @@ function Workbench() {
       : []),
   ];
 
-  const onChangeContextMenu = (e: React.MouseEvent, rel: string, repoRoot: string) => {
+  /** At the pointer for a right click; on the button or heading otherwise. */
+  const menuPlace = (e: React.MouseEvent | React.KeyboardEvent) =>
+    e.type === 'contextmenu' && 'clientX' in e
+      ? { x: e.clientX, y: e.clientY }
+      : {
+          ...hangOn(e.currentTarget),
+          keyboard: !('clientX' in e) || e.detail === 0,
+        };
+
+  const onChangeContextMenu = (
+    e: React.MouseEvent,
+    rel: string,
+    repoRoot: string,
+    diffScope: DiffTabScope | undefined,
+  ) => {
     e.preventDefault();
     if (!active) return;
     const abs = joinPath(repoRoot, rel);
     const [firstBulk, ...restBulk] = repoBulkItems(repoRoot);
     setMenu({
-      x: e.clientX,
-      y: e.clientY,
+      ...menuPlace(e),
       items: [
-        { label: 'Open diff', icon: <IconBranch size={14} />, onClick: () => openDiff(abs) },
+        {
+          label: 'Open diff',
+          icon: <IconBranch size={14} />,
+          onClick: () => openDiff(abs, undefined, { diffScope }),
+        },
         { label: 'Open file', icon: <IconDoc size={14} />, onClick: () => openFile(abs) },
         ...pathMenuItems(abs),
         ...(firstBulk ? [{ ...firstBulk, separatorBefore: true }] : []),
@@ -5704,14 +5744,8 @@ function Workbench() {
   const onRepoHeadContextMenu = (e: React.MouseEvent | React.KeyboardEvent, repoRoot: string) => {
     e.preventDefault();
     if (!active) return;
-    const keyboard = !('clientX' in e);
-    const at = keyboard
-      ? (e.currentTarget as Element).getBoundingClientRect()
-      : { left: e.clientX, bottom: e.clientY };
     setMenu({
-      x: at.left,
-      y: at.bottom,
-      keyboard,
+      ...menuPlace(e),
       items: [...repoBulkItems(repoRoot), ...pathMenuItems(repoRoot)],
     });
   };
@@ -5995,13 +6029,16 @@ function Workbench() {
 
   const searchItems: PaletteEntry[] = useMemo(() => {
     if (!paletteOpen) return NO_PALETTE_ENTRIES;
-    const sessionEntries: PaletteEntry[] = sessions.map((s) => ({
+    const sessionEntries: PaletteEntry[] = sidebarAgents.map((s) => ({
       id: `session:${s.id}`,
       title: s.name,
-      subtitle: baseName(s.home),
+      subtitle: s.home ? baseName(s.home) : undefined,
       group: 'Sessions',
+      session: s.id,
+      machine: split(s.id).machine,
+      lastActive: s.lastActiveAt,
       ...sessionRow(s, agents, activeId, { runtime: nextAgentRuntime, askSessionIds }),
-      run: () => selectAgent(s.id),
+      run: () => openNoticed(s.id, false),
     }));
     const agentEntries: PaletteEntry[] = agents.map((a) => ({
       id: `agent:${a.id}`,
@@ -6031,6 +6068,7 @@ function Workbench() {
     return [...sessionEntries, ...agentEntries, ...fileEntries];
   }, [
     paletteOpen,
+    sidebarAgents,
     sessions,
     agents,
     activeId,
@@ -6038,7 +6076,7 @@ function Workbench() {
     sections,
     openFile,
     docState.docs,
-    selectAgent,
+    openNoticed,
     nextAgentRuntime,
     askSessionIds,
   ]);
@@ -6063,6 +6101,33 @@ function Workbench() {
           : openDiff(r.path, undefined, { diffScope: r.diffScope, mode: 'background' }),
     }));
   }, [paletteOpen, recentsBySession, activeId, openDiff, openFile]);
+
+  const searchPlaces: Omit<PaletteSearch, 'machines' | 'find'> = {
+    agent: activeId ?? undefined,
+    folders: presentFolders(sessions.find((s) => s.id === activeId)),
+    openFile: (hit, background) => {
+      // An agent elsewhere has to be asked for before a tab can go to it.
+      if (!background && hit.session !== activeId && split(hit.session).machine !== null)
+        openNoticed(hit.session, false);
+      openFile(
+        hit.path,
+        hit.session,
+        background ? 'background' : 'preview',
+        hit.kind === 'text' ? { reveal: { line: hit.line, column: hit.column } } : undefined,
+      );
+    },
+    openTerminal: (hit, { term, matchCase }) => {
+      openNoticed(hit.session, false);
+      dispatchDocs({ type: 'activate', id: null, sessionId: hit.session, group: 1 });
+      showInTerminal(hit.session, {
+        term,
+        matchCase,
+        text: hit.text,
+        sameBelow: hit.sameBelow,
+      });
+    },
+    openInFiles: (term, toggles) => openGlobalSearch(term, toggles),
+  };
 
   // Command set (accessed via the `>` prefix).
   // A terminal registers on mount, outside React state: the registry is read through the bus.
@@ -6611,47 +6676,49 @@ function Workbench() {
             ),
       });
     }
+    const settingsCommand = (
+      page: SettingsPageId,
+      keywords: string[],
+      rest?: Partial<PaletteEntry>,
+    ): PaletteEntry => ({
+      id: `set:${page}`,
+      title: `Open Settings: ${PAGE_NAMES[page]}`,
+      keywords,
+      group: 'Settings',
+      icon: <IconSettings size={14} />,
+      run: () => openSettingsAt(page),
+      ...rest,
+    });
     const settingsCmds: PaletteEntry[] = [
-      {
-        id: 'set:general',
-        title: 'Open Settings: General',
-        keywords: ['preferences', 'options'],
-        group: 'Settings',
-        icon: <IconSettings size={14} />,
+      settingsCommand('general', ['preferences', 'options'], {
         combo: comboFor('openSettings'),
         run: () => openSettingsAt(undefined),
-      },
-      {
-        id: 'set:library',
-        title: 'Open Settings: Library',
-        keywords: ['collections', 'shared files', 'agent access'],
-        group: 'Settings',
-        icon: <IconSettings size={14} />,
-        run: () => openSettingsAt('library'),
-      },
-      {
-        id: 'set:appearance',
-        title: 'Open Settings: Appearance',
-        keywords: ['theme', 'colors'],
-        group: 'Settings',
-        icon: <IconSettings size={14} />,
-        run: () => openSettingsAt('appearance'),
-      },
-      {
-        id: 'set:shortcuts',
-        title: 'Open Settings: Shortcuts',
-        keywords: ['keybindings', 'hotkeys'],
-        group: 'Settings',
-        icon: <IconSettings size={14} />,
-        run: () => openSettingsAt('shortcuts'),
-      },
+      }),
+      ...(signedIn
+        ? [
+            settingsCommand('account', ['passkey', 'sign in', 'devices']),
+            settingsCommand('network', ['owner', 'members']),
+          ]
+        : []),
+      settingsCommand('library', ['collections', 'shared files', 'agent access']),
+      settingsCommand('appearance', ['theme', 'colors']),
+      ...(windowSize === 'phone' ? [] : [settingsCommand('shortcuts', ['keybindings', 'hotkeys'])]),
+      settingsCommand('about', ['version', 'updates', 'license']),
+      // A browser has no computer of its own, so no machine page until one is picked there.
+      ...(isBrowserShell()
+        ? []
+        : [
+            settingsCommand('machine', ['default terminal', 'scrollback']),
+            settingsCommand('agents', ['launchers', 'usage limits']),
+            settingsCommand('permissions', ['roles', 'grants', 'activity']),
+          ]),
       {
         id: 'set:mcp',
         title: MCP_FIRST.setupCommand,
         keywords: ['mcp', 'claude', 'codex', 'opencode', 'cursor'],
         group: 'Settings',
         icon: <IconSettings size={14} />,
-        run: () => openSettingsAt('mcp'),
+        run: () => openSettingsAt('agents'),
       },
     ];
     const themeCmds: PaletteEntry[] = (THEMES.length > 1 ? THEMES : []).map((t) => ({
@@ -6776,6 +6843,7 @@ function Workbench() {
     update,
     requestKill,
     openSettingsAt,
+    signedIn,
     copyToClipboard,
     showView,
     openReviewTab,
@@ -7009,7 +7077,7 @@ function Workbench() {
               onCloseSplit={() => setSplitId(null)}
               onOpenFile={(p, mode) => openFile(p, undefined, mode)}
               onOpenFileAt={openTerminalFileLink}
-              onSearchAllFiles={(q) => setPalette({ initialQuery: q })}
+              onSearchAllFiles={(q) => setPalette({ initialQuery: `/${q}` })}
               onFindInFiles={openGlobalSearch}
               onOpenAsSessionFromTerminal={openAsSessionFromTerminal}
               openAsSessionHintFor={openAsSessionHintFor}
@@ -7147,6 +7215,7 @@ function Workbench() {
             onRowMenu={openSessionMenu}
             sessionsLoaded={sessionsLoaded}
             mcpBadges={mcp.state?.sessions ?? NO_MCP_BADGES}
+            quietSessions={mcp.state?.quiet?.sessions}
             mcpNotConnected={mcp.state?.notConnected ?? NO_NOT_CONNECTED}
             mcpEnabled={mcp.state?.enabled ?? false}
             renamingId={renamingId}
@@ -7271,7 +7340,7 @@ function Workbench() {
                 selectedAgentHandle={selectedAgentHandle}
                 messagesFilterHandle={messagesFilterHandle}
                 onMessagesFilterHandleChange={setMessagesFilterHandle}
-                onOpenSettings={() => openSettingsAt('mcp')}
+                onOpenSettings={() => openSettingsAt('permissions')}
                 onOpenDiff={(repoRoot, rel, diffScope, mode) =>
                   openDiff(joinPath(repoRoot, rel), undefined, { diffScope, mode })
                 }
@@ -7286,6 +7355,7 @@ function Workbench() {
                 onFileRenamed={onFileRenamed}
                 onChangeContextMenu={onChangeContextMenu}
                 onReviewScope={openReviewScoped}
+                onCloseReview={closeReviewTab}
                 reviewMode={reviewMode}
                 recordFsOp={recordFsOp}
                 onContextPath={(p) =>
@@ -7372,8 +7442,20 @@ function Workbench() {
   const agentAttention = withRemoteNeeds(
     needYou.filter((entry) => entry.kind !== 'request'),
     myAgents(reachable, networkStore.thisMachine),
-    snoozed,
+    snoozedHere,
+    mcp.state?.quiet,
   );
+  setMarkSource({
+    sessions: sidebarAgents,
+    done: new Set(finished.map(({ id }) => id)),
+    entries: [...needYou.filter((entry) => entry.kind === 'request'), ...agentAttention],
+    snoozed: snoozedHere,
+    owns: (machine) =>
+      machine === null ||
+      directory?.machines.some(
+        (m) => m.id === machine && 'owner' in m && m.owner === directory.me,
+      ) === true,
+  });
   needsYouCount.current = projectBellNeeds({
     needs,
     accessRequests: incomingAccess,
@@ -7432,7 +7514,7 @@ function Workbench() {
                   editToken={policyForUpgrade.editToken}
                   acknowledge={mcp.acknowledgeMigration}
                   sessions={upgradeSessions}
-                  onReview={() => openSettingsAt('mcp', undefined, { mcpTab: 'agents' })}
+                  onReview={() => openSettingsAt('permissions', undefined, { tab: 'agents' })}
                   onReviewSession={(id) => {
                     if (!permissionsRef.current.hasPermissions(id)) return;
                     openWorkspacePermissions(id);
@@ -7697,7 +7779,7 @@ function Workbench() {
                     phone={windowSize === 'phone'}
                     initialAboutReleaseNotes={settingsAboutReleaseNotes}
                     initialCli={settingsFocusCli}
-                    initialMcpTab={settingsMcpTab}
+                    initialPermissionsTab={settingsPermissionsTab}
                     initialAgentKey={settingsAgentKey}
                     initialMachineId={settingsMachineId}
                     onOpenSessionActivity={openSessionActivity}
@@ -7721,7 +7803,7 @@ function Workbench() {
                   />
                 )}
                 {palette && (
-                  <CommandPalette
+                  <SearchBar
                     key={`palette:${palette.initialQuery}`}
                     items={searchItems}
                     commandItems={commandItems}
@@ -7730,7 +7812,7 @@ function Workbench() {
                       quickOpenAction && effectiveCombo(quickOpenAction, settings.shortcuts)
                     }
                     initialQuery={palette.initialQuery}
-                    placeholder="Search files & sessions, or type > for commands…"
+                    search={searchPlaces}
                     onClose={() => setPalette(null)}
                   />
                 )}

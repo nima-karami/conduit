@@ -8,6 +8,7 @@ import type {
   HostTransport,
   ShellCapabilities,
 } from '@conduit/workspace/contracts/client-host';
+import type { FindRequest } from '@conduit/workspace/contracts/find';
 import { CALL_RULES, HOST_RULES } from '@conduit/workspace/contracts/host-rules';
 import type { ConfigOp } from '@conduit/workspace/contracts/machine-config';
 import { qualify, split } from '@conduit/workspace/contracts/machine-id';
@@ -25,6 +26,7 @@ import {
   READING,
   type RemotePeer,
   reason,
+  STOPPED_SEARCH,
   type TerminalEvent,
   type TerminalLog,
   UNKNOWN,
@@ -1317,6 +1319,11 @@ export function createTransport({
       return createRemoteCalls((name, args) => {
         if (machine && upToDate && CALL_RULES[name].on === 'machine' && !knownAccess(machine))
           return Promise.reject(new ChannelClosed(shutOut(machine)));
+        if (name === 'find' && (args[0] as FindRequest).do === 'stop')
+          return (
+            (machine && sessions.get(machine)?.invoke(name, args)) ||
+            (Promise.resolve(STOPPED_SEARCH) as Promise<never>)
+          );
         if (name === 'readTree')
           return (
             (machine && sessions.get(machine)?.invoke(name, args)) ||

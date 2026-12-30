@@ -206,6 +206,7 @@ runScenario('review-tab-state', async ({ page, log }) => {
 
   // ── 1. Set the state up, in the order the app allows ────────────────────────────────────
   // The file filter resets the scroll on purpose, so it goes FIRST and the scroll last.
+  await page.click('.rightpane .changes__filter');
   await page.fill('.rightpane .review__filterinput', FILTER);
   await page.locator('.review__filtercount').waitFor({ state: 'visible', timeout: 8000 });
 

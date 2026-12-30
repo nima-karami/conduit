@@ -29,6 +29,7 @@ import {
   openSession,
   profileDir,
   REPO,
+  reviewSettled,
   tapBridge,
 } from '../../harness.mjs';
 
@@ -395,6 +396,7 @@ try {
 
   // (9) The oversize notice's "Open file" opens the file. Done LAST: it leaves the Review tab.
   await scrollToCard(page, 'huge.ts');
+  await reviewSettled(page);
   await page.locator('.rcard[data-path="huge.ts"] .rcard__sbs').click();
   const openFile = '.viewer__notice--stacked .viewer__notice-action:has-text("Open file")';
   await page.locator(openFile).first().waitFor({ timeout: 20000 });

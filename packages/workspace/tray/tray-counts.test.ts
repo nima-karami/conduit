@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { attentionSessions } from '../attention';
+import { attentionClass, attentionSessions, needYouEntries, silencesRunEnd } from '../attention';
 import type { RequestSource } from '../conduit-mcp/request-types';
+import type { McpAttentionItem, McpAttentionReason } from '../conduit-mcp/types';
 import { qualify } from '../contracts/machine-id';
 import type { RuntimeHealth, SessionView } from '../contracts/server-protocol';
 import { runningSessions } from '../quit-guard';
+import type { AttentionReason } from '../types';
 import { trayCounts } from './tray-counts';
 
 const NO_NEEDS = { openRequests: [], waitingAsks: 0 };
@@ -141,3 +143,120 @@ it('counts an agent elsewhere once per question, and the questions that wait on 
   expect(count({ ...NO_NEEDS, remoteAgents: [agent(0)] })).toBe(1);
   expect(count({ ...NO_NEEDS, machineQuestions: 2 })).toBe(2);
 });
+
+const item = (
+  reason: McpAttentionReason,
+  over: Partial<McpAttentionItem> = {},
+): McpAttentionItem => ({
+  id: `${reason}:${over.sessionId ?? ''}`,
+  reason,
+  handle: 'codex-2',
+  sessionId: null,
+  threadId: 't1',
+  messageId: null,
+  at: '2026-10-25T10:00:00.000Z',
+  ...over,
+});
+const agent = (id: string, attentionReason: 'blocked' | 'bell' | 'stuck') =>
+  ({ id, status: 'running', attentionReason }) as const;
+
+it('counts what needs me and leaves news out', () => {
+  const needs = {
+    ...NO_NEEDS,
+    attention: [
+      item('thread-paused'),
+      item('urgent-waiting'),
+      item('message-to-you', { urgent: true }),
+      item('message-to-you', { urgent: false, threadId: 't2', id: 'plain' }),
+      item('unread-after-renotice'),
+      item('unsent-notice'),
+    ],
+  };
+  const sessions = [agent('a', 'blocked'), agent('b', 'stuck'), agent('c', 'bell')];
+  expect(trayCounts(sessions, 'ready', null, needs).needsYou).toBe(5);
+});
+
+it('counts a muted agent that needs me, and nothing of a snoozed one but its approval', () => {
+  const sessions = [agent('muted', 'blocked'), agent('snoozed', 'blocked')];
+  const needs = {
+    openRequests: [],
+    waitingAsks: 1,
+    attention: [item('urgent-waiting', { sessionId: 'snoozed' })],
+    quiet: { sessions: { muted: 'muted' as const, snoozed: 2000 }, threads: {} },
+  };
+  // The ask and the muted agent.
+  expect(trayCounts(sessions, 'ready', null, needs, 1000).needsYou).toBe(2);
+  expect(trayCounts(sessions, 'ready', null, needs, 3000).needsYou).toBe(4);
+});
+
+describe('the tray counts what the bell lists as needing you', () => {
+  const agent = (id: string, attentionReason: 'blocked' | 'stuck' | 'bell') => ({
+    id,
+    status: 'running' as const,
+    attentionReason,
+  });
+  const sessions = [agent('a', 'blocked'), agent('b', 'stuck'), agent('c', 'bell')];
+  const message = (id: string, over: Partial<McpAttentionItem>): McpAttentionItem => ({
+    id,
+    reason: 'message-to-you',
+    handle: 'you',
+    sessionId: null,
+    threadId: id,
+    messageId: null,
+    at: '2026-12-28T10:00:00.000Z',
+    urgent: false,
+    ...over,
+  });
+  const items = [
+    message('plain', { senders: ['a'] }),
+    message('urgent', { urgent: true, senders: ['a'] }),
+    message('other', { urgent: true, senders: ['c'] }),
+    message('waiting', { reason: 'urgent-waiting', sessionId: 'b', urgent: true }),
+  ];
+  const none = { sessions: {}, threads: {} };
+  const later = Date.parse('2026-12-28T11:00:00.000Z');
+
+  it.each([
+    ['nothing quiet', none, 5],
+    ['a snoozed agent and sender', { ...none, sessions: { a: later } }, 3],
+    ['a muted agent and sender', { ...none, sessions: { a: 'muted' as const } }, 5],
+    ['another snoozed agent', { ...none, sessions: { b: later, c: later } }, 2],
+    ['a snoozed thread', { ...none, threads: { urgent: later } }, 4],
+    ['a muted thread', { ...none, threads: { urgent: 'muted' as const } }, 5],
+  ])('with %s', (_, quiet, expected) => {
+    const now = later - 1_000;
+    const bell = needYouEntries(sessions, items, new Map(), now, [], [], quiet);
+    const tray = trayCounts(sessions, 'ready', null, { ...NO_NEEDS, attention: items, quiet }, now);
+    expect(bell.filter((e) => !e.news)).toHaveLength(expected);
+    expect(tray.needsYou).toBe(expected);
+  });
+
+  it('counts an agent once that waits on an approval and is blocked too', () => {
+    const tray = trayCounts([agent('a', 'blocked')], 'ready', null, {
+      ...NO_NEEDS,
+      waitingAsks: 1,
+      awaitingApproval: ['a'],
+    });
+    expect(tray.needsYou).toBe(1);
+  });
+});
+
+// A new reason has to be listed here, and then every surface has to agree on it.
+const REASONS: Record<NonNullable<AttentionReason>, true> = {
+  blocked: true,
+  stuck: true,
+  bell: true,
+};
+
+it.each(Object.keys(REASONS) as (keyof typeof REASONS)[])(
+  'agrees with the bell and the alert on an agent that is %s',
+  (attentionReason) => {
+    const sessions = [{ id: 'a', status: 'running' as const, attentionReason }];
+    const needs = attentionClass({ kind: 'agent', state: attentionReason }) === 'needs';
+    const bell = needYouEntries(sessions, [], new Map(), 0).filter((e) => !e.news);
+    expect(bell).toHaveLength(needs ? 1 : 0);
+    expect(trayCounts(sessions, 'ready', null, NO_NEEDS).needsYou).toBe(needs ? 1 : 0);
+    const quiet = { sessions: { a: 'muted' as const }, threads: {} };
+    expect(silencesRunEnd('a', attentionReason, quiet, 0)).toBe(!needs);
+  },
+);

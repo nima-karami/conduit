@@ -6,12 +6,12 @@ import { screenStory } from '../../../../lib/screen-story';
 
 const meta = {
   component: App,
-  title: 'Screens/Settings MCP roles',
+  title: 'Screens/Settings permissions roles',
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof App>;
 export default meta;
 
-const roles = openSettings('MCP', 'Roles');
+const roles = openSettings('Permissions', 'Roles');
 const host = settingsHost({ bridge: mcpBridge });
 
 async function selectRole(page: HTMLElement) {

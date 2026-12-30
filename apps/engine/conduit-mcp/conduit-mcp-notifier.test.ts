@@ -204,7 +204,7 @@ describe('createNotifier', () => {
     h.add('normal');
     h.setOutcome('withheld');
     await h.notifier.tick();
-    expect(h.raises).toEqual([{ kind: 'unsent-notice', handle: H }]);
+    expect(h.raises).toEqual([{ kind: 'unsent-notice', handle: H, urgent: false }]);
     expect(h.marked).toEqual([]);
   });
 
@@ -487,5 +487,87 @@ describe('in-band unread banner (CON-153)', () => {
     await h.notifier.tick();
     expect(h.submits).toEqual([composeNotice(false)]);
     expect(h.marked).toEqual([[a.messageId]]);
+  });
+});
+
+describe('a dismissed unsent notice', () => {
+  const unsent = (h: ReturnType<typeof harness>) =>
+    h.raises.filter((r) => r.kind === 'unsent-notice').length;
+
+  it('covers the messages its notice was about, not what came after', async () => {
+    const h = harness();
+    h.setOutcome('withheld');
+    h.add('normal');
+    await h.notifier.tick();
+    h.add('urgent');
+    h.notifier.dismissUnsent(S, H);
+    await h.notifier.tick();
+    expect(unsent(h)).toBe(2);
+  });
+
+  it('stays away for those messages, and returns for a later one', async () => {
+    const h = harness();
+    h.setOutcome('withheld');
+    h.add('normal');
+    await h.notifier.tick();
+    h.notifier.dismissUnsent(S, H);
+    await h.notifier.tick();
+    expect(unsent(h)).toBe(1);
+    h.add('normal');
+    await h.notifier.tick();
+    expect(unsent(h)).toBe(2);
+  });
+
+  it('does not cover a message that came while it stood', async () => {
+    const h = harness();
+    h.setOutcome('withheld');
+    h.add('normal');
+    await h.notifier.tick();
+    h.add('normal');
+    h.advance(MIDTURN_DEBOUNCE_MS);
+    await h.notifier.tick();
+    const before = unsent(h);
+    h.notifier.dismissUnsent(S, H);
+    await h.notifier.tick();
+    expect(unsent(h)).toBe(before + 1);
+  });
+
+  it('never covers an urgent message', async () => {
+    const h = harness();
+    h.setOutcome('withheld');
+    h.add('urgent');
+    await h.notifier.tick();
+    h.notifier.dismissUnsent(S, H);
+    await h.notifier.tick();
+    expect(unsent(h)).toBe(2);
+  });
+});
+
+describe('a notice that was not sent, and what it covers', () => {
+  const unsent = (h: ReturnType<typeof harness>) =>
+    h.raises.filter((r) => r.kind === 'unsent-notice');
+
+  it('says that it covers an urgent message', async () => {
+    const h = harness();
+    h.setOutcome('withheld');
+    h.add('urgent');
+    await h.notifier.tick();
+    expect(unsent(h)).toMatchObject([{ urgent: true }]);
+  });
+
+  it('starts over once the item went away by typing', async () => {
+    const h = harness();
+    h.setOutcome('withheld');
+    h.add('normal');
+    await h.notifier.tick();
+    h.notifier.noticeGone(H);
+    h.add('normal');
+    h.advance(MIDTURN_DEBOUNCE_MS);
+    await h.notifier.tick();
+    const before = unsent(h).length;
+    h.notifier.dismissUnsent(S, H);
+    await h.notifier.tick();
+    // The second message is one the new item was raised about, so dismissing covers it.
+    expect(unsent(h)).toHaveLength(before);
   });
 });

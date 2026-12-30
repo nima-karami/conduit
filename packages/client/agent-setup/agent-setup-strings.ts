@@ -1,11 +1,9 @@
-export const MCP_TAB_ORDER = ['settings', 'roles', 'agents', 'grants', 'activity'] as const;
+export const MCP_TAB_ORDER = ['roles', 'agents', 'grants', 'activity'] as const;
 export type McpTabId = (typeof MCP_TAB_ORDER)[number];
 
 export const MCP_SECTION_STR = {
-  title: 'MCP',
-  tablistLabel: 'MCP sections',
+  tablistLabel: 'Permissions sections',
   tabs: {
-    settings: 'Settings',
     roles: 'Roles',
     agents: 'Agents',
     grants: 'Grants',

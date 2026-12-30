@@ -186,6 +186,8 @@ export interface ServerExhaustion {
  */
 export const SERVER_FILE_VERSION = {
   'sessions.json': 1,
+  'sessions-return.json': 1,
+  'stopped-all.json': 1,
   'server-settings.json': 1,
   'projects.json': 1,
   'launchers.json': 1,
@@ -199,6 +201,7 @@ export const SERVER_FILE_VERSION = {
   'conduit-mcp/policy.json': 3,
   'conduit-mcp/policy.last-good.json': 3,
   'conduit-mcp/grants.json': 1,
+  'conduit-mcp/quiet.json': 1,
   'conduit-mcp/remote-policy.json': 2,
   'conduit-mcp/activity/<day>.jsonl': 1,
   'conduit-mcp/activity/ask-args.json': 1,

@@ -106,6 +106,8 @@ it('no message of the app itself reaches the engine from elsewhere, whatever acc
 const VIEW = [
   // The terminal and the window's own state.
   ...['term:start', 'term:resize', 'term:dispose', 'visible', 'window:focus', 'mcp:uiResult'],
+  // Changes only what the sender's own searches cover.
+  'term:cleared',
   // Messages.
   ...['mcp:thread:get', 'mcp:attachment:get', 'mcp:codexPostureQuery'],
   // Files.
@@ -113,6 +115,8 @@ const VIEW = [
   ...['indexProject', 'pathExists', 'resolvePathToken', 'resolveModule', 'plan:load', 'md:image'],
   ...['html:canPreview', 'readFileChunk', 'readTree', 'previewOrigin'],
   ...['lsp:open', 'lsp:close', 'lsp:request', 'lsp:cancel', 'lsp:statusSnapshot', 'lsp:visible'],
+  // Search over agents: what it may show is decided hit by hit, see find-access.test.ts.
+  'find',
   // Changes.
   ...['readDiff', 'git:history', 'git:commitDiff', 'git:blame', 'git:headBlob', 'git:rangeDiff'],
   ...['git:resolveRange', 'git:refs', 'validateCommits', 'changes:subscribe', 'repo:refresh'],

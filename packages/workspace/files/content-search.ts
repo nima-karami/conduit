@@ -69,6 +69,8 @@ export interface ContentSearchCaps {
   totalCap: number;
   /** Wall-clock budget (ms); on exhaustion the walk stops with partial results. */
   timeBudgetMs: number;
+  /** Match budget of the listed files that share a `place`. */
+  placeCap?: number;
 }
 
 const DEFAULT_CAPS: ContentSearchCaps = {
@@ -77,6 +79,10 @@ const DEFAULT_CAPS: ContentSearchCaps = {
   timeBudgetMs: 2000,
 };
 
+/** How much of a file is read between two looks at the clock. */
+const CHECKED_EVERY = 16 * 1024;
+/** How long the async search holds the event loop before it gives it a turn. */
+const TURN_MS = 12;
 /** Files larger than this are skipped (bytes). */
 const MAX_FILE_BYTES = 1024 * 1024;
 /** A matched line is trimmed for display and capped at this many chars. */
@@ -88,6 +94,18 @@ const MAX_LINE_TEXT = 300;
  * of advancing execs so a degenerate matcher can't spin a single line forever.
  */
 const MAX_EXEC_PER_LINE = 10_000;
+/** Characters of the include list, and of the exclude list, that one search takes. */
+export const SEARCH_PATTERNS_MAX = 4096;
+/** Characters of search text that one search takes: what still fits in one message to a machine. */
+export const SEARCH_TEXT_MAX = 256 * 1024;
+
+/** Why this query is too long to search for, in words for the person; nothing when it is not. */
+export function tooLong({ text, include = '', exclude = '' }: SearchQuery): string | undefined {
+  const up = (max: number) => `Use up to ${max.toLocaleString('en-US')} characters`;
+  if (text.length > SEARCH_TEXT_MAX) return `The search text is too long. ${up(SEARCH_TEXT_MAX)}.`;
+  if (include.length > SEARCH_PATTERNS_MAX || exclude.length > SEARCH_PATTERNS_MAX)
+    return `The include or exclude list is too long. ${up(SEARCH_PATTERNS_MAX)} each.`;
+}
 
 export interface SearchQuery {
   text: string;
@@ -98,6 +116,10 @@ export interface SearchQuery {
   include?: string;
   /** Comma-separated globs (project-relative). Empty = exclude nothing. */
   exclude?: string;
+  /** Characters of each line to keep around its match, with where the match is in them. */
+  around?: number;
+  /** Only lines that match: a file whose name alone does is left out. */
+  linesOnly?: boolean;
 }
 
 export interface SearchMatch {
@@ -107,6 +129,8 @@ export interface SearchMatch {
   column: number;
   /** The matched line, trimmed and capped at {@link MAX_LINE_TEXT}. */
   lineText: string;
+  /** Where the match is in `lineText`, when the query asked for the text `around` it. */
+  at?: [number, number];
 }
 
 export interface SearchFileResult {
@@ -140,33 +164,120 @@ export function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Translate a single glob (`*` = any run incl. `/`, `?` = one char) into an anchored
- * RegExp matched against a forward-slash, project-relative path. All other regex
- * metacharacters are escaped so a glob can never inject a pattern.
- */
-export function globToRegExp(glob: string): RegExp {
-  let out = '';
-  for (const ch of glob.trim()) {
-    if (ch === '*') out += '.*';
-    else if (ch === '?') out += '.';
-    else out += escapeRegExp(ch);
-  }
-  return new RegExp(`^${out}$`);
+const isLineBreak = (ch: string) =>
+  ch === '\n' || ch === '\r' || ch === '\u2028' || ch === '\u2029';
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+export interface GlobMatcher {
+  test(path: string): boolean;
 }
 
-/** Parse comma-separated globs into RegExps (blank entries dropped). */
-export function parseGlobs(spec: string | undefined): RegExp[] {
+/** One character at a time, for a path with a line break, which `partsMatch` can't answer. */
+function wildcardMatch(pattern: string, path: string): boolean {
+  let p = 0;
+  let i = 0;
+  // Only the last `*` is ever widened: what comes before it is already matched as early as it can be.
+  let star = -1;
+  let taken = 0;
+  while (i < path.length) {
+    const want = pattern[p];
+    if (want === '*') {
+      star = p++;
+      taken = i;
+    } else if (want === path[i] || (want === '?' && !isLineBreak(path[i]))) {
+      p++;
+      i++;
+    } else if (star >= 0 && !isLineBreak(path[taken])) {
+      p = star + 1;
+      i = ++taken;
+    } else return false;
+  }
+  while (pattern[p] === '*') p++;
+  return p === pattern.length;
+}
+
+/** What is between two `*`s; `runs` are its texts without a `?`. */
+interface Piece {
+  text: string;
+  any: boolean;
+  runs: string[];
+}
+
+function pieceOf(text: string): Piece {
+  return { text, any: text.includes('?'), runs: text.split('?').filter(Boolean) };
+}
+
+function fitsAt({ text, any }: Piece, path: string, at: number): boolean {
+  if (!any) return path.startsWith(text, at);
+  for (let i = 0; i < text.length; i++) {
+    const ch = path[at + i];
+    if (text[i] !== ch && !(text[i] === '?' && !isLineBreak(ch))) return false;
+  }
+  return true;
+}
+
+/** Where `piece` first fits from `from` on and ends by `end`; -1 when it doesn't. */
+function findPiece(piece: Piece, path: string, from: number, end: number): number {
+  const last = end - piece.text.length;
+  if (!piece.any) {
+    const found = path.indexOf(piece.text, from);
+    return found > last ? -1 : found;
+  }
+  // A run that is nowhere further on is found out at once, with the string's own search, which is fast.
+  if (piece.runs.some((run) => path.indexOf(run, from) < 0)) return -1;
+  for (let at = from; at <= last; at++) if (fitsAt(piece, path, at)) return at;
+  return -1;
+}
+
+/** The pieces between the `*`s, found in order. */
+function partsMatch(pieces: readonly Piece[], path: string): boolean {
+  const head = pieces[0];
+  const tail = pieces[pieces.length - 1];
+  const end = path.length - tail.text.length;
+  if (end < head.text.length || !fitsAt(tail, path, end) || !fitsAt(head, path, 0)) return false;
+  let at = head.text.length;
+  for (let n = 1; n < pieces.length - 1; n++) {
+    const found = findPiece(pieces[n], path, at, end);
+    if (found < 0) return false;
+    at = found + pieces[n].text.length;
+  }
+  return true;
+}
+
+/**
+ * A matcher for one glob over a whole forward-slash, project-relative path: `*` is any run, `/` included, `?` is one
+ * character, neither takes a line break, and everything else is itself. Matched by hand and not by an expression, so
+ * that the time follows the length of the pattern and the path: this runs on the engine's loop.
+ */
+export function globMatcher(glob: string): GlobMatcher {
+  const pattern = glob.trim();
+  const pieces = pattern
+    .split('*')
+    .filter((part, n, all) => part || n === 0 || n === all.length - 1)
+    .map(pieceOf);
+  const [only] = pieces;
+  const whole =
+    pieces.length === 1
+      ? (path: string) => path.length === only.text.length && fitsAt(only, path, 0)
+      : (path: string) => partsMatch(pieces, path);
+  // `partsMatch` lets a `*` take a line break, so it never refuses a path that matches: only its yes is looked at again.
+  return {
+    test: (path) => whole(path) && (!LINE_BREAK.test(path) || wildcardMatch(pattern, path)),
+  };
+}
+
+/** Parse comma-separated globs into matchers (blank entries dropped). */
+export function parseGlobs(spec: string | undefined): GlobMatcher[] {
   if (!spec) return [];
   return spec
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-    .map(globToRegExp);
+    .map(globMatcher);
 }
 
 /** Does `rel` pass the include/exclude filter? Include empty = include all. */
-export function pathPasses(rel: string, includes: RegExp[], excludes: RegExp[]): boolean {
+export function pathPasses(rel: string, includes: GlobMatcher[], excludes: GlobMatcher[]): boolean {
   if (excludes.some((re) => re.test(rel))) return false;
   if (includes.length > 0 && !includes.some((re) => re.test(rel))) return false;
   return true;
@@ -177,9 +288,84 @@ export function pathPasses(rel: string, includes: RegExp[], excludes: RegExp[]):
 export type LineMatcher = (line: string) => { col: number; len: number }[];
 
 /**
+ * A literal is looked for with an expression while that takes at most this many comparisons at worst, as it is quick
+ * over ordinary terms and lines; past it with `literalMatcher`. With no term longer than its line, this also keeps every
+ * term far below the length that an expression can't take.
+ */
+const EXPRESSION_WORK = 1024 * 1024;
+
+/** What a `gi` expression without `u` compares two code units as. */
+function foldCase(code: number): number {
+  if (code < 128) return code >= 97 && code <= 122 ? code - 32 : code;
+  const upper = String.fromCharCode(code).toUpperCase();
+  const to = upper.charCodeAt(0);
+  return upper.length === 1 && to >= 128 ? to : code;
+}
+
+const asItIs = (code: number) => code;
+
+/**
+ * The matches of a literal term, the same as its expression finds, in time that grows with the line's length plus the
+ * term's and not with their product (Knuth, Morris and Pratt).
+ */
+export function literalMatcher(
+  term: string,
+  { matchCase, wholeWord }: Pick<SearchQuery, 'matchCase' | 'wholeWord'>,
+): LineMatcher {
+  const fold = matchCase ? asItIs : foldCase;
+  const want = new Uint16Array(term.length);
+  for (let i = 0; i < term.length; i++) want[i] = fold(term.charCodeAt(i));
+  /** For each length matched so far: the longest shorter one that still holds when the next unit differs. */
+  const back = new Int32Array(term.length);
+  for (let i = 1, held = 0; i < want.length; i++) {
+    while (held && want[i] !== want[held]) held = back[held - 1];
+    if (want[i] === want[held]) held++;
+    back[i] = held;
+  }
+  // The one or two code units that compare as the term's first, where that is known: between matches the next of
+  // them is looked for in a bare loop, which is several times as fast.
+  const first = term.charCodeAt(0);
+  const skips = matchCase || first < 128;
+  const second = !matchCase && want[0] >= 65 && want[0] <= 90 ? want[0] + 32 : first;
+  const one = matchCase ? first : want[0];
+  return (line) => {
+    const hits: { col: number; len: number }[] = [];
+    const len = want.length;
+    /** `\b` of an expression. */
+    const edge = (at: number) => isWordChar(line[at - 1]) !== isWordChar(line[at]);
+    let held = 0;
+    let free = 0;
+    let found = 0;
+    for (let i = 0; i < line.length && found < MAX_EXEC_PER_LINE; i++) {
+      if (!held && skips) {
+        let unit = line.charCodeAt(i);
+        while (unit !== one && unit !== second && ++i < line.length) unit = line.charCodeAt(i);
+        if (i === line.length) break;
+      }
+      const code = fold(line.charCodeAt(i));
+      while (held && want[held] !== code) held = back[held - 1];
+      if (want[held] === code) held++;
+      if (held < len) continue;
+      held = back[len - 1];
+      const col = i - len + 1;
+      if (col < free || (wholeWord && !(edge(col) && edge(col + len)))) continue;
+      found++;
+      free = col + len;
+      if (!wholeWord || (!isWordChar(line[col - 1]) && !isWordChar(line[free])))
+        hits.push({ col, len });
+    }
+    return hits;
+  };
+}
+
+/** An expression that was read but can't be run. */
+class ExpressionError extends Error {}
+
+/**
  * Build a per-line matcher for the query, or return a structured error for an invalid
  * regex. Literal/whole-word build an internal global RegExp from the escaped text; regex
- * mode compiles the user pattern (only the case toggle maps to the `i` flag).
+ * mode compiles the user pattern (only the case toggle maps to the `i` flag). The pattern is not run here, as running
+ * it can take any length of time: only its syntax is checked, and `match` throws where it can't be run.
  */
 export function buildMatcher(
   q: SearchQuery,
@@ -205,11 +391,26 @@ export function buildMatcher(
   // `\b` is unreliable for non-ASCII identifiers; for whole-word literal mode we also
   // enforce ASCII word boundaries explicitly so e.g. "cat" doesn't match "category".
   const enforceAsciiBoundary = q.wholeWord && !q.regex;
+  const multiline = text.includes('\n');
+  const run = (line: string): RegExpExecArray | null => {
+    try {
+      return re.exec(line);
+    } catch (e) {
+      throw new ExpressionError(e instanceof Error ? e.message : 'Invalid regular expression.');
+    }
+  };
+  let linear: LineMatcher | undefined;
   const match: LineMatcher = (line) => {
+    // A literal takes as many code units as it has, in any case mode.
+    if (!q.regex && text.length > line.length) return [];
+    if (!q.regex && text.length * line.length > EXPRESSION_WORK) {
+      linear ??= literalMatcher(text, q);
+      return linear(line);
+    }
     const hits: { col: number; len: number }[] = [];
     re.lastIndex = 0;
     let execs = 0;
-    let m: RegExpExecArray | null = re.exec(line);
+    let m = run(line);
     while (m !== null && execs < MAX_EXEC_PER_LINE) {
       execs++;
       const len = m[0].length;
@@ -219,17 +420,45 @@ export function buildMatcher(
       if (ok) hits.push({ col: m.index, len });
       // Guard against a zero-width match looping forever: always advance ≥1 char.
       re.lastIndex = m.index + (len > 0 ? len : 1);
-      m = re.exec(line);
+      m = run(line);
     }
     return hits;
   };
-  return { match, multiline: text.includes('\n') };
+  return { match, multiline };
 }
 
 /** Trim a line for display and cap its length. */
 function clip(line: string): string {
   const t = line.trim();
   return t.length > MAX_LINE_TEXT ? `${t.slice(0, MAX_LINE_TEXT)}…` : t;
+}
+
+/** At most `max` characters of `line` with its match in the middle, and where the match is in them. */
+export function excerpt(
+  line: string,
+  col: number,
+  len: number,
+  max: number,
+): { text: string; at: [number, number] } {
+  const before = Math.floor(Math.max(0, max - len) / 2);
+  const start = Math.max(0, Math.min(col - before, line.length - max));
+  const text = line.slice(start, start + max);
+  const inside = (at: number) => Math.max(0, Math.min(at - start, text.length));
+  return { text, at: [inside(col), inside(col + len)] };
+}
+
+/** What a match in `raw` shows. The line is trimmed once, however many matches it has. */
+function shownOf(raw: string, around: number | undefined) {
+  if (around === undefined) {
+    const whole = { lineText: clip(raw) };
+    return (): Omit<SearchMatch, 'line' | 'column'> => whole;
+  }
+  const shown = raw.trim();
+  const lead = raw.length - raw.trimStart().length;
+  return (col: number, len: number): Omit<SearchMatch, 'line' | 'column'> => {
+    const { text, at } = excerpt(shown, Math.max(0, col - lead), len, around);
+    return { lineText: text, at };
+  };
 }
 
 /**
@@ -243,6 +472,7 @@ function scanSpanning(
   match: LineMatcher,
   totalSoFar: number,
   caps: Pick<ContentSearchCaps, 'perFileCap' | 'totalCap'>,
+  around?: number,
 ): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number } {
   const matches: SearchMatch[] = [];
   let total = totalSoFar;
@@ -264,12 +494,59 @@ function scanSpanning(
     matches.push({
       line: lineIdx + 1,
       column: h.col - lineStart + 1,
-      lineText: clip(lines[lineIdx]),
+      // At most one match of such a query starts on a line: each takes a line break with it.
+      ...shownOf(lines[lineIdx], around)(h.col - lineStart, h.len),
     });
     total++;
     if (matches.length >= caps.perFileCap || total >= caps.totalCap) {
       fileTruncated = true;
       break;
+    }
+  }
+  return { matches, fileTruncated, totalAfter: total };
+}
+
+type Scan = {
+  matches: SearchMatch[];
+  fileTruncated: boolean;
+  totalAfter: number;
+  outOfTime?: true;
+};
+
+/** The scan of {@link scanText}, which hands out what it has so far between lines, about every `CHECKED_EVERY`. */
+function* scanSteps(
+  text: string,
+  match: LineMatcher,
+  totalSoFar: number,
+  caps: Pick<ContentSearchCaps, 'perFileCap' | 'totalCap'>,
+  multiline: boolean,
+  around?: number,
+): Generator<Scan, Scan> {
+  if (multiline) return scanSpanning(text, match, totalSoFar, caps, around);
+  const matches: SearchMatch[] = [];
+  const lines = text.split('\n');
+  let total = totalSoFar;
+  let fileTruncated = false;
+  let unchecked = 0;
+  for (let i = 0; i < lines.length && !fileTruncated; i++) {
+    // By length, not by line: the clock is asked rarely over short lines and before every long one.
+    unchecked += lines[i].length + 1;
+    if (unchecked > CHECKED_EVERY) {
+      unchecked = 0;
+      yield { matches, fileTruncated, totalAfter: total };
+    }
+    // Strip a trailing CR so column math + display match the visible line.
+    const raw = lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i];
+    const hits = match(raw);
+    if (hits.length === 0) continue;
+    const shown = shownOf(raw, around);
+    for (const h of hits) {
+      matches.push({ line: i + 1, column: h.col + 1, ...shown(h.col, h.len) });
+      total++;
+      if (matches.length >= caps.perFileCap || total >= caps.totalCap) {
+        fileTruncated = true;
+        break;
+      }
     }
   }
   return { matches, fileTruncated, totalAfter: total };
@@ -282,6 +559,9 @@ function scanSpanning(
  *
  * `multiline` (from {@link buildMatcher}) routes a newline-containing query through
  * {@link scanSpanning}; every other query keeps the cheap per-line scan.
+ *
+ * `late` is asked between lines, so that one file can't use up much more than the time budget; `outOfTime` then
+ * says that the rest of the file was not looked at.
  */
 export function scanText(
   text: string,
@@ -289,28 +569,16 @@ export function scanText(
   totalSoFar: number,
   caps: Pick<ContentSearchCaps, 'perFileCap' | 'totalCap'> = DEFAULT_CAPS,
   multiline = false,
-): { matches: SearchMatch[]; fileTruncated: boolean; totalAfter: number } {
-  if (multiline) return scanSpanning(text, match, totalSoFar, caps);
-  const matches: SearchMatch[] = [];
-  const lines = text.split('\n');
-  let total = totalSoFar;
-  let fileTruncated = false;
-  for (let i = 0; i < lines.length && !fileTruncated; i++) {
-    // Strip a trailing CR so column math + display match the visible line.
-    const raw = lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i];
-    const hits = match(raw);
-    if (hits.length === 0) continue;
-    const lineText = clip(raw);
-    for (const h of hits) {
-      matches.push({ line: i + 1, column: h.col + 1, lineText });
-      total++;
-      if (matches.length >= caps.perFileCap || total >= caps.totalCap) {
-        fileTruncated = true;
-        break;
-      }
-    }
+  around?: number,
+  late?: () => boolean,
+): Scan {
+  const steps = scanSteps(text, match, totalSoFar, caps, multiline, around);
+  let step = steps.next();
+  while (!step.done) {
+    if (late?.()) return { ...step.value, outOfTime: true };
+    step = steps.next();
   }
-  return { matches, fileTruncated, totalAfter: total };
+  return step.value;
 }
 
 /** Join an absolute dir with a child name using forward slashes (node-free). */
@@ -375,6 +643,17 @@ function* walkTree(
   }
 }
 
+/** What a search answers when its expression couldn't be run; anything else that was thrown stays thrown. */
+function notRun(error: unknown): ContentSearchResponse {
+  if (!(error instanceof ExpressionError)) throw error;
+  return { files: [], truncated: false, error: error.message };
+}
+
+/** For a `catch` around one file, which is skipped when it can't be read. */
+function unlessExpression(error: unknown): void {
+  if (error instanceof ExpressionError) throw error;
+}
+
 /**
  * Search every eligible file under `root` for `query`. Returns grouped matches plus a
  * `truncated` flag (cap/budget exhaustion) or an `{ error }` for an invalid regex. Pure
@@ -386,6 +665,19 @@ export function searchContent(
   query: SearchQuery,
   deps: ContentSearchDeps,
   caps: ContentSearchCaps = DEFAULT_CAPS,
+): ContentSearchResponse {
+  try {
+    return walkContent(root, query, deps, caps);
+  } catch (error) {
+    return notRun(error);
+  }
+}
+
+function walkContent(
+  root: string,
+  query: SearchQuery,
+  deps: ContentSearchDeps,
+  caps: ContentSearchCaps,
 ): ContentSearchResponse {
   const { readdir, readFile, now } = deps;
   if (!query.text) return { files: [], truncated: false };
@@ -417,12 +709,14 @@ export function searchContent(
     try {
       const buf = readFile(abs);
       if (buf.length <= MAX_FILE_BYTES && !isBinary(buf)) {
-        const scan = scanText(buf.toString('utf8'), match, total, caps, multiline);
+        const text = buf.toString('utf8');
+        const scan = scanText(text, match, total, caps, multiline, query.around);
         matches = scan.matches;
         total = scan.totalAfter;
         if (scan.fileTruncated) truncated = true;
       }
-    } catch {
+    } catch (error) {
+      unlessExpression(error);
       // unreadable file: a name-only hit can still surface it
     }
 
@@ -459,15 +753,12 @@ export interface AsyncContentSearchDeps {
    *  vendored/build/gitignored trees never surface. Each is `{ abs, rel }` with a
    *  forward-slash, root-relative `rel`. `readdir` is unused in this mode; the globs,
    *  size/binary gate, caps, cancellation, and yield all still apply. */
-  files?: { abs: string; rel: string }[];
+  files?: { abs: string; rel: string; place?: number }[];
 }
-
-/** Yield to the event loop every N files walked (bounds the longest blocking stretch). */
-const YIELD_EVERY_FILES = 200;
 
 /**
  * Non-blocking twin of {@link searchContent}: same results, but the walk awaits fs, yields
- * to the event loop every {@link YIELD_EVERY_FILES} files, size-gates each file BEFORE
+ * to the event loop every {@link TURN_MS}, between files and inside a long one, size-gates each file BEFORE
  * reading it, and aborts cooperatively when `isCancelled` flips (a superseded query). The
  * host runs this on the main process, so it must never monopolise the loop.
  *
@@ -481,6 +772,19 @@ export async function searchContentAsync(
   query: SearchQuery,
   deps: AsyncContentSearchDeps,
   caps: ContentSearchCaps = DEFAULT_CAPS,
+): Promise<ContentSearchResponse> {
+  try {
+    return await walkContentAsync(root, query, deps, caps);
+  } catch (error) {
+    return notRun(error);
+  }
+}
+
+async function walkContentAsync(
+  root: string,
+  query: SearchQuery,
+  deps: AsyncContentSearchDeps,
+  caps: ContentSearchCaps,
 ): Promise<ContentSearchResponse> {
   const { readdir, readFile, fileSize, now, yieldToEventLoop, isCancelled } = deps;
   if (!query.text) return { files: [], truncated: false };
@@ -498,7 +802,16 @@ export async function searchContentAsync(
   let truncatedBy: TruncatedBy | undefined;
   let stop = false;
   const start = now();
-  let sinceYield = 0;
+  let turn = start;
+  /** Gives the loop its turn when that is due, and says whether the time budget is used up. */
+  const outOfTime = async (): Promise<boolean> => {
+    let at = now();
+    if (at - turn >= TURN_MS) {
+      await yieldToEventLoop();
+      turn = at = now();
+    }
+    return at - start > caps.timeBudgetMs;
+  };
   // The cause that ended the walk names the cut: a file clipped at the per-file cap earlier
   // does not make a search that then ran out of time read as "limit".
   const cut = (by: TruncatedBy, ends = false) => {
@@ -511,8 +824,9 @@ export async function searchContentAsync(
 
   // Process one candidate file; mutates `files`/`total`/`truncated`, and sets `stop` on a
   // cap/budget/cancellation cut-off. Shared by the candidate-list and BFS-walk sources.
-  const visit = async (abs: string, rel: string): Promise<void> => {
-    if (now() - start > caps.timeBudgetMs) {
+  const inPlace = new Map<number, number>();
+  const visit = async (abs: string, rel: string, place?: number): Promise<void> => {
+    if (await outOfTime()) {
       cut('time', true);
       return;
     }
@@ -521,26 +835,46 @@ export async function searchContentAsync(
       stop = true;
       return;
     }
-    if (++sinceYield >= YIELD_EVERY_FILES) {
-      sinceYield = 0;
-      await yieldToEventLoop();
-    }
-
     if (!pathPasses(rel, includes, excludes)) return;
+    const found = place === undefined ? 0 : (inPlace.get(place) ?? 0);
+    if (caps.placeCap !== undefined && found >= caps.placeCap) return cut('limit');
 
-    const nameMatch = match(rel).length > 0;
+    const nameMatch = !query.linesOnly && match(rel).length > 0;
     let matches: SearchMatch[] = [];
     try {
       if ((await fileSize(abs)) <= MAX_FILE_BYTES) {
         const buf = await readFile(abs);
         if (!isBinary(buf)) {
-          const scan = scanText(buf.toString('utf8'), match, total, caps, multiline);
+          const text = buf.toString('utf8');
+          const room =
+            caps.placeCap === undefined
+              ? caps
+              : { ...caps, perFileCap: Math.min(caps.perFileCap, caps.placeCap - found) };
+          const steps = scanSteps(text, match, total, room, multiline, query.around);
+          let step = steps.next();
+          while (!step.done) {
+            const used = await outOfTime();
+            if (isCancelled?.()) {
+              truncated = true;
+              stop = true;
+              break;
+            }
+            if (used) {
+              step.value.outOfTime = true;
+              break;
+            }
+            step = steps.next();
+          }
+          const scan = step.value;
           matches = scan.matches;
+          if (place !== undefined) inPlace.set(place, found + matches.length);
           total = scan.totalAfter;
           if (scan.fileTruncated) cut('limit');
+          if (scan.outOfTime) cut('time', true);
         }
       }
-    } catch {
+    } catch (error) {
+      unlessExpression(error);
       // unreadable/vanished file: a name-only hit can still surface it
     }
 
@@ -559,7 +893,7 @@ export async function searchContentAsync(
         truncated = true;
         break;
       }
-      await visit(f.abs, f.rel);
+      await visit(f.abs, f.rel, f.place);
       if (stop) break;
     }
     return response();
@@ -607,19 +941,21 @@ export function isStaleResponse(responseId: number, latestId: number): boolean {
 }
 
 /**
- * The empty state for a search that returned no files. A truncated empty response can only be
- * the time budget running out (the result cap needs hits, a cancelled reply is dropped as stale),
- * and on a cold checkout that happens before most files are read — so it must not claim the
- * query matches nothing.
+ * The empty state for a search that returned no files. A truncated one must not claim that the query matches
+ * nothing: the time budget can run out before most files of a cold checkout are read, and a size limit leaves files
+ * unsearched. Only the first is worth a retry.
  */
 export function noResultsMessage(
   text: string,
   truncated: boolean,
+  truncatedBy?: TruncatedBy,
 ): { title: string; hint: string } {
-  return truncated
-    ? {
-        title: 'Search stopped early',
-        hint: `No matches for "${text}" in the files read before the time limit. Search again to retry.`,
-      }
-    : { title: 'No results', hint: `Nothing matches "${text}".` };
+  if (!truncated) return { title: 'No results', hint: `Nothing matches "${text}".` };
+  return {
+    title: 'Search stopped early',
+    hint:
+      truncatedBy === 'limit'
+        ? `No matches for "${text}" before the size limit.`
+        : `No matches for "${text}" in the files read before the time limit. Search again to retry.`,
+  };
 }

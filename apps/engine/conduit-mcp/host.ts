@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import type { SessionAddress } from '@conduit/protocol/network/directory';
 import type { NetworkErrorCode } from '@conduit/protocol/network/result';
 import { atomicWriteFileSync } from '@conduit/workspace/atomic-write';
+import { attendQuieted, attentionClass } from '@conduit/workspace/attention';
 import { detectStuckScreen, type StuckScreen } from '@conduit/workspace/cli-stuck-screens';
 import type { ActivityIo, ActivityOutcome } from '@conduit/workspace/conduit-mcp/activity-log';
 import { parseActivityQuery } from '@conduit/workspace/conduit-mcp/activity-query';
@@ -127,7 +128,13 @@ import type {
   McpThreadMessage,
   McpThreadSummary,
   McpUiState,
+  QuietState,
 } from '@conduit/workspace/conduit-mcp/ui-types';
+import {
+  MARK_MAX_IDS,
+  type MarkMessage,
+  markMessage,
+} from '@conduit/workspace/contracts/attention';
 import {
   type BrowseResult,
   INDEX_FALLBACK,
@@ -246,6 +253,7 @@ import { createPolicyService, type PolicyService } from './permissions/policy-se
 import { captureTargets, resolveTargets, type TargetDeps } from './permissions/policy-targets';
 import { createMessageStore, resetsThread, type StoreIo } from './permissions/store';
 import { createFsStoreIo } from './permissions/store-fs';
+import { createQuietStore } from './quiet-store';
 import {
   addressableName,
   asksAsLead,
@@ -357,7 +365,7 @@ export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
   onConfigRulesChange?(): void;
   attention: Pick<
     McpHostDeps['attention'],
-    'statusOf' | 'lastOutputAt' | 'onChange' | 'setStuck' | 'needsYouFacts'
+    'statusOf' | 'lastOutputAt' | 'onChange' | 'setStuck' | 'needsYouFacts' | 'seen'
   >;
   dir: string;
   endpointPath: string;
@@ -409,7 +417,10 @@ export interface ConduitMcpHostDeps extends Omit<McpHostDeps, 'attention'> {
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 }
-export type McpRendererMessage = Extract<WebviewToHost, { type: `mcp:${string}` }>;
+export type McpRendererMessage = Extract<
+  WebviewToHost,
+  { type: `mcp:${string}` | `attention:${string}` }
+>;
 
 /** A note row for a fact that has no session or call behind it (NET audit events). */
 export interface ActivityNote {
@@ -460,6 +471,10 @@ export interface ConduitMcpHost extends LaunchPort, DraftPort {
   ): void;
   refresh(): void;
   uiState(): McpUiState;
+  /** What the owner snoozed or muted, as it holds now. */
+  quiet(): QuietState;
+  /** A call about this session's need was kept back because it is snoozed. */
+  silenced(sessionId: string): void;
   /** `senderId`: the window the message came from; an ask answer counts only from its own window. */
   handleRenderer(
     m: McpRendererMessage,
@@ -1020,7 +1035,163 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     }, BROADCAST_COALESCE_MS);
   };
 
+  const quiet = createQuietStore({
+    file: path.join(deps.dir, 'quiet.json'),
+    now: () => now(),
+    setTimer: deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms).unref()),
+    clearTimer:
+      deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout> | undefined)),
+    changed: () => {
+      settleOwed();
+      scheduleBroadcast();
+    },
+    warn: (message, reason) => deps.log.warn('conduit-mcp', message, { reason }),
+  });
+  /** Needs that started during a snooze: each calls once, when the snooze ends and it still stands. */
+  const owed = new Set<string>();
+  /** Snoozed sessions whose need was called about before: it doesn't call again. */
+  const called = new Set<string>();
+  const needStands = (sessionId: string): boolean => {
+    const state = deps.attention.statusOf(sessionId).attentionReason;
+    if (state && attentionClass({ kind: 'agent', state }) === 'needs') return true;
+    return requestService
+      .ui()
+      .open.some((r) => r.session === sessionId && r.kind === 'attend' && r.source === 'observed');
+  };
+  /** Nobody was called about this session's need: its agent is snoozed. */
+  const silenced = (sessionId: string) => {
+    if (!called.has(sessionId)) owed.add(sessionId);
+  };
+  const forgetEndedCalls = () => {
+    for (const sessionId of called) if (!needStands(sessionId)) called.delete(sessionId);
+  };
+  function settleOwed() {
+    const { sessions } = quiet.state();
+    for (const sessionId of called) if (sessions[sessionId] === undefined) called.delete(sessionId);
+    for (const sessionId of owed) {
+      const until = sessions[sessionId];
+      if (typeof until === 'number') continue;
+      owed.delete(sessionId);
+      // A muted agent's need was never kept back, so nothing is owed for it.
+      if (until === undefined && needStands(sessionId))
+        notices.added({ session: sessionId, kind: 'attend' });
+    }
+  }
+  /** Only once the messages are read: before that every thread would look deleted. */
+  const forgetGoneThreads = () => {
+    if (!store.available()) return;
+    const threads = new Set(store.threads().map((t) => t.threadId));
+    quiet.retain('threads', (id) => threads.has(id));
+  };
+
+  /** An item about one message says so only through that message. */
+  const isUrgent = (item: McpAttentionItem) =>
+    item.urgent || (item.messageId !== null && store.get(item.messageId)?.priority === 'urgent');
+
+  /**
+   * The bell's marks. Parsed here, whoever sent them: the window is never what keeps a question open
+   * or a list short. Logs say how many, never which.
+   */
+  const mark = async (raw: MarkMessage, reply: (msg: HostToWebview) => void): Promise<void> => {
+    const parsed = markMessage.safeParse(raw);
+    if (!parsed.success) {
+      deps.log.warn('conduit-mcp', 'mark refused', { type: raw.type });
+      const { requestId } = raw as { requestId?: unknown };
+      if (raw.type === 'mcp:markAllRead' && typeof requestId === 'number')
+        reply({ type: 'mcp:markAllReadResult', requestId, ok: false, ids: [] });
+      return;
+    }
+    const m = parsed.data;
+    const markAsRead = async (ids: readonly string[]) => {
+      const marked: string[] = [];
+      let ok = store.available();
+      for (const id of ids) {
+        const st = store.get(id)?.recipients[HUMAN_HANDLE]?.status;
+        if (!st || st === 'read' || st === 'expired') continue;
+        const r = await store.setStatus(id, HUMAN_HANDLE, 'read');
+        if (r.ok) marked.push(id);
+        else {
+          ok = false;
+          deps.log.warn('conduit-mcp', 'markRead failed', { code: r.error.code });
+        }
+      }
+      return { ok, marked };
+    };
+    switch (m.type) {
+      case 'mcp:markRead':
+        await markAsRead(m.messageIds);
+        return;
+      case 'mcp:markAllRead': {
+        const upTo = Date.parse(m.upTo);
+        const from = m.sessionId === undefined ? undefined : (handleOf(m.sessionId) ?? null);
+        // A question counts as open until it is answered or said to be none: marking it read closes it.
+        const markable = unreadForYou()
+          .filter(
+            (x) =>
+              (from === undefined || x.from === from) &&
+              x.priority !== 'urgent' &&
+              !(x.kind === 'question' && !requestService.questionSettled(x.messageId)) &&
+              Date.parse(x.sentAt) <= upTo,
+          )
+          .map((x) => x.messageId);
+        const { ok, marked } = await markAsRead(markable.slice(-MARK_MAX_IDS));
+        deps.log.info('conduit-mcp', 'marked all read', { count: marked.length });
+        reply({
+          type: 'mcp:markAllReadResult',
+          requestId: m.requestId,
+          ok,
+          ids: marked,
+          ...(markable.length > MARK_MAX_IDS ? { more: true } : {}),
+        });
+        return;
+      }
+      case 'attention:seen':
+        for (const { sessionId, episode } of m.episodes) deps.attention.seen(sessionId, episode);
+        deps.log.debug('conduit-mcp', 'seen', { count: m.episodes.length });
+        return;
+      case 'mcp:dismissItems': {
+        const before = attention.length;
+        // Looking at something never clears what needs the person.
+        const asked = new Set(m.itemIds);
+        const news = attention
+          .filter((i) => asked.has(i.id))
+          .filter((i) => {
+            const urgent = isUrgent(i);
+            return attentionClass({ kind: 'message', reason: i.reason, urgent }) === 'news';
+          });
+        for (const item of news)
+          if (item.reason === 'unsent-notice') {
+            const sessionId = item.handle && sessionOfHandle(item.handle);
+            if (item.handle && sessionId) notifier?.dismissUnsent(sessionId, item.handle);
+          }
+        dispatch({ t: 'dismiss', itemIds: news.map((i) => i.id) });
+        deps.log.info('conduit-mcp', 'dismissed', { count: before - attention.length });
+        return;
+      }
+      case 'attention:quiet': {
+        const { target, until } = m;
+        const known =
+          'sessionId' in target
+            ? deps.sessions.get(target.sessionId) !== undefined
+            : store.available() &&
+              store.threads().some((t) => !t.answerOnly && t.threadId === target.threadId);
+        const stood = 'sessionId' in target && needStands(target.sessionId);
+        const done =
+          known &&
+          ('sessionId' in target
+            ? quiet.set('sessions', target.sessionId, until)
+            : quiet.set('threads', target.threadId, until));
+        const snoozes = done && typeof until === 'number' && 'sessionId' in target;
+        if (snoozes && stood && !owed.has(target.sessionId)) called.add(target.sessionId);
+        if (done) deps.log.info('conduit-mcp', 'quieted', { count: 1 });
+        else deps.log.info('conduit-mcp', 'quiet refused', { count: 1 });
+        return;
+      }
+    }
+  };
+
   const dispatch = (e: AttentionEvent) => {
+    if (e.t === 'notice-submitted' || e.t === 'renderer-input') notifier?.noticeGone(e.handle);
     const next = reduceAttention(attention, e);
     if (next.length !== attention.length || next.some((x, i) => x !== attention[i])) {
       attention = next;
@@ -1077,6 +1248,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       return {
         ...target,
         presence: presenceOf(target.sessionId),
+        // For an agent that waits a ring counts too, and what a person snoozed or muted doesn't matter.
         needsYou: snap.attentionReason !== null,
         completions: snap.completions,
         unreadFrom: store.available()
@@ -1439,7 +1611,15 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       return true;
     },
     onChanged: () => scheduleBroadcast(),
-    onNew: (r) => notices.added(r),
+    // A snoozed agent that got blocked doesn't call either.
+    onNew: (r) => {
+      const snoozed =
+        r.kind === 'attend' &&
+        r.source === 'observed' &&
+        attendQuieted(r.session, quiet.state(), now());
+      if (!snoozed) notices.added(r);
+      else if (r.session) silenced(r.session);
+    },
     onPermissionAnswer: async (r, a, by) => {
       const perm = r.permission;
       if (perm === null) {
@@ -4769,8 +4949,13 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       threads,
       attention: [
         ...attention,
-        ...youAttention(all.filter((t) => !requestOnlyThreads.has(t.threadId))),
-      ],
+        ...youAttention(
+          all.filter((t) => !requestOnlyThreads.has(t.threadId)),
+          youPending,
+          sessionOfHandle,
+        ),
+      ].map((item) => (isUrgent(item) ? { ...item, urgent: true } : item)),
+      quiet: quiet.state(),
       youUnread: youPending.length,
       youUrgent: youPending.filter((m) => m.priority === 'urgent').length,
       youUnreadByThread: [...youUnreadByThread].flatMap(([threadId, unread]) => {
@@ -4878,6 +5063,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     if (r.ok) {
       const ret = await store.enforceRetention(new Date(now()));
       if (!ret.ok) deps.log.warn('conduit-mcp', 'retention failed', { code: ret.error.code });
+      forgetGoneThreads();
     } else {
       deps.log.warn('conduit-mcp', 'store load failed', { code: r.error.code });
     }
@@ -5120,9 +5306,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     async start() {
       if (stopped) return;
       policyService.start();
+      quiet.load();
       stopAttentionWatch = deps.attention.onChange(() => {
         sessionWaits.notify();
         requestService.onAttention(factsWithHandles());
+        forgetEndedCalls();
       });
       stopNetworkWatch = deps.network?.onChange(() => {
         policyService.reconcilePrincipals();
@@ -5186,7 +5374,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         }, tickMs);
         tickTimer.unref?.();
         retentionTimer = setInterval(() => {
-          void store.enforceRetention(new Date(now()));
+          void store.enforceRetention(new Date(now())).then(forgetGoneThreads);
           requestService.purge();
         }, RETENTION_EVERY_MS);
         retentionTimer.unref?.();
@@ -5425,6 +5613,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     closeHeard: (sessionId) => selfCloses.heard(sessionId),
 
     async onSessionDeleted(sessionId) {
+      quiet.retain('sessions', (id) => id !== sessionId);
       selfCloses.end(sessionId);
       startupWatches.delete(sessionId);
       stuckFeed.delete(sessionId);
@@ -5522,6 +5711,9 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       flow.recheck();
       scheduleBroadcast();
     },
+
+    quiet: () => quiet.state(),
+    silenced,
 
     uiState() {
       // A joining app can receive a different view than the one last broadcast.
@@ -5780,13 +5972,11 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
           return;
         }
         case 'mcp:markRead':
-          for (const id of m.messageIds) {
-            const msg = store.get(id);
-            const st = msg?.recipients[HUMAN_HANDLE]?.status;
-            if (!st || st === 'read' || st === 'expired') continue;
-            const r = await store.setStatus(id, HUMAN_HANDLE, 'read');
-            if (!r.ok) deps.log.warn('conduit-mcp', 'markRead failed', { code: r.error.code });
-          }
+        case 'mcp:markAllRead':
+        case 'attention:seen':
+        case 'mcp:dismissItems':
+        case 'attention:quiet':
+          await mark(m, reply);
           return;
         case 'mcp:allowMore': {
           const r = await store.allowMore(m.threadId);
@@ -6194,6 +6384,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
       settleStore();
       if (tickTimer) clearInterval(tickTimer);
       if (retentionTimer) clearInterval(retentionTimer);
+      quiet.stop();
       if (broadcastTimer) clearTimeout(broadcastTimer);
       broadcastTimer = undefined;
       for (const sessionId of lateEchoWatchers.keys()) cancelLateEcho(sessionId);

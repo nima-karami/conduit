@@ -240,7 +240,7 @@ arrives: the command stays, with Copy and what to check, after 60 s; two windows
 
 ## 7. Messages, chats and notifications
 
-**Today**
+**Before this change**
 - The bell counts questions, access requests, Library approvals, messages and agents that are blocked, stuck or rang
   (`attention/needs-you.tsx:138`). Agents that finished aren't in it (`packages/workspace/attention.ts:177`). Nothing can be
   marked read or dismissed. An agent leaves when its terminal is seen, unless it is stuck.
@@ -257,8 +257,10 @@ arrives: the command stays, with Copy and what to check, after 60 s; two windows
 | **Needs me** | questions, permission and access requests, Library approvals, an agent that is blocked or stuck, a paused thread, an unread urgent message | an answer, its own Skip or Decline, opening it (a stuck agent: when it goes on) |
 | **News** | an agent that finished and wasn't seen, one that rang its bell, a message to me, an unread message an agent was told about twice, a notice that wasn't sent, a failed action | seeing it, Mark read, or Mark all read |
 
-- The bell keeps Open and History. Open shows Needs me first, News below; what was read or answered is in History. Its
+- The bell shows Needs me first, News below. History is a toggle in its header that adds what was read or answered. Its
   number counts Needs me; News alone gives a dot without a number.
+- History uses the read conversations and ended requests the machine still lists. A seen finish is shown while the
+  machine still reports that run. History opens with the current Needs me and News rows still in place.
 - **Mark all read** is a check icon in the header of the bell and of Messages. It clears News only, so what is left is exactly
   what still needs me. Undo shows for 5 s. The rows go at once and the change is sent when the 5 s are over or the window
   closes, so Undo needs no way back in the message log. If Conduit stops before that, the items are simply still there.
@@ -317,52 +319,38 @@ It stays where it is and still says where I am. Ctrl+P or a click opens it. With
   switched to another. In a browser with no agent open, `~` asks which machine.
 - `/` and `#` look in the folders of the open agent. With `~` they look in the folders of every agent on that machine that I may
   read. They never look at the rest of the disk.
-- Match case, whole word and regular expression sit in the field for `#`, and case for `$`. Include and exclude stay in the
+- Match case, whole word and regular expression sit in the field for `#`, and case for `$`. Alt+C, Alt+W and Alt+R switch them. Include and exclude stay in the
   Files panel; "Open in Files" takes the search there. Ctrl+Shift+F keeps opening that panel.
 - Results are grouped by kind, then by machine if there is more than one. A line of text shows its match in the middle, with the
   file or the agent's name. Tab goes to the next group.
 - **Opening** a file goes to the line. Opening a terminal match shows the agent with its find bar open on the same words, at the
-  match nearest to the end that has the same line. The pane may hold less than the engine (2,000 lines on a Desktop,
-  `packages/workspace/contracts/terminal-link.ts:9`). If the line isn't there, the find bar says so and the line stays shown
-  in the search.
+  same line. Of several equal lines it is the one that was chosen. The pane may hold less than the engine (2,000 lines on a Desktop,
+  `packages/workspace/contracts/terminal-link.ts:9`). If the line isn't there, the find bar opens on
+  the words and says "Line not found".
 
 ### 8.2 Engine
 
 Both file searches need a session and one of its folders (`apps/engine/workbench/search/window-search.ts:365`), and answer once.
-New is one request that runs over many places and answers in parts:
-
-```ts
-type FindKind = 'files' | 'text' | 'terminal';
-type FindStart = { type: 'find:start'; requestId: number; kind: FindKind; term: string;
-  scope: { sessionId: string } | 'machine';
-  options?: { matchCase?: boolean; wholeWord?: boolean; regex?: boolean } };
-type FindPart = { type: 'find:part'; requestId: number; hits: FindHit[] };
-type FindDone = { type: 'find:done'; requestId: number;
-  end: 'all' | 'limit' | 'time' | 'stopped' | 'invalid'; skipped: number };
-type FindStop = { type: 'find:stop'; requestId: number };
-type FindHit =
-  | { kind: 'files'; sessionId: string; root: string; path: string; score: number }
-  | { kind: 'text'; sessionId: string; root: string; path: string; line: number; text: string; at: [number, number] }
-  | { kind: 'terminal'; sessionId: string; fromEnd: number; text: string; at: [number, number] };
-```
+New is one call, `find` (`packages/workspace/contracts/find.ts`), that runs over many places. The window starts a search and asks for
+each next part, so a slow connection never gets results nobody wants. Why it is a call: `docs/plans/2026-12-28-search.plan.md`.
 
 | Work | How |
 |---|---|
-| **Permission** | the engine lists the sessions the asker may use, for each search: `files.read` for files and text, `view` for terminals. It asks again before each part is sent, as access can end meanwhile. It never answers for the others; `skipped` counts only places the asker may read but that failed. A new shape in `packages/workspace/contracts/host-rules.ts`, so it gets a security review |
+| **Permission** | the engine lists the sessions the asker may use, for each search: `files.read` for files and text, `view` for terminals. It asks again for every hit as a part is made, as access can end meanwhile. It never answers for the others; `skipped` counts only places the asker may read but that failed. A new shape in `packages/workspace/contracts/host-rules.ts`, so it gets a security review |
 | **Files and text on a machine** | the folders of those sessions, each folder once. A file found through two folders shows once. (A folder inside another can't be left out: the outer one may ignore it in git.) At most two folders at a time |
 | **Order** | the matching and score of the palette (`fuzzyScore`) move to shared code, so the engine sends the best names first and the client merges by `score`. Text and terminal hits come in the order found |
-| **Terminal text** | new. The engine keeps the last 256 KiB of raw output of each session (`apps/engine/sessions/scrollback-persistence.ts:39`). A worker replays it into `@xterm/headless` at the recorded sizes and reads the lines, joining wrapped ones. The lines are cached per session until new output comes. Nothing is written to disk |
-| **Limits** | 200 hits a place, 1,000 in all, 3 s; terminals newest first. A new request of the same window stops the last one. A regular expression over a machine is one job in the worker pool, over all folders, with its own 3 s; as one job per folder it would wait out the pool's 2.5 s deadline (`packages/workspace/workbench/content-search-runner.ts:16`) |
+| **Terminal text** | new. The engine keeps the last 256 KiB of raw output of each session (`apps/engine/sessions/scrollback-persistence.ts:39`). A search covers what the asker is shown of it: all of it, or from elsewhere the current launch of a running agent (the plan, "Access"). The saved file records that launch in `launchGeneration`; after going back to a version without it, earlier text of a running agent isn't searched from elsewhere until the agent is started again (not run with a real older version). A worker replays that into `@xterm/headless` at the recorded sizes and reads the lines, joining wrapped ones. The lines are cached per session until new output comes. Nothing is written to disk |
+| **Limits** | 200 hits a place, 1,000 in all, 3 s; terminals newest first, each at most 100,000 lines and 4,000,000 cells, and 2 s of the worker; one that takes longer counts as skipped until its output changes or a minute has passed, twice as long each time it fails again, at most 15 minutes. File names are matched against the first 256 characters of the words. Every folder is gone through for file names, and the best 1,000 are kept. A new request of the same window stops the last one. A regular expression over a machine is one job in the worker pool, over all folders, with its own 3 s; as one job per folder it would wait out the pool's 2.5 s deadline (`packages/workspace/workbench/content-search-runner.ts:35`). The pool has three workers. All who search from elsewhere share two of them, one each, so the person at this computer never waits for them |
 | **Several machines** | the client asks each machine and merges the parts. Machines don't ask each other |
-| **Old machines** | the client goes by the Conduit version the directory gives for each machine, and gives up after 5 s without an answer. One without `find` is named as "Update Conduit on X to search it"; `/` and `#` still work there through the old messages, for the open agent |
+| **Old machines** | a machine says in its `state` that it has `finds`; the client gives up after 5 s without an answer. One without `find` is named as "Update Conduit on X to search it". "Open in Files" still searches there, for the open agent |
 
-**What terminal search can't find:** output older than the 256 KiB; and in a full-screen program, only the screen as it is
+**What terminal search can't find:** output older than the 256 KiB; what I cleared from a terminal, which others still
+find; from elsewhere, what earlier launches of a running agent wrote; and in a full-screen program, only the screen as it is
 now. A session that ended is searched only if "Save terminal scrollback" is on, as
 opening it shows no history otherwise. Terminal text can hold secrets: terms and hits are never
 logged, and never pass a machine or person without `view`.
 
-**To measure before the plan:** the time and memory to replay 256 KiB, and 30 sessions of it. The 3 s limit is ASSUMED enough.
-If it isn't, the lines are kept up to date while output comes in, at the cost of memory.
+**Measured:** see the plan.
 
 ### 8.3 States
 
@@ -371,7 +359,7 @@ If it isn't, the lines are kept up to date while output comes in, at the cost of
 | Nothing typed | the kinds with their signs, Recent |
 | Only a sign | `@` and `>` show the latest used, `/` the recent files; `#` and `$` nothing until two characters |
 | Waiting | old results stay for 150 ms, then a skeleton under water, per group |
-| Partly there | results as they come; the selected row stays selected and doesn't move |
+| Partly there | results as they come; the selected row stays selected and doesn't move. Only a row the person chose is held so: until then the first row is the selected one, whichever that is by now |
 | No match | one line, and the same words with another kind or without `~` as rows |
 | Limit reached | the last row says how many are shown, and opens the search in Files for `#` |
 | Machine offline | its name with the offline icon at the end of the list; no error |

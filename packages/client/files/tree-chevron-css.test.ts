@@ -42,4 +42,17 @@ describe('tree header stylesheet', () => {
     expect(bodies.length).toBeGreaterThan(0);
     expect(bodies.join('')).not.toContain('justify-content');
   });
+
+  it('a folder heading is ruled off and named in the interface font', () => {
+    for (const heading of ['.files__bar', '.repo-head']) {
+      expect(bodiesOf(CSS, heading).join(''), heading).toContain(
+        'border-bottom: 1px solid var(--border)',
+      );
+    }
+    for (const name of ['.files__root-name', '.repo-head__name']) {
+      const body = bodiesOf(CSS, name).join('');
+      expect(body, name).toContain('font-family: var(--font-ui)');
+      expect(body, name).toContain('font-weight: 600');
+    }
+  });
 });

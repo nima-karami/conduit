@@ -18,6 +18,7 @@ import {
   assert,
   finishScenario,
   launchElectron,
+  leaveLostSessionsStopped,
   logicalLines,
   makeLog,
   profileDir,
@@ -40,6 +41,7 @@ const require = createRequire(import.meta.url);
 const electronPath = require('electron');
 
 const userDataDir = profileDir('sbg');
+leaveLostSessionsStopped(userDataDir);
 const SID = 'geometryseed1';
 const A = { cols: 300, rows: 12 };
 const B = { cols: 400, rows: 12 };

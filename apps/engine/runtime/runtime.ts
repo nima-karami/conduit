@@ -54,7 +54,7 @@ export interface RuntimeRing {
    */
   resized(sessionId: string, size: TermGeometry): void;
   /** A launch is about to run: the ring before it is what a live attach replays (F2). */
-  launchStarted(sessionId: string): void;
+  launchStarted(sessionId: string, generation: number): void;
 }
 
 export interface HcRuntimeDeps {
@@ -695,7 +695,7 @@ export class HcTerminalRuntime implements TerminalRuntime {
     // hc defaults to ghostty and answers XTVERSION with it (M10).
     env.TERM_PROGRAM = 'conduit';
     env.TERM_PROGRAM_VERSION = this.deps.appVersion;
-    this.deps.ring.launchStarted(sessionId);
+    this.deps.ring.launchStarted(sessionId, ids.generation);
     let record: HcMethods['terminal.run']['result'];
     try {
       record = await this.deps.hc.call('terminal.run', {

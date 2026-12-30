@@ -3270,6 +3270,15 @@ it('asks only a machine that is connected and can for a tree, and never connects
   s.transport.close();
 });
 
+it('never connects to a machine to stop a search there', async () => {
+  const s = setup();
+  const stopped = await s.transport.calls(machine).find({ do: 'stop', id: 'one' });
+  expect(stopped).toMatchObject({ end: 'stopped' });
+  await settled();
+  expect(s.received).not.toHaveBeenCalled();
+  s.transport.close();
+});
+
 it('numbers a read only for a machine that takes the number: an older one refuses it', async () => {
   const s = setup();
   const reads = () =>

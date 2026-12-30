@@ -52,6 +52,8 @@ async function workbench({ cloud, peer, directory }) {
         .getByText(file, { exact: true })
         .first()
         .waitFor({ state: 'visible' });
+      // The first Escape empties the field, the second closes.
+      await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
 
       phase('Search returns content from the connected machine');

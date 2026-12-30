@@ -27,6 +27,7 @@ for (const worker of [
   'folder-process',
   'search-worker',
   'content-search-worker',
+  'terminal-lines-worker',
   'instance-names',
 ]) {
   const file = `runtime/server/${worker}.js`;

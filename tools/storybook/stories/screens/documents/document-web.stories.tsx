@@ -35,7 +35,7 @@ function openWeb(state: 'loaded' | 'loading' | 'failed') {
     await userEvent.click(
       await ui.findByRole('button', { name: /Search sessions, agents, files$/ }),
     );
-    const search = await ui.findByPlaceholderText(/Search files & sessions/);
+    const search = await ui.findByRole('combobox', { name: 'Search' });
     await userEvent.type(search, '>browser');
     await userEvent.click(
       await ui.findByText(

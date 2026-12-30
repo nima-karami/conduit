@@ -44,7 +44,7 @@ import { App } from './app';
 import './host/fake-shell';
 import type { MenuState } from './components/context-menu';
 // The editor's parts load on demand. Loaded with this file, the first paint doesn't wait on a transform.
-import './navigation/command-palette';
+import './navigation/search-bar';
 import './sessions/session-bar';
 import './sessions/sidebar';
 import './shell/bottom-bar';
@@ -152,14 +152,8 @@ async function commands() {
         }),
       ),
   );
-  const input = await vi.waitFor(() => {
-    const found = document.querySelector<HTMLInputElement>('.palette__input');
-    if (!found) throw Error('The palette is not open.');
-    return found;
-  });
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '>');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+  await vi.waitFor(() => {
+    if (!document.querySelector('.palette__row')) throw Error('The palette is not open.');
   });
   return [...document.querySelectorAll('.palette__title')].map((title) => title.textContent);
 }

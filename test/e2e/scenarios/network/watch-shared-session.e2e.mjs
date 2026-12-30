@@ -138,7 +138,7 @@ try {
         .waitFor();
       await change
         .locator('.diffstat--del')
-        .filter({ hasText: /^\s*-1\s*$/ })
+        .filter({ hasText: /^\s*−1\s*$/ })
         .waitFor();
 
       phase('Control requires a warning and lets Sam type without sharing either machine');

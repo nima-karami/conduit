@@ -1,6 +1,7 @@
 import type { Directory } from '@conduit/protocol/network/directory';
 import type { Handle } from '@conduit/workspace/conduit-mcp/types';
 import { split } from '@conduit/workspace/contracts/machine-id';
+import { folderKey } from '@conduit/workspace/folder-key';
 import type { ChangeKind, RepoChanges } from '@conduit/workspace/protocol';
 import type { SpaceSelection } from '@conduit/workspace/sidebar-state';
 import type { Session } from '@conduit/workspace/types';
@@ -26,7 +27,7 @@ import { reviewModeStatusLabel } from '../review/review-commit';
 import { getReviewNav, subscribeReviewNav } from '../review/review-nav-store';
 import { ReviewNavigator } from '../review/review-navigator';
 import type { ReviewScope } from '../review/review-scope';
-import type { SearchPaneHandle, SearchScopeModel } from '../search/search-pane';
+import type { SearchPaneHandle, SearchPaneToggles, SearchScopeModel } from '../search/search-pane';
 import type { FolderSectionModel } from '../sessions/session-sections';
 import { ChangesView, type ChangesViewProps } from '../source-control/changes-view';
 import type { ChangesModel } from '../source-control/changes-view-model';
@@ -39,7 +40,7 @@ import { useWorkbenchChromeState } from './workbench-chrome-state';
 /** Imperative handle so App's Mod+Shift+F can switch to the Files tab and focus the search input. */
 export interface RightPaneHandle {
   /** `seed` replaces the query (and runs it); without one the previous query is kept and selected. */
-  openSearch(seed?: string): void;
+  openSearch(seed?: string, toggles?: SearchPaneToggles): void;
   /** Switch to the Files tab and reveal+highlight `path` in the tree. */
   revealInTree(path: string): void;
   /** Open a thread or composer in Messages. The app sets the view and its scope. */
@@ -102,8 +103,9 @@ export function RightPane({
   messagesFilterHandle,
   onMessagesFilterHandleChange,
   onOpenSettings,
+  onCloseReview,
   ...changesProps
-}: Omit<ChangesViewProps, 'model' | 'collapsedRepos'> & {
+}: Omit<ChangesViewProps, 'model' | 'collapsedRepos' | 'headSlot' | 'reviewing'> & {
   sessionId: string | undefined;
   hidden?: boolean;
   phone?: boolean;
@@ -161,6 +163,9 @@ export function RightPane({
   onMessagesFilterHandleChange: (handle: Handle | null) => void;
   onOpenSettings: () => void;
 }) {
+  // Undefined on a phone, which has no title row; null until the row is there.
+  const [slot, setHeadSlot] = useState<HTMLSpanElement | null>(null);
+  const headSlot = phone ? undefined : slot;
   // Fully controlled: App's chrome state is the one view authority (sidebar-agent-tree plan T1.3).
   const { rightTab: tab } = useWorkbenchChromeState();
   const messagePerson = messageDirectory?.me;
@@ -188,6 +193,7 @@ export function RightPane({
   );
   const navModel = useSyncExternalStore(subscribeReviewNav, getReviewNav);
   const [statusText, setStatusText] = useState('');
+  const [messageActions, setMessageActions] = useState<HTMLSpanElement | null>(null);
   const nextStatusText =
     reviewMode && navModel ? reviewModeStatusLabel(navModel.source) : 'Changes';
   useEffect(() => {
@@ -239,14 +245,14 @@ export function RightPane({
     paneRef,
     () => ({
       // App switches the view and opens the panel before calling any of these (runInPane).
-      openSearch(seed?: string) {
+      openSearch(seed?: string, toggles?: SearchPaneToggles) {
         setSearchOpen(true);
         // SearchPane may mount in this commit; its layout effect has published the handle by then.
         requestAnimationFrame(() => {
           const pane = searchPaneRef.current;
           if (!pane) return;
           if (seed === undefined) pane.focusInput();
-          else pane.setQuery(seed);
+          else pane.setQuery(seed, toggles);
         });
       },
       revealInTree(path: string) {
@@ -288,6 +294,7 @@ export function RightPane({
       {!phone && (
         <div className="panel-head" {...panelMoveDragProps(moveGrip)}>
           <span className="panel-title">{CHROME_STR.view[tab]}</span>
+          {tab === 'changes' && <span ref={setHeadSlot} className="panel-head__slot" />}
           {tab === 'files' && sessionId !== undefined && (
             <span className="panel-head__actions">
               <button
@@ -321,6 +328,7 @@ export function RightPane({
               {filesMenu.menu}
             </span>
           )}
+          {tab === 'messages' && <span ref={setMessageActions} className="panel-head__actions" />}
         </div>
       )}
       {tab === 'changes' && sessionId !== undefined && (
@@ -332,6 +340,7 @@ export function RightPane({
         <MessagesPane
           key={`${messagesNav.seq}/${messagePerson ?? ''}`}
           api={mcp}
+          headerActions={phone ? undefined : messageActions}
           networkTargets={messageTargets}
           queuePersonMail={messageNetwork?.personMail ? personMail.queue : undefined}
           mailReceipts={mailReceipts}
@@ -357,6 +366,9 @@ export function RightPane({
             onAction={changesProps.onAction}
             onRefresh={changesProps.onRefresh}
             onReviewScope={onReviewScope}
+            headSlot={headSlot}
+            reviewTitle={changesProps.reviewTitle}
+            onCloseReview={onCloseReview}
           />
         ) : (
           <>
@@ -367,6 +379,8 @@ export function RightPane({
               collapsedRepos={changesCollapsedRef.current}
               activeTarget={activeTarget}
               {...changesProps}
+              onReviewScope={onReviewScope}
+              headSlot={headSlot}
             />
           </>
         )
@@ -397,6 +411,12 @@ export function RightPane({
           recordFsOp={recordFsOp}
           onContextPath={onContextPath}
           searchScope={searchScope}
+          branchOf={(section) => {
+            const repo = sessions
+              .find((s) => s.id === sessionId)
+              ?.repos?.find((r) => folderKey(r.root) === section.key);
+            return repo && changesProps.renderChip(repo, section.label);
+          }}
         />
       )}
     </aside>

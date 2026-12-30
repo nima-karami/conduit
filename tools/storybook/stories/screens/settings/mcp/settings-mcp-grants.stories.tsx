@@ -11,12 +11,12 @@ import { screenStory } from '../../../../lib/screen-story';
 
 const meta = {
   component: App,
-  title: 'Screens/Settings MCP grants',
+  title: 'Screens/Settings permissions grants',
   parameters: { layout: 'fullscreen' },
 } satisfies Meta<typeof App>;
 export default meta;
 
-const open = [openSettings('MCP', 'Grants')];
+const open = [openSettings('Permissions', 'Grants')];
 
 export const Populated = screenStory('settings-mcp-grants/populated', {
   host: settingsHost({

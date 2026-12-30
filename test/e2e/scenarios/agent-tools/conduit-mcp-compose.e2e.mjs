@@ -35,6 +35,7 @@ import {
   tapMcp,
   until,
 } from '../../helpers/conduit-mcp-helpers.mjs';
+import { openMessageFilter, setMessageFilter } from '../../helpers/messages-controls.mjs';
 
 // Once a fake goes quiet the gate wants its busy window (1.5 s) + 3 s quiet + a 0.5 s tick, then
 // text + gap + Enter; the slack covers polling and a loaded runner (see conduit-mcp-gate).
@@ -76,12 +77,15 @@ await runScenario(
       name: recipientName,
     });
     await showRightView(page, 'messages');
-    await page.locator('.mcpmsg__bar button[aria-label="New message"]').click();
+    await page
+      .locator('#right-pane')
+      .getByRole('button', { name: 'New message', exact: true })
+      .click();
     await page.getByRole('checkbox', { name: recipientName, exact: true }).check();
     await page.locator('.mcpmsg-compose__body').click();
     await page.keyboard.type('compose check from the human');
     await page.locator('.mcpmsg-compose button', { hasText: 'Send' }).click();
-    await page.locator('.mcpmsg [role="option"]').first().waitFor({ timeout: 10_000 });
+    await page.locator('.mcpmsg .attention-row__open').first().waitFor({ timeout: 10_000 });
     const noticedA = await until(() => notices(a.sessionId).length > 0, NOTICE_WITHIN_MS);
     assert(noticedA, `${a.handle} was never noticed of the human's message`);
 
@@ -109,7 +113,7 @@ await runScenario(
       (await tipLines(a)).includes(connectedTip),
       `row tooltip: ${JSON.stringify(await tipLines(a))}`,
     );
-    await page.locator('.mcpmsg [role="option"]', { hasText: 'attachment for you' }).click();
+    await page.locator('.mcpmsg .attention-row__open', { hasText: 'attachment for you' }).click();
     await toggleBadge.waitFor({ state: 'detached', timeout: 5_000 });
     await page.locator('button[aria-label="Open attachment: note.txt"]').click();
     const pre = page.locator('[role="dialog"] .mcpmsg-attview__text');
@@ -144,10 +148,16 @@ await runScenario(
     await page
       .locator('#right-pane[data-right-view="messages"]')
       .waitFor({ state: 'visible', timeout: 5_000 });
-    await page
-      .getByRole('button', { name: 'This agent', exact: true, pressed: true })
-      .waitFor({ timeout: 5_000 });
-    assert((await page.locator('.mcpmsg__scope').count()) === 0, 'picked scope has no extra chip');
+    const selectedFilter = await openMessageFilter(page, 'This agent');
+    assert(
+      (await selectedFilter.getAttribute('aria-checked')) === 'true',
+      'the selected agent filters Messages',
+    );
+    await page.keyboard.press('Escape');
+    assert(
+      (await page.locator('.mcpmsg__scopetext').textContent()) === recipientName,
+      'the toolbar names the selected agent',
+    );
 
     // 3. pause notices from the row menu
     await cardMenu(b, `Pause notices for ${b.handle}`);
@@ -241,9 +251,8 @@ await runScenario(
     );
 
     await showRightView(page, 'messages');
-    const thisAgent = page.getByRole('button', { name: 'This agent', exact: true });
-    if ((await thisAgent.getAttribute('aria-pressed')) === 'true') await thisAgent.click();
-    const messageRows = page.locator('.mcpmsg [role="option"]');
+    await setMessageFilter(page, 'This agent', false);
+    const messageRows = page.locator('.mcpmsg .attention-row__open');
     const thread = (subject) => messageRows.filter({ hasText: subject });
     const waitForStateThread = async (subject, participants) => {
       const foundInState = await until(async () => {
@@ -313,17 +322,21 @@ await runScenario(
     await page
       .locator(`[data-agent-tree] .session[data-sessionid="${b.sessionId}"][aria-current="true"]`)
       .waitFor({ timeout: 5000 });
-    await thisAgent.waitFor({ state: 'visible', timeout: 5000 });
-    await thisAgent.click();
-    assert((await thisAgent.getAttribute('aria-pressed')) === 'true', 'This agent is pressed');
-    assert((await page.locator('.mcpmsg__scope').count()) === 0, 'picked scope has no extra chip');
+    await setMessageFilter(page, 'This agent', true);
+    const agentFilter = await openMessageFilter(page, 'This agent');
+    assert((await agentFilter.getAttribute('aria-checked')) === 'true', 'This agent is checked');
+    await page.keyboard.press('Escape');
+    assert(
+      (await page.locator('.mcpmsg__scopetext').textContent())?.length > 0,
+      'the toolbar names the selected agent',
+    );
     await thread(noSpaceSubject).waitFor({ state: 'visible', timeout: 5000 });
     await thread(crossSpaceSubject).waitFor({ state: 'visible', timeout: 5000 });
     assert(
       (await thread(spaceOnlySubject).count()) === 0,
       'This agent B excludes the A-only thread',
     );
-    await thisAgent.click();
+    await setMessageFilter(page, 'This agent', false);
     await page
       .locator('.mcpmsg__scopetext')
       .filter({ hasText: /^All ·/ })

@@ -2,6 +2,7 @@ import {
   noResultsMessage,
   type SearchFileResult,
   type SearchQuery,
+  tooLong,
 } from '@conduit/workspace/content-search';
 import { folderKey } from '@conduit/workspace/folder-key';
 import type { IndexScope } from '@conduit/workspace/protocol';
@@ -42,7 +43,13 @@ export interface SearchPaneHandle {
   clear(): void;
   /** Replace the query with `next`, run it, and focus + select-all so typing replaces the
    *  seed. Used to seed the box from the editor selection (Mod+Shift+F). */
-  setQuery(next: string): void;
+  setQuery(next: string, toggles?: SearchPaneToggles): void;
+}
+
+export interface SearchPaneToggles {
+  matchCase: boolean;
+  wholeWord: boolean;
+  regex: boolean;
 }
 
 /** The session's search scope (multi-repo spec §2 Search); absent = today's folder search. */
@@ -324,10 +331,16 @@ export function SearchPane({
         setText(''); // empties results via the debounce effect; notifies the Files tab
         onTextChangeRef.current?.('');
       },
-      setQuery(next) {
+      setQuery(next, toggles) {
         // select() reads the DOM, so the new value has to be committed before it runs —
         // otherwise it selects the previous query and React's update collapses it.
-        flushSync(() => setText(next));
+        flushSync(() => {
+          setText(next);
+          if (!toggles) return;
+          setMatchCase(toggles.matchCase);
+          setWholeWord(toggles.wholeWord);
+          setRegex(toggles.regex);
+        });
         onTextChangeRef.current?.(next); // REQUIRED: the Files tab stays on the tree without it
         inputRef.current?.focus();
         inputRef.current?.select();
@@ -384,9 +397,12 @@ export function SearchPane({
     setSearch((s) => retainFolders(s, keys));
   }, [targetKeys]);
 
+  // Said here: the machine takes no such message, and would leave the search unanswered.
+  const refused = tooLong({ text, include: include.trim(), exclude: exclude.trim() });
+
   // Debounced query dispatch. Empty query clears results without a host round-trip.
   useEffect(() => {
-    if (targetSig === '' || text.trim() === '') {
+    if (targetSig === '' || text.trim() === '' || refused) {
       if (watchdogRef.current) {
         clearTimeout(watchdogRef.current);
         watchdogRef.current = null;
@@ -434,7 +450,7 @@ export function SearchPane({
       }, SEARCH_TIMEOUT_MS);
     }, DEBOUNCE_MS);
     return () => clearTimeout(id);
-  }, [targetSig, text, matchCase, wholeWord, regex, include, exclude, sessionId]);
+  }, [targetSig, text, matchCase, wholeWord, regex, include, exclude, refused, sessionId]);
 
   const busy = pending || isSearching(search);
   const groups = searchFolderGroups(search);
@@ -446,9 +462,9 @@ export function SearchPane({
     : groups.flatMap((g) => g.results);
   const truncated = single ? (only?.truncated ?? false) : false;
   const truncatedBy = single ? only?.truncatedBy : undefined;
-  const error = single
-    ? (only?.error ?? (search.timedOut && !only ? TIMED_OUT : undefined))
-    : undefined;
+  const error =
+    refused ??
+    (single ? (only?.error ?? (search.timedOut && !only ? TIMED_OUT : undefined)) : undefined);
   // Count a name-only hit (no content matches) as one result so the summary reads
   // sensibly (e.g. "3 results in 3 files") when the query matched file/folder names.
   const totalMatches = results.reduce((n, f) => n + (f.matches.length || 1), 0);
@@ -559,7 +575,7 @@ export function SearchPane({
       ) : !single && groups.length > 0 ? (
         <FolderGroups groups={groups} labelOf={labelOf} query={query} onOpenMatch={onOpenMatch} />
       ) : results.length === 0 ? (
-        <EmptyState {...noResultsMessage(text, truncated)} />
+        <EmptyState {...noResultsMessage(text, truncated, truncatedBy)} />
       ) : (
         <>
           <div className="search__summary">

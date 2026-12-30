@@ -107,8 +107,30 @@ describe('tree headers', () => {
     expect(first?.getAttribute('aria-expanded')).toBe('true');
     const chev = first?.querySelector('svg.treechev');
     expect(chev?.classList.contains('treechev--open')).toBe(true);
-    const tag = bar?.querySelector('.repo-head__tag.repo-head__tag--home');
-    expect(tag?.textContent).toBe('Home');
+    expect(first?.nextElementSibling?.matches('.files__root')).toBe(true);
+    expect(bar?.querySelector('.files__root > svg, .repo-head__tag')).toBeNull();
+  });
+
+  it('a heading says that its folder is attached, without drawing a tag or a glyph', async () => {
+    await render(
+      createElement(FolderBar, {
+        section: { ...section, kind: 'attached' },
+        collapsed: false,
+        treeId: 't',
+        createTarget: section.path,
+        collapseRef: null,
+        onToggle: noop,
+        onRefresh: noop,
+        onNewFile: noop,
+        onNewFolder: noop,
+        onMenu: noop,
+        openOn: null,
+        onCloseMenu: noop,
+      }),
+    );
+    const name = host.querySelector('.files__root');
+    expect(name?.getAttribute('title')).toBe('Attached: /w/home');
+    expect(name?.querySelector('.sr-only')?.textContent).toBe(', attached');
   });
 
   it('RepoHead leads with the chevron in All and a head spacer in Active', async () => {

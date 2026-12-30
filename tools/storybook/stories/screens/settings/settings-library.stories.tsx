@@ -1,7 +1,6 @@
 import type { Meta } from '@storybook/react-vite';
 import { userEvent, within } from 'storybook/test';
 import { App } from '../../../../../packages/client/app';
-import { demoNetworkStore } from '../../../fixtures/network';
 import {
   catalogueLibrary,
   emptyLibrary,
@@ -43,12 +42,3 @@ export const PreviewOpen = screenStory('settings-library/preview-open', {
   ],
   settled: '[data-tree-row$="/review.md"]',
 });
-
-export const SignedIn = {
-  ...screenStory('settings-library/signed-in', {
-    host: settingsHost(),
-    open: [library],
-    settled: '.settings__pane > .btn:not(:disabled)',
-  }),
-  args: { network: demoNetworkStore('editor') },
-};

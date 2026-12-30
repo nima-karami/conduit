@@ -30,6 +30,7 @@ import {
   openReview,
   openSession,
   profileDir,
+  reviewSettled,
   tapBridge,
 } from '../../harness.mjs';
 import { onPath } from '../../hc-binary.mjs';
@@ -285,7 +286,8 @@ async function stagedAndUnstagedTabs(page) {
   log('Staged row → (Index), Changes row → (Working Tree), both open ✓');
 }
 
-async function unscopedOpenerUnchanged(page) {
+async function menuOpensItsOwnSide(page) {
+  await activateTab(page, 'both.ts (Index)');
   await (await changeRow(page, 'Changes', 'both.ts')).click({ button: 'right' });
   await assertMenuGroups(
     page,
@@ -300,14 +302,13 @@ async function unscopedOpenerUnchanged(page) {
     ['Discard all changes'],
   );
   await page.getByRole('menuitem', { name: 'Open diff', exact: true }).click();
-  await waitActiveTab(page, 'both.ts');
-  const all = await waitDiff(page, { added: [STAGED_MARK, UNSTAGED_MARK] });
+  await waitActiveTab(page, 'both.ts (Working Tree)');
+  const own = await waitDiff(page, { added: [UNSTAGED_MARK] });
   assert(
-    all?.added.includes(STAGED_MARK) && all.added.includes(UNSTAGED_MARK),
-    `unscoped tab must change both lines against HEAD; added=${JSON.stringify(all?.added)}`,
+    own?.added.includes(UNSTAGED_MARK) && !own.added.includes(STAGED_MARK),
+    `the menu of a Changes row shows its unstaged lines only; added=${JSON.stringify(own?.added)}`,
   );
-  await closeTab(page, 'both.ts');
-  log('context-menu "Open diff" is still the unscoped both.ts tab ✓');
+  log('context-menu "Open diff" opens the diff of its own side ✓');
 }
 
 async function reviewCardAtScope(page) {
@@ -323,6 +324,7 @@ async function reviewCardAtScope(page) {
     null,
     { timeout: 15000 },
   );
+  await reviewSettled(page);
   await page.click('.review .rcard[data-path="both.ts"] .rcard__sbs');
   await waitActiveTab(page, 'both.ts (Working Tree)');
   const wt = await waitDiff(page, { added: [UNSTAGED_MARK] });
@@ -564,7 +566,7 @@ try {
   await openChangesPanel(page);
 
   await stagedAndUnstagedTabs(page);
-  await unscopedOpenerUnchanged(page);
+  await menuOpensItsOwnSide(page);
   await reviewCardAtScope(page);
   await conflictedRowUnscoped(page);
   await editOnDiskRefreshes(page, root);

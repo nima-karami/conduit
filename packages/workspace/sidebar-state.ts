@@ -119,7 +119,8 @@ function stateFromFacts(
   if (session.status !== 'running') return 'stopped';
   if (reasonOf(session) !== null || hasAsk) return 'blocked';
   if (session.busy) return offline ? 'idle' : 'working';
-  if (completionsOf(session) > seen) return 'done';
+  // Seen in this window, or said to be seen by the engine for all of the owner's.
+  if (completionsOf(session) > Math.max(seen, session.seenCompletions ?? 0)) return 'done';
   return 'idle';
 }
 

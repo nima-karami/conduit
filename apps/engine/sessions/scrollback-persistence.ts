@@ -23,6 +23,11 @@ export interface PersistedScrollback {
    * without it still reads as version 2 (v0.51 never wrote it, and ignores it).
    */
   beforeLaunch?: number;
+  /**
+   * The generation of the launch that `beforeLaunch` marks. Optional like it. Without it the mark may be of an earlier
+   * launch than the one that runs, as the file isn't written while saving is off.
+   */
+  launchGeneration?: number;
 }
 
 // Far beyond any real pane; only here so a corrupt file can't ask xterm for a huge buffer.
@@ -263,6 +268,47 @@ export function lastRelaunchAt(ring: ScrollbackRing): number | undefined {
   return at < 0 ? undefined : at;
 }
 
+/** The ring without its first `chars`, each kept segment still at the size it was recorded at. */
+export function ringFrom(ring: ScrollbackRing, chars: number): ScrollbackRing {
+  const kept: ScrollbackRing = [];
+  let at = 0;
+  let size: TermGeometry | undefined;
+  for (const segment of ring) {
+    size = segment.geometry ?? size;
+    const end = at + segment.data.length;
+    if (end > chars) {
+      const data = segment.data.slice(Math.max(0, chars - at));
+      // The first one kept may have followed one that set the size.
+      const geometry = kept.length ? segment.geometry : size;
+      kept.push(geometry ? { data, geometry } : { data });
+    }
+    at = end;
+  }
+  return kept;
+}
+
+/** A ring as a search replays it: `clear` empties the terminal before that segment is written. */
+export type SearchedRing = (ScrollbackSegment & { clear?: true })[];
+
+/** The ring with such a point after its first `chars`. */
+export function withClearAt(ring: ScrollbackRing, chars: number): SearchedRing {
+  const marked: SearchedRing = [];
+  let at = 0;
+  let done = false;
+  for (const segment of ring) {
+    const end = at + segment.data.length;
+    if (!done && end > chars) {
+      const before = segment.data.slice(0, chars - at);
+      if (before) marked.push({ ...segment, data: before });
+      marked.push({ ...segment, data: segment.data.slice(chars - at), clear: true });
+      done = true;
+    } else marked.push(segment);
+    at = end;
+  }
+  if (!done) marked.push({ data: '', clear: true });
+  return marked;
+}
+
 /**
  * What a cold start writes right after spawning — in the same tick, so it precedes the child's
  * first output: the relaunch marker, then (when history was replayed) the padding that lifts
@@ -290,6 +336,7 @@ export function serializeScrollback(p: PersistedScrollback): string {
       s.geometry ? { ...s.geometry, data: s.data } : { data: s.data },
     ),
     ...(p.beforeLaunch === undefined ? {} : { beforeLaunch: p.beforeLaunch }),
+    ...(p.launchGeneration === undefined ? {} : { launchGeneration: p.launchGeneration }),
   });
 }
 
@@ -327,6 +374,7 @@ export function restoreScrollback(blob: string | undefined): ScrollbackRestore {
     data?: unknown;
     segments?: unknown;
     beforeLaunch?: unknown;
+    launchGeneration?: unknown;
   };
   if (judgePersistedVersion('scrollback-<id>.json', p.version) === 'newer')
     return { kind: 'newer' };
@@ -348,6 +396,11 @@ export function restoreScrollback(blob: string | undefined): ScrollbackRestore {
     typeof before === 'number' && Number.isInteger(before) && before >= 0 && before <= total
       ? before
       : undefined;
+  const generation = p.launchGeneration;
+  const launchGeneration =
+    beforeLaunch !== undefined && typeof generation === 'number' && Number.isInteger(generation)
+      ? generation
+      : undefined;
   return {
     kind: 'ok',
     scrollback: {
@@ -355,6 +408,7 @@ export function restoreScrollback(blob: string | undefined): ScrollbackRestore {
       sessionId: p.sessionId,
       segments,
       ...(beforeLaunch === undefined ? {} : { beforeLaunch }),
+      ...(launchGeneration === undefined ? {} : { launchGeneration }),
     },
   };
 }

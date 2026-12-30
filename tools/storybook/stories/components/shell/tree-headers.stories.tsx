@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { FilesView } from '../../../../../packages/client/files/files-view';
 import { createTreeStore } from '../../../../../packages/client/prewarm/tree-store';
@@ -22,7 +23,7 @@ const repoChanges: RepoChanges[] = repos.map(({ root, name, tag }) => ({
 }));
 const renderChip = () => null;
 
-function Changes({ view }: { view: ChangesViewMode }) {
+function Changes({ view, headSlot }: { view: ChangesViewMode; headSlot: HTMLElement | null }) {
   const model = changesModel({
     session: { repos: [...repos], roots: [refFolder.path] },
     repoChanges,
@@ -46,42 +47,61 @@ function Changes({ view }: { view: ChangesViewMode }) {
       onRepoContext={fn()}
       onPickActiveRepo={fn()}
       renderChip={renderChip}
+      headSlot={headSlot}
+      onReviewScope={fn()}
     />
+  );
+}
+
+function Pane({
+  name,
+  width,
+  children,
+}: {
+  name: string;
+  width: number;
+  children: (headSlot: HTMLElement | null) => React.ReactNode;
+}) {
+  const [slot, setSlot] = useState<HTMLSpanElement | null>(null);
+  return (
+    <aside className="rightpane" data-testid={name} style={{ width, flex: 'none', height: 520 }}>
+      <div className="panel-head">
+        <span className="panel-title">{name === 'files' ? 'Files' : 'Changes'}</span>
+        <span ref={setSlot} className="panel-head__slot" />
+      </div>
+      {children(slot)}
+    </aside>
   );
 }
 
 /** The Files and Changes views beside each other, as one panel swaps between them in the app. */
 function Panels({ width }: { width: number }) {
-  const pane = (name: string, children: React.ReactNode) => (
-    <aside className="rightpane" data-testid={name} style={{ width, flex: 'none', height: 520 }}>
-      {/* The app's panel has this title row, which holds the Changes tools. */}
-      <div className="panel-head">
-        <span className="panel-title">{name === 'files' ? 'Files' : 'Changes'}</span>
-      </div>
-      {children}
-    </aside>
-  );
   return (
     <div style={{ display: 'flex', gap: 16 }}>
-      {pane(
-        'files',
-        <FilesView
-          {...fileActions}
-          sessionId={shellSession.id}
-          sections={[homeFolder, refFolder]}
-          rowChanges={new Map()}
-          osDropSeam={false}
-          folderUi={{ trees: createTreeStore(), collapsed: new Set() }}
-          activeTarget={null}
-          onOpenMatch={fn()}
-          onDelete={fn()}
-          onRenamed={fn()}
-          filesPaneRef={{ current: null }}
-          searchPaneRef={{ current: null }}
-        />,
-      )}
-      {pane('all', <Changes view="all" />)}
-      {pane('active', <Changes view="active" />)}
+      <Pane name="files" width={width}>
+        {() => (
+          <FilesView
+            {...fileActions}
+            sessionId={shellSession.id}
+            sections={[homeFolder, refFolder]}
+            rowChanges={new Map()}
+            osDropSeam={false}
+            folderUi={{ trees: createTreeStore(), collapsed: new Set() }}
+            activeTarget={null}
+            onOpenMatch={fn()}
+            onDelete={fn()}
+            onRenamed={fn()}
+            filesPaneRef={{ current: null }}
+            searchPaneRef={{ current: null }}
+          />
+        )}
+      </Pane>
+      <Pane name="all" width={width}>
+        {(headSlot) => <Changes view="all" headSlot={headSlot} />}
+      </Pane>
+      <Pane name="active" width={width}>
+        {(headSlot) => <Changes view="active" headSlot={headSlot} />}
+      </Pane>
     </div>
   );
 }
@@ -133,7 +153,7 @@ export const Aligned: Story = {
     for (const bar of files.querySelectorAll('.files__bar')) {
       await expect(bar.firstElementChild?.matches('button.files__collapse')).toBe(true);
       await expect(box(one(bar, '.files__collapse')).left).toBeLessThan(
-        box(one(bar, '.files__root-icon')).left,
+        box(one(bar, '.files__root-name')).left,
       );
     }
 
@@ -143,16 +163,16 @@ export const Aligned: Story = {
     await near(box(one(all, '.repo-head .treechev')).centre, chevron);
     await near(box(one(folderRow, '.treechev')).centre, chevron);
 
-    const glyph = box(one(files, '.files__root-icon')).left;
-    await near(box(one(all, '.repo-head__glyph')).left, glyph);
+    const name = box(one(files, '.files__root-name')).left;
+    await near(box(one(all, '.repo-head__name')).left, name);
     await expect(one(active, '.repo-head .treechev-spacer--head')).toBeInTheDocument();
-    await near(box(one(active, '.repo-head__glyph')).left, glyph);
+    await near(box(one(active, '.repo-head__picker')).left, name);
 
     const change = one(all, '.change');
     await near(box(change).height, 30);
     await near(box(fileRow).height, 30);
     await near(box(change).left, box(fileRow).left);
-    await near(box(one(change, '.change__icon')).left, box(fileRow.children[1]).left);
+    await near(box(one(change, '.change__icon')).left, box(one(folderRow, '.treechev')).left);
     await expect(getComputedStyle(change).borderRadius).toBe(
       getComputedStyle(fileRow).borderRadius,
     );
@@ -212,16 +232,7 @@ const chevronStaysClear: Story['play'] = async ({ canvas }) => {
   }
 };
 export const Narrow: Story = { args: { width: 280 }, play: chevronStaysClear };
-export const Narrowest: Story = {
-  args: { width: 200 },
-  play: async (context) => {
-    await chevronStaysClear(context);
-    const tag = one(context.canvas.getByTestId('files'), '.repo-head__tag--home');
-    await expect(tag).toHaveTextContent('Home');
-    const { width, height } = tag.getBoundingClientRect();
-    await expect(Math.max(width, height)).toBeLessThanOrEqual(1);
-  },
-};
+export const Narrowest: Story = { args: { width: 200 }, play: chevronStaysClear };
 
 /** Forced colours repaint the chevron from the system palette: its stroke must follow, or the
  *  glyph disappears. Computed `color` is always a system colour there, so the stroke is the check. */

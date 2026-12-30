@@ -158,6 +158,8 @@ const api = {
   },
   readTree: (request: ReadTreeRequest): Promise<ReadTreeResult> =>
     ipcRenderer.invoke('read-tree', request),
+  find: (request: Parameters<HostCalls['find']>[0]): ReturnType<HostCalls['find']> =>
+    ipcRenderer.invoke('find', request),
   /**
    * Save the editor buffer back to `path`. The HOST validates that the path stays
    * inside an open workspace root before writing (the renderer is untrusted); the

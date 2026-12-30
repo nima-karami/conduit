@@ -1,9 +1,9 @@
 import { type ReactNode, useState } from 'react';
 import type { MenuItem, MenuState } from '../components/context-menu';
 import { hangOn } from '../components/menu-button';
-import { IconFolder, IconMore } from '../icons';
+import { IconMore } from '../icons';
 import type { FolderSectionModel } from '../sessions/session-sections';
-import { RepoTagPill } from '../source-control/repo-picker-menu';
+import { repoTagLabel } from '../source-control/repo-picker-menu';
 import { fileNameOf } from './file-tree';
 import { TreeChevron } from './tree-chevron';
 
@@ -27,6 +27,8 @@ export interface FolderBarProps {
   onCloseMenu: () => void;
   /** `first`: the bar's own actions, ahead of the folder's. */
   onMenu: (at: FolderMenuPlace, first: MenuItem[]) => void;
+  /** The folder's branch, where it is a repository. */
+  branch?: React.ReactNode;
 }
 
 export function FolderBar({
@@ -43,8 +45,11 @@ export function FolderBar({
   openOn,
   onCloseMenu,
   onMenu,
+  branch,
 }: FolderBarProps) {
   const { label } = section;
+  // Nothing draws which folder of the session this is.
+  const kind = section.kind === 'home' ? undefined : repoTagLabel(section.kind);
   const [more, setMore] = useState<HTMLButtonElement | null>(null);
   const menuOpen = more !== null && openOn === more;
   const atRoot = createTarget === section.path;
@@ -94,16 +99,16 @@ export function FolderBar({
       >
         <TreeChevron open={!collapsed} />
       </button>
-      <span className="files__root" title={section.path}>
-        <IconFolder size={13} className="files__root-icon" />
+      <span className="files__root" title={kind ? `${kind}: ${section.path}` : section.path}>
         <bdi className="files__root-name" dir="auto">
           {section.name}
           {section.parentHint !== undefined && (
             <span className="files__root-hint"> — {section.parentHint}</span>
           )}
         </bdi>
-        <RepoTagPill tag={section.kind} />
+        {kind && <span className="sr-only">, {kind.toLowerCase()}</span>}
       </span>
+      {branch}
       <button
         ref={setMore}
         type="button"

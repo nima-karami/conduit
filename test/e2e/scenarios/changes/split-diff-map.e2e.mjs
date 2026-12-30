@@ -30,6 +30,7 @@ import {
   closeApp,
   openReview,
   openSession,
+  reviewSettled,
   runScenario,
   showRightView,
 } from '../../harness.mjs';
@@ -130,6 +131,7 @@ runScenario('split-diff-map', async ({ app, page, log }) => {
     null,
     { timeout: 25000 },
   );
+  await reviewSettled(page);
   await page.locator('.review .rcard[data-path="wide.ts"] .rcard__sbs').first().click();
   await page.waitForFunction(
     () => {
@@ -464,6 +466,7 @@ runScenario('split-diff-map', async ({ app, page, log }) => {
   // wide.ts's diff tab is mounted and inline (toggled above). Re-opening it side-by-side from
   // the card must reach the mounted editor, not just the doc's create-time options.
   await page.locator('.tab', { hasText: 'Review Changes' }).click();
+  await reviewSettled(page);
   await page.locator('.review .rcard[data-path="wide.ts"] .rcard__sbs').first().click();
   await page.waitForFunction(
     () => (window.monaco.editor.getDiffEditors?.() ?? []).length > 0,

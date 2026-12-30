@@ -116,6 +116,47 @@ describe('ScrollbackStore', () => {
     expect(writes).toHaveLength(1);
   });
 
+  it("drop forgets each asker's Clear mark", () => {
+    const { store } = harness();
+    store.append('a', 'one', undefined);
+    store.markCleared('a', 'local');
+    store.markCleared('a', 'from:sam');
+    expect(store.clearMark('a', 'from:sam')).toEqual({ at: 3, stamp: 2 });
+    store.drop('a');
+    expect(store.clearMark('a', 'local')).toBeUndefined();
+    expect(store.clearMark('a', 'from:sam')).toBeUndefined();
+  });
+
+  it('keeps the Clear marks of 64 askers a terminal, and lets the oldest go first', () => {
+    const { store } = harness();
+    store.append('a', 'one', undefined);
+    for (let i = 0; i < 64; i++) store.markCleared('a', `from:${i}`);
+    store.markCleared('a', 'from:0');
+    store.markCleared('a', 'from:new');
+    expect(store.clearMark('a', 'from:1')).toBeUndefined();
+    for (const asker of ['from:0', 'from:2', 'from:63', 'from:new'])
+      expect(store.clearMark('a', asker)).toBeDefined();
+  });
+
+  it('answers a stamp that a search read earlier never equals once a mark has gone', () => {
+    const { store } = harness();
+    store.append('a', 'one', undefined);
+    const never = store.clearStamp('a', 'from:sam');
+    store.markCleared('a', 'from:sam');
+    store.keepCleared('from:sam', () => false);
+    expect(store.clearMark('a', 'from:sam')).toBeUndefined();
+    expect(store.clearStamp('a', 'from:sam')).not.toBe(never);
+  });
+
+  it("changes nobody else's stamp when one person loses their mark", () => {
+    const { store } = harness();
+    store.append('a', 'one', undefined);
+    store.markCleared('a', 'from:sam');
+    const theirs = store.clearStamp('a', 'local');
+    store.keepCleared('from:sam', () => false);
+    expect(store.clearStamp('a', 'local')).toBe(theirs);
+  });
+
   it('drop forgets the ring and its pending write', () => {
     const { store, writes } = harness();
     store.append('s1', 'a', { cols: 80, rows: 24 });

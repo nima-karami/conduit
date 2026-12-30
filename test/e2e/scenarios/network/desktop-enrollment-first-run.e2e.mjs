@@ -10,6 +10,7 @@ import {
   phase,
   pollUntil,
   profileDir,
+  refreshChanges,
   showRightView,
 } from '../../harness.mjs';
 import { isolatedHome } from '../../helpers/conduit-mcp-helpers.mjs';
@@ -116,7 +117,7 @@ async function typeAndInspect(page, folder, machine) {
   const deltasBeforeRefresh = captureDeltas
     ? await page.evaluate(() => (window.__conduitRepoDeltas ?? []).length)
     : undefined;
-  await changes.getByRole('button', { name: 'Refresh changes', exact: true }).click();
+  await refreshChanges(page);
   try {
     if (protectedProject) {
       await page.waitForFunction(

@@ -12,7 +12,10 @@
 // having no terminal at all, and the caller falls back to the clipboard. Raw `term:input` (what
 // mention-bus.ts uses for a short reference) bypasses bracketing entirely and is never used.
 
+import { split } from '@conduit/workspace/contracts/machine-id';
+import { subscribe } from '../bridge';
 import { isTypingEntry } from '../typing-guard';
+import type { TerminalHit } from './terminal-hit';
 
 export interface TerminalApi {
   focus(): void;
@@ -27,6 +30,8 @@ export interface TerminalApi {
   /** The keyboard path to this terminal's path links: a picker over the ones on screen (spec
    *  2026-10-16-terminal-path-links row 60). */
   openDetectedLink(): void;
+  /** Opens the find bar on a match of a search. False while the history isn't all shown yet. */
+  showHit(hit: TerminalHit): boolean;
 }
 
 const terminals = new Map<string, TerminalApi>();
@@ -69,11 +74,41 @@ export function getTerminalBusVersion(): number {
 export function registerTerminal(sessionId: string, api: TerminalApi): () => void {
   terminals.set(sessionId, api);
   bump();
+  handOverHit(sessionId);
   return () => {
     if (terminals.get(sessionId) !== api) return;
     terminals.delete(sessionId);
     bump();
   };
+}
+
+/** Asked for and not yet shown. */
+const hits = new Map<string, TerminalHit>();
+let watching = false;
+
+/** A session that is gone takes its request along: the list of its machine no longer names it. */
+function watchSessions(): void {
+  if (watching) return;
+  watching = true;
+  subscribe((message, machine = null) => {
+    if (message.type !== 'state') return;
+    const listed = new Set(message.sessions.map((session) => session.id));
+    for (const id of hits.keys())
+      if (split(id).machine === machine && !listed.has(id)) hits.delete(id);
+  });
+}
+
+/** May be called before the session's terminal is there. Of several requests for it, the last counts. */
+export function showInTerminal(sessionId: string, hit: TerminalHit): void {
+  watchSessions();
+  hits.set(sessionId, hit);
+  handOverHit(sessionId);
+}
+
+/** A pane calls this once it can show what waits for it. */
+export function handOverHit(sessionId: string): void {
+  const hit = hits.get(sessionId);
+  if (hit && terminals.get(sessionId)?.showHit(hit)) hits.delete(sessionId);
 }
 
 /**

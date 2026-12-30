@@ -97,6 +97,10 @@ export interface SessionAttentionFacts extends AgentStatusFacts {
   stuckReason?: string;
   /** Qualifying run ends this server lifetime; monotonic per session until it is forgotten. */
   completions: number;
+  /** The number of the latest finish or ring, as `attention:seen` takes it. */
+  episode?: number;
+  /** How many of the completions a person has seen, on any of the owner's devices. */
+  seenCompletions?: number;
 }
 
 export interface Project {
@@ -175,6 +179,8 @@ export interface Session extends AgentStatusFacts {
   stuckReason?: string;
   /** Runtime-only server fact; an absent value on a legacy record reads as 0. */
   completions?: number;
+  episode?: number;
+  seenCompletions?: number;
   // Sticky icon kind detected from the terminal title (e.g. running `claude` inside a
   // plain shell sets a Claude title → Claude glyph). Once set it persists across a
   // later /rename. Absent → fall back to the agent-metadata icon (iconForAgent).

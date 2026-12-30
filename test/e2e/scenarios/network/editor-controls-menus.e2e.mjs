@@ -9,6 +9,7 @@ import {
   finishScenario,
   fixtureMkdtemp,
   phase,
+  refreshChanges,
   showRightView,
 } from '../../harness.mjs';
 import {
@@ -334,20 +335,20 @@ async function staging(page, folder) {
   writeFileSync(join(folder, 'kept.txt'), 'first\nsecond\n');
   await showRightView(page, 'changes');
   const pane = page.locator('#right-pane');
-  await button(pane, 'Refresh changes').click();
+  await refreshChanges(page);
   // Not sub/kept.txt, which the Files menu pasted.
   const row = pane.locator('.change', { hasText: 'kept.txt' }).filter({ hasNotText: 'sub/' });
   const act = async (label) => {
-    const action = row.locator('.change__action', { hasText: new RegExp(`^${label}$`) });
+    const action = row.locator(`.change__action[aria-label="${label}"]`);
     // The row moves between the groups: hovered before it has, the pointer is left behind.
     await action.waitFor({ state: 'attached' });
     await row.hover();
     await visibleControl(page, action, label);
     await action.click();
   };
-  await act('Stage');
+  await act('Stage this file');
   await eventually(() => status() === 'M ', 'Stage file');
-  await act('Unstage');
+  await act('Unstage this file');
   await eventually(() => status() === ' M', 'Unstage file');
 
   await button(pane, 'Review changes').click();
@@ -372,8 +373,8 @@ async function staging(page, folder) {
     .click();
   writeFileSync(join(folder, 'kept.txt'), 'first\nthird\n');
   await showRightView(page, 'changes');
-  await button(pane, 'Refresh changes').click();
-  await act('Discard');
+  await refreshChanges(page);
+  await act('Discard changes');
   await eventually(async () => (await confirm.isVisible()) || status() === '', 'Discard file');
   if (await confirm.isVisible()) await confirm.locator('button').last().click();
   await eventually(() => kept() === 'first\n', 'Discard file left the change');

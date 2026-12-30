@@ -12,6 +12,7 @@ const oneWayHandlers = {
   persistDocs() {},
   watchFiles() {},
   'repo:context'() {},
+  'attention:quietThere'() {},
 } satisfies StoryHandlers;
 
 export const messagesWithoutReplies = new Set(Object.keys(oneWayHandlers));

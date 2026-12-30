@@ -48,6 +48,8 @@ async function openPalette(page, query) {
 }
 
 async function closePalette(page) {
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.locator('.palette__input').waitFor({ state: 'detached', timeout: 5000 });
 }

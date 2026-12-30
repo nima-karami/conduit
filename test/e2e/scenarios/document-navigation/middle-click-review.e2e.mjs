@@ -12,6 +12,7 @@ import {
   openReview,
   openSession,
   pollUntil,
+  reviewSettled,
   runScenario,
 } from '../../harness.mjs';
 import {
@@ -128,6 +129,7 @@ runScenario('middle-click-review', async ({ app, page, log }) => {
       () => false,
     );
   assert(cardsReady, 'setup: both modified files must render a Review card with a hunk');
+  await reviewSettled(page);
   const reviewTitle = (await snapshotUnchanged(page)).activeTitle;
   assert(reviewTitle, 'setup: the Review tab must be the active tab');
 

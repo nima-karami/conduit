@@ -41,7 +41,10 @@ runScenario('workspace-navigation', async ({ app, page }) => {
   }
   await page.keyboard.press('Control+p');
   const selection = page.locator('.palette__row[data-active="true"]');
-  await selection.getByText('b.ts', { exact: true }).waitFor({ state: 'visible' });
+  const recent = page
+    .locator('.palette__group', { has: page.locator('.palette__gtitle', { hasText: /^Recent$/ }) })
+    .locator('.palette__row');
+  await recent.first().getByText('b.ts', { exact: true }).waitFor({ state: 'visible' });
   await page.keyboard.press('Control+p');
   await selection.getByText('a.ts', { exact: true }).waitFor({ state: 'visible' });
   assert(await selection.boundingBox(), 'selected recent is on screen');
@@ -68,7 +71,7 @@ runScenario('workspace-navigation', async ({ app, page }) => {
   }
   await capture('workspace-navigation-palette.png');
   await page.keyboard.press('Control+a');
-  await page.keyboard.type('>focus');
+  await page.keyboard.type('focus');
   for (const label of ['Focus editor', 'Focus sessions', 'Toggle terminal focus']) {
     await page
       .locator('.palette__title')
@@ -76,6 +79,8 @@ runScenario('workspace-navigation', async ({ app, page }) => {
       .waitFor({ state: 'visible' });
   }
   await capture('workspace-focus-palette.png');
+  // The first Escape empties the field, the second closes.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   await runCommand(page, 'Next session');

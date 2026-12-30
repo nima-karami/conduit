@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ComponentProps } from 'react';
-import { fn } from 'storybook/test';
+import { fn, userEvent, within } from 'storybook/test';
 import { MessagesPane } from '../../../../../packages/client/messages/messages-pane';
 import { useConduitMcp } from '../../../../../packages/client/messages/use-conduit-mcp';
 import { demoSessions } from '../../../fixtures/base';
@@ -30,6 +30,13 @@ type Story = StoryObj<Partial<Omit<ComponentProps<typeof MessagesPane>, 'api'>>>
 
 export const Populated: Story = {};
 export const Empty: Story = { parameters: { host: messagesHost('empty') } };
+export const FilteredEmpty: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Filter messages' }));
+    const menu = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await menu.findByRole('menuitemcheckbox', { name: 'Urgent (0)' }));
+  },
+};
 export const Loading: Story = { parameters: { host: messagesHost('loading') } };
 export const StoreError: Story = { parameters: { host: messagesHost('error') } };
 export const MessagingDisabled: Story = { parameters: { host: messagesHost('disabled') } };

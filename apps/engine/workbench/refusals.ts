@@ -121,6 +121,7 @@ const payload = {
     result: { ok: false, error: { code: 'host_unavailable', message, retryable: true } },
   }),
   'mcp:thread:get': () => ({ thread: null }),
+  'mcp:markAllRead': () => ({ ok: false, ids: [] }),
   'mcp:attachment:get': () => ({ result: { ok: false, error: 'denied' } }),
   'mcp:requestAnswer': () => ({ result: unavailable }),
   'mcp:personMessage': () => ({

@@ -1303,3 +1303,20 @@ describe('contract S1: error codes, hints, list_sessions fields', () => {
     expect(byHandle['kiro-2']).toMatchObject({ messageable: true });
   });
 });
+
+it('stamps a message when it is stored, not before its attachments are read', async () => {
+  let advance = (_ms: number) => {};
+  const h = await harness({
+    snapshot: async () => {
+      advance(60_000);
+      return { ok: true, value: snap('spec.md', 'text/markdown', enc('# spec'), 'sha-spec') };
+    },
+  });
+  advance = h.advance;
+  const out = okValue(
+    await h.tools.sendMessage(CLAUDE, send('see', { attachments: [{ path: 'docs/spec.md' }] })),
+  );
+  expect(h.store.get(out.message_id)?.sentAt).toBe(
+    new Date(Date.UTC(2026, 9, 25, 12, 1, 0)).toISOString(),
+  );
+});

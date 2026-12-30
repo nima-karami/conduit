@@ -134,7 +134,7 @@ export function ConfigFileEditor({
   }
 
   return (
-    <section className="config-file-editor">
+    <section className="config-file-editor" data-setting={FILE_NAMES[file]} tabIndex={-1}>
       <label htmlFor={`config-file-${file}`}>{FILE_NAMES[file]}</label>
       <textarea
         id={`config-file-${file}`}

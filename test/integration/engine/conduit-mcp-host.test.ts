@@ -75,6 +75,7 @@ import {
   type ToolPolicyPatch,
 } from '../../../packages/workspace/conduit-mcp/tool-policy';
 import { toolError } from '../../../packages/workspace/conduit-mcp/types';
+import type { MarkMessage } from '../../../packages/workspace/contracts/attention';
 import {
   type BrowseResult,
   INDEX_FALLBACK,
@@ -170,6 +171,7 @@ function recordingLog() {
 
 interface Harness {
   host: ConduitMcpHost;
+  seenCalls: Array<[string, number]>;
   dir: string;
   ep: string;
   clock: { t: number };
@@ -224,6 +226,10 @@ interface Harness {
   finishTurn(sessionId: string): void;
   /** Flips the session needs-you reason, as the server attention does. */
   setNeedsYou(sessionId: string, on: boolean): void;
+  /** The session rang its bell unseen. */
+  ring(sessionId: string): void;
+  /** Sessions a new request called the person about. */
+  requestEdges: string[];
   setNeedsYouFacts(facts: NeedsYouFact[]): void;
   /** Host timers armed and not yet fired or cleared. */
   readonly pendingTimers: number;
@@ -527,6 +533,9 @@ function harness(
   const attentionListeners = new Set<Parameters<McpHostDeps['attention']['onEdge']>[0]>();
   const completions = new Map<string, number>();
   const needing = new Set<string>();
+  const ringing = new Set<string>();
+  const requestEdges: string[] = [];
+  const seenCalls: Array<[string, number]> = [];
   const stuckCalls: Array<[string, StuckScreen | null]> = [];
   const stuck = new Map<string, StuckScreen>();
   const screenReads: string[] = [];
@@ -542,12 +551,21 @@ function harness(
         busy: busy.has(id),
         needsAttention: false,
         completedRun: false,
-        attentionReason: s ? 'stuck' : needing.has(id) ? 'blocked' : null,
+        attentionReason: s
+          ? 'stuck'
+          : needing.has(id)
+            ? 'blocked'
+            : ringing.has(id)
+              ? 'bell'
+              : null,
         ...(s ? { stuckReason: s.reason } : {}),
         completions: completions.get(id) ?? 0,
       };
     },
     setResumeIssue: () => undefined,
+    seen: (sessionId, episode) => {
+      seenCalls.push([sessionId, episode]);
+    },
     needsYouFacts: () => [...needsYou],
     setStuck: (id, next) => {
       stuckCalls.push([id, next]);
@@ -598,6 +616,8 @@ function harness(
           column: post.message.column,
           focus: post.message.focus,
         });
+    } else if (type === 'attention.edge') {
+      requestEdges.push((data as ServerEvents['attention.edge']).sessionId);
     } else if (type === 'attention.flash') {
       flashed.push((data as ServerEvents['attention.flash']).sessionId);
     }
@@ -728,6 +748,7 @@ function harness(
     ep,
     clock,
     stuckCalls,
+    seenCalls,
     screenReads,
     sessions,
     inputs,
@@ -772,6 +793,11 @@ function harness(
     finishTurn(id) {
       busy.delete(id);
       completions.set(id, (completions.get(id) ?? 0) + 1);
+      notifyAttention();
+    },
+    requestEdges,
+    ring(id) {
+      ringing.add(id);
       notifyAttention();
     },
     setNeedsYou(id, on) {
@@ -9196,6 +9222,23 @@ describe('createConduitMcpHost — wait_sessions', () => {
     });
   });
 
+  it('needs_you fires for a ring too, also of a muted session', async () => {
+    const h = harness({ manualTimers: true });
+    const { ca } = await pairForWait(h);
+    await h.host.handleRenderer(
+      { type: 'attention:quiet', target: { sessionId: 's2' }, until: 'muted' },
+      () => {},
+      1,
+    );
+    const base = h.pendingTimers;
+    const p = ca.call('wait_sessions', { sessions: ['fake-2'], until: ['needs_you'] });
+    await expect.poll(() => h.pendingTimers).toBe(base + 1);
+    h.ring('s2');
+    expect((await p).body).toMatchObject({
+      states: [{ session: 'fake-2', needs_you: true }],
+    });
+  });
+
   it('times out with nothing fired and every requested session in states', async () => {
     // An already-migrated policy.json, so no first-write timer is pending in the base count.
     const migrated = serializePolicyFile({
@@ -11117,5 +11160,425 @@ describe('linked Codex posture routing', () => {
     });
     expect(JSON.stringify(h.host.uiState())).not.toContain(request.threadId);
     await h.host.stop();
+  });
+});
+
+describe('createConduitMcpHost — marking, dismissing and quieting', () => {
+  const at = (ms: number) => new Date(ms).toISOString();
+
+  async function say(h: Harness, handler: MarkMessage | Record<string, unknown>) {
+    const replies: HostToWebview[] = [];
+    await h.host.handleRenderer(handler as MarkMessage, (m) => replies.push(m), 1);
+    return replies;
+  }
+
+  async function inbox(opts: Parameters<typeof harness>[0] = {}) {
+    const h = harness(opts);
+    await h.host.start();
+    const one = await client(h.ep, (await launch(h, 's1')).token);
+    const two = await client(h.ep, (await launch(h, 's2')).token);
+    const send = async (from: typeof one, body: string, extra = {}) => {
+      h.clock.t += 1_000;
+      await from.call('send_message', { to: ['you'], body, ...extra });
+    };
+    return { h, one, two, send };
+  }
+  const unread = (h: Harness) => h.host.uiState().youUnread;
+  const markAll = async (h: Harness, extra: Record<string, unknown> = {}) => {
+    const [reply] = await say(h, {
+      type: 'mcp:markAllRead',
+      requestId: 7,
+      upTo: at(h.clock.t),
+      ...extra,
+    });
+    if (reply?.type !== 'mcp:markAllReadResult') throw new Error('no reply');
+    return reply;
+  };
+
+  it('Mark all read keeps an open question, an urgent message and what came after upTo', async () => {
+    const { h, one, send } = await inbox();
+    await send(one, 'plain');
+    await send(one, 'a question', { kind: 'question' });
+    await send(one, 'urgent', { priority: 'urgent' });
+    const upTo = at(h.clock.t);
+    await send(one, 'later');
+    await expect.poll(() => h.host.uiState().requests.open.length).toBe(1);
+    const reply = await markAll(h, { upTo });
+    expect(reply).toMatchObject({ requestId: 7, ok: true });
+    expect(reply.ids).toHaveLength(1);
+    expect(unread(h)).toBe(3);
+    expect(h.host.uiState().requests.open).toHaveLength(1);
+  });
+
+  it('marks only the messages of the agent it names, and nothing for one it does not know', async () => {
+    const { h, one, two, send } = await inbox();
+    await send(one, 'from one');
+    await send(two, 'from two');
+    expect((await markAll(h, { sessionId: 'nobody' })).ids).toEqual([]);
+    expect(unread(h)).toBe(2);
+    expect((await markAll(h, { sessionId: 's2' })).ids).toHaveLength(1);
+    expect(unread(h)).toBe(1);
+  });
+
+  it('refuses a call it cannot read', async () => {
+    const { h, one, send } = await inbox();
+    await send(one, 'plain');
+    const [reply] = await say(h, {
+      type: 'mcp:markAllRead',
+      requestId: 3,
+      upTo: at(h.clock.t),
+      everything: true,
+    });
+    expect(reply).toEqual({ type: 'mcp:markAllReadResult', requestId: 3, ok: false, ids: [] });
+    expect(unread(h)).toBe(1);
+  });
+
+  it('says that it failed, and what it did mark, when a message cannot be saved as read', async () => {
+    const io = failingIo();
+    io.fail = false;
+    const append = io.appendLog;
+    let left = Number.POSITIVE_INFINITY;
+    io.appendLog = async (line) => {
+      if (left <= 0) throw new Error('disk full');
+      left -= 1;
+      await append(line);
+    };
+    const { h, one, send } = await inbox({ storeIo: io });
+    await send(one, 'first');
+    await send(one, 'second');
+    left = 1;
+    const reply = await markAll(h);
+    expect(reply.ok).toBe(false);
+    expect(reply.ids).toHaveLength(1);
+  });
+
+  it('says that it failed while the messages cannot be read', async () => {
+    const h = harness({ storeIo: failingIo() });
+    await h.host.start();
+    expect(await markAll(h)).toMatchObject({ ok: false, ids: [] });
+  });
+
+  it('marks at most 500 in one call, the newest first', async () => {
+    const { h, one, send } = await inbox();
+    await send(one, 'first');
+    await h.host.stop();
+    const log = path.join(h.dir, 'messages.log');
+    const lines = fs.readFileSync(log, 'utf8').trimEnd().split('\n');
+    const appended = lines.find((line) => line.includes('"first"')) ?? '';
+    const id = /"messageId":"([^"]+)"/.exec(appended)?.[1] ?? '';
+    // Each a second older than the one before it, so which was left says which were taken.
+    const sent = h.clock.t;
+    const more = Array.from({ length: 500 }, (_, i) =>
+      appended.replaceAll(id, `m_more${i}`).replaceAll(at(sent), at(sent - (i + 1) * 1_000)),
+    );
+    fs.appendFileSync(log, `${more.join('\n')}\n`);
+    const again = harness({ dir: h.dir });
+    again.clock.t = h.clock.t;
+    await again.host.start();
+    expect(unread(again)).toBe(501);
+    const { ids, ok, more: left } = await markAll(again);
+    expect({ ok, left }).toEqual({ ok: true, left: true });
+    expect(ids).toHaveLength(500);
+    expect(ids).toContain(id);
+    expect(ids).not.toContain('m_more499');
+    expect(unread(again)).toBe(1);
+    expect(await markAll(again)).toEqual({
+      type: 'mcp:markAllReadResult',
+      requestId: 7,
+      ok: true,
+      ids: ['m_more499'],
+    });
+  });
+
+  it('marks a question the person said is none', async () => {
+    const { h, one, send } = await inbox();
+    await send(one, 'Which branch?', { kind: 'question' });
+    await expect.poll(() => h.host.uiState().requests.open.length).toBe(1);
+    const [open] = h.host.uiState().requests.open;
+    expect((await markAll(h)).ids).toEqual([]);
+    await h.host.handleRenderer(
+      { type: 'mcp:requestAnswer', requestId: open?.id ?? '', answer: { outcome: 'dismissed' } },
+      () => {},
+      1,
+    );
+    expect((await markAll(h)).ids).toHaveLength(1);
+  });
+
+  const dismiss = (h: Harness) =>
+    say(h, { type: 'mcp:dismissItems', itemIds: h.host.uiState().attention.map((i) => i.id) });
+  const reasons = (h: Harness) => h.host.uiState().attention.map((i) => i.reason);
+
+  /** s1 writes to fake-2 and no echo comes, so the notice is never sent. */
+  async function unsentNotice() {
+    const made = await inbox();
+    const { h, one } = made;
+    h.spawn('s2');
+    h.output('s2', 'fake❯ ');
+    h.echo.delete('s2');
+    h.clock.t += 60_000;
+    await one.call('send_message', { to: ['fake-2'], body: 'see' });
+    await h.host.tick();
+    expect(reasons(h)).toEqual(['unsent-notice']);
+    return made;
+  }
+
+  it('keeps a dismissed unsent notice away for the message it was about', async () => {
+    const { h, one } = await unsentNotice();
+    await dismiss(h);
+    expect(reasons(h)).toEqual([]);
+    for (let i = 0; i < 3; i++) {
+      h.clock.t += 60_000;
+      h.output('s2', '\r\x1b[2Kfake❯ ');
+      await h.host.tick();
+    }
+    expect(reasons(h)).toEqual([]);
+    // Another message that can't be told about is news again.
+    await one.call('send_message', { to: ['fake-2'], body: 'and this' });
+    h.clock.t += 60_000;
+    h.output('s2', '\r\x1b[2Kfake❯ ');
+    await h.host.tick();
+    expect(reasons(h)).toEqual(['unsent-notice']);
+  });
+
+  it('dismisses a new unsent notice whole, after typing cleared the one before', async () => {
+    const { h, one } = await unsentNotice();
+    h.host.onRendererInput('s2', '\r');
+    expect(reasons(h)).toEqual([]);
+    const tick = async () => {
+      h.clock.t += 60_000;
+      h.output('s2', '\r\x1b[2Kfake❯ ');
+      await h.host.tick();
+    };
+    await one.call('send_message', { to: ['fake-2'], body: 'and this' });
+    await tick();
+    expect(reasons(h)).toEqual(['unsent-notice']);
+    await dismiss(h);
+    await tick();
+    expect(reasons(h)).toEqual([]);
+  });
+
+  it.each([
+    ['normal', []],
+    ['urgent', ['unread-after-renotice']],
+  ])('dismisses a %s message an agent did not read only if it is news', async (priority, left) => {
+    const { h, one } = await inbox();
+    h.spawn('s2');
+    h.output('s2', 'fake❯ ');
+    h.echo.add('s2');
+    h.clock.t += 60_000;
+    await one.call('send_message', { to: ['fake-2'], body: 'see', priority });
+    const turn = async () => {
+      h.busy.add('s2');
+      await h.host.tick();
+      h.busy.delete('s2');
+      h.clock.t += 60_000;
+      h.output('s2', '\r\x1b[2Kfake❯ ');
+      await h.host.tick();
+    };
+    await h.host.tick();
+    await turn();
+    await turn();
+    expect(reasons(h)).toEqual(['unread-after-renotice']);
+    await dismiss(h);
+    expect(reasons(h)).toEqual(left);
+  });
+
+  it('tells the items which message to you is urgent and who sent it', async () => {
+    const { h, one, two, send } = await inbox();
+    await send(one, 'plain');
+    await send(two, 'urgent', { priority: 'urgent' });
+    const items = h.host.uiState().attention;
+    expect(items.map((i) => [i.urgent, i.senders])).toEqual(
+      expect.arrayContaining([
+        [false, ['s1']],
+        [true, ['s2']],
+      ]),
+    );
+  });
+
+  it('hands a seen finish to attention', async () => {
+    const { h } = await inbox();
+    await say(h, { type: 'attention:seen', episodes: [{ sessionId: 's1', episode: 4 }] });
+    expect(h.seenCalls).toEqual([['s1', 4]]);
+  });
+
+  const quiet = (h: Harness, target: object, until: unknown) =>
+    say(h, { type: 'attention:quiet', target, until });
+  const quieted = (h: Harness) => h.host.uiState().quiet;
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it('mutes, snoozes and ends it, and refuses an unknown target or more than a day', async () => {
+    const { h, one, send } = await inbox();
+    await send(one, 'plain');
+    const threadId = h.host.uiState().threads[0]?.threadId ?? '';
+    expect(quieted(h)).toEqual({ sessions: {}, threads: {} });
+    await quiet(h, { sessionId: 's1' }, 'muted');
+    await quiet(h, { threadId }, h.clock.t + DAY);
+    expect(quieted(h)).toEqual({
+      sessions: { s1: 'muted' },
+      threads: { [threadId]: h.clock.t + DAY },
+    });
+    await quiet(h, { sessionId: 'nobody' }, 'muted');
+    await quiet(h, { threadId: 'nothing' }, 'muted');
+    await quiet(h, { sessionId: 's2' }, h.clock.t + DAY + 1);
+    expect(Object.keys(quieted(h)?.sessions ?? {})).toEqual(['s1']);
+    await quiet(h, { sessionId: 's2' }, h.clock.t);
+    expect(Object.keys(quieted(h)?.sessions ?? {})).toEqual(['s1']);
+    await quiet(h, { sessionId: 's1' }, null);
+    expect(quieted(h)?.sessions).toEqual({});
+  });
+
+  it('keeps what is quiet over a restart, and drops it with its agent', async () => {
+    const { h } = await inbox();
+    await quiet(h, { sessionId: 's1' }, 'muted');
+    await quiet(h, { sessionId: 's2' }, 'muted');
+    await h.host.onSessionDeleted('s2');
+    await h.host.stop();
+    const again = harness({ dir: h.dir });
+    await again.host.start();
+    expect(quieted(again)?.sessions).toEqual({ s1: 'muted' });
+  });
+
+  it('drops the entry of a thread that is gone', async () => {
+    const { h, one, send } = await inbox();
+    await send(one, 'plain');
+    const threadId = h.host.uiState().threads[0]?.threadId ?? '';
+    await quiet(h, { threadId }, 'muted');
+    await h.host.stop();
+    fs.rmSync(path.join(h.dir, 'messages.log'));
+    const again = harness({ dir: h.dir });
+    await again.host.start();
+    expect(quieted(again)?.threads).toEqual({});
+  });
+
+  it('drops the entry of a thread that retention removes while Conduit runs', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { h, one, send } = await inbox({ tickMs: DAY });
+      await send(one, 'plain');
+      const threadId = h.host.uiState().threads[0]?.threadId ?? '';
+      await quiet(h, { threadId }, 'muted');
+      await markAll(h);
+      h.clock.t += 31 * DAY;
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000);
+      await expect.poll(() => quieted(h)?.threads).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['a snoozed', 60_000, []],
+    ['a muted', 'muted', ['s1']],
+  ])('calls about %s agent that got blocked as snooze and mute say', async (_, how, called) => {
+    const { h } = await inbox();
+    await quiet(h, { sessionId: 's1' }, how === 'muted' ? how : h.clock.t + Number(how));
+    h.setNeedsYouFacts([
+      { sessionId: 's1', blocked: 'permission', visible: false, resumeIssue: null },
+    ]);
+    await expect.poll(() => h.host.uiState().requests.open.length).toBe(1);
+    expect(h.requestEdges).toEqual(called);
+  });
+
+  const blocked = (h: Harness) =>
+    h.setNeedsYouFacts([
+      { sessionId: 's1', blocked: 'permission', visible: false, resumeIssue: null },
+    ]);
+
+  it('calls once, when the snooze ends, about a need that started during it', async () => {
+    const { h } = await inbox({ manualTimers: true });
+    await quiet(h, { sessionId: 's1' }, h.clock.t + 60_000);
+    blocked(h);
+    await expect.poll(() => h.host.uiState().requests.open.length).toBe(1);
+    h.advance(61_000);
+    expect(h.requestEdges).toEqual(['s1']);
+    h.advance(61_000);
+    expect(h.requestEdges).toEqual(['s1']);
+  });
+
+  it('does not call again about a need it called about before the snooze', async () => {
+    const { h } = await inbox({ manualTimers: true });
+    blocked(h);
+    await expect.poll(() => h.host.uiState().requests.open.length).toBe(1);
+    await quiet(h, { sessionId: 's1' }, h.clock.t + 60_000);
+    h.host.silenced('s1');
+    h.advance(61_000);
+    expect(h.requestEdges).toEqual(['s1']);
+  });
+
+  it('calls about a second need that starts within the same snooze', async () => {
+    const { h } = await inbox({ manualTimers: true });
+    const open = () => h.host.uiState().requests.open.length;
+    blocked(h);
+    await expect.poll(open).toBe(1);
+    await quiet(h, { sessionId: 's1' }, h.clock.t + 60_000);
+    h.setNeedsYouFacts([]);
+    await expect.poll(open).toBe(0);
+    blocked(h);
+    await expect.poll(open).toBe(1);
+    h.advance(61_000);
+    expect(h.requestEdges).toEqual(['s1', 's1']);
+  });
+
+  it('does not call when the need is gone by the end of the snooze', async () => {
+    const { h } = await inbox({ manualTimers: true });
+    await quiet(h, { sessionId: 's1' }, h.clock.t + 60_000);
+    blocked(h);
+    await expect.poll(() => h.host.uiState().requests.open.length).toBe(1);
+    h.setNeedsYouFacts([]);
+    await expect.poll(() => h.host.uiState().requests.open.length).toBe(0);
+    h.advance(61_000);
+    expect(h.requestEdges).toEqual([]);
+  });
+
+  it('ends a snooze when its time is over, and tells the windows', async () => {
+    const { h } = await inbox({ manualTimers: true });
+    await quiet(h, { sessionId: 's1' }, h.clock.t + 60_000);
+    const told = () => h.broadcasts.findLast((m) => m.type === 'mcp:state')?.state.quiet?.sessions;
+    await expect.poll(told).toEqual({ s1: h.clock.t + 60_000 });
+    h.advance(60_000);
+    await expect.poll(told).toEqual({});
+    expect(quieted(h)?.sessions).toEqual({});
+  });
+
+  it.each([
+    ['damaged', '{"version":1,"sessions":'],
+    ['oversized', JSON.stringify({ version: 1, sessions: { s1: 'muted' }, pad: 'x'.repeat(3e5) })],
+    ['of a newer version', JSON.stringify({ version: 2, sessions: { s1: 'muted' } })],
+  ])('starts with nothing quiet when the saved file is %s', async (_, text) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiet-'));
+    dirs.push(dir);
+    fs.writeFileSync(path.join(dir, 'quiet.json'), text);
+    const h = harness({ dir });
+    await h.host.start();
+    expect(quieted(h)).toEqual({ sessions: {}, threads: {} });
+  });
+
+  it('keeps the good entries of a saved file beside a damaged one', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiet-'));
+    dirs.push(dir);
+    fs.writeFileSync(
+      path.join(dir, 'quiet.json'),
+      JSON.stringify({ version: 1, sessions: { s1: 'muted', s2: { until: 1 } }, threads: 7 }),
+    );
+    const h = harness({ dir });
+    await h.host.start();
+    expect(quieted(h)).toEqual({ sessions: { s1: 'muted' }, threads: {} });
+  });
+
+  it('logs how many, never which', async () => {
+    const lines: unknown[] = [];
+    const record = (...args: unknown[]) => lines.push(args);
+    const log = { debug: record, info: record, warn: record, error: record };
+    const { h, one, send } = await inbox({ log });
+    await send(one, 'plain');
+    lines.length = 0;
+    const { ids } = await markAll(h);
+    await say(h, { type: 'attention:seen', episodes: [{ sessionId: 's1', episode: 1 }] });
+    await say(h, { type: 'mcp:dismissItems', itemIds: ['unsent-notice:fake-1:'] });
+    await quiet(h, { sessionId: 's1' }, 'muted');
+    const written = JSON.stringify(lines);
+    expect(written).toContain('"count":1');
+    for (const secret of [...ids, '"s1"', 'fake-1']) expect(written).not.toContain(secret);
   });
 });

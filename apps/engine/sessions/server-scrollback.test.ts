@@ -482,3 +482,62 @@ describe('ServerScrollback', () => {
     expect(onDisk('a')).toEqual([{ data: 'new-latest', geometry: SIZE }]);
   });
 });
+
+describe('reading a ring that is only on disk, as a search does', () => {
+  function saved() {
+    const before = make();
+    before.append('a', 'history', SIZE);
+    before.flushPending();
+    const read = vi.fn((name: string) => disk.get(name));
+    const write = vi.fn((name: string, blob: string) => void disk.set(name, blob));
+    return { s: make({ read, write }), read, write };
+  }
+
+  it('reads the file only when the lines are asked for, and keeps and writes nothing', async () => {
+    const { s, read, write } = saved();
+    const first = s.read('a');
+    expect(read).not.toHaveBeenCalled();
+    expect(first?.segments()).toEqual([{ data: 'history', geometry: SIZE }]);
+    expect(s.read('a')?.version).toBe(first?.version);
+    expect(read).toHaveBeenCalledTimes(1);
+    vi.runAllTimers();
+    await s.flushPending();
+    expect(write).not.toHaveBeenCalled();
+    // Nothing was kept: the next one asks the disk again.
+    s.read('a')?.segments();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens and saves the session afterwards as before', () => {
+    const { s } = saved();
+    s.read('a')?.segments();
+    expect(s.replayForView('a')?.data).toContain('history');
+    expect(s.read('a')?.version).not.toContain('file');
+    s.append('a', ' more', SIZE);
+    vi.runAllTimers();
+    expect(onDisk('a')).toEqual([{ data: 'history more', geometry: SIZE }]);
+  });
+});
+
+describe('a saved file that names no launch', () => {
+  it('counts for no launch, also after this run has saved it again', async () => {
+    const data = 'old';
+    disk.set(
+      scrollbackFileName('a'),
+      serializeScrollback({ version: 2, sessionId: 'a', segments: [{ data }], beforeLaunch: 0 }),
+    );
+    const s = make();
+    const text = (from: ServerScrollback) =>
+      from
+        .read('a', 'launch', 1)
+        ?.segments()
+        .map((segment) => segment.data)
+        .join('');
+    expect(text(s)).toBe('');
+    s.append('a', 'live', SIZE);
+    expect(text(s)).toBe('live');
+    await s.flushPending();
+    expect(disk.get(scrollbackFileName('a'))).not.toContain('launchGeneration');
+    expect(text(make())).toBe('');
+  });
+});

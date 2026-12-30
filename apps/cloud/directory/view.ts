@@ -143,7 +143,8 @@ export function view(ctx: CloudContext, me: string): Directory {
     visible.add(device.owner);
     sessions.push({
       ...entry,
-      ...(access !== 'view' && asks && { asks }),
+      // A 0 is passed on: it says that nothing is asked of the owner.
+      ...(access !== 'view' && asks !== undefined && { asks }),
       machine,
       space,
       access,

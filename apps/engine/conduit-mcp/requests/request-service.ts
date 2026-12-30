@@ -110,6 +110,8 @@ export interface RequestService {
     act: (id: string, again: boolean) => Promise<boolean>,
   ): void;
   onQuestions(unread: readonly QuestionMessage[]): void;
+  /** Answered, or said to be no question. Until then reading its message would close it. */
+  questionSettled(messageId: string): boolean;
   tools: {
     requestInput(
       caller: Caller,
@@ -790,6 +792,8 @@ export function createRequestService(deps: RequestServiceDeps): RequestService {
         }
       }
     },
+
+    questionSettled: (messageId) => handledQuestions().has(messageId),
 
     onQuestions(unread) {
       const open = queue.open().filter((r) => r.messageId === null || !replying.has(r.messageId));

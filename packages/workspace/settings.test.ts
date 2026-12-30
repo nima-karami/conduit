@@ -136,24 +136,22 @@ describe('settings persistence', () => {
     expect(bad.osAttention).toBe(true);
   });
 
-  it('defaults autoRelaunchStale to false (T1B)', () => {
-    expect(DEFAULT_SETTINGS.autoRelaunchStale).toBe(false);
-    // missing from persisted payload -> default off (safe: never auto-relaunch without opt-in)
+  it('defaults autoRelaunchStale to true', () => {
+    expect(DEFAULT_SETTINGS.autoRelaunchStale).toBe(true);
     expect(restoreSettings(JSON.stringify({ version: 1, settings: {} })).autoRelaunchStale).toBe(
-      false,
+      true,
     );
   });
 
-  it('round-trips autoRelaunchStale=true and validates as boolean (T1B)', () => {
-    const on = restoreSettings(
-      JSON.stringify({ version: 1, settings: { autoRelaunchStale: true } }),
+  it('round-trips autoRelaunchStale=false and validates as boolean', () => {
+    const off = restoreSettings(
+      JSON.stringify({ version: 1, settings: { autoRelaunchStale: false } }),
     );
-    expect(on.autoRelaunchStale).toBe(true);
-    // non-boolean -> default false
+    expect(off.autoRelaunchStale).toBe(false);
     const bad = restoreSettings(
       JSON.stringify({ version: 1, settings: { autoRelaunchStale: 'yes' } }),
     );
-    expect(bad.autoRelaunchStale).toBe(false);
+    expect(bad.autoRelaunchStale).toBe(true);
   });
 
   it('merges partial settings onto defaults and drops unknown keys', () => {

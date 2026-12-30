@@ -20,6 +20,7 @@
     "packages/client/themes/scene-worker.ts",
     "packages/client/motion/gpu-worker.ts",
     "packages/workspace/workbench/content-search-worker.ts",
+    "apps/engine/workbench/find/terminal-lines-worker.ts",
     "tools/build/*.mjs",
     "tools/release/*.mjs",
     "tools/development/*.mjs",

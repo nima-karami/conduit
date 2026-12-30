@@ -38,8 +38,10 @@ import type {
   McpThreadView,
   McpUiAction,
   McpUiState,
+  QuietState,
 } from './conduit-mcp/ui-types';
 import type { ResolveConversationResume } from './contracts/agent-identity';
+import type { MarkMessage } from './contracts/attention';
 import type { FirstPart } from './contracts/download';
 import type { DisplayFacts } from './contracts/frames';
 import type { LibraryUiState } from './contracts/library';
@@ -536,6 +538,10 @@ export type HostToWebview =
       terminalSubmit?: true;
       /** The remote Engine answers `readTree`, and `readDiff` with `maxBytes`. */
       readsAhead?: true;
+      /** The remote Engine answers the call `find`. */
+      finds?: true;
+      /** The remote Engine takes `mcp:markAllRead`, `attention:seen`, `mcp:dismissItems` and `attention:quiet`. */
+      quiets?: true;
       /** The remote Engine takes `asked` with `readFile`, `readDir` and `git:blame`, and says it back. An older one refuses it. */
       readsAsked?: true;
       /** The remote Engine answers `readFile` with `parts`, and serves this many of them at once. */
@@ -746,6 +752,8 @@ export type HostToWebview =
   | { type: 'config:changed'; revs: Partial<Record<ConfigArea, string>> }
   | { type: 'mcp:state'; state: McpUiState }
   | { type: 'mcp:personMessageResult'; requestId: string; result: CallOutcome }
+  /** `ids` are the messages marked read, also where `ok` is false and the others could not be. `more`: older ones are left. */
+  | { type: 'mcp:markAllReadResult'; requestId: number; ok: boolean; ids: string[]; more?: true }
   | { type: 'mcp:requestResult'; requestId: string; result: RequestAnswerResult }
   | {
       type: 'mcp:permissionResult';
@@ -1460,7 +1468,7 @@ export type WebviewToHost =
       command: PersonMessageCommand;
     }
   | { type: 'mcp:thread:get'; requestId: number; threadId: string }
-  | { type: 'mcp:markRead'; messageIds: string[] }
+  | MarkMessage
   | { type: 'mcp:allowMore'; threadId: string }
   | { type: 'mcp:pause'; sessionId: string; paused: boolean }
   | { type: 'mcp:attachment:get'; requestId: number; messageId: string; attachmentId: string }
@@ -1632,6 +1640,8 @@ export type WebviewToHost =
   // The pane's colours and cell size, sent before term:start and on a theme or font change: the
   // server passes them to hc on every attach so it can answer a program's display queries.
   | { type: 'term:facts'; sessionId: string; facts: DisplayFacts }
+  /** The pane was emptied, so Search passes over what was shown until now. Only to an engine that `finds`. */
+  | { type: 'term:cleared'; sessionId: string }
   | { type: 'term:resize'; sessionId: string; cols: number; rows: number; claim?: boolean }
   | { type: 'term:dispose'; sessionId: string }
   | { type: 'term:control'; sessionId: string; command: ControlCommand }
@@ -1682,6 +1692,14 @@ export type WebviewToHost =
   // Multi-window (Slice A): open a new, empty Conduit window. The host owns the window
   // registry; the new window owns no sessions until the user starts one in it.
   | { type: 'win:new' }
+  /** The Dock and the system alerts run in the app, which hears no other machine's state itself. */
+  | {
+      type: 'attention:quietThere';
+      machines: string[];
+      sessions: QuietState['sessions'];
+      /** The ids of the messages on other machines that need the owner, for the Dock's count. */
+      needs: string[];
+    }
   | { type: 'menu:state'; state: MenuState }
   // The sender window's sidebar UI changed; the host validates it and persists it with that
   // window's layout entry.

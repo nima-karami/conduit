@@ -3,7 +3,7 @@ import { finishScenario, phase } from '../../harness.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
 import { webAccount } from '../../helpers/web-account.mjs';
 
-const SEARCH = '**/chunks/command-palette-*.js';
+const SEARCH = '**/chunks/search-bar-*.js';
 const NEW_AGENT = '**/chunks/new-session-modal-*.js';
 
 let code = 0;
@@ -45,6 +45,8 @@ try {
     assert.equal(await hasFocus(field), true, 'search has the focus');
     await page.keyboard.type('lib');
     assert.equal(await field.inputValue(), 'lib');
+    // The first Escape empties the field, the second closes.
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await field.waitFor({ state: 'detached' });
     await library.focus();

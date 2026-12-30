@@ -237,6 +237,14 @@ describe('terminal counts', () => {
       expect(await after(steps, true)).toEqual(await after(steps, false));
   });
 
+  it('takes the size of a terminal itself', () => {
+    const term = open({ cols: 5, rows: 3, scrollback: 0 });
+    const counts = createCountCap({ cols: 5, rows: 3, scrollback: 0 });
+    term.resize(5, 9);
+    counts.resize(term);
+    expect(counts.cap(`${CSI}8M`).join('')).toBe(`${CSI}8M`);
+  });
+
   it('cuts long text without a sequence', () => {
     const data = 'line\n'.repeat(5000);
     const pieces = capCounts(data, SIZE);

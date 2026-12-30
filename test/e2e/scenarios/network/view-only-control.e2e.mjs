@@ -56,16 +56,21 @@ async function requestControl({ page, guest, cloud, owner, local, directory }) {
           await sam.getByText('Asked', { exact: true }).waitFor();
           for (const tab of [browser, second]) {
             await tab.getByRole('button', { name: /^Needs you, 1$/i }).click();
-            await tab.getByText(`Sam requests Control for ${title}.`, { exact: true }).waitFor();
+            await tab
+              .getByRole('button', { name: `Sam, Asks to type in ${title}`, exact: true })
+              .waitFor();
           }
           phase('Allow requires the Control warning and settles the request in both tabs');
+          await browser
+            .getByRole('button', { name: `Sam, Asks to type in ${title}`, exact: true })
+            .click();
           await browser.getByRole('button', { name: 'Allow', exact: true }).click();
           await browser
             .getByRole('alertdialog')
             .getByRole('button', { name: /^Give control$/i })
             .click();
           await second
-            .getByText(`Sam requests Control for ${title}.`, { exact: true })
+            .getByRole('button', { name: `Sam, Asks to type in ${title}`, exact: true })
             .waitFor({ state: 'detached' });
           await sam.getByText(/allowed your access request/).waitFor();
           await eye.waitFor({ state: 'detached' });

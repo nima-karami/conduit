@@ -30,6 +30,7 @@ import { THEMES as REGISTRY } from '../../../packages/workspace/themes/registry.
 import { evaluateMain } from '../main-process-patch.mjs';
 import { EXIT_NOT_RUN } from '../platform.mjs';
 import { ensureFixtureRepo } from './fixture-repo.mjs';
+import { captureSettings, SETTINGS_SCENES } from './settings-scenes.mjs';
 import { LOADING_SCENES, selectMacAppScenes, selectScenes } from './shoot-selection.mjs';
 
 // Some imported scenarios use launchApp's inherited environment.
@@ -206,7 +207,7 @@ async function captureLibrary(ctx, scene) {
   } else if (scene === 'settings-mcp-roles-library') {
     await button('Choose who reads it').click();
     await library.getByRole('checkbox', { name: 'Worker', exact: true }).check();
-    await settings.getByRole('button', { name: 'MCP', exact: true }).click();
+    await settings.getByRole('button', { name: 'Permissions', exact: true }).click();
     await settings.getByRole('tab', { name: 'Roles', exact: true }).click();
     const drawer = settings.getByRole('complementary', { name: 'Worker', exact: true });
     if (!(await drawer.isVisible())) await settings.getByRole('row', { name: /^Worker/ }).click();
@@ -264,7 +265,104 @@ async function shootAllConstructs({ page, open, shot, nap }, name, fraction) {
   await shot(name);
 }
 
+async function captureAttention(
+  { app, page, shot, dismiss, sessionId },
+  name,
+  { history, read, messages } = {},
+) {
+  await dismiss();
+  const thread = (threadId, subject, firstLine, minutes, unreadForYou, urgent = false) => ({
+    threadId,
+    subject,
+    firstLine,
+    participants: ['you', 'claude-1'],
+    lastAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+    unreadForYou,
+    unreadFor: unreadForYou ? ['you'] : [],
+    messageCount: 1,
+    paused: false,
+    topPriority: urgent ? 'urgent' : 'normal',
+  });
+  const threads = [
+    thread('approval', 'Fix login redirect', 'Publish the catalogue?', 5, true, true),
+    thread('auth', 'Check auth regressions', 'All redirect tests pass', 11, !read),
+    thread('search', 'Try the new search index', 'The index is ready', 26, !read),
+    thread('prune', 'Prune old previews', 'Finished', 180, false),
+  ];
+  const attention = threads
+    .filter((t) => t.unreadForYou)
+    .map((t) => ({
+      id: `message-to-you:you:${t.threadId}`,
+      reason: 'message-to-you',
+      handle: 'claude-1',
+      sessionId: null,
+      threadId: t.threadId,
+      messageId: null,
+      at: t.lastAt,
+      urgent: t.topPriority === 'urgent',
+      senders: [sessionId],
+    }));
+  await evaluateMain(
+    app,
+    ({ BrowserWindow }, state) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('to-webview', { type: 'mcp:state', state });
+    },
+    {
+      enabled: true,
+      sessions: {
+        [sessionId]: {
+          handle: 'claude-1',
+          unread: 0,
+          urgent: 0,
+          paused: false,
+          unavailable: null,
+          connected: true,
+          gate: null,
+        },
+      },
+      native: {},
+      notConnected: {},
+      threads,
+      attention,
+      requests: { open: [], ended: [] },
+      quiet: { sessions: {}, threads: {} },
+      awaitingApproval: [],
+      switchable: [],
+      youUnread: attention.length,
+      youUrgent: 1,
+      youUnreadByThread: [],
+      waitingAsks: 0,
+    },
+  );
+  if (messages) {
+    const { showRightView } = await import('../harness.mjs');
+    await showRightView(page, 'messages');
+    await page.locator('#right-pane .panel-head [role="toolbar"]').waitFor();
+  } else {
+    await page.locator('.needs-bell').click();
+    await page.locator('.needs-dialog .attention-row').first().waitFor();
+    if (history) await page.getByRole('button', { name: 'History', exact: true }).click();
+  }
+  await waitForOpenAnimations(page);
+  await shot(name);
+}
+
 const SCENES = {
+  async 'bell-1'(ctx) {
+    await captureAttention(ctx, 'bell-1');
+  },
+  async 'bell-2'(ctx) {
+    await captureAttention(ctx, 'bell-2', { history: true });
+  },
+  async 'bell-3'(ctx) {
+    await captureAttention(ctx, 'bell-3', { history: true, read: true });
+  },
+  async 'bell-4'(ctx) {
+    await captureAttention(ctx, 'bell-4', { read: true });
+  },
+  async 'messages-panel'(ctx) {
+    await captureAttention(ctx, 'messages-panel', { messages: true });
+  },
   async 'settings-mcp-roles-library'(ctx) {
     await captureLibrary(ctx, 'settings-mcp-roles-library');
   },
@@ -634,33 +732,6 @@ const SCENES = {
   // Overlay scenes dismiss whatever the previous scene left open first: `click` here is a
   // synthetic .click(), which fires no mousedown, so a context menu or modal backdrop never
   // sees the outside-click that would close it and ends up stacked in the next shot.
-  async settings({ page, click, clickText, dismiss, shot, nap }) {
-    await dismiss();
-    await click('.footbtn');
-    await nap(1500);
-    await shot('settings-general');
-    await clickText('.settings__navitem', 'Appearance');
-    await nap(1500);
-    await shot('settings-appearance');
-    // Sixteen controls in six sections do not fit any window, so the tail of the taxonomy
-    // (Editor & code, Explorer, Session cards) is only evidenced by scrolling to it.
-    await page.evaluate(() => {
-      const pane = document.querySelector('.settings__pane');
-      if (pane) pane.scrollTop = pane.scrollHeight;
-    });
-    await nap(800);
-    await shot('settings-appearance-end');
-    await clickText('.settings__navitem', 'MCP');
-    await nap(1500);
-    await shot('settings-mcp');
-    await clickText('.settings__navitem', 'About');
-    await nap(1000);
-    await shot('settings-about');
-    await clickText('.settings__navitem', 'Release notes');
-    await nap(1500);
-    await shot('settings-release-notes');
-  },
-
   // The app over each background: the scene, or its still picture where there is no GPU.
   async 'background-mist'(ctx) {
     await captureBackground(ctx, 'mist', 'Mist on the ridges');
@@ -746,6 +817,35 @@ const SCENES = {
     await shot('palette');
   },
 
+  async 'search-signs'({ page, dismiss, shot }) {
+    await openSearch(page, dismiss, '');
+    await page.locator('.palette__sign').first().waitFor();
+    await motionAtRest(page, 'the search');
+    await shot('search-signs');
+  },
+
+  async 'search-text'({ page, dismiss, shot, repo }) {
+    await openFixture(page, repo);
+    await openSearch(page, dismiss, '#sidebar');
+    await page
+      .locator('.palette__list .palette__title', { hasText: 'aside className' })
+      .waitFor({ timeout: 15_000 });
+    await motionAtRest(page, 'the search');
+    await shot('search-text');
+  },
+
+  async 'search-terminals'({ page, dismiss, shot, repo }) {
+    const id = await openFixture(page, repo);
+    await waitForShellPrompt(page, id);
+    await typeLine(page, id, 'cat NOTES.md README.md');
+    await openSearch(page, dismiss, '$review');
+    await page
+      .locator('.palette__list .palette__title', { hasText: 'review pane density' })
+      .waitFor({ timeout: 15_000 });
+    await motionAtRest(page, 'the search');
+    await shot('search-terminals');
+  },
+
   /**
    * The session rows of the omni-search, which is the ONLY way between sessions once the
    * Sessions panel is hidden. Runs the `sessions` scene first so the rows are backed by real
@@ -817,6 +917,9 @@ const SCENES = {
       });
       await nap(2500);
       await shot('changes-repos');
+      await showRightView(page, 'files');
+      await nap(1000);
+      await shot('files-attached');
     } finally {
       try {
         rmSync(att, { recursive: true, force: true });
@@ -826,6 +929,12 @@ const SCENES = {
     }
   },
 };
+
+for (const [id, scene] of Object.entries(SETTINGS_SCENES)) {
+  if ('pending' in scene) continue;
+  SCENES[id] = (ctx) =>
+    captureSettings(ctx, id, { openAccountSettings, settingsGone, motionAtRest });
+}
 
 // ── driver ───────────────────────────────────────────────────────────────────
 
@@ -845,6 +954,25 @@ function seedProfile(theme, suppressReleaseNotes = false) {
     );
   }
   return dir;
+}
+
+/** The session made for every scene starts a PowerShell, so on Linux it is not there. */
+async function openFixture(page, repo) {
+  const open = await page.evaluate(
+    (home) => window.__sessions.find((session) => session.home === home)?.id,
+    repo,
+  );
+  return open ?? openSession(page, { path: repo });
+}
+
+async function openSearch(page, dismiss, words) {
+  await dismiss();
+  const input = page.locator('.palette__input');
+  // An earlier scene's words go first, and its bar with them.
+  for (let i = 0; i < 2 && (await input.count()); i++) await input.press('Escape');
+  await page.locator('.topbar .omnibar').click();
+  await input.waitFor();
+  await input.pressSequentially(words);
 }
 
 async function runTheme(theme, sceneNames, repo) {
@@ -1091,6 +1219,8 @@ const {
   runCommand,
   settingsGone,
   showRightView,
+  typeLine,
+  waitForShellPrompt,
 } = harness;
 
 const themes = themeArg === 'all' ? THEMES : themeArg ? [themeArg] : [''];

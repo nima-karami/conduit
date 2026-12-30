@@ -27,6 +27,10 @@ import { refusedStart } from './remote-starts';
 /** A handler says nothing, or that it refused something worth recording. */
 type Handled = Promise<void> | Promise<AuditedRefusal | undefined>;
 type Files = 'owner' | 'filtered';
+/** Part of `hold`, so that a handler that passes `hold` on passes this on too. */
+export type Hold = ((work: Promise<unknown>) => void) & {
+  sessions?: (of: readonly { session: string; action: RemoteAction }[]) => void;
+};
 export interface ChannelHandler {
   /**
    * Returns when its work is done, or gives `hold` the work that goes on: access is watched until all of it has settled,
@@ -34,14 +38,12 @@ export interface ChannelHandler {
    * cancelled has to hold its work. Only what a subscription or stream started goes on without it, until `dispose`.
    * Held work that resolves to false says a subscription was refused, so what it was to replace is still watched.
    *
+   * Before an answer is sent, `hold.sessions` names what it holds something of, when the request did not name it.
+   * Losing one of them then counts as losing the request.
+   *
    * On an rpc channel an answer starts with its `id`. Each id is answered once, and what comes later is dropped.
    */
-  handle(
-    frame: Frame,
-    who: Principal,
-    files: Files,
-    hold: (work: Promise<unknown>) => void,
-  ): Handled;
+  handle(frame: Frame, who: Principal, files: Files, hold: Hold): Handled;
   restrict(): void;
   /** This call lost its access. Nobody reads its answer any more, so its work ends. */
   cancel?(id: string): void;
@@ -411,14 +413,24 @@ export function acceptChannel(deps: Deps, from: DeviceCertificate, channel: Acce
     if (id !== undefined) unanswered.set(id, request);
     let handled!: Handled;
     let finished!: Promise<void>;
+    const hold: Hold = (work) => {
+      // It is awaited only after `handle` returns, and may fail before that.
+      work.catch(() => {});
+      if (ended) return;
+      if (!running.has(request)) throw Error('Work must be held before the request ends');
+      held.push(work);
+    };
+    hold.sessions = (of) => {
+      for (const { session, action } of of) {
+        const resource: Resource = { kind: 'session', machine: deps.machine, session };
+        const result = deps.access.decide(who, action, resource);
+        // Lost while the answer was made: the same end as losing it while the answer waits.
+        if (!result.ok) return channel.close('stale');
+        request.guards.push({ who, action, resource, files: result.files });
+      }
+    };
     function start() {
-      handled = target.handle(frame, who, files, (work) => {
-        // It is awaited only after `handle` returns, and may fail before that.
-        work.catch(() => {});
-        if (ended) return;
-        if (!running.has(request)) throw Error('Work must be held before the request ends');
-        held.push(work);
-      });
+      handled = target.handle(frame, who, files, hold);
       finished = (async () => {
         try {
           const refusal = await handled;

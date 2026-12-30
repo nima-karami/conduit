@@ -107,6 +107,11 @@ export function createWindowProject(deps: WindowProjectDeps) {
         request(() => git.calls.gitAction(arg)),
     },
     post: (message: unknown) => request(() => post(message)),
+    /** What a search over all sessions needs of the folders: their listings, after their repos are known. */
+    find: {
+      ready: (ids: string[]) => request(() => search.waitForFirstRepos(ids)),
+      listing: (root: string) => request(() => search.listing(root)),
+    },
     show(ids: string[]) {
       request(() => {
         changes.show(ids);

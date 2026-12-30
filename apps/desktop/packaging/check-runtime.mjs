@@ -22,6 +22,7 @@ export default async function checkRuntime(context) {
     'out/server/supervise.js',
     'out/server/folder-process.js',
     'out/server/content-search-worker.js',
+    'out/server/terminal-lines-worker.js',
     'out/server/search-worker.js',
     'apps/engine/resources/conduit-mcp/conduit-mcp-shim.cjs',
     'THIRD_PARTY_NOTICES.txt',

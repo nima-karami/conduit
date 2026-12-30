@@ -98,6 +98,8 @@ async function appBar(page, local, remote) {
   await page.keyboard.press('Control+`');
   await page.keyboard.press('Control+Shift+P');
   await input.waitFor();
+  // The first Escape takes the commands sign away, the second closes.
+  await pressEscape(page);
   await pressEscape(page);
   await input.waitFor({ state: 'hidden' });
 }

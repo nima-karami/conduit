@@ -20,6 +20,7 @@ import {
   closeApp,
   finishScenario,
   launchElectron,
+  leaveLostSessionsStopped,
   makeLog,
   profileDir,
   REPO,
@@ -37,6 +38,7 @@ const log = makeLog('durability');
 
 // Use a SHARED user-data dir across both launches so sessions persist.
 const userDataDir = profileDir('dur');
+leaveLostSessionsStopped(userDataDir);
 const require = createRequire(import.meta.url);
 const electronPath = require('electron');
 

@@ -1,4 +1,5 @@
-import { projectNeedsYou } from '@conduit/workspace/attention';
+import { needsThere, needYouEntries, projectNeedsYou } from '@conduit/workspace/attention';
+import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { quitConfirmCopy } from '@conduit/workspace/quit-guard';
 import { trayCounts } from '@conduit/workspace/tray-counts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -144,6 +145,53 @@ describe('needs counts', () => {
     settle();
     expect(published).toEqual([STARTING]);
   });
+});
+
+it('counts an agent that waits on an approval and is blocked too only once', () => {
+  const { counts, published, settle, snapshot } = setup();
+  snapshot();
+  const blocked = { id: 'a', status: 'running', attentionReason: 'blocked' } as const;
+  counts.sessions([blocked]);
+  counts.needs({ ...quiet, waitingAsks: 1, awaitingApproval: ['a'] });
+  settle();
+  expect(published.at(-1)?.needsYou).toBe(1);
+});
+
+it('counts the messages on other machines that the window says need you, as the bell does', () => {
+  const { counts, published, settle, snapshot } = setup();
+  snapshot();
+  const item = (id: string, urgent: boolean) => ({
+    id,
+    reason: urgent ? ('message-to-you' as const) : ('unsent-notice' as const),
+    handle: 'worker',
+    sessionId: null,
+    threadId: null,
+    messageId: null,
+    at: '',
+    urgent,
+  });
+  const there = [
+    item(qualify('00000000-0000-4000-8000-00000000000b', 'urgent'), true),
+    {
+      ...item(qualify('00000000-0000-4000-8000-00000000000b', 'paused'), false),
+      reason: 'thread-paused' as const,
+    },
+    item(qualify('00000000-0000-4000-8000-00000000000b', 'news'), false),
+  ];
+  const rows = needYouEntries([waiting], [item('here', true), ...there], new Map(), 0);
+  const bell = projectNeedsYou({
+    requests: [],
+    requestSession: () => null,
+    accessCount: 0,
+    approvals: [],
+    messages: rows.filter((r) => r.kind === 'message'),
+    agents: [{ sessionId: 'b' }],
+  }).count;
+  counts.needs({ ...quiet, attention: [item('here', true)] });
+  counts.messagesThere(needsThere(there, undefined, new Map(), 0));
+  settle();
+  expect(published.at(-1)?.needsYou).toBe(bell);
+  expect(bell).toBe(4);
 });
 
 it('counts access requests and Library reviews independently', () => {
