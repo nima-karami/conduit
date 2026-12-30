@@ -6,6 +6,8 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+## [0.86.0] — 2026-12-30
+
 ### Added
 
 - Four more animated backgrounds: Mist on the ridges, Night dunes, Star trails and Paper lantern. Choose one in **Settings > Appearance > Background**, each in its own colours.
