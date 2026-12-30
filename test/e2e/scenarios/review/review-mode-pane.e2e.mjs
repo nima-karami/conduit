@@ -116,7 +116,7 @@ runScenario('review-mode-pane', async ({ app, page, log }) => {
   // ── B2: hovering a navigator row reveals its Stage action; staging moves it to Staged ─────
   const firstNavRow = page.locator('.rightpane .review__navrow').first();
   await firstNavRow.hover();
-  const stageBtn = firstNavRow.locator('.change__action', { hasText: 'Stage' });
+  const stageBtn = firstNavRow.locator('.change__action[aria-label="Stage this file"]');
   const rowActions = firstNavRow.locator('.change__row-actions');
   // The reveal is a 0.1s opacity transition — poll for the settled value, not the first frame.
   const revealedOpacity = await rowActions

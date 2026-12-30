@@ -7,7 +7,14 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, openSession, runScenario, showRightView, waitForRepoGit } from '../../harness.mjs';
+import {
+  assert,
+  openSession,
+  refreshChanges,
+  runScenario,
+  showRightView,
+  waitForRepoGit,
+} from '../../harness.mjs';
 import {
   changeRow,
   commitBase,
@@ -54,7 +61,10 @@ function compareActive([wanted, detail]) {
     const head = el.closest('.repo-head__list')?.previousElementSibling;
     return {
       file: el.querySelector('.change__file')?.textContent ?? null,
-      section: sec?.querySelector('span')?.textContent ?? 'Changes',
+      section: (sec?.querySelector('.changes__sectionname')?.textContent ?? 'Changes').replace(
+        'Not staged',
+        'Changes',
+      ),
       repo: head?.querySelector('.repo-head__name')?.textContent ?? null,
       cls: el.classList.contains('change') && el.classList.contains('change--active'),
     };
@@ -161,10 +171,6 @@ async function waitInView(page, what) {
       () => false,
     );
   assert(ok, `${what}: the active row is not inside the Changes scroller's visible rect`);
-}
-
-async function refreshChanges(page) {
-  await page.locator('.changes__refresh').click();
 }
 
 runScenario('changes-active-highlight', async ({ page, log }) => {
@@ -333,7 +339,7 @@ runScenario('changes-active-highlight', async ({ page, log }) => {
   );
   log('collapsed repo: no highlight, stays collapsed ✓');
 
-  await page.locator('.changes__kebab').click();
+  await page.locator('.changes__filter').click();
   await page.getByRole('menuitemradio', { name: 'Active repo' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.repo-head').length === 1, null, {
     timeout: 8000,

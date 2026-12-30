@@ -161,6 +161,8 @@ export interface FilesViewProps {
   /** Record a successful fs op into the app-level undo stack. */
   recordFsOp?: (op: FsOp) => void;
   searchScope?: SearchScopeModel;
+  /** A folder's branch control; nothing where it is no repository. */
+  branchOf?: (section: FolderSectionModel) => React.ReactNode;
 }
 
 export function FilesView({
@@ -189,6 +191,7 @@ export function FilesView({
   onSearchClose,
   recordFsOp,
   searchScope,
+  branchOf,
 }: FilesViewProps) {
   const present = sections.filter((s) => !s.missing);
   const presentRef = useRef(present);
@@ -603,6 +606,7 @@ export function FilesView({
     announce,
     scrollTo,
     menuButton,
+    branchOf,
     closeMenu: () => setMenu(null),
     openFolderMenu(section, at, first) {
       const items = buildFolderMenuItems(

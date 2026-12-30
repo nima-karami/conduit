@@ -91,15 +91,12 @@ afterEach(async () => {
 });
 
 describe('ChangesView tree metrics', () => {
-  it('change rows lead with a row spacer', async () => {
+  it('change rows lead with their icon, in the column of the heading’s chevron', async () => {
     await render('all', new Set<string>());
     const rows = [...host.querySelectorAll('.change')];
     expect(rows.length).toBe(2);
     for (const row of rows) {
-      const first = row.firstElementChild;
-      expect(first?.classList.contains('treechev-spacer')).toBe(true);
-      expect(first?.classList.contains('treechev-spacer--head')).toBe(false);
-      expect(first?.nextElementSibling?.classList.contains('change__icon')).toBe(true);
+      expect(row.firstElementChild?.classList.contains('change__icon')).toBe(true);
     }
   });
 });

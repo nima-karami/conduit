@@ -103,8 +103,8 @@ const toggleSel = (label, tab) =>
     : `.repo-head[aria-label^="${label},"] .repo-head__chev`;
 
 async function pickView(page, label) {
-  await page.click('.changes__kebab');
-  await page.locator('.ctxmenu__item', { hasText: label }).click();
+  await page.click('.changes__filter');
+  await page.locator('.ctxmenu:not([data-farewell]) .ctxmenu__item', { hasText: label }).click();
   await sleep(300);
 }
 
@@ -183,29 +183,29 @@ async function runTheme(theme) {
     // AC1
     const ac1 = await page.evaluate(() =>
       [...document.querySelectorAll('.files__bar')].map((b) => {
-        const first = b.firstElementChild;
+        const first = b.querySelector(':scope > :not(.level-water)');
         return {
           isCollapse: first?.matches('button.files__collapse') ?? false,
           chevLeft: first?.getBoundingClientRect().left ?? 0,
-          iconLeft: b.querySelector('.files__root-icon')?.getBoundingClientRect().left ?? 0,
+          nameLeft: b.querySelector('.files__root-name')?.getBoundingClientRect().left ?? 0,
         };
       }),
     );
     assert(ac1.length === 2, t(`two Files bars: ${ac1.length}`));
     for (const b of ac1) {
       assert(b.isCollapse, t('AC1 collapse button is the first child of .files__bar'));
-      assert(b.chevLeft < b.iconLeft, t('AC1 chevron left of the folder glyph'));
+      assert(b.chevLeft < b.nameLeft, t('AC1 chevron left of the folder name'));
     }
 
     // AC2 / AC3 (Files side) / AC6 (Files side)
     const filesChev = await rect(page, '.files__bar .treechev');
-    const filesIcon = await rect(page, '.files__root-icon');
+    const filesName = await rect(page, '.files__root-name');
     const d0 = await depth0(page);
     assert(d0.folderChev && d0.file && d0.fileIcon, t('depth-0 folder and file rows exist'));
     await showTab(page, 'Changes');
     await page.locator('.repo-head .treechev').first().waitFor({ timeout: 15000 });
     const headChev = await rect(page, '.repo-head .treechev');
-    const headGlyphAll = await rect(page, '.repo-head__glyph');
+    const headNameAll = await rect(page, '.repo-head__name');
     assert(
       near(cx(filesChev), cx(headChev)) && near(cx(filesChev), cx(d0.folderChev)),
       t(
@@ -230,22 +230,22 @@ async function runTheme(theme) {
     assert(change.radius === d0.fileRadius, t(`AC6 radius ${change.radius} vs ${d0.fileRadius}`));
     assert(near(change.left, d0.file.left), t(`AC6 left ${change.left} vs ${d0.file.left}`));
     assert(
-      near(change.iconLeft, d0.fileIcon.left),
-      t(`AC6 change icon ${change.iconLeft} vs file icon ${d0.fileIcon.left}`),
+      near(change.iconLeft, d0.folderChev.left),
+      t(`AC6 change icon ${change.iconLeft} vs folder chevron ${d0.folderChev.left}`),
     );
-    // AC3: Active view keeps the glyph column.
+    // AC3: Active view keeps the name column.
     await pickView(page, 'Active repo');
     await page.locator('.repo-head .treechev-spacer--head').first().waitFor({
       state: 'attached',
       timeout: 8000,
     });
-    const headGlyphActive = await rect(page, '.repo-head__glyph');
+    const headNameActive = await rect(page, '.repo-head__picker');
     await pickView(page, 'All repos');
     await page.locator('.repo-head__chev').first().waitFor({ timeout: 8000 });
     assert(
-      near(filesIcon.left, headGlyphAll.left) && near(headGlyphAll.left, headGlyphActive.left),
+      near(filesName.left, headNameAll.left) && near(headNameAll.left, headNameActive.left),
       t(
-        `AC3 glyph x: files ${filesIcon.left} all ${headGlyphAll.left} active ${headGlyphActive.left}`,
+        `AC3 name x: files ${filesName.left} all ${headNameAll.left} active ${headNameActive.left}`,
       ),
     );
 
@@ -355,7 +355,7 @@ async function runTheme(theme) {
         actBox.x + actBox.width <= rowBox.x + rowBox.width + 1,
       t(`AC10 row actions inside the row: ${JSON.stringify([rowBox, actBox])}`),
     );
-    await refUnstaged.locator('.change__action', { hasText: /^Stage$/ }).click();
+    await refUnstaged.locator('.change__action[aria-label="Stage this file"]').click();
     await page.waitForFunction(
       () => {
         const head = [...document.querySelectorAll('.repo-head')].find(
@@ -374,7 +374,7 @@ async function runTheme(theme) {
       { timeout: 15000 },
     );
 
-    // AC12 (geometry) + AC7 narrow tag, on both tabs.
+    // AC12 (geometry), on both tabs.
     const origW = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--right-w'),
     );
@@ -388,14 +388,6 @@ async function runTheme(theme) {
           bad.length === 0,
           t(`AC12 ${tab} @${got}px: chevron overlapped by ${bad.join(', ')}`),
         );
-        if (tab === 'Files' && w === 200) {
-          const tag = page.locator('.files__bar').first().getByText('Home', { exact: true });
-          const box = await tag.boundingBox();
-          assert(
-            (await tag.count()) >= 1 && box && box.width <= 1 && box.height <= 1,
-            t(`AC7 narrow Files tag accessible but clipped: ${JSON.stringify(box)}`),
-          );
-        }
       }
     }
     await page.evaluate((v) => document.documentElement.style.setProperty('--right-w', v), origW);

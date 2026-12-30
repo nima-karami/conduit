@@ -1,9 +1,8 @@
 /**
  * Repo head geometry with a long repo name (engine review r3, r4, r5). The head's first line
- * (chevron, glyph, name, tag, branch chip) never wraps and sits above the sub-path; the chip gives
+ * (chevron, name, branch chip, menu) never wraps and sits above the sub-path; the chip gives
  * up its text before the name ellipsizes, the tag word first; the chip floors at its glyphs, dirty
- * dot and caret, nothing else, with no sliver of squeezed text painting over them; and a tag pill
- * shows only beside an 80px name. Three long-name linked worktrees, so each chip carries the
+ * dot and caret, nothing else, with no sliver of squeezed text painting over them. Three long-name linked worktrees, so each chip carries the
  * worktree and the branch glyph: one on a branch, one detached in a conflicting rebase (REBASING
  * op badge, "detached" tag, SHA), and one attached whose chip keeps its worktree segment. Rendered
  * layout in the real app; a style-only check would not count.
@@ -165,10 +164,6 @@ const measure = (page, headName) =>
       chev: box(head.querySelector('.repo-head__chev')),
       name: box(name),
       nameEllipsized: name.scrollWidth > name.clientWidth,
-      // null once the narrow-head container query has hidden it
-      tag: head.querySelector('.repo-head__tag')?.getClientRects().length
-        ? box(head.querySelector('.repo-head__tag'))
-        : null,
       chip: box(chip),
       glyphs: [...chip.querySelectorAll('.branch-chip__glyph')].map((g) => ({
         ...box(g),
@@ -198,7 +193,7 @@ async function checkHead(page, log, headName, target) {
   );
   const m = await measure(page, headName);
   const at = `${headName}@${Math.round(m.head.width)}px`;
-  const line = [m.chev, m.name, m.chip, ...(m.tag ? [m.tag] : [])];
+  const line = [m.chev, m.name, m.chip];
   assert(
     line.every(Boolean) && m.sub,
     `${at} chevron, name, chip and sub-path all render: ${JSON.stringify(m)}`,
@@ -209,7 +204,7 @@ async function checkHead(page, log, headName, target) {
   const bandBottom = Math.min(...line.map((b) => b.bottom));
   assert(
     bandTop < bandBottom,
-    `${at} chevron, name, tag and chip sit on one line: ${JSON.stringify(line)}`,
+    `${at} chevron, name and chip sit on one line: ${JSON.stringify(line)}`,
   );
   assert(
     m.sub.top >= Math.max(...line.map((b) => b.bottom)) - 0.5,
@@ -221,12 +216,6 @@ async function checkHead(page, log, headName, target) {
   assert(
     !m.nameEllipsized || textRoom <= 0.5,
     `${at} name ellipsized while the chip still shows text ${JSON.stringify(m.texts)}`,
-  );
-
-  // 2b. The repo name wins over the head's tag pill: a shown pill never leaves the name cut short.
-  assert(
-    !m.tag || !m.nameEllipsized || m.name.width >= 79.5,
-    `${at} the tag pill shows while the name is cut to ${m.name.width}px`,
   );
 
   // 3. The tag word goes first: while it shows, no label or op badge is cut.
@@ -352,18 +341,12 @@ runScenario('repo-head-fit', async ({ page, log }) => {
     );
   }
 
-  // The widest pill and the worktree segment: the floor, the band where a threshold taken from
-  // the narrower "Nested" pill showed "Attached" over a name cut below 80px, and the default pane.
-  // Widths are border boxes; the query sees the content box (8px less), so the threshold
-  // (262px content at scale 1) falls between 270 and 272: hidden up to 268, shown from 272.
-  for (const width of [220, 262, 264, 266, 268, 272, 330]) {
+  // The worktree segment, down to the chip's floor.
+  for (const width of [220, 262, 272, 330]) {
     const m = await checkHead(page, log, ATTACHED, width);
     assert(
       m.textBoxes.some((t) => t.cls.includes('branch-chip__sep')),
       `${ATTACHED}: the chip keeps its worktree segment: ${JSON.stringify(m.textBoxes)}`,
     );
-    if (width >= 272) {
-      assert(m.tag, `${ATTACHED}@${width}px: the Attached pill shows above the threshold`);
-    }
   }
 });

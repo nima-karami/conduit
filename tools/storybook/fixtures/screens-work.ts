@@ -24,14 +24,20 @@ export function workHost(
     snapshot?: RepoSnapshot | null;
     mcp?: McpUiState;
     missingHome?: boolean;
+    /** A second folder of the session, a repository too. */
+    attached?: string;
   } = {},
 ): StoryHostSpec {
-  const snapshot = options.snapshot;
+  const { snapshot, attached } = options;
+  const folders = attached ? [demoHome, attached] : [demoHome];
   const delta = (sessionId: string): Extract<HostToWebview, { type: 'repoDelta' }> => ({
     type: 'repoDelta',
     sessionId,
     full: true,
-    repos: snapshot && sessionId === demoActiveSessionId ? { [demoHome]: snapshot } : {},
+    repos:
+      snapshot && sessionId === demoActiveSessionId
+        ? Object.fromEntries(folders.map((folder) => [folder, snapshot]))
+        : {},
   });
   return {
     on: {
@@ -43,11 +49,19 @@ export function workHost(
                 ...session,
                 id: demoActiveSessionId,
                 home: demoHome,
-                roots: [],
+                roots: attached ? [attached] : [],
                 homeMissing: options.missingHome,
-                repos: [{ ...reviewRepo, folder: demoHome, tag: 'home' }],
+                repos: folders.map((folder) => ({
+                  ...reviewRepo,
+                  root: folder,
+                  name: folder.slice(folder.lastIndexOf('/') + 1),
+                  folder,
+                  tag: folder === demoHome ? 'home' : 'attached',
+                })),
                 activeRepoRoot: demoHome,
-                repoGit: { [demoHome]: { kind: 'branch', branch: 'main' } },
+                repoGit: Object.fromEntries(
+                  folders.map((folder) => [folder, { kind: 'branch', branch: 'main' }]),
+                ),
                 mcpHandle: 'orchard-1',
               },
             ],

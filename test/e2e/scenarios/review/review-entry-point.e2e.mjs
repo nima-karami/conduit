@@ -13,7 +13,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, openChangesTab, openReview, openSession, runScenario } from '../../harness.mjs';
+import {
+  assert,
+  openChangesTab,
+  openReview,
+  openSession,
+  refreshChanges,
+  runScenario,
+} from '../../harness.mjs';
 
 function makeRepo(dir) {
   mkdirSync(dir, { recursive: true });
@@ -45,16 +52,16 @@ runScenario('review-entry-point', async ({ page, log }) => {
     .locator('.rightpane .emptystate__title', { hasText: 'No changes' })
     .waitFor({ state: 'visible', timeout: 20000 });
   assert(
-    (await page.locator('.changes__review').count()) === 0,
-    'a clean tree has nothing to review, so no Review button',
+    (await page.locator('.changes__header-count').count()) === 0,
+    'a clean tree counts nothing',
   );
-  log('clean tree: "No changes" and no Review button ✓');
+  log('clean tree: "No changes" ✓');
 
   await openReview(page);
-  await assertReviewEmpty(page, 'the Changes menu');
+  await assertReviewEmpty(page, 'the Changes head');
   await page.locator('.tab--active .tab__close').click();
   await page.locator('.review').first().waitFor({ state: 'detached', timeout: 10000 });
-  log('clean tree: the Changes menu opens Review ✓');
+  log('clean tree: the Review button opens Review ✓');
 
   const tabRow = await page.evaluate(() => {
     const rows = [...document.querySelectorAll('.tabbar-wrap')];
@@ -88,18 +95,18 @@ runScenario('review-entry-point', async ({ page, log }) => {
   log('Changes header: no Compare button ✓');
 
   writeFileSync(join(root, 'f.txt'), 'changed\n');
-  await page.click('.changes__refresh');
+  await refreshChanges(page);
   await page.locator('.changes__header .changes__review').click();
   await page.locator('.review .rcard').first().waitFor({ state: 'visible', timeout: 10000 });
-  log('a change brings the header Review button, which opens the Review tab ✓');
+  log('the head’s Review button opens the Review tab ✓');
 
   // Close Review, collapse the pane, and reach Review by its shortcut alone. App shortcuts are
   // ignored while the terminal has focus, so move focus off it first.
   await page.locator('.tab--active .tab__close').click();
   await page.locator('.review').first().waitFor({ state: 'detached', timeout: 10000 });
   execFileSync('git', ['checkout', '--', 'f.txt'], { cwd: root });
-  await page.click('.changes__refresh');
-  await page.locator('.changes__review').waitFor({ state: 'detached', timeout: 10000 });
+  await refreshChanges(page);
+  await page.locator('.changes__header-count').waitFor({ state: 'detached', timeout: 10000 });
   await page.click('.topbar__logo');
   await page.keyboard.press('Control+Shift+E');
   await page.locator('.rightpane').first().waitFor({ state: 'hidden', timeout: 8000 });

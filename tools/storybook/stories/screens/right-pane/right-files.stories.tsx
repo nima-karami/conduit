@@ -18,6 +18,27 @@ export const Populated = screenStory('right-files/populated', {
   settled: '#right-pane [role="treeitem"][data-path$="README.md"]',
 });
 
+const attached = '/demo/payments-gateway-integration-service';
+
+export const TwoFolders = screenStory('right-files/two-folders', {
+  host: workHost({
+    attached,
+    on: {
+      readDir: ({ path }, emit) =>
+        emit({
+          type: 'dirEntries',
+          path,
+          entries: [
+            { name: 'src', kind: 'dir' },
+            { name: 'README.md', kind: 'file' },
+          ],
+        }),
+    },
+  }),
+  open,
+  settled: `#right-pane [role="treeitem"][data-path="${attached}/README.md"]`,
+});
+
 export const Empty = screenStory('right-files/empty', {
   host: workHost({
     on: { readDir: ({ path }, emit) => emit({ type: 'dirEntries', path, entries: [] }) },

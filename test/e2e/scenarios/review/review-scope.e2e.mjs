@@ -200,13 +200,11 @@ runScenario('review-scope', async ({ page, log }) => {
   await page.locator('.changes__section').first().waitFor({ state: 'visible', timeout: 15000 });
   const sectionReviews = await page.evaluate(() => ({
     sections: document.querySelectorAll('.changes__section').length,
-    controls: document.querySelectorAll(
-      '.changes__section button, .changes__section [role="button"]',
-    ).length,
+    reviews: document.querySelectorAll('.changes__section button[aria-label^="Review "]').length,
   }));
   assert(
-    sectionReviews.sections > 0 && sectionReviews.controls === 0,
-    `the Changes list's section heads carry no review icon: ${JSON.stringify(sectionReviews)}`,
+    sectionReviews.sections > 0 && sectionReviews.reviews === sectionReviews.sections,
+    `each section head offers to review its side: ${JSON.stringify(sectionReviews)}`,
   );
   await openReview(page);
   await page.getByRole('radio', { name: 'Staged', exact: true }).click();

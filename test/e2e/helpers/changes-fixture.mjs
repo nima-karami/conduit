@@ -54,9 +54,11 @@ export const installTabHelpers = (page) =>
         // With nothing staged the one list has no header.
         let cur = 'Changes';
         for (const el of list.querySelectorAll('.changes__section, .change')) {
-          if (el.classList.contains('changes__section'))
-            cur = el.querySelector('span')?.textContent ?? '';
-          else if (cur === sec && el.querySelector('.change__file')?.textContent === f)
+          if (el.classList.contains('changes__section')) {
+            // Callers name the two sides 'Staged' and 'Changes'.
+            const name = el.querySelector('.changes__sectionname')?.textContent ?? '';
+            cur = name === 'Not staged' ? 'Changes' : name;
+          } else if (cur === sec && el.querySelector('.change__file')?.textContent === f)
             return rows.indexOf(el);
         }
         return -1;
