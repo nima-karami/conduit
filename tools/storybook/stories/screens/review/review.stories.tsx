@@ -26,13 +26,7 @@ export const Populated = screenStory('review/populated', {
 
 export const NothingToReview = screenStory('review/nothing-to-review', {
   host: reviewHost('empty'),
-  open: [
-    // A clean tree has no Review button; the shortcut still opens it.
-    async (page) => {
-      await userEvent.click(await within(page).findByRole('button', { name: /^Changes(,|$)/ }));
-      await userEvent.keyboard('{Control>}{Shift>}R{/Shift}{/Control}');
-    },
-  ],
+  open: [openWorkingReview],
   settled: '.review__scroll .emptystate--pane:not([role="status"])',
 });
 

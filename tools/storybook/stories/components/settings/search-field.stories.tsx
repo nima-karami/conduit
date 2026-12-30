@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { fn } from 'storybook/test';
 import {
   SettingsSearchField,
+  SettingsSearchResults,
   useSettingsSearch,
 } from '../../../../../packages/client/settings/settings-search';
 
@@ -21,7 +22,12 @@ function Searching({ words }: { words: string }) {
   );
   const { setQuery } = search;
   useEffect(() => setQuery(words), [words, setQuery]);
-  return <SettingsSearchField search={search} />;
+  return (
+    <>
+      <SettingsSearchField search={search} />
+      <SettingsSearchResults search={search} />
+    </>
+  );
 }
 
 const meta = {

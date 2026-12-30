@@ -9,6 +9,7 @@ import { SettingsPage } from '../../../../../packages/client/settings/settings-p
 import { NetworkStoreContext } from '../../../../../packages/client/shell/seams';
 import { createSignedOutNetwork } from '../../../../../packages/client/shell/signed-out-network';
 import { demoAgents, stateMessage } from '../../../fixtures/base';
+import { mcpBridge } from '../../../fixtures/screens-settings';
 import { shellChangelog } from '../../../fixtures/shell';
 import { atWindowSize } from '../../../fixtures/viewport';
 import type { StoryHostSpec } from '../../../host/story-host';
@@ -160,7 +161,7 @@ export const MessagingOffline: Story = {
   args: { initialTab: 'permissions', serverConnected: false },
   parameters: {
     host: {
-      bridge: { mcpInstall: { status: async () => ({ clis: [] }), act: fn() } },
+      bridge: mcpBridge,
     } satisfies StoryHostSpec,
   },
 };
