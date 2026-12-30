@@ -47,6 +47,7 @@ export type SettingsSearch = ReturnType<typeof useSettingsSearch>;
 const optionId = (search: SettingsSearch, index: number) => `${search.listId}-${index}`;
 
 export function SettingsSearchField({ search }: { search: SettingsSearch }) {
+  const listed = search.hits.length > 0;
   return (
     <div className="settings-search">
       <IconSearch size={14} />
@@ -54,12 +55,10 @@ export function SettingsSearchField({ search }: { search: SettingsSearch }) {
         type="text"
         role="combobox"
         aria-label="Search settings"
-        aria-expanded={search.searching}
-        aria-controls={search.searching ? search.listId : undefined}
+        aria-expanded={listed}
+        aria-controls={listed ? search.listId : undefined}
         aria-autocomplete="list"
-        aria-activedescendant={
-          search.searching && search.hits.length ? optionId(search, search.active) : undefined
-        }
+        aria-activedescendant={listed ? optionId(search, search.active) : undefined}
         placeholder="Search"
         value={search.query}
         onChange={(event) => search.setQuery(event.currentTarget.value)}
@@ -98,45 +97,47 @@ export function SettingsSearchResults({ search }: { search: SettingsSearch }) {
   let index = 0;
   return (
     <>
-      <div
-        id={search.listId}
-        role="listbox"
-        aria-label="Search results"
-        className="settings-results"
-      >
-        {search.groups.map((group) => (
-          // biome-ignore lint/a11y/useSemanticElements: a listbox groups its options by role
-          <div
-            key={group.heading}
-            role="group"
-            aria-labelledby={`${search.listId}-${group.hits[0].page}`}
-            className="setgroup"
-          >
-            <div id={`${search.listId}-${group.hits[0].page}`} className="setgroup__title">
-              {group.heading}
+      {search.hits.length > 0 && (
+        <div
+          id={search.listId}
+          role="listbox"
+          aria-label="Search results"
+          className="settings-results"
+        >
+          {search.groups.map((group) => (
+            // biome-ignore lint/a11y/useSemanticElements: a listbox groups its options by role
+            <div
+              key={group.heading}
+              role="group"
+              aria-labelledby={`${search.listId}-${group.hits[0].page}`}
+              className="setgroup"
+            >
+              <div id={`${search.listId}-${group.hits[0].page}`} className="setgroup__title">
+                {group.heading}
+              </div>
+              {group.hits.map((hit) => {
+                const own = index++;
+                return (
+                  <button
+                    key={`${hit.page}:${hit.name}`}
+                    id={optionId(search, own)}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={own === search.active}
+                    className="settings-results__hit"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onPointerMove={() => search.setActive(own)}
+                    onClick={() => search.pick(hit)}
+                  >
+                    <Marked text={hit.name} query={search.query} />
+                  </button>
+                );
+              })}
             </div>
-            {group.hits.map((hit) => {
-              const own = index++;
-              return (
-                <button
-                  key={`${hit.page}:${hit.name}`}
-                  id={optionId(search, own)}
-                  type="button"
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={own === search.active}
-                  className="settings-results__hit"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onPointerMove={() => search.setActive(own)}
-                  onClick={() => search.pick(hit)}
-                >
-                  <Marked text={hit.name} query={search.query} />
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
       <p className="settools__hint" role="status">
         {search.hits.length ? '' : 'Nothing matches'}
       </p>

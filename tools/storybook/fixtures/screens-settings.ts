@@ -201,7 +201,20 @@ export const libraryBridge = (library: LibraryUiState): StoryHostSpec['bridge'] 
 });
 
 export const mcpBridge: StoryHostSpec['bridge'] = {
-  async config({ op }) {
+  async config(asked) {
+    const { op } = asked;
+    if (op === 'launchers.get')
+      return {
+        ok: true,
+        result: {
+          op: 'launchers',
+          rev: 'demo-launchers',
+          launchers: [{ id: 'cli:claude', kind: 'cli', uses: 0 }],
+          agents: [{ id: 'cli:claude', label: 'Claude Code' }],
+        },
+      };
+    if (op === 'file.get')
+      return { ok: true, result: { op: 'file', file: asked.file, rev: 'demo-file', text: '[]' } };
     if (op === 'sessionRules.get')
       return {
         ok: true,

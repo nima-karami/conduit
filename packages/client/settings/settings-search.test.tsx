@@ -118,3 +118,15 @@ it('moves with the arrow keys and opens with Enter', async () => {
   await key('Enter');
   expect(chosen.mock.calls[0][0].name).toBe(names[1]);
 });
+
+it('names a list of results only while there is one', async () => {
+  const named = () => document.getElementById(field()?.getAttribute('aria-controls') ?? '');
+  await type('scrollback');
+  expect(field()?.getAttribute('aria-expanded')).toBe('true');
+  expect(named()?.getAttribute('role')).toBe('listbox');
+  await type('zebra');
+  expect(field()?.getAttribute('aria-expanded')).toBe('false');
+  expect(field()?.hasAttribute('aria-controls')).toBe(false);
+  expect(document.querySelector('[role="listbox"]')).toBeNull();
+  expect(document.querySelector('[role="status"]')?.textContent).toBe('Nothing matches');
+});

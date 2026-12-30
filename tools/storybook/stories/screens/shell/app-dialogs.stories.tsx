@@ -61,7 +61,7 @@ export const OpenWebPage: Story = {
       await ui.findByRole('button', { name: /Search sessions, agents, files$/ }, DOWNLOADED),
     );
     await userEvent.type(
-      await ui.findByPlaceholderText(/type > for commands/, {}, DOWNLOADED),
+      await ui.findByRole('combobox', { name: 'Search' }, DOWNLOADED),
       '>Open web page',
     );
     await userEvent.keyboard('{Enter}');

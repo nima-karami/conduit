@@ -4,6 +4,7 @@ import { McpSection } from '../../../../../packages/client/agent-setup/mcp-secti
 import { demoSessions } from '../../../fixtures/base';
 import { messagesHost } from '../../../fixtures/messages';
 import { workshopMcp } from '../../../fixtures/permissions';
+import { mcpBridge } from '../../../fixtures/screens-settings';
 import { workshop } from '../../../fixtures/settings-machines';
 
 const meta = {
@@ -32,7 +33,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Roles: Story = { parameters: { host: messagesHost() } };
+export const Roles: Story = {
+  parameters: { host: { ...messagesHost(), bridge: mcpBridge } },
+};
 export const Offline: Story = {
   args: {
     tab: 'agents',
