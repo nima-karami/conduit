@@ -81,7 +81,6 @@ import {
 } from '../workspace/workbench/search-scope';
 import { DRAG_STAY_INSET_PX, pointWellInside } from '../workspace/workbench/window-registry';
 import { activeTarget } from './active-target';
-import type { McpTabId } from './agent-setup/agent-setup-strings';
 import { planCloseFiles, runCloseFiles, useMcpUi } from './agent-setup/mcp-ui';
 import { useAgentRuntime } from './agent-setup/use-agent-runtime';
 import {
@@ -431,17 +430,18 @@ import {
   SidebarTreeProvider,
   stepSidebarUi,
 } from './sessions/sidebar-tree-state';
-import {
-  autoRelaunchTargets,
-  canRelaunch,
-  relaunchableSessionIds,
-  staleSessionIds,
-} from './sessions/stale-sessions';
+import { canRelaunch, relaunchableSessionIds, staleSessionIds } from './sessions/stale-sessions';
 import { useSnooze } from './sessions/use-snooze';
 import { useWithheld } from './sessions/withheld';
 import { useSettings } from './settings/settings';
 import { useSettingsMachines } from './settings/settings-machines';
-import type { SettingsTab } from './settings/settings-page';
+import {
+  PAGE_NAMES,
+  type PermissionsTab,
+  type SettingsPageId,
+  type SettingsSection,
+  settingsPlace,
+} from './settings/settings-route';
 import { nameOf as shareNameOf } from './sharing/access';
 import { useAccessRequests } from './sharing/cloud-values';
 import { createAccessLoss } from './shell/access-loss';
@@ -1050,10 +1050,10 @@ function Workbench() {
     };
   }, [reconnectRereads, openFilePaths]);
   const [palette, setPalette] = useState<{ initialQuery: string } | null>(null);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>();
+  const [settingsTab, setSettingsTab] = useState<SettingsPageId>();
   const [settingsAboutReleaseNotes, setSettingsAboutReleaseNotes] = useState(false);
   const [settingsFocusCli, setSettingsFocusCli] = useState<AgentCli | undefined>(undefined);
-  const [settingsMcpTab, setSettingsMcpTab] = useState<McpTabId>('settings');
+  const [settingsPermissionsTab, setSettingsPermissionsTab] = useState<PermissionsTab>();
   const [settingsAgentKey, setSettingsAgentKey] = useState<string | undefined>(undefined);
   const [settingsSeq, setSettingsSeq] = useState(0);
   const [recentsBySession, setRecentsBySession] = useState<Record<string, RecentDoc[]>>({});
@@ -1729,19 +1729,20 @@ function Workbench() {
 
   const openSettingsAt = useCallback(
     (
-      tab: SettingsTab | undefined,
+      section: SettingsSection | undefined,
       cli?: AgentCli,
       opts?: {
         releaseNotes?: boolean;
-        mcpTab?: McpTabId;
+        tab?: PermissionsTab;
         agentKey?: string;
         machineId?: string;
       },
     ) => {
-      setSettingsTab(tab);
+      const place = settingsPlace(section, opts?.tab);
+      setSettingsTab(place.page);
       setSettingsFocusCli(cli);
       setSettingsAboutReleaseNotes(!!opts?.releaseNotes);
-      setSettingsMcpTab(opts?.mcpTab ?? 'settings');
+      setSettingsPermissionsTab(place.tab);
       setSettingsAgentKey(opts?.agentKey);
       if (opts?.machineId) personAsks(opts.machineId);
       setSettingsMachineId(opts?.machineId);
@@ -1758,14 +1759,14 @@ function Workbench() {
     [],
   );
 
-  /** The Agents page of the machine a session runs on, at that session. */
+  /** Permissions of the machine a session runs on, at that agent. */
   const openAgentSettings = (sessionId: string) => {
-    openSettingsAt('mcp', undefined, { mcpTab: 'agents', ...settingsOf(sessionId) });
+    openSettingsAt('permissions', undefined, { tab: 'agents', ...settingsOf(sessionId) });
   };
 
   /** Conduit is set up per machine, so for an agent it opens on the one that agent runs on. */
   const openSetUp = (cli: AgentCli | undefined, sessionId: string) => {
-    openSettingsAt('mcp', cli, { machineId: settingsOf(sessionId).machineId });
+    openSettingsAt('agents', cli, { machineId: settingsOf(sessionId).machineId });
   };
 
   const [activityScope, setActivityScope] = useState<ActivityScope>({});
@@ -1779,7 +1780,7 @@ function Workbench() {
     (scope: ActivityScope = {}) => {
       setActivityScope(scope);
       const machineId = scope.sessionId && settingsOf(scope.sessionId).machineId;
-      openSettingsAt('mcp', undefined, { mcpTab: 'activity', machineId });
+      openSettingsAt('permissions', undefined, { tab: 'activity', machineId });
     },
     [openSettingsAt],
   );
@@ -1841,24 +1842,6 @@ function Workbench() {
     for (const s of added) suppressed.delete(s.id);
     if (pick) setActiveId(pick);
   }, [sessions, settings.autoSwitchSession]);
-
-  // Auto-relaunch stale sessions on the first state that carries the server's sessions (T1B).
-  // A ref guards against re-firing on every subsequent state broadcast. Only fires
-  // when the setting is ON; default is OFF so no behavior change for existing users.
-  const autoRelaunchDoneRef = useRef(false);
-  useEffect(() => {
-    if (autoRelaunchDoneRef.current) return;
-    if (!state) return;
-    const targets = autoRelaunchTargets(
-      { sessionsLoaded: state.sessionsLoaded, sessions },
-      settings.autoRelaunchStale,
-    );
-    if (!targets) return;
-    autoRelaunchDoneRef.current = true;
-    for (const id of targets) {
-      post({ type: 'relaunch', id });
-    }
-  }, [state, sessions, settings.autoRelaunchStale]);
 
   // When a session's PTY exits on its own (e.g. the user typed `exit`), close plain
   // shells automatically — warning first if the session owns open editor tabs. Agent
@@ -6693,47 +6676,49 @@ function Workbench() {
             ),
       });
     }
+    const settingsCommand = (
+      page: SettingsPageId,
+      keywords: string[],
+      rest?: Partial<PaletteEntry>,
+    ): PaletteEntry => ({
+      id: `set:${page}`,
+      title: `Open Settings: ${PAGE_NAMES[page]}`,
+      keywords,
+      group: 'Settings',
+      icon: <IconSettings size={14} />,
+      run: () => openSettingsAt(page),
+      ...rest,
+    });
     const settingsCmds: PaletteEntry[] = [
-      {
-        id: 'set:general',
-        title: 'Open Settings: General',
-        keywords: ['preferences', 'options'],
-        group: 'Settings',
-        icon: <IconSettings size={14} />,
+      settingsCommand('general', ['preferences', 'options'], {
         combo: comboFor('openSettings'),
         run: () => openSettingsAt(undefined),
-      },
-      {
-        id: 'set:library',
-        title: 'Open Settings: Library',
-        keywords: ['collections', 'shared files', 'agent access'],
-        group: 'Settings',
-        icon: <IconSettings size={14} />,
-        run: () => openSettingsAt('library'),
-      },
-      {
-        id: 'set:appearance',
-        title: 'Open Settings: Appearance',
-        keywords: ['theme', 'colors'],
-        group: 'Settings',
-        icon: <IconSettings size={14} />,
-        run: () => openSettingsAt('appearance'),
-      },
-      {
-        id: 'set:shortcuts',
-        title: 'Open Settings: Shortcuts',
-        keywords: ['keybindings', 'hotkeys'],
-        group: 'Settings',
-        icon: <IconSettings size={14} />,
-        run: () => openSettingsAt('shortcuts'),
-      },
+      }),
+      ...(signedIn
+        ? [
+            settingsCommand('account', ['passkey', 'sign in', 'devices']),
+            settingsCommand('network', ['owner', 'members']),
+          ]
+        : []),
+      settingsCommand('library', ['collections', 'shared files', 'agent access']),
+      settingsCommand('appearance', ['theme', 'colors']),
+      ...(windowSize === 'phone' ? [] : [settingsCommand('shortcuts', ['keybindings', 'hotkeys'])]),
+      settingsCommand('about', ['version', 'updates', 'license']),
+      // A browser has no computer of its own, so no machine page until one is picked there.
+      ...(isBrowserShell()
+        ? []
+        : [
+            settingsCommand('machine', ['default terminal', 'scrollback']),
+            settingsCommand('agents', ['launchers', 'usage limits']),
+            settingsCommand('permissions', ['roles', 'grants', 'activity']),
+          ]),
       {
         id: 'set:mcp',
         title: MCP_FIRST.setupCommand,
         keywords: ['mcp', 'claude', 'codex', 'opencode', 'cursor'],
         group: 'Settings',
         icon: <IconSettings size={14} />,
-        run: () => openSettingsAt('mcp'),
+        run: () => openSettingsAt('agents'),
       },
     ];
     const themeCmds: PaletteEntry[] = (THEMES.length > 1 ? THEMES : []).map((t) => ({
@@ -6858,6 +6843,7 @@ function Workbench() {
     update,
     requestKill,
     openSettingsAt,
+    signedIn,
     copyToClipboard,
     showView,
     openReviewTab,
@@ -7354,7 +7340,7 @@ function Workbench() {
                 selectedAgentHandle={selectedAgentHandle}
                 messagesFilterHandle={messagesFilterHandle}
                 onMessagesFilterHandleChange={setMessagesFilterHandle}
-                onOpenSettings={() => openSettingsAt('mcp')}
+                onOpenSettings={() => openSettingsAt('permissions')}
                 onOpenDiff={(repoRoot, rel, diffScope, mode) =>
                   openDiff(joinPath(repoRoot, rel), undefined, { diffScope, mode })
                 }
@@ -7528,7 +7514,7 @@ function Workbench() {
                   editToken={policyForUpgrade.editToken}
                   acknowledge={mcp.acknowledgeMigration}
                   sessions={upgradeSessions}
-                  onReview={() => openSettingsAt('mcp', undefined, { mcpTab: 'agents' })}
+                  onReview={() => openSettingsAt('permissions', undefined, { tab: 'agents' })}
                   onReviewSession={(id) => {
                     if (!permissionsRef.current.hasPermissions(id)) return;
                     openWorkspacePermissions(id);
@@ -7793,7 +7779,7 @@ function Workbench() {
                     phone={windowSize === 'phone'}
                     initialAboutReleaseNotes={settingsAboutReleaseNotes}
                     initialCli={settingsFocusCli}
-                    initialMcpTab={settingsMcpTab}
+                    initialPermissionsTab={settingsPermissionsTab}
                     initialAgentKey={settingsAgentKey}
                     initialMachineId={settingsMachineId}
                     onOpenSessionActivity={openSessionActivity}

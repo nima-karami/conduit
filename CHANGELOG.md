@@ -16,6 +16,8 @@ All notable user-facing changes to Conduit. Format follows
 
 - The bell lists what needs you first, with unread news below it. Turn on History to see read conversations and answered requests. Use Mark all read in the bell or Messages, with five seconds to undo.
 - Messages puts New message and the Unread, Urgent and This agent filters above the list. Open the menu on a row to snooze or mute it where your machine supports it.
+- Settings are sorted anew into **You**, **This app** and the machine you pick, with pages for **Machine**, **Agents** and **Permissions** in place of Agents and launchers, Usage limits and MCP. A search at the top finds a setting, also by its old name, and the Library page is in the list only while you are signed out.
+- After a crash or a restart of the computer, sessions that were running can start again by themselves: Claude Code and Codex continue their conversation, and a terminal opens empty in its folder. They come back one after another, the one on screen first, and wait for you. This is the setting **Relaunch unfinished sessions on startup**. It no longer runs the command of a terminal again, and it also works while Conduit stays open. A session that is lost again within 15 minutes waits until you start it.
 - While a terminal connects, still water in the shape of its lines shows where the output will appear.
 - While a folder or a list of changes loads for the first time, its heading fills with water, and the rows then slide out from under it. While a file opens from another machine, the bar with its name does the same, and says how much of a large picture or PDF has arrived.
 - Large Markdown files open faster: Conduit reads a file once instead of twice.
@@ -31,6 +33,7 @@ All notable user-facing changes to Conduit. Format follows
 - Output of a program can no longer hold up Conduit.
 - Conduit no longer stops when a terminal with long lines is resized.
 - In a browser, Conduit asks to send notifications only when you turn them on in Settings, no longer while the page loads. If the browser refuses, the switch stays off and says so.
+- With **Relaunch unfinished sessions on startup** on, Conduit started every session that wasn't running, also ones that had ended by themselves and all of them after **Quit and stop all agents**. Now only sessions that were running when they were lost start again.
 - The first start on a Mac after installing Conduit no longer stands still while the graphics card prepares the first picture. The start animation waits for the card for up to 0.3 seconds, and Conduit fades in when the card needs longer.
 - When Codex asks a question on a screen of its own, Conduit no longer types new-message notices into the answer.
 - Text you type to an agent on another machine no longer jumps back and forth when that machine is busy or the connection stalls. Letters stay until the agent shows something else, or for 5 seconds if it shows nothing. Before, they disappeared after 0.3 seconds and came back later. In a plain shell on another machine this can still happen.

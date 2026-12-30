@@ -18,7 +18,7 @@ await runScenario(
   async ({ page, log }) => {
     await openAccountSettings(page);
     const settings = page.locator('.settings-page');
-    await settings.getByRole('button', { name: 'MCP', exact: true }).click();
+    await settings.getByRole('button', { name: 'Permissions', exact: true }).click();
     await settings.getByRole('tab', { name: 'Activity', exact: true }).click();
     const activity = page.getByRole('region', { name: 'Permissions Activity' });
     await activity.getByRole('heading', { name: 'Permissions Activity' }).waitFor();

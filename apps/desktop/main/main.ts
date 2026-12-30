@@ -10,6 +10,7 @@ import type { FolderCalls } from '@conduit/protocol/network/folders';
 import { directStopAll, hcClient, startCore, stopCore } from '@conduit/runtime/hc-cli';
 import { supervisorEnv } from '@conduit/runtime/lifecycle/hc-supervisor';
 import { stopAll } from '@conduit/runtime/lifecycle/stop-all';
+import { noteStoppedAll } from '@conduit/runtime/lifecycle/stopped-all';
 import { collectRuntimeGarbage } from '@conduit/runtime/runtime-dir/gc';
 import { CURRENT_SHIM_GENERATION, prepareRuntime } from '@conduit/runtime/runtime-dir/prepare';
 import { sessionTreeParent } from '@conduit/workspace/agent-tree';
@@ -707,12 +708,14 @@ async function stopAllAgentsHeadless(): Promise<void> {
           endpoint: names.serverEndpoint,
           version: aboutInfo.version,
           auth: readServerSecret(userData()) ?? undefined,
-          directFallback: () =>
-            directStopAll(
+          directFallback: () => {
+            noteStoppedAll(userData());
+            return directStopAll(
               hcClient(names, env, (message) => console.warn('hc', message)),
               names,
               () => stopCore(layout.hcExe, env),
-            ),
+            );
+          },
         });
       },
       error: async (message) => dialog.showErrorBox('Conduit', message),

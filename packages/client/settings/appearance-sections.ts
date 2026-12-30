@@ -11,11 +11,6 @@ export type AppearanceControlId =
   | 'fontMono'
   | 'fontSize'
   | 'density'
-  | 'wordWrap'
-  | 'editorMinimap'
-  | 'editorChangeMarkers'
-  | 'autoSave'
-  | 'htmlDefaultView'
   | 'surfaceColor'
   | 'codeOpacity'
   | 'iconPack'
@@ -41,16 +36,8 @@ export const APPEARANCE_SECTIONS: readonly AppearanceSection[] = [
   },
   {
     id: 'editor',
-    title: 'Editor & code',
-    controls: [
-      'wordWrap',
-      'editorMinimap',
-      'editorChangeMarkers',
-      'autoSave',
-      'htmlDefaultView',
-      'surfaceColor',
-      'codeOpacity',
-    ],
+    title: 'Code and terminal background',
+    controls: ['surfaceColor', 'codeOpacity'],
   },
   { id: 'explorer', title: 'Explorer', controls: ['iconPack'] },
   { id: 'sessions', title: 'Session cards', controls: ['sessionCard'] },

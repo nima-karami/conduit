@@ -12,7 +12,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { MenuEntry } from '../components/context-menu';
-import type { SettingsTab } from '../settings/settings-page';
+import type { SettingsSection } from '../settings/settings-route';
 
 export type PhoneTab = 'terminal' | 'files' | 'changes' | 'messages';
 export type PhoneSurface = 'agents' | 'document' | PhoneTab;
@@ -30,7 +30,7 @@ export type Place =
       review?: { network: string; id: string };
     }
   /** Over either view, which stays as it was. */
-  | { view: 'settings'; section: SettingsTab; machine?: string };
+  | { view: 'settings'; section: SettingsSection; machine?: string };
 /** Where a person can be. */
 export type ViewPlace = Exclude<Place, { view: 'settings' }>;
 export type SectionId = Extract<Place, { view: 'dashboard' }>['section'];

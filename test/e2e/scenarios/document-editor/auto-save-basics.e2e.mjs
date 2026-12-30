@@ -38,9 +38,9 @@ import {
   writesTo,
 } from '../../helpers/auto-save-helpers.mjs';
 
-async function openAppearance(page) {
+async function openGeneral(page) {
   await openAccountSettings(page);
-  await page.locator('.settings__navitem', { hasText: 'Appearance' }).first().click();
+  await page.locator('.settings__navitem', { hasText: 'General' }).first().click();
   await page.locator('.selectfield[aria-label="Auto save"]').waitFor({ timeout: 8000 });
 }
 
@@ -54,7 +54,7 @@ async function phaseSettings({ log }) {
   let launched = await launchApp({ userDataDir: udd });
   try {
     let { page } = launched;
-    await openAppearance(page);
+    await openGeneral(page);
     const select = page.locator('.selectfield[aria-label="Auto save"]');
     assert((await select.textContent())?.trim() === 'Off', 'Auto save starts at "Off"');
     assert(
@@ -92,7 +92,7 @@ async function phaseSettings({ log }) {
     await closeApp(launched.app, page);
     launched = await launchApp({ userDataDir: udd });
     page = launched.page;
-    await openAppearance(page);
+    await openGeneral(page);
     assert(
       (await page.locator('.selectfield[aria-label="Auto save"]').textContent())?.trim() ===
         'After delay',

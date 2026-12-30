@@ -23,7 +23,7 @@ import { countNoun } from '@conduit/workspace/menu-selection';
 import { formatComboInline } from '../shortcuts';
 import { MCP_FIRST } from './mcp-first-strings';
 
-const SETTINGS_TOGGLE = 'Let agents message each other and you';
+const SETTINGS_TOGGLE = 'Conduit tools for agents';
 
 // What the user types; the restart hint names it.
 const CLI_COMMAND: Record<AgentCli, string> = {
@@ -90,10 +90,11 @@ export const MCP_STR = {
       canDo: (who: string) => `What ${who} can do`,
       closeDrawer: 'Close',
       closeGlyph: '✕',
-      openInAgents: 'Open in MCP › Agents',
+      openInAgents: 'Open in Permissions › Agents',
       nativeRecovery: {
-        policyUnavailable: 'Open MCP › Agents to inspect and retry the permissions store.',
-        saveFailed: 'Open MCP › Agents to inspect the permissions store, then retry the launch.',
+        policyUnavailable: 'Open Permissions › Agents to inspect and retry the permissions store.',
+        saveFailed:
+          'Open Permissions › Agents to inspect the permissions store, then retry the launch.',
       },
     },
   },
@@ -209,10 +210,7 @@ export const MCP_STR = {
   attachmentMissing: 'The attachment couldn’t be read.',
   noSubject: '(no subject)',
   threadGone: 'This thread is no longer available.',
-  settingsTitle: 'Messaging',
   settingsToggle: SETTINGS_TOGGLE,
-  settingsDesc:
-    'Agents in your sessions can message each other and you through Conduit. Turning it off stops new launches from connecting.',
   cliName: {
     claude: 'Claude',
     codex: 'Codex',
@@ -281,10 +279,9 @@ export const MCP_STR = {
   },
   // A tool's open that took the keyboard's place (app-control spec §2.1 "Focus").
   opened: MCP_FIRST.opened,
-  // Settings → MCP, the card indicator, the setup banner and the Messages empty state
+  // Settings → Agents, the card indicator, the setup banner and the Messages empty state
   // (spec 2026-10-27-conduit-mcp-install §2.3–§2.6, §8).
   install: {
-    tab: 'MCP',
     clisTitle: 'Agent CLIs',
     suggestTitle: 'Suggestions',
     clisDesc:
@@ -292,12 +289,10 @@ export const MCP_STR = {
     // spec 2026-10-31-conduit-mcp-single-gate: installing also writes the CLI's allow rule.
     singleGate:
       'Installing also lets Conduit’s tool policy approve Conduit’s tools in that CLI, so the CLI doesn’t ask again (Cursor: once it has run once).',
-    messagingNotices:
-      'When a message arrives for an idle agent, Conduit types a short notice into its session. Pause notices for one session from its menu.',
     suggestToggle: 'Suggest setup when an agent CLI can’t connect',
     suggestDesc:
       'Shows a banner in a terminal where you start an agent CLI that isn’t set up for Conduit.',
-    masterOffHint: 'Messaging is off; installed CLIs get no tools.',
+    masterOffHint: 'Conduit tools are off, so agents get none.',
     cliName: CLI_DISPLAY_NAME,
     cliCommand: CLI_COMMAND,
     state: {
@@ -368,7 +363,7 @@ export const MCP_STR = {
       cli === 'cursor'
         ? `Installed. Restart ${CLI_DISPLAY_NAME.cursor} Agent in this terminal to connect.`
         : `Installed. Restart ${CLI_COMMAND[cli]} in this terminal to connect.`,
-    bannerOpenSettings: 'Open MCP settings',
+    bannerOpenSettings: 'Open agent settings',
     bannerAnnounce: (cli: AgentCli) => `Conduit setup suggestion for ${CLI_DISPLAY_NAME[cli]}`,
     bannerRegion: 'Conduit setup',
     setupCommand: MCP_FIRST.setupCommand,

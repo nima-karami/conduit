@@ -1510,7 +1510,7 @@ describe('setting up Conduit in the program of an agent', () => {
     await click(menuItem(SET_UP));
     expect(go).toHaveBeenLastCalledWith({
       view: 'settings',
-      section: 'mcp',
+      section: 'agents',
       machine: MACHINES.workstation,
     });
   });

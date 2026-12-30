@@ -146,7 +146,7 @@ it.each([
   await act(async () => fake.openSetUp?.('claude', id));
   await opened();
   expect(fake.settings.mock.lastCall?.[0]).toMatchObject({
-    initialTab: 'mcp',
+    initialTab: 'agents',
     initialCli: 'claude',
     initialMachineId: machine,
   });
@@ -176,7 +176,7 @@ it.each([
   await act(async () => entry?.click());
   await opened();
   expect(fake.settings.mock.lastCall?.[0]).toMatchObject({
-    initialTab: 'mcp',
+    initialTab: 'agents',
     initialCli: 'claude',
     initialMachineId: machine,
   });

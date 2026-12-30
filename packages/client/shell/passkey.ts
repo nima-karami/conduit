@@ -1,6 +1,7 @@
 import { type CloudCaller, createCloudCaller } from '@conduit/protocol/network/cloud-caller';
 import { id, type NetworkErrorCode } from '@conduit/protocol/network/result';
 import * as z from '@conduit/protocol/zod-mini';
+import { SETTINGS_SECTIONS } from '../settings/settings-route';
 import type { Place } from './seams';
 
 /**
@@ -115,18 +116,7 @@ const returnPlace = z.union([
   }),
   z.strictObject({
     view: z.literal('settings'),
-    section: z.enum([
-      'account',
-      'network',
-      'general',
-      'agents',
-      'limits',
-      'mcp',
-      'appearance',
-      'shortcuts',
-      'library',
-      'about',
-    ]),
+    section: z.enum(SETTINGS_SECTIONS),
   }),
 ]) satisfies z.ZodMiniType<Place>;
 

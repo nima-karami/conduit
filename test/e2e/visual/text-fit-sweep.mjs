@@ -275,7 +275,7 @@ const SCENES = {
   async 'mcp-tools'(c) {
     await c.page.click('.footbtn');
     await sleep(1500);
-    await c.page.locator('.settings__navitem', { hasText: 'MCP' }).click();
+    await c.page.locator('.settings__navitem', { hasText: 'Agents' }).click();
     await sleep(1000);
     await c.shot('settings-mcp');
     await c.page.evaluate(() => document.querySelector('.settools')?.scrollIntoView());

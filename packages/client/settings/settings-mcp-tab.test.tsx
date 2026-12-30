@@ -157,7 +157,7 @@ afterEach(async () => {
 
 async function mount(
   o: {
-    tab?: 'general' | 'mcp';
+    tab?: 'general' | 'agents' | 'permissions';
     initialCli?: AgentCli;
     serverConnected?: boolean;
     page?: Partial<ComponentProps<typeof SettingsPage>>;
@@ -171,7 +171,7 @@ async function mount(
 }
 async function render(
   o: {
-    tab?: 'general' | 'mcp';
+    tab?: 'general' | 'agents' | 'permissions';
     initialCli?: AgentCli;
     serverConnected?: boolean;
     page?: Partial<ComponentProps<typeof SettingsPage>>;
@@ -186,7 +186,7 @@ async function render(
         <SettingsProvider>
           <SettingsPage
             agents={[]}
-            initialTab={o.tab ?? 'mcp'}
+            initialTab={o.tab ?? 'agents'}
             initialCli={o.initialCli}
             serverConnected={o.serverConnected ?? true}
             onClose={() => {}}
@@ -209,6 +209,8 @@ const groupTitles = () =>
   [...document.body.querySelectorAll('h3.setgroup__title, .agent-setup-title')].map(
     (h) => h.textContent,
   );
+const toolsSwitch = () =>
+  document.body.querySelector<HTMLButtonElement>('.settings-tools [role="switch"]');
 const settingSwitch = (title: string) => {
   for (const row of document.body.querySelectorAll('.set')) {
     if (row.querySelector('.set__title')?.textContent === title)
@@ -223,77 +225,71 @@ const posted = () =>
       (m): m is Extract<WebviewToHost, { type: 'updateSettings' }> => m.type === 'updateSettings',
     );
 
-describe('Settings → MCP tab', () => {
+describe('Settings → Agents and Permissions', () => {
   it('disables server-owned controls and explains the disconnect', async () => {
-    await mount({ serverConnected: false });
-    expect(settingSwitch(MCP_STR.settingsToggle)?.disabled).toBe(true);
+    await mount({ tab: 'permissions', serverConnected: false });
+    expect(toolsSwitch()?.disabled).toBe(true);
     expect(document.body.textContent).toContain('Connect to Conduit to change these settings.');
   });
-  it('MCP nav item sits after General and the other sections of this computer', async () => {
-    await mount();
-    expect(navLabels().slice(0, 4)).toEqual([
-      'General',
-      'Agents and launchers',
-      'Usage limits',
-      S.tab,
-    ]);
-  });
-
-  it('groups in order: Messaging, Agent setup, Suggestions', async () => {
-    await mount();
-    expect(groupTitles()).toEqual([MCP_STR.settingsTitle, A.title, S.suggestTitle]);
-  });
-
-  it('lists the Settings sections with Library after MCP', async () => {
+  it('lists the pages under You, This app and the machine', async () => {
     await mount();
     expect(navLabels()).toEqual([
       'General',
-      'Agents and launchers',
-      'Usage limits',
-      'MCP',
-      'Library',
       'Appearance',
       'Shortcuts',
+      'Library',
       'About',
+      'Machine',
+      'Agents',
+      'Permissions',
     ]);
   });
 
-  it('opens on the MCP Settings tab and with initialMcpTab roles selects Roles', async () => {
-    await mount();
-    expect(selectedMcpTab()).toBe('Settings');
-    await act(async () => root?.unmount());
-    root = null;
-    await mount({ page: { initialMcpTab: 'roles' } });
+  it('turns the tools off only at the second press, and on at the first', async () => {
+    await mount({ tab: 'permissions' });
+    await act(async () => toolsSwitch()?.click());
+    expect(toolsSwitch()?.getAttribute('aria-checked')).toBe('true');
+    const confirm = [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Turn off?',
+    );
+    await act(async () => confirm?.click());
+    expect(toolsSwitch()?.getAttribute('aria-checked')).toBe('false');
+    await act(async () => toolsSwitch()?.click());
+    expect(toolsSwitch()?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('opens Permissions on Roles, or on the tab it was asked for', async () => {
+    await mount({ tab: 'permissions' });
     expect(selectedMcpTab()).toBe('Roles');
     expect(document.body.textContent).toContain('roles panel');
+    await act(async () => root?.unmount());
+    root = null;
+    await mount({ tab: 'permissions', page: { initialPermissionsTab: 'grants' } });
+    expect(selectedMcpTab()).toBe('Grants');
   });
 
   it('changing navSeq re-applies the target without remounting', async () => {
-    await mount({ page: { navSeq: 1 } });
+    const permissions = { tab: 'permissions' } as const;
+    await mount({ ...permissions, page: { navSeq: 1 } });
     const page = document.body.querySelector('.settings-page');
-    const row = document.body.querySelector('.mcp-install-row');
-    expect(selectedMcpTab()).toBe('Settings');
-    await render({ page: { navSeq: 1, initialMcpTab: 'roles' } });
-    expect(selectedMcpTab()).toBe('Settings');
-    await render({ page: { navSeq: 2, initialMcpTab: 'roles' } });
     expect(selectedMcpTab()).toBe('Roles');
+    await render({ ...permissions, page: { navSeq: 1, initialPermissionsTab: 'grants' } });
+    expect(selectedMcpTab()).toBe('Roles');
+    await render({ ...permissions, page: { navSeq: 2, initialPermissionsTab: 'grants' } });
+    expect(selectedMcpTab()).toBe('Grants');
+    await render({ ...permissions, page: { navSeq: 3, initialPermissionsTab: 'roles' } });
     await act(async () => document.body.querySelector<HTMLElement>('.roles-counter')?.click());
     expect(document.body.querySelector('.roles-counter')?.textContent).toBe('count 1');
-    await render({ page: { navSeq: 3, initialMcpTab: 'roles' } });
-    expect(selectedMcpTab()).toBe('Roles');
+    await render({ ...permissions, page: { navSeq: 4, initialPermissionsTab: 'roles' } });
     expect(document.body.querySelector('.roles-counter')?.textContent).toBe('count 1');
-    await render({ tab: 'general', page: { navSeq: 4 } });
-    expect(navLabels().indexOf('General')).toBe(0);
+    await render({ tab: 'general', page: { navSeq: 5 } });
     expect(document.body.querySelector('.settings__navitem--active')?.textContent).toBe('General');
     expect(document.body.querySelector('.settings-page')).toBe(page);
-    expect(row?.isConnected).toBe(false);
-    await render({ page: { navSeq: 5 } });
-    expect(document.body.querySelector('.settings-page')).toBe(page);
-    expect(selectedMcpTab()).toBe('Settings');
   });
 
   describe('agent deep link', () => {
-    const agentsPage = { initialMcpTab: 'agents', initialAgentKey: 'cli:claude' } as const;
+    const agentsPage = { initialPermissionsTab: 'agents', initialAgentKey: 'cli:claude' } as const;
+    const permissions = { tab: 'permissions', page: agentsPage } as const;
     const drawerTitle = () =>
       document.body.querySelector('aside .permissions-drawer__title')?.textContent ?? null;
     const nav = (label: string) =>
@@ -302,28 +298,28 @@ describe('Settings → MCP tab', () => {
       );
 
     it('leaving the Agents tab and returning does not reopen the old agent', async () => {
-      await mount({ page: agentsPage });
+      await mount(permissions);
       expect(drawerTitle()).toBe('claude sessions');
       await act(async () => nav('General')?.click());
-      await act(async () => nav(S.tab)?.click());
+      await act(async () => nav('Permissions')?.click());
       expect(selectedMcpTab()).toBe('Agents');
       expect(drawerTitle()).toBeNull();
     });
 
     it('bumping navSeq with the same agent key reopens it', async () => {
-      await mount({ page: { ...agentsPage, navSeq: 1 } });
+      await mount({ ...permissions, page: { ...agentsPage, navSeq: 1 } });
       await act(async () =>
         document.body.querySelector<HTMLElement>('[aria-label="Close"]')?.click(),
       );
       expect(drawerTitle()).toBeNull();
-      await render({ page: { ...agentsPage, navSeq: 2 } });
+      await render({ ...permissions, page: { ...agentsPage, navSeq: 2 } });
       expect(drawerTitle()).toBe('claude sessions');
     });
   });
 
   it('Esc steps back through a registered handler before closing', async () => {
     const onClose = vi.fn();
-    await mount({ page: { initialMcpTab: 'roles', onClose } });
+    await mount({ tab: 'permissions', page: { onClose } });
     const esc = () =>
       act(async () => {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -335,16 +331,6 @@ describe('Settings → MCP tab', () => {
     roles.stepBack.mockReturnValueOnce(false);
     await esc();
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('the Settings tab has no Open Permissions button', async () => {
-    await mount();
-    expect(document.body.textContent).not.toContain('Open Permissions');
-  });
-
-  it('the Messaging group says Conduit’s policy is the only gate once installed', async () => {
-    await mount();
-    expect(document.body.textContent).toContain(S.singleGate);
   });
 
   it('four rows in fixed order Claude Code, Codex, Cursor, OpenCode', async () => {
@@ -426,9 +412,8 @@ describe('Settings → MCP tab', () => {
   );
 
   it('master off: rows usable, hint shown', async () => {
+    seed.settings = { ...DEFAULT_SETTINGS, conduitMcp: false };
     await mount();
-    expect(document.body.textContent).not.toContain(S.masterOffHint);
-    await act(async () => settingSwitch(MCP_STR.settingsToggle)?.click());
     expect(document.body.textContent).toContain(S.masterOffHint);
     const install = document.body.querySelector<HTMLButtonElement>(
       `button[aria-label="${A.actionFor(A.setup, 'Codex')}"]`,
@@ -467,7 +452,7 @@ describe('Settings → MCP tab', () => {
       );
     expect(document.activeElement?.textContent).toBe('Cursor');
     await act(async () => nav('General')?.click());
-    await act(async () => nav(S.tab)?.click());
+    await act(async () => nav('Agents')?.click());
     expect(document.activeElement?.textContent).not.toBe('Cursor');
   });
 
@@ -582,8 +567,7 @@ describe('Settings → MCP tab', () => {
 
   it('General no longer contains the messaging master switch', async () => {
     await mount({ tab: 'general' });
-    expect(settingSwitch(MCP_STR.settingsToggle)).toBeNull();
-    expect(groupTitles()).not.toContain(MCP_STR.settingsTitle);
+    expect(toolsSwitch()).toBeNull();
   });
 });
 
@@ -686,7 +670,11 @@ it('changes a role on the selected machine’s Agents page, and shows the last r
       ...demoDirectory,
       machines: [{ ...mine, id: 'studio', name: 'Studio', online }],
     }) as typeof demoDirectory;
-  const page = { initialMachineId: 'studio', initialMcpTab: 'agents' } as const;
+  const page = {
+    initialMachineId: 'studio',
+    initialTab: 'permissions',
+    initialPermissionsTab: 'agents',
+  } as const;
   const assigned = (profileId: 'observer' | 'worker') => ({
     point: { kind: 'default' as const },
     assignment: { profileId, exceptions: [], onScreenOnly: false },
@@ -714,7 +702,7 @@ it('changes a role on the selected machine’s Agents page, and shows the last r
   const saves = () =>
     bridge.config.mock.calls.flatMap(([op]) => (op.op === 'policy.set' ? [op] : []));
   await mount({ directory: directory(true), page });
-  expect(host.querySelector('h1')?.textContent).toBe('MCP on Studio');
+  expect(host.querySelector('h1')?.textContent).toBe('Permissions on Studio');
   const role = host.querySelector<HTMLButtonElement>('.permissions-agents-list__new button');
   if (!role) throw new Error('Missing default-role field');
   expect(role.textContent).toBe('Observer');
@@ -741,7 +729,7 @@ it('changes a role on the selected machine’s Agents page, and shows the last r
     expect(asked(), leave).toContain('Discard unsaved changes?');
     await press('Cancel');
   }
-  expect(host.querySelector('h1')?.textContent).toBe('MCP on Studio');
+  expect(host.querySelector('h1')?.textContent).toBe('Permissions on Studio');
   expect(role.textContent).toBe('Worker');
   const button = (label: string) =>
     [...host.querySelectorAll('button')].find((item) => item.textContent === label);
@@ -939,9 +927,10 @@ describe('a session on another machine', () => {
     const far = on(workstation);
     await mount({
       directory: demoDirectory,
+      tab: 'permissions',
       page: {
         initialMachineId: workstation,
-        initialMcpTab: 'activity',
+        initialPermissionsTab: 'activity',
         permissionSessions: [near, far],
         activityScope: { sessionId: far.id, item: { id: 'a1', at: row.at } },
         onAddActivityException: add,
@@ -969,9 +958,10 @@ describe('a session on another machine', () => {
     });
     await mount({
       directory: demoDirectory,
+      tab: 'permissions',
       page: {
         initialMachineId: MACHINES.mac,
-        initialMcpTab: 'agents',
+        initialPermissionsTab: 'agents',
         permissionSessions: [near, far],
         onOpenSessionActivity: activity,
         onActivityExceptionSeedConsumed: spent,
@@ -982,7 +972,7 @@ describe('a session on another machine', () => {
         },
       },
     });
-    expect(host.querySelector('h1')?.textContent).toBe('MCP on Mac');
+    expect(host.querySelector('h1')?.textContent).toBe('Permissions on Mac');
     expect(spent).not.toHaveBeenCalled();
     await act(async () => late.resolve());
     expect(host.textContent).not.toContain('cannot seed');
@@ -996,9 +986,10 @@ describe('a session on another machine', () => {
   it('leaves the filter of this computer’s Activity out of another machine’s', async () => {
     await mount({
       directory: demoDirectory,
+      tab: 'permissions',
       page: {
         initialMachineId: MACHINES.workstation,
-        initialMcpTab: 'activity',
+        initialPermissionsTab: 'activity',
         activityScope: { machineId: 'linked' },
       },
     });
@@ -1010,7 +1001,8 @@ it('takes nothing of a session on another machine into this computer’s own pag
   const far = qualify(MACHINES.workstation, 's1');
   await mount({
     directory: demoDirectory,
-    page: { initialMcpTab: 'activity', activityScope: { sessionId: far } },
+    tab: 'permissions',
+    page: { initialPermissionsTab: 'activity', activityScope: { sessionId: far } },
   });
   const session = host.querySelector<HTMLInputElement>('input[aria-label="Session"]');
   expect(session?.value).toBe('');
@@ -1029,10 +1021,10 @@ it('offers browser preferences alone when no machine of the person is online', a
       } as typeof demoDirectory,
     });
     expect(document.querySelector('[aria-label="Settings machine"]')?.textContent).toBe(
-      'This browser',
+      'Pick a machine',
     );
     expect(navLabels()).not.toContain('Links');
-    expect(navLabels()).not.toContain('MCP');
+    expect(navLabels()).not.toContain('Permissions');
     for (const title of [
       'Default terminal',
       'Restore sessions on launch',

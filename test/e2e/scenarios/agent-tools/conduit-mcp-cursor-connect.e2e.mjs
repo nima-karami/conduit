@@ -1,5 +1,5 @@
 /**
- * Cursor's row on Settings → MCP writes only to the isolated home and removes its entry on
+ * Cursor's row on Settings → Agents writes only to the isolated home and removes its entry on
  * Uninstall (spec docs/specs/archive/2026-10-26-conduit-mcp-cursor.md §3.1, as amended by
  * 2026-10-27-conduit-mcp-install; plan T5.4).
  */

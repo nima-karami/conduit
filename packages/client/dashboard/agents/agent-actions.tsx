@@ -315,7 +315,7 @@ export function useAgentActions(): AgentActions {
             icon: <Plug size={15} />,
             // Below everything else, so that nothing moves under the pointer.
             separatorBefore: true,
-            onClick: () => go({ view: 'settings', section: 'mcp', machine }),
+            onClick: () => go({ view: 'settings', section: 'agents', machine }),
           };
           setMenu((now) =>
             now?.opening === opening ? { ...now, items: [...now.items, setUp] } : now,

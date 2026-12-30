@@ -6378,21 +6378,10 @@ input:where(
   flex-direction: column;
   gap: 4px;
 }
-.settings-machine-picker {
-  width: 100%;
-  min-width: 0;
-  margin-bottom: 8px;
-}
-.settings-machine-options .ctxmenu__label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .settings-machine-page {
   min-width: 0;
 }
-.settings-machine-page > :not(h1, .settcol) {
+.settings-machine-page > :not(.settcol) {
   max-width: 880px;
 }
 .settings-machine-page--mcp {
@@ -6401,25 +6390,8 @@ input:where(
   flex-direction: column;
   min-height: 0;
 }
-.settings-machine-page--mcp > :not(h1) {
+.settings-machine-page--mcp > * {
   max-width: none;
-}
-/* The same head as this computer's pages: the pane's padding is undone so the line runs its width. */
-.settings-machine-page h1,
-.settings__pane .mcp-section__title {
-  column-span: all;
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  min-height: 62px;
-  margin: calc(-1 * var(--settings-pane-pad-block)) calc(-1 * var(--settings-pane-pad-inline))
-    var(--settings-pane-pad-block);
-  padding: 8px 20px;
-  border-bottom: 1px solid var(--border);
-  font-size: calc(23px * var(--font-scale));
-  font-weight: var(--title-weight);
-  letter-spacing: var(--title-track);
-  overflow-wrap: anywhere;
 }
 .settings-machine-state,
 .settings-conflict {
@@ -6497,6 +6469,89 @@ input:where(
   background: var(--state-sel-bg);
   color: var(--state-sel-fg);
 }
+.settings-search {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  color: var(--text-dim);
+}
+.settings-search:focus-within {
+  border-color: var(--accent);
+}
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale));
+}
+/* The field’s own border shows the focus. */
+.settings-search input:focus-visible {
+  box-shadow: none;
+}
+.settings__navgroup {
+  flex-shrink: 0;
+  margin: 10px 10px 2px;
+  color: var(--text-dim);
+  font-family: var(--label-font);
+  font-size: calc(10.5px * var(--font-scale));
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-track);
+  text-transform: var(--label-case);
+}
+.settings__navmachine {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  margin: 10px 0 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.settings-results {
+  max-width: 560px;
+}
+.settings-results__hit {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: var(--r-ctl);
+  padding: var(--density-settings-navitem-pad);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale));
+  text-align: left;
+}
+.settings-results__hit[aria-selected="true"] {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+}
+.settings-results mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: inherit;
+}
+.settings-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  font-size: calc(13px * var(--font-scale));
+}
+.settings__pane--mcp > .settings-tools {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
 .settings__pane {
   flex: 1;
   overflow-y: auto;
@@ -6544,35 +6599,6 @@ input:where(
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-}
-.mcp-section__head {
-  flex: 0 0 auto;
-  margin-bottom: 12px;
-}
-/* The pane's padding moves onto what is under the title, so its line runs the width without
-   anything reaching past the section. */
-.settings__pane--mcp:has(> .mcp-section > .mcp-section__head > .mcp-section__title) {
-  padding: 0;
-}
-.settings__pane--mcp > .mcp-section > .mcp-section__head > .mcp-section__title {
-  margin: 0;
-}
-.settings__pane--mcp > .mcp-section:has(> .mcp-section__head > .mcp-section__title) {
-  padding-bottom: var(--settings-pane-pad-block);
-}
-.mcp-section:has(> .mcp-section__head > .mcp-section__title)
-  > :is(.mcp-section__tabs, .mcp-section__panel) {
-  margin-inline: var(--settings-pane-pad-inline);
-}
-.mcp-section__head:has(> .mcp-section__title) {
-  margin-bottom: var(--settings-pane-pad-block);
-}
-.mcp-section__title {
-  margin: 0 0 4px;
-  color: var(--text);
-  font-size: calc(22px * var(--font-scale));
-  font-weight: var(--title-weight);
-  letter-spacing: var(--title-track);
 }
 .mcp-section__tabs {
   flex: 0 0 auto;

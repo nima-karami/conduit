@@ -36,7 +36,7 @@ await runScenario('settings-roles-library', async ({ page, log }) => {
   await click(page, library.getByRole('checkbox', { name: 'Worker', exact: true }));
   await library.getByText('Read by Worker').waitFor({ state: 'visible' });
 
-  await click(page, settings.getByRole('button', { name: 'MCP', exact: true }));
+  await click(page, settings.getByRole('button', { name: 'Permissions', exact: true }));
   await click(page, settings.getByRole('tab', { name: 'Roles', exact: true }));
   const roles = settings.getByRole('tabpanel', { name: 'Roles', exact: true });
   const worker = roles.getByRole('row', { name: /^Worker/ });

@@ -108,8 +108,9 @@ hc core + holder (userData/runtime/hc)   herdr-core, pinned and unmodified. PTYs
 ## Consequences
 
 - **Survival:** agents and their MCP identity survive app quit, crash (incl. *End task*), update and
-  server restart. After a reboot nothing comes back, since terminals run with `keep:false`. Sessions
-  are `stale` with their scrollback replayed, as today; conversation resume stays separate work.
+  server restart. Terminals end with their holder or the computer (`keep:false`). The server then
+  starts those that ran again, one after another, if the person wants that
+  (`apps/engine/domain/sessions-return.ts`); others are `stale` with their scrollback replayed.
 - **Quitting:** quitting no longer stops agents. A new action, "Quit and stop all agents", does.
   Uninstalling stops them after a prompt; an update never does.
 - **Server crashes:** the supervisor restarts the server with backoff; after 5 crashes in 10 min it

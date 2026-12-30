@@ -229,7 +229,14 @@ await runScenario(
       body: 'the footer routes here last',
     });
     assert(sent.recipients?.[0]?.status === 'queued', `send to you: ${JSON.stringify(sent)}`);
-    await waitBellAttention(page, 1, 'a message for you');
+    const messageNews = await attentionRow(page, 'a message for you');
+    assert(
+      await messageNews.evaluate((row) => row.closest('.needs-news') !== null),
+      'an ordinary message appears in the news',
+    );
+    await page.locator('.needs-bell .needs-bell__dot').waitFor();
+    await waitBellAttention(page, null, 'an ordinary message has no needs count');
+    await page.keyboard.press('Escape');
     await bell(page, B);
     await typeLine(page, R, 'working');
     await waitRowState(page, R, 'Working', 'R reported Working');
@@ -243,7 +250,7 @@ await runScenario(
     });
     const card = page.locator('.askcard');
     await card.waitFor({ timeout: 10_000 });
-    await waitBellAttention(page, 4, 'ask + R + B + message, D excluded');
+    await waitBellAttention(page, 2, 'the approval and R count; B, D and the message are news');
     await waitRowState(page, A.sessionId, 'Needs you', 'a pending ask on its caller');
     assert((await rowState(page, D)) === 'Done', `D left Done: ${await rowState(page, D)}`);
     await openNeedsYou(page);
@@ -266,9 +273,11 @@ await runScenario(
       await until(async () => (await rowState(page, A.sessionId)) !== 'Needs you', 5_000),
       'A still reads Needs you after its ask was answered',
     );
-    await waitBellAttention(page, 3, 'after the ask');
+    await waitBellAttention(page, 1, 'after the ask');
     await openNeedsYou(page);
-    await page.locator('.needs-list').press('o');
+    await page
+      .locator('.needs-dialog .attention-row:not([data-news]) [data-attention-kind="session"]')
+      .press('o');
     await page.waitForFunction(
       (id) =>
         document
@@ -278,12 +287,25 @@ await runScenario(
       { timeout: 5_000 },
     );
     await typeLine(page, R, 'idle');
-    await waitBellAttention(page, 2, "R's prompt cleared, so its request resolved");
+    await waitBellAttention(page, null, "R's prompt cleared, so its request resolved");
     log('ask → card, then the request → its terminal, in order ✓');
 
-    phase('snooze takes a reason out of the count');
+    phase('snooze takes a ringing agent out of the news');
+    await openNeedsYou(page);
+    const newsAgents = '.needs-dialog .needs-news button[data-attention-kind="session"]';
+    const beforeSnooze = await page.locator(newsAgents).count();
+    assert(beforeSnooze >= 2, 'the ringing and finished agents are both in the news');
+    await page.keyboard.press('Escape');
     await rowMenu(page, B, 'Snooze for 10 minutes');
-    await waitBellAttention(page, 1, 'a snoozed reason');
+    await openNeedsYou(page);
+    assert(
+      await until(
+        async () => (await page.locator(newsAgents).count()) === beforeSnooze - 1,
+        10_000,
+      ),
+      'snoozing removes one agent from the news',
+    );
+    await waitBellAttention(page, null, 'snoozing news leaves the needs count unchanged');
     const raw = (await sessionOf(page, B))?.attentionReason;
     assert(raw === 'blocked' || raw === 'bell', `snooze changed the server's fact: ${raw}`);
     log('snooze ✓');
@@ -298,7 +320,7 @@ await runScenario(
     const opened = (await barTitle.textContent())?.trim();
     assert(opened === SUBJECT, `the footer opened thread ${JSON.stringify(opened)}`);
     await waitBellAttention(page, null, 'every entry handled');
-    log('message → thread; button gone at zero ✓');
+    log('message → thread; no needs count ✓');
 
     phase('the commands hint follows a rebind');
     await openAccountSettings(page);

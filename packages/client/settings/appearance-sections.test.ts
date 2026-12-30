@@ -14,11 +14,6 @@ const EXPECTED_CONTROLS: AppearanceControlId[] = [
   'fontMono',
   'fontSize',
   'density',
-  'wordWrap',
-  'editorMinimap',
-  'editorChangeMarkers',
-  'autoSave',
-  'htmlDefaultView',
   'surfaceColor',
   'codeOpacity',
   'iconPack',
@@ -42,23 +37,9 @@ describe('appearance section taxonomy', () => {
     expect(theme?.controls).toEqual(['theme']);
   });
 
-  it('groups code-block + word-wrap controls under Editor & code', () => {
+  it('keeps the code and terminal background together; editing is under General', () => {
     const editor = APPEARANCE_SECTIONS.find((s) => s.id === 'editor');
-    expect(editor?.controls).toEqual([
-      'wordWrap',
-      'editorMinimap',
-      'editorChangeMarkers',
-      'autoSave',
-      'htmlDefaultView',
-      'surfaceColor',
-      'codeOpacity',
-    ]);
-  });
-
-  it('the editor section lists htmlDefaultView exactly once', () => {
-    const editor = APPEARANCE_SECTIONS.find((s) => s.id === 'editor');
-    expect(editor?.controls.filter((c) => c === 'htmlDefaultView')).toEqual(['htmlDefaultView']);
-    expect(appearanceControlIds().filter((c) => c === 'htmlDefaultView')).toHaveLength(1);
+    expect(editor?.controls).toEqual(['surfaceColor', 'codeOpacity']);
   });
 
   it('exposes the file-icon pack under an Explorer section', () => {

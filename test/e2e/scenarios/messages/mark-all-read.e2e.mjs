@@ -50,7 +50,8 @@ try {
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await row.waitFor();
 
-  await page.getByRole('button', { name: 'Mark all read', exact: true }).click();
+  const bulkMark = page.getByRole('button', { name: 'Mark all read in all Spaces', exact: true });
+  await bulkMark.click();
   await row.waitFor({ state: 'hidden' });
   const urgent = await callTool(page, agent.sessionId, 'send_message', {
     to: ['you'],
@@ -85,7 +86,7 @@ try {
     },
     sentMark,
   );
-  await page.getByRole('button', { name: 'Mark all read', exact: true }).click();
+  await bulkMark.click();
   assert(!existsSync(sentMark), 'the mark is still inside its Undo window');
   await closeApp(app, page);
   assert(existsSync(sentMark), 'quitting flushes the pending mark');

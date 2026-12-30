@@ -144,7 +144,7 @@ await runScenario(
     await settings.getByRole('button', { name: 'Back to Conduit' }).click();
     await settings.waitFor({ state: 'hidden' });
     await openAccountSettings(page);
-    await settings.getByRole('button', { name: 'MCP', exact: true }).click();
+    await settings.getByRole('button', { name: 'Permissions', exact: true }).click();
     await settings.getByRole('switch').first().waitFor();
     const profiles = settings.getByRole('tab', { name: 'Roles', exact: true });
     await profiles.click();

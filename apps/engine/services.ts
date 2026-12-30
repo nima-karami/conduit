@@ -8,6 +8,7 @@ import {
   TERMINAL_INPUT_CHARS,
   type TerminalSubmitStatus,
 } from '@conduit/protocol/network/channel-messages';
+import { noteStoppedAll } from '@conduit/runtime/lifecycle/stopped-all';
 import { atomicWriteFileSync } from '@conduit/workspace/atomic-write';
 import { attentionClass, silencesRunEnd } from '@conduit/workspace/attention';
 import { cloudOrigin } from '@conduit/workspace/cloud-origin';
@@ -468,7 +469,10 @@ export function createServices(o: ServicesOptions) {
       ended: (end) => log.error('runtime', 'Terminal holder ended', { ...end }),
       restarted: (end) =>
         log.info('runtime', 'Terminals ended with a computer restart', { ...end }),
-      core: (ids) => log.info('runtime', 'Terminal core', ids),
+      core(ids) {
+        log.info('runtime', 'Terminal core', ids);
+        domain.holder(ids.holder);
+      },
     },
     log: (message) =>
       log.info('runtime', 'runtime notice', {
@@ -1260,6 +1264,7 @@ export function createServices(o: ServicesOptions) {
       return runtime.health();
     },
     async beginStopping(mode) {
+      if (mode === 'stopAll') noteStoppedAll(o.userData);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const deadline = new Promise((resolve) => {
         timer = setTimeout(resolve, TIMER_SETTLE_ON_STOP_MS);

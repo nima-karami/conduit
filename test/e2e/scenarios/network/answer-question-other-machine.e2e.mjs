@@ -30,8 +30,6 @@ try {
       });
     });
     await browser.keyboard.press('ControlOrMeta+,');
-    await browser.getByRole('combobox', { name: 'Settings machine', exact: true }).click();
-    await browser.getByRole('option', { name: 'This browser', exact: true }).click();
     await browser.locator('.set').filter({ hasText: 'OS notifications' }).locator('button').click();
     await browser.keyboard.press('Escape');
 

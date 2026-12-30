@@ -139,8 +139,9 @@ async function messages(page, agent, other) {
   );
   await page.keyboard.press('Escape');
   assert.equal(await pane.locator('.mcpmsg__scopetext').textContent(), agent.name);
-  await pane.getByText(agent.subject, { exact: true }).waitFor();
-  assert.equal(await pane.getByText(other.subject, { exact: true }).count(), 0);
+  const names = pane.locator('.attention-row__name');
+  await names.getByText(agent.subject, { exact: true }).waitFor();
+  assert.equal(await names.getByText(other.subject, { exact: true }).count(), 0);
 }
 
 /** A plain terminal has no handle: Messages says so instead of waiting, and shows nobody else's. */

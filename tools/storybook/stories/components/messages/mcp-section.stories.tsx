@@ -1,8 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent } from 'storybook/test';
-import { AgentSetupGroup } from '../../../../../packages/client/agent-setup/agent-setup-group';
 import { McpSection } from '../../../../../packages/client/agent-setup/mcp-section';
-import { agentSetupStatus } from '../../../fixtures/agents';
 import { demoSessions } from '../../../fixtures/base';
 import { messagesHost } from '../../../fixtures/messages';
 import { workshopMcp } from '../../../fixtures/permissions';
@@ -21,14 +19,7 @@ const meta = {
   ],
 
   args: {
-    tab: 'settings',
-    settings: (
-      <AgentSetupGroup
-        setup={{ status: agentSetupStatus, checking: false, failed: false, refresh: fn() }}
-        connected
-        spendFocus={fn()}
-      />
-    ),
+    tab: 'roles',
     sessions: demoSessions,
     onTabChange: fn(),
     onOpenLibrary: fn(),
@@ -41,7 +32,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Settings: Story = { parameters: { host: messagesHost() } };
+export const Roles: Story = { parameters: { host: messagesHost() } };
 export const Offline: Story = {
   args: {
     tab: 'agents',
@@ -82,6 +73,5 @@ export const OlderPeer: Story = {
     machineName: 'Orchard archive',
     activityAvailable: false,
     sessionRulesWritable: false,
-    settings: null,
   },
 };

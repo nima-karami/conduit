@@ -8,6 +8,7 @@ import {
   pathWith,
   reviewCliSetup,
 } from '../../helpers/conduit-mcp-helpers.mjs';
+import { machineOption } from '../../helpers/machine-option.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
 import { twoEngineDirectory } from '../../helpers/two-engines.mjs';
 import { webAccount, webCloud } from '../../helpers/web-account.mjs';
@@ -34,11 +35,9 @@ async function setup({ cloud, peer, directory, bName, home }) {
       await login();
       phase('Browser settings stay in this browser after a reload');
       await page.keyboard.press('ControlOrMeta+,');
-      const picker = page.getByRole('combobox', { name: 'Settings machine' });
-      // A signed-in browser opens on a machine; its own settings are picked.
-      await picker.click();
-      await page.getByRole('option', { name: 'This browser' }).click();
-      assert.equal(await picker.textContent(), 'This browser');
+      const picker = page.getByRole('button', { name: 'Settings machine' });
+      // A signed-in browser shows no machine's pages until one is picked.
+      assert.equal(await picker.textContent(), 'Pick a machine');
       assert.equal(await page.getByText('Restore sessions on launch', { exact: true }).count(), 0);
       await page.getByRole('button', { name: 'Appearance', exact: true }).click();
       const reduce = page
@@ -69,9 +68,9 @@ async function setup({ cloud, peer, directory, bName, home }) {
       const openSetup = async (tab) => {
         await tab.getByRole('radiogroup', { name: 'View', exact: true }).waitFor();
         await tab.keyboard.press('ControlOrMeta+,');
-        await tab.getByRole('combobox', { name: 'Settings machine' }).click();
-        await tab.getByRole('option', { name: bName }).click();
-        await tab.getByRole('button', { name: 'MCP', exact: true }).click();
+        await tab.getByRole('button', { name: 'Settings machine' }).click();
+        await machineOption(tab, bName).click();
+        await tab.getByRole('button', { name: 'Agents', exact: true }).click();
         const row = installRow(tab, 'Claude Code');
         await row.getByRole('button', { name: 'Set up Conduit for Claude Code' }).waitFor();
         return row;
@@ -83,7 +82,7 @@ async function setup({ cloud, peer, directory, bName, home }) {
           .locator('.agent-row')
           .filter({ hasText: name });
       const check = async (tab) => {
-        const picker = tab.getByRole('combobox', { name: 'Settings machine' });
+        const picker = tab.getByRole('button', { name: 'Settings machine' });
         await picker.waitFor();
         assert.equal(await picker.textContent(), bName);
         await tab.waitForFunction(
@@ -100,7 +99,7 @@ async function setup({ cloud, peer, directory, bName, home }) {
       await page.getByRole('button', { name: 'Set up Claude Code', exact: true }).click();
       await check(page);
       await page.keyboard.press('Escape');
-      await page.getByRole('combobox', { name: 'Settings machine' }).waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: 'Settings machine' }).waitFor({ state: 'detached' });
       phase('The session menu opens the same setup');
       await page
         .locator('.session[data-sessionid]')

@@ -95,13 +95,12 @@ async function settingsPages(page, bName) {
     'Account',
     'Network',
     'General',
-    'Agents and launchers',
-    'Usage limits',
-    /^MCP\b/,
-    'Library',
     'Appearance',
     'Shortcuts',
     'About',
+    'Machine',
+    'Agents',
+    'Permissions',
   ]) {
     await finding(page, `This computer, Settings ${title}`, async () => {
       await openSection(page, panel, title);
@@ -109,29 +108,29 @@ async function settingsPages(page, bName) {
         await flipAll(panel, `This computer ${title}`);
     });
   }
-  await finding(page, 'MCP tabs', async () => {
-    await openSection(page, panel, /^MCP\b/);
-    for (const label of ['Roles', 'Agents', 'Grants', 'Activity', 'Settings']) {
+  await finding(page, 'Permissions tabs', async () => {
+    await openSection(page, panel, 'Permissions');
+    for (const label of ['Agents', 'Grants', 'Activity', 'Roles']) {
       const tab = panel.getByRole('tab', { name: new RegExp(`^${label}`) });
       await tab.click();
       await eventually(
         async () => (await tab.getAttribute('aria-selected')) === 'true',
-        `MCP ${label}`,
+        `Permissions ${label}`,
       );
     }
   });
-  const machine = panel.getByRole('combobox', { name: 'Settings machine', exact: true });
+  const machine = panel.getByRole('button', { name: 'Settings machine', exact: true });
   await visibleControl(page, machine, 'Settings machine picker');
   await machine.click();
-  await page.getByRole('option', { name: bName, exact: true }).click();
-  for (const title of ['General', 'Agents and launchers', 'Usage limits', /^MCP\b/]) {
+  await machineOption(page, bName).click();
+  for (const title of ['Machine', 'Agents', 'Permissions']) {
     await finding(page, `The other computer, Settings ${title}`, async () => {
       await openSection(page, panel, title);
-      if (title === 'General') await flipAll(panel, 'The other computer General');
+      if (title === 'Machine') await flipAll(panel, 'The other computer Machine');
     });
   }
   await machine.click();
-  await page.getByRole('option', { name: 'This computer', exact: true }).click();
+  await machineOption(page, 'This computer').click();
 
   await finding(page, 'Shortcuts record, use and reset', async () => {
     await openSection(page, panel, 'Shortcuts');
@@ -164,7 +163,7 @@ async function settingsPages(page, bName) {
 async function launcherFile(page, userData) {
   phase('agents.json: edit, save, read back, and a stale save');
   const panel = page.getByRole('region', { name: 'Settings', exact: true });
-  await openSection(page, panel, 'Agents and launchers');
+  await openSection(page, panel, 'Agents');
   const path = join(userData, 'agents.json');
   const onDisk = () => JSON.parse(readFileSync(path, 'utf8'));
   const labelled = (list, label) =>

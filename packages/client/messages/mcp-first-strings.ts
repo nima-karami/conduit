@@ -10,7 +10,7 @@ const UNAVAILABLE_CAUSE: Record<McpUnavailableReason, string> = {
   'messaging-off': 'messaging is turned off',
   'endpoint-down': 'the message server isn’t running',
   'launch-io': 'its launch files couldn’t be written',
-  'cursor-not-connected': 'Install Conduit for Cursor in Settings → MCP',
+  'cursor-not-connected': 'Install Conduit for Cursor in Settings → Agents',
 };
 
 /** The texts of conduit-mcp-strings.ts that the first load needs, so that it doesn't bring the rest. */
@@ -62,7 +62,7 @@ export const MCP_FIRST = {
   askCancelled: (handle: string) => `Request from ${handle} was cancelled`,
   connectedTip: (handle: string) => `Connected to Conduit as ${handle}`,
   notConnectedTip: (cli: AgentCli) =>
-    `Not connected: install Conduit for ${CLI_DISPLAY_NAME[cli]} in Settings → MCP`,
+    `Not connected: install Conduit for ${CLI_DISPLAY_NAME[cli]} in Settings → Agents`,
   notConnectedInstalledTip: (cli: AgentCli) =>
     `${CLI_DISPLAY_NAME[cli]} didn’t connect to Conduit. Restart it in this terminal.`,
   setupCommand: 'Set up Conduit MCP…',

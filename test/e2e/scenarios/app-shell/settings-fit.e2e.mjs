@@ -2,7 +2,7 @@
  * CON-73 — Settings fits the minimum window (900×560, electron/main.ts):
  *   1. No Settings page scrolls or overflows sideways. About carries a log line far wider than the
  *      pane: it must scroll inside its own block, not widen the page (the flex chain's min-width).
- *   2. In the MCP › Agents side panel and its editor, no two visible controls sit closer than the
+ *   2. In the Permissions › Agents side panel and its editor, no two visible controls sit closer than the
  *      8px step of the spacing scale (dropdowns touching each other was the report).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -136,7 +136,7 @@ await runScenario(
       log(`${label}: fits`);
     }
 
-    await nav.filter({ hasText: 'MCP' }).first().click();
+    await nav.filter({ hasText: 'Permissions' }).first().click();
     await page.getByRole('tab', { name: 'Agents', exact: true }).click();
     await page.locator('.permissions-agents-list__title').first().click();
     const drawer = page.locator('aside.permissions-drawer');

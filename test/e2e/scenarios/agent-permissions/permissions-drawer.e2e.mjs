@@ -109,7 +109,7 @@ await runScenario(
 
     await workspaceDrawer.waitFor({ state: 'hidden' });
     const reopened = await openAgentDrawerFromRow(page, session.sessionId);
-    await reopened.getByRole('button', { name: 'Open in MCP › Agents' }).click();
+    await reopened.getByRole('button', { name: 'Open in Permissions › Agents' }).click();
     const drawer = settings.locator('aside.permissions-drawer');
     await drawer.waitFor();
     assert(

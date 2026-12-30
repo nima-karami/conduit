@@ -24,6 +24,8 @@ const KEEP = 3;
  */
 const KEPT: Record<ServerFile, boolean> = {
   'sessions.json': true,
+  'sessions-return.json': false,
+  'stopped-all.json': false,
   'server-settings.json': true,
   'projects.json': true,
   'launchers.json': true,
