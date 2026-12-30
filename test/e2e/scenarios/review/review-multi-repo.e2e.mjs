@@ -29,6 +29,7 @@ import {
   openSession,
   pollUntil,
   refreshChanges,
+  reviewSettled,
   runScenario,
   tapBridge,
   windowsOnlyScenario,
@@ -236,6 +237,7 @@ const pressed = (page, sel) => page.getAttribute(`${sel} .rcard__reviewed`, 'ari
 
 async function toggleMark(page, sel, want) {
   await waitMarkable(page, sel);
+  await reviewSettled(page);
   await page.click(`${sel} .rcard__reviewed`);
   await waitFor(
     page,

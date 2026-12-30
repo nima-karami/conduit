@@ -30,6 +30,7 @@ import {
   openReview,
   openSession,
   profileDir,
+  reviewSettled,
   tapBridge,
 } from '../../harness.mjs';
 import { onPath } from '../../hc-binary.mjs';
@@ -323,6 +324,7 @@ async function reviewCardAtScope(page) {
     null,
     { timeout: 15000 },
   );
+  await reviewSettled(page);
   await page.click('.review .rcard[data-path="both.ts"] .rcard__sbs');
   await waitActiveTab(page, 'both.ts (Working Tree)');
   const wt = await waitDiff(page, { added: [UNSTAGED_MARK] });

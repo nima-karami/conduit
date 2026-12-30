@@ -1279,6 +1279,20 @@ export async function openReview(page) {
   await page.locator('.review').first().waitFor({ state: 'visible', timeout: 20000 });
 }
 
+/**
+ * Wait until no card is still filling in. A card keeps its loading height until its lines have
+ * faded in, then the cards below move, and a click on one of them can miss.
+ */
+export async function reviewSettled(page) {
+  await page.waitForFunction(
+    () =>
+      !!document.querySelector('.review .rcard') &&
+      !document.querySelector('.review .still-water__under'),
+    null,
+    { timeout: 25000 },
+  );
+}
+
 /** Wait until the active session's first repo interrogation has landed (any non-`none` GitInfo). */
 export async function waitForRepoGit(page) {
   await page.waitForFunction(
