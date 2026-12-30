@@ -21,8 +21,8 @@ import {
 import { previousReleaseBase } from './ci-full-proof.mjs';
 
 const FILE = 'checks.json';
-const SCHEMA = 1;
-const REQUIRED = ['verify', 'storybook', 'storybook-browser'];
+const SCHEMA = 2;
+const REQUIRED = ['static', 'unit', 'unit-results', 'storybook', 'storybook-browser'];
 
 export const checksArtifactName = (tree) => `checks-${tree}`;
 
@@ -89,6 +89,7 @@ export function checksRefusal(run, record, { repo, tree, need, toolchain }, ance
   if (run.head_commit?.tree_id !== tree || record?.tree !== tree) return 'it tested another tree';
   if (record.schema !== SCHEMA || record.runId !== run.id || record.sha !== run.head_sha)
     return "the record isn't that run's own";
+  if (record.coverage !== 'complete') return 'it does not prove complete unit coverage';
   if (run.run_attempt !== 1 || record.attempt !== 1) return 'it needed a second attempt';
   const failed = REQUIRED.filter((job) => record.jobs?.[job] !== 'success');
   if (failed.length) return `these jobs did not pass: ${failed.join(', ')}`;
@@ -171,9 +172,12 @@ function record() {
   const jobs = Object.fromEntries(
     [...REQUIRED, 'stories'].map((job) => [job, needs[job]?.result ?? 'missing']),
   );
+  if (REQUIRED.some((job) => jobs[job] !== 'success'))
+    throw Error('Cannot record complete checks before every required job passes');
   const { base, ids } = JSON.parse(readFileSync(env.PLAN, 'utf8'));
   const checks = {
     schema: SCHEMA,
+    coverage: 'complete',
     tree,
     sha: env.GITHUB_SHA,
     runId: Number(env.GITHUB_RUN_ID),

@@ -95,8 +95,9 @@ export async function planRender(values, positionals = []) {
   };
 }
 
-const VISITS_PER_SHARD = 900;
-const MAX_SHARDS = 4;
+const VISITS_PER_SHARD = 360;
+// GitHub runs 20 jobs of this account at once, and the other checks need their share.
+const MAX_SHARDS = 6;
 
 export function shardCount(stories) {
   return Math.min(MAX_SHARDS, Math.ceil((stories * themes.length) / VISITS_PER_SHARD));

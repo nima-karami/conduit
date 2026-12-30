@@ -2,7 +2,6 @@ name: mac-e2e
 
 # The mac-* scenarios in an unpackaged, unsigned build, with hidden windows. Signing and real
 # updates are mac-update.yml. Real key presses are not covered: docs/specs/2026-12-18-mac-app.md, acceptance criteria.
-# It uses no secrets, so a pull request from a fork runs the same job.
 on:
   # The three nightly Mac workflows start hours apart, all before test-plan.yml looks for their results.
   schedule:
@@ -14,77 +13,16 @@ on:
         description: Use a test-plan concurrency group
         type: boolean
         default: false
-  pull_request:
-    paths:
-      - '.github/workflows/mac-e2e.yml'
-      - 'apps/desktop/assets/mac/**'
-      - 'apps/desktop/packaging/fetch-runtime.mjs'
-      - 'packages/runtime/runtime-pins.json'
-      - 'apps/desktop/main/shell/app-menu.ts'
-      - 'apps/desktop/main/shell/dock.ts'
-      - 'apps/desktop/main/shell/mac-lifecycle.ts'
-      - 'apps/desktop/main/main.ts'
-      - 'apps/desktop/main/shell/menu-states.ts'
-      - 'apps/desktop/main/shell/needs-counts.ts'
-      - 'apps/desktop/main/files/open-file-intake.ts'
-      - 'apps/desktop/preload/index.ts'
-      - 'apps/desktop/main/shell/status-item.ts'
-      - 'apps/desktop/main/terminal/terminal-host.ts'
-      - 'apps/desktop/main/updater.ts'
-      - 'apps/desktop/main/shell/window-chrome.ts'
-      - 'tools/build/esbuild.mjs'
-      - 'tools/build/bundle-boundaries.mjs'
-      - 'package-lock.json'
-      - 'package.json'
-      - 'apps/desktop/packaging/electron-builder.json'
-      - 'packages/node-support/**'
-      - 'packages/runtime/**'
-      - 'packages/ui/**'
-      - 'apps/desktop/main/workbench/close-guard.ts'
-      - 'packages/workspace/contracts/hc.ts'
-      - 'packages/workspace/contracts/mac-shell.ts'
-      - 'packages/workspace/runtime/instance-names.ts'
-      - 'packages/client/workbench/platform-words.ts'
-      - 'packages/workspace/tray/tray-counts.ts'
-      - 'packages/workspace/tray/tray-view.ts'
-      - 'test/e2e/helpers/auto-save-helpers.mjs'
-      - 'test/e2e/c2-auth.mjs'
-      - 'test/e2e/coverage-capture.mjs'
-      - 'test/e2e/failure-artifacts.mjs'
-      - 'test/e2e/fixtures/echo-probe.cjs'
-      - 'test/e2e/fixtures/keep-env.mjs'
-      - 'test/e2e/fixtures/stub-gopls.cjs'
-      - 'test/e2e/goto-matrix.mjs'
-      - 'test/e2e/harness*.mjs'
-      - 'test/e2e/hc-binary.mjs'
-      - 'test/e2e/hidden-window-frames.mjs'
-      - 'test/e2e/keep-env.mjs'
-      - 'test/e2e/load-playwright.mjs'
-      - 'test/e2e/local-guard.mjs'
-      - 'test/e2e/scenarios/**/mac-*.e2e.mjs'
-      - 'test/e2e/scenario-catalog.mjs'
-      - 'test/e2e/helpers/auto-save-helpers.mjs'
-      - 'test/e2e/helpers/lsp-fixture.mjs'
-      - 'test/e2e/helpers/mac-*-helpers.mjs'
-      - 'test/e2e/main-process-patch.mjs'
-      - 'test/e2e/platform*.mjs'
-      - 'test/e2e/pointer-arrives.mjs'
-      - 'test/e2e/proc-table.mjs'
-      - 'test/e2e/run-smoke.mjs'
-      - 'test/e2e/smoke-select.mjs'
-      - 'test/e2e/helpers/tray-helpers.mjs'
-      - 'packages/client/shell/app-bar.tsx'
-      - 'packages/client/release-notes/update-card.tsx'
-      - 'packages/client/menu-bridge.ts'
-      - 'packages/client/overlays/overlay-store.ts'
-      - 'packages/client/shortcuts.ts'
+  push:
+    branches: [main]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: ${{ inputs.isolated && 'test-plan-' || '' }}mac-e2e-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ inputs.isolated && 'test-plan-' || '' }}mac-e2e-${{ github.ref }}${{ github.event_name == 'push' && '-push' || '' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   # The version e2e.yml pins.
@@ -134,3 +72,8 @@ jobs:
             mac-e2e-artifacts/
           if-no-files-found: warn
           retention-days: 7
+      - name: Report failing main checks
+        if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node test/e2e/ci/ci-main-health.mjs failure mac-e2e || echo '::warning::Main health could not be read'

@@ -30,13 +30,16 @@ const run = {
   html_url: 'https://x/runs/7',
 };
 const jobs = {
-  verify: 'success',
+  static: 'success',
+  unit: 'success',
+  'unit-results': 'success',
   storybook: 'success',
   'storybook-browser': 'success',
   stories: 'success',
 };
 const record = {
-  schema: 1,
+  schema: 2,
+  coverage: 'complete',
   tree,
   sha: 'tested',
   runId: 7,
@@ -79,13 +82,16 @@ describe('reusing the Linux checks', () => {
     ['a record of another tree', { tree: 'b'.repeat(40) }, 'another tree'],
     ["another run's record", { runId: 8 }, "isn't that run's own"],
     ["another commit's record", { sha: 'other' }, "isn't that run's own"],
-    ['an unknown record format', { schema: 2 }, "isn't that run's own"],
+    ['an unknown record format', { schema: 1 }, "isn't that run's own"],
     ['a record from a second attempt', { attempt: 2 }, 'second attempt'],
-    ['a failed job', { jobs: { ...jobs, verify: 'failure' } }, 'verify'],
+    ['selected unit coverage', { coverage: 'selected' }, 'complete unit coverage'],
+    ['missing unit coverage', { coverage: undefined }, 'complete unit coverage'],
+    ['a failed job', { jobs: { ...jobs, static: 'failure' } }, 'static'],
+    ['missing unit results', { jobs: { ...jobs, 'unit-results': undefined } }, 'unit-results'],
     ['a cancelled job', { jobs: { ...jobs, storybook: 'cancelled' } }, 'storybook'],
     ['a skipped job', { jobs: { ...jobs, 'storybook-browser': 'skipped' } }, 'storybook-browser'],
-    ['a missing job', { jobs: { verify: 'success' } }, 'storybook'],
-    ['no jobs', { jobs: undefined }, 'verify'],
+    ['a missing job', { jobs: { static: 'success' } }, 'storybook'],
+    ['no jobs', { jobs: undefined }, 'static'],
     ['failed stories', { jobs: { ...jobs, stories: 'failure' } }, 'stories did not pass'],
     ['stories skipped despite a selection', { jobs: { ...jobs, stories: 'skipped' } }, 'stories'],
     ['no story selection', { stories: undefined }, 'which stories'],
@@ -183,7 +189,7 @@ describe('looking the evidence up', () => {
       [
         stored(11, record, true),
         stored(10, new Error('HTTP 503')),
-        stored(9, { ...record, runId: 9, jobs: { ...jobs, verify: 'failure' } }),
+        stored(9, { ...record, runId: 9, jobs: { ...jobs, 'unit-results': 'failure' } }),
         stored(7, record),
       ],
       { 11: { ...run, id: 11 }, 10: { ...run, id: 10 }, 9: { ...run, id: 9 }, 7: run },
@@ -191,7 +197,7 @@ describe('looking the evidence up', () => {
     expect(found.run?.id).toBe(7);
     expect(found.refused).toEqual([
       expect.stringContaining('run 10: could not be read (HTTP 503)'),
-      expect.stringContaining('run 9: these jobs did not pass: verify'),
+      expect.stringContaining('run 9: these jobs did not pass: unit-results'),
     ]);
   });
 
@@ -216,12 +222,19 @@ describe('verify.yml', () => {
 
   it('skips the other checks only on reused evidence, which it records only after they all pass', () => {
     const unlessReused = "needs.evidence.outputs.reused != 'true'";
-    expect(workflow.verify.if).toBe(unlessReused);
+    expect(workflow.static.if).toBe(unlessReused);
     expect(workflow.storybook.if).toBe(unlessReused);
-    for (const job of ['verify', 'storybook', 'storybook-browser'])
+    for (const job of ['static', 'unit', 'unit-results', 'storybook', 'storybook-browser'])
       expect(workflow.record.if).toContain(`needs.${job}.result == 'success'`);
     expect(workflow.record.needs).toEqual(
-      expect.arrayContaining(['verify', 'storybook', 'storybook-browser', 'stories']),
+      expect.arrayContaining([
+        'static',
+        'unit',
+        'unit-results',
+        'storybook',
+        'storybook-browser',
+        'stories',
+      ]),
     );
   });
 

@@ -13,79 +13,16 @@ on:
         description: Use a test-plan concurrency group
         type: boolean
         default: false
-  pull_request:
-    paths:
-      - '.github/workflows/linux-native.yml'
-      - 'apps/desktop/packaging/fetch-runtime.mjs'
-      - 'packages/runtime/runtime-pins.json'
-      - 'apps/desktop/main/**'
-      - 'apps/desktop/preload/**'
-      - 'tools/build/esbuild.mjs'
-      - 'build/cloud.json'
-      - 'tools/build/bundle-boundaries.mjs'
-      - 'package-lock.json'
-      - 'package.json'
-      - 'apps/desktop/packaging/electron-builder.json'
-      - 'packages/node-support/**'
-      - 'packages/protocol/**'
-      - 'packages/runtime/**'
-      - 'packages/ui/**'
-      - 'apps/engine/**'
-      - 'packages/workspace/**'
-      - 'packages/git/**'
-      - 'test/e2e/c2-auth.mjs'
-      - 'test/e2e/c2-peer.mjs'
-      - 'test/e2e/scenarios/agent-tools/conduit-agent-setup.e2e.mjs'
-      - 'test/e2e/helpers/conduit-mcp-helpers.mjs'
-      - 'test/e2e/coverage-capture.mjs'
-      - 'test/e2e/failure-artifacts.mjs'
-      - 'test/e2e/helpers/engine-process.mjs'
-      - 'test/e2e/helpers/lsp-fixture.mjs'
-      - 'test/e2e/scenarios/code-intelligence/lsp-engine-restart.e2e.mjs'
-      - 'test/e2e/scenarios/app-platform/file-manager-integration.e2e.mjs'
-      - 'test/e2e/fixtures/**'
-      - 'test/fixtures/plan-identity.md'
-      - 'test/fixtures/sample.pdf'
-      - 'test/e2e/goto-matrix.mjs'
-      - 'test/e2e/harness*.mjs'
-      - 'test/e2e/hc-binary.mjs'
-      - 'test/e2e/hc-pins.mjs'
-      - 'test/e2e/hidden-window-frames.mjs'
-      - 'test/e2e/keep-env.mjs'
-      - 'test/e2e/load-playwright.mjs'
-      - 'test/e2e/local-guard.mjs'
-      - 'test/e2e/helpers/mac-process-helpers.mjs'
-      - 'test/e2e/main-process-patch.mjs'
-      - 'test/e2e/helpers/middle-click-fixture.mjs'
-      - 'test/e2e/helpers/changes-fixture.mjs'
-      - 'test/e2e/helpers/sample-project.mjs'
-      - 'test/e2e/scenarios/document-navigation/middle-click-terminal.e2e.mjs'
-      - 'test/e2e/helpers/nav-history-fixture.mjs'
-      - 'test/e2e/helpers/net-helpers.mjs'
-      - 'test/e2e/scenarios/app-platform/paste-linux.e2e.mjs'
-      - 'test/e2e/helpers/permissions-policy-helpers.mjs'
-      - 'test/e2e/helpers/policy-assignment-helpers.mjs'
-      - 'test/e2e/helpers/select-helpers.mjs'
-      - 'test/e2e/platform*.mjs'
-      - 'test/e2e/scenarios/app-platform/primary-selection-close.e2e.mjs'
-      - 'test/e2e/pointer-arrives.mjs'
-      - 'test/e2e/proc-table.mjs'
-      - 'test/e2e/run-smoke.mjs'
-      - 'test/e2e/scenario-catalog.mjs'
-      - 'test/e2e/smoke-select.mjs'
-      - 'test/integration/packages/ensure-server-process.test.ts'
-      - 'tsconfig.json'
-      - 'packages/client/editor/doc-tabs.tsx'
-      - 'packages/client/terminal/terminal-pane.tsx'
-      - 'packages/client/middle-click.ts'
-      - 'packages/client/terminal/terminal-paste.ts'
+  push:
+    branches: [main]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: ${{ inputs.isolated && 'test-plan-' || '' }}linux-native-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ inputs.isolated && 'test-plan-' || '' }}linux-native-${{ github.ref }}${{ github.event_name == 'push' && '-push' || '' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   # The version e2e.yml pins.
@@ -132,3 +69,8 @@ jobs:
             linux-artifacts/
           if-no-files-found: warn
           retention-days: 7
+      - name: Report failing main checks
+        if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node test/e2e/ci/ci-main-health.mjs failure linux-native || echo '::warning::Main health could not be read'

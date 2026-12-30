@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { freshScope } from '../../tools/verification/fresh-scope.mjs';
+import { UNIT_PARTS } from '../../tools/verification/merge-unit-reports.mjs';
 import { reusableChecks } from '../e2e/ci/ci-checks-proof.mjs';
 import { type ReleaseDecision, releaseInventory } from '../e2e/ci/ci-full-proof.mjs';
 import { gate } from '../e2e/ci/ci-release-gate.mjs';
@@ -43,10 +44,21 @@ const NOT_PASSED = ['failure', 'cancelled', 'skipped'];
 
 describe('verify.yml', () => {
   const jobs = jobsOf('verify.yml');
-  const reused = (value: string) => ({ evidence: { reused: value } });
+  const reused = (value: string, shards = '[]') => ({
+    evidence: { reused: value },
+    storybook: { shards },
+  });
+  const broad = {
+    static: 'success',
+    unit: 'success',
+    'unit-results': 'success',
+    storybook: 'success',
+    'storybook-browser': 'success',
+    stories: 'success',
+  };
 
   it('skips a check only for reused evidence or an empty selection', () => {
-    for (const job of ['verify', 'storybook']) {
+    for (const job of ['static', 'unit', 'storybook']) {
       expect(jobRuns(jobs[job], results({ evidence: 'success' }, reused('false')))).toBe(true);
       expect(jobRuns(jobs[job], results({ evidence: 'success' }, reused('true')))).toBe(false);
     }
@@ -59,20 +71,17 @@ describe('verify.yml', () => {
   });
 
   it('records evidence only when every check passed', () => {
-    const passed = {
-      evidence: 'success',
-      verify: 'success',
-      storybook: 'success',
-      'storybook-browser': 'success',
-      stories: 'success',
-    };
-    const records = (patch = {}, evidence = 'false') =>
-      jobRuns(jobs.record, results({ ...passed, ...patch }, reused(evidence)));
+    const records = (patch = {}, evidence = 'false', shards = '[]') =>
+      jobRuns(
+        jobs.record,
+        results({ evidence: 'success', ...broad, ...patch }, reused(evidence, shards)),
+      );
     expect(records()).toBe(true);
     expect(records({ stories: 'skipped' })).toBe(true);
+    expect(records({ stories: 'skipped' }, 'false', '["1/1"]')).toBe(false);
     expect(records({}, 'true')).toBe(false);
     for (const result of ['failure', 'cancelled']) expect(records({ stories: result })).toBe(false);
-    for (const job of ['verify', 'storybook', 'storybook-browser'])
+    for (const job of Object.keys(broad).filter((job) => job !== 'stories'))
       for (const result of NOT_PASSED) expect(records({ [job]: result }), job).toBe(false);
   });
 
@@ -85,22 +94,114 @@ describe('verify.yml', () => {
     );
     expect(last.if).toBe('always()');
     expect(last.steps[0].run).toContain('[ "$PASSED" = true ]');
-    const all = { evidence: 'success', fresh: 'success', deployment: 'success', record: 'success' };
+    const all = {
+      ...broad,
+      evidence: 'success',
+      fresh: 'success',
+      deployment: 'success',
+      record: 'success',
+    };
     const passes = (patch = {}, evidence = 'false') =>
       jobRuns({ if: last.steps[0].env?.PASSED }, results({ ...all, ...patch }, reused(evidence)));
     expect(passes()).toBe(true);
-    // The tree passed before: the rest is skipped on purpose.
-    expect(passes({ record: 'skipped' }, 'true')).toBe(true);
-    for (const job of Object.keys(all))
-      for (const result of NOT_PASSED) expect(passes({ [job]: result }), job).toBe(false);
-    for (const job of ['evidence', 'fresh', 'deployment'])
-      for (const result of NOT_PASSED) expect(passes({ [job]: result }, 'true'), job).toBe(false);
+    const reusedJobs = Object.fromEntries(
+      [...Object.keys(broad), 'record'].map((name) => [name, 'skipped']),
+    );
+    expect(passes(reusedJobs, 'true')).toBe(true);
+    for (const job of Object.keys(all).filter((job) => job !== 'stories')) {
+      for (const result of [...NOT_PASSED, undefined])
+        expect(passes({ [job]: result }), job).toBe(false);
+    }
+    for (const job of ['evidence', 'fresh', 'deployment', 'unit', 'unit-results'])
+      for (const result of ['failure', 'cancelled'])
+        expect(passes({ ...reusedJobs, [job]: result }, 'true'), job).toBe(false);
   });
 
-  it('never turns a failing step into a pass, apart from the advisory hotspots', () => {
+  it('requires a readable PR plan and every job it selected', () => {
+    const github = { event_name: 'pull_request' };
+    const all = {
+      ...broad,
+      evidence: 'success',
+      fresh: 'success',
+      deployment: 'success',
+      record: 'success',
+    };
+    const gate = { if: jobs['all-checks'].steps[0].env?.PASSED };
+    const names = ['installation', 'linux-native'];
+    const context = (result: string, output: string, selected: string) => ({
+      github,
+      ...results(
+        { ...all, plan: result, installation: selected, 'linux-native': selected },
+        { plan: Object.fromEntries(names.map((name) => [name, output])) },
+      ),
+    });
+    expect(jobRuns(gate, context('success', 'true', 'success'))).toBe(true);
+    expect(jobRuns(gate, context('success', 'false', 'skipped'))).toBe(true);
+    for (const name of names) {
+      expect(jobRuns(jobs[name], context('failure', '', 'skipped'), { cancelled: true })).toBe(
+        false,
+      );
+      for (const outcome of NOT_PASSED) {
+        const selected = context('success', 'true', 'success');
+        selected.needs[name].result = outcome;
+        expect(jobRuns(gate, selected), name).toBe(false);
+      }
+      expect(jobRuns(jobs[name], context('success', 'false', 'skipped'))).toBe(false);
+      for (const [result, output] of [
+        ['failure', 'false'],
+        ['cancelled', 'false'],
+        ['success', ''],
+      ]) {
+        const missing = context(result, output, 'skipped');
+        expect(jobRuns(jobs[name], missing)).toBe(true);
+        expect(jobRuns(gate, missing)).toBe(false);
+      }
+      for (const event_name of [
+        'push',
+        'schedule',
+        'workflow_dispatch',
+        'workflow_call',
+        'merge_group',
+      ])
+        expect(
+          jobRuns(jobs[name], { ...context('success', 'true', 'success'), github: { event_name } }),
+        ).toBe(false);
+    }
+  });
+
+  it('reports a failed main verify gate without masking its exit status', () => {
+    const { steps } = jobs['all-checks'];
+    expect(steps[0].id).toBe('verdict');
+    expect(steps[0].run).toContain('[ "$PASSED" = true ]');
+    const reporter = steps.find(({ run }) => run?.includes('ci-main-health.mjs failure verify'));
+    expect(reporter?.if).toBe(
+      "failure() && steps.verdict.outcome == 'failure' && github.event_name == 'push' && github.ref == 'refs/heads/main'",
+    );
+    expect(reporter?.['continue-on-error']).toBe(true);
+  });
+
+  it('only lets advisory steps fail without failing the gate', () => {
     for (const [name, job] of Object.entries(jobs)) {
       expect(job['continue-on-error'], name).toBeUndefined();
-      for (const step of job.steps) {
+      for (const step of job.steps ?? []) {
+        if (
+          name === 'all-checks' &&
+          ['Check out main health reporter', 'Warn if main is red'].includes(step.name ?? '')
+        ) {
+          expect(step['continue-on-error']).toBe(true);
+          expect(step.if).toContain("github.event_name == 'pull_request'");
+          continue;
+        }
+        if (
+          name === 'all-checks' &&
+          ['Check out main failure reporter', 'Report failing main checks'].includes(
+            step.name ?? '',
+          )
+        ) {
+          expect(step['continue-on-error']).toBe(true);
+          expect(step.if).toContain("github.ref == 'refs/heads/main'");
+          continue;
+        }
         const advisory = step.run === 'npx fallow health';
         expect(step['continue-on-error'], step.name ?? step.run).toBe(advisory || undefined);
         // The one step a change may skip: see "what the fresh job of verify.yml checks".
@@ -189,12 +290,28 @@ describe('what the fresh job of verify.yml checks', () => {
   });
 });
 
-it('keeps the broad unit verdict independent of the shadow selector', () => {
-  const step = jobsOf('verify.yml').verify.steps.find((s) => s.name === 'Unit tests');
-  expect(step?.run).toContain('npm run test:unit -- --reporter=default');
-  expect(step?.run).toContain('|| status=$?');
-  expect(step?.run).toContain('if ! npm test -- --changed --base "$BASE" --shadow');
-  expect(step?.run?.trimEnd()).toMatch(/exit "\$status"$/);
+it('builds every unit shard and keeps the broad verdict independent of the shadow selector', () => {
+  const jobs = jobsOf('verify.yml');
+  expect(jobs.unit.strategy?.matrix).toEqual({ part: UNIT_PARTS });
+  const script = jobs.unit.steps.map((step) => step.run ?? '');
+  const test = script.findIndex((run) => run.includes('npm run test:unit -- --shard="$PART/4"'));
+  expect(test).toBeGreaterThan(-1);
+  expect(script.slice(0, test)).toEqual(
+    expect.arrayContaining([
+      'npm run build',
+      'npm run build:network:server && npm run build:network:client',
+      'npm run storybook:build',
+    ]),
+  );
+  const upload = jobs.unit.steps.find(({ uses }) => uses?.startsWith('actions/upload-artifact'));
+  expect(upload?.if).toBe('always()');
+  expect(upload?.with?.['if-no-files-found']).toBe('error');
+  const merger = jobs['unit-results'].steps.find(({ run }) => run?.includes('merge-unit-reports'));
+  expect(merger?.run).toContain('npx vitest list --filesOnly --json');
+  expect(merger?.run).toContain('if ! npm test -- --changed --base "$BASE" --shadow');
+  expect(merger?.run?.trimEnd()).toMatch(/\[ "\$UNIT_RESULT" = success \]$/);
+  expect(merger?.run).toContain('jq -e .success');
+  expect(merger?.env?.UNIT_RESULT).toContain('needs.unit.result');
 });
 
 describe('e2e.yml', () => {
@@ -279,7 +396,7 @@ it.each([
     readFileSync(join(__dirname, `../../.github/workflows/${workflow}.yml`), 'utf8'),
   );
   expect(concurrency.group).toBe(
-    `\${{ inputs.isolated && 'test-plan-' || '' }}${workflow}-\${{ github.ref }}`,
+    `\${{ inputs.isolated && 'test-plan-' || '' }}${workflow}-\${{ github.ref }}\${{ github.event_name == 'push' && '-push' || '' }}`,
   );
   expect(on.workflow_call.inputs.isolated.default).toBe(false);
   expect(jobsOf('test-plan.yml')[job].with?.isolated).toBe(true);
@@ -394,7 +511,13 @@ describe('what a verify run may reuse', () => {
     head_repository: { full_name: 'owner/repo' },
     head_commit: { tree_id: tree },
   };
-  const passed = { verify: 'success', storybook: 'success', 'storybook-browser': 'success' };
+  const passed = {
+    static: 'success',
+    unit: 'success',
+    'unit-results': 'success',
+    storybook: 'success',
+    'storybook-browser': 'success',
+  };
   const find = (env: object, toolchain: object) =>
     reusableChecks(
       {
@@ -412,7 +535,8 @@ describe('what a verify run may reuse', () => {
             runId: 7,
             file: 'checks.json',
             content: {
-              schema: 1,
+              schema: 2,
+              coverage: 'complete',
               tree,
               sha: 'tested',
               runId: 7,

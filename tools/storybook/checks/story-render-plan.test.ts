@@ -51,10 +51,10 @@ describe('splitting the render', () => {
     expect(() => shardJobs(renderJobs(ids), shard)).toThrow('Expected a shard');
   });
 
-  it('uses no runner for no stories and at most four', () => {
-    const perRunner = Math.floor(900 / THEMES.length);
-    const stories = [0, 1, perRunner, perRunner + 1, 3 * perRunner + 1, 10 * perRunner];
-    expect(stories.map(shardCount)).toEqual([0, 1, 1, 2, 4, 4]);
+  it('uses no runner for no stories and at most six', () => {
+    const perRunner = Math.floor(360 / THEMES.length);
+    const stories = [0, 1, perRunner, perRunner + 1, 5 * perRunner + 1, 10 * perRunner];
+    expect(stories.map(shardCount)).toEqual([0, 1, 1, 2, 6, 6]);
   });
 });
 

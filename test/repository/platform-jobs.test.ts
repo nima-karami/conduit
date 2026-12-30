@@ -13,6 +13,7 @@ import { dirname, join, matchesGlob, relative } from 'node:path';
 import { build } from 'esbuild';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { jobPaths, selectJobs } from '../../tools/verification/ci-jobs.mjs';
 import { isMacScenario } from '../e2e/platform.mjs';
 import { notPassed } from '../e2e/platform-results.mjs';
 import { discoverScenarios } from '../e2e/scenario-catalog.mjs';
@@ -28,7 +29,7 @@ const read = (path: string) => readFileSync(join(repo, path), 'utf8');
 const scenarios = discoverScenarios(join(repo, 'test/e2e'));
 
 interface Workflow {
-  on: { schedule?: { cron: string }[]; pull_request: { paths: string[] } };
+  on: { schedule?: { cron: string }[]; push: { branches: string[] }; pull_request?: unknown };
   env?: { SCENARIOS?: string };
   jobs: Record<string, { 'runs-on': string; steps: { run?: string }[] }>;
 }
@@ -167,8 +168,14 @@ describe('platform jobs', () => {
   });
 
   describe.each(workflows)('$name', ({ name, workflow }) => {
-    const { paths } = workflow.on.pull_request;
+    const job = name.replace(/\.yml$/, '');
+    const paths = jobPaths[job];
     const files = named(workflow);
+
+    it('runs on every push on main without selecting paths', () => {
+      expect(workflow.on.push).toEqual({ branches: ['main'] });
+      expect(workflow.on.pull_request).toBeUndefined();
+    });
 
     it('runs nightly', () => {
       expect(workflow.on.schedule).toHaveLength(1);
@@ -183,7 +190,7 @@ describe('platform jobs', () => {
       expect(missing).toEqual([]);
     });
 
-    it('runs on a pull request that changes what its commands import, or a file listed for it', async () => {
+    it('selects changes to files the job runs or reads', async () => {
       const { entries, files: built } = BUILT[name] ?? { entries: [], files: [] };
       const own = await imported(files.flatMap((pattern) => globSync(pattern, { cwd: repo })));
       const needed = new Set([
@@ -195,7 +202,7 @@ describe('platform jobs', () => {
         ...(entries.length > 0 ? await imported(entries) : []),
       ]);
       expect([...needed].filter((file) => !isInput(file))).toEqual([]);
-      const uncovered = [...needed].filter((file) => !paths.some((p) => matchesGlob(file, p)));
+      const uncovered = [...needed].filter((file) => !selectJobs([file], false).jobs[job]);
       expect(uncovered.sort()).toEqual([]);
       // On a Mac, a test file that none of its commands reach only takes a machine from another job.
       const idle = paths.filter(
