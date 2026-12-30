@@ -13,7 +13,7 @@ export function TerminalWater({
   terminal,
 }: {
   phase: 'waiting' | 'output' | 'off';
-  terminal: RefObject<Pick<Terminal, 'onSelectionChange'> | null>;
+  terminal: RefObject<Pick<Terminal, 'onSelectionChange' | 'hasSelection'> | null>;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState(false);
@@ -44,7 +44,11 @@ export function TerminalWater({
     });
     reveal.onfinish = end;
     for (const type of WANTS) pane.addEventListener(type, end, PASSIVE_CAPTURE);
-    const selection = terminal.current?.onSelectionChange(end);
+    const term = terminal.current;
+    // xterm also says so when it resizes, with nothing selected.
+    const selection = term?.onSelectionChange(() => {
+      if (term.hasSelection()) end();
+    });
     const unwatchMotion = onMotionLevelChange(() => {
       if (motionLevel() !== 'full') end();
     });

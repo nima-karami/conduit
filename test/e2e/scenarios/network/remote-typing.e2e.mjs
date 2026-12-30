@@ -3,6 +3,7 @@ import { finishScenario, logicalLines, phase, pollUntil } from '../../harness.mj
 import { openAgentOnMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { observeTerminals } from '../../helpers/people.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
+import { evaluateMain } from '../../main-process-patch.mjs';
 
 const LATENCY_MS = 400;
 // Conduit takes an echo that comes later than this after the machine had the key for no proof.
@@ -380,7 +381,7 @@ try {
         const narrower = async () => {
           const begun = () => page.evaluate(() => Boolean(window.__line.seen.at(-1)?.text));
           assert(await pollUntil(begun, 15_000, 20), 'No letter came on screen');
-          await app.evaluate(({ BrowserWindow }) => {
+          await evaluateMain(app, ({ BrowserWindow }) => {
             const [win] = BrowserWindow.getAllWindows();
             const [width, height] = win.getContentSize();
             win.setContentSize(width - 200, height);
