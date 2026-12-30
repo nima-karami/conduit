@@ -1133,10 +1133,11 @@ export async function runCommand(page, title) {
   });
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+P' : 'Control+Shift+P');
   // Returning an unused element handle can time out after Playwright already saw the palette.
-  const palette = page.locator('.palette');
+  // The one closed just before can still be there, as a copy that fades.
+  const palette = page.locator('.palette:not([data-farewell], [data-farewell] *)');
   await palette.waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.type(title);
-  const row = page
+  const row = palette
     .locator('.palette__row')
     .filter({ has: page.locator('.palette__title').getByText(title, { exact: true }) })
     .first();
