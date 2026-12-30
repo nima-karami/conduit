@@ -64,6 +64,10 @@ describe('restarting it', () => {
       expect(restarts({ status }).job, status).toBeNull();
   });
 
+  it('restarts a main push that got no Mac', () => {
+    expect(restarts({ head_branch: 'main' }).job?.id).toBe(501);
+  });
+
   it('stops after its last restart', () => {
     expect(MAX_RESTARTS).toBe(8);
     expect(restarts({ run_attempt: 8 }).job).not.toBeNull();

@@ -5,4 +5,10 @@ export function selectImpact(input: {
   tracked: string[];
   focus: boolean;
   base?: string;
-}): { suites: string[]; stories: string[]; reasons: string[]; full: boolean };
+}): {
+  suites: string[];
+  stories: string[];
+  reasons: string[];
+  full: boolean;
+  platformFull: boolean;
+};

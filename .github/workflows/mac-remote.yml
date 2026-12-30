@@ -10,33 +10,15 @@ on:
         description: Use a test-plan concurrency group
         type: boolean
         default: false
-  pull_request:
-    paths:
-      - '.github/workflows/mac-remote.yml'
-      - 'apps/desktop/packaging/fetch-runtime.mjs'
-      - 'packages/runtime/runtime-pins.json'
-      - 'tools/build/esbuild.mjs'
-      - 'build/cloud.json'
-      - 'tools/build/bundle-boundaries.mjs'
-      - 'package-lock.json'
-      - 'package.json'
-      - 'apps/desktop/packaging/electron-builder.json'
-      - 'packages/node-support/**'
-      - 'packages/protocol/**'
-      - 'packages/runtime/**'
-      - 'apps/engine/**'
-      - 'packages/workspace/**'
-      - 'packages/git/**'
-      - 'apps/engine/network/remote-operations/agent-setup-commands.test.ts'
-      - 'apps/engine/sessions/cwd-reporting*.test.ts'
-      - 'packages/workspace/network/fs-deny.test.ts'
+  push:
+    branches: [main]
 
 permissions:
   contents: read
+  actions: read
 
-# A replaced commit of a pull request would hold the Mac its newer one waits for.
 concurrency:
-  group: ${{ inputs.isolated && 'test-plan-' || '' }}mac-remote-${{ github.ref }}
+  group: ${{ inputs.isolated && 'test-plan-' || '' }}mac-remote-${{ github.ref }}${{ github.event_name == 'push' && '-push' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -63,3 +45,8 @@ jobs:
           packages/workspace/network/fs-deny.test.ts
       - name: Test the folder report in the bash 3.2 that macOS ships
         run: npx vitest run apps/engine/sessions/cwd-reporting-bash.test.ts
+      - name: Report failing main checks
+        if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node test/e2e/ci/ci-main-health.mjs failure mac-remote || echo '::warning::Main health could not be read'

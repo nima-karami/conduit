@@ -1,4 +1,7 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 function plan(...args: string[]) {
@@ -21,14 +24,63 @@ describe('test plan CLI', () => {
       remote: [],
       full: false,
       lanes: ['vitest'],
+      jobs: {
+        installation: false,
+        'linux-native': false,
+        'mac-e2e': false,
+        'mac-remote': false,
+        'mac-update': false,
+      },
     });
   });
   it('includes every platform, both Engines and all suites on full runs', () => {
     const result = plan('--all');
     expect(result.remote).toEqual(['windows', 'macos', 'linux', 'two-machines', 'compatibility']);
     expect(result.suites).toContain('tools/verification/test-plan.test.ts');
+    expect(Object.values(result.jobs)).toEqual([true, true, true, true, true]);
+    expect(Object.keys(result.jobReasons)).toEqual(Object.keys(result.jobs));
     expect(result.lanes).toEqual(expect.arrayContaining(['verify', 'stories', 'network']));
   });
+  it('previews the platform jobs even when an owned scenario needs full unit selection', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'conduit-test-plan-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+    try {
+      git('init', '-q');
+      git(
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        'commit',
+        '--allow-empty',
+        '-qm',
+        'Base',
+      );
+      const scenario = 'test/e2e/scenarios/app-platform/paste-linux.e2e.mjs';
+      for (const file of [scenario, 'apps/engine/workbench/channel.test.ts']) {
+        mkdirSync(join(cwd, dirname(file)), { recursive: true });
+        writeFileSync(join(cwd, file), '');
+      }
+      const result = execFileSync(
+        process.execPath,
+        [join(__dirname, 'test-plan.mjs'), '--changed', '--base', 'HEAD', '--plan', '--json'],
+        { cwd, encoding: 'utf8' },
+      );
+      expect(JSON.parse(result)).toMatchObject({
+        full: true,
+        jobs: {
+          installation: false,
+          'linux-native': true,
+          'mac-e2e': false,
+          'mac-remote': false,
+          'mac-update': false,
+        },
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   it('widens when history is missing', () => {
     const result = plan('--changed', '--base', 'missing-branch-for-selector');
     expect(result.full).toBe(true);

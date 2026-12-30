@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { jobRuns } from '../helpers/gh-expression';
 
 interface Concurrency {
   group: string;
@@ -14,7 +15,7 @@ interface Job {
   if?: string;
   environment?: unknown;
   permissions?: Record<string, string>;
-  strategy?: { 'fail-fast'?: boolean; matrix: { os?: string[] } };
+  strategy?: { 'fail-fast'?: boolean; matrix: { os?: string[]; exclude?: string } };
   concurrency?: Concurrency;
   steps?: { uses?: string; run?: string; with?: Record<string, unknown> }[];
 }
@@ -48,7 +49,15 @@ describe('restart-mac-jobs.yml', () => {
   it('watches every workflow that uses a Mac, itself or through one it calls', () => {
     const calls = macFiles.map(([file]) => `./.github/workflows/${file}`);
     const users = [...all.values()].filter(({ jobs }) =>
-      Object.values(jobs).some((j) => onMac(j) || calls.includes(j.uses ?? '')),
+      Object.values(jobs).some(
+        (j) =>
+          onMac(j) ||
+          (calls.includes(j.uses ?? '') &&
+            !(
+              j.uses === './.github/workflows/network-install.yml' &&
+              j.if?.includes("github.event_name == 'pull_request'")
+            )),
+      ),
     );
     expect(users.length).toBeGreaterThan(5);
     expect(Object.keys(restart.on)).toEqual(['workflow_run']);
@@ -91,13 +100,31 @@ describe('the Mac jobs of one commit', () => {
   });
 
   it('network-install.yml queues its Mac there too, and no other system', () => {
-    const { concurrency } = read('network-install.yml').jobs.installation;
+    const { concurrency, strategy } = read('network-install.yml').jobs.installation;
+    expect(strategy?.matrix.os).toEqual(['ubuntu-22.04', 'macos-latest', 'windows-latest']);
+    expect(strategy?.matrix.exclude).toContain(
+      `github.event_name == 'pull_request' && '[{"os":"macos-latest"}]' || '[]'`,
+    );
     expect(concurrency?.queue).toBe('max');
     expect(concurrency?.group).toBe(
       '$' +
         "{{ matrix.os == 'macos-latest' && format('mac-machine-{0}', github.ref) || format('network-install-{0}-{1}', github.run_id, matrix.os) }}",
     );
   });
+
+  it.each(['linux-native', 'network-install', 'mac-e2e', 'mac-remote', 'mac-update'])(
+    'keeps the running main check when %s gets a newer push',
+    (name) => {
+      const workflow = read(`${name}.yml`);
+      expect(workflow.on.push).toEqual({ branches: ['main'] });
+      expect(workflow.on.pull_request).toBeUndefined();
+      expect(workflow.concurrency?.queue).toBeUndefined();
+      expect(workflow.concurrency?.group).toContain(`${name}-${REF}`);
+      expect(workflow.concurrency?.group).toContain("github.event_name == 'push' && '-push'");
+      const condition = String(workflow.concurrency?.['cancel-in-progress']);
+      expect(jobRuns({ if: condition }, { github: { event_name: 'push' } })).toBe(false);
+    },
+  );
 
   it('starts the nightly ones at least two hours apart, before test-plan.yml looks for them', () => {
     const minutes = (file: string) => {

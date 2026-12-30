@@ -18,16 +18,20 @@ import { createConnectedFolder, createFolderConnections, previewFolder } from '.
 import type { createMirror, LibraryCloud, Snapshot } from './mirror';
 import { blobId } from './secret-patterns';
 
+// A fresh account has no cache folder yet.
+const cache = join(homedir(), '.cache');
+mkdirSync(cache, { recursive: true });
+
 const clean: (() => void)[] = [];
 afterEach(() => {
   vi.unstubAllEnvs();
   for (const f of clean.splice(0)) f();
 });
 async function setup(content = 'first') {
-  const root = mkdtempSync(join(homedir(), '.cache', 'folder-')),
+  const root = mkdtempSync(join(cache, 'folder-')),
     path = join(root, 'a');
   clean.push(() => rmSync(root, { recursive: true, force: true }));
-  const home = mkdtempSync(join(homedir(), '.cache', 'folder-home-'));
+  const home = mkdtempSync(join(cache, 'folder-home-'));
   clean.push(() => rmSync(home, { recursive: true, force: true }));
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);

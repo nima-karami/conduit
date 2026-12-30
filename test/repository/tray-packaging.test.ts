@@ -39,14 +39,11 @@ describe('tray helper packaging and CI', () => {
     );
   });
 
-  it('verify workflow runs Rust tray helper checks after unit tests', () => {
-    const steps = jobSteps(read('.github/workflows/verify.yml'), 'verify');
-    const unit = runIndex(steps, /^\s*npm run test:unit -- --reporter=default --reporter=json /m);
-    expect(unit).toBeGreaterThan(-1);
+  it('verify workflow runs Rust tray helper checks in static verification', () => {
+    const steps = jobSteps(read('.github/workflows/verify.yml'), 'static');
     const tray = stepIndex(steps, (s) => s.name === 'Rust tray helper checks');
     expect(tray).toBeGreaterThan(-1);
     expect(steps[tray].run).toBe('npm run tray:check');
-    expect(tray).toBeGreaterThan(unit);
   });
 
   it('release workflow builds tray after fetch-runtime and asserts Authenticode after electron-builder', () => {
