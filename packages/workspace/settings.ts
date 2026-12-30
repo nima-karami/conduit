@@ -284,7 +284,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoResumeMaxAttempts: 3,
   autoResumeMessage: 'Continue',
   autoResumeVerifyMs: 90_000,
-  autoRelaunchStale: false,
+  autoRelaunchStale: true,
   trackCwd: true,
   changesView: 'all',
   scrollbackPersistence: true,

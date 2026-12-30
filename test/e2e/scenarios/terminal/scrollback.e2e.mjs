@@ -23,6 +23,7 @@ import {
   assert,
   finishScenario,
   launchElectron,
+  leaveLostSessionsStopped,
   logicalLines,
   makeLog,
   openSession,
@@ -142,6 +143,7 @@ const require = createRequire(import.meta.url);
 const electronPath = require('electron');
 
 const userDataDir = profileDir('sb');
+leaveLostSessionsStopped(userDataDir);
 
 let firstApp;
 let secondApp;

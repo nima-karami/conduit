@@ -20,6 +20,7 @@ import {
   defaultShellAgent,
   finishScenario,
   launchElectron,
+  leaveLostSessionsStopped,
   makeLog,
   profileDir,
   REPO,
@@ -38,6 +39,7 @@ const require = createRequire(import.meta.url);
 const electronPath = require('electron');
 
 const userDataDir = profileDir('sbr');
+leaveLostSessionsStopped(userDataDir);
 const SID = 'restoreseed1';
 const SENTINEL = `SBR-${Date.now()}`;
 // More than a screen: what the new terminal erases is the last screen, not the first line.

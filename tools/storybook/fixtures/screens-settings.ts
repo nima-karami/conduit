@@ -254,7 +254,7 @@ export function benchConfig({ op }: ConfigOp): ConfigReply {
       values: {
         conduitMcp: true,
         autoResume: 'ask',
-        autoRelaunchStale: false,
+        autoRelaunchStale: true,
         restoreSessions: true,
         scrollbackPersistence: false,
         trackCwd: true,

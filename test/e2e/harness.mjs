@@ -450,6 +450,21 @@ export function profileDir(label = '') {
   return mkdtempSync(join(profileRoot(), `${profilePrefix(runId())}${label ? `${label}-` : ''}`));
 }
 
+/**
+ * For a scenario that starts its lost sessions by hand: by default Conduit does that by itself
+ * (sessions-return covers it). Call it before the profile's first launch.
+ * @param {string} dir
+ */
+export function leaveLostSessionsStopped(dir) {
+  writeFileSync(
+    join(dir, 'server-settings.json'),
+    JSON.stringify({
+      version: 1,
+      settings: { autoRelaunchStale: false },
+    }),
+  );
+}
+
 const userDataDirOf = (args) =>
   args.find((a) => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
 
