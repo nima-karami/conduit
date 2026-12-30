@@ -149,6 +149,8 @@ await runScenario('liquid-dropdown', async ({ app, page }) => {
 
   // At the lower end of the window it opens upward.
   await field.evaluate((element) => {
+    // Out of its row it would start at the end of the column, partly outside the window.
+    element.style.left = `${element.getBoundingClientRect().left}px`;
     element.style.position = 'fixed';
     element.style.bottom = '20px';
   });

@@ -343,7 +343,10 @@ async function drive(page, app, agent, folder) {
       const second = await opened;
       assert(app.windows().length === before + 1);
       // A new window keeps its sidebar folded, so its bottom bar says which agent it shows.
-      await second.getByText(agent.branch, { exact: true }).waitFor();
+      await second
+        .getByRole('contentinfo', { name: 'Session status' })
+        .getByText(agent.branch, { exact: true })
+        .waitFor();
       // The window it was moved from no longer lists it.
       await eventually(
         async () => (await agentRow(page, agent.id).count()) === 0,

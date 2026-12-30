@@ -26,7 +26,11 @@ try {
     });
   });
   // The first seconds belong to terminal startup, when a bell can come from the shell itself.
-  await typeLine(page, ringing, "sleep 6; printf '\\a'");
+  await typeLine(
+    page,
+    ringing,
+    'node -e "setTimeout(()=>process.stdout.write(String.fromCharCode(7)),6000)"',
+  );
   await page.locator('.needs-bell__dot').waitFor({ timeout: 20_000 });
   await page.locator('.needs-bell').click();
   const news = page.locator('.needs-news .attention-row__open').first();

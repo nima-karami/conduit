@@ -86,7 +86,10 @@ await runScenario(
       assert(raised, `no "urgent message waiting for ${b.handle}" attention while busy`);
       const reason = `urgent message waiting for ${b.handle}`;
       const attention = await attentionRow(page, reason);
-      assert((await attention.getAttribute('title')) === reason, 'The bell row lost the reason');
+      assert(
+        (await attention.innerText()).includes('gate check urgent'),
+        'The bell row does not show the message',
+      );
       await page.keyboard.press('Escape');
       // B's output runs BUSY_MS from before busyFrom; no notice may land inside it.
       while (Date.now() - busyFrom < BUSY_MS - 500) {
