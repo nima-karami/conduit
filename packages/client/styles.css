@@ -3875,10 +3875,9 @@ input:where(
 /* 8c reads the summary as data, not prose: the count and both diffstat numbers are mono,
    so they line up with the per-row stats down the right edge. */
 /* At a narrow pane the summary gives way first; Review, refresh and the kebab never shrink
-   (spec §10). Within it the count yields to the diffstat down to "9 changes" (9ch); with less
-   room the diffstat wraps onto a second line that the one-line box clips — gone whole, never
-   cut or painted under Review, with the count taking the line back. The summary's tooltip
-   carries both. */
+   (spec §10). With no room for both, the diffstat wraps onto a second line that the one-line
+   box clips — gone whole, never cut or painted under Review. The summary's tooltip carries
+   both. */
 .changes__header-summary {
   display: flex;
   flex-wrap: wrap;
@@ -3899,11 +3898,7 @@ input:where(
   }
 }
 .changes__header-count {
-  flex: 1 1 0;
-  max-width: max-content;
-  min-width: min(100%, 9ch);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 0 0 auto;
   white-space: nowrap;
 }
 .changes__header-summary .diffstat {
@@ -12309,7 +12304,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 
 /* Needs you: menu (CON-20) */
 .needs-menu {
-  display: inline-block;
+  display: flex;
 }
 .needs-menu__trigger {
   display: inline-flex;
