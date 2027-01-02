@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 const frame = 'components-shell-dashboardframe--';
 const dashboard = 'screens-dashboard--';
 
-export async function open(page, origin, story, width = 1440) {
+export async function open(page, origin, story, width = 1440, animations = 'off') {
   await page.setViewportSize({ width, height: 900 });
-  await page.goto(`${origin}/iframe.html?id=${story}&viewMode=story&globals=theme:liquid-night`);
+  const globals = `theme:liquid-night;animations:${animations}`;
+  await page.goto(`${origin}/iframe.html?id=${story}&viewMode=story&globals=${globals}`);
   await page.waitForFunction(() => {
     const { storyReady, storyError } = document.documentElement.dataset;
     return storyReady === 'true' || storyError !== undefined;

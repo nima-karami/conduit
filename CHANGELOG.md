@@ -19,6 +19,7 @@ All notable user-facing changes to Conduit. Format follows
 ### Fixed
 
 - Settings of another machine come back by themselves once it is reachable again after a lost connection.
+- Background previews in Appearance stay within the pane when text is enlarged.
 
 ## [0.87.0] — 2026-12-30
 

@@ -7,14 +7,15 @@
   width: 100%;
 }
 
-.settings-app-column {
-  display: grid;
-  min-width: 0;
-  gap: 24px;
-}
-
+.settings-app-column,
 .settings-app-ungrouped {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-app-column {
+  min-width: 0;
+  gap: 24px;
 }
 
 .settings-app-background-control {
@@ -280,10 +281,15 @@
 
 .set:has(> .settings-app-background-control) {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
   align-items: start;
   gap: 8px;
   padding-block: 10px;
+}
+
+.set:has(> .settings-app-background-control) > .set__label {
+  min-width: 96px;
+  overflow-wrap: anywhere;
 }
 
 .settings-app-background-control > .segmented {

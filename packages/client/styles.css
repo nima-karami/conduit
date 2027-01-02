@@ -6596,7 +6596,7 @@ input:where(
   align-items: center;
   gap: 10px;
 }
-.set__control:has(> .selectfield, > .segmented[data-size="picture"]) {
+.set__control:has(> .selectfield, > .segmented) {
   flex-shrink: 1;
   min-width: 0;
 }
