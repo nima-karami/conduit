@@ -7,6 +7,7 @@ import type {
 import { createLatest } from '@conduit/workspace/latest';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { callsOn } from '../../bridge';
+import { readWithRecovery } from '../../host/read-recovery';
 import { useNetworkStore } from '../../shell/seams';
 import { comesTrue } from './comes-true';
 import { isOpen, type OpenMachine } from './machine-list';
@@ -15,7 +16,7 @@ import { isOpen, type OpenMachine } from './machine-list';
 export const answered = <T>(call: Promise<NetworkResult<T>>): Promise<NetworkResult<T>> =>
   call.catch(() => ({ ok: false, error: 'machine_offline' }));
 
-export function useMachineCalls(): (machine: string) => MachineCalls {
+export function useMachineCalls(): (machine: string | null) => MachineCalls {
   const { thisMachine } = useNetworkStore();
   return useCallback(
     (machine) => callsOn(machine === thisMachine ? null : machine).machine,
@@ -26,41 +27,61 @@ export function useMachineCalls(): (machine: string) => MachineCalls {
 const READ_AGAIN_MS = 5 * 60_000;
 
 /** What each of `machines` says of itself. Only its owner may ask, and only while it is on. */
-export function useMachineSettings(machines: readonly OpenMachine[]) {
+export function useMachineSettings(
+  machines: readonly OpenMachine[],
+  { recoverReads = false }: { recoverReads?: boolean } = {},
+) {
   const callsFor = useMachineCalls();
-  const [known, setKnown] = useState<ReadonlyMap<string, MachineSettings | 'failed'>>(new Map());
+  const { thisMachine } = useNetworkStore();
+  const [known, setKnown] = useState<ReadonlyMap<string | null, MachineSettings | 'failed'>>(
+    new Map(),
+  );
   // A repeated read can answer after a change that was made since it was asked.
-  const [latest] = useState(() => createLatest());
+  const [latest] = useState(() => createLatest<string | null>());
   const show = useCallback(
-    (machine: string, settings: MachineSettings | 'failed') =>
+    (machine: string | null, settings: MachineSettings | 'failed') =>
       setKnown((all) => new Map(all).set(machine, settings)),
     [],
   );
   /** What a change brought. */
   const learn = useCallback(
-    (machine: string, settings: MachineSettings) => {
+    (machine: string | null, settings: MachineSettings) => {
       latest.wrote(machine);
       show(machine, settings);
     },
     [latest, show],
   );
   /** How many reads of a machine are under way. */
-  const reading = useRef(new Map<string, number>());
+  const reading = useRef(new Map<string | null, number>());
+  const scope = useRef<AbortController | null>(null);
+  scope.current ??= new AbortController();
+  useEffect(
+    () => () => {
+      scope.current?.abort();
+      scope.current = new AbortController();
+    },
+    [],
+  );
   const ask = useCallback(
-    async (machine: string) => {
+    async (machine: string | null, wanted: () => boolean) => {
       const count = (by: number) =>
         reading.current.set(machine, (reading.current.get(machine) ?? 0) + by);
       count(1);
       const turn = latest.ask();
-      const result = await answered(callsFor(machine).settings());
+      const signal = scope.current?.signal;
+      const read = () => answered(callsFor(machine).settings());
+      const result =
+        !recoverReads || machine === null || machine === thisMachine
+          ? await read()
+          : await readWithRecovery(read, { signal, wanted });
       count(-1);
-      return { result, isNewest: () => latest.accept(machine, turn) };
+      return { result, isNewest: () => !signal?.aborted && latest.accept(machine, turn) };
     },
-    [callsFor, latest],
+    [callsFor, latest, recoverReads, thisMachine],
   );
   const read = useCallback(
-    async (machine: string, wanted: () => boolean = () => true) => {
-      const { result, isNewest } = await ask(machine);
+    async (machine: string | null, wanted: () => boolean = () => true) => {
+      const { result, isNewest } = await ask(machine, wanted);
       const settings = result.ok ? result.value : 'failed';
       if (wanted() && isNewest()) show(machine, settings);
       return settings;
@@ -82,7 +103,7 @@ export function useMachineSettings(machines: readonly OpenMachine[]) {
     const readAgain = () => {
       for (const id of ids)
         if (!reading.current.get(id))
-          void ask(id).then(({ result, isNewest }) => {
+          void ask(id, () => current).then(({ result, isNewest }) => {
             if (current && result.ok && isNewest()) show(id, result.value);
           });
     };
@@ -108,7 +129,7 @@ export function useMachineSettings(machines: readonly OpenMachine[]) {
 export type KnownSettings = ReturnType<typeof useMachineSettings>;
 
 /** Resolves to whether the machine has it so, also when its answer was lost. */
-export type ChangeMachine = (machine: string, change: MachineChange) => Promise<boolean>;
+export type ChangeMachine = (machine: string | null, change: MachineChange) => Promise<boolean>;
 export function useChangeMachine({ known, learn }: KnownSettings): ChangeMachine {
   const store = useNetworkStore();
   const callsFor = useMachineCalls();
@@ -125,7 +146,7 @@ export function useChangeMachine({ known, learn }: KnownSettings): ChangeMachine
       return now.value[change.set] === change.to;
     }
     // Only these two are in the directory. A machine with remote access off answers nobody but itself.
-    if (change.set === 'startsWithComputer') return false;
+    if (machine === null || change.set === 'startsWithComputer') return false;
     const { set, to } = change;
     const isSo = await comesTrue(store, ({ machines }) =>
       machines.some((entry) => entry.id === machine && isOpen(entry) && entry[set] === to),

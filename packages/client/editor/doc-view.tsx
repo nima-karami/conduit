@@ -7,7 +7,7 @@ import { planRootFromPath } from '@conduit/workspace/workbench/plan-path';
 import { type ReactNode, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { post } from '../bridge';
 import { FileBarWait } from '../files/file-bar-wait';
-import { getHtmlView, type HtmlView, subscribeHtmlView } from '../html/html-view-store';
+import { getHtmlView, subscribeHtmlView } from '../html/html-view-store';
 import { HtmlViewer } from '../html/html-viewer';
 import { diffLoad, drawnLoad, fileLoad, leaveLoad } from '../load-times';
 import { Loading } from '../loading/loading';
@@ -17,7 +17,6 @@ import { BreadcrumbBar } from '../navigation/breadcrumb-bar';
 import { PdfViewer } from '../pdf/pdf-viewer';
 import { PlanView } from '../plans/plan-view';
 import { scopeDiffArgs } from '../review/review-scope';
-import { useSettings } from '../settings/settings';
 import {
   CONFLICTED_NOTICE,
   DIFF_READ_ERROR_NOTICE,
@@ -61,14 +60,10 @@ export function DocView({
   /** diff docs only: consume the one-time `sideBySide` override once the tab's own toggle fires. */
   onClearSideBySide?: (id: string) => void;
 }) {
-  const { settings } = useSettings();
   const stateKey = tabStateKey(doc.id, useEditorGroup());
   const htmlView = useSyncExternalStore(
     subscribeHtmlView,
-    useCallback(
-      () => getHtmlView(stateKey, settings.htmlDefaultView),
-      [stateKey, settings.htmlDefaultView],
-    ),
+    useCallback(() => getHtmlView(stateKey, 'preview'), [stateKey]),
   );
   const load =
     doc.kind === 'diff'
@@ -111,7 +106,6 @@ export function DocView({
           stateKey={stateKey}
           file={file}
           diff={diff}
-          htmlDefaultView={settings.htmlDefaultView}
           dirty={dirtySet.has(doc.path)}
           onOpenFile={onOpenFile}
           onReviewCommit={onReviewCommit}
@@ -220,7 +214,6 @@ function DocBody({
   stateKey,
   file,
   diff,
-  htmlDefaultView,
   dirty,
   onOpenFile,
   onReviewCommit,
@@ -233,7 +226,6 @@ function DocBody({
   stateKey: string;
   file?: FileContentDTO;
   diff?: FileDiffDTO;
-  htmlDefaultView: HtmlView;
   dirty: boolean;
   onOpenFile?: ((path: string, mode?: OpenMode) => void) | undefined;
   onReviewCommit?: (sha: string, subject: string, repoRoot?: string, sessionId?: string) => void;
@@ -284,7 +276,6 @@ function DocBody({
           doc={doc}
           stateKey={stateKey}
           file={file}
-          htmlDefaultView={htmlDefaultView}
           dirty={dirty}
           onOpenFile={onOpenFile}
           onReviewCommit={onReviewCommit}
@@ -305,7 +296,6 @@ function FileBody({
   doc,
   stateKey,
   file,
-  htmlDefaultView,
   dirty,
   onOpenFile,
   onReviewCommit,
@@ -313,7 +303,6 @@ function FileBody({
   doc: OpenDoc;
   stateKey: string;
   file: FileContentDTO;
-  htmlDefaultView: HtmlView;
   dirty: boolean;
   onOpenFile?: ((path: string, mode?: OpenMode) => void) | undefined;
   onReviewCommit?: (sha: string, subject: string, repoRoot?: string, sessionId?: string) => void;
@@ -329,7 +318,7 @@ function FileBody({
       <HtmlViewer
         doc={file}
         docId={stateKey}
-        fallbackView={htmlDefaultView}
+        fallbackView="preview"
         dirty={dirty}
         onOpenExternally={(path) => post({ type: 'openExternalPath', path })}
         onSave={() => getSaveEntry(doc.path)?.save() ?? Promise.resolve(false)}

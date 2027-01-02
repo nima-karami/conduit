@@ -46,11 +46,20 @@ it('uses current revisions and tokens, displays errors, and offers opaque undo a
   const root = createRoot(host);
   await act(async () => root.render(<PermissionsGrants policy={policy} grantLifecycle={action} />));
   expect(host.textContent).toContain('Folder /work');
-  expect(host.textContent).toContain('2 uses');
-  const button = (label: string) =>
-    host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-  expect(button('Renew open_session grant')).toBeTruthy();
-  await act(async () => button('Extend read_screen grant by one hour').click());
+  expect(host.querySelector('[data-row="g1"] td:nth-last-child(2)')?.textContent).toBe('2');
+  const choose = async (tool: string, label: string) => {
+    const button = host.querySelector<HTMLButtonElement>(
+      `button[aria-label="Actions for ${tool} grant"]`,
+    );
+    expect(button).not.toBeNull();
+    await act(async () => button?.click());
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (candidate) => candidate.textContent === label,
+    );
+    expect(item).not.toBeUndefined();
+    await act(async () => item?.click());
+  };
+  await choose('read_screen', 'Extend by one hour');
   expect(action).toHaveBeenCalledWith({
     kind: 'extend',
     id: 'g1',
@@ -58,7 +67,7 @@ it('uses current revisions and tokens, displays errors, and offers opaque undo a
     expectedToken: 'current',
   });
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('save-failed');
-  await act(async () => button('Revoke read_screen grant').click());
+  await choose('read_screen', 'Revoke');
   const undo = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Undo')!;
   expect(document.activeElement).toBe(undo);
   await act(async () => undo.click());

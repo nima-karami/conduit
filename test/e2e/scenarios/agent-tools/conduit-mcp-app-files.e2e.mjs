@@ -190,7 +190,11 @@ await runScenario(
     log('dirty c.txt skipped unsaved, its diff tab and b.txt closed, no dialog ✓');
 
     phase('dirty, auto-save on');
-    await setMode(page, 'afterDelay', 60_000);
+    await setMode(page, 'onFocusChange');
+    assert(
+      await isDirty(page, 'c.txt'),
+      'c.txt must still be dirty when the agent asks to close it',
+    );
     const on = await callTool(page, a.sessionId, 'close_files', { paths: ['c.txt'] });
     assert(
       only(on?.closed ?? [], 'c.txt') && on.skipped.length === 0,

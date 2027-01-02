@@ -4,7 +4,8 @@ import { PersonMark } from '../components/person-mark';
 import { SelectField } from '../components/select-field';
 import { AccountDialog } from '../pages/account-dialog';
 import { problem } from '../pages/entry-page';
-import { InSettingsHead } from '../settings/head-slot';
+import { ItemRow, Section, useSavedField } from '../settings/rows';
+import type { SettingGroup } from '../settings/setting-groups';
 import { useDirectory, useNetworkStore } from '../shell/seams';
 import { type Person, peopleIn } from './access';
 import { edited } from './cloud-values';
@@ -19,30 +20,52 @@ import './sharing.css';
 const NAME_CHARS = 80;
 type Network = { id: string; name: string; owner: string };
 
+const NETWORK_CONTROLS = [
+  { id: 'pick', name: STR.title, words: [] },
+  { id: 'name', name: STR.name, words: ['network name', 'rename network'] },
+  { id: 'owner', name: STR.owner, words: ['hand over network', 'transfer ownership'] },
+  { id: 'end', name: 'Membership', words: ['leave network', 'delete network'] },
+] as const;
+type NetworkControl = (typeof NETWORK_CONTROLS)[number]['id'];
+
+export function networkSearchRows(): SettingGroup[][] {
+  return [
+    [
+      {
+        title: '',
+        rows: NETWORK_CONTROLS.map(({ id, name, words }) => ({
+          name,
+          words,
+          whole: true,
+          control: <NetworkSettings only={id} />,
+        })),
+      },
+    ],
+  ];
+}
+
 /** Settings › Network. */
-export function NetworkSettings() {
+export function NetworkSettings({ only }: { only?: NetworkControl } = {}) {
   const { network, choice } = useNetworkChoice();
   return (
     <section className="network-settings" aria-label={STR.title}>
-      {choice && (
-        <InSettingsHead>
-          <SelectField
-            ariaLabel={STR.title}
-            value={choice.value}
-            options={[...choice.options]}
-            onChange={choice.pick}
-          />
-        </InSettingsHead>
-      )}
-      {network && <Details key={network.id} network={network} />}
+      {network && <Details key={network.id} network={network} choice={choice} only={only} />}
     </section>
   );
 }
 
-function Details({ network }: { network: Network }) {
+function Details({
+  network,
+  choice,
+  only,
+}: {
+  network: Network;
+  choice: ReturnType<typeof useNetworkChoice>['choice'];
+  only?: NetworkControl;
+}) {
   const { cloud } = useNetworkStore();
   const directory = useDirectory();
-  const [name, setName] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ previous: string; value: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'hand-over' | 'delete' | 'leave' | null>(null);
@@ -51,9 +74,25 @@ function Details({ network }: { network: Network }) {
   const owner = directory?.people.find((person) => person.id === network.owner);
   const mine = network.owner === directory?.me;
   const waiting = offers.value?.find((one) => one.network === id);
+  const incoming = waiting && waiting.to === directory?.me;
   const offeredTo = directory?.people.find((person) => person.id === waiting?.to);
-  const edit = name ?? network.name;
-  const changed = edit.trim() !== '' && edit.trim() !== network.name;
+  const shows = (control: NetworkControl) => only === undefined || only === control;
+  const name = saved?.previous === network.name ? saved.value : network.name;
+  const field = useSavedField({
+    value: name,
+    failed: 'Could not save the network name.',
+    async save(next) {
+      if (!next || next.length > NAME_CHARS) return false;
+      const result = await cloud.call('PATCH networks/:id', {
+        params: { id },
+        body: { name: next },
+      });
+      if (!result.ok) return false;
+      setSaved({ previous: network.name, value: next });
+      edited();
+      return true;
+    },
+  });
 
   async function run(work: Promise<NetworkResult<unknown>>) {
     setBusy(true);
@@ -69,73 +108,86 @@ function Details({ network }: { network: Network }) {
       <p className="network-settings__error" role="alert">
         {error ?? (offers.error && problem(offers.error))}
       </p>
-      <HandOverOffers offers={offers.value ?? []} network={id} />
-      <form
-        className="network-settings__row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (changed)
-            void run(
-              cloud.call('PATCH networks/:id', { params: { id }, body: { name: edit.trim() } }),
-            );
-        }}
-      >
-        <span>{STR.name}</span>
-        {mine ? (
-          <>
-            <input
-              className="ns-input sharing__input"
-              aria-label={STR.name}
-              maxLength={NAME_CHARS}
-              value={edit}
-              onChange={(e) => setName(e.target.value)}
-            />
-            {changed && (
-              <button type="submit" className="btn btn--primary btn--sm" disabled={busy}>
-                {STR.save}
-              </button>
-            )}
-          </>
-        ) : (
-          <bdi>{network.name}</bdi>
-        )}
-      </form>
-      <div className="network-settings__row">
-        <span>{STR.owner}</span>
-        {owner && (
-          <>
-            <PersonMark person={owner} decorative />
-            <bdi>{owner.name}</bdi>
-          </>
-        )}
-        {mine && !waiting && (
-          <button type="button" className="btn btn--sm" onClick={() => setDialog('hand-over')}>
-            {STR.handOver}
-          </button>
-        )}
-      </div>
-      {mine && waiting && (
-        <div className="network-settings__row">
-          <span>{STR.waitingFor(offeredTo?.name)}</span>
-          <button
-            type="button"
-            className="btn btn--sm"
-            disabled={busy}
-            onClick={() =>
-              void run(cloud.call('DELETE networks/:id/hand-over', { params: { id } }))
-            }
-          >
-            {STR.cancelHandOver}
-          </button>
+      <div className={only ? undefined : 'network-settings__columns'}>
+        <div>
+          {shows('pick') && choice && (
+            <Section title={STR.title}>
+              <SelectField
+                ariaLabel={STR.title}
+                value={choice.value}
+                options={[...choice.options]}
+                onChange={choice.pick}
+              />
+            </Section>
+          )}
+          {shows('name') && (
+            <Section title={STR.name} controlClassName="network-settings__name-control">
+              {mine ? (
+                <input
+                  className="ns-input network-settings__name"
+                  aria-label={STR.name}
+                  maxLength={NAME_CHARS}
+                  {...field}
+                />
+              ) : (
+                <bdi>{network.name}</bdi>
+              )}
+            </Section>
+          )}
         </div>
-      )}
-      <button
-        type="button"
-        className="btn btn--danger network-settings__end"
-        onClick={() => setDialog(mine ? 'delete' : 'leave')}
-      >
-        {mine ? STR.delete : STR.leave}
-      </button>
+        <div>
+          {shows('owner') && (
+            <>
+              <HandOverOffers offers={offers.value ?? []} network={id} />
+              {incoming ? null : mine && waiting ? (
+                <ItemRow
+                  name={STR.owner}
+                  detail={STR.waitingFor(offeredTo?.name)}
+                  control={
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(cloud.call('DELETE networks/:id/hand-over', { params: { id } }))
+                      }
+                    >
+                      {STR.cancelHandOver}
+                    </button>
+                  }
+                />
+              ) : (
+                <ItemRow
+                  name={STR.owner}
+                  detail={mine ? 'You' : owner?.name}
+                  icon={!mine && owner && <PersonMark person={owner} decorative />}
+                  control={
+                    mine && (
+                      <button type="button" className="btn" onClick={() => setDialog('hand-over')}>
+                        {STR.handOver}
+                      </button>
+                    )
+                  }
+                />
+              )}
+            </>
+          )}
+          {shows('end') && (
+            <div data-setting="Membership" tabIndex={-1}>
+              <Section title={mine ? STR.delete.replace(/…$/, '') : STR.leave.replace(/…$/, '')}>
+                <button
+                  type="button"
+                  className="btn btn--danger"
+                  aria-label={mine ? STR.delete : STR.leave}
+                  onClick={() => setDialog(mine ? 'delete' : 'leave')}
+                >
+                  {mine ? `${STR.deleteAction}…` : `${STR.leaveAction}…`}
+                </button>
+              </Section>
+            </div>
+          )}
+        </div>
+      </div>
       {dialog === 'hand-over' && (
         <HandOverDialog network={network} onClose={() => setDialog(null)} />
       )}
@@ -265,7 +317,7 @@ function DeleteDialog({
         <span className="ns__label sharing__type">{STR.type(name)}</span>
         <input
           autoFocus
-          className="ns-input sharing__input"
+          className="ns-input network-settings__name"
           aria-label={STR.type(name)}
           autoComplete="off"
           value={typed}

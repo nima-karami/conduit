@@ -64,7 +64,24 @@ await runScenario('animations-off', async ({ app, page }) => {
   await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   await row('Animations').click();
   assert((await page.locator('html').getAttribute('data-motion')) === 'off', 'the level is off');
-  assert(await row('Reduce motion').isDisabled(), 'there is nothing left to reduce');
+  const view = page.getByRole('button', { name: 'View background' });
+  await view.click();
+  await page.getByRole('dialog', { name: 'Background', exact: true }).waitFor();
+  assert(
+    await page.getByRole('button', { name: 'Close background' }).isVisible(),
+    'the still view keeps its controls',
+  );
+  await page.keyboard.press('ArrowRight');
+  assert(
+    (await page.locator('html').getAttribute('data-opt-background')) === 'mist',
+    'arrow selects the next background',
+  );
+  await page.keyboard.press('Escape');
+  await view.waitFor();
+  assert(
+    await view.evaluate((element) => document.activeElement === element),
+    'focus returns to View background',
+  );
   await settled(page);
   await page.evaluate(watch);
   const nothing = async (what) => {
@@ -103,4 +120,15 @@ await runScenario('animations-off', async ({ app, page }) => {
   const left = await page.locator('.still-water__under, .still-water__content[style]').count();
   assert(left === 0, 'what was waited for is there at once');
   await nothing('loading');
+  await openSettings();
+  await page.getByRole('button', { name: 'Reset all', exact: true }).click();
+  await page.getByRole('button', { name: 'Reset all settings?', exact: true }).click();
+  await systemMotion(page, 'reduce');
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  assert(
+    (await row('Animations').getAttribute('aria-checked')) === 'false',
+    'a default follows system motion',
+  );
+  await row('Animations').click();
+  await page.locator('html[data-motion="full"]').waitFor({ state: 'attached' });
 });

@@ -40,6 +40,7 @@ it('only the owner can change machine settings, and only locally can remote acce
       },
     });
   const settings = create();
+  expect(settings.agentName()).toBe('Tower');
   expect(await settings.call({ ...who, person: randomUUID() }, 'machine.settings', [])).toEqual({
     ok: false,
     error: 'no_access',
@@ -62,7 +63,9 @@ it('only the owner can change machine settings, and only locally can remote acce
     ok: false,
     error: 'no_access',
   });
+  expect(settings.agentName()).toBe('Office');
   const next = create();
+  expect(next.agentName()).toBe('Office');
   expect(next.read()).toEqual({ name: 'Office', remoteAccess: false });
   expect(await next.handle('machine.change', { set: 'remoteAccess', to: true })).toMatchObject({
     ok: true,

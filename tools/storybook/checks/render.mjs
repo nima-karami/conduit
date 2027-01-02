@@ -148,7 +148,7 @@ function createVisitor(page, origin, session, all, axe) {
           id,
           viewMode: 'story',
           // The addon would run axe itself on every visit, and two runs can't overlap.
-          globals: `theme:${theme};reduceMotion:${settings.global};a11y.manual:!true`,
+          globals: `theme:${theme};animations:${settings.global};a11y.manual:!true`,
         });
         await page.goto(`${origin}/iframe.html?${params}`, { waitUntil: 'domcontentloaded' });
         let hovered = false;

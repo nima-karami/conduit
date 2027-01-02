@@ -99,8 +99,8 @@ await runScenario(
     await openMcpSettings(page);
     const group = page.getByRole('region', { name: 'Agent setup' });
     const setup = group.getByRole('button', { name: 'Set up all', exact: true });
-    const dialog = page.getByRole('dialog', { name: 'Review agent setup' });
-    const confirm = dialog.getByRole('button', { name: 'Set up', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Set up' });
+    const confirm = dialog.getByRole('button', { name: 'Apply', exact: true });
     assert(await pollUntil(() => setup.isEnabled(), 10_000), 'detected CLIs are ready for setup');
     for (let i = 0; i < 20 && !(await focused(setup)); i++) await page.keyboard.press('Tab');
     await assertFocus(setup, 'Tab reaches Set up all');
@@ -124,7 +124,7 @@ await runScenario(
       'review fits in the viewport',
     );
     const review = await dialog.innerText();
-    for (const required of ['will add', 'Backup:', 'MCP entry'])
+    for (const required of ['This Conduit', 'Backup:', 'MCP entry'])
       assert(review.includes(required), `review contains ${required}`);
     if (supportsHooks) {
       assert(review.includes('/hooks'), 'review explains Codex hook trust');
@@ -163,8 +163,7 @@ await runScenario(
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     for (const name of ['Claude Code', 'Codex', 'Cursor', 'OpenCode']) {
       await installRow(page, name)
-        .locator('.mcp-install-row__head')
-        .getByText('Up to date', { exact: false })
+        .getByRole('button', { name: `More actions for ${name}` })
         .waitFor();
     }
     for (const dir of [claudeDir, codexDir]) {
@@ -204,39 +203,44 @@ await runScenario(
       opencode,
       JSON.stringify({ mcp: { conduit: { type: 'local', command: ['custom-mcp-server'] } } }),
     );
-    await group.getByRole('button', { name: 'More agent setup actions' }).click();
+    await page.getByRole('button', { name: 'More agent setup actions' }).click();
     await page.getByRole('menuitem', { name: 'Check again' }).click();
     const codexRow = installRow(page, 'Codex');
     const cursorRow = installRow(page, 'Cursor');
     const openCodeRow = installRow(page, 'OpenCode');
     await codexRow
-      .locator('.mcp-install-row__head')
-      .getByText(supportsHooks ? 'Out of date (edited)' : 'Up to date')
+      .getByRole('button', {
+        name: supportsHooks ? 'Update Conduit for Codex' : 'More actions for Codex',
+      })
       .waitFor();
-    await cursorRow.locator('.mcp-install-row__head').getByText('Not installed').waitFor();
-    await openCodeRow.locator('.mcp-install-row__head').getByText('Not Conduit’s').waitFor();
+    await cursorRow.getByRole('button', { name: 'Set up Conduit for Cursor' }).waitFor();
+    await openCodeRow.locator('[aria-label="needs attention"]').waitFor();
     await capture(app, page, '01-mixed-states');
 
-    const codexExpander = codexRow.getByRole('button', { name: 'Codex', exact: true });
+    const codexExpander = codexRow.locator('.item-row__what');
     await codexExpander.click();
-    assert(await codexRow.locator('.agent-setup-items').isVisible(), 'expanded items are visible');
+    const details = page.getByRole('complementary', { name: 'Codex', exact: true });
+    await details.waitFor();
     assert(
-      (await codexRow.locator('.agent-setup-path [aria-hidden="true"]').allTextContents()).includes(
+      (await details.locator('.agent-setup-path [aria-hidden="true"]').allTextContents()).includes(
         short(codexMcp),
       ),
-      'expanded MCP entry shows the shortened path',
+      'the side panel shows the shortened path',
     );
     assert(
-      (await codexRow.locator('.agent-setup-path .sr-only').allTextContents()).includes(codexMcp),
-      'expanded MCP entry exposes the absolute path',
+      (await details.locator('.agent-setup-path .sr-only').allTextContents()).includes(codexMcp),
+      'the side panel exposes the absolute path',
     );
-    await capture(app, page, '02-expanded-cli');
+    await capture(app, page, '02-open-panel');
+    await page.keyboard.press('Escape');
+    await details.waitFor({ state: 'detached' });
+    await assertFocus(codexExpander, 'closing details returns focus to Codex');
     const menu = page.getByRole('menu');
     await codexExpander.click({ button: 'right' });
     await assertRowMenu(page, menu, codexRow);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
-    await page.keyboard.press('Shift+F10');
+    await codexExpander.press('Shift+F10');
     await assertRowMenu(page, menu, codexRow);
     await page.keyboard.press('Enter');
     const removeDialog = page.getByRole('alertdialog', { name: 'Remove', exact: true });
@@ -248,8 +252,10 @@ await runScenario(
     await page.keyboard.press('Escape');
     await removeDialog.waitFor({ state: 'detached' });
 
-    await openCodeRow.getByRole('button', { name: 'OpenCode', exact: true }).click();
-    const replace = openCodeRow.getByRole('button', { name: 'Replace… — OpenCode MCP entry' });
+    await openCodeRow.locator('.item-row__what').click();
+    const replace = page
+      .getByRole('complementary', { name: 'OpenCode', exact: true })
+      .getByRole('button', { name: 'Replace… — OpenCode MCP entry' });
     await replace.click();
     const replaceDialog = page.getByRole('alertdialog', { name: 'Replace', exact: true });
     await replaceDialog.waitFor();
@@ -260,6 +266,7 @@ await runScenario(
     await page.keyboard.press('Escape');
     await replaceDialog.waitFor({ state: 'detached' });
     await assertFocus(replace, 'Escape returns focus to Replace');
+    await page.keyboard.press('Escape');
 
     if (supportsHooks) {
       const hook = JSON.parse(readFileSync(settings, 'utf8')).hooks.SessionStart[0].hooks[0];

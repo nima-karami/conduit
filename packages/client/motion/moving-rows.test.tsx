@@ -44,7 +44,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   release();
   document.body.replaceChildren();
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -140,7 +140,7 @@ it('moves only the rows that can be seen', async () => {
 });
 
 it('is in its place at once where motion is off', async () => {
-  setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+  setMotionSettings({ animations: false });
   await show(ROWS);
   expect(removes('b')).toBeUndefined();
   await show(['a', 'c', 'd']);

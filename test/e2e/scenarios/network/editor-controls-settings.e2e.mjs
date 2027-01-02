@@ -42,10 +42,15 @@ async function openSection(page, panel, label) {
   await visibleControl(page, section, `Settings ${label}`);
   await section.click();
   await panel.locator('.settings__navitem--active').filter({ hasText: label }).waitFor();
+  if (label === 'Machine')
+    await panel
+      .getByRole('switch', { name: 'Remote access', exact: true })
+      .and(panel.locator('button:enabled'))
+      .waitFor();
 }
 
 /** Every switch and radio on the page changes when clicked, and is put back. */
-async function flipAll(panel, where) {
+async function flipAll(page, panel, where) {
   const switches = panel.getByRole('switch');
   const groups = panel.getByRole('radiogroup');
   let driven = 0;
@@ -54,6 +59,22 @@ async function flipAll(panel, where) {
     if (!(await control.isEnabled())) continue;
     const name = await control.getAttribute('aria-label');
     const was = await control.getAttribute('aria-checked');
+    const remoteAccess = control.and(
+      panel.getByRole('switch', { name: 'Remote access', exact: true }),
+    );
+    if (await remoteAccess.count()) {
+      assert.equal(was, 'true', `${where}: the fixture allows remote access`);
+      await remoteAccess.click();
+      const confirm = page.getByRole('alertdialog', {
+        name: 'Turn off remote access?',
+        exact: true,
+      });
+      await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await confirm.waitFor({ state: 'detached' });
+      assert.equal(await remoteAccess.getAttribute('aria-checked'), 'true');
+      driven += 1;
+      continue;
+    }
     for (const want of [was === 'true' ? 'false' : 'true', was]) {
       await control.click();
       await eventually(
@@ -104,10 +125,26 @@ async function settingsPages(page, bName) {
   ]) {
     await finding(page, `This computer, Settings ${title}`, async () => {
       await openSection(page, panel, title);
-      if (title === 'General' || title === 'Appearance')
-        await flipAll(panel, `This computer ${title}`);
+      if (['General', 'Appearance', 'Machine'].includes(title))
+        await flipAll(page, panel, `This computer ${title}`);
     });
   }
+  await finding(page, 'A live result in Settings search', async () => {
+    const search = panel.getByRole('combobox', { name: 'Search settings' });
+    await search.fill('auto save');
+    const result = panel.getByRole('grid', { name: 'Search results' });
+    const choice = result.getByRole('button', { name: 'Auto save', exact: true });
+    await visibleControl(page, choice, 'Auto save in search');
+    await search.press('Enter');
+    await panel.getByRole('heading', { name: 'General', exact: true }).waitFor();
+    await eventually(
+      async () =>
+        panel
+          .getByRole('button', { name: 'Auto save', exact: true })
+          .evaluate((element) => document.activeElement === element),
+      'Auto save takes focus',
+    );
+  });
   await finding(page, 'Permissions tabs', async () => {
     await openSection(page, panel, 'Permissions');
     for (const label of ['Agents', 'Grants', 'Activity', 'Roles']) {
@@ -126,7 +163,7 @@ async function settingsPages(page, bName) {
   for (const title of ['Machine', 'Agents', 'Permissions']) {
     await finding(page, `The other computer, Settings ${title}`, async () => {
       await openSection(page, panel, title);
-      if (title === 'Machine') await flipAll(panel, 'The other computer Machine');
+      if (title === 'Machine') await flipAll(page, panel, 'The other computer Machine');
     });
   }
   await machine.click();
@@ -172,7 +209,7 @@ async function launcherFile(page, userData) {
       null,
       2,
     );
-  // limits.json has its own editor on the same page.
+  await panel.getByRole('button', { name: 'agents.json', exact: true }).click();
   const editor = panel.locator('.config-file-editor[data-setting="agents.json"]');
   const text = editor.locator('#config-file-agents');
   const save = editor.locator('.config-file-editor__actions').getByRole('button', { name: /^Sav/ });

@@ -108,9 +108,7 @@ const PERSON_CALLS = new Set<HostCallName>([
 const PERSON_CONFIG = new Set<ConfigOp['op']>([
   'settings.set',
   'file.set',
-  'launchers.rescan',
   'launchers.add',
-  'launchers.remove',
   'projectSetup.plan',
   'projectSetup.apply',
   'setup.plan',

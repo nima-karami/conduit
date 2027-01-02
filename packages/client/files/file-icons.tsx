@@ -1,10 +1,3 @@
-/**
- * Explorer file-type icon. The kind→colour mapping is the pure packages/client/files/file-icon core; this
- * only picks a Lucide glyph per kind and applies the pack: `none` renders nothing,
- * `minimal` inherits currentColor (a quiet monochrome line icon), `colored` tints it.
- */
-
-import type { IconPack } from '@conduit/workspace/settings';
 import {
   Code2,
   File,
@@ -36,17 +29,13 @@ const KIND_GLYPH: Record<FileIconKind, LucideIcon> = {
 
 export function FileTypeIcon({
   name,
-  pack,
   size = 13,
   className,
 }: {
   name: string;
-  pack: IconPack;
   size?: number;
   className?: string;
 }) {
-  if (pack === 'none') return null;
   const Glyph = KIND_GLYPH[fileIconKind(name)];
-  const color = pack === 'colored' ? fileIconColor(name) : undefined;
-  return <Glyph size={size} className={className} color={color} />;
+  return <Glyph size={size} className={className} color={fileIconColor(name)} />;
 }

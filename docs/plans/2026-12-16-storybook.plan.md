@@ -136,7 +136,7 @@ export interface StoryGlobals {
   theme: 'aero-dark' | 'aero' | 'neon' | 'all';
   density: AppSettings['density'];
   fontSize: AppSettings['fontSize'];
-  reduceMotion: 'on' | 'off';
+  animations: 'on' | 'off';
 }
 export const DEFAULT_GLOBALS: StoryGlobals; // aero-dark, comfortable, medium, aurora, off
 export function globalsFromUrl(search: string): StoryGlobals; // unknown values fall back to the default

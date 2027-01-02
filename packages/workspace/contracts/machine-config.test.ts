@@ -108,11 +108,20 @@ describe('the policy operations', () => {
   });
 });
 
+it('accepts the agents file and the launcher operations used by Settings and New agent', () => {
+  expect(isConfigOp({ op: 'file.get', file: 'agents' })).toBe(true);
+  expect(isConfigOp({ op: 'file.get', file: 'limits' })).toBe(false);
+  expect(isConfigOp({ op: 'launchers.get' })).toBe(true);
+  expect(isConfigOp({ op: 'launchers.add', commandLine: 'demo', label: null })).toBe(true);
+  expect(isConfigOp({ op: 'launchers.rescan' })).toBe(false);
+  expect(isConfigOp({ op: 'launchers.remove', id: 'demo' })).toBe(false);
+});
+
 it('accepts only project setup requests that leave target files to the Engine', () => {
   const request = { cli: 'claude', action: 'install', path: '/repo' };
   const plan = (r: object) => isConfigOp({ op: 'projectSetup.plan', request: r });
   expect(isConfigOp({ op: 'projectSetup.get' })).toBe(true);
-  expect(plan(request)).toBe(true);
+  expect(plan(request)).toBe(false);
   expect(plan({ ...request, action: 'remove', entryScope: 'local' })).toBe(true);
   for (const change of [
     { file: '/elsewhere' },
@@ -127,4 +136,44 @@ it('accepts only project setup requests that leave target files to the Engine', 
     expect(plan({ ...request, ...change })).toBe(false);
   expect(isConfigOp({ op: 'projectSetup.apply', planId: 'plan-1' })).toBe(true);
   expect(isConfigOp({ op: 'projectSetup.apply', planId: 'plan-1', path: '/repo' })).toBe(false);
+});
+
+describe('policy batch operations', () => {
+  const edits = [
+    { kind: 'profile', profile },
+    { kind: 'assignment', point: { kind: 'session', sessionId: 's1' }, assignment },
+  ];
+  const review = { op: 'policy.batch.review', requestId: 'review-1', edits };
+  const save = {
+    ...review,
+    op: 'policy.batch.save',
+    editToken: 'token',
+    digest: 'a'.repeat(64),
+    confirmed: [],
+  };
+
+  it('accepts mixed role and session rules through the batch while preserving the single-call shape', () => {
+    expect(isConfigOp(review)).toBe(true);
+    expect(isConfigOp(save)).toBe(true);
+    expect(isConfigOp(set(edits[1]))).toBe(false);
+  });
+
+  it.each([
+    { ...review, edits: [] },
+    { ...review, edits: Array.from({ length: 101 }, () => edits[0]) },
+    { ...review, requestId: undefined },
+    { ...review, edits: [...edits, { ...edits[0], extra: true }] },
+    {
+      ...review,
+      edits: [
+        ...edits,
+        { kind: 'assignment', point: { kind: 'session', sessionId: '' }, assignment },
+      ],
+    },
+    { ...save, digest: undefined },
+    { ...save, digest: 'a'.repeat(65) },
+    { ...save, confirmed: ['different'] },
+  ])('rejects malformed or unbounded payload %#', (value) => {
+    expect(isConfigOp(value)).toBe(false);
+  });
 });

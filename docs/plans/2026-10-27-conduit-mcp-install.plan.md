@@ -1,5 +1,7 @@
 # Plan: Install Conduit MCP for agent CLIs, and let users find it
 
+> The [approved Settings plan](2026-12-29-settings.plan.md#decided-on-2027-01-01) made suggestions automatic. Dismissal per program remains available.
+
 Spec: [docs/specs/archive/2026-10-27-conduit-mcp-install.md](../specs/archive/2026-10-27-conduit-mcp-install.md) (FULL;
 §14 conductor rulings override §13 defaults). S0 results go to
 `docs/runs/2026-10-27-mcp-install/s0.md`, runtime QA to `docs/runs/2026-10-27-mcp-install/qa.md`.

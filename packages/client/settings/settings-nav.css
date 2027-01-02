@@ -42,6 +42,24 @@
   gap: 8px;
   margin-left: auto;
 }
+.settings__navitem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings__navattention,
+.settings__navchevron {
+  margin-inline-start: auto;
+}
+.modal__backdrop[data-placement="settings"] {
+  --modal-block-align: start;
+  --confirm-width: 560px;
+  --confirm-inset: 20px;
+  padding-top: clamp(24px, 13.333vh, 120px);
+}
+.modal__backdrop[data-placement="settings"] > .confirm {
+  background: var(--raise);
+}
 .settings__navsep {
   flex-shrink: 0;
   height: 1px;
@@ -49,10 +67,33 @@
   background: var(--border);
 }
 
-/* A phone: the whole screen, one level at a time. */
-.settings-page[data-phone] {
+/* The phone app bar is still available while Settings cover the workbench. */
+.shell {
+  --settings-phone-bar-h: 44px;
+}
+.topbar[data-settings-phone] {
+  position: fixed;
   inset: 0 0 auto;
-  height: var(--phone-viewport-height, 100%);
+  z-index: var(--layer-page);
+  grid-template-columns: minmax(0, 1fr) auto;
+  height: var(--settings-phone-bar-h);
+  gap: 6px;
+  margin: 0;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: 0;
+}
+.topbar[data-settings-phone] .topbar__wordmark {
+  display: block;
+}
+.topbar[data-settings-phone] .topbar__nav {
+  display: none;
+}
+
+/* A phone: one level at a time below the bar. */
+.settings-page[data-phone] {
+  inset: var(--settings-phone-bar-h, 44px) 0 auto;
+  height: calc(var(--phone-viewport-height, 100%) - var(--settings-phone-bar-h, 44px));
   background: linear-gradient(var(--panel), var(--panel)), var(--ground);
 }
 .settings-page[data-phone] .settings__body {
@@ -62,9 +103,16 @@
   flex: 1;
   width: auto;
 }
+.settings-page[data-phone] .settings-search {
+  --settings-search-height: 46px;
+}
+.settings-page[data-phone] .settings__navmachine {
+  --selectfield-height: var(--density-field-h);
+}
 .settings-page[data-phone] .settings__head {
-  border-bottom: 0;
-  padding: 8px 16px;
+  min-height: 54px;
+  padding: 0 12px;
+  gap: 8px;
 }
 .settings-page[data-phone]
   :is(
@@ -77,12 +125,86 @@
   min-height: 44px;
 }
 .settings-page__up {
-  align-self: flex-start;
+  flex-shrink: 0;
   min-width: 44px;
-  margin: 4px 6px 0;
+  margin-inline: -8px;
+}
+.settings-page[data-phone] .settings__title {
+  font-size: calc(19px * var(--font-scale));
+}
+.settings-page[data-phone] {
+  --settings-pane-pad-block: 14px;
+  --settings-pane-pad-inline: 14px;
+  --density-settings-pane-pad: var(--settings-pane-pad-block) var(--settings-pane-pad-inline);
+  --density-setgroup-mb: 18px;
 }
 .settings__nav[hidden],
 .settings__head[hidden],
 .settings__pane[hidden] {
   display: none;
+}
+
+/* The face stays inside the touch target so neighbouring actions never share a hit area. */
+.settings-page[data-phone] .btn:where(.btn--sm, :is(.set, .item-row, .permissions-drawer__foot) *) {
+  --btn-surface-fill: transparent;
+  --btn-surface-edge: transparent;
+  position: relative;
+  isolation: isolate;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.settings-page[data-phone]
+  .btn:where(.btn--sm, :is(.set, .item-row, .permissions-drawer__foot) *)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 -1px;
+  margin-block: auto;
+  height: 30px;
+  box-sizing: border-box;
+  border: 1px solid var(--control-edge-state, var(--edge-color));
+  border-radius: inherit;
+  background: var(--btn-fill);
+  pointer-events: none;
+}
+
+/* Draw the controls at the row height. The button or input still owns 44px of touch area. */
+.settings-page[data-phone] .selectfield,
+.settings-page[data-phone]
+  :is(.machine-settings__name, .network-settings__name-control, .settings-field-face) {
+  position: relative;
+  display: inline-flex;
+  isolation: isolate;
+  min-height: 44px;
+}
+
+.settings-page[data-phone] .selectfield {
+  background: transparent;
+  border-color: transparent;
+}
+
+.settings-page[data-phone]
+  :is(
+    .selectfield,
+    .machine-settings__name,
+    .network-settings__name-control,
+    .settings-field-face
+  )::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 5px 0;
+  border: 1px solid var(--edge-color, var(--border));
+  border-radius: var(--r-sm);
+  background: var(--field-bg);
+  pointer-events: none;
+}
+
+.settings-page[data-phone]
+  :is(.machine-settings__name, .network-settings__name-control, .settings-field-face)
+  > input {
+  min-height: 44px;
+  border-color: transparent;
+  background: transparent;
 }

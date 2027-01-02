@@ -65,8 +65,12 @@ import type {
   LocalPolicyEdit,
   LocalPolicyReviewResult,
   OneUseOverride,
+  PolicyBatchReview,
+  PolicyBatchSaveResult,
   PolicyCommitResult,
+  PolicyConsequence,
   PolicyDecision,
+  PolicyEditError,
   PolicyEditResult,
   PolicyInput,
   PolicyState,
@@ -79,6 +83,7 @@ import type {
   ProfileId,
   ReplayResult,
 } from '@conduit/workspace/conduit-mcp/policy-types';
+import { POLICY_BATCH_MAX_EDITS } from '@conduit/workspace/conduit-mcp/policy-types';
 import {
   CLI_KINDS,
   type CliKind,
@@ -89,6 +94,7 @@ import {
   type ToolPolicyPatch,
 } from '@conduit/workspace/conduit-mcp/tool-policy';
 import type { NativeFamily, NativeSelection } from '@conduit/workspace/contracts/native-launch';
+import { isWireSessionId } from '@conduit/workspace/contracts/wire-checks';
 import type { SpaceRuleChange } from '@conduit/workspace/placement';
 import { losesAccess } from './access-loss';
 import { POLICY_MAX_BYTES, type PolicyIo } from './policy-file-fs';
@@ -100,6 +106,7 @@ export interface PolicyServiceDeps {
   grantsIo: PolicyIo;
   activityIo: ActivityIo;
   hasSession(id: string): boolean;
+  sessionPolicyGeneration(id: string): number | null;
   peerKnown(id: string): boolean | null;
   grantBindingsCurrent(grant: Grant): boolean;
   now(): number;
@@ -125,6 +132,14 @@ export interface PolicyService {
     expectedToken: string,
   ): PreviewResult;
   replay(draft: PreviewDraft, expectedToken: string): ReplayResult;
+  reviewBatch(edits: readonly LocalPolicyEdit[], agents: readonly BatchAgent[]): PolicyBatchReview;
+  saveBatch(
+    edits: readonly LocalPolicyEdit[],
+    token: string,
+    digest: string,
+    confirmed: readonly PolicyConsequence[],
+    agents: readonly BatchAgent[],
+  ): PolicyBatchSaveResult;
   decideWithTrace(
     input: Omit<PolicyInput, 'now'>,
     generation: number | null,
@@ -230,6 +245,9 @@ export interface PolicyService {
   legacyLowerPoint(launchedCli: CliKind | null): AssignmentPoint;
   profileName(id: ProfileId): string | null;
 }
+
+type BatchAgent = { sessionId: string; launchedCli: CliKind | null; generation?: number };
+type Candidate = { ok: true; candidate: PolicyFile } | { ok: false; error: PolicyEditError };
 
 const DECISION_RANK: Record<Decision, number> = { deny: 0, ask: 1, allow: 2 };
 const WRITE_COALESCE_MS = 250;
@@ -415,10 +433,31 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     }
   }
 
-  function writeLastGood(notifyFailure = true): void {
-    if (!policyWritable) return;
+  function writePolicy(text: string): PolicyEditResult {
+    if (Buffer.byteLength(text) > POLICY_MAX_BYTES) {
+      saveErrors.set('policy', 'policy store is too large to save');
+      return { ok: false, error: 'too-large' };
+    }
+    // Recovery must stay unavailable until it has the same policy as the primary.
     try {
-      const text = serializePolicyFile(file);
+      if (
+        deps.lastGoodIo.writeSync(JSON.stringify({ version: 3, kind: 'recovery-unavailable' })) !==
+        true
+      )
+        throw new Error('Marker writer did not complete synchronously');
+    } catch (error) {
+      saveErrors.set('policy', 'Permissions backup could not be saved');
+      deps.warn('policy.json could not be saved; recovery marker unavailable', error);
+      return { ok: false, error: 'save-failed' };
+    }
+    const result = writePrimary(deps.policyIo, 'policy', text);
+    if (result.ok) writeLastGood(text);
+    else backupWarning = 'Permissions backup is unavailable until permissions are saved again';
+    return result;
+  }
+
+  function writeLastGood(text: string): void {
+    try {
       if (Buffer.byteLength(text) > POLICY_MAX_BYTES) throw new Error('Backup is too large');
       if (deps.lastGoodIo.writeSync(text) !== true)
         throw new Error('Backup writer did not complete synchronously');
@@ -426,7 +465,6 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     } catch (error) {
       backupWarning = 'Permissions were saved, but their backup could not be saved';
       deps.warn('Permissions were saved, but their backup could not be saved', error);
-      if (notifyFailure) deps.onChanged();
     }
   }
 
@@ -461,7 +499,6 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     candidate: PolicyFile,
     conservative = false,
     beforeNotify?: () => void,
-    onFailedPrimary?: () => void,
   ): PolicyEditResult {
     if (!policyWritable && !conservative) return { ok: false, error: 'read-only' };
     const authorityChanged = JSON.stringify(file) !== JSON.stringify(candidate);
@@ -472,10 +509,9 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     candidate = structuredClone(candidate);
     policyDirty = false;
     const result: PolicyEditResult = policyWritable
-      ? writePrimary(deps.policyIo, 'policy', serializePolicyFile(candidate))
+      ? writePolicy(serializePolicyFile(candidate))
       : { ok: false, error: 'read-only' };
     if (!result.ok && !conservative) {
-      onFailedPrimary?.();
       deps.onChanged();
       return result;
     }
@@ -485,7 +521,6 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     if (rulesChanged) rulesToken = deps.newId();
     if (result.ok) {
       pendingConservativePolicy = false;
-      writeLastGood(beforeNotify === undefined);
     } else {
       pendingConservativePolicy = true;
       saveErrors.set('policy', 'Restrictions are active here; policy could not be saved');
@@ -716,7 +751,7 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
       return;
     }
     file = parsed.file;
-    writeLastGood();
+    writeLastGood(serializePolicyFile(file));
   }
 
   function loadGrants(): void {
@@ -781,49 +816,99 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     return { ok: true };
   };
 
-  const buildLocalCandidate = (
-    edit: LocalPolicyEdit,
-    expectedToken: string,
-  ):
-    | { ok: true; candidate: PolicyFile }
-    | {
-        ok: false;
-        error: import('@conduit/workspace/conduit-mcp/policy-types').PolicyEditError;
-      } => {
-    if (expectedToken !== editToken) return { ok: false, error: 'conflict' };
-    if (!policyWritable) return { ok: false, error: 'read-only' };
-    const candidate = structuredClone(file);
-    if (edit.kind === 'assignment') {
-      const checked = validatePolicyAssignment(
-        edit.point,
-        edit.assignment ?? { profileId: 'worker', exceptions: [], onScreenOnly: false },
-      );
-      if (!checked) return { ok: false, error: 'invalid-value' };
-      setPointAssignment(
-        candidate,
-        checked.point,
-        edit.assignment === null ? null : checked.assignment,
-      );
-    } else if (edit.kind === 'profile') {
-      const checked = validatePolicyProfile(edit.profile);
-      if (!checked) return { ok: false, error: 'invalid-value' };
-      candidate.profiles = [...candidate.profiles.filter((p) => p.id !== checked.id), checked];
-    } else if (edit.kind === 'delete-profile') {
-      const { profileId, replacement } = edit;
-      if (
-        BUILT_IN_PROFILES.some((p) => p.id === profileId) ||
-        !file.profiles.some((p) => p.id === profileId) ||
-        profileId === replacement ||
-        !profileById(stateNow(), replacement)
-      )
-        return { ok: false, error: 'unknown-profile' };
-      candidate.profiles = candidate.profiles.filter((p) => p.id !== profileId);
-      for (const entry of candidate.assignments)
-        if (entry.assignment.profileId === profileId) entry.assignment.profileId = replacement;
-    } else return { ok: false, error: 'invalid-value' };
+  const checkedAssignment = (edit: Extract<LocalPolicyEdit, { kind: 'assignment' }>) => {
+    const checked = validatePolicyAssignment(
+      edit.point,
+      edit.assignment ?? { profileId: 'worker', exceptions: [], onScreenOnly: false },
+    );
+    return (
+      checked && {
+        point: checked.point,
+        assignment: edit.assignment === null ? null : checked.assignment,
+      }
+    );
+  };
+
+  const setProfile = (candidate: PolicyFile, profile: Profile) => {
+    const index = candidate.profiles.findIndex(({ id }) => id === profile.id);
+    if (index === -1) candidate.profiles.push(profile);
+    else candidate.profiles[index] = profile;
+  };
+
+  const validated = (candidate: PolicyFile): Candidate => {
     const valid = validateCandidate(candidate);
     return valid.ok ? { ok: true, candidate } : { ok: false, error: valid.error };
   };
+
+  const buildBatchCandidate = (edits: readonly LocalPolicyEdit[]): Candidate => {
+    if (!policyWritable || !policyLoaded || stopped) return { ok: false, error: 'read-only' };
+    if (!edits.length) return { ok: false, error: 'invalid-value' };
+    if (edits.length > POLICY_BATCH_MAX_EDITS) return { ok: false, error: 'too-large' };
+    const candidate = structuredClone(file);
+    const roles = new Set<string>();
+    const points = new Set<string>();
+    const assignments: Array<Extract<LocalPolicyEdit, { kind: 'assignment' }>> = [];
+    const deletions = new Map<ProfileId, ProfileId>();
+
+    for (const edit of edits) {
+      switch (edit.kind) {
+        case 'profile': {
+          const checked = validatePolicyProfile(edit.profile);
+          if (!checked || roles.has(checked.id)) return { ok: false, error: 'invalid-value' };
+          roles.add(checked.id);
+          setProfile(candidate, checked);
+          break;
+        }
+        case 'delete-profile': {
+          const { profileId, replacement } = edit;
+          if (roles.has(profileId)) return { ok: false, error: 'invalid-value' };
+          if (
+            BUILT_IN_PROFILES.some(({ id }) => id === profileId) ||
+            !file.profiles.some((profile) => profile.id === profileId)
+          )
+            return { ok: false, error: 'unknown-profile' };
+          roles.add(profileId);
+          deletions.set(profileId, replacement);
+          break;
+        }
+        case 'assignment': {
+          const checked = checkedAssignment(edit);
+          if (!checked) return { ok: false, error: 'invalid-value' };
+          const key = pointKey(checked.point);
+          if (points.has(key)) return { ok: false, error: 'invalid-value' };
+          if (checked.point.kind === 'session') {
+            if (!isWireSessionId(checked.point.sessionId))
+              return { ok: false, error: 'invalid-value' };
+            if (deps.sessionPolicyGeneration(checked.point.sessionId) === null)
+              return { ok: false, error: 'not-found' };
+          }
+          points.add(key);
+          assignments.push({ kind: 'assignment', ...checked });
+          break;
+        }
+        default:
+          return { ok: false, error: 'invalid-value' };
+      }
+    }
+    for (const { point, assignment } of assignments) {
+      if (assignment && deletions.has(assignment.profileId))
+        return { ok: false, error: 'unknown-profile' };
+      setPointAssignment(candidate, point, assignment);
+    }
+    candidate.profiles = candidate.profiles.filter(({ id }) => !deletions.has(id));
+    const known = new Set([...BUILT_IN_PROFILES, ...candidate.profiles].map(({ id }) => id));
+    for (const replacement of deletions.values())
+      if (!known.has(replacement)) return { ok: false, error: 'unknown-profile' };
+    for (const { assignment } of candidate.assignments) {
+      const replacement = deletions.get(assignment.profileId);
+      if (replacement !== undefined) assignment.profileId = replacement;
+    }
+    return validated(candidate);
+  };
+
+  const buildLocalCandidate = (edit: LocalPolicyEdit, expectedToken: string): Candidate =>
+    expectedToken === editToken ? buildBatchCandidate([edit]) : { ok: false, error: 'conflict' };
+
   const canonical = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(canonical);
     if (value !== null && typeof value === 'object')
@@ -839,14 +924,142 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
     if (!parsed.ok) throw new Error('Invalid policy candidate');
     return { profiles: parsed.file.profiles, assignments: parsed.file.assignments };
   };
-  const digestFor = (candidate: PolicyFile): string =>
+  const projectionDigest = (candidate: PolicyFile, prefix: readonly unknown[]): string =>
     createHash('sha256')
-      .update(
-        JSON.stringify(
-          canonical(['local-policy-review-v1', editToken, projection(file), projection(candidate)]),
-        ),
-      )
+      .update(JSON.stringify(canonical([...prefix, projection(file), projection(candidate)])))
       .digest('hex');
+  const digestFor = (candidate: PolicyFile): string =>
+    projectionDigest(candidate, ['local-policy-review-v1', editToken]);
+  const stateForCandidate = (candidate: PolicyFile): PolicyState => ({
+    ...stateNow(),
+    profiles: candidate.profiles,
+    assignments: assignmentMap(candidate.assignments),
+  });
+
+  const batchImpact = (candidate: PolicyFile, agents: readonly BatchAgent[]) => {
+    const consequences: PolicyConsequence[] = [];
+    const now = stateNow();
+    const next = stateForCandidate(candidate);
+    const ordered = [...agents].sort((a, b) => a.sessionId.localeCompare(b.sessionId));
+    const affected = ordered.filter((agent) =>
+      losesAccess(now, next, { kind: 'session', ...agent }),
+    );
+    const nativeChanges = ordered.flatMap(({ sessionId, launchedCli, generation }) => {
+      if (launchedCli !== 'claude' && launchedCli !== 'codex') return [];
+      const before = selectNative(now, sessionId, launchedCli);
+      const after = selectNative(next, sessionId, launchedCli);
+      return JSON.stringify(before) === JSON.stringify(after)
+        ? []
+        : [{ sessionId, before, after, generation }];
+    });
+    if (affected.length) consequences.push('agents_lose_access');
+    if (nativeProjection(candidate) !== nativeProjection(file)) consequences.push('native_launch');
+    return { consequences, affected, nativeChanges };
+  };
+
+  const batchDigest = (
+    edits: readonly LocalPolicyEdit[],
+    candidate: PolicyFile,
+    impact: ReturnType<typeof batchImpact>,
+  ): string => {
+    const targeted = edits.flatMap((edit) => {
+      if (edit.kind !== 'assignment' || edit.point.kind !== 'session') return [];
+      const { sessionId } = edit.point;
+      return [{ sessionId, generation: deps.sessionPolicyGeneration(sessionId) }];
+    });
+    return projectionDigest(candidate, [
+      'policy-batch-v1',
+      editToken,
+      edits,
+      impact,
+      targeted,
+      file.overrides,
+      file.sessionDenials ?? [],
+    ]);
+  };
+
+  function normalizedRules(policy: PolicyFile): string {
+    const { profiles, assignments } = projection(policy);
+    return JSON.stringify(
+      canonical({
+        profiles: profiles.sort((a, b) => a.id.localeCompare(b.id)),
+        assignments: assignments.sort((a, b) => pointKey(a.point).localeCompare(pointKey(b.point))),
+      }),
+    );
+  }
+
+  const replayCandidate = (candidateFile: PolicyFile, expectedToken: string): ReplayResult => {
+    const skipped = { aggregate: 0, legacy: 0, incomplete: 0, remote: 0 };
+    const sample = activity.replaySample((row, invalidTrace) => {
+      if (row.count !== null) {
+        skipped.aggregate++;
+        return false;
+      }
+      if (!row.trace) {
+        if (invalidTrace) skipped.incomplete++;
+        else skipped.legacy++;
+        return false;
+      }
+      if (row.trace.facts.principal.kind === 'remote') {
+        skipped.remote++;
+        return false;
+      }
+      if (
+        row.trace.facts.targets.length === 0 ||
+        row.trace.facts.targets.some(
+          (t) => t.sessionId === null && t.path === null && t.folder === null,
+        )
+      ) {
+        skipped.incomplete++;
+        return false;
+      }
+      return true;
+    });
+    if (!sample.ok) return { ok: false, error: 'unavailable' };
+    const current = stateNow();
+    const candidate = {
+      ...current,
+      profiles: candidateFile.profiles,
+      assignments: assignmentMap(candidateFile.assignments),
+    };
+    let changed = 0;
+    for (const row of sample.rows.slice(0, 1000)) {
+      const trace = row.trace;
+      if (trace?.facts.principal.kind !== 'session') continue;
+      const p = trace.facts.principal;
+      const input: PolicyInput = {
+        principal: {
+          kind: 'session',
+          sessionId: p.sessionId,
+          handle: '',
+          launchedCli: p.launchedCli,
+          homeFolder: null,
+          projectId: p.projectId,
+        },
+        tool: trace.facts.tool,
+        targets: trace.facts.targets,
+        masterOn: trace.facts.masterOn,
+        toYou: trace.facts.toYou,
+        forceAsk: trace.facts.forceAsk,
+        led: trace.facts.led,
+        now: Date.parse(trace.decidedAt),
+      };
+      const before = decideEngine(current, input);
+      const after = decideEngine(candidate, input);
+      if (before.decision !== after.decision) changed++;
+    }
+    if (expectedToken !== editToken) return { ok: false, error: 'conflict' };
+    return {
+      ok: true,
+      editToken,
+      sampled: Math.min(sample.rows.length, 1000),
+      changed,
+      skipped,
+      truncated: sample.truncated,
+      since: sample.since,
+    };
+  };
+
   const reviewLocalPolicy = (
     edit: LocalPolicyEdit,
     expectedToken: string,
@@ -919,6 +1132,7 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
   ): PolicyEditResult => {
     const built = buildLocalCandidate(edit, expectedToken);
     if (!built.ok) return built;
+    if (normalizedRules(file) === normalizedRules(built.candidate)) return { ok: true };
     if (
       nativeProjection(built.candidate) !== nativeProjection(file) &&
       nativeReview !== digestFor(built.candidate)
@@ -1053,71 +1267,7 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
                 ? 'conflict'
                 : 'invalid-value',
         };
-      const skipped = { aggregate: 0, legacy: 0, incomplete: 0, remote: 0 };
-      const sample = activity.replaySample((row, invalidTrace) => {
-        if (row.count !== null) {
-          skipped.aggregate++;
-          return false;
-        }
-        if (!row.trace) {
-          if (invalidTrace) skipped.incomplete++;
-          else skipped.legacy++;
-          return false;
-        }
-        if (row.trace.facts.principal.kind === 'remote') {
-          skipped.remote++;
-          return false;
-        }
-        if (
-          row.trace.facts.targets.length === 0 ||
-          row.trace.facts.targets.some(
-            (t) => t.sessionId === null && t.path === null && t.folder === null,
-          )
-        ) {
-          skipped.incomplete++;
-          return false;
-        }
-        return true;
-      });
-      if (!sample.ok) return { ok: false, error: 'unavailable' };
-      const current = stateNow();
-      const candidate = { ...current, assignments: assignmentMap(built.candidate.assignments) };
-      let changed = 0;
-      for (const row of sample.rows.slice(0, 1000)) {
-        const trace = row.trace;
-        if (trace?.facts.principal.kind !== 'session') continue;
-        const p = trace.facts.principal;
-        const input: PolicyInput = {
-          principal: {
-            kind: 'session',
-            sessionId: p.sessionId,
-            handle: '',
-            launchedCli: p.launchedCli,
-            homeFolder: null,
-            projectId: p.projectId,
-          },
-          tool: trace.facts.tool,
-          targets: trace.facts.targets,
-          masterOn: trace.facts.masterOn,
-          toYou: trace.facts.toYou,
-          forceAsk: trace.facts.forceAsk,
-          led: trace.facts.led,
-          now: Date.parse(trace.decidedAt),
-        };
-        const before = decideEngine(current, input);
-        const after = decideEngine(candidate, input);
-        if (before.decision !== after.decision) changed++;
-      }
-      if (expectedToken !== editToken) return { ok: false, error: 'conflict' };
-      return {
-        ok: true,
-        editToken,
-        sampled: Math.min(sample.rows.length, 1000),
-        changed,
-        skipped,
-        truncated: sample.truncated,
-        since: sample.since,
-      };
+      return replayCandidate(built.candidate, expectedToken);
     },
 
     decideWithTrace(input, generation) {
@@ -1300,12 +1450,44 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
 
     reviewLocalPolicy,
 
+    reviewBatch(edits, agents) {
+      const built = buildBatchCandidate(edits);
+      if (!built.ok) return built;
+      const token = editToken;
+      const impact = batchImpact(built.candidate, agents);
+      return {
+        ok: true,
+        editToken: token,
+        digest: batchDigest(edits, built.candidate, impact),
+        consequences: impact.consequences,
+        accessLosses: impact.affected.map(({ sessionId }) => sessionId),
+        nativeChanges: impact.nativeChanges,
+        before: projection(file),
+        after: projection(built.candidate),
+        comparison: replayCandidate(built.candidate, token),
+      };
+    },
+
+    saveBatch(edits, token, digest, confirmed, agents) {
+      if (token !== editToken) return { ok: false, error: 'conflict' };
+      const built = buildBatchCandidate(edits);
+      if (!built.ok) return built;
+      const impact = batchImpact(built.candidate, agents);
+      if (!digest || digest !== batchDigest(edits, built.candidate, impact))
+        return { ok: false, error: 'conflict' };
+      const consequences = impact.consequences.filter(
+        (consequence) => !confirmed.includes(consequence),
+      );
+      if (normalizedRules(file) === normalizedRules(built.candidate)) return { ok: true };
+      if (consequences.length) return { ok: false, error: 'native-review-required', consequences };
+      return savePolicy(built.candidate);
+    },
+
     losesAccess(edit, agents) {
       const built = buildLocalCandidate(edit, editToken);
       if (!built.ok) return false;
       const now = stateNow();
-      const { profiles, assignments } = built.candidate;
-      const next = { ...now, profiles, assignments: assignmentMap(assignments) };
+      const next = stateForCandidate(built.candidate);
       return agents.some((agent) => losesAccess(now, next, { kind: 'session', ...agent }));
     },
 
@@ -1491,22 +1673,7 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
       candidate.activityReceiptCutoff = watermark;
       candidate.activityReceipts = [...receipts, receipt];
       candidate.overrides = [...candidate.overrides, override];
-      if (Buffer.byteLength(serializePolicyFile(candidate)) > POLICY_MAX_BYTES)
-        return { ok: false, error: 'too-large' };
-      try {
-        if (
-          deps.lastGoodIo.writeSync(
-            JSON.stringify({ version: 3, kind: 'recovery-unavailable' }),
-          ) !== true
-        )
-          throw new Error('Marker writer did not complete synchronously');
-      } catch (error) {
-        deps.warn('Policy recovery marker could not be saved', error);
-        return { ok: false, error: 'save-failed' };
-      }
-      return savePolicy(candidate, false, undefined, () => {
-        backupWarning = 'Permissions backup is unavailable until permissions are saved again';
-      });
+      return savePolicy(candidate);
     },
 
     allowOnce(activityId) {
@@ -1574,22 +1741,7 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
           createdAt: new Date(deps.now()).toISOString(),
         },
       ];
-      if (Buffer.byteLength(serializePolicyFile(candidate)) > POLICY_MAX_BYTES)
-        return { ok: false, error: 'too-large' };
-      try {
-        if (
-          deps.lastGoodIo.writeSync(
-            JSON.stringify({ version: 3, kind: 'recovery-unavailable' }),
-          ) !== true
-        )
-          throw new Error('Marker writer did not complete synchronously');
-      } catch (error) {
-        deps.warn('Policy recovery marker could not be saved', error);
-        return { ok: false, error: 'save-failed' };
-      }
-      return savePolicy(candidate, false, beforeNotify, () => {
-        backupWarning = 'Permissions backup is unavailable until permissions are saved again';
-      });
+      return savePolicy(candidate, false, beforeNotify);
     },
 
     acknowledgeMigration(expectedToken) {
@@ -1689,6 +1841,7 @@ export function createPolicyService(deps: PolicyServiceDeps): PolicyService {
               }
             : null,
         editToken,
+        batchEdits: true,
         saveError: [...saveErrors.values()].join('; ') || null,
         backupWarning,
         profiles: structuredClone([...BUILT_IN_PROFILES, ...st.profiles]),

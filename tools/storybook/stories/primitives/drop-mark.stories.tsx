@@ -15,4 +15,4 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Working: Story = {};
-export const Reduced: Story = { globals: { reduceMotion: 'on' } };
+export const Reduced: Story = { globals: { animations: 'off' } };

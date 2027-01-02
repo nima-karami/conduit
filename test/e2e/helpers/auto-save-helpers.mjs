@@ -121,9 +121,9 @@ export async function waitForModel(page, name, value) {
 
 /** Switch the mode over the same `updateSettings` channel the Settings controls use, and wait
  *  for the host's broadcast of it — the renderer applies settings from that same message. */
-export async function setMode(page, autoSave, autoSaveDelay = 1000) {
+export async function setMode(page, autoSave) {
   await page.evaluate(
-    ({ mode, delay }) =>
+    (mode) =>
       new Promise((resolve) => {
         let sent = false;
         const off = window.agentDeck.subscribe((m) => {
@@ -132,17 +132,17 @@ export async function setMode(page, autoSave, autoSaveDelay = 1000) {
             sent = true;
             window.agentDeck.post({
               type: 'updateSettings',
-              settings: { ...m.settings, autoSave: mode, autoSaveDelay: delay },
+              settings: { ...m.settings, autoSave: mode },
             });
           }
-          if (m.settings?.autoSave === mode && m.settings?.autoSaveDelay === delay) {
+          if (m.settings?.autoSave === mode) {
             off();
             resolve();
           }
         });
         window.agentDeck.post({ type: 'ready' });
       }),
-    { mode: autoSave, delay: autoSaveDelay },
+    autoSave,
   );
   await sleep(50);
 }

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import '../components/loading-dom.testing';
+import { act } from 'react';
 import { expect, it } from 'vitest';
 import { PEOPLE } from '../dashboard/network.fake';
 import { createPeopleCloud, HOME, peopleDirectory } from '../dashboard/people/people.fake';
@@ -20,7 +21,13 @@ it('the owner renames it', async () => {
   const { asked } = await page.show(<NetworkSettings />);
   expect(page.get('Save')).toBeUndefined();
   await page.type('Name', 'Studio');
-  await page.press('Save');
+  await act(async () =>
+    page
+      .need('Name')
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      ),
+  );
   expect(asked).toEqual([
     { route: 'PATCH networks/:id', params: { id: HOME }, body: { name: 'Studio' } },
   ]);

@@ -25,7 +25,7 @@ type Story = StoryObj<typeof meta>;
 export const Recent: Story = {};
 export const Empty: Story = {
   args: { getActivity: fn(async () => blankActivity) },
-  play: async ({ canvas }) => expect(await canvas.findByText('No activity found.')).toBeVisible(),
+  play: async ({ canvas }) => expect(await canvas.findByText('No activity')).toBeVisible(),
 };
 export const Loading: Story = {
   args: { getActivity: fn(() => new Promise<ActivityPage | null>(() => {})) },

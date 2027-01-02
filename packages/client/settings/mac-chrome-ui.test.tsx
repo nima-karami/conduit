@@ -26,7 +26,7 @@ vi.mock('../bridge', async (importOriginal) => ({
     return () => bridge.listeners.delete(cb);
   },
   openExternal: bridge.openExternal,
-  readLogTail: () => Promise.resolve({ off: true, tail: '' }),
+  isDesktop: true,
 }));
 
 // What electron-updater throws for a missing feed, shortened.
@@ -148,7 +148,7 @@ const st = (status: UpdateStatus['status'], extra: Partial<UpdateStatus> = {}): 
 const bar = () => document.querySelector('.topbar');
 const button = (name: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent === name);
-const updates = () => document.querySelector('.about__updatectl');
+const updates = () => document.querySelector('[data-setting="Updates"]');
 
 describe('top bar in macOS full screen (mac-app spec §4)', () => {
   it('drops the lights gap in full screen and restores it on exit', async () => {
@@ -182,7 +182,7 @@ describe('top bar in macOS full screen (mac-app spec §4)', () => {
       /\.topbar--mac\.topbar--fullscreen \.topbar__left \{\s*padding-left: 0;\s*\}/,
     );
     expect(css).toMatch(
-      /:root:is\(\[data-motion="reduced"\], \[data-motion="off"\]\) \.topbar--mac \.topbar__left \{\s*transition: none;/,
+      /:root\[data-motion="off"\] \.topbar--mac \.topbar__left \{\s*transition: none;/,
     );
   });
 });
@@ -270,9 +270,10 @@ describe('About update states (mac-app spec §1)', () => {
     const onRelaunch = vi.fn();
     try {
       await render(settingsPage('about', { onCheckUpdate }));
-      act(() => button('Check now')?.click());
+      expect(onCheckUpdate).toHaveBeenCalledOnce();
+      expect(button('Check now')).toBeUndefined();
       await render(settingsPage('about', { updateStatus: st('error'), onCheckUpdate }));
-      act(() => button('Retry')?.click());
+      await act(async () => button('Try again')?.click());
       expect(onCheckUpdate).toHaveBeenCalledTimes(2);
       expect(updates()?.querySelector('a')).toBeNull();
       await render(
@@ -328,6 +329,10 @@ describe('a long, multi-line updater message', () => {
     await render(settingsPage('about', { updateStatus: status }));
     const row = updates()?.querySelector('.about__updatestatus--wrap');
     expect(row?.getAttribute('title')).toBe(RAW_404);
+    expect(row?.parentElement?.className).toBe('set__detail');
+    expect(row?.parentElement?.previousElementSibling?.contains(button('Retry') ?? null)).toBe(
+      true,
+    );
     expect(button('Retry')).toBeDefined();
     await unmount();
     await render(
@@ -338,7 +343,10 @@ describe('a long, multi-line updater message', () => {
     expect(document.querySelector('.update-card a')).not.toBeNull();
     const css = readStyles();
     for (const selector of ['.update-card__text--wrap', '.about__updatestatus--wrap']) {
-      const rule = css.split(`\n${selector} {`)[1]?.split('}')[0];
+      const source = selector.startsWith('.about')
+        ? readStyles('packages/client/settings/settings-app.css')
+        : css;
+      const rule = source.split(`\n${selector} {`)[1]?.split('}')[0];
       expect(rule, selector).toMatch(/-webkit-line-clamp: 4;/);
       expect(rule, selector).toMatch(/overflow: hidden;/);
       expect(rule, selector).toMatch(/overflow-wrap: anywhere;/);
@@ -350,21 +358,17 @@ describe('General settings by platform (mac-app spec §5, §7)', () => {
   const toggle = () =>
     document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Show in menu bar"]');
 
-  it('on a Mac: a working Show in menu bar row, and Dock bounce', async () => {
+  it('on a Mac: a working Show in menu bar row and the shared notification label', async () => {
     await render(settingsPage('general', { mac: true }));
     expect(toggle()?.getAttribute('aria-checked')).toBe('true');
     await act(async () => toggle()?.click());
     expect(toggle()?.getAttribute('aria-checked')).toBe('false');
-    expect(document.body.textContent).toContain('Dock bounce and system notification');
-    expect(document.body.textContent).not.toMatch(/taskbar/i);
+    expect(document.body.textContent).toContain('Notify me when an agent finishes or needs me');
   });
 
-  it('elsewhere: no such row, and the taskbar wording as before', async () => {
+  it('elsewhere: no menu bar row, and the same notification label', async () => {
     await render(settingsPage('general', { mac: false }));
     expect(toggle()).toBeNull();
-    expect(document.body.textContent).toContain(
-      'Taskbar flash and system notification when a session completes while the window is not focused',
-    );
-    expect(document.body.textContent).not.toContain('Dock bounce');
+    expect(document.body.textContent).toContain('Notify me when an agent finishes or needs me');
   });
 });

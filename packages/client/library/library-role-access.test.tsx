@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BUILT_IN_PROFILES } from '../../workspace/conduit-mcp/policy-profiles';
 import type { LibraryConfig, LibraryUiState, SaveResult } from '../../workspace/contracts/library';
 import type { HostToWebview } from '../../workspace/protocol';
-import { PermissionsRoleDrawer } from '../permissions/permissions-role-drawer';
+import { LibraryRoleAccess } from './library-role-access';
 import { LIBRARY_STR as S } from './library-strings';
 
 const { api, listeners, pushToast } = vi.hoisted(() => ({
@@ -61,19 +61,7 @@ async function mount(onOpenLibrary = vi.fn(), libraryDisabled = false) {
   if (!worker) throw new Error('Worker role missing from built-in profiles');
   await act(async () =>
     root.render(
-      <PermissionsRoleDrawer
-        profile={worker}
-        used={0}
-        readOnly
-        onClose={vi.fn()}
-        onDuplicate={vi.fn()}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-        onViewAgents={vi.fn()}
-        libraryHere
-        onOpenLibrary={onOpenLibrary}
-        libraryDisabled={libraryDisabled}
-      />,
+      <LibraryRoleAccess role={worker} onOpenLibrary={onOpenLibrary} disabled={libraryDisabled} />,
     ),
   );
 }
@@ -105,7 +93,6 @@ it('saves a built-in role checkbox and restores that role on Undo', async () => 
   expect(field?.textContent).toContain(S.roleCollectionsTitle);
   expect(field?.textContent).toContain(S.roleCollectionsHint);
   expect(field?.textContent).toContain('Guests never read the Library.');
-  expect(field?.nextElementSibling?.textContent).toContain("Built-in tool rules can't be edited.");
   expect(checked(writingBox)).toBe(true);
   await clickControl(releaseBox);
   expect(api.save).toHaveBeenNthCalledWith(1, {
@@ -120,7 +107,7 @@ it('saves a built-in role checkbox and restores that role on Undo', async () => 
   expect(checked(releaseBox)).toBe(false);
 });
 
-it('reloads a stale Library edit in the role drawer', async () => {
+it('reloads a stale Library edit on the role page', async () => {
   api.get.mockResolvedValueOnce(snapshot(config)).mockResolvedValueOnce(
     snapshot({
       ...config,

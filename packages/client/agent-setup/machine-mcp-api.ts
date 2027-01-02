@@ -96,7 +96,11 @@ function sessionPolicy(portable: PolicyUiState, sessionRules: MachineSessionRule
       sourcePoint: assignment ? point : inheritedPoint,
       inheritedPoint,
       inheritedProfileId,
-      launchedCli: inheritedPoint.kind === 'cli' ? inheritedPoint.cli : null,
+      launchedCli: portable.sessions[sessionId]
+        ? portable.sessions[sessionId].launchedCli
+        : inheritedPoint.kind === 'cli'
+          ? inheritedPoint.cli
+          : null,
       profileName: portable.profiles.find(({ id }) => id === profileId)?.name ?? profileId,
       exceptions: assignment?.exceptions.length ?? 0,
       source: assignment ? 'session' : inheritedPoint.kind === 'cli' ? 'cli' : 'default',
@@ -173,16 +177,12 @@ function grantOp(operation: GrantOperation): PermissionOp {
 }
 
 interface MachineMcpDeps {
-  machine: MachineRef;
   config: SettingsTarget['config'];
   /** From `machineActivity`, made once per machine: a list loads again whenever this is a new one. */
   getActivity: ConduitMcpApi['getActivity'];
   permissions: PermissionCalls['permissions'];
   native?: NativeModes;
-  policy?: MachinePolicy;
-  sessionRules?: MachineSessionRules;
-  /** False while the newest rules couldn't be read. What is shown may be out of date by then. */
-  current: boolean;
+  view: ReturnType<typeof machinePolicy>;
   onPolicy(policy: MachinePolicy): void;
   onSessionRules(rules: MachineSessionRules): void;
   confirm(consequences: Consequence[]): Promise<boolean>;
@@ -194,7 +194,13 @@ export function machinePolicy({
   policy: read,
   sessionRules,
   current,
-}: Pick<MachineMcpDeps, 'machine' | 'policy' | 'sessionRules' | 'current'>) {
+}: {
+  machine: Pick<MachineRef, 'state'>;
+  policy?: MachinePolicy;
+  sessionRules?: MachineSessionRules;
+  /** False while the newest rules couldn't be read. What is shown may be out of date by then. */
+  current: boolean;
+}) {
   const writable = current && (machine.state === 'up' || machine.state === 'degraded');
   const portable: PolicyUiState | undefined = read && {
     ...read.policy,
@@ -216,8 +222,8 @@ export function machineActivity(config: SettingsTarget['config']): ConduitMcpApi
 }
 
 export function machineMcpApi(d: MachineMcpDeps): ConduitMcpApi {
-  const { config, permissions } = d;
-  const { writable, portable, policy } = machinePolicy(d);
+  const { config, permissions, view } = d;
+  const { writable, portable, policy } = view;
 
   function take(result: ConfigResult | undefined): boolean {
     if (result?.op === 'policy') d.onPolicy(result);
@@ -365,10 +371,6 @@ export function machineMcpApi(d: MachineMcpDeps): ConduitMcpApi {
         ? saveSessionRule(point, assignment, token, digest)
         : savePortable({ kind: 'assignment', point, assignment }, token, digest);
     },
-    saveProfile: (profile, token, digest) =>
-      savePortable({ kind: 'profile', profile }, token, digest),
-    deleteProfile: (profileId, replacement, token, digest) =>
-      savePortable({ kind: 'delete-profile', profileId, replacement }, token, digest),
     async reviewLocalPolicy(edit, token) {
       const receiverToken =
         edit.kind === 'assignment' && edit.point.kind === 'session'

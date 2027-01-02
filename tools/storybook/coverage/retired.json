@@ -74,5 +74,17 @@
   {
     "id": "screen:settings-mcp-settings/populated",
     "reason": "The MCP page went; setup is on the Agents page."
+  },
+  {
+    "id": "screen:settings-general/nothing-restored",
+    "reason": "Sessions that come back are a setting of the machine, on its page."
+  },
+  {
+    "id": "screen:settings-mcp-roles/drawer-open",
+    "reason": "A role opens as a page of its own."
+  },
+  {
+    "id": "screen:settings-mcp-agents/conflict",
+    "reason": "Changes wait together and meet a newer policy in Review."
   }
 ]

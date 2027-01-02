@@ -140,7 +140,7 @@ await runScenario(
     await activity.getByText('list_sessions', { exact: true }).first().waitFor();
     await capture(page, '11-session-activity.png');
 
-    const settings = page.locator('.settings-page');
+    const settings = page.getByRole('region', { name: 'Settings', exact: true });
     await settings.getByRole('button', { name: 'Back to Conduit' }).click();
     await settings.waitFor({ state: 'hidden' });
     await openAccountSettings(page);
@@ -153,13 +153,18 @@ await runScenario(
     await capture(page, '13-settings-profiles.png');
     await workerRow.click();
     await settings.getByRole('button', { name: 'Duplicate role' }).click();
-    await settings.getByLabel('Name', { exact: true }).fill('Review workspace');
+    const newRole = page.getByRole('dialog', { name: 'New role', exact: true });
+    await newRole.getByLabel('Name', { exact: true }).fill('Review workspace');
+    await newRole.getByRole('button', { name: 'Create', exact: true }).click();
     await capture(page, '24-settings-profile-editor.png');
-    await pickOption(page, settings, 'Codex', 'Workspace write');
-    await settings.getByRole('button', { name: 'Review and save' }).click();
-    await settings.getByRole('heading', { name: 'Review role changes' }).waitFor();
-    await settings.getByRole('row', { name: /Codex.*workspace-write/ }).waitFor();
-    await settings.getByRole('button', { name: 'Confirm and save' }).click();
+    await settings.getByText('More options', { exact: true }).last().click();
+    await pickOption(page, settings, 'Codex mode at launch', 'Workspace write');
+    await settings.getByRole('button', { name: 'Review', exact: true }).click();
+    const batchReview = page.getByRole('dialog', { name: 'Review', exact: true });
+    await batchReview.getByText(/workspace-write/).waitFor();
+    await batchReview.getByRole('button', { name: 'Apply', exact: true }).click();
+    await batchReview.waitFor({ state: 'hidden' });
+    await settings.getByRole('button', { name: 'Back to roles', exact: true }).click();
     const reviewRow = settings.getByRole('row', { name: /^Review workspace/ });
     await reviewRow.waitFor();
     const savedPolicy = JSON.parse(readFileSync(join(userDataDir, 'conduit-mcp', 'policy.json')));
@@ -172,8 +177,13 @@ await runScenario(
     );
     await reviewRow.click();
     await settings.getByRole('button', { name: 'Delete', exact: true }).click();
-    await settings.getByRole('button', { name: 'Review deletion' }).click();
-    await settings.getByRole('button', { name: 'Confirm deletion' }).click();
+    await page
+      .getByRole('dialog', { name: 'Delete Review workspace', exact: true })
+      .getByRole('button', { name: 'Review', exact: true })
+      .click();
+    await settings.getByRole('button', { name: 'Review', exact: true }).click();
+    await batchReview.getByRole('button', { name: 'Apply', exact: true }).click();
+    await batchReview.waitFor({ state: 'hidden' });
     // The deletion editor hides the profile list before the host acknowledges deletion.
     await settings.getByRole('heading', { name: 'Roles', exact: true }).waitFor();
     await reviewRow.waitFor({ state: 'hidden' });
@@ -192,7 +202,14 @@ await runScenario(
     await settings.getByRole('heading', { name: 'Agents', exact: true }).waitFor();
     await settings.getByRole('button', { name: 'New agents start with' }).waitFor();
     await settings
-      .getByRole('row', { name: new RegExp(session.sessionId) })
+      .getByRole('row', {
+        name: new RegExp(
+          await page.evaluate(
+            (id) => window.__sessions.find((item) => item.id === id).name,
+            session.sessionId,
+          ),
+        ),
+      })
       .getByRole('rowheader')
       .click();
     await settings
@@ -207,7 +224,7 @@ await runScenario(
     await settings.getByText('Advanced settings', { exact: true }).waitFor();
     await assignments.focus();
     await page.keyboard.press('ArrowRight');
-    await settings.getByText('No grants yet.').waitFor();
+    await settings.getByText('No grants').waitFor();
     await capture(page, '07-settings-grants.png');
     await settings.getByRole('tab', { name: 'Activity', exact: true }).click();
     await activity.waitFor();

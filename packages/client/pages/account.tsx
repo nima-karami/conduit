@@ -1,9 +1,9 @@
 import type { Account } from '@conduit/protocol/network/cloud-api';
-import { Key as IconKey } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { IconCheck, IconClose, IconPlus, IconTrash } from '../icons';
+import { IconCheck, IconTrash } from '../icons';
 import { useMovingRows } from '../motion/moving-rows';
-import { InSettingsHead } from '../settings/head-slot';
+import { Section } from '../settings/rows';
+import type { SettingGroup } from '../settings/setting-groups';
 import {
   assert,
   canUsePasskeys,
@@ -16,7 +16,6 @@ import {
 import { useNetworkStore } from '../shell/seams';
 import { AccountDialog, type AccountQuestion } from './account-dialog';
 import { lastUsed, passkeysAdded, ACCOUNT_STR as STR } from './account-strings';
-import { IconDevice } from './entry-icons';
 import { problem } from './entry-page';
 import { ENTRY_STR, type Provider } from './entry-strings';
 import './account.css';
@@ -27,7 +26,32 @@ const PROVIDERS: readonly Provider[] = ['github', 'google'];
 
 const rowKeyOf = (element: HTMLElement) => element.dataset.row ?? null;
 
-export function AccountPage({ signOut }: { signOut(): void }) {
+const ACCOUNT_CONTROLS = [
+  { id: 'signin', name: STR.signIn, words: ['GitHub', 'Google', 'passkey'] },
+  { id: 'devices', name: STR.devices, words: ['connected browsers'] },
+  { id: 'signout', name: STR.signOut, words: [] },
+  { id: 'delete', name: STR.deleteAccount, words: ['remove account'] },
+] as const;
+
+type AccountControl = (typeof ACCOUNT_CONTROLS)[number]['id'];
+
+export function accountSearchRows(signOut: () => void): SettingGroup[][] {
+  return [
+    [
+      {
+        title: '',
+        rows: ACCOUNT_CONTROLS.map(({ id, name, words }) => ({
+          name,
+          words,
+          whole: true,
+          control: <AccountPage only={id} signOut={signOut} />,
+        })),
+      },
+    ],
+  ];
+}
+
+export function AccountPage({ signOut, only }: { signOut(): void; only?: AccountControl }) {
   const { cloud } = useNetworkStore();
   const [account, setAccount] = useState<Account | null>(null);
   const [failed, setFailed] = useState(false);
@@ -130,16 +154,12 @@ export function AccountPage({ signOut }: { signOut(): void }) {
   }
 
   const inBrowser = canUsePasskeys();
+  const shows = (control: AccountControl) => only === undefined || only === control;
   const added = passkeysAdded(account?.passkeys ?? []);
   const passkeyNames = account?.passkeys.map(({ name }) => name) ?? [];
   const twins = new Set(passkeyNames.filter((name, at) => passkeyNames.indexOf(name) !== at));
   return (
     <section ref={page} className="account-page" aria-label={STR.title}>
-      <InSettingsHead>
-        <button type="button" className="btn account__sign-out account__quiet" onClick={signOut}>
-          {STR.signOut}
-        </button>
-      </InSettingsHead>
       <p className="account__error" role="alert">
         {error}
       </p>
@@ -151,112 +171,145 @@ export function AccountPage({ signOut }: { signOut(): void }) {
       {(account || !failed) && (
         <Loading ready={!!account} kind="settings" label={ENTRY_STR.loading} room={260}>
           {account && (
-            <div className="account__columns">
-              <section>
-                <h2>{STR.devices}</h2>
-                <ul className="account__devices">
-                  {account.devices
-                    // An engine is a machine: it has its own page, and leaves the network from there.
-                    .filter(({ kind }) => kind === 'client')
-                    .map((device) => (
-                      <li key={device.id} data-row={device.id}>
-                        <IconDevice browser={device.system === null} name={device.name} />
+            <div className={only ? undefined : 'account__columns'}>
+              {shows('signin') && (
+                <section data-setting={STR.signIn} tabIndex={-1}>
+                  <h3 className="setgroup__title">{STR.signIn}</h3>
+                  <ul>
+                    {PROVIDERS.map((provider) => (
+                      <li key={provider}>
                         <span className="account__who">
-                          <bdi>{device.name}</bdi>
-                          {!device.current && lastUsed(device.lastSeen) && (
-                            <span className="account__when">{lastUsed(device.lastSeen)}</span>
+                          {STR.provider(provider)}
+                          {!inBrowser && !account.providers.includes(provider) && (
+                            <span className="account__when">{STR.notConnected}</span>
                           )}
                         </span>
-                        {device.current ? (
-                          <span className="account__this">{STR.thisDevice}</span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn--sm"
-                            aria-label={STR.signOutDevice(device.name)}
-                            onClick={() => askSignOut(device)}
+                        {account.providers.includes(provider) ? (
+                          <span
+                            className="account__check-mark"
+                            role="img"
+                            aria-label={STR.connected}
+                            title={STR.connected}
                           >
-                            {STR.signOut}
-                          </button>
+                            <IconCheck size={14} />
+                          </span>
+                        ) : (
+                          inBrowser && (
+                            <a
+                              className="btn btn--sm account__connect"
+                              aria-label={STR.connectProvider(provider)}
+                              href={`/v2/auth/${provider}/start?connect=1&return=%2F`}
+                              onClick={() => keepReturnPlace(HERE)}
+                            >
+                              {STR.connect}
+                            </a>
+                          )
                         )}
                       </li>
                     ))}
-                </ul>
-              </section>
-              <section>
-                <h2>{STR.signIn}</h2>
-                <ul>
-                  {PROVIDERS.map((provider) => (
-                    <li key={provider}>
-                      <span className="account__who">{STR.provider(provider)}</span>
-                      {account.providers.includes(provider) ? (
-                        <span
-                          className="account__check-mark"
-                          role="img"
-                          aria-label={STR.connected}
-                          title={STR.connected}
-                        >
-                          <IconCheck size={14} />
-                        </span>
-                      ) : (
-                        inBrowser && (
-                          <a
-                            className="btn btn--sm account__connect"
-                            aria-label={STR.connectProvider(provider)}
-                            href={`/v2/auth/${provider}/start?connect=1&return=%2F`}
-                            onClick={() => keepReturnPlace(HERE)}
-                          >
-                            {STR.connect}
-                          </a>
-                        )
-                      )}
-                    </li>
-                  ))}
-                  {account.passkeys.map((passkey) => (
-                    <li key={passkey.id} data-row={passkey.id}>
-                      <IconKey size={16} aria-hidden />
-                      <span className="account__who">
-                        <bdi>{passkey.name}</bdi>
-                        {added.get(passkey.id) && (
-                          <span className="account__when">{added.get(passkey.id)}</span>
-                        )}
-                      </span>
+                  </ul>
+                  <div className="account__passkeys">
+                    <div className="account__group-heading">
+                      <h3 className="setgroup__title">Passkeys</h3>
                       {inBrowser && (
                         <button
                           type="button"
-                          className="iconbtn"
-                          aria-label={STR.removePasskey(
-                            passkey.name,
-                            twins.has(passkey.name) ? added.get(passkey.id) : undefined,
-                          )}
-                          title={STR.removePasskey(passkey.name)}
-                          onClick={() => askRemove(passkey, added.get(passkey.id))}
+                          className="btn btn--sm"
+                          disabled={busy}
+                          onClick={() => void addPasskey()}
                         >
-                          <IconClose size={14} />
+                          {STR.addPasskey}
                         </button>
                       )}
-                    </li>
-                  ))}
-                </ul>
-                {inBrowser && (
-                  <button
-                    type="button"
-                    className="btn account__add account__quiet"
-                    disabled={busy}
-                    onClick={() => void addPasskey()}
-                  >
-                    <IconPlus size={14} />
-                    {STR.addPasskey}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn--danger account__delete account__quiet"
-                  onClick={() => askDelete(account)}
-                >
-                  {STR.deleteAccount}
-                </button>
-              </section>
+                    </div>
+                    <ul>
+                      {account.passkeys.map((passkey) => (
+                        <li key={passkey.id} data-row={passkey.id}>
+                          <span className="account__who">
+                            <bdi>{passkey.name}</bdi>
+                            {added.get(passkey.id) && (
+                              <span className="account__when">{added.get(passkey.id)}</span>
+                            )}
+                          </span>
+                          {inBrowser && (
+                            <button
+                              type="button"
+                              className="btn btn--sm"
+                              aria-label={STR.removePasskey(
+                                passkey.name,
+                                twins.has(passkey.name) ? added.get(passkey.id) : undefined,
+                              )}
+                              title={STR.removePasskey(passkey.name)}
+                              onClick={() => askRemove(passkey, added.get(passkey.id))}
+                            >
+                              {STR.remove}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </section>
+              )}
+              {(shows('devices') || shows('signout') || shows('delete')) && (
+                <section data-setting={STR.devices} tabIndex={-1}>
+                  {shows('devices') && (
+                    <>
+                      <h3 className="setgroup__title">{STR.devices}</h3>
+                      <ul className="account__devices">
+                        {account.devices
+                          // An engine is a machine: it has its own page, and leaves the network from there.
+                          .filter(({ kind }) => kind === 'client')
+                          .map((device) => (
+                            <li
+                              key={device.id}
+                              data-row={device.id}
+                              aria-current={device.current || undefined}
+                            >
+                              <span className="account__who">
+                                <bdi>{device.name}</bdi>
+                                {device.current ? (
+                                  <span className="account__when">now</span>
+                                ) : (
+                                  <span className="account__when">{lastUsed(device.lastSeen)}</span>
+                                )}
+                              </span>
+                              {!device.current && (
+                                <button
+                                  type="button"
+                                  className="btn btn--sm"
+                                  aria-label={STR.signOutDevice(device.name)}
+                                  onClick={() => askSignOut(device)}
+                                >
+                                  {STR.signOut}
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                      </ul>
+                    </>
+                  )}
+                  <div className={only ? undefined : 'account__actions'}>
+                    {shows('signout') && (
+                      <Section title={STR.signOut}>
+                        <AccountSignOut signOut={signOut} />
+                      </Section>
+                    )}
+                    {shows('delete') && (
+                      <Section title={STR.deleteAccount}>
+                        <button
+                          type="button"
+                          className="btn btn--sm btn--danger account__delete"
+                          aria-label={STR.deleteAccount}
+                          onClick={() => askDelete(account)}
+                        >
+                          {STR.delete}…
+                        </button>
+                      </Section>
+                    )}
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </Loading>
@@ -269,5 +322,22 @@ export function AccountPage({ signOut }: { signOut(): void }) {
         />
       )}
     </section>
+  );
+}
+
+function AccountSignOut({ signOut }: { signOut(): void }) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn btn--sm account__sign-out"
+      onBlur={() => setArmed(false)}
+      onClick={() => {
+        if (armed) signOut();
+        setArmed(!armed);
+      }}
+    >
+      {armed ? STR.signOutTitle : STR.signOut}
+    </button>
   );
 }

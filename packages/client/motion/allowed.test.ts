@@ -27,17 +27,15 @@ const system = (to: boolean) => {
 };
 
 it.each([
-  [true, false, false, 'full'],
-  [true, false, true, 'reduced'],
-  [true, true, false, 'reduced'],
-  [true, true, true, 'reduced'],
-  [false, false, false, 'off'],
-  [false, false, true, 'off'],
-  [false, true, false, 'off'],
-  [false, true, true, 'off'],
-])('animations %s, reduce %s, system %s is %s', (animationsEnabled, reduceMotion, asks, want) => {
+  [null, false, 'full'],
+  [null, true, 'off'],
+  [true, false, 'full'],
+  [true, true, 'full'],
+  [false, false, 'off'],
+  [false, true, 'off'],
+] as const)('animations %s, system %s is %s', (animations, asks, want) => {
   system(asks);
-  level.setMotionSettings({ animationsEnabled, reduceMotion });
+  level.setMotionSettings({ animations });
   expect(level.motionLevel()).toBe(want);
   expect(document.documentElement.dataset.motion).toBe(want);
   expect(level.motionAllowed()).toBe(want === 'full');
@@ -52,7 +50,7 @@ it('follows the system while running', () => {
   const listener = vi.fn();
   level.onMotionLevelChange(listener);
   system(true);
-  expect(document.documentElement.dataset.motion).toBe('reduced');
+  expect(document.documentElement.dataset.motion).toBe('off');
   expect(listener).toHaveBeenCalled();
   system(false);
   expect(document.documentElement.dataset.motion).toBe('full');
@@ -61,14 +59,13 @@ it('follows the system while running', () => {
 it('tells who asked when a setting changes, until they leave', () => {
   const listener = vi.fn();
   const leave = level.onMotionLevelChange(listener);
-  level.setMotionSettings({ animationsEnabled: false, reduceMotion: false });
+  level.setMotionSettings({ animations: false });
   expect(listener).toHaveBeenCalledOnce();
   leave();
-  level.setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  level.setMotionSettings({ animations: true });
   expect(listener).toHaveBeenCalledOnce();
 });
 
-it('leaves animations on for settings saved before there was a choice', () => {
-  expect(coerceSettings({ reduceMotion: true }).animationsEnabled).toBe(true);
-  expect(coerceSettings({ animationsEnabled: false }).animationsEnabled).toBe(false);
+it('follows the system by default', () => {
+  expect(coerceSettings({}).animations).toBe(null);
 });

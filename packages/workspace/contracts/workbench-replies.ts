@@ -51,7 +51,6 @@ export const WORKBENCH_REPLIES = {
   'mcp:codexPostureQuery': 'mcp:codexPostureResult',
   'mcp:saveAssignment': 'mcp:policyEditResult',
   'mcp:saveProfile': 'mcp:policyEditResult',
-  'mcp:deleteProfile': 'mcp:policyEditResult',
   'mcp:reviewLocalPolicy': 'mcp:reviewLocalPolicyResult',
   'mcp:policyRetry': 'mcp:policyEditResult',
   'mcp:acknowledgeMigration': 'mcp:policyEditResult',

@@ -1,24 +1,17 @@
 import type { AgentCli } from '@conduit/workspace/conduit-mcp/install-types';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import type { Session } from '@conduit/workspace/types';
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
-import { RemoteAgentSetup } from '../agent-setup/agent-setup-group';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { machineSpaceName } from '../agent-setup/machine-mcp-api';
 import { type BackHandler, McpSection } from '../agent-setup/mcp-section';
+import { IconCloudOff } from '../icons';
 import type { ActivityScope } from '../permissions/permissions-activity';
 import type { ActivityExceptionSource } from '../permissions/permissions-activity-why';
 import type { AssignmentExceptionSeed } from '../permissions/permissions-assignments';
 import type { OpenSessionActivity } from '../permissions/session-permissions-details';
 import { useDirectory, useNetworkStore } from '../shell/seams';
-import { ConfigFileEditor } from './config-file-editor';
-import {
-  LauncherProblem,
-  Launchers,
-  ProjectEntries,
-  useDraftParts,
-  useLaunchers,
-} from './sections/agents';
-import { RemoteMachine, ResumeAfterLimit } from './sections/machine';
+import { LauncherProblem, RemoteAgents, useLaunchers } from './sections/agents';
+import { RemoteMachine } from './sections/machine';
 import { ToolsOffHint } from './sections/permissions';
 import { SettingsMachineState } from './settings-machine-state';
 import type { PermissionsTab, SettingsPageId } from './settings-route';
@@ -28,10 +21,14 @@ export function RemoteSettingsPage({
   page,
   permissionsTab,
   onPermissionsTabChange,
+  onRoleNameChange,
   onOpenLibrary,
   titleRef,
   registerBack,
   onDraftDirty,
+  onAssignmentDraftChange,
+  navigate,
+  onMachineCompatibility,
   sessions: openSessions,
   activityScope,
   exceptionSeed,
@@ -60,10 +57,14 @@ export function RemoteSettingsPage({
   page: SettingsPageId;
   permissionsTab: PermissionsTab;
   onPermissionsTabChange(tab: PermissionsTab): void;
+  onRoleNameChange?(name: string | undefined): void;
   onOpenLibrary(): void;
   titleRef: RefObject<HTMLHeadingElement | null>;
   registerBack(handler: BackHandler | null): void;
   onDraftDirty(dirty: boolean): void;
+  onAssignmentDraftChange?(dirty: boolean): void;
+  navigate?(action: () => void): void;
+  onMachineCompatibility?(id: string, version: string, older: boolean): void;
   onOpenMachine(): void;
 }) {
   const target = useSettingsTarget();
@@ -73,15 +74,20 @@ export function RemoteSettingsPage({
   const { machine, state } = target;
   const live = machine?.state === 'up' || machine?.state === 'degraded';
   const machineId = machine?.machineId;
+  const version = machine?.version;
+  const stateKind = state.kind;
+  useEffect(() => {
+    if (machineId && version && (stateKind === 'ready' || stateKind === 'old')) {
+      onMachineCompatibility?.(machineId, version, stateKind === 'old');
+    }
+  }, [machineId, version, stateKind, onMachineCompatibility]);
   const canLoadLaunchers = live && (state.kind === 'ready' || state.kind === 'readonly');
   const launcherState = useLaunchers(
     target.config,
     machineId ?? null,
-    live,
-    machineId !== undefined && canLoadLaunchers && (page === 'machine' || page === 'agents'),
+    machineId !== undefined && canLoadLaunchers && page === 'machine',
   );
-  const { launchers, error: launcherError, change: changeLauncher } = launcherState;
-  const [agentsDirty, limitsDirty, nameDirty] = useDraftParts(onDraftDirty);
+  const { launchers, error: launcherError, reload: reloadLaunchers } = launcherState;
   const gone = machine?.state === 'revoked';
   const [opened, setOpened] = useState(!gone);
   if (!gone && !opened) setOpened(true);
@@ -91,7 +97,10 @@ export function RemoteSettingsPage({
   }, [gone, titleRef]);
   if (!machine) return null;
 
-  const files = state.kind !== 'old';
+  const offline = machine.state === 'down';
+  const waiting = state.kind === 'loading';
+  const showControls = hasValues && state.kind !== 'old' && state.kind !== 'failed';
+
   // A machine can be out of the directory for a moment, so what was typed for it waits out of sight.
   const content = (
     <div
@@ -103,7 +112,9 @@ export function RemoteSettingsPage({
           : 'settings-machine-page'
       }
     >
-      {!gone && <SettingsMachineState target={target} onOpenMachine={onOpenMachine} />}
+      {!gone && !(offline && hasValues && page !== 'permissions') && (
+        <SettingsMachineState target={target} onOpenMachine={onOpenMachine} />
+      )}
       {page === 'permissions' && (
         <>
           {!gone && <ToolsOffHint />}
@@ -112,10 +123,15 @@ export function RemoteSettingsPage({
             mcp={target.mcp}
             machineId={machine.machineId}
             machineName={machine.name}
+            machineOld={state.kind === 'old'}
+            sessionEditToken={sessionRules?.rev}
+            onOpenMachine={onOpenMachine}
             policyProblem={rulesProblem}
             onReloadPolicy={reloadRules}
             onDirtyChange={onDraftDirty}
+            onAssignmentDraftChange={onAssignmentDraftChange}
             onTabChange={onPermissionsTabChange}
+            onRoleNameChange={onRoleNameChange}
             onOpenLibrary={onOpenLibrary}
             serverConnected
             activityAvailable={state.kind !== 'old'}
@@ -159,36 +175,40 @@ export function RemoteSettingsPage({
           />
         </>
       )}
-      {files && page === 'machine' && hasValues && (
-        <RemoteMachine
-          agents={launchers?.agents ?? []}
-          agentsKnown={launchers !== undefined}
-          onDraftDirty={nameDirty}
-        />
+      {page === 'machine' && offline && showControls && (
+        <span className="machine-settings__offline machine-preferences__offline" role="status">
+          <IconCloudOff size={14} aria-hidden="true" />
+          Offline
+        </span>
       )}
-      {files && page === 'agents' && (
-        <>
-          <ToolsOffHint />
-          {!gone && (
-            <RemoteAgentSetup
-              machineId={machine.machineId}
-              config={target.config}
-              connected={state.kind === 'ready'}
-              focusCli={focusCli}
-              spendFocus={onFocusCliSpent}
-            />
+      {page === 'machine' && showControls && (
+        <div
+          className="machine-settings__body"
+          data-offline={offline || undefined}
+          inert={offline || waiting}
+        >
+          <RemoteMachine agents={launchers?.agents ?? []} agentsKnown={launchers !== undefined} />
+          {launcherError && !offline && (
+            <LauncherProblem machine={machine.name} error={launcherError} retry={reloadLaunchers} />
           )}
-          {state.kind === 'ready' && (
-            <ProjectEntries key={machine.machineId} machineId={machine.machineId} />
-          )}
-          <ConfigFileEditor file="agents" target={target} onDirtyChange={agentsDirty} />
-          <Launchers state={launcherState} live={live} />
-          <ConfigFileEditor file="limits" target={target} onDirtyChange={limitsDirty} />
-          {hasValues && <ResumeAfterLimit serverConnected />}
-        </>
+        </div>
       )}
-      {(page === 'agents' || page === 'machine') && launcherError && (
-        <LauncherProblem machine={machine.name} error={launcherError} retry={changeLauncher} />
+      {page === 'agents' && (showControls || (gone && hasValues)) && (
+        <div
+          className="machine-settings__body"
+          data-offline={offline || undefined}
+          inert={offline || waiting}
+        >
+          <RemoteAgents
+            machineId={machine.machineId}
+            serverConnected={state.kind === 'ready'}
+            focusCli={focusCli}
+            onFocusCliSpent={onFocusCliSpent}
+            onDraftDirty={onDraftDirty}
+            registerBack={registerBack}
+            navigate={navigate}
+          />
+        </div>
       )}
     </div>
   );

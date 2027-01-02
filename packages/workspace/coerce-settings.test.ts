@@ -28,8 +28,6 @@ describe('coerceSettings — valid values pass through', () => {
   it('round-trips a fully-specified valid payload', () => {
     const payload: Record<string, unknown> = {
       theme: 'liquid-night',
-      fontUi: 'hanken',
-      fontUiPinned: true,
       fontMono: 'jetbrains',
       fontMonoPinned: true,
       density: 'compact',
@@ -40,17 +38,12 @@ describe('coerceSettings — valid values pass through', () => {
       layout: DEFAULT_SETTINGS.layout,
       sidebarCollapsed: true,
       explorerCollapsed: false,
-      cardTitle: 'folder',
-      cardSubtitle: 'status',
-      cardDetail: 'none',
-      sessionSort: 'active',
-      sessionGroupByProject: false,
       shortcuts: { 'new-session': 'ctrl+n' },
       defaultAgentId: 'shell:pwsh',
       restoreSessions: false,
       autoSwitchSession: false,
       confirmCloseRunning: false,
-      reduceMotion: true,
+      animations: false,
       wordWrap: true,
     };
     const result = coerce(payload);
@@ -62,9 +55,6 @@ describe('coerceSettings — valid values pass through', () => {
     expect(result.rightWidth).toBe(400);
     expect(result.sidebarCollapsed).toBe(true);
     expect(result.explorerCollapsed).toBe(false);
-    expect(result.cardTitle).toBe('folder');
-    expect(result.sessionSort).toBe('active');
-    expect(result.sessionGroupByProject).toBe(false);
     expect(result.shortcuts).toEqual({ 'new-session': 'ctrl+n' });
     expect(result.defaultAgentId).toBe('shell:pwsh');
     expect(result.restoreSessions).toBe(false);
@@ -89,9 +79,6 @@ describe('coerceSettings — wrong-typed values replaced by defaults', () => {
     );
     expect(coerce({ explorerCollapsed: 0 }).explorerCollapsed).toBe(
       DEFAULT_SETTINGS.explorerCollapsed,
-    );
-    expect(coerce({ sessionGroupByProject: 'yes' }).sessionGroupByProject).toBe(
-      DEFAULT_SETTINGS.sessionGroupByProject,
     );
   });
 
@@ -143,27 +130,6 @@ describe('coerceSettings — enum whitelisting', () => {
     for (const v of ['small', 'medium', 'large', 'xlarge'] as const) {
       expect(coerce({ fontSize: v }).fontSize).toBe(v);
     }
-  });
-
-  it('rejects invalid sessionSort, uses default', () => {
-    expect(coerce({ sessionSort: 'priority' }).sessionSort).toBe(DEFAULT_SETTINGS.sessionSort);
-    const valid = ['manual', 'name', 'recent', 'active', 'status', 'project'] as const;
-    for (const v of valid) {
-      expect(coerce({ sessionSort: v }).sessionSort).toBe(v);
-    }
-  });
-
-  it('htmlDefaultView defaults to preview and rejects an unknown value', () => {
-    expect(coerce({}).htmlDefaultView).toBe('preview');
-    expect(coerce({ htmlDefaultView: 'nope' }).htmlDefaultView).toBe('preview');
-    expect(coerce({ htmlDefaultView: 42 }).htmlDefaultView).toBe('preview');
-    expect(coerce({ htmlDefaultView: 'source' }).htmlDefaultView).toBe('source');
-  });
-
-  it('rejects invalid cardTitle/cardSubtitle/cardDetail, uses default', () => {
-    expect(coerce({ cardTitle: 'bogus' }).cardTitle).toBe(DEFAULT_SETTINGS.cardTitle);
-    expect(coerce({ cardSubtitle: 99 }).cardSubtitle).toBe(DEFAULT_SETTINGS.cardSubtitle);
-    expect(coerce({ cardDetail: 'none' }).cardDetail).toBe('none'); // valid value
   });
 });
 
@@ -244,10 +210,15 @@ describe('coerceSettings — logging settings (Slice A)', () => {
     expect(coerce({ logging: 1 }).logging).toBe(true);
   });
 
-  it('whitelists every valid logLevel', () => {
-    for (const v of ['off', 'error', 'warn', 'info', 'debug', 'trace'] as const) {
-      expect(coerce({ logLevel: v }).logLevel).toBe(v);
-    }
+  it.each([
+    ['off', 'off'],
+    ['info', 'info'],
+    ['debug', 'debug'],
+    ['error', 'info'],
+    ['warn', 'info'],
+    ['trace', 'debug'],
+  ])('reads log level %s as %s', (level, expected) => {
+    expect(coerce({ logLevel: level }).logLevel).toBe(expected);
   });
 
   it('rejects an invalid logLevel, uses default (info)', () => {
@@ -297,23 +268,20 @@ it.each(['custom', 'shader', 'flow', 'aurora', 'grid', 'mesh', 'none', 'unknown'
   },
 );
 
-describe('editor marker settings', () => {
-  it('defaults the minimap and change markers to on', () => {
+describe('editor minimap', () => {
+  it('defaults to on', () => {
     const s = coerceSettings({});
     expect(s.editorMinimap).toBe(true);
-    expect(s.editorChangeMarkers).toBe(true);
   });
 
-  it('honours an explicit off for each', () => {
-    const s = coerceSettings({ editorMinimap: false, editorChangeMarkers: false });
+  it('honours an explicit off', () => {
+    const s = coerceSettings({ editorMinimap: false });
     expect(s.editorMinimap).toBe(false);
-    expect(s.editorChangeMarkers).toBe(false);
   });
 
   it('falls back to the default for a non-boolean value', () => {
-    const s = coerceSettings({ editorMinimap: 'yes', editorChangeMarkers: 0 });
+    const s = coerceSettings({ editorMinimap: 'yes' });
     expect(s.editorMinimap).toBe(true);
-    expect(s.editorChangeMarkers).toBe(true);
   });
 });
 
@@ -410,35 +378,6 @@ describe('changesView', () => {
 });
 
 describe('session rail settings (mf-sidebar)', () => {
-  it('collapsedProjects drops path entries, keeps ids and standalone', () => {
-    expect(
-      coerceSettings({ collapsedProjects: ['G:/a', 'C:\\b', 'p-1a2b', 'standalone'] })
-        .collapsedProjects,
-    ).toEqual(['p-1a2b', 'standalone']);
-  });
-
-  it('no cardLayoutRev + live → agent, rev 2', () => {
-    const s = coerceSettings({ cardSubtitle: 'live' });
-    expect(s.cardSubtitle).toBe('agent');
-    expect(s.cardLayoutRev).toBe(2);
-  });
-
-  it('rev 2 + live stays live', () => {
-    expect(coerceSettings({ cardSubtitle: 'live', cardLayoutRev: 2 }).cardSubtitle).toBe('live');
-  });
-
-  it('rev 1 + status stays status', () => {
-    const s = coerceSettings({ cardSubtitle: 'status', cardLayoutRev: 1 });
-    expect(s.cardSubtitle).toBe('status');
-    expect(s.cardLayoutRev).toBe(2);
-  });
-
-  it('default cardSubtitle is agent, cardLayoutRev 2', () => {
-    expect(DEFAULT_SETTINGS.cardSubtitle).toBe('agent');
-    expect(DEFAULT_SETTINGS.cardLayoutRev).toBe(2);
-    expect(coerceSettings({}).cardSubtitle).toBe('agent');
-  });
-
   it('serializeSettings keeps version 1', () => {
     expect(JSON.parse(serializeSettings(DEFAULT_SETTINGS)).version).toBe(1);
   });
@@ -472,10 +411,7 @@ describe('coerceSettings — v0.50 mcpTools (tool-policy spec §3.1)', () => {
 describe('coerceSettings — MCP install suggestions', () => {
   it('absent → true and {}', () => {
     const s = coerceSettings({});
-    expect(s.mcpInstallSuggest).toBe(true);
     expect(s.mcpInstallPromptDismissed).toEqual({});
-    expect(coerceSettings({ mcpInstallSuggest: 'no' }).mcpInstallSuggest).toBe(true);
-    expect(coerceSettings({ mcpInstallSuggest: false }).mcpInstallSuggest).toBe(false);
   });
 
   it('dismissals drop unknown keys and non-true values', () => {
@@ -490,12 +426,10 @@ describe('coerceSettings — MCP install suggestions', () => {
 
   it('round-trip keeps {codex: true}', () => {
     const s = coerceSettings({
-      mcpInstallSuggest: false,
       mcpInstallPromptDismissed: { codex: true },
     });
     const back = restoreSettings(serializeSettings(s));
     expect(back.mcpInstallPromptDismissed).toEqual({ codex: true });
-    expect(back.mcpInstallSuggest).toBe(false);
   });
 
   it('mcpGateMigrated: absent or non-boolean → false; true round-trips', () => {
@@ -560,22 +494,6 @@ describe('coerceSettings — mcpToolPolicy (tool-policy spec §3.1)', () => {
 });
 
 describe('coerceSettings — agent tree compatibility', () => {
-  it('keeps every legacy card field and sort value rather than resetting it', () => {
-    for (const cardTitle of [
-      'name',
-      'live',
-      'agent',
-      'folder',
-      'path',
-      'worktree',
-      'time',
-      'active',
-    ])
-      expect(coerce({ cardTitle }).cardTitle).toBe(cardTitle);
-    for (const sessionSort of ['manual', 'name', 'recent', 'active', 'status', 'project'])
-      expect(coerce({ sessionSort }).sessionSort).toBe(sessionSort);
-  });
-
   it('a bad remembered view falls back without touching the open state', () => {
     const r = coerce({ rightPaneTab: 'tabs', explorerCollapsed: true });
     expect(r.rightPaneTab).toBe(DEFAULT_SETTINGS.rightPaneTab);
@@ -654,19 +572,17 @@ describe('coerceSettings — sidebar panel views', () => {
 });
 
 describe('network settings', () => {
-  it('defaults to auto bind on 47391 with the host name', () => {
+  it('defaults to auto bind on 47391', () => {
     const s = coerceSettings({});
-    expect([s.networkBindHost, s.networkPort, s.networkSelfName]).toEqual(['auto', 47391, '']);
+    expect([s.networkBindHost, s.networkPort]).toEqual(['auto', 47391]);
   });
-  it('clamps the port, trims names and never stores an empty bind host', () => {
+  it('clamps the port and never stores an empty bind host', () => {
     const s = coerceSettings({
       networkBindHost: '   ',
       networkPort: 70000,
-      networkSelfName: `  ${'x'.repeat(80)} `,
     });
     expect(s.networkBindHost).toBe('auto');
     expect(s.networkPort).toBe(65535);
-    expect(s.networkSelfName).toHaveLength(64);
     expect(coerceSettings({ networkPort: 0, networkBindHost: '127.0.0.1' })).toMatchObject({
       networkPort: 0,
       networkBindHost: '127.0.0.1',
@@ -678,16 +594,68 @@ it('Reset all changes every preference and nothing that protects or identifies t
   const patch = resetPatch({ ...DEFAULT_SETTINGS, lastSeenVersion: '1.0.0' });
   const kept = [
     'conduitMcp',
+    'defaultAgentId',
+    'restoreSessions',
+    'autoRelaunchStale',
+    'trackCwd',
+    'scrollbackPersistence',
+    'autoResume',
+    'autoResumeMarginMs',
+    'autoResumeMaxAttempts',
+    'autoResumeMessage',
+    'autoResumeVerifyMs',
     'lastSeenVersion',
     'mcpGateMigrated',
     'mcpToolPolicy',
     'mcpToolPolicyByCli',
     'networkBindHost',
     'networkPort',
-    'networkSelfName',
     'updateChannel',
   ];
   expect(kept.filter((key) => key in patch)).toEqual([]);
   expect(Object.keys(patch)).toHaveLength(Object.keys(DEFAULT_SETTINGS).length - kept.length + 1);
   expect(DEFAULT_SETTINGS).toMatchObject(patch);
+});
+
+it.each([
+  ['fontUi', 'hanken'],
+  ['fontUiPinned', true],
+  ['iconPack', 'none'],
+  ['iconPackPinned', true],
+  ['animationsEnabled', false],
+  ['reduceMotion', true],
+  ['editorChangeMarkers', false],
+  ['autoSaveDelay', 200],
+  ['htmlDefaultView', 'source'],
+  ['mcpInstallSuggest', false],
+  ['cardTitle', 'time'],
+  ['cardSubtitle', 'live'],
+  ['cardDetail', 'agent'],
+  ['cardLayoutRev', 2],
+  ['sessionSort', 'name'],
+  ['sessionGroupByProject', true],
+  ['collapsedProjects', ['standalone']],
+])('drops retired settings key %s on read and write', (name, value) => {
+  const settings = coerceSettings({ [name]: value });
+  expect(settings).not.toHaveProperty(name);
+  expect(JSON.parse(serializeSettings(settings)).settings).not.toHaveProperty(name);
+});
+
+it.each([true, false])('reset clears an explicit animation choice of %s', (animations) => {
+  const before = coerceSettings({ animations, restoreSessions: false });
+  expect(before.animations).toBe(animations);
+  const reset = resetPatch(DEFAULT_SETTINGS);
+  expect(reset).toMatchObject({ animations: null });
+  for (const key of [
+    'restoreSessions',
+    'autoRelaunchStale',
+    'defaultAgentId',
+    'trackCwd',
+    'scrollbackPersistence',
+    'autoResume',
+  ])
+    expect(reset).not.toHaveProperty(key);
+  const after = restoreSettings(serializeSettings({ ...before, ...reset }));
+  expect(after.animations).toBeNull();
+  expect(after.restoreSessions).toBe(false);
 });

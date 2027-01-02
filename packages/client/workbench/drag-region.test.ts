@@ -12,14 +12,17 @@ import { readStyles } from '../../../test/helpers/styles';
  * only thing standing between the fix and the next overlay that forgets.
  */
 
-const CSS = readStyles();
+const CSS = [readStyles(), readStyles('packages/client/settings/background-view.css')].join('\n');
 /** Comments blanked so prose quoting a property can't be read as a declaration. */
 const SRC = CSS.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
 
 /** Every selector in the group that heads the block containing `at`. */
 function selectorGroupAt(at: number): string[] {
   const braceBefore = SRC.lastIndexOf('{', at);
-  const prevEnd = Math.max(SRC.lastIndexOf('}', braceBefore), SRC.lastIndexOf('*/', braceBefore));
+  const prevEnd = Math.max(
+    SRC.lastIndexOf('}', braceBefore),
+    SRC.lastIndexOf('{', braceBefore - 1),
+  );
   return SRC.slice(prevEnd + 1, braceBefore)
     .split(',')
     .map((s) => s.trim())
@@ -50,6 +53,7 @@ const OVERLAY_ROOTS = [
   // full-viewport sweep below cannot see them; their body-level host is listed here instead.
   '.monaco-overflow-host',
   '.mermaid-zoom__backdrop',
+  '.settings-background-view',
 ];
 
 describe('window drag region', () => {

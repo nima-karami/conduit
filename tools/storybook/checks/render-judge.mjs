@@ -95,6 +95,6 @@ export function unseenPrivateComponents(components, visits) {
 export function storyMedia({ forcedColors } = {}) {
   return {
     media: { reducedMotion: 'reduce', forcedColors: forcedColors === 'active' ? 'active' : 'none' },
-    global: 'on',
+    global: 'off',
   };
 }

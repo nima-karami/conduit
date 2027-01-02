@@ -112,6 +112,8 @@ export interface DomainPort
     ): import('@conduit/workspace/contracts/native-launch').CodexPostureUpdate | null;
   };
   contextRolePath?(sessionId: string): string | null;
+  /** Null when the session is unavailable for policy edits. */
+  sessionPolicyGeneration(sessionId: string): number | null;
   openSession(req: McpOpenRequest): Promise<DomainOpenOutcome>;
   /**
    * The server-local close, shared with C2 `sessions.remove`: kills or retires the terminal

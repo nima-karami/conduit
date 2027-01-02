@@ -57,9 +57,12 @@ export type SetupResult = {
   notes: string[];
 } & ({ ok: true } | { ok: false; code: string; path: string });
 
-export type ProjectSetupRequest =
-  | { action: 'install'; path: string; cli: AgentCli }
-  | { action: 'remove'; path: string; cli: AgentCli; entryScope: ProjectScope };
+export type ProjectSetupRequest = {
+  action: 'remove';
+  path: string;
+  cli: AgentCli;
+  entryScope: ProjectScope;
+};
 
 export interface ProjectSetupStatus {
   path: string;
@@ -69,8 +72,5 @@ export interface ProjectSetupPlan {
   id: string;
   request: ProjectSetupRequest;
   file: string;
-  permission: { path: string; backupPath?: string } | null;
 }
-export type ProjectSetupResult =
-  | { ok: true; permissionErrorCode?: string }
-  | { ok: false; code: string };
+export type ProjectSetupResult = { ok: true } | { ok: false; code: string };

@@ -25,31 +25,37 @@ describe('clampSurfaceFont', () => {
 
 describe('fontZoomTarget', () => {
   it('grows by one step on Ctrl/Cmd + and =', () => {
-    expect(fontZoomTarget(13, key({ ctrlKey: true, key: '+' }))).toBe(14);
-    expect(fontZoomTarget(13, key({ metaKey: true, key: '=' }))).toBe(14);
+    expect(fontZoomTarget(13, key({ ctrlKey: true, key: '+' }), {})).toBe(14);
+    expect(fontZoomTarget(13, key({ ctrlKey: true, key: '=' }), {})).toBe(14);
   });
 
   it('shrinks by one step on Ctrl/Cmd - and _', () => {
-    expect(fontZoomTarget(13, key({ ctrlKey: true, key: '-' }))).toBe(12);
-    expect(fontZoomTarget(13, key({ ctrlKey: true, key: '_' }))).toBe(12);
+    expect(fontZoomTarget(13, key({ ctrlKey: true, key: '-' }), {})).toBe(12);
+    expect(fontZoomTarget(13, key({ ctrlKey: true, key: '_' }), {})).toBe(12);
   });
 
   it('resets to the default on Ctrl/Cmd 0', () => {
-    expect(fontZoomTarget(20, key({ ctrlKey: true, key: '0' }))).toBe(DEFAULT_SURFACE_FONT);
+    expect(fontZoomTarget(20, key({ ctrlKey: true, key: '0' }), {})).toBe(DEFAULT_SURFACE_FONT);
   });
 
   it('clamps at the extremes', () => {
-    expect(fontZoomTarget(MAX_SURFACE_FONT, key({ ctrlKey: true, key: '+' }))).toBe(
+    expect(fontZoomTarget(MAX_SURFACE_FONT, key({ ctrlKey: true, key: '+' }), {})).toBe(
       MAX_SURFACE_FONT,
     );
-    expect(fontZoomTarget(MIN_SURFACE_FONT, key({ ctrlKey: true, key: '-' }))).toBe(
+    expect(fontZoomTarget(MIN_SURFACE_FONT, key({ ctrlKey: true, key: '-' }), {})).toBe(
       MIN_SURFACE_FONT,
     );
   });
 
   it('returns null without the modifier, with Alt, or for unrelated keys', () => {
-    expect(fontZoomTarget(13, key({ key: '+' }))).toBeNull();
-    expect(fontZoomTarget(13, key({ ctrlKey: true, altKey: true, key: '+' }))).toBeNull();
-    expect(fontZoomTarget(13, key({ ctrlKey: true, key: 'a' }))).toBeNull();
+    expect(fontZoomTarget(13, key({ key: '+' }), {})).toBeNull();
+    expect(fontZoomTarget(13, key({ ctrlKey: true, altKey: true, key: '+' }), {})).toBeNull();
+    expect(fontZoomTarget(13, key({ ctrlKey: true, key: 'a' }), {})).toBeNull();
   });
+});
+
+it('honors an editor zoom override instead of its default', () => {
+  const shortcuts = { editorZoomIn: 'Alt+F9' };
+  expect(fontZoomTarget(13, key({ altKey: true, key: 'F9' }), shortcuts)).toBe(14);
+  expect(fontZoomTarget(13, key({ ctrlKey: true, key: '=' }), shortcuts)).toBeNull();
 });

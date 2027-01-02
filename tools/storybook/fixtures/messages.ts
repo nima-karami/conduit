@@ -94,9 +94,6 @@ export function messagesHost(
         async status() {
           return { clis: agentSetupStatus.clis };
         },
-        async act() {
-          return { ok: false, status: agentSetupStatus.clis[0], errorCode: 'EACCES' };
-        },
       },
     },
     messages: [

@@ -232,40 +232,6 @@ describe('install (AC4)', () => {
     createMcpInstall(s.deps).act({ cli: 'claude', scope: 'user', action: 'install' });
     expect(fs.statSync(f).mode & 0o777).toBe(0o600);
   });
-
-  it('project install backs up under userData and writes nothing else in the repo', () => {
-    for (const cli of ['claude', 'codex', 'opencode'] as const) {
-      const root = tmp('conduit-proj-');
-      const s = setup({ homes: [root] });
-      const api = createMcpInstall(s.deps);
-      const before = statusOf(api.status(root), cli).project;
-      const target = projectTarget(cli, root, s.deps);
-      expect(before).toEqual({ entries: [], installable: true, installPath: target.path });
-      const r = api.act({ cli, scope: 'project', action: 'install', projectPath: root });
-      expect(r.ok).toBe(true);
-      expect(r.status.project?.entries).toEqual([
-        { scope: 'project', state: 'ours', path: target.path },
-      ]);
-      expect(r.status.project?.installable).toBe(false);
-      const top = path.relative(root, target.path).split(/[/\\]/)[0];
-      expect(fs.readdirSync(root)).toEqual([top]);
-      expect(fs.existsSync(target.backupPath)).toBe(true);
-      expect(target.backupPath.startsWith(s.userData)).toBe(true);
-    }
-  });
-
-  it('cursor is never installable in a project', () => {
-    const root = tmp('conduit-proj-');
-    const s = setup({ homes: [root] });
-    const api = createMcpInstall(s.deps);
-    expect(statusOf(api.status(root), 'cursor').project).toMatchObject({
-      installable: false,
-      installPath: null,
-    });
-    expect(
-      api.act({ cli: 'cursor', scope: 'project', action: 'install', projectPath: root }),
-    ).toMatchObject({ ok: false, errorCode: 'ESTATE' });
-  });
 });
 
 describe('errors (AC5)', () => {
@@ -607,9 +573,9 @@ describe('projects (AC9)', () => {
     const api = createMcpInstall(s.deps);
     expect(statusOf(api.status(root), 'claude').project).toBeNull();
     expect(
-      api.act({ cli: 'claude', scope: 'project', action: 'install', projectPath: root }),
+      api.act({ cli: 'claude', scope: 'project', action: 'remove', projectPath: root }),
     ).toMatchObject({ ok: false, errorCode: 'EPROJECT' });
-    expect(api.act({ cli: 'claude', scope: 'project', action: 'install' })).toMatchObject({
+    expect(api.act({ cli: 'claude', scope: 'project', action: 'remove' })).toMatchObject({
       ok: false,
       errorCode: 'EPROJECT',
     });
@@ -671,8 +637,6 @@ describe('projects (AC9)', () => {
           path: projectTarget('claude', root, s.deps).path,
         },
       ],
-      installable: false,
-      installPath: null,
     });
   });
 });
@@ -1006,17 +970,17 @@ describe('permission rules (single gate)', () => {
     expect(fs.existsSync(path.join(s.home, '.claude', 'settings.json'))).toBe(false);
   });
 
-  it('replace and project install write the rule; project remove keeps it', () => {
+  it('replace writes the rule and project removal keeps it', () => {
     const root = tmp('conduit-proj-');
     const s = setup({ homes: [root] });
     s.seed('claude', '{"mcpServers":{"conduit":{"command":"npx"}}}');
     const api = createMcpInstall(s.deps);
     expect(api.act({ cli: 'claude', scope: 'user', action: 'replace' }).ok).toBe(true);
     expect(json(claudeSettings(s)).permissions.allow).toEqual(['mcp__conduit']);
-    fs.rmSync(claudeSettings(s));
-    const r = api.act({ cli: 'claude', scope: 'project', action: 'install', projectPath: root });
-    expect(r.ok).toBe(true);
-    expect(json(claudeSettings(s)).permissions.allow).toEqual(['mcp__conduit']);
+    fs.writeFileSync(
+      projectTarget('claude', root, s.deps).path,
+      JSON.stringify({ mcpServers: { conduit: conduitEntry('claude', execPath, shimPath) } }),
+    );
     const removed = api.act({
       cli: 'claude',
       scope: 'project',
@@ -1128,34 +1092,22 @@ describe('migrateGateOnce', () => {
 });
 
 describe('project setup review', () => {
-  it('names both files and refuses a changed project file or a link before writing', () => {
+  it('checks the project file again before removing a reviewed entry', () => {
     const root = tmp();
     const { deps } = setup({ homes: [root] });
     const installer = createMcpInstall(deps);
-    const request = { path: root, action: 'install', cli: 'claude' } as const;
+    const request = { path: root, action: 'remove', cli: 'claude', entryScope: 'project' } as const;
     const file = projectTarget('claude', root, deps).path;
-    const first = installer.prepareProject(request);
-    expect(first).toMatchObject({
-      file,
-      permission: { path: permissionTarget('claude', deps)?.path },
-    });
-    fs.writeFileSync(file, '{}');
-    expect(first?.apply()).toBe('stale');
-    const next = installer.prepareProject(request);
-    const outside = path.join(tmp(), 'config');
-    fs.renameSync(file, outside);
-    fs.symlinkSync(outside, file);
-    expect(next?.apply()).toBe('stale');
-    expect(installer.prepareProject(request)).toBeNull();
-    expect(fs.readFileSync(outside, 'utf8')).toBe('{}');
-  });
-  it('checks missing files below linked folders too', () => {
-    const root = tmp();
-    const { deps } = setup({ homes: [root] });
-    fs.symlinkSync(tmp(), path.join(root, '.codex'), 'junction');
-    expect(
-      createMcpInstall(deps).prepareProject({ path: root, cli: 'codex', action: 'install' }),
-    ).toBeNull();
+    const entry = conduitEntry('claude', execPath, shimPath);
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: { conduit: entry } }));
+    const plan = installer.prepareProject(request);
+    expect(plan?.file).toBe(file);
+    const changed = JSON.stringify({ mcpServers: { conduit: entry, other: { command: 'x' } } });
+    fs.writeFileSync(file, changed);
+    expect(plan?.apply()).toBe('stale');
+    expect(fs.readFileSync(file, 'utf8')).toBe(changed);
+    expect(installer.prepareProject(request)?.apply()).toEqual({ ok: true });
+    expect(json(file).mcpServers).toEqual({ other: { command: 'x' } });
   });
   it('removes only this project from the installer’s own Claude file and refuses a linked file', () => {
     const root = tmp();
@@ -1179,18 +1131,4 @@ describe('project setup review', () => {
     expect(installer.prepareProject(request)).toBeNull();
     expect(fs.readFileSync(outside, 'utf8')).toBe(content);
   });
-});
-
-it('never follows a link in the permission file on a project install', () => {
-  const root = tmp();
-  const { deps } = setup({ homes: [root] });
-  const permission = permissionTarget('claude', deps);
-  if (!permission) throw Error('No permission target');
-  fs.mkdirSync(path.dirname(permission.path), { recursive: true });
-  const outside = path.join(tmp(), 'settings.json');
-  fs.writeFileSync(outside, '{}');
-  fs.symlinkSync(outside, permission.path);
-  expect(
-    createMcpInstall(deps).prepareProject({ path: root, action: 'install', cli: 'claude' }),
-  ).toBeNull();
 });

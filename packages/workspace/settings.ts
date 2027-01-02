@@ -1,4 +1,5 @@
-import type { LogLevel } from '@conduit/protocol/log-record';
+type LogLevel = 'off' | 'info' | 'debug';
+
 import { coerceInstallDismissals, type InstallDismissals } from './conduit-mcp/install-types';
 import {
   type CliPolicyLayers,
@@ -20,7 +21,6 @@ import {
 import {
   coerceThemeOptions,
   DEFAULT_THEME,
-  type IconPack,
   THEMES,
   type ThemeOptions,
   themeById,
@@ -46,22 +46,8 @@ export const FONT_SIZE_SCALE: Record<FontSize, number> = {
   large: 1.12,
   xlarge: 1.25,
 };
-export type CardField =
-  | 'name'
-  | 'live'
-  | 'agent'
-  | 'folder'
-  | 'path'
-  | 'worktree'
-  | 'time'
-  | 'active'
-  | 'status'
-  | 'none';
-export type SessionSort = 'manual' | 'name' | 'recent' | 'active' | 'status' | 'project';
 /** Active top-level tab of the right (explorer) pane. */
 export type RightPaneTab = 'changes' | 'files' | 'messages';
-/** Which side of an `.html`/`.htm` document a tab opens on. */
-export type HtmlDefaultView = 'preview' | 'source';
 /** VS Code `files.autoSave` modes (docs/specs/archive/2026-09-28-auto-save.md §2.2). */
 export type AutoSaveMode = 'off' | 'afterDelay' | 'onFocusChange' | 'onWindowChange';
 export const AUTO_SAVE_MODES: AutoSaveMode[] = [
@@ -70,20 +56,9 @@ export const AUTO_SAVE_MODES: AutoSaveMode[] = [
   'onFocusChange',
   'onWindowChange',
 ];
-export const AUTO_SAVE_DELAY_MIN = 100;
-export const AUTO_SAVE_DELAY_MAX = 60000;
-const AUTO_SAVE_DELAY_DEFAULT = 1000;
-
-/** Settings-field input: an integer string within the delay bounds, else null. */
-export function parseAutoSaveDelayInput(raw: string): number | null {
-  const t = raw.trim();
-  if (!/^\d+$/.test(t)) return null;
-  const n = Number(t);
-  return n >= AUTO_SAVE_DELAY_MIN && n <= AUTO_SAVE_DELAY_MAX ? n : null;
-}
+export const AUTO_SAVE_DELAY_DEFAULT = 1000;
 
 /** User-facing application settings, persisted to settings.json in userData. */
-export type { IconPack };
 export type ChangesViewMode = 'all' | 'active';
 
 export type UpdateChannel = 'stable' | 'preview';
@@ -94,18 +69,9 @@ export interface AppSettings {
   lastSeenVersion?: string;
   theme: string; // theme id (see ./themes/registry.ts)
   themeOptions: ThemeOptions; // the picks a theme offers; an unpicked option takes its default
-  fontUi: string; // ui font id
   fontMono: string; // mono font id
-  // Each theme carries a default font pair. These flags record that the user picked a
-  // font explicitly, so a later theme switch leaves that axis alone (see coupleThemeDefaults
-  // in packages/client/appearance/themes.ts). Unset means "follow the theme".
-  fontUiPinned: boolean;
   fontMonoPinned: boolean;
-  // Same contract for the other two theme-seeded axes (blockers Q1 + F3's find): unset
-  // means "follow the theme", so a theme switch re-derives them; a deliberate pick pins
-  // the axis and survives every later switch.
   surfaceColorPinned: boolean;
-  iconPackPinned: boolean;
   density: Density;
   fontSize: FontSize; // interface font-size scale step (composes with density)
   // Shared surface colour (#rrggbb) driving BOTH the code-block background and the
@@ -123,15 +89,6 @@ export interface AppSettings {
   layout: string; // comma-joined region order (see packages/workspace/layout.ts)
   sidebarCollapsed: boolean; // Sessions panel hidden (center reflows wider)
   explorerCollapsed: boolean; // Explorer panel hidden (center reflows wider)
-  // session card roles (which field shows as title / subtitle / detail)
-  cardTitle: CardField;
-  cardSubtitle: CardField;
-  cardDetail: CardField;
-  cardLayoutRev: number; // see mf-sidebar spec §5 D4
-  // sessions pane
-  sessionSort: SessionSort;
-  sessionGroupByProject: boolean;
-  collapsedProjects: string[];
   // The Agents and Spaces panels' ⋯ menus. App-wide on purpose: one sort/group/filter in every
   // window, unlike the per-window selection and folds (sidebar-state.ts).
   sidebarAgentsView: AgentsView;
@@ -143,23 +100,13 @@ export interface AppSettings {
   restoreSessions: boolean;
   autoSwitchSession: boolean;
   confirmCloseRunning: boolean;
-  animationsEnabled: boolean; // off: nothing moves at all
-  reduceMotion: boolean;
+  animations: boolean | null;
   wordWrap: boolean; // soft-wrap long lines in the code editor (Alt+Z toggles)
   // Minimap in the code editor. Default ON as of spec 2026-08-27-review-supercharge §5, which
   // deliberately reverses spec 2026-06-11-minimap: the change marks in the minimap are half
   // the point of Lane A, so a hidden minimap hides them.
   editorMinimap: boolean;
-  // Git change decorations (gutter bar / triangle + ruler + minimap marks) in the editor.
-  // Default ON; gutter marks read as noise to some, hence the durable preference.
-  editorChangeMarkers: boolean;
-  // Which side an HTML tab opens on. Unlike `.md`, an `.html` file is as often source being
-  // edited as a page being read, and which one a person means is a durable property of their
-  // work, not of the file — so it is a setting rather than a per-open guess.
-  htmlDefaultView: HtmlDefaultView;
   autoSave: AutoSaveMode;
-  autoSaveDelay: number; // ms, used only by 'afterDelay'
-  iconPack: IconPack; // explorer file-type icon style (none | minimal | colored)
   diffSideBySide: boolean; // render diff viewer side-by-side vs inline
   // Last-active right-pane tab, remembered globally so a relaunch reopens it. Default 'files'.
   rightPaneTab: RightPaneTab;
@@ -201,11 +148,8 @@ export interface AppSettings {
   // escape sequences to the emulator (mouse modes, alt screen, bracketed paste, …), which
   // is why a cold relaunch appends REPLAY_MODE_NEUTRALIZER.
   scrollbackPersistence: boolean;
-  // Nothing reads the first two now; released Desktops still send them. An empty self-name means
-  // the OS host name.
   networkBindHost: string;
   networkPort: number;
-  networkSelfName: string;
   // Diagnostics: write a leveled, file-backed log to userData/logs (rotating). Default ON —
   // a modest always-on trail is what makes a first bug report useful. `off` (via logLevel)
   // silences the file sink entirely; this toggle is the user-facing master switch.
@@ -221,7 +165,6 @@ export interface AppSettings {
   mcpToolPolicyByCli: CliPolicyLayers;
   // Discovery banner switch; dismissals are permanent per CLI until this is turned back on
   // (docs/specs/archive/2026-10-27-conduit-mcp-install.md §3.6).
-  mcpInstallSuggest: boolean;
   mcpInstallPromptDismissed: InstallDismissals;
   // Host-owned: the one-time pass that added the CLIs' permission rules ran (docs/specs/archive/2026-10-31-conduit-mcp-single-gate.md §3.5).
   mcpGateMigrated: boolean;
@@ -230,12 +173,9 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: DEFAULT_THEME,
   themeOptions: {},
-  fontUi: themeById(DEFAULT_THEME).fontUi,
   fontMono: themeById(DEFAULT_THEME).fontMono,
-  fontUiPinned: false,
   fontMonoPinned: false,
   surfaceColorPinned: false,
-  iconPackPinned: false,
   density: 'comfortable',
   fontSize: 'medium',
   surfaceColor: themeById(DEFAULT_THEME).surfaceColor,
@@ -247,13 +187,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   layout: DEFAULT_LAYOUT,
   sidebarCollapsed: false,
   explorerCollapsed: false,
-  cardTitle: 'name',
-  cardSubtitle: 'agent', // see mf-sidebar spec §5 D4
-  cardDetail: 'none',
-  cardLayoutRev: 2,
-  sessionSort: 'manual',
-  sessionGroupByProject: true,
-  collapsedProjects: [],
   sidebarAgentsView: DEFAULT_AGENTS_VIEW,
   sidebarSpacesView: DEFAULT_SPACES_VIEW,
   shortcuts: {},
@@ -262,15 +195,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   restoreSessions: true,
   autoSwitchSession: true,
   confirmCloseRunning: true,
-  animationsEnabled: true,
-  reduceMotion: false,
+  animations: null,
   wordWrap: false,
   editorMinimap: true,
-  editorChangeMarkers: true,
-  htmlDefaultView: 'preview',
   autoSave: 'off',
-  autoSaveDelay: AUTO_SAVE_DELAY_DEFAULT,
-  iconPack: themeById(DEFAULT_THEME).iconPack,
   diffSideBySide: true,
   rightPaneTab: 'files',
   reviewIgnoreWhitespace: false,
@@ -290,13 +218,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   scrollbackPersistence: true,
   networkBindHost: 'auto',
   networkPort: 47391,
-  networkSelfName: '',
   logging: true,
   logLevel: 'info',
   conduitMcp: true,
   mcpToolPolicy: coerceGlobalPolicy(undefined),
   mcpToolPolicyByCli: {},
-  mcpInstallSuggest: true,
   mcpInstallPromptDismissed: {},
   mcpGateMigrated: false,
 };
@@ -310,12 +236,9 @@ const ON_RESET: { readonly [K in keyof Required<AppSettings>]: 'reset' | 'kept' 
   lastSeenVersion: 'kept',
   theme: 'reset',
   themeOptions: 'reset',
-  fontUi: 'reset',
   fontMono: 'reset',
-  fontUiPinned: 'reset',
   fontMonoPinned: 'reset',
   surfaceColorPinned: 'reset',
-  iconPackPinned: 'reset',
   density: 'reset',
   fontSize: 'reset',
   surfaceColor: 'reset',
@@ -327,30 +250,18 @@ const ON_RESET: { readonly [K in keyof Required<AppSettings>]: 'reset' | 'kept' 
   layout: 'reset',
   sidebarCollapsed: 'reset',
   explorerCollapsed: 'reset',
-  cardTitle: 'reset',
-  cardSubtitle: 'reset',
-  cardDetail: 'reset',
-  cardLayoutRev: 'reset',
-  sessionSort: 'reset',
-  sessionGroupByProject: 'reset',
-  collapsedProjects: 'reset',
   sidebarAgentsView: 'reset',
   sidebarSpacesView: 'reset',
   shortcuts: 'reset',
   askOsOpen: 'reset',
-  defaultAgentId: 'reset',
-  restoreSessions: 'reset',
+  defaultAgentId: 'kept',
+  restoreSessions: 'kept',
   autoSwitchSession: 'reset',
   confirmCloseRunning: 'reset',
-  animationsEnabled: 'reset',
-  reduceMotion: 'reset',
+  animations: 'reset',
   wordWrap: 'reset',
   editorMinimap: 'reset',
-  editorChangeMarkers: 'reset',
-  htmlDefaultView: 'reset',
   autoSave: 'reset',
-  autoSaveDelay: 'reset',
-  iconPack: 'reset',
   diffSideBySide: 'reset',
   rightPaneTab: 'reset',
   reviewIgnoreWhitespace: 'reset',
@@ -358,19 +269,18 @@ const ON_RESET: { readonly [K in keyof Required<AppSettings>]: 'reset' | 'kept' 
   editorFontSize: 'reset',
   osAttention: 'reset',
   menuBarIcon: 'reset',
-  autoResume: 'reset',
-  autoResumeMarginMs: 'reset',
-  autoResumeMaxAttempts: 'reset',
-  autoResumeMessage: 'reset',
-  autoResumeVerifyMs: 'reset',
-  autoRelaunchStale: 'reset',
-  trackCwd: 'reset',
+  autoResume: 'kept',
+  autoResumeMarginMs: 'kept',
+  autoResumeMaxAttempts: 'kept',
+  autoResumeMessage: 'kept',
+  autoResumeVerifyMs: 'kept',
+  autoRelaunchStale: 'kept',
+  trackCwd: 'kept',
   changesView: 'reset',
-  scrollbackPersistence: 'reset',
+  scrollbackPersistence: 'kept',
   networkBindHost: 'kept',
   networkPort: 'kept',
   // What the owner's other machines know this one by.
-  networkSelfName: 'kept',
   logging: 'reset',
   logLevel: 'reset',
   // Which versions this computer installs is no matter of taste.
@@ -379,7 +289,6 @@ const ON_RESET: { readonly [K in keyof Required<AppSettings>]: 'reset' | 'kept' 
   conduitMcp: 'kept',
   mcpToolPolicy: 'kept',
   mcpToolPolicyByCli: 'kept',
-  mcpInstallSuggest: 'reset',
   mcpInstallPromptDismissed: 'reset',
   // False runs the one-time pass again, which writes back permission rules the person deleted.
   mcpGateMigrated: 'kept',
@@ -391,7 +300,7 @@ export const resetPatch = (defaults: AppSettings): Partial<AppSettings> =>
     Object.entries(defaults).filter(([key]) => ON_RESET[key as keyof AppSettings] === 'reset'),
   );
 
-const LOG_LEVELS: LogLevel[] = ['off', 'error', 'warn', 'info', 'debug', 'trace'];
+const LOG_LEVELS: LogLevel[] = ['off', 'info', 'debug'];
 const AUTO_RESUME_MODES: AutoResumeMode[] = ['on', 'ask', 'off'];
 /** The pre-CON-11 key's values, read once when `autoResume` is absent. */
 const LEGACY_AUTO_RESUME: Record<string, AutoResumeMode> = { arm: 'on', offer: 'ask', off: 'off' };
@@ -399,22 +308,7 @@ const CHANGES_VIEWS: ChangesViewMode[] = ['all', 'active'];
 
 const DENSITIES: Density[] = ['comfortable', 'compact'];
 const FONT_SIZES: FontSize[] = ['small', 'medium', 'large', 'xlarge'];
-const CARD_FIELDS: CardField[] = [
-  'name',
-  'live',
-  'agent',
-  'folder',
-  'path',
-  'worktree',
-  'time',
-  'active',
-  'status',
-  'none',
-];
-const SESSION_SORTS: SessionSort[] = ['manual', 'name', 'recent', 'active', 'status', 'project'];
-const ICON_PACKS: IconPack[] = ['none', 'minimal', 'colored'];
 const RIGHT_PANE_TABS: RightPaneTab[] = ['changes', 'files', 'messages'];
-const HTML_DEFAULT_VIEWS: HtmlDefaultView[] = ['preview', 'source'];
 
 /**
  * Every surface colour a user was ever handed without asking: the value the setting held
@@ -454,10 +348,6 @@ const hexColor = (v: unknown, def: string): string =>
 const str = (v: unknown, def: string): string => (typeof v === 'string' && v ? v : def);
 const bool = (v: unknown, def: boolean): boolean => (typeof v === 'boolean' ? v : def);
 const strOr = (v: unknown, def: string): string => (typeof v === 'string' ? v : def); // allows ''
-const strArr = (v: unknown): string[] => {
-  if (!Array.isArray(v)) return [];
-  return v.filter((x): x is string => typeof x === 'string');
-};
 const strMap = (v: unknown): Record<string, string> => {
   const out: Record<string, string> = {};
   if (v && typeof v === 'object') {
@@ -484,14 +374,6 @@ function surfaceColorFrom(raw: Record<string, unknown>, fallback: string): strin
   return hexColor(legacy, fallback);
 }
 
-/** `live` was the old default, so a pre-rev-2 `live` is upgraded once (mf-sidebar spec §5 D4). */
-function cardSubtitleFrom(payload: Record<string, unknown>): CardField {
-  const v = oneOf(payload.cardSubtitle, CARD_FIELDS, DEFAULT_SETTINGS.cardSubtitle);
-  const rev = payload.cardLayoutRev;
-  const upgraded = typeof rev === 'number' && rev >= DEFAULT_SETTINGS.cardLayoutRev;
-  return v === 'live' && !upgraded ? 'agent' : v;
-}
-
 /** Older builds need the original wallpaper fields on rollback. Keep them on disk only. */
 export function settingsSerializer(original: string | undefined) {
   const saved = parse(original);
@@ -512,15 +394,6 @@ export function serializeSettings(s: AppSettings): string {
 }
 
 /**
- * Per-theme defaults seed the fonts, code surface and icon pack on load, so a profile that
- * arrived on a theme without migrating (a fresh install, or a theme picked before the pin flags
- * existed) doesn't get another theme's (D2/D11, blockers Q1). What counts as "already decided"
- * differs per axis: `fontUi`/`fontMono` are present in every pre-revamp profile carrying the
- * *old* theme's pairing, so only the pin marks a real choice; `surfaceColor` infers its pin
- * from the colour (UNCHOSEN_SURFACE_COLORS); `iconPack` uses presence.
- */
-
-/**
  * Validate and coerce a raw (untrusted) settings payload from the renderer into
  * a fully-typed AppSettings. Unknown keys are dropped, wrong-typed values fall
  * back to DEFAULT_SETTINGS, numeric ranges are clamped, and enum-ish strings are
@@ -532,8 +405,6 @@ export function serializeSettings(s: AppSettings): string {
 export function coerceSettings(payload: Record<string, unknown>): AppSettings {
   const theme = themeFrom(payload.theme);
   const themeDef = themeById(theme);
-  const retiredTheme = typeof payload.theme === 'string' && payload.theme !== theme;
-  const fontUiPinned = bool(payload.fontUiPinned, DEFAULT_SETTINGS.fontUiPinned);
   const fontMonoPinned = bool(payload.fontMonoPinned, DEFAULT_SETTINGS.fontMonoPinned);
   const surfaceColor = surfaceColorFrom(payload, themeDef.surfaceColor);
   // Installs written before the pin flags existed carry none, so the pin is inferred from
@@ -542,7 +413,6 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     payload.surfaceColorPinned,
     !UNCHOSEN_SURFACE_COLORS.has(surfaceColor.toLowerCase()),
   );
-  const iconPackPinned = bool(payload.iconPackPinned, DEFAULT_SETTINGS.iconPackPinned);
   return {
     ...(typeof payload.lastSeenVersion === 'string' &&
     /^\d+\.\d+\.\d+$/.test(payload.lastSeenVersion)
@@ -550,12 +420,9 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
       : {}),
     theme,
     themeOptions: coerceThemeOptions(payload.themeOptions),
-    fontUi: fontUiPinned ? str(payload.fontUi, themeDef.fontUi) : themeDef.fontUi,
     fontMono: fontMonoPinned ? str(payload.fontMono, themeDef.fontMono) : themeDef.fontMono,
-    fontUiPinned,
     fontMonoPinned,
     surfaceColorPinned,
-    iconPackPinned,
     density: oneOf(payload.density, DENSITIES, DEFAULT_SETTINGS.density),
     fontSize: oneOf(payload.fontSize, FONT_SIZES, DEFAULT_SETTINGS.fontSize),
     surfaceColor: surfaceColorPinned ? surfaceColor : themeDef.surfaceColor,
@@ -579,17 +446,6 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     layout: serializeLayout(parseLayout(strOr(payload.layout, DEFAULT_SETTINGS.layout))),
     sidebarCollapsed: bool(payload.sidebarCollapsed, DEFAULT_SETTINGS.sidebarCollapsed),
     explorerCollapsed: bool(payload.explorerCollapsed, DEFAULT_SETTINGS.explorerCollapsed),
-    cardTitle: oneOf(payload.cardTitle, CARD_FIELDS, DEFAULT_SETTINGS.cardTitle),
-    cardSubtitle: cardSubtitleFrom(payload),
-    cardDetail: oneOf(payload.cardDetail, CARD_FIELDS, DEFAULT_SETTINGS.cardDetail),
-    cardLayoutRev: DEFAULT_SETTINGS.cardLayoutRev,
-    sessionSort: oneOf(payload.sessionSort, SESSION_SORTS, DEFAULT_SETTINGS.sessionSort),
-    sessionGroupByProject: bool(
-      payload.sessionGroupByProject,
-      DEFAULT_SETTINGS.sessionGroupByProject,
-    ),
-    // Pre-project entries were absolute folder paths; ids and 'standalone' never hold a separator.
-    collapsedProjects: strArr(payload.collapsedProjects).filter((k) => !/[\\/]/.test(k)),
     sidebarAgentsView: coerceAgentsView(payload.sidebarAgentsView),
     sidebarSpacesView: coerceSpacesView(payload.sidebarSpacesView),
     shortcuts: strMap(payload.shortcuts),
@@ -598,32 +454,10 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
     restoreSessions: bool(payload.restoreSessions, DEFAULT_SETTINGS.restoreSessions),
     autoSwitchSession: bool(payload.autoSwitchSession, DEFAULT_SETTINGS.autoSwitchSession),
     confirmCloseRunning: bool(payload.confirmCloseRunning, DEFAULT_SETTINGS.confirmCloseRunning),
-    animationsEnabled: bool(payload.animationsEnabled, DEFAULT_SETTINGS.animationsEnabled),
-    reduceMotion: bool(payload.reduceMotion, DEFAULT_SETTINGS.reduceMotion),
+    animations: typeof payload.animations === 'boolean' ? payload.animations : null,
     wordWrap: bool(payload.wordWrap, DEFAULT_SETTINGS.wordWrap),
     editorMinimap: bool(payload.editorMinimap, DEFAULT_SETTINGS.editorMinimap),
-    editorChangeMarkers: bool(payload.editorChangeMarkers, DEFAULT_SETTINGS.editorChangeMarkers),
-    htmlDefaultView: oneOf(
-      payload.htmlDefaultView,
-      HTML_DEFAULT_VIEWS,
-      DEFAULT_SETTINGS.htmlDefaultView,
-    ),
     autoSave: oneOf(payload.autoSave, AUTO_SAVE_MODES, DEFAULT_SETTINGS.autoSave),
-    autoSaveDelay: Math.round(
-      clampNum(
-        payload.autoSaveDelay,
-        AUTO_SAVE_DELAY_MIN,
-        AUTO_SAVE_DELAY_MAX,
-        DEFAULT_SETTINGS.autoSaveDelay,
-      ),
-    ),
-    // Seeded from the theme when ABSENT, respected when present: the pin flag is only set by the
-    // Appearance controls, so keying on it would discard any other writer's choice. A pack that
-    // came with a removed theme is no choice, so it follows the theme unless pinned.
-    iconPack:
-      retiredTheme && !iconPackPinned
-        ? themeDef.iconPack
-        : oneOf(payload.iconPack, ICON_PACKS, themeDef.iconPack),
     diffSideBySide: bool(payload.diffSideBySide, DEFAULT_SETTINGS.diffSideBySide),
     rightPaneTab: oneOf(payload.rightPaneTab, RIGHT_PANE_TABS, DEFAULT_SETTINGS.rightPaneTab),
     reviewIgnoreWhitespace: bool(
@@ -670,16 +504,15 @@ export function coerceSettings(payload: Record<string, unknown>): AppSettings {
       str(payload.networkBindHost, DEFAULT_SETTINGS.networkBindHost).trim().slice(0, 64) ||
       DEFAULT_SETTINGS.networkBindHost,
     networkPort: Math.round(clampNum(payload.networkPort, 0, 65535, DEFAULT_SETTINGS.networkPort)),
-    networkSelfName: strOr(payload.networkSelfName, DEFAULT_SETTINGS.networkSelfName)
-      .trim()
-      .slice(0, 64),
     logging: bool(payload.logging, DEFAULT_SETTINGS.logging),
-    logLevel: oneOf(payload.logLevel, LOG_LEVELS, DEFAULT_SETTINGS.logLevel),
+    logLevel:
+      payload.logLevel === 'trace'
+        ? 'debug'
+        : oneOf(payload.logLevel, LOG_LEVELS, DEFAULT_SETTINGS.logLevel),
     conduitMcp: bool(payload.conduitMcp, DEFAULT_SETTINGS.conduitMcp),
     // A v0.50 file has only the boolean mcpTools; it migrates once and is never written back.
     mcpToolPolicy: coerceGlobalPolicy(payload.mcpToolPolicy, payload.mcpTools),
     mcpToolPolicyByCli: coerceCliLayers(payload.mcpToolPolicyByCli) ?? {},
-    mcpInstallSuggest: bool(payload.mcpInstallSuggest, DEFAULT_SETTINGS.mcpInstallSuggest),
     mcpInstallPromptDismissed: coerceInstallDismissals(payload.mcpInstallPromptDismissed),
     mcpGateMigrated: bool(payload.mcpGateMigrated, DEFAULT_SETTINGS.mcpGateMigrated),
   };

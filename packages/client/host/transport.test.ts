@@ -1825,7 +1825,8 @@ it('answers a launch that was never sent, so that nobody waits for it', () => {
 it('says of a lost settings change whether the machine can have it', async () => {
   vi.useFakeTimers();
   const s = setup();
-  const save = () => s.transport.calls(machine).config({ op: 'launchers.rescan' });
+  const save = () =>
+    s.transport.calls(machine).config({ op: 'launchers.add', commandLine: 'demo', label: null });
   const unanswered = save();
   await vi.advanceTimersByTimeAsync(31_000);
   expect(await unanswered).toMatchObject({ ok: false, error: 'no_answer' });
@@ -1869,7 +1870,9 @@ it.each(['silent', 'unreachable'])('fails a read in its own place only: %s', asy
 it('counts a settings change as lost also before the machine confirmed it', async () => {
   const s = setup();
   silent(s);
-  const saved = s.transport.calls(machine).config({ op: 'launchers.rescan' });
+  const saved = s.transport
+    .calls(machine)
+    .config({ op: 'launchers.add', commandLine: 'demo', label: null });
   await vi.waitFor(() => expect(s.received).toHaveBeenCalledOnce());
   s.state(false);
   expect(await saved).toMatchObject({ error: 'no_answer', message: UNKNOWN });
@@ -3012,7 +3015,11 @@ it('sends New agent to a machine that had said it was off', async () => {
 it.each([
   ['a new folder', (s) => s.transport.calls(machine).folders.create({ parent: '/w', name: 'a' })],
   ['a settings change', (s) => s.transport.calls(machine).machine.change({ set: 'name', to: 'b' })],
-  ['a saved setting', (s) => s.transport.calls(machine).config({ op: 'launchers.rescan' })],
+  [
+    'a saved setting',
+    (s) =>
+      s.transport.calls(machine).config({ op: 'launchers.add', commandLine: 'demo', label: null }),
+  ],
 ] as [string, (s: ReturnType<typeof setup>) => Promise<unknown>][])(
   'asks a machine that had said it was off for %s',
   async (_label, ask) => {
@@ -3406,7 +3413,9 @@ describe('a code that is answered once and never again', () => {
 it('goes on saying that remote access is off once the directory has said so', async () => {
   const s = setup();
   s.transport.refresh({ machines: [{ ...entry, remoteAccess: false }], sessions: [] });
-  const failed = s.transport.calls(machine).config({ op: 'launchers.rescan' });
+  const failed = s.transport
+    .calls(machine)
+    .config({ op: 'launchers.add', commandLine: 'demo', label: null });
   expect(await failed).toMatchObject({ message: 'Remote access is off on that machine' });
   s.transport.post({ ...start, sessionId });
   expect(s.terminal).toHaveBeenLastCalledWith(sessionId, { t: 'refused', error: 'remote_off' });

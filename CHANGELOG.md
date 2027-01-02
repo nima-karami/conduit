@@ -6,6 +6,20 @@ All notable user-facing changes to Conduit. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Machine** keeps the name agents see, remote access, startup, terminal settings and trusted folders together. Turning off remote access asks first. Settings on the web lets you pick a machine.
+- **Agents** shows what each program needs in a side panel. You can review setup changes, remove a project entry, choose what follows a usage limit and edit `agents.json`.
+- In Settings → Permissions, roles open on their own page. You can stage changes to roles and agents, see which agents and recent requests they affect, and apply the changes together. Grants and Activity have their own tables, and Activity filters are grouped under one button.
+- Settings search can change a matching preference where you found it. In Appearance, **View background** shows the live scene by itself and lets you change its background and color.
+- Appearance has one **Animations** switch, plus fields for editor and terminal text size. Reset all resets this app’s preferences and leaves machine settings in place.
+- Release notes in Settings → About show every version on one scrolling page. About also shows when an update is ready.
+- Editor and terminal size fields keep an out-of-range value on screen with the allowed range, so you can correct it or press Escape to restore the saved value.
+
+### Fixed
+
+- Settings of another machine come back by themselves once it is reachable again after a lost connection.
+
 ## [0.87.0] — 2026-12-30
 
 ### Added

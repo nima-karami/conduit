@@ -365,10 +365,10 @@ async function scenario({ app, page, log }, root) {
   assert(!mdFolds.some(([s]) => s === 8), 'a # inside a fence is not a fold start');
 
   // AC-A4b — a BOM file opened and left alone is clean and never written (auto-save on).
-  await setSettings(page, { autoSave: 'afterDelay', autoSaveDelay: 300 });
+  await setSettings(page, { autoSave: 'afterDelay' });
   const idleBefore = statSync(at('bom-idle.txt')).mtimeMs;
   await openDoc(app, page, sid, at('bom-idle.txt'));
-  // Auto-save fires 300 ms after the last edit: the window is several delays long.
+  // Wait longer than the fixed one-second delay.
   await assertAbsentFor(page, 1500, dirtyTabShown, 'a dirty mark on an untouched BOM file');
   await closeAllDocs(page);
   assert(statSync(at('bom-idle.txt')).mtimeMs === idleBefore, 'an untouched BOM file was written');

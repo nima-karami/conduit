@@ -6,9 +6,9 @@ export const AUTO_SAVE_COPY = {
   settingDesc: 'Save edited files automatically',
   modeLabels: {
     off: 'Off',
-    afterDelay: 'After delay',
-    onFocusChange: 'On focus change',
-    onWindowChange: 'On window change',
+    afterDelay: 'After a pause',
+    onFocusChange: 'When I leave the file',
+    onWindowChange: 'When the window loses focus',
   },
   delayLabel: 'Delay (ms)',
   delayHint: '100–60000 ms',

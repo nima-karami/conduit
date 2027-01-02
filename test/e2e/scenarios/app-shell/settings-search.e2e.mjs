@@ -1,39 +1,40 @@
-/**
- * Settings' search with a real keyboard: an old word finds its page, the arrows move, Enter opens the
- * page with the focus on the control, and Escape clears the search before it leaves Settings.
- */
 import { assert, openAccountSettings, runScenario, settingsGone } from '../../harness.mjs';
 
-await runScenario('settings-search', async ({ page, log }) => {
+await runScenario('settings-search', async ({ page }) => {
   await openAccountSettings(page);
   const settings = page.getByRole('region', { name: 'Settings', exact: true });
-  const field = settings.getByRole('combobox', { name: 'Search settings', exact: true });
-  const results = settings.getByRole('listbox', { name: 'Search results', exact: true });
-  const chosen = results.getByRole('option', { selected: true });
-  const focused = () =>
-    page.evaluate(
-      () => document.activeElement?.closest('[data-setting]')?.getAttribute('data-setting') ?? null,
-    );
-
-  await field.click();
-  await page.keyboard.type('autosave');
-  await results.waitFor();
-  assert((await chosen.textContent()) === 'General', 'the first hit is not the chosen one');
-  await page.keyboard.press('ArrowDown');
-  assert((await chosen.textContent()) === 'Auto save', 'the arrow did not move to the setting');
-  await page.keyboard.press('Enter');
-  await results.waitFor({ state: 'detached' });
-  await settings.getByRole('heading', { name: 'General', exact: true }).waitFor();
-  assert((await focused()) === 'Auto save', 'Enter did not put the focus on the control');
-  log('autosave led to Auto save on General ✓');
-
-  await field.click();
-  await page.keyboard.type('zebra');
-  await settings.getByText('Nothing matches', { exact: true }).waitFor();
-  await page.keyboard.press('Escape');
-  assert((await field.inputValue()) === '', 'Escape did not clear the search');
-  assert(await settings.isVisible(), 'the first Escape left Settings');
-  await page.keyboard.press('Escape');
+  const search = settings.getByRole('combobox', { name: 'Search settings' });
+  await search.fill('mo');
+  const results = settings.getByRole('grid', { name: 'Search results' });
+  const toggle = results.getByRole('switch', { name: 'Animations' });
+  const before = await toggle.getAttribute('aria-checked');
+  await toggle.click();
+  assert(
+    (await toggle.getAttribute('aria-checked')) !== before,
+    'search updates the live preference',
+  );
+  assert((await search.inputValue()) === 'mo', 'the result stays open after an edit');
+  await search.clear();
+  await search.fill('mo');
+  const selected = results.getByRole('row', { selected: true });
+  await selected.getByRole('button', { name: 'Monospace font', exact: true }).waitFor();
+  await search.press('ArrowDown');
+  await selected.getByRole('switch', { name: 'Animations' }).waitFor();
+  await search.press('ArrowUp');
+  await selected.getByRole('button', { name: 'Monospace font', exact: true }).waitFor();
+  await search.press('Enter');
+  const monospace = settings.getByRole('button', { name: 'Monospace font', exact: true });
+  await monospace.waitFor();
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute('aria-label') === 'Monospace font',
+  );
+  assert(
+    await monospace.evaluate((element) => element === document.activeElement),
+    'Enter opens the row with focus on its control',
+  );
+  await search.fill('zebra');
+  await search.press('Escape');
+  assert((await search.inputValue()) === '', 'the first Escape clears the search');
+  await search.press('Escape');
   await settingsGone(page);
-  log('Escape cleared the search, then left ✓');
 });

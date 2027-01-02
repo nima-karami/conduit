@@ -18,6 +18,7 @@ export interface ActivityQuery {
   action?: string;
   lane?: ActivityLane;
   since?: string;
+  until?: string;
   before?: string;
   limit?: number;
 }
@@ -393,6 +394,7 @@ export function parseActivityQuery(value: unknown): ActivityQuery | null {
     'action',
     'lane',
     'since',
+    'until',
     'before',
     'limit',
   ];
@@ -404,6 +406,7 @@ export function parseActivityQuery(value: unknown): ActivityQuery | null {
   if (value.decision !== undefined && !oneOf(value.decision, ['allow', 'ask', 'deny'])) return null;
   if (value.lane !== undefined && !oneOf(value.lane, ['conduit', 'observed', 'note'])) return null;
   if (value.since !== undefined && !isoTime(value.since)) return null;
+  if (value.until !== undefined && !isoTime(value.until)) return null;
   if (value.before !== undefined && cursorParts(value.before) === null) return null;
   if (
     value.limit !== undefined &&
@@ -434,6 +437,7 @@ export function activityMatches(row: ActivityEntry, query: ActivityQuery): boole
     (query.action === undefined || row.action === query.action) &&
     (query.lane === undefined || row.lane === query.lane) &&
     (query.since === undefined || row.at >= query.since) &&
+    (query.until === undefined || row.at <= query.until) &&
     (before === null || compareActivityRows(row, { at: before[0], id: before[1] }) > 0)
   );
 }

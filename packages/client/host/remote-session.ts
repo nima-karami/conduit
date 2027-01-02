@@ -912,7 +912,7 @@ export function createRemoteCalls(raw: Invoke): HostCalls {
     } catch (error) {
       const message = reason(failure(error));
       if (call === 'previewOrigin' || call === 'pasteFiles' || call.startsWith('lsp:'))
-        throw Error(message);
+        throw Error(message, { cause: error });
       return { ok: false, error: message } as T;
     }
   }

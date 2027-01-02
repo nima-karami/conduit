@@ -148,7 +148,7 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
     [
       'checkbox click toggles and saves under autoSave afterDelay',
       async () => {
-        await setMode(page, 'afterDelay', 500);
+        await setMode(page, 'afterDelay');
         try {
           await open('checkbox');
           const task = content.getByRole('checkbox');
@@ -185,7 +185,7 @@ await runScenario('markdown-live-edit', async ({ app, page, log }) => {
     [
       'external write while clean reloads, while dirty shows banner',
       async () => {
-        await setMode(page, 'afterDelay', 1500);
+        await setMode(page, 'afterDelay');
         try {
           await open('outside');
           await content.getByText('Beta', { exact: true }).click({ position: { x: 8, y: 8 } });

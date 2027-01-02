@@ -47,7 +47,6 @@ import {
   type ConfigTarget,
   claudeLocalTarget,
   foundMarkers,
-  installableInProject,
   openCodeJsoncPath,
   permissionTarget,
   projectTarget,
@@ -79,7 +78,7 @@ export interface McpInstallDeps extends TargetEnv {
   io?: ConfigIo;
 }
 
-type PreparedProject = Pick<ProjectSetupPlan, 'file' | 'permission'> & {
+type PreparedProject = Pick<ProjectSetupPlan, 'file'> & {
   apply(): ProjectSetupResult | 'stale';
 };
 export interface McpInstall {
@@ -249,8 +248,7 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
     const target = projectTarget(cli, root, deps);
     const e = projectEntryOf(cli, target, () => load(target));
     if (e) entries.push(e);
-    const installable = installableInProject(cli) && !entries.some((x) => x.scope === 'project');
-    return { entries, installable, installPath: installable ? target.path : null };
+    return { entries };
   }
 
   function cliStatus(cli: AgentCli, root: string | null): CliInstallStatus {
@@ -361,8 +359,7 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
 
   function prepareProject(request: ProjectSetupRequest): PreparedProject | null {
     const { cli } = request;
-    const local = request.action === 'remove' && request.entryScope === 'local';
-    const permission = request.action === 'install' ? permissionTarget(cli, deps) : null;
+    const local = request.entryScope === 'local';
     const inspect = () => {
       const root = rootOf(request.path);
       if (!root || !isFound(cli)) return null;
@@ -386,24 +383,13 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
         loaded.entry = getPath(loaded.json, at.keys);
       }
       const state = classOf(cli, loaded);
-      if (
-        request.action === 'install'
-          ? !installableInProject(cli) || state !== 'absent'
-          : state !== 'ours' && state !== 'other-conduit'
-      )
-        return null;
-      // A plan can live for ten minutes. Keep fingerprints, never the user's config contents.
-      const fingerprint = (read: ConfigRead) =>
-        read.raw === null ? null : createHash('sha256').update(read.raw).digest('hex');
-      const rule = permission && readConfigFile(io, permission.path);
-      if (permission && rule?.raw && io.lstatSync(permission.path).isSymbolicLink()) return null;
-      const key = JSON.stringify([
-        realRoot,
-        destination,
-        fingerprint(loaded.read),
-        rule && placeOf(rule.realPath),
-        rule && fingerprint(rule),
-      ]);
+      if (state !== 'ours' && state !== 'other-conduit') return null;
+      // Keep only the fingerprint while the review is open.
+      const fingerprint =
+        loaded.read.raw === null
+          ? null
+          : createHash('sha256').update(loaded.read.raw).digest('hex');
+      const key = JSON.stringify([realRoot, destination, fingerprint]);
       return { file, key };
     };
     try {
@@ -411,7 +397,6 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
       if (!first) return null;
       return {
         file: first.file,
-        permission: permission && { path: permission.path, backupPath: permission.backupPath },
         apply() {
           const guard = () => {
             if (inspect()?.key !== first.key) throw new ActionError('ESTATE');
@@ -427,7 +412,7 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
               scope: 'project',
               projectPath: request.path,
               action: request.action,
-              ...(request.action === 'remove' ? { entryScope: request.entryScope } : {}),
+              entryScope: request.entryScope,
             },
             guard,
           );
@@ -435,9 +420,7 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
             return result.errorCode === 'ESTATE' || result.errorCode === 'EPROJECT'
               ? 'stale'
               : { ok: false, code: result.errorCode };
-          return result.permissionErrorCode
-            ? { ok: true, permissionErrorCode: result.permissionErrorCode }
-            : { ok: true };
+          return { ok: true };
         },
       };
     } catch {
@@ -446,20 +429,6 @@ export function createMcpInstall(deps: McpInstallDeps): McpInstall {
     }
   }
   function projectAction(req: McpInstallRequest, root: string, guard?: () => void): void {
-    if (req.action === 'install') {
-      if (!installableInProject(req.cli)) throw new ActionError('ESTATE');
-      const target = projectTarget(req.cli, root, deps);
-      writeEntry(
-        target,
-        load(target),
-        (loaded) => {
-          if (loaded.entry !== undefined) throw new ActionError('ESTATE');
-          return { kind: 'set', value: expected(req.cli) };
-        },
-        guard,
-      );
-      return;
-    }
     if (req.action !== 'remove') throw new ActionError('ESTATE');
     let target: ConfigTarget | null;
     if (req.entryScope === 'local') {

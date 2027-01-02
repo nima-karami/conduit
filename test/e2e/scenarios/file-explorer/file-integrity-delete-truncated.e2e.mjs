@@ -84,7 +84,7 @@ async function phaseDirtyDelete({ app, page, root, log }) {
   assert((await tab(page, 'dd.ts').count()) === 1, 'the dirty tab stays open');
   assert(await isDirty(page, 'dd.ts'), 'and keeps its unsaved state');
 
-  await setMode(page, 'afterDelay', 200);
+  await setMode(page, 'afterDelay');
   await editAt(page, 1, 1, 'E');
   await sleep(1000);
   await page.keyboard.press('Control+S');
@@ -165,7 +165,7 @@ async function phaseTruncated({ app, page, root, log, shot }) {
   assert(size() === full, `Save All kept the file whole (${size()} of ${full})`);
   log('truncated: Save All cannot truncate ✓');
 
-  await setMode(page, 'afterDelay', 200);
+  await setMode(page, 'afterDelay');
   await dirtyBigModel(page);
   await sleep(1200);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));

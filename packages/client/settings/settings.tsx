@@ -46,7 +46,7 @@ export function domValues(s: AppSettings): Record<string, string> {
     family: theme.family,
     ...theme.traits,
     ...Object.fromEntries(options.map(([option, choice]) => [`data-opt-${option}`, choice])),
-    fontUi: s.fontUi,
+    fontUi: theme.fontUi,
     fontMono: s.fontMono,
     density: s.density,
     // Interface text only — multiplier composed with the density-derived base font size
@@ -234,11 +234,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const patch = resetPatch(browser ? browserDefaults : DEFAULT_SETTINGS);
     if (browser) delete patch.osAttention;
     setSettings((prev) => ({ ...prev, ...patch }));
-    if (!browser) {
-      const requestId = ++nextPatchId.current;
-      latestServerPatch.current = requestId;
-      postServerPatch(patch, requestId);
-    }
   }, []);
 
   const resetLayout = useCallback(() => {

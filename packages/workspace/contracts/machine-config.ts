@@ -6,9 +6,13 @@ import { validatePolicyAssignment, validatePolicyProfile } from '../conduit-mcp/
 import type {
   Assignment,
   AssignmentPoint,
+  LocalPolicyEdit,
+  PolicyBatchReview,
+  PolicyConsequence,
   PolicyUiState,
   ProfileId,
 } from '../conduit-mcp/policy-types';
+import { POLICY_BATCH_MAX_EDITS } from '../conduit-mcp/policy-types';
 import type {
   ProjectSetupPlan,
   ProjectSetupRequest,
@@ -43,19 +47,17 @@ export const REMOTE_SETTINGS_KEYS = [
   'restoreSessions',
   'scrollbackPersistence',
   'trackCwd',
-  'networkSelfName',
   'defaultAgentId',
 ] as const satisfies readonly (keyof ServerSettings)[];
 
 export type RemoteSettings = Pick<ServerSettings, (typeof REMOTE_SETTINGS_KEYS)[number]>;
-export type ConfigFile = 'agents' | 'limits';
+export type ConfigFile = 'agents';
 export const CONFIG_FILE_MAX_BYTES = 256 * 1024;
-export type Consequence = 'agents_lose_access' | 'native_launch';
+export type Consequence = PolicyConsequence;
 
 export const CONFIG_AREAS = [
   'settings',
   'agents',
-  'limits',
   'launchers',
   'setup',
   'sessionRules',
@@ -73,8 +75,6 @@ export type ConfigOp =
   | { op: 'file.get'; file: ConfigFile }
   | { op: 'file.set'; file: ConfigFile; baseRev: string; text: string }
   | { op: 'launchers.get' }
-  | { op: 'launchers.rescan' }
-  | { op: 'launchers.remove'; id: string }
   | { op: 'launchers.add'; commandLine: string; label: string | null }
   | { op: 'projectSetup.get' }
   | { op: 'projectSetup.plan'; request: ProjectSetupRequest }
@@ -92,6 +92,15 @@ export type ConfigOp =
     }
   | { op: 'policy.get' }
   | { op: 'policy.set'; baseRev: string; edit: RemotePolicyEdit; confirmed: Consequence[] }
+  | { op: 'policy.batch.review'; requestId: string; edits: LocalPolicyEdit[] }
+  | {
+      op: 'policy.batch.save';
+      requestId: string;
+      edits: LocalPolicyEdit[];
+      editToken: string;
+      digest: string;
+      confirmed: Consequence[];
+    }
   | { op: 'policy.retry'; baseRev: string }
   | { op: 'grant.revoke'; id: string }
   | { op: 'activity.get'; query: ActivityQuery };
@@ -125,6 +134,10 @@ export type ConfigResult =
     }
   /** `rev` is new after every change of the policy, also one made at the machine itself. */
   | { op: 'policy'; rev: string; policy: PolicyUiState }
+  | ({ op: 'policyBatchReview'; requestId: string } & Omit<
+      Extract<PolicyBatchReview, { ok: true }>,
+      'ok'
+    >)
   | { op: 'activity'; page: ActivityPage };
 
 export const CONFIG_ERRORS = [
@@ -150,7 +163,7 @@ export type ConfigReply =
 
 export const SETUP_ITEMS = ['mcp', 'skill', 'hook'] as const;
 export const isConfigRev = (v: unknown): boolean => isPrintableCapped(v, 128);
-export const isConfigFile = (v: unknown): boolean => v === 'agents' || v === 'limits';
+export const isConfigFile = (v: unknown): boolean => v === 'agents';
 export const isConfigText = (v: unknown): boolean =>
   str(v) &&
   v.length <= CONFIG_FILE_MAX_BYTES &&
@@ -165,7 +178,7 @@ export function isConfigSettings(v: unknown, partial: boolean): boolean {
     hasKeys(v, partial ? [] : REMOTE_SETTINGS_KEYS, partial ? REMOTE_SETTINGS_KEYS : []) &&
     Object.entries(v).every(([key, value]) => {
       if (key === 'autoResume') return oneOf(value, ['on', 'ask', 'off']);
-      if (key === 'defaultAgentId' || key === 'networkSelfName') return str(value);
+      if (key === 'defaultAgentId') return str(value);
       return bool(value);
     })
   );
@@ -219,15 +232,22 @@ export function isRemotePoint(v: unknown): v is Exclude<AssignmentPoint, { kind:
 
 const isOwnProfileId = (v: unknown): boolean => str(v) && /^p-./.test(v);
 
-function isPolicyEdit(v: unknown): v is RemotePolicyEdit {
+function isPolicyEdit(v: unknown, allowSession = false): boolean {
   if (!isRec(v) || new TextEncoder().encode(JSON.stringify(v)).byteLength > CONFIG_FILE_MAX_BYTES)
     return false;
   switch (v.kind) {
     case 'assignment':
       return (
         hasKeys(v, ['kind', 'point', 'assignment']) &&
-        isRemotePoint(v.point) &&
-        (v.assignment === null || isAssignmentAt(v.point, v.assignment))
+        ((isRemotePoint(v.point) &&
+          (v.assignment === null || isAssignmentAt(v.point, v.assignment))) ||
+          (allowSession &&
+            isRec(v.point) &&
+            hasKeys(v.point, ['kind', 'sessionId']) &&
+            v.point.kind === 'session' &&
+            str(v.point.sessionId) &&
+            isWireSessionId(v.point.sessionId) &&
+            isConfigAssignment(v.assignment, v.point.sessionId)))
       );
     case 'profile':
       return (
@@ -249,12 +269,21 @@ function isPolicyEdit(v: unknown): v is RemotePolicyEdit {
   }
 }
 
+function isPolicyBatch(edits: unknown): boolean {
+  return (
+    Array.isArray(edits) &&
+    edits.length > 0 &&
+    edits.length <= POLICY_BATCH_MAX_EDITS &&
+    new TextEncoder().encode(JSON.stringify(edits)).byteLength <= CONFIG_FILE_MAX_BYTES &&
+    edits.every((edit) => isPolicyEdit(edit, true))
+  );
+}
+
 export function isConfigOp(v: unknown): v is ConfigOp {
   if (!isRec(v)) return false;
   switch (v.op) {
     case 'settings.get':
     case 'launchers.get':
-    case 'launchers.rescan':
     case 'projectSetup.get':
     case 'setup.get':
     case 'sessionRules.get':
@@ -276,8 +305,6 @@ export function isConfigOp(v: unknown): v is ConfigOp {
         isConfigRev(v.baseRev) &&
         isConfigText(v.text)
       );
-    case 'launchers.remove':
-      return hasKeys(v, ['op', 'id']) && isCallId(v.id);
     case 'launchers.add':
       return (
         hasKeys(v, ['op', 'commandLine', 'label']) && str(v.commandLine) && nullable(v.label, str)
@@ -296,11 +323,9 @@ export function isConfigOp(v: unknown): v is ConfigOp {
       return (
         isPrintableCapped(r.path, 4096) &&
         oneOf(r.cli, AGENT_CLIS) &&
-        (r.action === 'install'
-          ? hasKeys(r, ['action', 'cli', 'path'])
-          : r.action === 'remove' &&
-            hasKeys(r, ['action', 'cli', 'path', 'entryScope']) &&
-            (r.entryScope === 'project' || (r.entryScope === 'local' && r.cli === 'claude')))
+        r.action === 'remove' &&
+        hasKeys(r, ['action', 'cli', 'path', 'entryScope']) &&
+        (r.entryScope === 'project' || (r.entryScope === 'local' && r.cli === 'claude'))
       );
     }
     case 'projectSetup.apply':
@@ -320,6 +345,20 @@ export function isConfigOp(v: unknown): v is ConfigOp {
         hasKeys(v, ['op', 'baseRev', 'edit', 'confirmed']) &&
         isConfigRev(v.baseRev) &&
         isPolicyEdit(v.edit) &&
+        isConsequences(v.confirmed)
+      );
+    case 'policy.batch.review':
+      return (
+        hasKeys(v, ['op', 'requestId', 'edits']) && isCallId(v.requestId) && isPolicyBatch(v.edits)
+      );
+    case 'policy.batch.save':
+      return (
+        hasKeys(v, ['op', 'requestId', 'edits', 'editToken', 'digest', 'confirmed']) &&
+        isCallId(v.requestId) &&
+        isPolicyBatch(v.edits) &&
+        isConfigRev(v.editToken) &&
+        str(v.digest) &&
+        /^[0-9a-f]{64}$/.test(v.digest) &&
         isConsequences(v.confirmed)
       );
     case 'policy.retry':

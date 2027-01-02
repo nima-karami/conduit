@@ -11,22 +11,25 @@
   position: relative;
 }
 .account__columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 32px 56px;
+}
+@media (max-width: 1050px) {
+  .account__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.account__passkeys,
+.account__actions {
+  margin-top: var(--density-setgroup-mb);
+}
+.account__group-heading {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 32px 40px;
-}
-.account__columns > section {
-  flex: 13 1 300px;
-  min-width: 0;
-}
-.account__columns > section + section {
-  flex-grow: 10;
-}
-.account-page h2 {
-  margin: 0 0 8px;
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 600;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .account-page ul {
   margin: 0;
@@ -43,9 +46,6 @@
   border-bottom: 1px solid var(--border);
   font-size: calc(13px * var(--font-scale));
   font-weight: 600;
-}
-.account-page li > svg {
-  flex-shrink: 0;
 }
 .account-page bdi {
   min-width: 0;
@@ -77,32 +77,9 @@
   color: var(--text-dim);
   font-weight: 400;
 }
-.account__this {
-  flex-shrink: 0;
-  color: var(--accent);
-}
 .account__check-mark {
   display: inline-flex;
   color: var(--text-dim);
-}
-.account__add {
-  display: flex;
-  gap: 6px;
-  margin: 8px 0 16px;
-}
-/* Not on the board, so these wait for the pointer or the keyboard; a finger has neither. */
-.account__quiet {
-  opacity: 0;
-}
-.settings__head:hover .account__quiet,
-.account__columns > section:hover .account__quiet,
-.account__quiet:focus-visible {
-  opacity: 1;
-}
-@media (hover: none) {
-  .account__quiet {
-    opacity: 1;
-  }
 }
 .account__check {
   display: flex;

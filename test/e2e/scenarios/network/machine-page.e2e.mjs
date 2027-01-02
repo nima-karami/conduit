@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { finishScenario, logicalLines, phase, pollUntil, showsText } from '../../harness.mjs';
+import {
+  finishScenario,
+  logicalLines,
+  openAccountSettings,
+  phase,
+  pollUntil,
+  showsText,
+} from '../../harness.mjs';
 import { machineRow, openMachine, showMachines } from '../../helpers/dashboard.mjs';
 import { ECHO_AGENT } from '../../helpers/net-helpers.mjs';
+import { pickOption } from '../../helpers/select-helpers.mjs';
 import { twoEngines } from '../../helpers/two-engines.mjs';
 import { visibleBox } from '../../helpers/visible-box.mjs';
 
@@ -59,7 +67,7 @@ try {
       ),
       'The Cloud never heard the new name',
     );
-    const renamed = machinePage('Build box');
+    let renamed = machinePage('Build box');
     await renamed.waitFor();
 
     phase('its settings come from the machine; turning remote access off asks first');
@@ -76,6 +84,44 @@ try {
     assert.equal(await remoteAccess.getAttribute('aria-checked'), 'true');
     await page.keyboard.press('Escape');
     await settings.waitFor({ state: 'detached' });
+
+    phase('change its name in Settings, then lose and regain the connection');
+    await openAccountSettings(page);
+    const prefs = page.getByRole('region', { name: 'Settings', exact: true });
+    await pickOption(page, prefs, 'Settings machine', 'Build box');
+    const machineName = prefs.getByRole('textbox', { name: 'Name', exact: true });
+    await machineName.and(prefs.locator('input:read-write:enabled')).waitFor();
+    await machineName.fill('Build bench');
+    await machineName.press('Escape');
+    assert.equal(await machineName.inputValue(), 'Build box');
+    await machineName.fill('Build bench');
+    await machineName.press('Enter');
+    await prefs.getByRole('heading', { name: 'Build bench', exact: true }).waitFor();
+    const accessSwitch = prefs.getByRole('switch', { name: 'Remote access' });
+    await accessSwitch.click();
+    const question = page.getByRole('alertdialog', { name: 'Turn off remote access?' });
+    await question.waitFor();
+    await page.keyboard.press('Escape');
+    await question.waitFor({ state: 'detached' });
+    assert.equal(await accessSwitch.getAttribute('aria-checked'), 'true');
+    await peer.restart(async () => {
+      assert(
+        await pollUntil(
+          async () => (await directory()).machines.some((m) => m.id === remote && !m.online),
+          60_000,
+        ),
+        'The Cloud never marked the stopped machine offline',
+      );
+      await prefs.locator('.machine-settings__body[inert]').waitFor();
+      assert.equal(await machineName.inputValue(), 'Build bench');
+    });
+    await prefs.locator('.machine-settings__body:not([inert])').waitFor();
+    await machineName.and(prefs.locator('input:read-write:enabled')).waitFor();
+    assert.equal(await machineName.inputValue(), 'Build bench');
+    await prefs.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
+    await prefs.waitFor({ state: 'hidden' });
+    renamed = machinePage('Build bench');
+    await renamed.waitFor();
 
     phase('set up an agent program: its terminal opens here, though the directory never lists it');
     const program = renamed
@@ -115,7 +161,7 @@ try {
     assert.deepEqual(await page.getByRole('dialog').allInnerTexts(), []);
     await showMachines(page);
     await machinePage('Machines').waitFor();
-    await openMachine(page, 'Build box');
+    await openMachine(page, 'Build bench');
     await renamed.waitFor();
 
     phase('remove it: it asks, then the machine is gone here and in the Cloud');
@@ -127,7 +173,7 @@ try {
     await sure.getByRole('button', { name: 'Remove', exact: true }).click();
     const list = machinePage('Machines');
     await list.waitFor();
-    await machineRow(list, 'Build box').waitFor({ state: 'detached' });
+    await machineRow(list, 'Build bench').waitFor({ state: 'detached' });
     assert(!(await directory()).machines.some((m) => m.id === remote));
     assert.equal(await nav.getByRole('button', { name: /^Machines\b.*1/ }).count(), 1);
   });

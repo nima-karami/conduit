@@ -8,7 +8,7 @@ export interface PermissionsDrawerProps {
   /** What the title can't say: its tooltip and description. */
   hint?: string;
   closeLabel: string;
-  closeGlyph: string;
+  closeGlyph: ReactNode;
   onClose(): void;
   opener?: HTMLElement;
   scrollKey?: string;

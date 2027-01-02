@@ -27,7 +27,7 @@ export const ROLES_STR = {
   newRole: 'New role',
   maybeSaved: 'The machine didn’t answer. The role may have been saved.',
   maybeDeleted: 'The machine didn’t answer. The role may have been deleted.',
-  columns: { role: 'Role', type: 'Type', usedBy: 'Used by', library: 'Library' },
+  columns: { role: 'Role', type: 'Type', usedBy: 'Used by', library: 'Collections' },
   builtIn: 'Built-in',
   custom: 'Custom',
   newAgentsStartHere: 'New agents start here',

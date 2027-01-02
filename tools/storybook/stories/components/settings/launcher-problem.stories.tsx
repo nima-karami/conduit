@@ -7,7 +7,7 @@ const meta = {
   component: LauncherProblem,
   args: {
     machine: null,
-    error: { op: { op: 'launchers.get' }, message: 'The launchers could not be read.' },
+    error: 'The launchers could not be read.',
     retry: fn(),
   },
 } satisfies Meta<typeof LauncherProblem>;

@@ -24,7 +24,6 @@ import {
   judgePersistedVersion,
   SERVER_FILE_VERSION,
 } from '@conduit/workspace/contracts/session-identity';
-import { printableName } from '@conduit/workspace/network/addresses';
 import { type AppSettings, coerceSettings, restoreSettings } from '@conduit/workspace/settings';
 
 // v0.82.2 serialized a complete policy for the tools it knew, before signed-in Cloud tools.
@@ -191,7 +190,6 @@ export class ServerSettingsStore {
       if (
         !Object.hasOwn(current.values, key) ||
         Reflect.get(next, key) !== value ||
-        (key === 'networkSelfName' && !printableName(next.networkSelfName)) ||
         (key === 'defaultAgentId' &&
           next.defaultAgentId !== '' &&
           !this.isKnownAgentId(next.defaultAgentId))

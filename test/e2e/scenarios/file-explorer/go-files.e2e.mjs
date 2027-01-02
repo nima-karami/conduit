@@ -175,27 +175,6 @@ runScenario(
     const root = buildRepo();
     const sid = await openSession(page, { path: root.replace(/\\/g, '/') });
 
-    await page.evaluate(() => {
-      window.__settings = null;
-      window.agentDeck.subscribe((m) => {
-        if (m.type === 'state') window.__settings = m.settings;
-      });
-      window.agentDeck.post({ type: 'ready' });
-    });
-    await page.waitForFunction(() => !!window.__settings, null, { timeout: 10000 });
-    const cur = await page.evaluate(() => window.__settings);
-    await page.evaluate(
-      (s) =>
-        window.agentDeck.post({
-          type: 'updateSettings',
-          settings: { ...s, iconPack: 'colored', iconPackPinned: true },
-        }),
-      cur,
-    );
-    await page.waitForFunction(() => window.__settings?.iconPack === 'colored', null, {
-      timeout: 10000,
-    });
-
     const before = await tokenTypes(page);
     log(`gomod token types before opening go.mod: ${JSON.stringify(before)}`);
     assert(before.length <= 1, `gomod should be untokenized before any open: ${before}`);

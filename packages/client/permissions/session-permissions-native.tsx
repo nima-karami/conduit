@@ -15,12 +15,13 @@ export interface SessionPermissionsNativeProps {
   posture: CodexPostureView;
   handStarted: boolean;
   applyNative?: boolean;
+  showApplyNative?: boolean;
   onApplyNativeChange?(apply: boolean): void;
   refusal?: StartRefusal;
   onLinkThread?: (uuid: string) => Promise<CodexPostureView>;
 }
 
-function describeIntent(intent: NativeLaunchIntent): string {
+export function describeIntent(intent: NativeLaunchIntent): string {
   if (!intent.optedIn) return 'Not opted in; no native mode requested';
   if (!intent.requested) return 'No native mode requested';
   if (intent.family === 'claude') return intent.requested.mode;
@@ -43,6 +44,7 @@ export function SessionPermissionsNative({
   posture,
   handStarted,
   applyNative,
+  showApplyNative = true,
   onApplyNativeChange,
   refusal,
   onLinkThread,
@@ -91,7 +93,7 @@ export function SessionPermissionsNative({
           <p>{RECOVERY[refusal.problem]}</p>
         </div>
       )}
-      {native.next.status === 'available' && (
+      {showApplyNative && native.next.status === 'available' && (
         <label className="permissions-field">
           <input
             type="checkbox"

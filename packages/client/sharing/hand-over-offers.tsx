@@ -1,6 +1,7 @@
 import type { CloudAnswer } from '@conduit/protocol/network/cloud-api';
 import { useCallback, useRef, useState } from 'react';
 import { problem } from '../pages/entry-page';
+import { Section } from '../settings/rows';
 import { useDirectory, useNetworkStore } from '../shell/seams';
 import { type CloudValue, edited, useCloudValue } from './cloud-values';
 import { NETWORK_STR as STR } from './sharing-strings';
@@ -43,9 +44,9 @@ export function HandOverOffers({ offers, network }: { offers: HandOvers; network
       {mine.map((offer) => {
         // A Guest may not see the owner, and then only the network can be named.
         const owner = directory?.people.find(({ id }) => id === offer.from);
-        return (
-          <div key={offer.network} className="network-settings__row">
-            <span>{STR.offered(offer.name, owner?.name)}</span>
+        const description = STR.offered(offer.name, owner?.name);
+        const actions = (
+          <>
             <button
               type="button"
               className="btn btn--primary btn--sm"
@@ -62,6 +63,16 @@ export function HandOverOffers({ offers, network }: { offers: HandOvers; network
             >
               {STR.decline}
             </button>
+          </>
+        );
+        return network ? (
+          <Section key={offer.network} title="Ownership offered to you" status={description}>
+            {actions}
+          </Section>
+        ) : (
+          <div key={offer.network} className="network-settings__row">
+            <span>{description}</span>
+            {actions}
           </div>
         );
       })}

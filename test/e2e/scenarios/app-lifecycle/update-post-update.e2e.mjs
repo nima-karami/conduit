@@ -1,6 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, evaluateMain, profileDir, runScenario } from '../../harness.mjs';
+import {
+  assert,
+  evaluateMain,
+  openAccountSettings,
+  profileDir,
+  runScenario,
+} from '../../harness.mjs';
 import { releaseText } from '../../release-text.mjs';
 
 const { changelog, version: currentVersion } = releaseText();
@@ -160,6 +166,22 @@ runScenario(
     }
     await dialog.getByRole('button', { name: 'Later' }).click();
     await dialog.waitFor({ state: 'detached', timeout: 5000 });
+
+    await openAccountSettings(page);
+    const settings = page.getByRole('region', { name: 'Settings', exact: true });
+    await settings.getByRole('button', { name: 'About', exact: true }).click();
+    const shownVersion = settings.locator('.about__version');
+    await shownVersion.waitFor();
+    assert(
+      (await shownVersion.textContent()).includes(currentVersion),
+      'About shows the installed version',
+    );
+    await settings.getByRole('button', { name: 'Release notes', exact: true }).click();
+    await settings
+      .getByText(sample ?? currentVersion, { exact: false })
+      .first()
+      .waitFor();
+    await settings.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
 
     await page.addInitScript(() => {
       window.__releaseNotesSeen = [];

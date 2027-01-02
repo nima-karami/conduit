@@ -9,7 +9,12 @@ export function ToolsSwitch({ serverConnected }: { serverConnected: boolean }) {
   const target = useSettingsTarget();
   const { hasValues } = useSettingsTargetDetail();
   const [armed, setArmed] = useState(false);
-  if (target.machine && (target.state.kind === 'old' || !hasValues)) return null;
+  if (
+    target.state.kind === 'old' ||
+    !hasValues ||
+    (target.mcp.state?.policy && !target.mcp.state.policy.batchEdits)
+  )
+    return null;
   const on = target.values.conduitMcp;
   const disabled = target.machine
     ? target.state.kind !== 'ready' || target.status('conduitMcp') === 'saving'
@@ -29,11 +34,21 @@ export function ToolsSwitch({ serverConnected }: { serverConnected: boolean }) {
     >
       <span className="settings-tools__label">{MCP_STR.settingsToggle}</span>
       {armed && (
-        <button type="button" className="btn btn--sm btn--danger" onClick={press}>
+        <button
+          type="button"
+          className="btn btn--sm btn--danger permission-tools-armed"
+          disabled={disabled}
+          onClick={press}
+        >
           Turn off?
         </button>
       )}
-      <Toggle value={on} ariaLabel={MCP_STR.settingsToggle} disabled={disabled} onChange={press} />
+      <Toggle
+        value={on}
+        ariaLabel={armed ? 'Turn off Conduit tools for agents?' : MCP_STR.settingsToggle}
+        disabled={disabled}
+        onChange={press}
+      />
       {target.machine && <SettingFeedback field="conduitMcp" current={on ? 'On' : 'Off'} />}
     </div>
   );

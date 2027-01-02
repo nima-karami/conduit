@@ -63,7 +63,7 @@ export const ReviewSetup: Story = {
   play: async ({ canvas, canvasElement }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Set up all' }));
     const preview = within(canvasElement.ownerDocument.body);
-    const dialog = await preview.findByRole('dialog', { name: 'Review agent setup' });
+    const dialog = await preview.findByRole('dialog', { name: 'Set up' });
     await waitFor(() =>
       expect(within(dialog).getByText(/^~\/\.codex\/hooks\.json$/)).toBeVisible(),
     );

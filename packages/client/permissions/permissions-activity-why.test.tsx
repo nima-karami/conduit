@@ -78,9 +78,9 @@ it('shows recorded evidence and offers exact actions without executing the reque
     ),
   );
   expect(host.textContent).toContain('Historical Worker');
-  expect(host.textContent).toContain('Without this winner: ASK');
+  expect(host.textContent).toContain('Without this winner: Ask');
   expect(host.textContent).toContain('Runtime outcome: not-reached');
-  expect(document.activeElement?.textContent).toContain('Why was this denied');
+  expect(document.activeElement?.textContent).toBe('close_session');
   const button = (label: string) =>
     [...host.querySelectorAll('button')].find((item) => item.textContent === label);
   await act(async () => button('Add exception')?.click());

@@ -69,25 +69,3 @@ export function changelogEntries(markdown: string): ChangelogEntry[] {
   flush();
   return entries;
 }
-
-export function defaultEntryIndex(entries: readonly ChangelogEntry[], installed?: string): number {
-  const at = installed ? entries.findIndex((e) => e.version === installed) : -1;
-  return at < 0 ? 0 : at;
-}
-
-export function releaseDateLabel(
-  date: string,
-  style: 'short' | 'long',
-  omitYear?: string,
-  locale?: string,
-): string {
-  const [y, m, d] = date.split('-').map(Number);
-  const when = new Date(Date.UTC(y, m - 1, d));
-  if (Number.isNaN(when.getTime())) return date;
-  return new Intl.DateTimeFormat(locale, {
-    month: style,
-    day: 'numeric',
-    year: omitYear && date.startsWith(`${omitYear}-`) ? undefined : 'numeric',
-    timeZone: 'UTC',
-  }).format(when);
-}

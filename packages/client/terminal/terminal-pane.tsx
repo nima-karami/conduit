@@ -1928,7 +1928,9 @@ function LiveTerminal({
             const mod = e.metaKey || e.ctrlKey;
             // Control chords belong to the PTY, including on macOS.
             const macCommand = IS_MAC && e.metaKey && !e.ctrlKey;
-            const zoom = macCommand ? fontZoomTarget(settings.terminalFontSize, e) : null;
+            const zoom = IS_MAC
+              ? fontZoomTarget(settings.terminalFontSize, e, settings.shortcuts)
+              : null;
             if (zoom !== null) {
               e.preventDefault();
               e.stopPropagation();

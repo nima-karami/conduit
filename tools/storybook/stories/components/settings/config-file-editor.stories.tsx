@@ -35,7 +35,7 @@ type Story = StoryObj<typeof meta>;
 
 const checkLoaded: NonNullable<Story['play']> = async ({ canvas }) => {
   await waitFor(() => expect(canvas.getByRole('textbox')).toHaveValue(file.text));
-  await expect(canvas.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expect(canvas.getByRole('button', { name: 'Saved' })).toBeDisabled();
 };
 
 export const Loaded: Story = { play: checkLoaded };

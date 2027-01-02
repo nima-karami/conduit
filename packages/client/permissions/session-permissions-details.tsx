@@ -26,11 +26,13 @@ export function SessionActiveGrants({
   policy,
   readOnly,
   revokeGrant,
+  compact = false,
 }: {
   sessionId: string;
   policy: PolicyUiState;
   readOnly: boolean;
   revokeGrant: ConduitMcpApi['revokeGrant'];
+  compact?: boolean;
 }) {
   const [revoking, setRevoking] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -65,11 +67,11 @@ export function SessionActiveGrants({
       aria-label="Active grants"
     >
       <h4
-        className="permissions-agents-drawer__canhead"
+        className={compact ? 'permission-agent-heading' : 'permissions-agents-drawer__canhead'}
         title={ACTIVE_GRANTS_HINT}
         aria-describedby={hintId}
       >
-        Active grants · {grants.length}
+        Active grants{!compact && ` · ${grants.length}`}
       </h4>
       <span id={hintId} className="sr-only">
         {ACTIVE_GRANTS_HINT}
@@ -83,17 +85,37 @@ export function SessionActiveGrants({
               <div>
                 <code>{grant.tool}</code>
                 <span>
-                  {' '}
-                  · {describeExceptionScope(grant.on)} · {grant.for}
-                  {grant.who.kind === 'cli' ? ` · All ${grant.who.cli} agents` : ''}
-                  {grant.expiresAt
-                    ? ` · Expires ${new Date(grant.expiresAt).toLocaleString()}`
-                    : ''}
+                  {compact ? (
+                    <>
+                      {grant.on.kind === 'session' && grant.on.sessionId === sessionId
+                        ? 'This session'
+                        : describeExceptionScope(grant.on)}
+                      {grant.expiresAt
+                        ? ` · ends ${new Date(grant.expiresAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hourCycle: 'h23',
+                          })}`
+                        : grant.for === 'session-end'
+                          ? ' · ends with the session'
+                          : ' · until revoked'}
+                      {grant.who.kind === 'cli' ? ` · All ${grant.who.cli} agents` : ''}
+                    </>
+                  ) : (
+                    <>
+                      {' '}
+                      · {describeExceptionScope(grant.on)} · {grant.for}
+                      {grant.who.kind === 'cli' ? ` · All ${grant.who.cli} agents` : ''}
+                      {grant.expiresAt
+                        ? ` · Expires ${new Date(grant.expiresAt).toLocaleString()}`
+                        : ''}
+                    </>
+                  )}
                 </span>
               </div>
               <button
                 type="button"
-                className="btn btn--sm"
+                className={compact ? 'btn btn--sm btn--danger' : 'btn btn--sm'}
                 aria-label={`Revoke ${grant.tool} grant`}
                 disabled={readOnly || revoking !== null}
                 aria-busy={revoking === grant.id || undefined}
@@ -119,6 +141,7 @@ export function SessionPermissionsDetails({
   unreadable,
   onOpenActivity,
   applyNative,
+  showApplyNative,
   onApplyNativeChange,
 }: {
   session: Session;
@@ -128,6 +151,7 @@ export function SessionPermissionsDetails({
   unreadable?: string;
   onOpenActivity?: OpenSessionActivity;
   applyNative?: boolean;
+  showApplyNative?: boolean;
   onApplyNativeChange?(apply: boolean): void;
 }) {
   const row = policy.sessions[session.id];
@@ -199,6 +223,7 @@ export function SessionPermissionsDetails({
           refusal={session.startRefusal}
           native={native}
           applyNative={applyNative}
+          showApplyNative={showApplyNative}
           onApplyNativeChange={onApplyNativeChange}
           posture={posture}
           handStarted={

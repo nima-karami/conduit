@@ -13,6 +13,7 @@ import {
   runScenario,
   typeLine,
 } from '../../harness.mjs';
+import { startReporter } from '../../helpers/attention-footer-helpers.mjs';
 import {
   fixtureRoot,
   focusWindow,
@@ -109,8 +110,11 @@ await runScenario(
     const root = fixtureRoot('mac-chrome');
     const quiet = await openSession(page, { path: makeFolder(root, 'background') });
     const shown = await openSession(page, { path: makeFolder(root, 'shown') });
-    await page.locator(`.session[data-sessionid="${shown}"]`).first().click();
-    await page.locator(`.session--active[data-sessionid="${shown}"]`).first().waitFor();
+    const select = async (session) => {
+      await page.locator(`.session[data-sessionid="${session}"]`).first().click();
+      await page.locator(`.session--active[data-sessionid="${session}"]`).first().waitFor();
+    };
+    await select(shown);
     const calm = await until(async () => {
       const c = await readCounts(app);
       return c.toolTip?.includes('2 agents running') && c;
@@ -118,19 +122,15 @@ await runScenario(
     assert(calm.trays === 1, `${calm.trays} status icons`);
     assert(calm.badge === '' && calm.title === '', `nothing needs you: ${JSON.stringify(calm)}`);
 
-    // A bell in a session's first 5 s is startup noise (apps/engine/sessions/session-activity.ts), so the program
-    // works for longer than that before it rings, as an agent does.
-    await typeLine(page, quiet, "sleep 6; printf '\\a'");
     const reasonIs = (wanted) =>
       page.waitForFunction(
-        ([id, needs]) => {
-          const s = window.__sessions.find((x) => x.id === id);
-          return !!s && (!s.busy && !!s.needsAttention) === needs;
+        ([id, reason]) => {
+          const session = window.__sessions.find((entry) => entry.id === id);
+          return !!session && session.attentionReason === reason;
         },
         [quiet, wanted],
         { timeout: 30_000 },
       );
-    await reasonIs(true);
     const countsAre = (count) =>
       pollUntil(
         async () => {
@@ -140,6 +140,35 @@ await runScenario(
         COUNT_WITHIN_MS,
         25,
       );
+
+    // A bell during startup is ignored; a later bell marks news without counting as Needs you.
+    await typeLine(page, quiet, "sleep 6; printf '\\a'");
+    await reasonIs('bell');
+    const newsCounted = await pollUntil(
+      async () => {
+        const c = await readCounts(app);
+        return (
+          (c.badge !== '' ||
+            c.title !== '' ||
+            c.toolTip?.includes('needs you') ||
+            c.menu.some(({ label }) => label === '1 needs you')) &&
+          c
+        );
+      },
+      COUNT_WITHIN_MS,
+      25,
+    );
+    assert(
+      !newsCounted,
+      `a terminal bell was counted as Needs you: ${JSON.stringify(newsCounted)}`,
+    );
+
+    await select(quiet);
+    await reasonIs(null);
+    await select(shown);
+    await startReporter(page, quiet);
+    await typeLine(page, quiet, 'state=blocked:kind=permission');
+    await reasonIs('blocked');
     const needy = await countsAre('1');
     assert(needy, `one session needs you, but: ${JSON.stringify(await readCounts(app))}`);
     assert(needy.toolTip.includes('1 needs you'), `tooltip: ${needy.toolTip}`);
@@ -161,10 +190,10 @@ await runScenario(
       needy.menu.find((i) => i.label === 'Stop All Agents…').enabled,
       'Stop All Agents… is off with two running',
     );
-    log('a bell in a background session set the badge, title, tooltip and menu ✓');
+    log('a blocked background agent set the badge, title, tooltip and menu ✓');
 
-    await page.locator(`.session[data-sessionid="${quiet}"]`).first().click();
-    await reasonIs(false);
+    await select(quiet);
+    await reasonIs(null);
     assert(await countsAre(''), `still counted: ${JSON.stringify(await readCounts(app))}`);
     log('looking at the session cleared them ✓');
 

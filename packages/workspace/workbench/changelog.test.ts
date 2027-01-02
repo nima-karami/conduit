@@ -1,12 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  changelogEntries,
-  changelogSection,
-  defaultEntryIndex,
-  releaseDateLabel,
-} from './changelog';
+import { changelogEntries, changelogSection } from './changelog';
 
 describe('changelogSection', () => {
   const markdown =
@@ -100,27 +95,4 @@ it('finds the notes of a Preview under Unreleased', () => {
   expect(changelogSection(md, '1.1.0-preview.4')).toBe('- Next');
   expect(changelogSection(md, '1.0.0')).toBe('- Now');
   expect(changelogSection(md, '1.1.0-beta.1')).toBeNull();
-});
-
-describe('defaultEntryIndex', () => {
-  const entries = changelogEntries('## [2.0.0] — 2026-01-02\nA\n## [1.0.0] — 2026-01-01\nB');
-  it('selects the installed version', () => expect(defaultEntryIndex(entries, '1.0.0')).toBe(1));
-  it('falls back to the newest when the installed one is absent', () => {
-    expect(defaultEntryIndex(entries, '9.9.9')).toBe(0);
-    expect(defaultEntryIndex(entries)).toBe(0);
-  });
-});
-
-describe('releaseDateLabel', () => {
-  it('formats short and long dates in UTC', () => {
-    expect(releaseDateLabel('2026-11-04', 'short', undefined, 'en-US')).toBe('Nov 4, 2026');
-    expect(releaseDateLabel('2026-11-04', 'long', undefined, 'en-US')).toBe('November 4, 2026');
-  });
-  it('drops the year only when it matches', () => {
-    expect(releaseDateLabel('2026-01-01', 'short', '2026', 'en-US')).toBe('Jan 1');
-    expect(releaseDateLabel('2025-12-31', 'short', '2026', 'en-US')).toBe('Dec 31, 2025');
-  });
-  it('returns an unparseable date as written', () => {
-    expect(releaseDateLabel('someday', 'short', undefined, 'en-US')).toBe('someday');
-  });
 });

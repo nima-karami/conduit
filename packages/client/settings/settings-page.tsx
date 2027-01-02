@@ -9,46 +9,50 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
+import { hasSetupAttention } from '../agent-setup/agent-setup-group';
 import { AGENT_SETUP_STR } from '../agent-setup/agent-setup-strings';
 import { type BackHandler, McpSection } from '../agent-setup/mcp-section';
 import { useAgentSetup } from '../agent-setup/use-agent-setup';
-import { isBrowserShell, isDesktop, personAsks } from '../bridge';
+import { canReloadTabForUpdate, isBrowserShell, isDesktop, personAsks } from '../bridge';
 import { ConfirmDialog, type ConfirmState } from '../components/confirm-dialog';
 import { SelectField } from '../components/select-field';
-import { IconChevron } from '../icons';
+import { IconChevron, IconCloudOff, IconMonitor } from '../icons';
 import { Waiting } from '../loading/loading';
 import { useSlidingFill } from '../motion/sliding-fill';
 import { useSurface } from '../motion/surfaces';
 import { onDemandView } from '../on-demand-view';
 import { useOverlayEntry } from '../overlays/use-overlay-entry';
-import { AccountPage } from '../pages/account';
+import { AccountPage, accountSearchRows } from '../pages/account';
 import type { ActivityScope } from '../permissions/permissions-activity';
 import type { ActivityExceptionSource } from '../permissions/permissions-activity-why';
 import type { AssignmentExceptionSeed } from '../permissions/permissions-assignments';
 import type { OpenSessionActivity } from '../permissions/session-permissions-details';
+import { ReleaseNotesPage } from '../release-notes/release-notes-page';
 import type { UpdateStatus } from '../release-notes/update-card';
-import { NetworkSettings } from '../sharing/network-settings';
+import { NetworkSettings, networkSearchRows } from '../sharing/network-settings';
 import { CHROME_STR } from '../shell/chrome-strings';
 import { quietPointerFocus } from '../shell/dashboard-pointer-focus';
 import { NavigationContext, useDirectory, useNetworkStore } from '../shell/seams';
 import { useMarked } from '../shell/use-marked';
 import { isMac } from '../shortcuts';
+import { BackgroundView } from './background-view';
 import { SettingsHeadSlot } from './head-slot';
 import { RemoteSettingsPage } from './machine-page';
 import type { SearchFocus } from './search-index';
-import { About } from './sections/about';
+import { aboutGroups } from './sections/about';
 import { LocalAgents } from './sections/agents';
-import { Appearance } from './sections/appearance';
-import { General } from './sections/general';
-import { LocalMachine } from './sections/machine';
+import { appearanceGroups } from './sections/appearance';
+import { generalGroups } from './sections/general';
+import { LocalMachine, machineGroups } from './sections/machine';
 import { ToolsOffHint, ToolsSwitch } from './sections/permissions';
-import { AboutReleaseNotes } from './sections/release-notes';
+import { SettingGroups } from './setting-groups';
 import { useSettings } from './settings';
 import { useSettingsMachine, useSettingsMachines } from './settings-machines';
 import {
@@ -60,7 +64,7 @@ import {
 } from './settings-route';
 import { SettingsSearchField, SettingsSearchResults, useSettingsSearch } from './settings-search';
 import { SettingsTargetProvider } from './settings-target';
-import { ShortcutsTab } from './shortcuts-tab';
+import { ShortcutsTab, useShortcutSettings } from './shortcuts-tab';
 import { useSettingFocus } from './use-setting-focus';
 import '../shell/dashboard-frame.css';
 import './settings-nav.css';
@@ -103,7 +107,6 @@ export function SettingsPage({
   onRelaunch,
   updateStatus,
   mac = isMac,
-  onSetChangesView,
   signOut,
   serverConnected = true,
   missingServerKeys,
@@ -136,9 +139,9 @@ export function SettingsPage({
   onAddActivityException?: (source: ActivityExceptionSource, machineId: string | null) => void;
   onClose: () => void;
   /** Told the name of the page shown, for whatever says where the person is; null once closed. */
-  onPageChange?: (name: string | null) => void;
+  onPageChange?: (name: string | null, detail?: string) => void;
   /** The same path as the Changes header toggle, so switching to All unpins (spec D15). */
-  onSetChangesView: (view: ChangesViewMode) => void;
+  onSetChangesView?: (view: ChangesViewMode) => void;
   signOut(): void;
   serverConnected?: boolean;
   missingServerKeys?: readonly (keyof ServerSettings)[];
@@ -151,7 +154,7 @@ export function SettingsPage({
   /** Injected by tests and stories, which run on any platform. */
   mac?: boolean;
 }) {
-  const { settings, update } = useSettings();
+  const { settings, update, resetAll } = useSettings();
   const [requestedTab, setTab] = useState<SettingsPageId>(
     initialAboutReleaseNotes ? 'about' : (initialTab ?? 'general'),
   );
@@ -162,6 +165,16 @@ export function SettingsPage({
   // A browser has no computer of its own, so it shows a machine only once one is named.
   const [pickedId, setPickedId] = useState<string | null>(initialMachineId ?? null);
   const picked = useSettingsMachine(pickedId);
+  const [olderMachines, setOlderMachines] = useState<Record<string, string>>({});
+  const onMachineCompatibility = useCallback((id: string, version: string, older: boolean) => {
+    setOlderMachines((known) => {
+      if (older) return known[id] === version ? known : { ...known, [id]: version };
+      if (!Object.hasOwn(known, id)) return known;
+      const next = { ...known };
+      delete next[id];
+      return next;
+    });
+  }, []);
   const signedIn = useDirectory() !== null;
   const store = useNetworkStore();
   const account = useSyncExternalStore(store.subscribe, store.status);
@@ -177,14 +190,19 @@ export function SettingsPage({
   // The picker changes what these pages show; the others belong to the person or this window.
   const remote = picked && MACHINE_PAGES.includes(tab) ? picked : null;
   const dirtyDraft = useRef(false);
+  const assignmentDraft = useRef(false);
   const [nothingToLose, setNothingToLose] = useState(true);
   const draftEdited = useCallback((dirty: boolean) => {
     dirtyDraft.current = dirty;
-    setNothingToLose(!dirty);
+    setNothingToLose(!dirty && !assignmentDraft.current);
+  }, []);
+  const assignmentEdited = useCallback((dirty: boolean) => {
+    assignmentDraft.current = dirty;
+    setNothingToLose(!dirty && !dirtyDraft.current);
   }, []);
   const [leaveDialog, setLeaveDialog] = useState<ConfirmState | null>(null);
-  const navigate = useCallback((action: () => void) => {
-    if (!dirtyDraft.current) {
+  const navigate = useCallback((action: () => void, onlyAssignment = false) => {
+    if (!assignmentDraft.current && (onlyAssignment || !dirtyDraft.current)) {
       action();
       return;
     }
@@ -198,7 +216,7 @@ export function SettingsPage({
     });
   }, []);
   function openPermissionsTab(next: PermissionsTab) {
-    if (next !== permissionsTab) navigate(() => setPermissionsTab(next));
+    if (next !== permissionsTab) navigate(() => setPermissionsTab(next), true);
   }
   function selectMachine(id: string | null) {
     if ((picked?.machineId ?? null) === id) return;
@@ -214,15 +232,25 @@ export function SettingsPage({
 
   const agentSetup = useAgentSetup(!isBrowserShell() && serverConnected, tab === 'agents');
   const [aboutReleaseNotes, setAboutReleaseNotes] = useState(initialAboutReleaseNotes);
+  const checkWebUpdate = useEffectEvent(() => onCheckUpdate?.());
+  useEffect(() => {
+    if (tab === 'about' && canReloadTabForUpdate()) checkWebUpdate();
+  }, [tab]);
+
+  const paneRef = useRef<HTMLDivElement>(null);
   const releaseNotesBtnRef = useRef<HTMLButtonElement>(null);
+  const releaseNotesBackRef = useRef<HTMLButtonElement>(null);
   const pendingReleaseNotesBtnFocusRef = useRef(false);
   useLayoutEffect(() => {
-    if (!aboutReleaseNotes && pendingReleaseNotesBtnFocusRef.current) {
+    if (aboutReleaseNotes) {
+      if (paneRef.current) paneRef.current.scrollTop = 0;
+      releaseNotesBackRef.current?.focus();
+    } else if (pendingReleaseNotesBtnFocusRef.current) {
+      if (paneRef.current) paneRef.current.scrollTop = 0;
       pendingReleaseNotesBtnFocusRef.current = false;
       releaseNotesBtnRef.current?.focus();
     }
   }, [aboutReleaseNotes]);
-  const paneRef = useRef<HTMLDivElement>(null);
   // The same ids as the side list and the page under them, so those turn into these. A phone is one
   // surface already.
   const listRef = useRef<HTMLElement>(null);
@@ -282,16 +310,34 @@ export function SettingsPage({
     pendingReleaseNotesBtnFocusRef.current = true;
   }, []);
 
-  const openReleaseNotes = useCallback(() => {
+  const openReleaseNotes = () => {
+    search.setQuery('');
+    setAtList(false);
     setTab('about');
     setAboutReleaseNotes(true);
-  }, []);
+  };
+
+  const [background, setBackground] = useState<{
+    trigger: HTMLButtonElement;
+    returning: boolean;
+  } | null>(null);
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const finishBackground = useCallback(() => setBackground(null), []);
+  const closeBackground = () =>
+    setBackground((current) => current && { ...current, returning: true });
+  useLayoutEffect(() => {
+    if (!background && returnFocus.current) {
+      returnFocus.current.focus({ preventScroll: true });
+      returnFocus.current = null;
+    }
+  }, [background]);
 
   const nestedBack = useRef<BackHandler | null>(null);
   const registerBack = useCallback((handler: BackHandler | null) => {
     nestedBack.current = handler;
   }, []);
   const onEscape = () => {
+    if (background) return closeBackground();
     if (search.query) return search.setQuery('');
     if (nestedBack.current?.()) return;
     if (aboutReleaseNotes) leaveReleaseNotes();
@@ -314,18 +360,64 @@ export function SettingsPage({
   function openPage(page: SettingsPageId, focus: SearchFocus, nextTab?: PermissionsTab) {
     const moving = page !== tab || (nextTab !== undefined && nextTab !== permissionsTab);
     const show = () => {
-      if (moving) setAboutReleaseNotes(false);
+      if (moving || aboutReleaseNotes) setAboutReleaseNotes(false);
       setTab(page);
       if (nextTab) setPermissionsTab(nextTab);
       setAtList(false);
       focusOnPage(focus);
     };
-    if (moving) navigate(show);
+    if (page !== tab) navigate(show);
+    else if (moving) navigate(show, true);
     else show();
   }
+  const appearance = appearanceGroups({
+    settings,
+    update,
+    openBackground(trigger) {
+      returnFocus.current = trigger;
+      setBackground({ trigger, returning: false });
+    },
+  });
+  const general = generalGroups({
+    settings,
+    update,
+    resetAll,
+    desktop: isDesktop && !isBrowserShell(),
+    phone,
+    mac,
+    serverConnected: serverConnected || isBrowserShell(),
+  });
+  const aboutRows = aboutGroups({
+    about,
+    updateStatus: updateStatus ?? null,
+    onCheckUpdate: onCheckUpdate ?? (() => {}),
+    onRelaunch: onRelaunch ?? (() => {}),
+    releaseNotesBtnRef,
+    onShowReleaseNotes: openReleaseNotes,
+    settings,
+    update,
+    mac,
+  });
+  const shortcuts = useShortcutSettings({ settings, update, showing: tab === 'shortcuts' });
+  const appRows = {
+    ...(signedIn && { account: accountSearchRows(signOut), network: networkSearchRows() }),
+    general,
+    appearance,
+    machine: machineGroups(
+      {
+        agents: picked ? [] : agents,
+        agentsKnown: !picked,
+        writable: picked ? undefined : serverConnected,
+        defaultAgentMissing: !picked && missingServerKeys?.includes('defaultAgentId'),
+      },
+      { allowRemoteAccess: picked?.remoteAccess !== false },
+    ),
+    about: aboutRows,
+    ...(!phone && { shortcuts: [shortcuts.rows] }),
+  };
   const search = useSettingsSearch(
     {
-      desktop: isDesktop,
+      desktop: isDesktop && !isBrowserShell(),
       browser: isBrowserShell(),
       mac,
       phone,
@@ -338,7 +430,14 @@ export function SettingsPage({
           : { kind: 'local' },
       theme: settings.theme,
     },
-    (hit) => openPage(hit.page, hit.focus, hit.tab),
+    (hit) => {
+      if (hit.page === 'library' && !signedOut) {
+        openLibrary();
+        return;
+      }
+      openPage(hit.page, hit.focus, hit.tab);
+    },
+    appRows,
   );
 
   const { setQuery } = search;
@@ -382,6 +481,7 @@ export function SettingsPage({
   }
 
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
+  const [roleName, setRoleName] = useState<string>();
   const pageName = PAGE_NAMES[tab];
   const machineName = remote?.name ?? 'This computer';
   const title =
@@ -391,10 +491,11 @@ export function SettingsPage({
         ? `${pageName} on ${machineName}`
         : pageName;
   const crumb = search.searching ? 'Search' : pageName;
+  const detail = !search.searching && tab === 'permissions' ? roleName : undefined;
   useLayoutEffect(() => {
-    onPageChange?.(crumb);
+    onPageChange?.(crumb, detail);
     return () => onPageChange?.(null);
-  }, [crumb, onPageChange]);
+  }, [crumb, detail, onPageChange]);
 
   const pageButton = (id: SettingsPageId) => (
     <button
@@ -410,247 +511,293 @@ export function SettingsPage({
       }}
     >
       {PAGE_NAMES[id]}
-      {id === 'agents' && agentSetup.status?.attention.some(({ item }) => item !== 'skill') && (
+      {id === 'agents' && !picked && hasSetupAttention(agentSetup.status) && (
         <>
-          <span className="agent-setup-dot" aria-hidden="true" />
+          <span className="settings__navattention agent-setup-dot" aria-hidden="true" />
           <span className="sr-only">{AGENT_SETUP_STR.attention}</span>
         </>
       )}
+      {phone && <IconChevron size={14} className="settings__navchevron" />}
     </button>
   );
   const machineOptions = [
     ...(isBrowserShell()
       ? picked
         ? []
-        : [{ value: '', label: 'Pick a machine' }]
-      : [{ value: '', label: 'This computer' }]),
+        : [{ value: '', label: 'Pick a machine', mark: <IconMonitor size={14} /> }]
+      : [{ value: '', label: 'This computer', mark: <IconMonitor size={14} /> }]),
     ...(picked?.state === 'revoked' ? [...machines, picked] : machines).map((machine) => ({
       value: machine.machineId,
       label: machine.name,
-      note:
-        machine.state === 'up'
-          ? undefined
-          : machine.state === 'revoked'
-            ? 'Not available'
-            : 'Offline',
+      mark: <IconMonitor size={14} />,
+      detail:
+        machine.state === 'revoked'
+          ? 'Not available'
+          : machine.state !== 'up'
+            ? 'Offline'
+            : machine.version && olderMachines[machine.machineId] === machine.version
+              ? 'Older'
+              : undefined,
     })),
   ];
   const listHidden = phone && search.searching;
 
   useMarked(pageRef, '.shell', 'data-settings');
+  useMarked(pageRef, '.shell', 'data-settings-background', !!background);
 
   return (
-    <div
-      ref={pageRef}
-      className="settings-page"
-      role="region"
-      aria-label="Settings"
-      data-phone={phone || undefined}
-      {...quietPointerFocus}
-    >
-      <div className="settings__body">
-        <nav ref={listRef} className="settings__nav" hidden={phone && !atList}>
-          <button
-            ref={backRef}
-            type="button"
-            className="settings-page__back"
-            onClick={() => navigate(onClose)}
-          >
-            <IconChevron size={14} />
-            {CHROME_STR.settingsBack}
-          </button>
-          <SettingsSearchField search={search} />
-          {listHidden && <SettingsSearchResults search={search} />}
-          {!listHidden && (
-            <>
-              {groups.map(
-                (group) =>
-                  group.id !== 'machine' && (
-                    <Fragment key={group.id}>
-                      <div className="settings__navgroup">
-                        {group.id === 'you' ? 'You' : 'This app'}
-                      </div>
-                      {group.pages.map(pageButton)}
-                    </Fragment>
-                  ),
-              )}
-              {(!isBrowserShell() || machines.length > 0 || picked) && (
+    <>
+      <div
+        ref={pageRef}
+        className="settings-page"
+        role="region"
+        aria-label="Settings"
+        inert={!!background}
+        data-phone={phone || undefined}
+        {...quietPointerFocus}
+      >
+        <div className="settings__body">
+          <nav ref={listRef} className="settings__nav" hidden={phone && !atList}>
+            <button
+              ref={backRef}
+              type="button"
+              className="settings-page__back"
+              onClick={() => navigate(onClose)}
+            >
+              <IconChevron size={14} />
+              {CHROME_STR.settingsBack}
+            </button>
+            <SettingsSearchField search={search} />
+            {listHidden && (
+              <SettingsTargetProvider machineId={picked?.machineId ?? null}>
+                <SettingsSearchResults search={search} serverConnected={serverConnected} />
+              </SettingsTargetProvider>
+            )}
+            {!listHidden && (
+              <>
+                {groups.map(
+                  (group) =>
+                    group.id !== 'machine' && (
+                      <Fragment key={group.id}>
+                        <div className="settings__navgroup">
+                          {group.id === 'you' ? 'You' : 'This app'}
+                        </div>
+                        {group.pages.map(pageButton)}
+                      </Fragment>
+                    ),
+                )}
                 <div className="settings__navmachine">
                   <SelectField
                     ariaLabel="Settings machine"
                     value={picked?.machineId ?? ''}
                     options={machineOptions}
+                    disabled={isBrowserShell() && machines.length === 0 && !picked}
                     onChange={(id) => selectMachine(id || null)}
                   />
                 </div>
-              )}
-              {groups.find(({ id }) => id === 'machine')?.pages.map(pageButton)}
-            </>
-          )}
-        </nav>
+                {groups.find(({ id }) => id === 'machine')?.pages.map(pageButton)}
+              </>
+            )}
+          </nav>
 
-        {phone && !atList && (
-          <button
-            type="button"
-            className="iconbtn iconbtn--rot settings-page__up"
-            title={CHROME_STR.settingsSections}
-            aria-label={CHROME_STR.settingsSections}
-            onClick={() => setAtList(true)}
-          >
-            <IconChevron size={16} />
-          </button>
-        )}
-        <div ref={mainRef} className="settings__main" hidden={listShown}>
-          {search.searching && !phone && (
-            <>
-              <header className="settings__head">
-                <h1 className="settings__title">{search.query}</h1>
+          <div ref={mainRef} className="settings__main" hidden={listShown}>
+            {search.searching && !phone && (
+              <>
+                <header className="settings__head">
+                  <h1 className="settings__title">{search.query}</h1>
+                </header>
+                <div className="settings__pane">
+                  <SettingsTargetProvider machineId={picked?.machineId ?? null}>
+                    <SettingsSearchResults search={search} serverConnected={serverConnected} />
+                  </SettingsTargetProvider>
+                </div>
+              </>
+            )}
+            <SettingsTargetProvider
+              machineId={remote?.machineId ?? null}
+              loadMcp={tab === 'permissions' || tab === 'agents'}
+            >
+              <header className="settings__head" hidden={search.searching && !phone}>
+                {aboutReleaseNotes ? (
+                  <button
+                    ref={releaseNotesBackRef}
+                    type="button"
+                    className="iconbtn iconbtn--rot settings-release-notes-back"
+                    aria-label={CHROME_STR.back}
+                    onClick={leaveReleaseNotes}
+                  >
+                    <IconChevron size={16} />
+                  </button>
+                ) : phone && !atList ? (
+                  <button
+                    type="button"
+                    className="iconbtn iconbtn--rot settings-page__up"
+                    title={CHROME_STR.settingsSections}
+                    aria-label={CHROME_STR.settingsSections}
+                    onClick={() => setAtList(true)}
+                  >
+                    <IconChevron size={16} />
+                  </button>
+                ) : null}
+                <h1 ref={titleRef} tabIndex={-1} className="settings__title">
+                  {aboutReleaseNotes ? CHROME_STR.releaseNotes.tab : title}
+                </h1>
+                {tab === 'agents' && remote?.state === 'down' && (
+                  <span className="machine-settings__offline" role="status">
+                    <IconCloudOff size={14} aria-hidden="true" />
+                    Offline
+                  </span>
+                )}
+                <div ref={setHeadSlot} className="settings__headactions">
+                  {tab === 'permissions' && !phone && remote?.state !== 'revoked' && (
+                    <ToolsSwitch serverConnected={serverConnected} />
+                  )}
+                </div>
               </header>
-              <div className="settings__pane">
-                <SettingsSearchResults search={search} />
-              </div>
-            </>
-          )}
-          <SettingsTargetProvider
-            machineId={remote?.machineId ?? null}
-            loadMcp={tab === 'permissions' || tab === 'agents'}
-          >
-            <header className="settings__head" hidden={search.searching && !phone}>
-              <h1 ref={titleRef} tabIndex={-1} className="settings__title">
-                {title}
-              </h1>
-              <div ref={setHeadSlot} className="settings__headactions">
-                {tab === 'permissions' && !phone && remote?.state !== 'revoked' && (
+              <div
+                ref={paneRef}
+                data-tab={tab}
+                hidden={search.searching && !phone}
+                className={`settings__pane${tab === 'permissions' ? ' settings__pane--mcp' : ''}${tab === 'library' ? ' settings__pane--library' : ''}`}
+              >
+                {phone && tab === 'permissions' && remote?.state !== 'revoked' && (
                   <ToolsSwitch serverConnected={serverConnected} />
                 )}
-              </div>
-            </header>
-            <div
-              ref={paneRef}
-              data-tab={tab}
-              hidden={search.searching && !phone}
-              className={`settings__pane${aboutReleaseNotes ? ' settings__pane--relnotes' : ''}${tab === 'permissions' ? ' settings__pane--mcp' : ''}${tab === 'library' ? ' settings__pane--library' : ''}`}
-            >
-              {phone && tab === 'permissions' && remote?.state !== 'revoked' && (
-                <ToolsSwitch serverConnected={serverConnected} />
-              )}
-              {remote ? (
-                <RemoteSettingsPage
-                  page={tab}
-                  permissionsTab={permissionsTab}
-                  onPermissionsTabChange={openPermissionsTab}
-                  onOpenLibrary={openLibrary}
-                  titleRef={titleRef}
-                  registerBack={registerBack}
-                  onDraftDirty={draftEdited}
-                  sessions={shownSessions}
-                  activityScope={shownScope}
-                  exceptionSeed={shownSeed}
-                  onExceptionSeedConsumed={onActivityExceptionSeedConsumed}
-                  focusedAgentKey={agentKey}
-                  onFocusAgentSpent={spendAgentKey}
-                  focusCli={focusCli}
-                  onFocusCliSpent={spendFocusCli}
-                  onOpenSessionActivity={onOpenSessionActivity}
-                  onRelaunchPermissionSession={onRelaunchPermissionSession}
-                  onAddActivityException={onAddActivityException}
-                  onOpenMachine={() => {
-                    onClose();
-                    navigation?.go({
-                      view: 'dashboard',
-                      section: 'machines',
-                      machine: remote.machineId,
-                    });
-                  }}
-                />
-              ) : (
-                <>
+                {remote ? (
                   <SettingsHeadSlot value={headSlot}>
-                    {tab === 'account' && <AccountPage signOut={signOut} />}
-                    {tab === 'network' && <NetworkSettings />}
-                  </SettingsHeadSlot>
-                  {tab === 'appearance' && <Appearance settings={settings} update={update} />}
-                  {tab === 'general' && (
-                    <General
-                      settings={settings}
-                      update={update}
-                      onSetChangesView={onSetChangesView}
-                      serverConnected={serverConnected}
-                      mac={mac}
-                    />
-                  )}
-                  {tab === 'machine' && (
-                    <LocalMachine
-                      agents={agents}
-                      serverConnected={serverConnected}
-                      defaultAgentMissing={missingServerKeys?.includes('defaultAgentId') ?? false}
-                    />
-                  )}
-                  {tab === 'agents' && (
-                    <LocalAgents
-                      agentSetup={agentSetup}
-                      focusCli={focusCli}
-                      onFocusCliSpent={spendFocusCli}
-                      serverConnected={serverConnected}
-                      onDraftDirty={draftEdited}
-                    />
-                  )}
-                  {tab === 'permissions' && (
-                    <>
-                      <ToolsOffHint serverConnected={serverConnected} />
-                      <McpSection
-                        tab={permissionsTab}
-                        onTabChange={openPermissionsTab}
-                        onDirtyChange={draftEdited}
+                    {!(tab === 'machine' && search.searching) && (
+                      <RemoteSettingsPage
+                        page={tab}
+                        permissionsTab={permissionsTab}
+                        onPermissionsTabChange={openPermissionsTab}
+                        onRoleNameChange={setRoleName}
                         onOpenLibrary={openLibrary}
-                        serverConnected={serverConnected}
+                        titleRef={titleRef}
+                        registerBack={registerBack}
+                        onDraftDirty={draftEdited}
+                        onAssignmentDraftChange={assignmentEdited}
+                        navigate={navigate}
+                        onMachineCompatibility={onMachineCompatibility}
                         sessions={shownSessions}
+                        activityScope={shownScope}
                         exceptionSeed={shownSeed}
                         onExceptionSeedConsumed={onActivityExceptionSeedConsumed}
                         focusedAgentKey={agentKey}
                         onFocusAgentSpent={spendAgentKey}
+                        focusCli={focusCli}
+                        onFocusCliSpent={spendFocusCli}
                         onOpenSessionActivity={onOpenSessionActivity}
                         onRelaunchPermissionSession={onRelaunchPermissionSession}
-                        activityScope={shownScope}
-                        onAddActivityException={(source) => onAddActivityException?.(source, null)}
-                        registerBack={registerBack}
+                        onAddActivityException={onAddActivityException}
+                        onOpenMachine={() => {
+                          onClose();
+                          navigation?.go({
+                            view: 'dashboard',
+                            section: 'machines',
+                            machine: remote.machineId,
+                          });
+                        }}
                       />
-                    </>
-                  )}
-                  {tab === 'library' && signedOut && (
-                    <LocalFolders registerBack={registerBack} titled={false} />
-                  )}
-                  {tab === 'shortcuts' && <ShortcutsTab settings={settings} update={update} />}
-                  {tab === 'about' &&
-                    (aboutReleaseNotes ? (
-                      <AboutReleaseNotes
-                        installedVersion={about?.version}
-                        onBack={leaveReleaseNotes}
+                    )}
+                  </SettingsHeadSlot>
+                ) : (
+                  <>
+                    <SettingsHeadSlot value={headSlot}>
+                      {tab === 'account' && <AccountPage signOut={signOut} />}
+                      {tab === 'network' && <NetworkSettings />}
+                    </SettingsHeadSlot>
+                    {tab === 'appearance' && !(search.searching && !phone) && (
+                      <SettingGroups columns={appearance} />
+                    )}
+                    {tab === 'general' && !(search.searching && !phone) && (
+                      <SettingGroups columns={general} />
+                    )}
+                    {tab === 'machine' && !search.searching && (
+                      <LocalMachine
+                        agents={agents}
+                        serverConnected={serverConnected}
+                        defaultAgentMissing={missingServerKeys?.includes('defaultAgentId') ?? false}
                       />
-                    ) : (
-                      <About
-                        about={about}
-                        updateStatus={updateStatus ?? null}
-                        onCheckUpdate={onCheckUpdate ?? (() => {})}
-                        onRelaunch={onRelaunch ?? (() => {})}
-                        releaseNotesBtnRef={releaseNotesBtnRef}
-                        onShowReleaseNotes={openReleaseNotes}
-                      />
-                    ))}
-                </>
-              )}
-            </div>
-          </SettingsTargetProvider>
+                    )}
+                    {tab === 'agents' && (
+                      <SettingsHeadSlot value={headSlot}>
+                        <LocalAgents
+                          agentSetup={agentSetup}
+                          focusCli={focusCli}
+                          onFocusCliSpent={spendFocusCli}
+                          serverConnected={serverConnected}
+                          onDraftDirty={draftEdited}
+                          registerBack={registerBack}
+                          navigate={navigate}
+                        />
+                      </SettingsHeadSlot>
+                    )}
+                    {tab === 'permissions' && (
+                      <>
+                        <ToolsOffHint serverConnected={serverConnected} />
+                        <McpSection
+                          tab={permissionsTab}
+                          onRoleNameChange={setRoleName}
+                          onTabChange={openPermissionsTab}
+                          onDirtyChange={draftEdited}
+                          onAssignmentDraftChange={assignmentEdited}
+                          onOpenLibrary={openLibrary}
+                          serverConnected={serverConnected}
+                          sessions={shownSessions}
+                          exceptionSeed={shownSeed}
+                          onExceptionSeedConsumed={onActivityExceptionSeedConsumed}
+                          focusedAgentKey={agentKey}
+                          onFocusAgentSpent={spendAgentKey}
+                          onOpenSessionActivity={onOpenSessionActivity}
+                          onRelaunchPermissionSession={onRelaunchPermissionSession}
+                          activityScope={shownScope}
+                          onAddActivityException={(source) =>
+                            onAddActivityException?.(source, null)
+                          }
+                          registerBack={registerBack}
+                        />
+                      </>
+                    )}
+                    {tab === 'library' && signedOut && (
+                      <LocalFolders registerBack={registerBack} titled={false} />
+                    )}
+                    {tab === 'shortcuts' && !(search.searching && !phone) && (
+                      <ShortcutsTab {...shortcuts} />
+                    )}
+                    {tab === 'about' &&
+                      (aboutReleaseNotes ? (
+                        <ReleaseNotesPage />
+                      ) : (
+                        !(search.searching && !phone) && <SettingGroups columns={aboutRows} />
+                      ))}
+                  </>
+                )}
+              </div>
+            </SettingsTargetProvider>
+          </div>
         </div>
+        {leaveDialog && (
+          // A draft can still be on its way to the disk when the person leaves.
+          <ConfirmDialog
+            state={leaveDialog}
+            moot={nothingToLose}
+            onClose={() => setLeaveDialog(null)}
+          />
+        )}
       </div>
-      {leaveDialog && (
-        // A draft can still be on its way to the disk when the person leaves.
-        <ConfirmDialog
-          state={leaveDialog}
-          moot={nothingToLose}
-          onClose={() => setLeaveDialog(null)}
+      {shortcuts.overlay}
+      {background && (
+        <BackgroundView
+          settings={settings}
+          update={update}
+          frame={pageRef}
+          trigger={background.trigger}
+          returning={background.returning}
+          phone={phone}
+          onClose={closeBackground}
+          onReturned={finishBackground}
         />
       )}
-    </div>
+    </>
   );
 }

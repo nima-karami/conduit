@@ -1,201 +1,267 @@
-import type {
-  AppSettings,
-  AutoSaveMode,
-  Density,
-  FontSize,
-  HtmlDefaultView,
-  IconPack,
-} from '@conduit/workspace/settings';
-import { AUTO_SAVE_MODES } from '@conduit/workspace/settings';
+import type { AppSettings } from '@conduit/workspace/settings';
 import { themeById, themePicks } from '@conduit/workspace/themes';
-import { Fragment } from 'react';
-import { MONO_FONTS, UI_FONTS } from '../../appearance/themes';
+import { Maximize2 } from 'lucide-react';
+import { useId, useSyncExternalStore } from 'react';
+import { MONO_FONTS } from '../../appearance/themes';
 import { Segmented } from '../../components/segmented';
 import { SelectField } from '../../components/select-field';
 import { Slider } from '../../components/slider';
 import { Toggle } from '../../components/toggle';
-import { AUTO_SAVE_COPY } from '../../editor/auto-save-copy';
-import { AgentRowPreview } from '../../sessions/session-card';
-import { APPEARANCE_SECTIONS, type AppearanceControlId } from '../appearance-sections';
-import { AutoSaveDelayField } from '../auto-save-delay-field';
+import { motionLevel, onMotionLevelChange } from '../../motion/allowed';
 import { ColorField } from '../color-field';
-import { PinNote, Section, SetGroup } from '../rows';
+import { Section, useSavedField } from '../rows';
+import type { SettingGroup } from '../setting-groups';
 import { ThemeOptionPicker } from '../theme-options';
 
-export function Appearance({
-  settings,
-  update,
-}: {
+type Props = {
   settings: AppSettings;
-  update: (p: Partial<AppSettings>) => void;
+  update(patch: Partial<AppSettings>): void;
+  openBackground?: (trigger: HTMLButtonElement) => void;
+};
+
+function Animations({ update }: Pick<Props, 'update'>) {
+  const motion = useSyncExternalStore(onMotionLevelChange, motionLevel);
+  return <Toggle value={motion === 'full'} onChange={(animations) => update({ animations })} />;
+}
+
+function FontSizeField({
+  value,
+  name,
+  change,
+}: {
+  value: number;
+  name: string;
+  change(value: number): void;
 }) {
-  const themeDef = themeById(settings.theme);
-
-  // Routes a control id into its section; the controls keep their own labels/bindings.
-  const renderControl = (id: AppearanceControlId): React.ReactNode => {
-    switch (id) {
-      case 'theme':
-        return themePicks(themeDef, settings.themeOptions).map((pick) => (
-          <Section key={pick.option.id} title={pick.option.label}>
-            <ThemeOptionPicker
-              theme={themeDef}
-              stored={settings.themeOptions}
-              pick={pick}
-              onChange={(themeOptions) => update({ themeOptions })}
-            />
-          </Section>
-        ));
-      case 'fontUi':
-        return (
-          <Section key={id} title="Interface font">
-            <SelectField
-              ariaLabel="Interface font"
-              value={settings.fontUi}
-              options={UI_FONTS.map((f) => ({ value: f.id, label: f.label }))}
-              onChange={(v) => update({ fontUi: v })}
-            />
-            <PinNote
-              pinned={settings.fontUiPinned}
-              onFollow={() => update({ fontUi: themeDef.fontUi, fontUiPinned: false })}
-            />
-          </Section>
-        );
-      case 'fontMono':
-        return (
-          <Section key={id} title="Monospace font">
-            <SelectField
-              ariaLabel="Monospace font"
-              value={settings.fontMono}
-              options={MONO_FONTS.map((f) => ({ value: f.id, label: f.label }))}
-              onChange={(v) => update({ fontMono: v })}
-            />
-            <PinNote
-              pinned={settings.fontMonoPinned}
-              onFollow={() => update({ fontMono: themeDef.fontMono, fontMonoPinned: false })}
-            />
-          </Section>
-        );
-      case 'fontSize':
-        return (
-          <Section key={id} title="Interface font size">
-            <Segmented<FontSize>
-              label="Interface font size"
-              value={settings.fontSize}
-              options={[
-                { id: 'small', label: 'S' },
-                { id: 'medium', label: 'M' },
-                { id: 'large', label: 'L' },
-                { id: 'xlarge', label: 'XL' },
-              ]}
-              onChange={(v) => update({ fontSize: v })}
-            />
-          </Section>
-        );
-      case 'density':
-        return (
-          <Section key={id} title="Density">
-            <Segmented<Density>
-              label="Density"
-              value={settings.density}
-              options={[
-                { id: 'comfortable', label: 'Comfortable' },
-                { id: 'compact', label: 'Compact' },
-              ]}
-              onChange={(v) => update({ density: v })}
-            />
-          </Section>
-        );
-      case 'surfaceColor':
-        return (
-          <Section key={id} title="Code surface" hint="Tint behind editor and diff bodies">
-            <ColorField
-              value={settings.surfaceColor}
-              onChange={(v) => update({ surfaceColor: v })}
-            />
-            <PinNote
-              pinned={settings.surfaceColorPinned}
-              onFollow={() =>
-                update({ surfaceColor: themeDef.surfaceColor, surfaceColorPinned: false })
-              }
-            />
-          </Section>
-        );
-      case 'codeOpacity':
-        return (
-          <Section key={id} title="Code opacity" hint="Lower lets the panel show through">
-            <Slider
-              min={0}
-              max={100}
-              step={1}
-              value={Math.round(settings.codeOpacity * 100)}
-              format={(n) => (n === 100 ? '1.0' : `.${String(n).padStart(2, '0')}`)}
-              onChange={(n) => update({ codeOpacity: n / 100 })}
-            />
-          </Section>
-        );
-      case 'iconPack':
-        return (
-          <Section key={id} title="File icons">
-            <Segmented<IconPack>
-              label="File icons"
-              value={settings.iconPack}
-              options={[
-                { id: 'none', label: 'None' },
-                { id: 'minimal', label: 'Minimal' },
-                { id: 'colored', label: 'Colored' },
-              ]}
-              onChange={(v) => update({ iconPack: v })}
-            />
-            <PinNote
-              pinned={settings.iconPackPinned}
-              onFollow={() => update({ iconPack: themeDef.iconPack, iconPackPinned: false })}
-            />
-          </Section>
-        );
-      case 'sessionCard':
-        return <AgentRowSection key={id} />;
-    }
-  };
-
+  const id = useId();
+  const field = useSavedField({
+    value: String(value),
+    validate(next) {
+      const size = Number(next);
+      return /^\d+$/.test(next) && size >= 8 && size <= 32;
+    },
+    save(next) {
+      change(Number(next));
+      return true;
+    },
+    failed: `Could not save ${name.toLowerCase()}.`,
+  });
   return (
-    <>
-      {APPEARANCE_SECTIONS.map((sec) => (
-        <SetGroup key={sec.id} title={sec.title}>
-          {sec.controls.map(renderControl)}
-        </SetGroup>
-      ))}
-      <SetGroup title="Motion">
-        <Section title="Animations">
-          <Toggle
-            value={settings.animationsEnabled}
-            onChange={(v) => update({ animationsEnabled: v })}
-          />
-        </Section>
-        <Section title="Reduce motion">
-          <Toggle
-            value={settings.reduceMotion}
-            disabled={!settings.animationsEnabled}
-            onChange={(v) => update({ reduceMotion: v })}
-          />
-        </Section>
-      </SetGroup>
-    </>
+    <Section id={id} title={name} status={field['aria-invalid'] && '8 to 32'}>
+      <span className="settings-field-face">
+        <input
+          className="ns-input settings-app-size"
+          aria-label={name}
+          aria-describedby={field['aria-invalid'] ? `${id}-status` : undefined}
+          inputMode="numeric"
+          {...field}
+        />
+      </span>
+    </Section>
   );
 }
 
-/** The agent row has no configurable fields any more (spec §6); this shows what one looks like. */
-function AgentRowSection() {
+function ResetAppearance({
+  label,
+  focus,
+  onReset,
+}: {
+  label: string;
+  focus: string;
+  onReset(): void;
+}) {
   return (
-    <section className="set set--col">
-      <div className="set__label">
-        <span className="set__title">Agent row</span>
-      </div>
-      <div className="cardcfg">
-        <div className="cardcfg__preview">
-          <span className="cardcfg__previewlabel">Preview</span>
-          <AgentRowPreview />
-        </div>
-      </div>
-    </section>
+    <button
+      type="button"
+      className="btn btn--sm"
+      aria-label={label}
+      onClick={(event) => {
+        event.currentTarget.parentElement?.querySelector<HTMLElement>(focus)?.focus();
+        onReset();
+      }}
+    >
+      Reset
+    </button>
   );
+}
+
+export function appearanceGroups({ settings, update, openBackground }: Props): SettingGroup[][] {
+  const theme = themeById(settings.theme);
+  return [
+    [
+      {
+        title: '',
+        rows: themePicks(theme, settings.themeOptions).map((pick) => {
+          const pictures = pick.option.choices.some((choice) => choice.options);
+          return {
+            name: pictures ? 'Background' : pick.option.label,
+            words: pictures ? ['theme', 'wallpaper'] : ['accent', 'colour'],
+            className: pictures ? 'settings-app-background-control' : 'settings-app-color-control',
+            control: (
+              <>
+                <ThemeOptionPicker
+                  theme={theme}
+                  stored={settings.themeOptions}
+                  pick={pick}
+                  onChange={(themeOptions) => update({ themeOptions })}
+                />
+                {pictures && openBackground && (
+                  <button
+                    className="iconbtn settings-background-trigger"
+                    type="button"
+                    aria-label="View background"
+                    title="View background"
+                    onClick={(event) => openBackground(event.currentTarget)}
+                  >
+                    <Maximize2 size={14} />
+                  </button>
+                )}
+              </>
+            ),
+          };
+        }),
+      },
+      {
+        title: 'Text',
+        rows: [
+          {
+            name: 'Monospace font',
+            control: (
+              <>
+                <SelectField
+                  ariaLabel="Monospace font"
+                  value={settings.fontMono}
+                  options={MONO_FONTS.map(({ id, label }) => ({ value: id, label }))}
+                  onChange={(fontMono) =>
+                    update({ fontMono, fontMonoPinned: fontMono !== theme.fontMono })
+                  }
+                />
+                {settings.fontMono !== theme.fontMono && (
+                  <ResetAppearance
+                    label="Reset monospace font"
+                    focus='[aria-label="Monospace font"]'
+                    onReset={() => update({ fontMono: theme.fontMono, fontMonoPinned: false })}
+                  />
+                )}
+              </>
+            ),
+          },
+          {
+            name: 'Interface size',
+            words: ['font size'],
+            control: (
+              <Segmented
+                label="Interface size"
+                size="small"
+                value={settings.fontSize}
+                options={[
+                  { id: 'small', label: 'S', name: 'Small' },
+                  { id: 'medium', label: 'M', name: 'Medium' },
+                  { id: 'large', label: 'L', name: 'Large' },
+                  { id: 'xlarge', label: 'XL', name: 'Extra large' },
+                ]}
+                onChange={(fontSize) => update({ fontSize })}
+              />
+            ),
+          },
+          {
+            name: 'Editor size',
+            whole: true,
+            words: ['font size', 'zoom'],
+            control: (
+              <FontSizeField
+                name="Editor size"
+                value={settings.editorFontSize}
+                change={(editorFontSize) => update({ editorFontSize })}
+              />
+            ),
+          },
+          {
+            name: 'Terminal size',
+            whole: true,
+            words: ['font size', 'zoom'],
+            control: (
+              <FontSizeField
+                name="Terminal size"
+                value={settings.terminalFontSize}
+                change={(terminalFontSize) => update({ terminalFontSize })}
+              />
+            ),
+          },
+          {
+            name: 'Density',
+            control: (
+              <Segmented
+                label="Density"
+                size="small"
+                value={settings.density}
+                options={[
+                  { id: 'comfortable', label: 'Comfortable' },
+                  { id: 'compact', label: 'Compact' },
+                ]}
+                onChange={(density) => update({ density })}
+              />
+            ),
+          },
+        ],
+      },
+    ],
+    [
+      {
+        title: 'Code and terminal background',
+        rows: [
+          {
+            name: 'Color',
+            words: ['code surface', 'terminal background'],
+            control: (
+              <>
+                <ColorField
+                  value={settings.surfaceColor}
+                  onChange={(surfaceColor) =>
+                    update({
+                      surfaceColor,
+                      surfaceColorPinned: surfaceColor !== theme.surfaceColor,
+                    })
+                  }
+                />
+                {settings.surfaceColor.toLowerCase() !== theme.surfaceColor.toLowerCase() && (
+                  <ResetAppearance
+                    label="Reset background color"
+                    focus='[aria-label="Background color, hex"]'
+                    onReset={() =>
+                      update({ surfaceColor: theme.surfaceColor, surfaceColorPinned: false })
+                    }
+                  />
+                )}
+              </>
+            ),
+          },
+          {
+            name: 'Opacity',
+            words: ['code opacity'],
+            control: (
+              <Slider
+                min={0}
+                max={100}
+                step={1}
+                value={Math.round(settings.codeOpacity * 100)}
+                format={(value) => `${value}%`}
+                onChange={(value) => update({ codeOpacity: value / 100 })}
+              />
+            ),
+          },
+        ],
+      },
+      {
+        title: 'Motion',
+        rows: [
+          {
+            name: 'Animations',
+            words: ['motion', 'reduce motion'],
+            control: <Animations update={update} />,
+          },
+        ],
+      },
+    ],
+  ];
 }

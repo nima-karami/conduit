@@ -103,4 +103,4 @@ export const Longer: Story = arrives(
 export const Different: Story = arrives('code', NAMES);
 
 /** A still, blurred skeleton, and a short fade to the content. */
-export const Reduced: Story = { ...arrives('rows', NAMES), globals: { reduceMotion: 'on' } };
+export const Reduced: Story = { ...arrives('rows', NAMES), globals: { animations: 'off' } };

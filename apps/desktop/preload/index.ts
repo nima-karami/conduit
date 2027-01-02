@@ -1,8 +1,4 @@
-import type {
-  McpInstallRequest,
-  McpInstallResult,
-  McpInstallStatus,
-} from '@conduit/workspace/conduit-mcp/install-types';
+import type { McpInstallStatus } from '@conduit/workspace/conduit-mcp/install-types';
 import type {
   SetupPlan,
   SetupRequest,
@@ -151,9 +147,6 @@ const api = {
   mcpInstall: {
     status(projectPath: string | null): Promise<McpInstallStatus> {
       return ipcRenderer.invoke('mcpInstall:status', projectPath);
-    },
-    act(req: McpInstallRequest): Promise<McpInstallResult> {
-      return ipcRenderer.invoke('mcpInstall:act', req);
     },
   },
   readTree: (request: ReadTreeRequest): Promise<ReadTreeResult> =>

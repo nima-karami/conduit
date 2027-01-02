@@ -111,8 +111,10 @@ await runScenario(
     await page.waitForFunction(
       () =>
         document.activeElement?.textContent?.includes('Claude Code') &&
-        document.activeElement?.matches('.agent-setup-expander'),
+        document.activeElement?.matches('.agent-setup-details h3'),
     );
+    await page.keyboard.press('Escape');
+    await page.locator('.agent-setup-details').waitFor({ state: 'detached' });
     await page.keyboard.press('Escape');
     await settingsGone(page);
 

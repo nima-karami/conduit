@@ -55,39 +55,25 @@ async function closeSettings(page) {
   });
 }
 
-const row = (page, description) =>
-  page.locator('.shortcuts__row', {
-    has: page.locator('.shortcuts__desc', { hasText: new RegExp(`^${description}`) }),
-  });
+const binding = (page, description) =>
+  page.getByRole('button', { name: `Record shortcut for ${description}`, exact: true });
 
-const rowCombo = (page, description) =>
-  row(page, description).locator('.shortcuts__keys kbd').first().textContent();
+const row = (page, description) =>
+  page.locator('.shortcuts__row').filter({ has: binding(page, description) });
+
+const rowCombo = async (page, description) =>
+  (await binding(page, description).locator('.shortcuts__keycap').allTextContents()).join(' + ');
 
 async function waitRowCombo(page, description, want) {
-  try {
-    await page.waitForFunction(
-      ([desc, combo]) =>
-        Array.from(document.querySelectorAll('.shortcuts__row')).some(
-          (r) =>
-            (r.querySelector('.shortcuts__desc')?.textContent ?? '').startsWith(desc) &&
-            r.querySelector('.shortcuts__keys kbd')?.textContent === combo,
-        ),
-      [description, want],
-      { timeout: 5000 },
-    );
-  } catch (error) {
-    if (error.name !== 'TimeoutError') throw error;
-    assert(
-      false,
-      `row "${description}" should show "${want}", shows "${await rowCombo(page, description)}"`,
-    );
-  }
+  const matches = await pollUntil(async () => (await rowCombo(page, description)) === want, 5000);
+  assert(
+    matches,
+    `row "${description}" should show "${want}", shows "${await rowCombo(page, description)}"`,
+  );
 }
 
 async function record(page, description, key) {
-  await page
-    .getByRole('button', { name: `Record shortcut for ${description}`, exact: true })
-    .click();
+  await binding(page, description).click();
   await waitRowCombo(page, description, 'Press keys…');
   await page.keyboard.press(key);
 }
@@ -144,8 +130,9 @@ async function backToCall(page) {
 
 async function ready(page, root) {
   await tapIndex(page);
-  await openSession(page, { path: root });
+  const session = await openSession(page, { path: root });
   await waitForIndexReady(page, log, root);
+  return session;
 }
 
 const root = makeNavFixture([]);
@@ -154,22 +141,26 @@ let code = 0;
 try {
   launched = await launchApp();
   let { app, page } = launched;
-  await ready(page, root);
+  await page.evaluate(() => {
+    window.__terms = {};
+  });
+  const session = await ready(page, root);
 
   // AC-1
   await openShortcuts(page);
-  const groups = await page.locator('.shortcuts__gtitle').allTextContents();
-  const editor = groups.indexOf('Editor');
+  const groups = await page.locator('.shortcuts .setgroup__title').allTextContents();
+  assert(groups.includes('Editor and code'), 'the keyboard actions have an Editor and code group');
+  const editorShortcuts = page.locator('section.setgroup').filter({
+    has: page.getByRole('heading', { name: 'Editor and code', exact: true }),
+  });
   assert(
-    editor >= 0 &&
-      groups.indexOf('Editor groups') === editor + 1 &&
-      groups.indexOf('Code navigation') === editor + 2,
-    `"Code navigation" should follow "Editor" and "Editor groups", groups ${JSON.stringify(groups)}`,
+    await binding(editorShortcuts, DEF).isVisible(),
+    'Go to Definition belongs to Editor and code',
   );
   await waitRowCombo(page, DEF, 'F12');
   await waitRowCombo(page, 'Go to Implementations', 'Ctrl + F12');
   await waitRowCombo(page, 'Go to References', 'Shift + F12');
-  log('AC-1 Code navigation group after Editor and Editor groups with the default chords ✓');
+  log('AC-1 Code navigation actions are grouped with editor shortcuts ✓');
 
   // AC-2
   await page.evaluate(() => {
@@ -271,10 +262,10 @@ try {
   await record(page, DEF, 'Alt+Z');
   await waitRowCombo(page, DEF, 'Alt + Z');
   assert(
-    (await conflictNotes()).includes('· shadows Toggle Word Wrap in the editor'),
-    `Definition = Alt+Z should name the code-viewer chord, notes ${JSON.stringify(await conflictNotes())}`,
+    (await conflictNotes()).includes('· conflict: Toggle word wrap'),
+    `Definition = Alt+Z should name the editor shortcut, notes ${JSON.stringify(await conflictNotes())}`,
   );
-  log('conflict notes name the app shortcut, the Monaco default and the code-viewer chord ✓');
+  log('conflict notes name the app shortcut, the Monaco default and the word-wrap shortcut ✓');
 
   // A Monaco command with no action label (toggleFindRegex on Alt+R) is named in words, never by id.
   const REFS = 'Go to References';
@@ -326,6 +317,43 @@ try {
   await page.getByRole('button', { name: `Reset ${DEF} to F12`, exact: true }).click();
   await waitRowCombo(page, DEF, 'F12');
   await closeSettings(page);
+
+  await openShortcuts(page);
+  await record(page, 'Zoom text in', 'Alt+F9');
+  await waitRowCombo(page, 'Zoom text in', 'Alt + F9');
+  await closeSettings(page);
+  await focusEditor(page);
+  const editorFont = () =>
+    page
+      .locator('.viewer__monaco .view-lines')
+      .first()
+      .evaluate((lines) => Number.parseFloat(getComputedStyle(lines).fontSize));
+  const beforeZoom = await editorFont();
+  await page.keyboard.press('Alt+F9');
+  await pollUntil(async () => (await editorFont()) === beforeZoom + 1, 5_000, 50);
+  assert((await editorFont()) === beforeZoom + 1, 'the rebound zoom changes the editor text size');
+  if (process.platform === 'linux') {
+    await page.keyboard.press('Control+`');
+    const terminalInput = page.locator(
+      `.termhost[data-sessionid="${session}"]:visible .xterm-helper-textarea`,
+    );
+    await terminalInput.and(page.locator(':focus')).waitFor({ timeout: 5000 });
+    await page.waitForFunction((id) => !!window.__terms?.[id], session);
+    const terminalFont = await terminalInput.evaluate((input, id) => {
+      input.addEventListener('keydown', (event) => {
+        if (event.ctrlKey && event.code === 'Minus') input.dataset.zoomProbe = 'received';
+      });
+      return window.__terms[id].options.fontSize;
+    }, session);
+    await page.keyboard.press('Control+Minus');
+    await terminalInput
+      .and(page.locator('[data-zoom-probe="received"]'))
+      .waitFor({ timeout: 5000 });
+    assert(
+      (await page.evaluate((id) => window.__terms[id].options.fontSize, session)) === terminalFont,
+      'Ctrl+- reaches the xterm input handler on Linux without resizing its text',
+    );
+  }
 
   // AC-9
   await openShortcuts(page);

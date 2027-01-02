@@ -17,6 +17,7 @@ import {
   type MachineSessionRules,
   machineActivity,
   machineMcpApi,
+  machinePolicy,
   machineSpaceName,
 } from './machine-mcp-api';
 
@@ -61,7 +62,9 @@ const asks = (...consequences: Consequence[]): ConfigReply => ({
   consequences,
 });
 
-function harness(patch: Partial<Parameters<typeof machineMcpApi>[0]> = {}) {
+function harness(
+  patch: Partial<Parameters<typeof machineMcpApi>[0] & Parameters<typeof machinePolicy>[0]> = {},
+) {
   const config = vi.fn<SettingsTarget['config']>();
   const onPolicy = vi.fn();
   const onSessionRules = vi.fn();
@@ -79,10 +82,17 @@ function harness(patch: Partial<Parameters<typeof machineMcpApi>[0]> = {}) {
     confirm,
     ...patch,
   };
-  return { api: machineMcpApi(deps), config, permissions, onPolicy, onSessionRules, confirm };
+  return {
+    api: machineMcpApi({ ...deps, view: machinePolicy(deps) }),
+    config,
+    permissions,
+    onPolicy,
+    onSessionRules,
+    confirm,
+  };
 }
 
-it('saves roles and assignments on the machine, with the revision it read', async () => {
+it('saves assignments on the machine, with the revision it read', async () => {
   const { api, config, onPolicy } = harness({ sessionRules });
   const next = policy('rules-2');
   config.mockResolvedValue({ ok: true, result: next });
@@ -96,13 +106,6 @@ it('saves roles and assignments on the machine, with the revision it read', asyn
     confirmed: [],
   });
   expect(onPolicy).toHaveBeenLastCalledWith(next);
-  const profile = { ...BUILT_IN_PROFILES[0], id: 'p-role' as const, name: 'Role', builtIn: false };
-  await api.saveProfile(profile, token);
-  await api.deleteProfile('p-role', 'worker', token);
-  expect(config.mock.calls.slice(1).map(([op]) => 'edit' in op && op.edit)).toEqual([
-    { kind: 'profile', profile },
-    { kind: 'delete-profile', profileId: 'p-role', replacement: 'worker' },
-  ]);
 });
 
 it('takes back a permission, and tries a failed save again', async () => {
@@ -270,15 +273,10 @@ describe('a save whose answer was lost', () => {
     expect(onPolicy.mock.calls).toEqual(now.ok ? [[now.result]] : []);
   });
 
-  it('finds a role, a deleted role and the rule of a session', async () => {
+  it('reads the rule of a session when the machine did not answer the save', async () => {
     const { api, config } = harness({ sessionRules });
-    const role = { ...BUILT_IN_PROFILES[0], id: 'p-role' as const, name: 'Role', builtIn: false };
-    const answers = (result: MachinePolicy | MachineSessionRules) =>
+    const answers = (result: MachineSessionRules) =>
       config.mockResolvedValueOnce(lost).mockResolvedValueOnce({ ok: true, result });
-    answers(policy('rules-2', { profiles: [...BUILT_IN_PROFILES, { ...role }] }));
-    await expect(api.saveProfile(role, 'rules-1')).resolves.toEqual({ ok: true });
-    answers(policy('rules-2'));
-    await expect(api.deleteProfile('p-role', 'worker', 'rules-1')).resolves.toEqual({ ok: true });
     const [row] = sessionRules.rows;
     answers({ ...sessionRules, rev: 'sessions-3', rows: [{ ...row, assignment: wanted }] });
     const token = api.state?.policy.editToken ?? '';
@@ -489,4 +487,26 @@ it('replays the draft on the selected machine using its portable revision', asyn
     ...replay,
   });
   expect(permissions).toHaveBeenCalledExactlyOnceWith({ op: 'replay', draft, baseRev: 'rules-1' });
+});
+
+it('retains a remote agent’s program when it inherits the machine default', () => {
+  const { api } = harness({
+    sessionRules,
+    policy: policy('rules-1', {
+      sessions: {
+        one: {
+          profileId: 'worker',
+          sourcePoint: session,
+          inheritedPoint: { kind: 'default' },
+          inheritedProfileId: 'worker',
+          launchedCli: 'claude',
+          profileName: 'Worker',
+          exceptions: 0,
+          source: 'session',
+          label: null,
+        },
+      },
+    }),
+  });
+  expect(api.state?.policy.sessions.one?.launchedCli).toBe('claude');
 });

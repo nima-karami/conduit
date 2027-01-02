@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { ConfigOp } from '../../workspace/contracts/machine-config';
 import { DEFAULT_SETTINGS } from '../../workspace/settings';
 import { installBrowserShell } from '../bridge';
+import { createFakeMachineCalls } from '../dashboard/machines/machine-calls.fake';
 import { demoDirectory } from '../dashboard/network.fake';
 import { createBrowserNotifications } from '../host/browser-host';
 import { browserSettings } from '../host/browser-settings';
@@ -16,7 +17,7 @@ import { createSignedOutNetwork } from '../shell/signed-out-network';
 import { SettingsProvider } from './settings';
 import { SettingsPage } from './settings-page';
 
-const { rows, old, desktop, files, restoration } = vi.hoisted(() => ({
+const { rows, old, desktop, files, restoration, route } = vi.hoisted(() => ({
   restoration: { local: true, remote: true },
   desktop: { current: true },
   files: {
@@ -26,8 +27,10 @@ const { rows, old, desktop, files, restoration } = vi.hoisted(() => ({
   },
   rows: [] as { id: string; name: string; online?: boolean }[],
   old: { current: false },
+  route: { refusesSettings: false },
 }));
 const go = vi.fn();
+let machineCalls: ReturnType<typeof createFakeMachineCalls>;
 vi.mock('../bridge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../bridge')>()),
   get initialSettings() {
@@ -38,6 +41,10 @@ vi.mock('../bridge', async (importOriginal) => ({
   },
   readLogTail: () => Promise.resolve({ off: true, tail: '' }),
   callsOn: (machine: string | null) => ({
+    get machine() {
+      return machineCalls.on(machine);
+    },
+    lsp: async () => ({ trusted: [], prompt: null }),
     permissions: async () => ({
       ok: true,
       result: { op: 'native', rev: 'n1', sessions: {}, impact: null },
@@ -57,6 +64,8 @@ vi.mock('../bridge', async (importOriginal) => ({
         return { ok: true, result: { op: 'file', file: 'agents', rev: 'two', text: request.text } };
       if (op === 'settings.get' && old.current)
         return { ok: false, error: 'peer_incompatible', message: 'Update needed' };
+      if (op === 'settings.get' && machine && route.refusesSettings)
+        return { ok: false, error: 'peer_unreachable', message: 'The machine is offline' };
       if (op === 'settings.get')
         return {
           ok: true,
@@ -72,6 +81,13 @@ vi.mock('../bridge', async (importOriginal) => ({
     },
   }),
 }));
+
+beforeEach(() => {
+  machineCalls = createFakeMachineCalls({
+    here: { name: 'Local desk' },
+    laptop: { name: 'Laptop' },
+  });
+});
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -89,6 +105,7 @@ afterEach(async () => {
   const current = root;
   root = null;
   if (current) await act(async () => current.unmount());
+  vi.useRealTimers();
   document.body.innerHTML = '';
   rows.length = 0;
   go.mockReset();
@@ -99,6 +116,7 @@ afterEach(async () => {
   files.saving = null;
   restoration.local = true;
   restoration.remote = true;
+  route.refusesSettings = false;
 });
 
 async function mount(
@@ -154,7 +172,7 @@ const back = () =>
 
 const button = (name: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-    (item) => item.textContent === name,
+    (item) => item.textContent?.trim() === name,
   );
 
 const picker = () => document.querySelector<HTMLButtonElement>('[aria-label="Settings machine"]');
@@ -180,7 +198,7 @@ describe('SettingsPage shell', () => {
         [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((control) => {
           const labelId = control.getAttribute('aria-labelledby');
           const label = labelId ? document.getElementById(labelId)?.textContent : control.ariaLabel;
-          return label === 'Relaunch unfinished sessions on startup';
+          return label === 'Relaunch unfinished agents';
         });
       await mount(() => {}, [], undefined, false, true);
       await act(async () => button('Machine')?.click());
@@ -258,14 +276,14 @@ describe('SettingsPage shell', () => {
     await mount(() => {}, ['defaultAgentId']);
     await act(async () => button('Machine')?.click());
     expect(
-      document.querySelector<HTMLButtonElement>('[aria-label="Default terminal"]')?.disabled,
+      document.querySelector<HTMLButtonElement>('[aria-label="New agents use"]')?.disabled,
     ).toBe(true);
     expect(document.body.textContent).toContain(
       'Conduit’s background server is older. Restart it to change this.',
     );
     await mount(() => {}, []);
     expect(
-      document.querySelector<HTMLButtonElement>('[aria-label="Default terminal"]')?.disabled,
+      document.querySelector<HTMLButtonElement>('[aria-label="New agents use"]')?.disabled,
     ).toBe(false);
   });
 
@@ -302,13 +320,12 @@ describe('SettingsPage shell', () => {
     expect(document.body.textContent).toContain('Reset all');
   });
 
-  it('says what Reset all keeps, and can’t confirm it once Conduit’s server is away', async () => {
+  it('asks again before resetting and disables reset if the server disconnects', async () => {
     await mount(() => {});
-    expect(document.body.textContent).toContain('Keeps agent permissions and this computer’s name');
     await act(async () => button('Reset all')?.click());
-    expect(button('Click again to confirm')?.disabled).toBe(false);
+    expect(button('Reset all settings?')?.disabled).toBe(false);
     await mount(() => {}, undefined, undefined, undefined, false);
-    expect(button('Click again to confirm')?.disabled).toBe(true);
+    expect(button('Reset all settings?')?.disabled).toBe(true);
   });
 
   it('a link to a machine that isn’t there never opens this computer’s page', async () => {
@@ -325,9 +342,10 @@ describe('SettingsPage shell', () => {
     await chooseLaptop();
     const tab = (name: string) =>
       [...document.querySelectorAll<HTMLButtonElement>('.settings__navitem')].find(
-        (item) => item.textContent === name,
+        (item) => item.textContent?.trim() === name,
       );
     await act(async () => tab('Agents')?.click());
+    await act(async () => button('agents.json')?.click());
     const editor = document.querySelector<HTMLTextAreaElement>('textarea');
     if (!editor) throw new Error('Expected the agents.json editor');
     await act(async () => {
@@ -356,35 +374,32 @@ describe('SettingsPage shell', () => {
     expect(heading()).toBe('General');
   });
 
-  it('keeps what was typed when the machine goes away and comes back', async () => {
-    rows.push({ id: 'laptop', name: 'Laptop' });
-    const close = vi.fn();
-    await mount(close);
+  it('keeps the machine controls visible and inert while offline, then reloads', async () => {
+    vi.useFakeTimers();
+    rows.push({ id: 'laptop', name: 'Laptop', online: true });
+    await mount(() => {});
     await chooseLaptop();
-    const name = () => document.querySelector<HTMLInputElement>('[aria-label="Machine name"]');
-    const input = name();
-    if (!input) throw new Error('Expected the machine name input');
-    await act(async () => {
-      input.focus();
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
-        input,
-        'Work laptop',
-      );
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    rows.length = 0;
-    await mount(close);
-    expect(document.activeElement?.textContent).toBe('Laptop');
-    await act(async () => back()?.click());
-    expect(close).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
-      'Discard unsaved changes?',
-    );
-    await act(async () => button('Cancel')?.click());
-    rows.push({ id: 'laptop', name: 'Laptop' });
-    await mount(close);
-    expect(name()?.value).toBe('Work laptop');
-    expect(name()?.closest('[hidden]')).toBeNull();
+    expect(document.querySelector('[data-setting="Sessions come back"]')).not.toBeNull();
+    rows[0].online = false;
+    await mount(() => {});
+    expect(document.querySelector('.machine-settings__body')?.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('.machine-settings__offline')?.textContent).toBe('Offline');
+    rows[0].online = true;
+    route.refusesSettings = true;
+    machineCalls.refuse.add('settings');
+    await mount(() => {});
+    expect(document.querySelector('.machine-settings__body')?.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('[data-setting="Sessions come back"]')).not.toBeNull();
+    route.refusesSettings = false;
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(document.querySelector('.machine-settings__body')?.hasAttribute('inert')).toBe(false);
+    const name = document.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+    expect(name?.value).toBe('Laptop');
+    machineCalls.set('laptop', { name: 'Renamed while offline' });
+    machineCalls.refuse.delete('settings');
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(name?.value).toBe('Renamed while offline');
+    expect(name?.readOnly).toBe(false);
   });
 
   it('keeps an edited machine file when the machine goes away and comes back', async () => {
@@ -396,7 +411,9 @@ describe('SettingsPage shell', () => {
         .find((item) => item.textContent === 'Agents')
         ?.click(),
     );
+    await act(async () => button('agents.json')?.click());
     const editor = () => document.querySelector('textarea');
+    expect(editor()).not.toBeNull();
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
         editor(),
@@ -421,11 +438,12 @@ describe('SettingsPage shell', () => {
       });
       await mount(close);
       await act(async () => button('Agents')?.click());
+      await act(async () => button('agents.json')?.click());
       const editor = document.querySelector('textarea');
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
           editor,
-          'edited',
+          '[{"id":"mine","command":"mine"}]',
         );
         editor?.dispatchEvent(new Event('input', { bubbles: true }));
       });
@@ -466,35 +484,50 @@ describe('SettingsPage shell', () => {
     });
   });
 
-  it.each(['Escape', 'Back'])(
-    'protects the machine name draft when leaving through %s',
-    async (method) => {
-      rows.push({ id: 'laptop', name: 'Laptop' });
-      const close = vi.fn();
-      await mount(close);
-      await chooseLaptop();
-      const input = document.querySelector<HTMLInputElement>('[aria-label="Machine name"]');
-      if (!input) throw new Error('Expected the machine name input');
+  it('saves a machine name with Enter and restores it on Escape', async () => {
+    const close = vi.fn();
+    await mount(close);
+    await act(async () => button('Machine')?.click());
+    const input = document.querySelector<HTMLInputElement>('[aria-label="Name"]');
+    if (!input) throw new Error('Expected machine name');
+    const inputName = async (value: string, key: string) => {
       await act(async () => {
-        input.focus();
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
           input,
-          'Work laptop',
+          value,
         );
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
       await act(async () => {
-        if (method === 'Back') back()?.click();
-        else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
       });
-      expect(close).not.toHaveBeenCalled();
-      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
-        'Discard unsaved changes?',
-      );
-      await act(async () => button('Cancel')?.click());
-      expect(input.value).toBe('Work laptop');
-    },
-  );
+    };
+    await inputName('Discarded', 'Escape');
+    expect(input.value).toBe('Local desk');
+    expect(close).not.toHaveBeenCalled();
+    await inputName('Studio', 'Enter');
+    expect(input.value).toBe('Studio');
+    expect(machineCalls.asked).toContainEqual([null, 'change', { set: 'name', to: 'Studio' }]);
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('asks before turning off remote access on this computer', async () => {
+    await mount(() => {});
+    await act(async () => button('Machine')?.click());
+    const toggle = document.querySelector<HTMLButtonElement>(
+      '[data-setting="Remote access"] button',
+    );
+    await act(async () => toggle?.click());
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      'Turn off remote access?',
+    );
+    expect(machineCalls.asked.some(([, action]) => action === 'change')).toBe(false);
+    await act(async () => button('Turn off')?.click());
+    expect(machineCalls.asked).toContainEqual([null, 'change', { set: 'remoteAccess', to: false }]);
+  });
 
   it('a machine with an older Conduit is updated from its own page', async () => {
     rows.push({ id: 'laptop', name: 'Laptop' });
@@ -538,7 +571,7 @@ it('opens Permissions at Agents for the machine supplied by the Permissions butt
 });
 
 describe('what belongs to the computer itself', () => {
-  const FROM_THE_OS = 'Ask how to open files and folders from the OS';
+  const FROM_THE_OS = 'Ask where to open files from';
   const open = async (tab: string) => {
     const button = [...document.querySelectorAll('button')].find((one) => one.textContent === tab);
     await act(async () => button?.click());
@@ -549,10 +582,10 @@ describe('what belongs to the computer itself', () => {
     await mount(() => {});
     expect(document.body.textContent?.includes(FROM_THE_OS)).toBe(inDesktop);
     await open('Appearance');
-    expect(document.body.textContent).toContain('Reduce motion');
+    expect(document.body.textContent).toContain('Animations');
     await open('About');
-    expect(document.body.textContent?.includes('Copy diagnostics')).toBe(inDesktop);
-    expect(document.body.textContent?.includes('Recent log')).toBe(inDesktop);
+    expect(document.body.textContent?.includes('Diagnostics')).toBe(inDesktop);
+    expect(document.body.textContent?.includes('Recent log')).toBe(false);
     expect(document.body.textContent).toContain('Updates');
   });
 });
@@ -582,23 +615,27 @@ async function typeInFile(value: string) {
 it('edits agents.json on this computer', async () => {
   await mount(() => {});
   await navigate('Agents');
+  await act(async () => button('agents.json')?.click());
   expect(document.querySelector('textarea')?.disabled).toBe(false);
   await typeInFile('{"mine":1}');
   await act(async () => button('Save')?.click());
-  expect(files.on).toEqual([
-    [null, { op: 'file.get', file: 'agents' }],
-    [null, { op: 'file.get', file: 'limits' }],
-    [null, { op: 'file.set', file: 'agents', baseRev: 'one', text: '{"mine":1}' }],
+  expect(files.on).toEqual([[null, { op: 'file.get', file: 'agents' }]]);
+  expect(document.body.textContent).toContain('must contain a JSON list');
+  await typeInFile('[{"id":"mine","command":"mine"}]');
+  await act(async () => button('Save')?.click());
+  expect(files.on).toContainEqual([
+    null,
+    { op: 'file.set', file: 'agents', baseRev: 'one', text: '[{"id":"mine","command":"mine"}]' },
   ]);
-  expect(button('Add')).toBeDefined();
-  expect(files.on).toContainEqual([null, { op: 'file.get', file: 'limits' }]);
+  expect(button('Saved')).toBeDefined();
 });
 
 it('a stale save on this computer shows the conflict', async () => {
   files.stale = true;
   await mount(() => {});
   await navigate('Agents');
-  const editor = await typeInFile('{"mine":2}');
+  await act(async () => button('agents.json')?.click());
+  const editor = await typeInFile('[{"id":"mine","command":"mine"}]');
   await act(async () => button('Save')?.click());
   const conflict = document.querySelector('.settings-conflict');
   expect(conflict?.querySelector('[role="status"]')?.textContent).toBe('Changed');
@@ -666,13 +703,13 @@ describe('browser notification switch', () => {
 
   const row = () =>
     [...document.querySelectorAll('.set')].find((element) =>
-      element.textContent?.includes('OS notifications when a background session finishes'),
+      element.textContent?.includes('Notify me when an agent finishes or needs me'),
     );
   const toggle = () => row()?.querySelector<HTMLButtonElement>('[role="switch"]');
   const status = () => row()?.querySelector('[role="status"]')?.textContent;
   const reset = async () => {
     await act(async () => button('Reset all')?.click());
-    await act(async () => button('Click again to confirm')?.click());
+    await act(async () => button('Reset all settings?')?.click());
   };
 
   it('announces the blocked state and clears it when permission is granted', async () => {

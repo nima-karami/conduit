@@ -22,11 +22,7 @@ import type {
 // docs/runs/2026-11-01-three-process-design/main-ts-ownership.md.
 
 import type { LauncherDTO } from '../agents/launchers';
-import type {
-  McpInstallRequest,
-  McpInstallResult,
-  McpInstallStatus,
-} from '../conduit-mcp/install-types';
+import type { McpInstallStatus } from '../conduit-mcp/install-types';
 import type { RequestKind } from '../conduit-mcp/request-types';
 import type { SetupPlan, SetupResult, SetupStatus } from '../conduit-mcp/setup-types';
 import type { McpUiState } from '../conduit-mcp/ui-types';
@@ -250,7 +246,6 @@ export const SERVER_SETTINGS_KEYS = [
   'trackCwd',
   'networkBindHost',
   'networkPort',
-  'networkSelfName',
   'defaultAgentId',
 ] as const satisfies readonly (keyof AppSettings)[];
 export type ServerSettings = Pick<AppSettings, (typeof SERVER_SETTINGS_KEYS)[number]>;
@@ -600,7 +595,6 @@ export interface ServerMethods extends ConversationRecoveryMethods, LocalNetwork
   'mcp.setupStatus': { params: Record<string, never>; result: SetupStatus };
   'mcp.setupPlan': { params: { request: unknown }; result: SetupPlan };
   'mcp.setupApply': { params: { id: unknown }; result: SetupResult[] };
-  'mcp.installAct': { params: { request: McpInstallRequest }; result: McpInstallResult };
 
   // ── Workbench ──
   /** One connection carries all of the app's windows; `client` is the one that asks. */

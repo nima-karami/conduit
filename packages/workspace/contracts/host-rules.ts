@@ -365,7 +365,6 @@ const hostRules = {
     fields: { point: 'nested' },
   },
   'mcp:saveProfile': { owner: 'engine', action: 'machine.settings', on: 'machine', fields: {} },
-  'mcp:deleteProfile': { owner: 'engine', action: 'machine.settings', on: 'machine', fields: {} },
   'mcp:reviewLocalPolicy': {
     owner: 'engine',
     action: 'machine.settings',

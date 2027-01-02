@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -78,7 +78,7 @@ it('lets the rows stand after a load nobody saw, or where motion is reduced', as
   await pass(100);
   await show();
   expect(pouring('a')).toBe(0);
-  setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+  setMotionSettings({ animations: false });
   await show('a');
   await pass(600);
   await show();

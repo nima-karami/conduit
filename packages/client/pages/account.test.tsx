@@ -71,7 +71,12 @@ const named = (name: string, within: ParentNode = document) =>
   [...within.querySelectorAll<HTMLElement>('button, a')].find(
     (e) => (e.getAttribute('aria-label') ?? e.textContent) === name,
   );
-const press = (name: string, within?: ParentNode) => act(async () => named(name, within)?.click());
+const press = (name: string, within?: ParentNode) =>
+  act(async () => {
+    const action = named(name, within);
+    if (!action) throw new Error(`Missing account action: ${name}`);
+    action.click();
+  });
 const dialog = () => document.querySelector<HTMLElement>('[role=alertdialog]') as HTMLElement;
 const alert = () =>
   [...document.querySelectorAll('[role=alert]')].map((e) => e.textContent).join('');
@@ -97,7 +102,10 @@ describe('devices', () => {
   it('lists where the person is signed in, marks this one, and leaves machines to Machines', async () => {
     await show();
     const rows = [...host.querySelectorAll('.account__devices li')].map((row) => row.textContent);
-    expect(rows).toEqual(['ChromeThis device', 'Laptop2 hSign out']);
+    expect(rows).toEqual(['Chromenow', 'Laptop2 hSign out']);
+    expect(host.querySelector('.account__devices li[aria-current="true"]')?.textContent).toBe(
+      'Chromenow',
+    );
   });
 
   it('signs a device out only after a yes, then lists again', async () => {
@@ -132,14 +140,14 @@ describe('ways to sign in', () => {
   it('adds a passkey and lists it; stopping the prompt says nothing', async () => {
     await show();
     passkey.enroll.mockResolvedValueOnce(no('cancelled'));
-    await press('Passkey');
+    await press('Add passkey');
     expect(alert()).toBe('');
     passkey.enroll.mockResolvedValueOnce(ok(undefined));
     answers['GET account'] = ok({
       ...account,
       passkeys: [...account.passkeys, { id: 'p', name: 'iPhone', addedAt: 0 }],
     });
-    await press('Passkey');
+    await press('Add passkey');
     expect(named('Remove passkey iPhone')).toBeDefined();
   });
 
@@ -164,14 +172,14 @@ describe('ways to sign in', () => {
   it('says when this device has a passkey already', async () => {
     await show();
     passkey.enroll.mockResolvedValue(no('conflict'));
-    await press('Passkey');
+    await press('Add passkey');
     expect(alert()).toBe('This device already has a passkey for your account.');
   });
 
   it('asks before leaving the page for a fresh sign-in', async () => {
     await show();
     passkey.enroll.mockResolvedValue(no('sign_in_again'));
-    await press('Passkey');
+    await press('Add passkey');
     expect(passkey.signInAgain).not.toHaveBeenCalled();
     passkey.signInAgain.mockResolvedValue(ok(undefined));
     await press('Sign in', dialog());
@@ -203,7 +211,7 @@ describe('ways to sign in', () => {
   it('Desktop offers nothing that only a browser can do', async () => {
     passkey.canUsePasskeys.mockReturnValue(false);
     await show();
-    for (const name of ['Passkey', 'Remove passkey Mac', 'Connect Google'])
+    for (const name of ['Add passkey', 'Remove passkey Mac', 'Connect Google'])
       expect(named(name), name).toBeUndefined();
   });
 });
@@ -215,7 +223,7 @@ describe('delete account', () => {
 
   it('says what is lost, asks for the passkey, and leaves', async () => {
     await show();
-    await press('Delete account…');
+    await press('Delete account');
     expect(dialog().textContent).toContain(
       'Alex’s network and its Library are deleted. Agents keep running on your machines.',
     );
@@ -232,7 +240,7 @@ describe('delete account', () => {
   it('without a passkey on the account, deletes on the press', async () => {
     answers['POST account/delete-options'] = ok(null);
     await show();
-    await press('Delete account…');
+    await press('Delete account');
     await press('Delete', dialog());
     expect(passkey.assert).not.toHaveBeenCalled();
     expect(calls.at(-1)).toEqual(['DELETE account', { body: {} }]);
@@ -244,7 +252,7 @@ describe('delete account', () => {
       owned: [...account.owned, { id: id(8), name: 'Studio', members: 3 }],
     });
     await show();
-    await press('Delete account…');
+    await press('Delete account');
     expect(dialog().textContent).toContain('Studio');
     expect(dialog().textContent).not.toContain('are deleted');
     expect(named('Delete', dialog())).toBeUndefined();
@@ -267,7 +275,7 @@ it('an older answer that comes late doesn’t bring a removed device back', asyn
   answers['GET account'] = new Promise((resolve) => {
     late = resolve;
   });
-  await press('Passkey');
+  await press('Add passkey');
   answers['GET account'] = ok({ ...account, devices: account.devices.slice(0, 1) });
   await press('Sign out Laptop');
   await press('Sign out', dialog());

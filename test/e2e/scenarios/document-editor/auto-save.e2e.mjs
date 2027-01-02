@@ -36,7 +36,7 @@ const conflictMarker = (page) =>
   page.locator('.tab__conflict[aria-label="Changed on disk — auto-save paused"]');
 
 async function phaseAfterDelay({ app, page, root, log }) {
-  await setMode(page, 'afterDelay', 500);
+  await setMode(page, 'afterDelay');
   await openFile(page, 'ad.ts');
   await page.locator('.viewer__monaco .monaco-editor').first().click();
   await page.keyboard.press('Control+Home');
@@ -52,7 +52,7 @@ async function phaseAfterDelay({ app, page, root, log }) {
       await page.clock.runFor(100);
       await page.keyboard.type(key);
     }
-    await page.clock.runFor(499);
+    await page.clock.runFor(999);
     assert(disk(root, 'ad.ts') === 'one\n', 'No save before the final debounce expires');
     await page.clock.runFor(1);
   } finally {
@@ -161,7 +161,7 @@ const cursorIn = (page, name) =>
 
 async function phaseReseedKeepsView({ app, page, root, log }) {
   await spyBlame(app);
-  await setMode(page, 'afterDelay', 300);
+  await setMode(page, 'afterDelay');
   await openFile(page, 'rv.ts');
   await page.locator('.viewer__monaco .monaco-editor').first().click();
   await page.keyboard.press('Control+Home');
@@ -201,7 +201,7 @@ async function phaseWindowChange({ log }) {
 }
 
 async function phaseExternalChange({ app, page, root, log, shot }) {
-  await setMode(page, 'afterDelay', 500);
+  await setMode(page, 'afterDelay');
   await openFile(page, 'ex.ts');
   await typeAtStart(page, 'mine');
   writeFileSync(join(root, 'ex.ts'), 'theirs\n');
@@ -237,7 +237,7 @@ async function phaseExternalChange({ app, page, root, log, shot }) {
 
 async function phaseFailedSave({ app, page, root, log }) {
   const file = join(root, 'ro.ts');
-  await setMode(page, 'afterDelay', 300);
+  await setMode(page, 'afterDelay');
   await openFile(page, 'ro.ts');
   chmodSync(file, 0o444);
   try {

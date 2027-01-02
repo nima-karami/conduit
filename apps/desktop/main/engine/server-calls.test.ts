@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WebviewToHost } from '../../../../packages/workspace/protocol';
 import {
   createServerCalls,
-  installDownResult,
   installDownStatus,
   serverDownReply,
   waitForServerSnapshot,
@@ -117,11 +116,6 @@ describe('server-down typed replies', () => {
     expect(status.clis.every((s) => s.user.state === 'error' && s.user.errorCode === kind)).toBe(
       true,
     );
-    expect(installDownResult({ cli: 'codex', scope: 'user', action: 'install' }, error)).toEqual({
-      ok: false,
-      status: status.clis[1],
-      errorCode: kind,
-    });
   });
 });
 

@@ -76,12 +76,17 @@ try {
           });
           assert(above <= bar.y, JSON.stringify({ above, bar }));
 
-          phase('Settings on a phone: the section list, then one section, each filling the screen');
+          phase('Settings on a phone: one level at a time below the app bar');
           await tap(page, page.locator('button.account'));
           await tap(page, page.getByRole('menuitem', { name: 'Settings', exact: true }));
           const settings = page.getByRole('region', { name: 'Settings', exact: true });
           await settings.waitFor();
-          assert.deepEqual(await settings.boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
+          const settingsBar = page.locator('.topbar[data-settings-phone]');
+          await settingsBar.getByText('Conduit', { exact: true }).waitFor();
+          await settingsBar.locator('button.account').waitFor();
+          await settingsBar.locator('.needs-bell').waitFor();
+          assert.deepEqual(await settingsBar.boundingBox(), { x: 0, y: 0, width: 390, height: 44 });
+          assert.deepEqual(await settings.boundingBox(), { x: 0, y: 44, width: 390, height: 800 });
           const sections = page.locator('.settings__nav');
           const pane = page.locator('.settings__pane');
           await pane.waitFor({ state: 'hidden' });

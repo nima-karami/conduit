@@ -1,0 +1,49 @@
+.agent-setup-secondary {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+
+.agents-edit-file__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text-dim);
+  font: 500 calc(12.5px * var(--font-scale)) var(--font-mono);
+}
+
+.agents-edit-file__link:enabled:hover {
+  color: var(--text);
+}
+
+.agents-file .settings__head {
+  gap: 8px;
+}
+
+.settings-page[data-agents-file] .settings__main > .settings__head {
+  display: none;
+}
+
+.settings-page[data-agents-file] .settings__pane {
+  padding: 0;
+}
+
+.agents-file .config-file-editor {
+  padding: var(--density-settings-pane-pad);
+  margin: 0;
+}
+
+.agents-file .config-file-editor__actions {
+  justify-content: space-between;
+}
+
+.agents-file .config-file-editor textarea {
+  min-height: clamp(220px, 65vh, 560px);
+  background: var(--term-bg);
+  padding: 12px 14px;
+}

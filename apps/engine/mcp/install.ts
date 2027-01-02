@@ -1,8 +1,4 @@
-import {
-  AGENT_CLIS,
-  coerceInstallRequest,
-  type McpInstallResult,
-} from '@conduit/workspace/conduit-mcp/install-types';
+import { AGENT_CLIS } from '@conduit/workspace/conduit-mcp/install-types';
 import type { ConduitMcpHostDeps } from '../conduit-mcp/host';
 import {
   createMcpInstall,
@@ -10,7 +6,6 @@ import {
   type McpInstallDeps,
   migrateGateOnce,
 } from '../conduit-mcp/install/install';
-import { RpcFault } from '../transport/pipe';
 import { createAgentSetup } from './setup';
 
 /** An exe + shim pair a previous build wrote into CLI entries. */
@@ -60,11 +55,6 @@ export function createServerInstall(
     prepareProject: current.prepareProject,
     status: current.status,
     userState: current.userState,
-    act(request: unknown): McpInstallResult {
-      const req = coerceInstallRequest(request);
-      if (!req) throw new RpcFault('invalid', 'invalid mcp install request');
-      return current.act(req);
-    },
     /** The packaged startup pass, as main.ts runs it today, after the migration. */
     startup(opts: { previous: readonly PreviousShim[]; gateMigrated: boolean }) {
       const migrated = migrate(opts.previous);

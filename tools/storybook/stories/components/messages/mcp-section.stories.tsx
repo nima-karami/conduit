@@ -48,7 +48,10 @@ export const NotSaved: Story = {
   args: {
     tab: 'grants',
     machineName: workshop.name,
-    mcp: workshopMcp({ saveError: 'Some rules are not saved yet.' }),
+    mcp: {
+      ...workshopMcp({ batchEdits: true, saveError: 'Some rules are not saved yet.' }),
+      retryPolicy: fn(async () => null),
+    },
   },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Retry saving' }));

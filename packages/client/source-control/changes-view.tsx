@@ -24,7 +24,6 @@ import { useSlidingFill } from '../motion/sliding-fill';
 import { type Group, useUnfolding } from '../motion/unfolding';
 import { relativeTime } from '../relative-time';
 import type { ReviewScope } from '../review/review-scope';
-import { useSettings } from '../settings/settings';
 import { inHead } from '../shell/in-head';
 import { highlightedChange, highlightId } from './change-highlight';
 import { type BulkScope, buildBulkMenuItems, rowActionsFor } from './changes-actions';
@@ -143,7 +142,6 @@ function ChangeRow({
   onChangeContextMenu: ChangesViewProps['onChangeContextMenu'];
   onRepoContext: ChangesViewProps['onRepoContext'];
 }) {
-  const { settings } = useSettings();
   const parts = change.path.split('/');
   const file = parts.pop() ?? change.path;
   const dir = parts.join('/');
@@ -174,7 +172,7 @@ function ChangeRow({
         liftGhost(e, e.currentTarget);
       }}
     >
-      <FileTypeIcon name={file} pack={settings.iconPack} className="change__icon" />
+      <FileTypeIcon name={file} className="change__icon" />
       <span className={`change__path${named ? ' change__path--named' : ''}`}>
         {dir && <span className="change__dir">{dir}/</span>}
         <span className="change__file">{file}</span>

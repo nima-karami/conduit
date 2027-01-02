@@ -14,6 +14,8 @@ export function useSettingsMachines(): MachineRef[] {
               {
                 machineId: machine.id,
                 name: machine.name,
+                remoteAccess: machine.remoteAccess,
+                version: machine.version,
                 state: machine.online && machine.remoteAccess ? ('up' as const) : ('down' as const),
               },
             ]

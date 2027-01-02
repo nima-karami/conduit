@@ -1,19 +1,35 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent } from 'storybook/test';
-import { ShortcutsTab } from '../../../../../packages/client/settings/shortcuts-tab';
+import {
+  ShortcutsTab,
+  useShortcutSettings,
+} from '../../../../../packages/client/settings/shortcuts-tab';
 import { DEFAULT_SETTINGS } from '../../../../../packages/workspace/settings';
+
+function Shortcuts(props: Omit<Parameters<typeof useShortcutSettings>[0], 'showing'>) {
+  const shortcuts = useShortcutSettings({ ...props, showing: true });
+  return (
+    <>
+      <ShortcutsTab {...shortcuts} />
+      {shortcuts.overlay}
+    </>
+  );
+}
 
 const meta = {
   title: 'Components/Shell/Shortcuts tab',
   component: ShortcutsTab,
-  args: { settings: DEFAULT_SETTINGS, update: fn() },
+  args: { rows: [], reset: fn(), overlay: <></> },
+  render: (_, { parameters }) => (
+    <Shortcuts settings={parameters.settings ?? DEFAULT_SETTINGS} update={fn()} />
+  ),
 } satisfies Meta<typeof ShortcutsTab>;
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 export const Defaults: Story = {};
 export const CustomBinding: Story = {
-  args: { settings: { ...DEFAULT_SETTINGS, shortcuts: { openCommands: 'Mod+Alt+P' } } },
+  parameters: { settings: { ...DEFAULT_SETTINGS, shortcuts: { openCommands: 'Mod+Alt+P' } } },
 };
 export const Recording: Story = {
   play: async ({ canvas }) => {
@@ -23,7 +39,7 @@ export const Recording: Story = {
 };
 
 export const ConflictingBindings: Story = {
-  args: {
+  parameters: {
     settings: {
       ...DEFAULT_SETTINGS,
       shortcuts: { openSearch: 'Mod+Shift+P', openCommands: 'Mod+Shift+P' },

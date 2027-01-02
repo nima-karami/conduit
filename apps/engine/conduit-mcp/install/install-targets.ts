@@ -172,11 +172,6 @@ export function permissionTarget(cli: AgentCli, t: TargetEnv): PermissionTarget 
   };
 }
 
-/** Cursor project install is out of scope (spec §6). */
-export function installableInProject(cli: AgentCli): boolean {
-  return cli !== 'cursor';
-}
-
 export function setupHookTarget(cli: AgentCli, t: TargetEnv): string | undefined {
   if (t.platform === 'win32' || (cli !== 'claude' && cli !== 'codex')) return undefined;
   const p = pathsFor(t);

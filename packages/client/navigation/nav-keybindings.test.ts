@@ -188,9 +188,9 @@ describe('findConflicts', () => {
     ).toEqual([{ kind: 'monaco', command: 'x.cmd', label: 'X' }]);
   });
 
-  it('code-viewer chords', () => {
+  it('editor shortcut chords', () => {
     expect(findConflicts('goToDefinition', { goToDefinition: 'Alt+Z' }, [])).toEqual([
-      { kind: 'codeViewer', label: 'Toggle Word Wrap' },
+      { kind: 'app', label: 'Toggle word wrap', actionId: 'toggleWordWrap', editorScoped: true },
     ]);
   });
 

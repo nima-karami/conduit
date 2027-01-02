@@ -1,13 +1,9 @@
 import type { Meta } from '@storybook/react-vite';
 import { App } from '../../../../../packages/client/app';
+import { installBrowserShell } from '../../../../../packages/client/bridge';
+import { createBrowserNotifications } from '../../../../../packages/client/host/browser-host';
 import { demoNetworkStore } from '../../../fixtures/network';
-import { machineEntry, useMachineConfigs } from '../../../fixtures/network-store';
-import {
-  benchConfig,
-  chooseSettingsMachine,
-  openSettings,
-  settingsHost,
-} from '../../../fixtures/screens-settings';
+import { openSettings, settingsHost } from '../../../fixtures/screens-settings';
 import { screenStory } from '../../../lib/screen-story';
 
 const meta = {
@@ -17,39 +13,64 @@ const meta = {
 } satisfies Meta<typeof App>;
 export default meta;
 
+const fileManager = (enabled: boolean) => {
+  let checked = enabled;
+  return settingsHost({
+    bridge: {
+      async fileManagerIntegration(next) {
+        checked = next ?? checked;
+        return { enabled: checked };
+      },
+    },
+  });
+};
+
 const general = openSettings('General');
 
-export const Populated = {
-  ...screenStory('settings-general/populated', {
-    host: settingsHost(),
-    open: [general, chooseSettingsMachine],
-    settled: '.settings-machine-page .settings-machine-input',
-  }),
-  beforeEach: useMachineConfigs(benchConfig),
-  args: {
-    network: demoNetworkStore('editor', [
-      machineEntry({ id: 'bench', owner: 'person-alex', name: 'Build bench' }),
-    ]),
-  },
-};
+export const Mac = screenStory('settings-general/mac', {
+  host: settingsHost(),
+  open: [general],
+  settled: '[data-setting="Show in menu bar"]',
+});
 
-/** With no sessions restored there are none to start again. */
-export const NothingRestored = {
-  ...Populated,
-  ...screenStory('settings-general/nothing-restored', {
-    host: settingsHost(),
-    open: [general, chooseSettingsMachine],
-    settled: '.settings-machine-page .settings-machine-input',
-  }),
-  beforeEach: useMachineConfigs((op) => {
-    const reply = benchConfig(op);
-    if (reply.ok && reply.result.op === 'settings') reply.result.values.restoreSessions = false;
-    return reply;
-  }),
-};
+export const Windows = screenStory('settings-general/windows', {
+  host: fileManager(true),
+  open: [general],
+  settled: '[data-setting="“Open in Conduit” in the right-click menu"]',
+});
+
+export const Populated = screenStory('settings-general/populated', {
+  host: fileManager(false),
+  open: [general],
+  settled: '[data-setting="“Open in Conduit” in the right-click menu"]',
+});
 
 export const Offline = screenStory('settings-general/offline', {
   host: settingsHost({ offline: true }),
-  open: [general],
-  settled: '.settings__pane .settools__hint',
+  open: [openSettings('General')],
+  settled: '[data-setting="All settings"] .set__desc',
 });
+
+export const Web = {
+  ...screenStory('settings-general/web', {
+    host: settingsHost(),
+    open: [openSettings('General')],
+    settled: '[data-setting="Auto save"]',
+  }),
+  beforeEach: () =>
+    installBrowserShell('0.87.0', {
+      notifications: createBrowserNotifications(
+        () => 'granted',
+        async () => 'granted',
+        () => {},
+      ),
+    }),
+};
+export const SignedIn = {
+  ...screenStory('settings-general/signed-in', {
+    host: settingsHost(),
+    open: [openSettings('General')],
+    settled: '[data-setting="Auto save"]',
+  }),
+  args: { network: demoNetworkStore() },
+};

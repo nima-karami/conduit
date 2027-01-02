@@ -7,7 +7,7 @@
   box-shadow: none;
 }
 
-.shell[data-phone]:not([data-phone="agents"]) > .topbar {
+.shell[data-phone]:not([data-phone="agents"]) > .topbar:not([data-settings-phone]) {
   display: none;
 }
 

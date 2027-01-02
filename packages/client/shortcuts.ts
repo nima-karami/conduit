@@ -159,6 +159,34 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
     group: 'Editor groups',
     defaultCombo: '',
   },
+  {
+    id: 'toggleWordWrap',
+    description: 'Toggle word wrap',
+    group: 'Editor',
+    defaultCombo: 'Alt+Z',
+    scope: 'editor',
+  },
+  {
+    id: 'editorZoomIn',
+    description: 'Zoom text in',
+    group: 'Editor',
+    defaultCombo: 'Mod+=',
+    scope: 'editor',
+  },
+  {
+    id: 'editorZoomOut',
+    description: 'Zoom text out',
+    group: 'Editor',
+    defaultCombo: 'Mod+-',
+    scope: 'editor',
+  },
+  {
+    id: 'editorZoomReset',
+    description: 'Reset text zoom',
+    group: 'Editor',
+    defaultCombo: 'Mod+0',
+    scope: 'editor',
+  },
   // No actionMap entry in app.tsx on purpose: Monaco owns these chords (nav-keybindings spec §2.2).
   {
     id: 'goToDefinition',
@@ -329,14 +357,21 @@ const MAC_KEYS: Readonly<Record<string, string>> = {
   Delete: '⌦',
 };
 
-/** The form macOS menus print: ⌃⌥⇧⌘ in that order, then the key, unseparated. */
-function macCombo(combo: string): string {
+export function shortcutKeycaps(combo: string, mac = isMac) {
   const parts = combo.split('+');
   const key = parts[parts.length - 1];
-  const mods = new Set(parts.slice(0, -1));
-  const glyphs = MAC_MODIFIERS.filter(([token]) => mods.has(token)).map(([, glyph]) => glyph);
-  return `${glyphs.join('')}${MAC_KEYS[key] ?? key}`;
+  const modifiers = new Set(parts.slice(0, -1));
+  const caps = mac
+    ? MAC_MODIFIERS.filter(([token]) => modifiers.has(token)).map(([id, label]) => ({ id, label }))
+    : [...modifiers].map((id) => ({ id, label: id === 'Mod' ? 'Ctrl' : id }));
+  return [...caps, { id: `key:${key}`, label: MAC_KEYS[key] ?? key }];
 }
+
+/** The form macOS menus print: ⌃⌥⇧⌘ in that order, then the key, unseparated. */
+const macCombo = (combo: string) =>
+  shortcutKeycaps(combo, true)
+    .map(({ label }) => label)
+    .join('');
 
 const joinCombo = (combo: string, separator: string): string =>
   combo

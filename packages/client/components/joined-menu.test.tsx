@@ -49,7 +49,7 @@ afterEach(async () => {
   stop();
   stop = () => {};
   document.body.replaceChildren();
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -151,7 +151,7 @@ describe('a list and its field', () => {
   });
 
   it('stand in the same shape without any motion', async () => {
-    setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+    setMotionSettings({ animations: false });
     stop = startMotion(host.appendChild(document.createElement('div')));
     await show('below');
     win.put(menu(), [100, 138, 300, 260]);

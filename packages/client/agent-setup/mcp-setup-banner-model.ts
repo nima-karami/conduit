@@ -28,7 +28,6 @@ export const BANNER_LEDGER: BannerLedger = createBannerLedger();
 export function shouldOfferBanner(i: {
   nc: McpNotConnected | undefined;
   messagingOn: boolean;
-  suggest: boolean;
   dismissed: InstallDismissals;
   otherBannerShowing: boolean;
   seen: boolean;
@@ -36,7 +35,6 @@ export function shouldOfferBanner(i: {
   return (
     !!i.nc &&
     i.messagingOn &&
-    i.suggest &&
     !i.dismissed[i.nc.cli] &&
     i.nc.install === 'not-installed' &&
     !i.otherBannerShowing &&

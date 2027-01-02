@@ -144,8 +144,6 @@ async function render(
               reviewLocalPolicy: async () => null,
               acknowledgeMigration: async () => ({ ok: true as const }),
               saveAssignment: async () => ({ ok: true as const }),
-              saveProfile: async () => ({ ok: true as const }),
-              deleteProfile: async () => ({ ok: true as const }),
               retryPolicy: async () => ({ ok: true as const }),
               answerPermission: async () => ({ ok: true as const }),
               answerRequest: async () => ({

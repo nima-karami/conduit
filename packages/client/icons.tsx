@@ -73,6 +73,11 @@ export const IconList = glyph(
   'list',
   <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" />,
 );
+export const IconFilter = glyph('filter', <path d="M2.5 3.5h11L9.5 8v3.5l-3 1.5V8z" />);
+export const IconSliders = glyph(
+  'sliders',
+  <path d="M3 5h3m3 0h4M3 11h4m3 0h3M6 3.5v3M10 9.5v3" />,
+);
 export const IconRobot = glyph(
   'robot',
   <path d="M4 5.5h8a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM8 5.5V3M6.2 8.5V10M9.8 8.5V10" />,

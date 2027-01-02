@@ -6,7 +6,7 @@ const meta = {
   title: 'Primitives/FileTypeIcon',
   component: FileTypeIcon,
   parameters: { layout: 'centered' },
-  args: { name: 'navigation.ts', pack: 'colored' },
+  args: { name: 'navigation.ts' },
 } satisfies Meta<typeof FileTypeIcon>;
 
 export default meta;
@@ -28,8 +28,6 @@ const sampleFiles = [
 ];
 
 export const Colored: Story = {};
-export const Minimal: Story = { args: { pack: 'minimal' } };
-export const Hidden: Story = { args: { pack: 'none' } };
 export const LongName: Story = { args: { name: `${LONG_TEXT}.md` } };
 export const FileKinds: Story = {
   render: (args) => (

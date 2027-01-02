@@ -18,7 +18,7 @@ export const linkedMachines: MachineRef[] = [
 export const workshopSnapshot: Extract<ConfigResult, { op: 'settings' }> = {
   op: 'settings',
   rev: 'orchard-settings-1',
-  values: { ...DEFAULT_SETTINGS, trackCwd: true, networkSelfName: workshop.name },
+  values: { ...DEFAULT_SETTINGS, trackCwd: true },
 };
 
 /** The same machines in the reader's own directory, where Settings finds them. */

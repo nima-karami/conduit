@@ -131,6 +131,7 @@ function harness(
       nativeLaunchOf: () => null,
     } as McpHostDeps['sessions'],
     domain: {
+      sessionPolicyGeneration: (id: string) => (sessions.has(id) ? 0 : null),
       codexPosture: { link: () => false, get: () => null },
       bracketedPaste: () => false,
       limitRules: () => compileLimitRules(DEFAULT_LIMIT_RULES),

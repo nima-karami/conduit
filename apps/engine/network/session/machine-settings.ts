@@ -124,6 +124,7 @@ export function createMachineSettings(o: Options) {
   }
   return {
     read: () => ({ ...value }),
+    agentName: () => value.name || o.name,
     call,
     handle(method: string, params: unknown) {
       if (method === 'machine.settings')

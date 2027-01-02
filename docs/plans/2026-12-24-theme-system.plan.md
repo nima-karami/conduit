@@ -1,5 +1,7 @@
 # Theme system and the Liquid Night theme
 
+> The [approved Settings plan](2026-12-29-settings.plan.md#decided-on-2027-01-01) sets the current appearance choices and replaces the motion options with one Animations switch.
+
 Tier: FULL. Owner, 2026-12-24: implement the Liquid Night prototype in the app; other themes may
 change if that is hard; "IDEALLY, we should have a ROBUST solution to be able to create very
 creative themes".

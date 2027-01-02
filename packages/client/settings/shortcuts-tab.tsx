@@ -16,7 +16,70 @@ import {
   isMac,
   SHORTCUT_ACTIONS,
   type ShortcutAction,
+  shortcutKeycaps,
 } from '../shortcuts';
+import { SettingTitle } from './rows';
+import type { SettingGroup, SettingRow } from './setting-groups';
+import { SettingGroups } from './setting-groups';
+
+const GROUPS = [
+  [
+    'Agents',
+    [
+      'nextSession',
+      'previousSession',
+      'lastSession',
+      'newSession',
+      'newWindow',
+      'openShell',
+      'reopenLastSession',
+      'openSoonestRequest',
+    ],
+  ],
+  [
+    'Go to and layout',
+    [
+      'openSearch',
+      'openCommands',
+      'focusSessions',
+      'focusEditor',
+      'navBack',
+      'navForward',
+      'switchView',
+      'navNextTab',
+      'navPrevTab',
+      'navGoToTab',
+      'navFocusTerminal',
+      'toggleSidebar',
+      'toggleExplorer',
+      'splitEditorRight',
+      'moveTabNextGroup',
+      'moveTabPrevGroup',
+      'focusLeftGroup',
+      'focusRightGroup',
+      'openSettings',
+    ],
+  ],
+  [
+    'Editor and code',
+    [
+      'save',
+      'closeTab',
+      'reopenClosedTab',
+      'nextChange',
+      'prevChange',
+      'toggleWordWrap',
+      'toggleHtmlView',
+      'goToDefinition',
+      'goToImplementation',
+      'goToReferences',
+      'editorZoomIn',
+      'editorZoomOut',
+      'editorZoomReset',
+    ],
+  ],
+  ['Files', ['openReview', 'openGlobalSearch', 'openGitHistory', 'undo', 'redo']],
+] as const;
 
 /** Joins the overlay stack as a popover for as long as a shortcut is being recorded, so Escape
  *  cancels the recording without the Settings modal itself seeing it (spec 2026-09-07-overlay-
@@ -26,10 +89,12 @@ function RecorderEscape({ onCancel }: { onCancel: () => void }) {
   return null;
 }
 
-export function ShortcutsTab({
+export function useShortcutSettings({
   settings,
   update,
+  showing,
 }: {
+  showing: boolean;
   settings: AppSettings;
   update: (p: Partial<AppSettings>) => void;
 }) {
@@ -42,6 +107,7 @@ export function ShortcutsTab({
   // Loaded on demand so the Settings modal's module graph stays free of the Monaco adapter (and
   // monaco itself); in the app bundle it resolves at once.
   useEffect(() => {
+    if (!showing && !recording) return;
     let live = true;
     import('../monaco/monaco-nav-keybindings')
       .then((m) => {
@@ -51,7 +117,7 @@ export function ShortcutsTab({
     return () => {
       live = false;
     };
-  }, []);
+  }, [showing, recording]);
 
   const startRecording = (a: ShortcutAction) => {
     setRecording(a.id);
@@ -72,7 +138,7 @@ export function ShortcutsTab({
     const action = SHORTCUT_ACTIONS.find((a) => a.id === recording);
     if (!action) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return;
+      if (e.key === 'Escape' || e.key === 'Tab') return;
       e.preventDefault();
       e.stopPropagation();
       if (action.scope !== 'editor') {
@@ -124,81 +190,171 @@ export function ShortcutsTab({
     setAnnouncement(`${a.description} reset to ${formatCombo(a.defaultCombo)}`);
   };
 
-  const groups = [...new Set(SHORTCUT_ACTIONS.map((s) => s.group))];
-  return (
-    <div className="shortcuts">
-      {recording && <RecorderEscape onCancel={stopRecording} />}
-      <div className="sr-only" aria-live="polite">
-        {announcement}
-      </div>
-      {groups.map((g) => (
-        <div className="shortcuts__group" key={g}>
-          <div className="shortcuts__gtitle">{g}</div>
-          {SHORTCUT_ACTIONS.filter((s) => s.group === g).map((s) => {
-            const conflicts = findConflicts(s.id, overrides, monacoDefaults);
-            return (
-              <div className="shortcuts__row" key={s.id} data-setting={s.description} tabIndex={-1}>
-                <span className="shortcuts__desc">
-                  {s.description}
-                  {s.id === 'navFocusTerminal' && (
-                    <span className="shortcuts__note">
-                      Moves focus out of or back into the terminal. An exit shortcut is always
-                      required.
-                    </span>
-                  )}
-                  {s.scope !== 'editor' && conflicts.length > 0 && (
-                    <span className="shortcuts__conflict"> · conflict</span>
-                  )}
-                  {s.scope === 'editor' &&
-                    recording !== s.id &&
-                    validateEditorCombo(comboFor(s.id)) !== null && (
-                      <span className="shortcuts__conflict"> · can't be bound in the editor</span>
-                    )}
-                  {s.scope === 'editor' &&
-                    conflicts.map((c) => (
-                      <span
-                        className="shortcuts__note shortcuts__note--conflict"
-                        key={
-                          c.kind === 'monaco' ? c.command : c.kind === 'app' ? c.actionId : c.label
-                        }
-                      >
-                        {conflictNote(c)}
-                      </span>
-                    ))}
-                  {recording === s.id && refusal && (
-                    <span className="shortcuts__note shortcuts__note--refusal">{refusal}</span>
-                  )}
+  function renderKey(s: ShortcutAction) {
+    const combo = comboFor(s.id);
+    const active = recording === s.id;
+    return (
+      <span className="shortcuts__keys">
+        <button
+          type="button"
+          className={active || combo ? 'shortcuts__binding' : 'btn btn--sm'}
+          aria-label={`Record shortcut for ${s.description}`}
+          aria-description={formatCombo(combo)}
+          aria-pressed={active}
+          onBlur={() => {
+            if (recording === s.id) stopRecording();
+          }}
+          onClick={() => startRecording(s)}
+        >
+          {active ? (
+            <span className="shortcuts__keycap">Press keys…</span>
+          ) : !combo ? (
+            'Record'
+          ) : (
+            shortcutKeycaps(combo).map(({ id, label }) => (
+              <kbd key={id} className="shortcuts__keycap">
+                {label}
+              </kbd>
+            ))
+          )}
+        </button>
+        {overridden(s) && (
+          <button
+            type="button"
+            className="btn btn--sm"
+            aria-label={`Reset ${s.description} to ${formatCombo(s.defaultCombo)}`}
+            onClick={() => reset(s)}
+          >
+            Reset
+          </button>
+        )}
+      </span>
+    );
+  }
+
+  function row(s: ShortcutAction): SettingRow {
+    const conflicts = findConflicts(s.id, overrides, monacoDefaults);
+    const other = SHORTCUT_ACTIONS.find(({ id }) => id === `${s.id}Page`);
+    return {
+      name: s.description,
+      words: [
+        formatCombo(comboFor(s.id)),
+        ...(other ? [other.description, formatCombo(comboFor(other.id))] : []),
+      ],
+      whole: true,
+      control: (
+        <div className="shortcuts__row" key={s.id} data-setting={s.description} tabIndex={-1}>
+          <span className="shortcuts__desc">
+            <span className="set__title">
+              <SettingTitle title={s.description} />
+            </span>
+            {s.id === 'navFocusTerminal' && (
+              <span className="shortcuts__note">
+                Moves focus out of or back into the terminal. An exit shortcut is always required.
+              </span>
+            )}
+            {s.scope !== 'editor' && conflicts.length > 0 && (
+              <span className="shortcuts__conflict"> · conflict</span>
+            )}
+            {s.scope === 'editor' &&
+              recording !== s.id &&
+              validateEditorCombo(comboFor(s.id)) !== null && (
+                <span className="shortcuts__conflict"> · can't be bound in the editor</span>
+              )}
+            {s.scope === 'editor' &&
+              conflicts.map((c) => (
+                <span
+                  className="shortcuts__note shortcuts__note--conflict"
+                  key={c.kind === 'monaco' ? c.command : c.kind === 'app' ? c.actionId : c.label}
+                >
+                  {conflictNote(c)}
                 </span>
-                <span className="shortcuts__keys">
-                  {recording === s.id ? (
-                    <kbd className="shortcuts__recording">Press keys…</kbd>
-                  ) : (
-                    <kbd>{formatCombo(comboFor(s.id))}</kbd>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    aria-label={`Record shortcut for ${s.description}`}
-                    onClick={() => startRecording(s)}
-                  >
-                    Record
-                  </button>
-                  {overridden(s) && (
-                    <button
-                      type="button"
-                      className="btn btn--sm"
-                      aria-label={`Reset ${s.description} to ${formatCombo(s.defaultCombo)}`}
-                      onClick={() => reset(s)}
-                    >
-                      Reset
-                    </button>
-                  )}
-                </span>
-              </div>
-            );
-          })}
+              ))}
+            {recording === s.id && refusal && (
+              <span className="shortcuts__note shortcuts__note--refusal">{refusal}</span>
+            )}
+          </span>
+          <div className="shortcuts__bindings">
+            {renderKey(s)}
+            {other && renderKey(other)}
+          </div>
         </div>
-      ))}
+      ),
+    };
+  }
+
+  const actions = new Map(SHORTCUT_ACTIONS.map((action) => [action.id, action]));
+  const rows = GROUPS.map(
+    ([title, ids]): SettingGroup => ({
+      title,
+      rows: ids.flatMap((id) => {
+        const action = actions.get(id);
+        return action ? [row(action)] : [];
+      }),
+    }),
+  );
+  const listed = new Set<string>(GROUPS.flatMap(([, ids]) => [...ids]));
+  const remaining = SHORTCUT_ACTIONS.filter(
+    ({ id }) => !listed.has(id) && id !== 'navPrevTabPage' && id !== 'navNextTabPage',
+  );
+  if (remaining.length) rows.push({ title: 'More shortcuts', rows: remaining.map(row) });
+
+  return {
+    rows,
+    reset() {
+      stopRecording();
+      update({ shortcuts: {} });
+      setAnnouncement('All shortcuts reset');
+    },
+    overlay: (
+      <>
+        {recording && <RecorderEscape onCancel={stopRecording} />}
+        <div className="sr-only" aria-live="polite">
+          {announcement}
+        </div>
+      </>
+    ),
+  };
+}
+
+export function ShortcutsTab({ rows, reset }: ReturnType<typeof useShortcutSettings>) {
+  const [filter, setFilter] = useState('');
+  const [armed, setArmed] = useState(false);
+  const wanted = filter.trim().toLowerCase();
+  const filtered = rows
+    .map((group) => ({
+      ...group,
+      rows: group.rows.filter(
+        (row) =>
+          row &&
+          [row.name, ...(row.words ?? [])].some((value) => value.toLowerCase().includes(wanted)),
+      ),
+    }))
+    .filter((group) => group.rows.length !== 0);
+  return (
+    <div className="shortcuts shortcuts-page">
+      <div className="shortcuts-page__toolbar">
+        <input
+          className="ns-input"
+          aria-label="Filter shortcuts"
+          placeholder="Filter"
+          value={filter}
+          onChange={(event) => setFilter(event.currentTarget.value)}
+        />
+        <button
+          type="button"
+          className="btn btn--sm"
+          onBlur={() => setArmed(false)}
+          onClick={() => {
+            if (armed) reset();
+            setArmed(!armed);
+          }}
+        >
+          {armed ? 'Reset all shortcuts?' : 'Reset all'}
+        </button>
+      </div>
+      <SettingGroups columns={filtered.length > 0 ? [filtered] : []} />
+      {filtered.length === 0 && <p role="status">No shortcuts found</p>}
     </div>
   );
 }

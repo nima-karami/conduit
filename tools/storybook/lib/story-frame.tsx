@@ -11,10 +11,10 @@ import { displayPatch, type StoryGlobals } from './globals';
 
 function ApplyDisplay({ globals }: { globals: StoryGlobals }) {
   const { update } = useSettings();
-  const { theme, density, fontSize, reduceMotion } = globals;
+  const { theme, density, fontSize, animations } = globals;
   useLayoutEffect(() => {
-    update(displayPatch({ theme, density, fontSize, reduceMotion }));
-  }, [theme, density, fontSize, reduceMotion, update]);
+    update(displayPatch({ theme, density, fontSize, animations }));
+  }, [theme, density, fontSize, animations, update]);
   return null;
 }
 
@@ -72,5 +72,7 @@ export async function markStoryReady(signal: AbortSignal) {
 export function markStoryError(error: unknown) {
   delete document.documentElement.dataset.storyReady;
   document.documentElement.dataset.storyError =
-    error instanceof Error ? error.message : String(error);
+    error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+      ? error.message
+      : String(error);
 }

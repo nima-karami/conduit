@@ -1,17 +1,15 @@
-import type { LogLevel } from '@conduit/protocol/log-record';
 import type { AboutInfo } from '@conduit/workspace/protocol';
+import type { AppSettings } from '@conduit/workspace/settings';
 import { isPreview } from '@conduit/workspace/workbench/changelog';
-import { type RefObject, useEffect, useState } from 'react';
-import { copyDiagnostics, isDesktop, openExternal, readLogTail, revealLogs } from '../../bridge';
+import type { RefObject } from 'react';
+import { copyDiagnostics, isBrowserShell, isDesktop, openExternal, revealLogs } from '../../bridge';
 import { Segmented } from '../../components/segmented';
-import { SelectField } from '../../components/select-field';
-import { Toggle } from '../../components/toggle';
 import { IconCheck, IconDownload, IconRefreshCw } from '../../icons';
 import { IconWorking } from '../../loading/loading';
 import { RELEASES_URL, relaunchText, type UpdateStatus } from '../../release-notes/update-card';
 import { CHROME_STR } from '../../shell/chrome-strings';
-import { Section, SetGroup } from '../rows';
-import { useSettings } from '../settings';
+import { Section } from '../rows';
+import type { SettingGroup } from '../setting-groups';
 
 /* Only reached if the host never delivered `about` (the mock bridge in a browser preview).
    The real value comes from package.json's publish config — see readAboutInfo. */
@@ -40,14 +38,10 @@ function UpdatesControl({
   status,
   onCheck,
   onRelaunch,
-  onShowReleaseNotes,
-  releaseNotesBtnRef,
 }: {
   status: UpdateStatus | null;
   onCheck: () => void;
   onRelaunch: () => void;
-  onShowReleaseNotes: () => void;
-  releaseNotesBtnRef: RefObject<HTMLButtonElement | null>;
 }) {
   const s = status?.status;
   let branch: React.ReactNode;
@@ -76,14 +70,7 @@ function UpdatesControl({
       </span>
     );
   } else if (s === 'unsupported') {
-    branch = (
-      <>
-        <span className="about__updatestatus about__updatestatus--wrap" title={status?.message}>
-          {status?.message ?? CHROME_STR.update.unsupported}
-        </span>
-        <AboutLink href={RELEASES_URL}>{CHROME_STR.update.releasesPage}</AboutLink>
-      </>
-    );
+    branch = <AboutLink href={RELEASES_URL}>{CHROME_STR.update.releasesPage}</AboutLink>;
   } else {
     const checking = s === 'checking';
     branch = (
@@ -98,22 +85,8 @@ function UpdatesControl({
           <span className="about__updatestatus">{CHROME_STR.update.noPreview}</span>
         )}
         {s === 'refused' && (
-          <>
-            <span className="about__updatestatus about__updatestatus--err about__updatestatus--wrap">
-              {CHROME_STR.update.refused(status?.version)}
-            </span>
-            <AboutLink href={RELEASES_URL}>{CHROME_STR.update.releasesPage}</AboutLink>
-          </>
+          <AboutLink href={RELEASES_URL}>{CHROME_STR.update.releasesPage}</AboutLink>
         )}
-        {s === 'error' && (
-          <span
-            className="about__updatestatus about__updatestatus--err about__updatestatus--wrap"
-            title={status?.message}
-          >
-            {status?.message || CHROME_STR.update.checkFailed}
-          </span>
-        )}
-        {s === 'error' && status?.command && <code>{status.command}</code>}
         <button
           type="button"
           className="btn btn--sm"
@@ -128,18 +101,31 @@ function UpdatesControl({
     );
   }
 
+  return <div className="about__updatectl">{branch}</div>;
+}
+
+function updateDetail(status: UpdateStatus | null) {
+  let message: string;
+  switch (status?.status) {
+    case 'unsupported':
+      message = status.message ?? CHROME_STR.update.unsupported;
+      break;
+    case 'refused':
+      message = CHROME_STR.update.refused(status.version);
+      break;
+    case 'error':
+      message = status.message || CHROME_STR.update.checkFailed;
+      break;
+    default:
+      return null;
+  }
   return (
-    <div className="about__updatectl">
-      {branch}
-      <button
-        ref={releaseNotesBtnRef}
-        type="button"
-        className="btn btn--sm"
-        onClick={onShowReleaseNotes}
-      >
-        {CHROME_STR.releaseNotes.tab}
-      </button>
-    </div>
+    <>
+      <span className="about__updatestatus about__updatestatus--wrap" title={message}>
+        {message}
+      </span>
+      {status.status === 'error' && status.command && <code>{status.command}</code>}
+    </>
   );
 }
 
@@ -149,11 +135,14 @@ const GOING_BACK_URL = `${GITHUB_URL}/blob/main/docs/release/going-back.md`;
 function UpdateChannelControl({
   status,
   installed,
+  settings,
+  update,
 }: {
   status: UpdateStatus | null;
   installed?: string;
+  settings: AppSettings;
+  update(patch: Partial<AppSettings>): void;
 }) {
-  const { settings, update } = useSettings();
   const t = CHROME_STR.update;
   const channel = settings.updateChannel;
   const kept =
@@ -163,7 +152,7 @@ function UpdateChannelControl({
   return (
     <div className="about__channel">
       <Segmented
-        label={t.channel}
+        label="Versions"
         value={channel}
         options={[
           { id: 'stable', label: t.stable },
@@ -186,185 +175,184 @@ function UpdateChannelControl({
   );
 }
 
-const LOG_LEVEL_OPTIONS: { id: LogLevel; label: string }[] = [
-  { id: 'off', label: 'Off' },
-  { id: 'error', label: 'Error' },
-  { id: 'warn', label: 'Warn' },
-  { id: 'info', label: 'Info' },
-  { id: 'debug', label: 'Debug' },
-  { id: 'trace', label: 'Trace' },
-];
-
-function LoggingSection() {
-  const { settings, update } = useSettings();
-  return (
-    <SetGroup title="Logging">
-      <Section title="Enable logging" hint="A diagnostic file to hand over when reporting an issue">
-        <Toggle value={settings.logging} onChange={(v) => update({ logging: v })} />
-      </Section>
-      <Section title="Log level">
-        <SelectField
-          ariaLabel="Log level"
-          value={settings.logLevel}
-          disabled={!settings.logging}
-          options={LOG_LEVEL_OPTIONS.map((o) => ({ value: o.id, label: o.label }))}
-          onChange={(v) => update({ logLevel: v as LogLevel })}
-        />
-      </Section>
-      <Section title="Reveal logs">
-        <button type="button" className="btn" onClick={() => revealLogs()}>
-          Reveal logs
-        </button>
-      </Section>
-      <Section
-        title="Copy diagnostics"
-        hint="Recent logs and versions in one file, for a bug report"
-      >
-        <button type="button" className="btn" onClick={() => void copyDiagnostics()}>
-          Copy diagnostics
-        </button>
-      </Section>
-    </SetGroup>
-  );
+function WebUpdates({
+  status,
+  onCheck,
+  onReload,
+}: {
+  status: UpdateStatus | null;
+  onCheck(): void;
+  onReload(): void;
+}) {
+  if (status?.status === 'ready')
+    return (
+      <button className="btn btn--sm btn--primary" type="button" onClick={onReload}>
+        Reload tab
+      </button>
+    );
+  if (status?.status === 'error')
+    return (
+      <button className="btn btn--sm" type="button" onClick={onCheck}>
+        Try again
+      </button>
+    );
+  if (status?.status === 'checking') return <span role="status">Checking…</span>;
+  if (status?.status === 'up-to-date') return <span role="status">Up to date</span>;
+  return null;
 }
 
-export function About({
+export function aboutGroups({
   about,
   updateStatus,
   onCheckUpdate,
   onRelaunch,
   releaseNotesBtnRef,
   onShowReleaseNotes,
+  settings,
+  update,
+  mac,
+  desktop = isDesktop && !isBrowserShell(),
+  browser = isBrowserShell(),
 }: {
   about?: AboutInfo;
   updateStatus: UpdateStatus | null;
-  onCheckUpdate: () => void;
-  onRelaunch: () => void;
+  onCheckUpdate(): void;
+  onRelaunch(): void;
   releaseNotesBtnRef: RefObject<HTMLButtonElement | null>;
-  onShowReleaseNotes: () => void;
-}) {
-  const repoUrl = about?.repoUrl ?? GITHUB_URL;
-  return (
-    <div className="about">
-      <div className="about__hero">
-        <img className="about__logo" src="./logo.png" alt="Conduit logo" />
-        <div className="about__herotext">
-          <span className="about__name">Conduit</span>
-          <span className="about__version">
-            v{about?.version ?? '—'}
-            {about && isPreview(about.version) && (
-              <span className="about__previewlabel">{CHROME_STR.update.preview}</span>
-            )}
-          </span>
-        </div>
-      </div>
-
-      <p className="about__story">
-        Conduit is an agent-orchestration center for the agent era — orchestrate agents, review
-        their work, accept it. A code editing, viewing and reviewing home where humans own the
-        merge.
-      </p>
-
-      <div className="about__rows">
-        <div className="about__row">
-          <span className="about__rowlabel">Author</span>
-          <span className="about__rowval">{about?.author ?? 'Nima Karami'}</span>
-        </div>
-        <div className="about__row">
-          <span className="about__rowlabel">License</span>
-          <span className="about__rowval">MIT</span>
-        </div>
-        <div className="about__row">
-          <span className="about__rowlabel">Repository</span>
-          <AboutLink href={repoUrl}>{repoUrl.replace(/^https:\/\//, '')}</AboutLink>
-        </div>
-        <div className="about__row">
-          <span className="about__rowlabel">Updates</span>
-          <UpdatesControl
-            status={updateStatus}
-            onCheck={onCheckUpdate}
-            onRelaunch={onRelaunch}
-            onShowReleaseNotes={onShowReleaseNotes}
-            releaseNotesBtnRef={releaseNotesBtnRef}
-          />
-        </div>
-        {/* A browser tab has the version of the computer it shows. */}
-        {isDesktop && (
-          <div className="about__row">
-            <span className="about__rowlabel">{CHROME_STR.update.channel}</span>
-            <UpdateChannelControl status={updateStatus} installed={about?.version} />
-          </div>
-        )}
-      </div>
-
-      <div className="about__runtimes">
-        <span className="about__runtimestitle">Runtime</span>
-        <div className="about__runtimegrid">
-          <span className="about__rtlabel">Electron</span>
-          <span className="about__rtval">{about?.electronVersion ?? '—'}</span>
-          <span className="about__rtlabel">Node</span>
-          <span className="about__rtval">{about?.nodeVersion ?? '—'}</span>
-          <span className="about__rtlabel">Chromium</span>
-          <span className="about__rtval">{about?.chromeVersion ?? '—'}</span>
-        </div>
-      </div>
-
-      {isDesktop && <LoggingSection />}
-      {isDesktop && <LogTail />}
-    </div>
-  );
-}
-
-/**
- * Recent log tail (Slice B): the last lines of the active log, surfaced read-only with a Copy
- * affordance for quick bug reports. The host returns already-redacted content; when logging is
- * off it reports `off` and we show a friendly note instead of an empty block. Refetched on
- * mount (the About tab only renders when open) and via an explicit Refresh.
- */
-function LogTail() {
-  const [state, setState] = useState<{ off: boolean; tail: string } | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  const load = () => {
-    void readLogTail(100).then(setState);
-  };
-  useEffect(() => {
-    void readLogTail(100).then(setState);
-  }, []);
-
-  const copy = () => {
-    if (!state?.tail) return;
-    void navigator.clipboard.writeText(state.tail).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
-
-  return (
-    <div className="about__runtimes">
-      <div className="about__logtailhead">
-        <span className="about__runtimestitle">Recent log</span>
-        <div className="about__logtailactions">
-          <button type="button" className="btn btn--sm" onClick={load}>
-            Refresh
-          </button>
-          <button
-            type="button"
-            className="btn btn--sm"
-            onClick={copy}
-            disabled={!state || state.off || !state.tail}
-          >
-            {copied ? 'Copied' : 'Copy'}
-          </button>
-        </div>
-      </div>
-      {state?.off ? (
-        <p className="about__logtailnote" title="Turn it on in General → Logging">
-          Logging is off
-        </p>
-      ) : (
-        <pre className="about__logtail">{state?.tail || 'No recent log entries.'}</pre>
-      )}
-    </div>
-  );
+  onShowReleaseNotes(): void;
+  settings: AppSettings;
+  update(patch: Partial<AppSettings>): void;
+  mac: boolean;
+  desktop?: boolean;
+  browser?: boolean;
+}): SettingGroup[][] {
+  const runtime = [
+    about?.electronVersion && `Electron ${about.electronVersion}`,
+    about?.nodeVersion && `Node ${about.nodeVersion}`,
+    about?.chromeVersion && `Chromium ${about.chromeVersion}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return [
+    [
+      {
+        title: '',
+        rows: [
+          {
+            name: 'Conduit',
+            whole: true,
+            words: ['version'],
+            control: (
+              <div className="settings-about-version">
+                <img src="./logo.png" alt="" />
+                <strong>{browser ? 'Conduit for the web' : 'Conduit'}</strong>
+                <span className="about__version">
+                  {about?.version ?? '—'}
+                  {about && isPreview(about.version) && (
+                    <span className="about__previewlabel">{CHROME_STR.update.preview}</span>
+                  )}
+                </span>
+              </div>
+            ),
+          },
+          {
+            name: 'Updates',
+            whole: true,
+            control: (
+              <Section
+                title="Updates"
+                status={updateStatus?.status === 'ready' ? 'New version' : undefined}
+                detail={!browser && updateDetail(updateStatus)}
+                controlClassName="about__updates"
+              >
+                {browser ? (
+                  <WebUpdates status={updateStatus} onCheck={onCheckUpdate} onReload={onRelaunch} />
+                ) : (
+                  <UpdatesControl
+                    status={updateStatus}
+                    onCheck={onCheckUpdate}
+                    onRelaunch={onRelaunch}
+                  />
+                )}
+              </Section>
+            ),
+          },
+          desktop && {
+            name: 'Versions',
+            words: ['update channel', 'stable', 'preview'],
+            control: (
+              <UpdateChannelControl
+                status={updateStatus}
+                installed={about?.version}
+                settings={settings}
+                update={update}
+              />
+            ),
+          },
+          {
+            name: 'Release notes',
+            control: (
+              <button
+                className="btn btn--sm"
+                type="button"
+                ref={releaseNotesBtnRef}
+                aria-label="Release notes"
+                onClick={onShowReleaseNotes}
+              >
+                Open
+              </button>
+            ),
+          },
+          {
+            name: 'Source code',
+            words: ['license', 'repository'],
+            control: <AboutLink href={about?.repoUrl ?? GITHUB_URL}>MIT · GitHub</AboutLink>,
+          },
+          desktop &&
+            !!runtime && {
+              name: 'Runtime',
+              words: ['electron', 'node', 'chromium'],
+              control: <span className="settings-about-runtime">{runtime}</span>,
+            },
+        ],
+      },
+    ],
+    [
+      {
+        title: 'Troubleshooting',
+        rows: [
+          desktop && {
+            name: 'Logs',
+            words: ['log level', 'enable logging', 'reveal logs'],
+            control: (
+              <>
+                <Segmented
+                  label="Logs"
+                  value={settings.logging ? settings.logLevel : 'off'}
+                  options={[
+                    { id: 'off', label: 'Off' },
+                    { id: 'info', label: 'Normal' },
+                    { id: 'debug', label: 'Detailed' },
+                  ]}
+                  onChange={(logLevel) => update({ logLevel, logging: logLevel !== 'off' })}
+                />
+                <button type="button" className="btn btn--sm" onClick={revealLogs}>
+                  {mac ? 'Show in Finder' : 'Show in file manager'}
+                </button>
+              </>
+            ),
+          },
+          desktop && {
+            name: 'Diagnostics',
+            words: ['copy diagnostics'],
+            control: (
+              <button type="button" className="btn btn--sm" onClick={() => void copyDiagnostics()}>
+                Copy
+              </button>
+            ),
+          },
+        ],
+      },
+    ],
+  ];
 }

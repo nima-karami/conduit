@@ -5,7 +5,7 @@ import type { McpInstallStatus } from '../../../../../packages/workspace/conduit
 import { agentSetupStatus } from '../../../fixtures/agents';
 import { demoHome } from '../../../fixtures/base';
 
-const installPath = `${demoHome}/.mcp.json`;
+const projectFile = `${demoHome}/.mcp.json`;
 const status: McpInstallStatus = {
   clis: [
     {
@@ -13,11 +13,9 @@ const status: McpInstallStatus = {
       cli: 'claude',
       project: {
         entries: [
-          { scope: 'project', state: 'ours', path: installPath },
+          { scope: 'project', state: 'ours', path: projectFile },
           { scope: 'local', state: 'conflict', path: `${demoHome}/.claude/settings.local.json` },
         ],
-        installable: true,
-        installPath,
       },
     },
   ],
@@ -33,10 +31,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const InstalledAndConflicting: Story = {};
-export const InstallableEmpty: Story = {
+export const NoEntries: Story = {
   args: {
     status: {
-      clis: [{ ...status.clis[0], project: { entries: [], installable: true, installPath } }],
+      clis: [{ ...status.clis[0], project: { entries: [] } }],
     },
   },
 };

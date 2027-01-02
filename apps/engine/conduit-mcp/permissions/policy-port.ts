@@ -1,6 +1,9 @@
 import type {
   LocalPolicyEdit,
   LocalPolicyReviewResult,
+  PolicyBatchReview,
+  PolicyBatchSaveResult,
+  PolicyConsequence,
   PolicyEditResult,
   PolicyUiState,
 } from '@conduit/workspace/conduit-mcp/policy-types';
@@ -18,6 +21,13 @@ export interface PolicyPort {
   /** Also of a session's own rules, which are saved elsewhere. */
   review(edit: LocalPolicyEdit): Extract<LocalPolicyReviewResult, { ok: false }> | PolicyEditReview;
   save(edit: RemotePolicyEdit, nativeReview?: string): PolicyEditResult;
+  reviewBatch(edits: readonly LocalPolicyEdit[]): PolicyBatchReview;
+  saveBatch(
+    edits: readonly LocalPolicyEdit[],
+    token: string,
+    digest: string,
+    confirmed: readonly PolicyConsequence[],
+  ): PolicyBatchSaveResult;
   retry(): PolicyEditResult;
   revoke(grantId: string): PolicyEditResult;
 }
@@ -36,12 +46,15 @@ export function createPolicyPort(d: {
     | 'rev'
     | 'losesAccess'
     | 'reviewLocalPolicy'
+    | 'reviewBatch'
+    | 'saveBatch'
     | 'saveAssignment'
     | 'saveProfile'
     | 'deleteProfile'
     | 'retrySave'
     | 'revokeGrant'
   >;
+  validateBatchEntry(edit: LocalPolicyEdit): boolean;
   sessions(): AgentSession[];
   /** The agents at work now: an edit can take something from them. */
   running(): AgentSession[];
@@ -74,6 +87,16 @@ export function createPolicyPort(d: {
         case 'delete-profile':
           return followed(service.deleteProfile(edit.profileId, edit.replacement, token(), review));
       }
+    },
+    reviewBatch: (edits) =>
+      edits.every(d.validateBatchEntry)
+        ? service.reviewBatch(edits, d.running())
+        : { ok: false, error: 'invalid-value' },
+    saveBatch(edits, token, digest, confirmed) {
+      if (!edits.every(d.validateBatchEntry)) return { ok: false, error: 'invalid-value' };
+      const result = service.saveBatch(edits, token, digest, confirmed, d.running());
+      if (result.ok) d.recheck();
+      return result;
     },
     retry: () => followed(service.retrySave()),
     revoke: (id) => followed(service.revokeGrant(id)),

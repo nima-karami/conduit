@@ -117,11 +117,6 @@ export const CHROME_STR = {
   },
   releaseNotes: {
     tab: 'Release notes',
-    versions: 'Versions',
-    installed: 'Installed',
-    unpublished: 'Not published',
-    unpublishedTitle: 'This version was tagged but never shipped; its changes are in the next one.',
-    onGitHub: 'View on GitHub',
     failed: 'Couldn’t load the release notes.',
     empty: 'This build has no release notes.',
     noBody: 'No notes for this version.',

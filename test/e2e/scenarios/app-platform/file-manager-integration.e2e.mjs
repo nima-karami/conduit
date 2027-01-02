@@ -28,7 +28,7 @@ await runScenario(
   async ({ page, log }) => {
     await openAccountSettings(page);
     await page.getByRole('button', { name: 'General', exact: true }).click();
-    const control = page.getByRole('switch', { name: 'Open in Conduit from the file manager' });
+    const control = page.getByRole('switch', { name: '“Open in Conduit” in the right-click menu' });
     const off = control.and(page.getByRole('switch', { checked: false }));
     const on = control.and(page.getByRole('switch', { checked: true }));
     await off.waitFor();

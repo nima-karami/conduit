@@ -104,7 +104,7 @@ await runScenario(
       await capture(page, '09-activity-failed.png');
       throw error;
     }
-    const why = activity.getByRole('complementary', { name: 'Why was this denied?' });
+    const why = activity.getByRole('complementary', { name: 'close_session' });
     await why.waitFor();
     await why
       .getByText(/Deny exception/)
@@ -136,12 +136,18 @@ await runScenario(
     await replayOutput.waitFor({ timeout: 12_000 });
     await check.scrollIntoViewIfNeeded();
     await capture(page, '12-exception-from-event.png');
+    await settings.getByRole('button', { name: 'Stage change', exact: true }).click();
     await settings.getByRole('tab', { name: 'Activity', exact: true }).click();
-    await page
-      .getByRole('alertdialog', { name: 'Discard unsaved changes?' })
-      .getByRole('button', { name: 'Discard changes', exact: true })
-      .click();
-
+    await settings.getByRole('button', { name: 'Review', exact: true }).waitFor();
+    await settings.getByRole('button', { name: 'Filters (1)', exact: true }).click();
+    await pickOption(page, page.getByLabel('Activity filters'), 'Decision', 'Deny');
+    await settings.getByRole('button', { name: 'Filters (2)', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await page.keyboard.press('Escape');
+    if (!(await why.isVisible())) {
+      await denial.getByRole('button', { name: /^Why/ }).click();
+    }
+    await settings.getByRole('button', { name: 'Discard', exact: true }).click();
     await why.getByRole('button', { name: 'Allow this once' }).click();
     await why.getByText('The agent may retry this target once.').waitFor();
     const targetRow = page.locator(`.session[data-sessionid="${target.sessionId}"]`);
@@ -151,6 +157,8 @@ await runScenario(
     });
     assert(retry?.closed === target.sessionId, `agent retry: ${JSON.stringify(retry)}`);
     await targetRow.waitFor({ state: 'detached' });
+    await why.getByRole('button', { name: 'Close Why', exact: true }).click();
+    await why.waitFor({ state: 'hidden' });
     await activity.getByRole('cell', { name: 'allowed once', exact: true }).waitFor();
     await capture(page, '10-action-retried.png');
     assert(

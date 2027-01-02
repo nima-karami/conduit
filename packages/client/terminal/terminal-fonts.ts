@@ -1,3 +1,4 @@
+import { themeById } from '@conduit/workspace/themes';
 // Font lifecycle for terminals (spec 2026-11-02 §8, plan S4). xterm measures its cell and
 // rasterises glyphs into the WebGL atlas from whatever face is loaded at that moment, so the
 // selected faces load once before the first terminal mounts, a font change loads before the option
@@ -40,7 +41,7 @@ export interface FontServiceDeps {
 const unquote = (family: string) => family.trim().replace(/^["']|["']$/g, '');
 const stackFamilies = (stack: string) => new Set(stack.split(',').map(unquote));
 
-type BootSettings = Pick<AppSettings, 'fontUi' | 'fontMono' | 'terminalFontSize'>;
+type BootSettings = Pick<AppSettings, 'theme' | 'fontMono' | 'terminalFontSize'>;
 
 export function createFontService(deps: FontServiceDeps) {
   let boot: Promise<void> | null = null;
@@ -108,7 +109,7 @@ export function createFontService(deps: FontServiceDeps) {
         return boot;
       }
       fonts.addEventListener('loadingdone', onLoadingDone);
-      const ui = UI_FONTS.find((f) => f.id === settings.fontUi);
+      const ui = UI_FONTS.find((f) => f.id === themeById(settings.theme).fontUi);
       const specs = [
         ...(ui?.bundled ? requests(ui.stack, UI_SAMPLE_PX) : []),
         ...requests(mono, settings.terminalFontSize),

@@ -141,7 +141,6 @@ const payload = {
   'mcp:codexPostureQuery': codex,
   'mcp:saveAssignment': policy,
   'mcp:saveProfile': policy,
-  'mcp:deleteProfile': policy,
   'mcp:reviewLocalPolicy': policy,
   'mcp:policyRetry': policy,
   'mcp:acknowledgeMigration': policy,

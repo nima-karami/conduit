@@ -11,9 +11,7 @@ export function fakeConfigDeps() {
     reloadAgents: vi.fn(),
     launchers: {
       list: vi.fn(() => ({ launchers: [], agents: [] })),
-      rescan: vi.fn(),
       addCustom: () => ({ ok: true, id: 'new' }),
-      removeCustom: () => true,
     },
     setup: {
       status: () => ({ home, clis: [], attention: [] }),
@@ -25,6 +23,8 @@ export function fakeConfigDeps() {
       view: vi.fn(() => ({ rev: 'policy', policy: emptyPolicyUi() })),
       review: vi.fn(() => ({ ok: true as const, losesAccess: false })),
       save: vi.fn(() => ({ ok: true as const })),
+      reviewBatch: vi.fn(() => ({ ok: false as const, error: 'read-only' as const })),
+      saveBatch: vi.fn(() => ({ ok: false as const, error: 'read-only' as const })),
       retry: vi.fn(() => ({ ok: true as const })),
       revoke: vi.fn(() => ({ ok: true as const })),
     },

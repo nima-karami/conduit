@@ -5,7 +5,6 @@ import {
   coerceSettings,
   DEFAULT_SETTINGS,
   FONT_SIZE_SCALE,
-  parseAutoSaveDelayInput,
   restoreSettings,
   serializeSettings,
   settingsSerializer,
@@ -23,7 +22,7 @@ describe('settings persistence', () => {
     const original = JSON.stringify({ version: 1, settings: { ...wallpaper, extra: true } });
     const active = restoreSettings(original);
     expect(active).toEqual(DEFAULT_SETTINGS);
-    const updated = { ...active, reduceMotion: true };
+    const updated = { ...active, animations: false };
     const saved = settingsSerializer(original)(updated);
     expect(JSON.parse(saved).settings).toEqual({ ...updated, ...wallpaper });
     expect(restoreSettings(saved)).toEqual(updated);
@@ -42,7 +41,6 @@ describe('settings persistence', () => {
     const s = {
       ...DEFAULT_SETTINGS,
       themeOptions: { liquid: { colour: 'lagoon' } },
-      iconPack: 'minimal' as const,
       density: 'compact' as const,
       leftWidth: 300,
     };
@@ -95,31 +93,6 @@ describe('settings persistence', () => {
 
       expect(at({ theme: 'nord', surfaceColor: '#0a0b0e' }).surfaceColorPinned).toBe(false);
     });
-
-    it('lets the icon pack of a removed theme go, unless pinned', () => {
-      expect(at({ theme: 'neon', iconPack: 'minimal' }).iconPack).toBe('colored');
-      expect(at({ theme: 'neon', iconPack: 'none', iconPackPinned: true }).iconPack).toBe('none');
-      // On a current theme a stored pack is a choice, whoever wrote it.
-      const theme = DEFAULT_SETTINGS.theme;
-      expect(at({ theme, iconPack: 'minimal' }).iconPack).toBe('minimal');
-      expect(at({ theme, iconPack: 'sparkles' }).iconPack).toBe('colored');
-    });
-
-    it('applies the theme font pair unless the axis is pinned', () => {
-      const inherited = at({ theme: 'contrast', fontUi: 'hanken', fontMono: 'firacode' });
-      expect(inherited.fontUi).toBe('inter');
-      expect(inherited.fontMono).toBe('plexmono');
-
-      // Pinned per axis, not as a pair.
-      const half = at({
-        theme: 'neon',
-        fontUi: 'hanken',
-        fontUiPinned: true,
-        fontMono: 'firacode',
-      });
-      expect(half.fontUi).toBe('hanken');
-      expect(half.fontMono).toBe('plexmono');
-    });
   });
 
   it('defaults osAttention to true (T1A)', () => {
@@ -161,7 +134,7 @@ describe('settings persistence', () => {
     });
     const out = restoreSettings(blob);
     expect(out.density).toBe('compact');
-    expect(out.fontUi).toBe(DEFAULT_SETTINGS.fontUi);
+    expect(out.theme).toBe(DEFAULT_SETTINGS.theme);
     expect((out as unknown as Record<string, unknown>).bogus).toBeUndefined();
   });
 
@@ -171,14 +144,14 @@ describe('settings persistence', () => {
       settings: {
         restoreSessions: 'yes',
         autoSwitchSession: false,
-        reduceMotion: true,
+        animations: false,
         defaultAgentId: 'shell:pwsh',
       },
     });
     const out = restoreSettings(blob);
     expect(out.restoreSessions).toBe(true); // 'yes' invalid -> default true
     expect(out.autoSwitchSession).toBe(false);
-    expect(out.reduceMotion).toBe(true);
+    expect(out.animations).toBe(false);
     expect(out.confirmCloseRunning).toBe(true); // missing -> default
     expect(out.defaultAgentId).toBe('shell:pwsh');
   });
@@ -357,21 +330,6 @@ describe('auto-save settings', () => {
     expect(coerceSettings({ autoSave: 'sometimes' }).autoSave).toBe('off');
     expect(coerceSettings({ autoSave: 'onFocusChange' }).autoSave).toBe('onFocusChange');
   });
-
-  it('autoSaveDelay clamps and rounds', () => {
-    expect(DEFAULT_SETTINGS.autoSaveDelay).toBe(1000);
-    expect(coerceSettings({ autoSaveDelay: 50 }).autoSaveDelay).toBe(100);
-    expect(coerceSettings({ autoSaveDelay: 99999 }).autoSaveDelay).toBe(60000);
-    expect(coerceSettings({ autoSaveDelay: 1234.6 }).autoSaveDelay).toBe(1235);
-    expect(coerceSettings({ autoSaveDelay: 'x' }).autoSaveDelay).toBe(1000);
-  });
-
-  it('parseAutoSaveDelayInput validates field input', () => {
-    expect(parseAutoSaveDelayInput('2000')).toBe(2000);
-    expect(parseAutoSaveDelayInput(' 300 ')).toBe(300);
-    for (const bad of ['', 'abc', '1.5', '50', '60001'])
-      expect(parseAutoSaveDelayInput(bad)).toBeNull();
-  });
 });
 
 describe('conduit MCP settings', () => {
@@ -389,19 +347,6 @@ describe('conduit MCP settings', () => {
 });
 
 describe('settings under the agent tree (sidebar-agent-tree plan T1.2/T1.3)', () => {
-  it('legacy card and sort settings are still read, unchanged, with no layout rev bump', () => {
-    const legacy = {
-      cardTitle: 'folder',
-      cardSubtitle: 'live',
-      cardDetail: 'time',
-      cardLayoutRev: 2,
-      sessionSort: 'name',
-    } as const;
-    const restored = restoreSettings(JSON.stringify({ version: 1, settings: legacy }));
-    expect(restored).toMatchObject(legacy);
-    expect(DEFAULT_SETTINGS.cardLayoutRev).toBe(2);
-  });
-
   it('open state and remembered view stay the two persisted panel facts', () => {
     const blob = serializeSettings({
       ...DEFAULT_SETTINGS,
