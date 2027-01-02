@@ -8,6 +8,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Changed
 
+- An agent that leads many others no longer has to wait after 10 actions in a minute: it may now take 60, of which 20 can open sessions or terminals.
 - **Machine** keeps the name agents see, remote access, startup, terminal settings and trusted folders together. Turning off remote access asks first. Settings on the web lets you pick a machine.
 - **Agents** shows what each program needs in a side panel. You can review setup changes, remove a project entry, choose what follows a usage limit and edit `agents.json`.
 - In Settings → Permissions, roles open on their own page. You can stage changes to roles and agents, see which agents and recent requests they affect, and apply the changes together. Grants and Activity have their own tables, and Activity filters are grouped under one button.

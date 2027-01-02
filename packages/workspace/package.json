@@ -34,6 +34,7 @@
     "./conduit-mcp/policy-profiles": "./conduit-mcp/policy-profiles.ts",
     "./conduit-mcp/policy-projection": "./conduit-mcp/policy-projection.ts",
     "./conduit-mcp/policy-types": "./conduit-mcp/policy-types.ts",
+    "./conduit-mcp/rate-limits": "./conduit-mcp/rate-limits.ts",
     "./conduit-mcp/remote-principal": "./conduit-mcp/remote-principal.ts",
     "./conduit-mcp/request-args": "./conduit-mcp/request-args.ts",
     "./conduit-mcp/request-types": "./conduit-mcp/request-types.ts",

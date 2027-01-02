@@ -1,5 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Principal } from '@conduit/protocol/network/access';
+import {
+  OTHER_ACT_RATE_PER_MACHINE,
+  SHOW_RATE_PER_MACHINE,
+} from '@conduit/workspace/conduit-mcp/rate-limits';
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -13,7 +17,10 @@ const ASKED = 300;
 /** All machines of one other person together, or more machines would mean more calls. */
 const PERSON = 3;
 /** Tools of one other person in a minute. Each machine's own limits are with the tools. */
-const TOOLS = { read: 120 * PERSON, act: 20 * PERSON };
+const TOOLS = {
+  read: SHOW_RATE_PER_MACHINE * PERSON,
+  act: OTHER_ACT_RATE_PER_MACHINE * PERSON,
+};
 
 type Agent = Extract<Principal, { via: 'agent' }>;
 /** Limits for agents on other machines. `owner`'s own machines have only those of one machine. */

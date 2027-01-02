@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { Move } from '../../../packages/workspace/conduit-mcp/tool-policy';
-import { type Result, toolError } from '../../../packages/workspace/conduit-mcp/types';
 import {
   ACT_RATE_GLOBAL,
   ACT_RATE_PER_CALLER,
+  OPEN_RATE_GLOBAL,
+  OPEN_RATE_PER_CALLER,
+  OTHER_ACT_RATE_PER_CALLER,
+  OTHER_ACT_RATE_PER_MACHINE,
+  OTHER_SHOW_RATE_PER_CALLER,
+  SHOW_RATE_PER_CALLER,
+  SHOW_RATE_PER_MACHINE,
+} from '../../../packages/workspace/conduit-mcp/rate-limits';
+import type { Move } from '../../../packages/workspace/conduit-mcp/tool-policy';
+import { type Result, toolError } from '../../../packages/workspace/conduit-mcp/types';
+import {
   type ControlCallContext,
   type ControlDeps,
   type ControlHandlers,
@@ -14,7 +23,6 @@ import {
   type PathKind,
   type Prepared,
   type PreparedCall,
-  SHOW_RATE_PER_CALLER,
 } from './control-tools';
 import { toolSchemas } from './tool-schemas';
 import type { Caller } from './tools';
@@ -155,6 +163,36 @@ const sessionArgs = (over: Record<string, unknown> = {}) => ({
   path: '/repo',
   agent: 'claude',
   ...over,
+});
+
+const act = (c: ControlHandlers, who: Caller) =>
+  c.prepared('send_input', who, async () => ({
+    summary: {
+      tool: 'send_input',
+      target: 'target',
+      label: 'Target',
+      home: HOME,
+      text: 'yes',
+      keys: [],
+    },
+    exec: async (token) => {
+      token.keep();
+      return { ok: true, value: undefined };
+    },
+  }));
+
+const remoteCaller = (trust: 'own' | 'other', n = 1): Caller => ({
+  handle: `claude-${n}@far`,
+  sessionId: null,
+  remote: {
+    kind: 'remote',
+    handle: `claude-${n}`,
+    machineId: 'far',
+    trust,
+    controller: true,
+    capabilities: { messaging: true, monitor: true, drive: true },
+    granted: true,
+  },
 });
 
 describe('createControlHandlers', () => {
@@ -430,7 +468,7 @@ describe('createControlHandlers', () => {
     const h = harness();
     h.outcome = async () => ({ ok: false, code: 'brief_unavailable', message: 'brief-io' });
     const c = whenOn(h.deps);
-    for (let i = 0; i < ACT_RATE_PER_CALLER + 2; i++) {
+    for (let i = 0; i < OPEN_RATE_PER_CALLER + 2; i++) {
       const r = await c.openSession(caller(), sessionArgs());
       expect(r).toEqual({
         ok: false,
@@ -472,14 +510,14 @@ describe('createControlHandlers', () => {
         sessionId: `created-${++count}`,
       });
       const c = whenOn(h.deps);
-      for (let i = 0; i < ACT_RATE_PER_CALLER; i++) {
+      for (let i = 0; i < OPEN_RATE_PER_CALLER; i++) {
         expect(await c.openSession(caller(), sessionArgs())).toMatchObject({
           ok: false,
           error: { code: refusal, sessionId: `created-${i + 1}` },
         });
       }
       expect(code(await c.openSession(caller(), sessionArgs()))).toBe('rate_limited');
-      expect(count).toBe(ACT_RATE_PER_CALLER);
+      expect(count).toBe(OPEN_RATE_PER_CALLER);
     },
   );
 
@@ -502,7 +540,7 @@ describe('createControlHandlers', () => {
     h.outcome = async () => {
       throw new Error('boom');
     };
-    for (let i = 0; i < ACT_RATE_PER_CALLER; i++) {
+    for (let i = 0; i < OPEN_RATE_PER_CALLER; i++) {
       const r = await c.openSession(caller(), sessionArgs());
       expect(r).toEqual({
         ok: false,
@@ -536,11 +574,11 @@ describe('createControlHandlers', () => {
     ]);
   });
 
-  it('rate: 10 successful opens by one caller in 60s → 11th rate_limited; at 60s+1 allowed again', async () => {
+  it('the two open tools share a rolling per-caller limit', async () => {
     const h = harness();
     const c = whenOn(h.deps);
     const start = h.clock.t;
-    for (let i = 0; i < ACT_RATE_PER_CALLER; i++) {
+    for (let i = 0; i < OPEN_RATE_PER_CALLER; i++) {
       expect(
         code(
           await (i % 2
@@ -573,15 +611,15 @@ describe('createControlHandlers', () => {
     expect(code(await c.openSession(caller(), sessionArgs()))).toBe('ok');
   });
 
-  it('global: 20 across callers → 21st rate_limited for a fresh caller', async () => {
+  it('the open limit is shared across callers', async () => {
     const h = harness();
     const c = whenOn(h.deps);
-    for (let i = 0; i < ACT_RATE_GLOBAL; i++)
+    for (let i = 0; i < OPEN_RATE_GLOBAL; i++)
       expect(code(await c.openSession(caller(i % 4), sessionArgs()))).toBe('ok');
     expect(code(await c.openSession(caller(99), sessionArgs()))).toBe('rate_limited');
   });
 
-  it('concurrent: 11 opens from one caller in flight together → exactly 10 ok, 1 rate_limited', async () => {
+  it('in-flight opens count toward the per-caller limit', async () => {
     const h = harness();
     const gates: Array<() => void> = [];
     h.outcome = (req) =>
@@ -589,15 +627,15 @@ describe('createControlHandlers', () => {
         gates.push(() => resolve({ ok: true, sessionId: 's', label: req.label ?? 'x' })),
       );
     const c = whenOn(h.deps);
-    const pending = Array.from({ length: ACT_RATE_PER_CALLER + 1 }, () =>
+    const pending = Array.from({ length: OPEN_RATE_PER_CALLER + 1 }, () =>
       c.openSession(caller(), sessionArgs()),
     );
     await new Promise((r) => setTimeout(r, 0));
     for (const g of gates) g();
     const codes = (await Promise.all(pending)).map(code);
-    expect(codes.filter((x) => x === 'ok')).toHaveLength(ACT_RATE_PER_CALLER);
+    expect(codes.filter((x) => x === 'ok')).toHaveLength(OPEN_RATE_PER_CALLER);
     expect(codes.filter((x) => x === 'rate_limited')).toHaveLength(1);
-    expect(h.opens).toHaveLength(ACT_RATE_PER_CALLER);
+    expect(h.opens).toHaveLength(OPEN_RATE_PER_CALLER);
   });
 
   it('concurrent: the global cap holds across callers in flight together', async () => {
@@ -608,13 +646,13 @@ describe('createControlHandlers', () => {
         gates.push(() => resolve({ ok: true, sessionId: 's', label: req.label ?? 'x' })),
       );
     const c = whenOn(h.deps);
-    const pending = Array.from({ length: ACT_RATE_GLOBAL + 5 }, (_, i) =>
+    const pending = Array.from({ length: OPEN_RATE_GLOBAL + 5 }, (_, i) =>
       c.openSession(caller(i % 5), sessionArgs()),
     );
     await new Promise((r) => setTimeout(r, 0));
     for (const g of gates) g();
     const codes = (await Promise.all(pending)).map(code);
-    expect(codes.filter((x) => x === 'ok')).toHaveLength(ACT_RATE_GLOBAL);
+    expect(codes.filter((x) => x === 'ok')).toHaveLength(OPEN_RATE_GLOBAL);
     expect(codes.filter((x) => x === 'rate_limited')).toHaveLength(5);
   });
 
@@ -623,7 +661,7 @@ describe('createControlHandlers', () => {
     const gates: Array<(o: McpOpenOutcome) => void> = [];
     h.outcome = () => new Promise((resolve) => gates.push(resolve));
     const c = whenOn(h.deps);
-    const pending = Array.from({ length: ACT_RATE_PER_CALLER }, () =>
+    const pending = Array.from({ length: OPEN_RATE_PER_CALLER }, () =>
       c.openSession(caller(), sessionArgs()),
     );
     await new Promise((r) => setTimeout(r, 0));
@@ -635,14 +673,14 @@ describe('createControlHandlers', () => {
     expect(code(await c.openSession(caller(), sessionArgs()))).toBe('rate_limited');
     for (const g of gates.slice(1)) g({ ok: true, sessionId: 's', label: 'x' });
     expect((await Promise.all([...pending.slice(1), retry])).map(code)).toEqual(
-      Array(ACT_RATE_PER_CALLER).fill('ok'),
+      Array(OPEN_RATE_PER_CALLER).fill('ok'),
     );
   });
 
   it('open_file does not spend the act budget', async () => {
     const h = harness();
     const c = whenOn(h.deps);
-    for (let i = 0; i < ACT_RATE_GLOBAL + 5; i++)
+    for (let i = 0; i < SHOW_RATE_PER_CALLER; i++)
       expect(code(await c.openFile(caller(), { path: '/repo/a.ts' }))).toBe('ok');
     expect(code(await c.openSession(caller(), sessionArgs()))).toBe('ok');
   });
@@ -671,7 +709,7 @@ describe('createControlHandlers', () => {
   it('check order: invalid_args before rate_limited before not_in_session before path checks', async () => {
     const h = harness();
     const c = whenOn(h.deps);
-    for (let i = 0; i < ACT_RATE_PER_CALLER; i++) await c.openSession(caller(), sessionArgs());
+    for (let i = 0; i < OPEN_RATE_PER_CALLER; i++) await c.openSession(caller(), sessionArgs());
     expect(code(await c.openSession(caller(), sessionArgs({ extra: 1 })))).toBe('invalid_args');
     expect(code(await c.openSession(caller(), sessionArgs({ path: '/gone' })))).toBe(
       'rate_limited',
@@ -750,23 +788,85 @@ describe('prepare/run (spec 2026-10-30-conduit-mcp-tool-policy §3.3)', () => {
     expect(h.opens[2].focus).toBe(true);
   });
 
-  it('act budget', async () => {
+  it('opens spend actions, and refused opens leave the rest of the action budget available', async () => {
+    const c = createControlHandlers(harness().deps);
+    for (let i = 0; i < OPEN_RATE_PER_CALLER; i++)
+      expect(
+        code(await call(await c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE)).run()),
+      ).toBe('ok');
+    for (let i = OPEN_RATE_PER_CALLER; i < ACT_RATE_PER_CALLER; i++) {
+      expect(await c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE)).toMatchObject({
+        error: {
+          code: 'rate_limited',
+          message: `more than ${OPEN_RATE_PER_CALLER} sessions and terminals opened in a minute; try again in 60 seconds`,
+        },
+      });
+      expect(code(await call(await act(c, caller())).run())).toBe('ok');
+    }
+    expect(await act(c, caller())).toMatchObject({
+      error: {
+        code: 'rate_limited',
+        message: `more than ${ACT_RATE_PER_CALLER} actions in a minute; try again in 60 seconds`,
+      },
+    });
+  });
+
+  it.each([
+    {
+      trust: 'own',
+      perCaller: ACT_RATE_PER_CALLER,
+      perMachine: ACT_RATE_GLOBAL,
+      views: SHOW_RATE_PER_CALLER,
+    },
+    {
+      trust: 'other',
+      perCaller: OTHER_ACT_RATE_PER_CALLER,
+      perMachine: OTHER_ACT_RATE_PER_MACHINE,
+      views: OTHER_SHOW_RATE_PER_CALLER,
+    },
+  ] as const)(
+    'enforces the action and view limits for $trust remote agents',
+    async ({ trust, perCaller, perMachine, views }) => {
+      const c = createControlHandlers(harness().deps);
+      for (let i = 0; i < perCaller; i++)
+        expect(code(await act(c, remoteCaller(trust)))).toBe('ok');
+      expect(code(await act(c, remoteCaller(trust)))).toBe('rate_limited');
+      for (let i = perCaller; i < perMachine; i++)
+        expect(code(await act(c, remoteCaller(trust, i + 2)))).toBe('ok');
+      expect(code(await act(c, remoteCaller(trust, perMachine + 2)))).toBe('rate_limited');
+      for (let i = 0; i < views; i++)
+        expect(code(await c.prepareListAgents(remoteCaller(trust), {}))).toBe('ok');
+      expect(code(await c.prepareListAgents(remoteCaller(trust), {}))).toBe('rate_limited');
+      for (let i = views; i < SHOW_RATE_PER_MACHINE; i++)
+        expect(code(await c.prepareListAgents(remoteCaller(trust, i + 2), {}))).toBe('ok');
+      expect(
+        code(await c.prepareListAgents(remoteCaller(trust, SHOW_RATE_PER_MACHINE + 2), {})),
+      ).toBe('rate_limited');
+    },
+  );
+
+  it('opens stop at the shared limit while other actions can still run', async () => {
     const h = harness();
     const c = createControlHandlers(h.deps);
-    for (let i = 0; i < ACT_RATE_PER_CALLER; i++)
+    for (let i = 0; i < OPEN_RATE_PER_CALLER; i++)
       ok(
         await (i % 2
           ? c.prepareOpenTerminal(caller(), { path: '/repo', command: 'node' }, NO_MOVE)
           : c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE)),
       );
     expect(code(await c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE))).toBe('rate_limited');
-    for (let i = ACT_RATE_PER_CALLER; i < ACT_RATE_GLOBAL; i++)
+    for (let i = OPEN_RATE_PER_CALLER; i < OPEN_RATE_GLOBAL; i++)
       call(await c.prepareOpenSession(caller(2 + (i % 3)), sessionArgs(), NO_MOVE));
     const r = await c.prepareOpenSession(caller(99), sessionArgs(), NO_MOVE);
     expect(code(r)).toBe('rate_limited');
     expect(r.ok ? '' : r.error.message).toBe(
-      'too many actions in Conduit this minute; try again in 60 seconds',
+      'too many sessions and terminals opened in Conduit this minute; try again in 60 seconds',
     );
+    for (let i = OPEN_RATE_GLOBAL; i < ACT_RATE_GLOBAL; i++)
+      expect(code(await act(c, caller(2 + (i % 3))))).toBe('ok');
+    expect(await act(c, caller(99))).toMatchObject({
+      error: { message: 'too many actions in Conduit this minute; try again in 60 seconds' },
+    });
   });
 
   it('show budget', async () => {
@@ -809,7 +909,7 @@ describe('prepare/run (spec 2026-10-30-conduit-mcp-tool-policy §3.3)', () => {
       expect(code(await p.run())).toBe('brief_unavailable');
     }
     h.outcome = async (req) => ({ ok: true, sessionId: 's', label: req.label ?? 'x' });
-    for (let i = 0; i < ACT_RATE_PER_CALLER; i++) {
+    for (let i = 0; i < OPEN_RATE_PER_CALLER; i++) {
       const p = call(await c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE));
       expect(code(await p.run())).toBe('ok');
       p.release();
@@ -821,7 +921,7 @@ describe('prepare/run (spec 2026-10-30-conduit-mcp-tool-policy §3.3)', () => {
     const h = harness();
     const c = createControlHandlers(h.deps);
     const held = [];
-    for (let i = 0; i < ACT_RATE_PER_CALLER; i++)
+    for (let i = 0; i < OPEN_RATE_PER_CALLER; i++)
       held.push(call(await c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE)));
     held[0].release();
     held[0].release();
@@ -831,19 +931,7 @@ describe('prepare/run (spec 2026-10-30-conduit-mcp-tool-policy §3.3)', () => {
   });
 });
 
-describe('act budget label', () => {
-  it('the act budget says actions', async () => {
-    const h = harness();
-    const c = createControlHandlers(h.deps);
-    const NO_MOVE = ctxOf();
-    for (let i = 0; i < ACT_RATE_PER_CALLER; i++)
-      await c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE);
-    const r = await c.prepareOpenSession(caller(), sessionArgs(), NO_MOVE);
-    expect(r.ok ? '' : r.error.message).toBe(
-      `more than ${ACT_RATE_PER_CALLER} actions in a minute; try again in 60 seconds`,
-    );
-  });
-
+describe('open limit retries', () => {
   it('says when the next one is possible, and it is then', async () => {
     const h = harness();
     let now = 1_000_000;
@@ -855,7 +943,7 @@ describe('act budget label', () => {
     };
     expect(await open()).toBe('ok');
     now += 20_000;
-    for (let i = 1; i < ACT_RATE_PER_CALLER; i++) expect(await open()).toBe('ok');
+    for (let i = 1; i < OPEN_RATE_PER_CALLER; i++) expect(await open()).toBe('ok');
     now += 100;
     expect(await open()).toBe('try again in 40 seconds');
     now = 1_059_999;
@@ -876,9 +964,10 @@ describe('act budget label', () => {
     };
     expect(await open(2)).toBe('ok');
     now += 10_000;
-    for (let i = 0; i < ACT_RATE_PER_CALLER; i++) expect(await open(1)).toBe('ok');
+    for (let i = 0; i < OPEN_RATE_PER_CALLER; i++) expect(await open(1)).toBe('ok');
     now += 10_000;
-    for (let i = 11; i < ACT_RATE_GLOBAL; i++) expect(await open(3)).toBe('ok');
+    for (let i = OPEN_RATE_PER_CALLER + 1; i < OPEN_RATE_GLOBAL; i++)
+      expect(await open(3)).toBe('ok');
     expect(await open(1)).toBe('try again in 50 seconds');
     expect(await open(4)).toBe('try again in 40 seconds');
   });

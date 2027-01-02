@@ -5,11 +5,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryTools } from '../../../apps/engine/compose/module';
-import {
-  ACT_RATE_PER_CALLER,
-  type McpFileRequest,
-  type McpOpenRequest,
-  type PathKind,
+import type {
+  McpFileRequest,
+  McpOpenRequest,
+  PathKind,
 } from '../../../apps/engine/conduit-mcp/control-tools';
 import {
   type ConduitMcpHost,
@@ -62,6 +61,10 @@ import type {
   AssignmentPoint,
   OneUseOverride,
 } from '../../../packages/workspace/conduit-mcp/policy-types';
+import {
+  OPEN_RATE_PER_CALLER,
+  SHOW_RATE_PER_MACHINE,
+} from '../../../packages/workspace/conduit-mcp/rate-limits';
 import type { RemotePrincipal } from '../../../packages/workspace/conduit-mcp/remote-principal';
 import type { AnswerInput } from '../../../packages/workspace/conduit-mcp/request-types';
 import { screenVerdict } from '../../../packages/workspace/conduit-mcp/screen-verdict';
@@ -5584,11 +5587,11 @@ describe('policy gate, asks and cancellation (spec 2026-10-30-conduit-mcp-tool-p
 
       fs.mkdirSync(target);
       await setPolicy(h, { [tool]: { access: 'on', when: 'always' } });
-      for (let id = 2; id <= ACT_RATE_PER_CALLER + 1; id++) {
+      for (let id = 2; id <= OPEN_RATE_PER_CALLER + 1; id++) {
         c.call(id, tool, request);
         expect(c.errorOf(await c.reply(id))).toBe('ok');
       }
-      expect(h.opens).toHaveLength(ACT_RATE_PER_CALLER);
+      expect(h.opens).toHaveLength(OPEN_RATE_PER_CALLER);
     },
   );
 
@@ -10592,7 +10595,7 @@ describe('createConduitMcpHost — an agent on another machine of the network', 
     });
   });
 
-  it('agents of one other machine share 120 reads a minute, and an error names no session here', async () => {
+  it('agents of one other machine share a read limit, and an error names no session here', async () => {
     const h = await withLocal();
     const run = (
       from: string,
@@ -10604,7 +10607,7 @@ describe('createConduitMcpHost — an agent on another machine of the network', 
       '0198f0a2-1111-7222-8333-444455556666',
       '0198f0a2-1111-7222-8333-444455557777',
     ];
-    for (let i = 0; i < 120; i++)
+    for (let i = 0; i < SHOW_RATE_PER_MACHINE; i++)
       expect(await run(`agent-${i}`, one, 'read_screen', { session: 's1' })).toMatchObject({
         ok: true,
       });
