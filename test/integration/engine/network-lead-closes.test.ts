@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Assignment } from '@conduit/workspace/conduit-mcp/policy-types';
+import { ACT_RATE_PER_CALLER } from '@conduit/workspace/conduit-mcp/rate-limits';
 import { qualify } from '@conduit/workspace/contracts/machine-id';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -180,7 +181,8 @@ it('closes what it leads after the limit on actions is used up, on both machines
     const attach = async () =>
       answered.parse(await lead.agent.call('attach_folder', { session: target, path }))
         .structuredContent;
-    for (let i = 0; i < 10; i++) expect(await attach()).not.toHaveProperty('error');
+    for (let i = 0; i < ACT_RATE_PER_CALLER; i++)
+      expect(await attach()).not.toHaveProperty('error');
     expect(await attach()).toMatchObject({ error: wait });
   }
   expect(await close(lead.agent, { session: stranger.agent.session })).toMatchObject({
