@@ -37,7 +37,10 @@ function inThread(fails?: (session: string) => boolean) {
       listeners[event] = listener;
     },
     terminate: vi.fn(),
-    fail: () => listeners.error?.(undefined as never),
+    fail: () => {
+      listeners.error?.(undefined as never);
+      listeners.exit?.(undefined as never);
+    },
   };
   return worker;
 }
@@ -921,3 +924,37 @@ it.each(['ends', 'ends later'])(
   },
   20_000,
 );
+
+it('fails only the terminal that ended the worker when its error overtakes its last message', async () => {
+  const workers: Record<string, (message?: unknown) => void>[] = [];
+  const posted: { id: number; session: string }[] = [];
+  const search = createTerminalSearch({
+    entry: '',
+    start: () => {
+      const heard: Record<string, (message?: unknown) => void> = {};
+      workers.push(heard);
+      return {
+        postMessage: (message: unknown) => posted.push(message as (typeof posted)[number]),
+        on: (event: string, listener: (message?: unknown) => void) => {
+          heard[event] = listener;
+        },
+        terminate: () => {},
+      } as LinesWorker;
+    },
+    failed: () => {},
+  });
+  try {
+    const ends = search.search('ends', ring(1, 'x'), { term: 'x' });
+    const waiting = search.search('a', ring(1, 'x'), { term: 'x' });
+    const [first] = workers;
+    first?.error?.();
+    first?.message?.({ id: posted[0]?.id, begun: true });
+    first?.exit?.();
+    expect(await ends).toBeNull();
+    expect(workers).toHaveLength(2);
+    workers[1]?.message?.({ id: posted.at(-1)?.id, matches: [], more: false });
+    expect(await waiting).toMatchObject({ matches: [] });
+  } finally {
+    search.close();
+  }
+});

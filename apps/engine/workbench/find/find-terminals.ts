@@ -197,7 +197,9 @@ export function createTerminalSearch(d: {
       } else to?.answer(message);
       listen();
     });
-    made.on('error', () => broke(made));
+    // An error can overtake the messages sent before it, such as which terminal had begun. Exit follows
+    // every error and comes after them all.
+    made.on('error', () => {});
     made.on('exit', () => broke(made));
     worker = made;
     return made;

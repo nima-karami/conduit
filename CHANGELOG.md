@@ -18,6 +18,7 @@ All notable user-facing changes to Conduit. Format follows
 
 ### Fixed
 
+- When one terminal stops a search, the others are still searched.
 - Shortcuts names the other actions that use the same keys when a binding clashes.
 - Settings of another machine come back by themselves once it is reachable again after a lost connection.
 - Background previews in Appearance stay within the pane when text is enlarged.
