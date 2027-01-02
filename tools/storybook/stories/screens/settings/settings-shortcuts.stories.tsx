@@ -1,5 +1,5 @@
 import type { Meta } from '@storybook/react-vite';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 import { App } from '../../../../../packages/client/app';
 import { openSettings, settingsHost } from '../../../fixtures/screens-settings';
 import { screenStory } from '../../../lib/screen-story';
@@ -32,9 +32,17 @@ export const Clash = screenStory('settings-shortcuts/clash', {
   open: [
     openSettings('Shortcuts'),
     record,
-    async () => {
-      await userEvent.keyboard('{Meta>}p{/Meta}');
+    async (page) => {
+      const ui = within(page);
+      const modifier = /Mac/i.test(navigator.platform) ? 'Meta' : 'Control';
+      await userEvent.keyboard(`{${modifier}>}p{/${modifier}}`);
+      await expect(await ui.findByText('Also Search files & sessions')).toBeVisible();
+      await expect(await ui.findByText('Also Next session')).toBeVisible();
+      const record = ui.getByRole('button', { name: 'Record shortcut for Next session' });
+      await expect(record).toHaveAccessibleDescription(
+        /Shortcut clash\. Also Search files & sessions/,
+      );
     },
   ],
-  settled: '.shortcuts__conflict',
+  settled: '.shortcuts__clash-dot',
 });

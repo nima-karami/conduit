@@ -39,10 +39,18 @@ export const Recording: Story = {
 };
 
 export const ConflictingBindings: Story = {
+  play: async ({ canvas }) => {
+    const search = canvas.getByRole('button', {
+      name: 'Record shortcut for Search files & sessions',
+    });
+    await expect(search).toHaveAccessibleDescription(/Also Next session\. Also Previous session/);
+    const row = search.closest('.shortcuts__row');
+    await expect(row?.querySelector('.shortcuts__clash')).toHaveTextContent('Also Next session +1');
+  },
   parameters: {
     settings: {
       ...DEFAULT_SETTINGS,
-      shortcuts: { openSearch: 'Mod+Shift+P', openCommands: 'Mod+Shift+P' },
+      shortcuts: { nextSession: 'Mod+P', previousSession: 'Mod+P' },
     },
   },
 };

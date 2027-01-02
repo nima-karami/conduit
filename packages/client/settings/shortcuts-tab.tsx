@@ -89,6 +89,17 @@ function RecorderEscape({ onCancel }: { onCancel: () => void }) {
   return null;
 }
 
+function clashDescription(action: ShortcutAction, clashes: readonly Conflict[]): string {
+  if (!clashes.length) return '';
+  const details = clashes.map((clash) => {
+    if (clash.kind !== 'app') return `Shadows ${clash.label} in the editor`;
+    if (action.scope === 'editor' && !clash.editorScoped)
+      return `Overrides ${clash.label} while editing`;
+    return `Also ${clash.label}`;
+  });
+  return `Shortcut clash. ${details.join('. ')}.`;
+}
+
 export function useShortcutSettings({
   settings,
   update,
@@ -141,45 +152,36 @@ export function useShortcutSettings({
       if (e.key === 'Escape' || e.key === 'Tab') return;
       e.preventDefault();
       e.stopPropagation();
-      if (action.scope !== 'editor') {
-        const combo = comboFromEvent(e);
-        if (!combo) return; // modifier-only, keep waiting
-        update({ shortcuts: { ...overrides, [recording]: combo } });
-        setRecording(null);
-        setAnnouncement(`${action.description} set to ${formatCombo(combo)}`);
-        return;
-      }
-      const combo = editorComboFromEvent(e, isMac);
+      const editor = action.scope === 'editor';
+      const combo = editor ? editorComboFromEvent(e, isMac) : comboFromEvent(e);
       if (!combo) return;
-      const reason = validateEditorCombo(combo);
+      const reason = editor ? validateEditorCombo(combo) : null;
       if (reason) {
         setRefusal(reason);
         setAnnouncement(reason);
         return;
       }
       const next = { ...overrides };
-      // Recording the default is a reset, so Reset never shows for a no-op override.
-      if (canonicalCombo(combo) === canonicalCombo(action.defaultCombo)) delete next[action.id];
+      // Recording the editor default is a reset, so Reset never shows for a no-op override.
+      if (editor && canonicalCombo(combo) === canonicalCombo(action.defaultCombo))
+        delete next[action.id];
       else next[action.id] = combo;
       update({ shortcuts: next });
       setRecording(null);
       setRefusal(null);
-      setAnnouncement(`${action.description} set to ${formatCombo(combo)}`);
+      const clash = clashDescription(action, findConflicts(action.id, next, monacoDefaults));
+      setAnnouncement(
+        [`${action.description} set to ${formatCombo(combo)}.`, clash].filter(Boolean).join(' '),
+      );
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [recording, overrides, update]);
+  }, [recording, overrides, update, monacoDefaults]);
 
   const comboFor = (id: string) => {
     const action = SHORTCUT_ACTIONS.find((a) => a.id === id);
     if (!action) throw new Error(`Unknown shortcut action: ${id}`);
     return effectiveCombo(action, overrides);
-  };
-  const conflictNote = (c: Conflict): string => {
-    if (c.kind !== 'app') return `· shadows ${c.label} in the editor`;
-    return c.editorScoped
-      ? `· conflict: ${c.label}`
-      : `· conflict: overrides ${c.label} while editing`;
   };
   const overridden = (a: ShortcutAction) =>
     a.scope === 'editor' ? navOverride(a, overrides) !== undefined : !!overrides[a.id];
@@ -190,7 +192,7 @@ export function useShortcutSettings({
     setAnnouncement(`${a.description} reset to ${formatCombo(a.defaultCombo)}`);
   };
 
-  function renderKey(s: ShortcutAction) {
+  function renderKey(s: ShortcutAction, description: string) {
     const combo = comboFor(s.id);
     const active = recording === s.id;
     return (
@@ -199,7 +201,7 @@ export function useShortcutSettings({
           type="button"
           className={active || combo ? 'shortcuts__binding' : 'btn btn--sm'}
           aria-label={`Record shortcut for ${s.description}`}
-          aria-description={formatCombo(combo)}
+          aria-description={[formatCombo(combo), description].filter(Boolean).join(' ')}
           aria-pressed={active}
           onBlur={() => {
             if (recording === s.id) stopRecording();
@@ -233,8 +235,16 @@ export function useShortcutSettings({
   }
 
   function row(s: ShortcutAction): SettingRow {
-    const conflicts = findConflicts(s.id, overrides, monacoDefaults);
+    const clashes = findConflicts(s.id, overrides, monacoDefaults);
     const other = SHORTCUT_ACTIONS.find(({ id }) => id === `${s.id}Page`);
+    const otherClashes = other ? findConflicts(other.id, overrides, monacoDefaults) : [];
+    const description = clashDescription(s, clashes);
+    const otherDescription = other ? clashDescription(other, otherClashes) : '';
+    const distinctClashes = [
+      ...new Map([...clashes, ...otherClashes].map((clash) => [clash.label, clash])).values(),
+    ];
+    const first = distinctClashes[0];
+    const more = distinctClashes.length - 1;
     return {
       name: s.description,
       words: [
@@ -247,36 +257,41 @@ export function useShortcutSettings({
           <span className="shortcuts__desc">
             <span className="set__title">
               <SettingTitle title={s.description} />
+              {first && <span className="shortcuts__clash-dot" aria-hidden="true" />}
             </span>
+            {first && (
+              <span
+                className="shortcuts__note shortcuts__clash"
+                title={[description, otherDescription].filter(Boolean).join(' ')}
+              >
+                {first.kind === 'app'
+                  ? `Also ${first.label}`
+                  : `Shadows ${first.label} in the editor`}
+                {more > 0 && (
+                  <>
+                    <span aria-hidden="true"> +{more}</span>
+                    <span className="sr-only"> and {more} more</span>
+                  </>
+                )}
+              </span>
+            )}
             {s.id === 'navFocusTerminal' && (
               <span className="shortcuts__note">
                 Moves focus out of or back into the terminal. An exit shortcut is always required.
               </span>
             )}
-            {s.scope !== 'editor' && conflicts.length > 0 && (
-              <span className="shortcuts__conflict"> · conflict</span>
-            )}
             {s.scope === 'editor' &&
               recording !== s.id &&
               validateEditorCombo(comboFor(s.id)) !== null && (
-                <span className="shortcuts__conflict"> · can't be bound in the editor</span>
+                <span className="shortcuts__note">Can't be bound in the editor</span>
               )}
-            {s.scope === 'editor' &&
-              conflicts.map((c) => (
-                <span
-                  className="shortcuts__note shortcuts__note--conflict"
-                  key={c.kind === 'monaco' ? c.command : c.kind === 'app' ? c.actionId : c.label}
-                >
-                  {conflictNote(c)}
-                </span>
-              ))}
             {recording === s.id && refusal && (
               <span className="shortcuts__note shortcuts__note--refusal">{refusal}</span>
             )}
           </span>
           <div className="shortcuts__bindings">
-            {renderKey(s)}
-            {other && renderKey(other)}
+            {renderKey(s, description)}
+            {other && renderKey(other, otherDescription)}
           </div>
         </div>
       ),
