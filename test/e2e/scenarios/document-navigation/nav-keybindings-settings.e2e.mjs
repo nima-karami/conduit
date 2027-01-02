@@ -238,45 +238,40 @@ try {
   await assertInert(page, 'Alt+D', 'AC-6');
   log('AC-6 Reset restores F12; Alt+D inert ✓');
 
-  // Conflict notes
-  const conflictNotes = () =>
-    row(page, DEF).locator('.shortcuts__note--conflict').allTextContents();
+  const clash = (description) => row(page, description).locator('.shortcuts__clash');
   await openShortcuts(page);
   await record(page, DEF, 'Control+P');
   await waitRowCombo(page, DEF, 'Ctrl + P');
+  await clash(DEF).getByText('Also Search files & sessions', { exact: true }).waitFor();
+  await clash('Search files & sessions').getByText(`Also ${DEF}`, { exact: true }).waitFor();
   assert(
-    (await conflictNotes()).includes('· conflict: overrides Search files & sessions while editing'),
-    `Definition = Ctrl+P should name the app shortcut, notes ${JSON.stringify(await conflictNotes())}`,
+    (await binding(page, DEF).getAttribute('aria-description')).includes(
+      'Overrides Search files & sessions while editing',
+    ),
+    'the recorder should announce that the editor chord overrides the global shortcut',
   );
-  assert(
-    (await row(page, 'Search files & sessions').locator('.shortcuts__conflict').textContent()) ===
-      ' · conflict',
-    'the Search row should show "· conflict"',
-  );
+
   await record(page, DEF, 'Control+Slash');
   await waitRowCombo(page, DEF, 'Ctrl + /');
-  assert(
-    (await conflictNotes()).includes('· shadows Toggle Line Comment in the editor'),
-    `Definition = Ctrl+/ should name Monaco's default, notes ${JSON.stringify(await conflictNotes())}`,
-  );
+  await clash(DEF)
+    .getByText('Shadows Toggle Line Comment in the editor', { exact: true })
+    .waitFor();
+
   await record(page, DEF, 'Alt+Z');
   await waitRowCombo(page, DEF, 'Alt + Z');
-  assert(
-    (await conflictNotes()).includes('· conflict: Toggle word wrap'),
-    `Definition = Alt+Z should name the editor shortcut, notes ${JSON.stringify(await conflictNotes())}`,
-  );
-  log('conflict notes name the app shortcut, the Monaco default and the word-wrap shortcut ✓');
+  await clash(DEF).getByText('Also Toggle word wrap', { exact: true }).waitFor();
+  await clash('Toggle word wrap').getByText(`Also ${DEF}`, { exact: true }).waitFor();
+  log('clash notes name both shortcuts and identify the shadowed editor command');
 
-  // A Monaco command with no action label (toggleFindRegex on Alt+R) is named in words, never by id.
+  // A Monaco command with no action label is still named in words.
   const REFS = 'Go to References';
   await record(page, REFS, 'Alt+R');
   await waitRowCombo(page, REFS, 'Alt + R');
-  const refNotes = await row(page, REFS).locator('.shortcuts__note--conflict').allTextContents();
+  const description = await binding(page, REFS).getAttribute('aria-description');
   assert(
-    refNotes.length > 0 && refNotes.every((t) => /^· shadows [A-Z][^.]* in the editor$/.test(t)),
-    `Alt+R conflict notes must use readable labels, got ${JSON.stringify(refNotes)}`,
+    /Shadows [A-Z][^.]* in the editor/.test(description),
+    `Alt+R must name the editor command, got ${description}`,
   );
-  log(`Alt+R notes: ${JSON.stringify(refNotes)} ✓`);
   await page.getByRole('button', { name: `Reset ${REFS} to Shift + F12`, exact: true }).click();
   await waitRowCombo(page, REFS, 'Shift + F12');
 

@@ -157,7 +157,6 @@
   font: 500 calc(12px * var(--font-scale)) / 1 var(--font-mono);
 }
 
-.shortcuts__conflict,
 .shortcuts__note {
   font-size: calc(11px * var(--font-scale));
   color: var(--text-dim);
@@ -167,6 +166,20 @@
   display: block;
   margin-top: 2px;
   overflow-wrap: anywhere;
+}
+
+.shortcuts__clash {
+  font-family: var(--font-mono);
+}
+
+.shortcuts__clash-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-start: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  vertical-align: middle;
 }
 
 .settings-results__hit {

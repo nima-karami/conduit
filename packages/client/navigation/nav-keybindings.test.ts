@@ -203,6 +203,17 @@ describe('findConflicts', () => {
     ]);
   });
 
+  it('treats Ctrl and Mod as the same key only outside macOS', () => {
+    const overrides = { nextSession: 'Ctrl+P' };
+    expect(findConflicts('nextSession', overrides, [], false).map(({ label }) => label)).toEqual([
+      'Search files & sessions',
+    ]);
+    expect(findConflicts('openSearch', overrides, [], false).map(({ label }) => label)).toEqual([
+      'Next session',
+    ]);
+    expect(findConflicts('nextSession', overrides, [], true)).toEqual([]);
+  });
+
   it('an unbound combo conflicts with nothing, including another unbound row', () => {
     expect(findConflicts('focusLeftGroup', {}, [])).toEqual([]);
     expect(findConflicts('focusRightGroup', {}, [])).toEqual([]);

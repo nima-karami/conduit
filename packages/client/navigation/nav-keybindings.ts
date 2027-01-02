@@ -4,7 +4,7 @@
  * import — the Monaco side lives in `monaco-nav-keybindings.ts`.
  */
 
-import { effectiveCombo, SHORTCUT_ACTIONS, type ShortcutAction } from '../shortcuts';
+import { effectiveCombo, isMac, SHORTCUT_ACTIONS, type ShortcutAction } from '../shortcuts';
 
 /** Every default chord per nav built-in (monaco-editor goToCommands.js l.237/241/479/549).
  *  revealDefinition's second chord is its `isWeb` default, live in our renderer. */
@@ -121,14 +121,17 @@ export function findConflicts(
   actionId: string,
   overrides: Readonly<Record<string, string>>,
   monacoDefaults: readonly MonacoDefaultBinding[],
+  mac = isMac,
 ): Conflict[] {
   const action = SHORTCUT_ACTIONS.find((a) => a.id === actionId);
   if (!action) return [];
   const bound = effectiveCombo(action, overrides);
   if (!bound) return [];
-  const combo = canonicalCombo(bound);
+  const normalize = (combo: string) =>
+    canonicalCombo(mac ? combo : combo.replaceAll('Ctrl+', 'Mod+'));
+  const combo = normalize(bound);
   const conflicts: Conflict[] = SHORTCUT_ACTIONS.filter(
-    (a) => a.id !== actionId && canonicalCombo(effectiveCombo(a, overrides)) === combo,
+    (a) => a.id !== actionId && normalize(effectiveCombo(a, overrides)) === combo,
   ).map((a) => ({
     kind: 'app',
     actionId: a.id,
@@ -140,12 +143,12 @@ export function findConflicts(
   // takes their chord — never a live competitor.
   const navCommands = new Set(navShortcutActions().map((a) => a.monacoCommand));
   for (const d of monacoDefaults) {
-    if (!navCommands.has(d.command) && canonicalCombo(d.combo) === combo) {
+    if (!navCommands.has(d.command) && normalize(d.combo) === combo) {
       conflicts.push({ kind: 'monaco', command: d.command, label: d.label });
     }
   }
   for (const c of CODE_VIEWER_CHORDS) {
-    if (canonicalCombo(c.combo) === combo) conflicts.push({ kind: 'codeViewer', label: c.label });
+    if (normalize(c.combo) === combo) conflicts.push({ kind: 'codeViewer', label: c.label });
   }
   return conflicts;
 }
