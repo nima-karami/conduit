@@ -192,10 +192,14 @@ await runScenario(
     );
     log('a blocked background agent set the badge, title, tooltip and menu ✓');
 
+    // Looking is no answer: the agent counts until it stops waiting (requests/request-sources.ts).
     await select(quiet);
     await reasonIs(null);
+    const answeredEarly = await countsAre('');
+    assert(!answeredEarly, `looking took the count away: ${JSON.stringify(answeredEarly)}`);
+    await typeLine(page, quiet, 'state=working');
     assert(await countsAre(''), `still counted: ${JSON.stringify(await readCounts(app))}`);
-    log('looking at the session cleared them ✓');
+    log('the count stayed while the agent waited, and went when it worked again ✓');
 
     await setUiSettings(page, { menuBarIcon: false });
     await until(async () => (await readCounts(app)).trays === 0, 'the status icon to go');
