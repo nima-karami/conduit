@@ -8,6 +8,17 @@ import {
 // registry, command resolution, session creation and git are deps, so tests run on POSIX fakes.
 
 import * as path from 'node:path';
+import {
+  ACT_RATE_GLOBAL,
+  ACT_RATE_PER_CALLER,
+  OPEN_RATE_GLOBAL,
+  OPEN_RATE_PER_CALLER,
+  OTHER_ACT_RATE_PER_CALLER,
+  OTHER_ACT_RATE_PER_MACHINE,
+  OTHER_SHOW_RATE_PER_CALLER,
+  SHOW_RATE_PER_CALLER,
+  SHOW_RATE_PER_MACHINE,
+} from '@conduit/workspace/conduit-mcp/rate-limits';
 import type { RemoteCaller } from '@conduit/workspace/conduit-mcp/remote-principal';
 import {
   type MESSAGING_TOOL_NAMES,
@@ -53,12 +64,6 @@ import {
   type SendOptions,
 } from './tools';
 
-// spec 2026-10-30-conduit-mcp-tool-policy §3.3 "Rate"
-export const ACT_RATE_PER_CALLER = 10;
-export const ACT_RATE_GLOBAL = 20;
-export const SHOW_RATE_PER_CALLER = 30;
-/** For all agents of one other machine together. */
-const SHOW_RATE_PER_MACHINE = 120;
 export const MAX_LABEL_CHARS = MAX_SESSION_LABEL_CHARS;
 export const MAX_OPEN_MESSAGE_CHARS = 16_000;
 const RATE_WINDOW_MS = 60_000;
@@ -571,13 +576,15 @@ class Budget {
         'rate_limited',
         `more than ${this.perCallerMax} ${this.what} in a minute; ${mine.wait(now, this.perCallerMax)}`,
       );
-    if (this.globalMax !== null && this.global.count(now) >= this.globalMax)
-      return fail(
-        'rate_limited',
-        `too many ${this.what} in Conduit this minute; ${this.global.wait(now, this.globalMax)}`,
-      );
+    if (this.globalMax !== null) {
+      if (this.global.count(now) >= this.globalMax)
+        return fail(
+          'rate_limited',
+          `too many ${this.what} in Conduit this minute; ${this.global.wait(now, this.globalMax)}`,
+        );
+      this.global.add(now);
+    }
     mine.add(now);
-    this.global.add(now);
     const w = mine;
     let settled = false;
     return {
@@ -585,7 +592,7 @@ class Budget {
         if (settled) return;
         settled = true;
         w.release(now);
-        this.global.release(now);
+        if (this.globalMax !== null) this.global.release(now);
       },
       keep: () => {
         settled = true;
@@ -601,16 +608,30 @@ export type ControlTool = Exclude<
 >;
 
 export function createControlHandlers(deps: ControlDeps): ControlHandlers {
-  const budgetsFor = (showMax: number | null) => ({
-    act: new Budget(ACT_RATE_PER_CALLER, ACT_RATE_GLOBAL, 'actions'),
-    show: new Budget(SHOW_RATE_PER_CALLER, showMax, 'view requests'),
-  });
-  const budgets = budgetsFor(null);
+  const budgetsFor = (remote?: RemoteCaller) => {
+    const other = remote !== undefined && remote.trust !== 'own';
+    return {
+      act: new Budget(
+        other ? OTHER_ACT_RATE_PER_CALLER : ACT_RATE_PER_CALLER,
+        other ? OTHER_ACT_RATE_PER_MACHINE : ACT_RATE_GLOBAL,
+        'actions',
+      ),
+      open: other
+        ? null
+        : new Budget(OPEN_RATE_PER_CALLER, OPEN_RATE_GLOBAL, 'sessions and terminals opened'),
+      show: new Budget(
+        other ? OTHER_SHOW_RATE_PER_CALLER : SHOW_RATE_PER_CALLER,
+        remote ? SHOW_RATE_PER_MACHINE : null,
+        'view requests',
+      ),
+    };
+  };
+  const budgets = budgetsFor();
   /** Agents of the signed-in network use up their own machine's, never that of the agents here. */
   const machineBudgets = new Map<string, typeof budgets>();
   function budgetsOf({ remote }: Caller) {
     if (!remote?.granted) return budgets;
-    const known = machineBudgets.get(remote.machineId) ?? budgetsFor(SHOW_RATE_PER_MACHINE);
+    const known = machineBudgets.get(remote.machineId) ?? budgetsFor(remote);
     machineBudgets.set(remote.machineId, known);
     return known;
   }
@@ -623,7 +644,31 @@ export function createControlHandlers(deps: ControlDeps): ControlHandlers {
   ) => prepared<T>(tool, caller, localOnly(check));
 
   function reserve(tool: ControlTool, caller: Caller): Token | Fail {
-    return budgetsOf(caller)[TOOL_SPECS[tool].budget].reserve(caller.handle, deps.now());
+    const budgets = budgetsOf(caller);
+    const now = deps.now();
+    const token = budgets[TOOL_SPECS[tool].budget].reserve(caller.handle, now);
+    if (
+      isFail(token) ||
+      budgets.open === null ||
+      (tool !== 'open_session' && tool !== 'open_terminal')
+    )
+      return token;
+
+    const open = budgets.open.reserve(caller.handle, now);
+    if (isFail(open)) {
+      token.refund();
+      return open;
+    }
+    return {
+      refund() {
+        token.refund();
+        open.refund();
+      },
+      keep() {
+        token.keep();
+        open.keep();
+      },
+    };
   }
 
   /**

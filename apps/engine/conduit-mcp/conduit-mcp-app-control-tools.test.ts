@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import {
+  ACT_RATE_GLOBAL,
+  ACT_RATE_PER_CALLER,
+  OTHER_ACT_RATE_PER_MACHINE,
+  SHOW_RATE_PER_CALLER,
+} from '../../../packages/workspace/conduit-mcp/rate-limits';
 import type { Move, Reach } from '../../../packages/workspace/conduit-mcp/tool-policy';
 import { type Result, toolError } from '../../../packages/workspace/conduit-mcp/types';
 import type { McpUiAction, McpUiResult } from '../../../packages/workspace/conduit-mcp/ui-types';
@@ -11,14 +17,11 @@ import {
   MAX_URL_BYTES,
 } from './app-control-tools';
 import {
-  ACT_RATE_GLOBAL,
-  ACT_RATE_PER_CALLER,
   type ControlCallContext,
   type ControlDeps,
   createControlHandlers,
   type Prepared,
   type PreparedCall,
-  SHOW_RATE_PER_CALLER,
   type TargetSession,
 } from './control-tools';
 import type { GitCall, GitRun } from './git-refs';
@@ -248,7 +251,8 @@ describe('agents of other machines', () => {
     const { ctx } = context({ reach: 'any' });
     const close = async (who: Caller) =>
       code(await app.prepareCloseSession(who, { session: 'claude-2' }, ctx));
-    for (let i = 0; i < ACT_RATE_GLOBAL; i++) expect(await close(remote('one', i))).toBe('ok');
+    for (let i = 0; i < OTHER_ACT_RATE_PER_MACHINE; i++)
+      expect(await close(remote('one', i))).toBe('ok');
     expect(await close(remote('one', 99))).toBe('rate_limited');
     expect(await close(remote('two', 1))).toBe('ok');
     await budgetIntact(app, 'act');

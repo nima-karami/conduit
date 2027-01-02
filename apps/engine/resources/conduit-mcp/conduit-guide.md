@@ -19,6 +19,10 @@ Your parent is the agent that directs your session: the one that opened it, unti
 
 ## Sessions
 
+On your own machines, each agent can take 60 actions and make 60 view requests per minute, with 120 actions shared across agents on a machine.
+The session controls count starts as actions and cap `open_session` and `open_terminal` together at 20 per agent and 40 across agents per minute.
+When `open_session` targets another machine, it uses the network call limits.
+
 - `list_agents` reports registered agents and their model, messaging, notice, and brief support. `open_session` takes `path` and an `agent` ID or CLI command on PATH. Give subagents a clear task and deliverable in `message`. If startup reports `waiting_at_prompt`, check the screen and ask the human or use input if permitted.
 - `wait_sessions` takes 1–20 `sessions` (handles, IDs, or `handle@machine` addresses) and one or more `until` conditions (`turn_end`, `exited`, `needs_you`, `message`). It returns when any condition matches. Snoozing or muting a session does not change what a wait sees. `timeout_s` defaults to 120; Conduit lowers it to fit your client's tool-call budget and reports the value it used in `clamped_to`.
 - `open_terminal` takes `path`, `command`, and optional `args` as argv. Both open tools default to `focus: true`, which can move the human away from your session and end on-screen access. `close_when_done: true` closes on process exit and removes its terminal output.
