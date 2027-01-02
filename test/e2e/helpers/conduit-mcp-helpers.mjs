@@ -102,8 +102,8 @@ export const installRow = (page, name) => page.getByRole('group', { name, exact:
 
 export async function reviewCliSetup(page, row, name) {
   await row.getByRole('button', { name: `Set up Conduit for ${name}` }).click();
-  const dialog = page.getByRole('dialog', { name: 'Review agent setup' });
-  await dialog.getByRole('button', { name: 'Set up', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Set up' });
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 }
 

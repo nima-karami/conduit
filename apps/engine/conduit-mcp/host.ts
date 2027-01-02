@@ -2544,7 +2544,8 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
     lastGoodIo: createPolicyIo(path.join(deps.dir, 'policy.last-good.json')),
     grantsIo: deps.grantsIo ?? createPolicyIo(path.join(deps.dir, 'grants.json')),
     activityIo: deps.activityIo ?? createActivityIo(deps.dir),
-    hasSession: (id) => deps.sessions.get(id) !== undefined,
+    hasSession: (id) => !deleting.has(id) && deps.sessions.get(id) !== undefined,
+    sessionPolicyGeneration: (id) => deps.domain.sessionPolicyGeneration(id),
     peerKnown: (id) => deps.network?.hasPeer(id) ?? null,
     grantBindingsCurrent: (grant) =>
       (grant.who.kind !== 'session' || principalOf(grant.who.sessionId) !== null) &&
@@ -2575,6 +2576,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
   const windowSide = (windowId: number): AnswerFrom => ({ kind: 'window', windowId });
   const policyPort = createPolicyPort({
     service: policyService,
+    validateBatchEntry: (edit) => validLocalEdit(edit) && withinPolicyLimit(edit),
     sessions: () =>
       deps.sessions.list().map(({ id }) => ({ sessionId: id, launchedCli: knownLaunchedCli(id) })),
     running: () =>
@@ -2582,7 +2584,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         const agent = principalOf(id);
         return agent?.generation === undefined
           ? []
-          : [{ sessionId: id, launchedCli: agent.launchedCli }];
+          : [{ sessionId: id, launchedCli: agent.launchedCli, generation: agent.generation }];
       }),
     recheck: () => flow.recheck(),
   });
@@ -5986,7 +5988,6 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
         case 'mcp:reviewLocalPolicy':
         case 'mcp:saveAssignment':
         case 'mcp:saveProfile':
-        case 'mcp:deleteProfile':
         case 'mcp:policyRetry': {
           if (!Number.isSafeInteger(m.requestId) || m.requestId < 0) return;
           const edit =
@@ -5996,9 +5997,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
                 ? { kind: 'assignment', point: m.point, assignment: m.assignment }
                 : m.type === 'mcp:saveProfile'
                   ? { kind: 'profile', profile: m.profile }
-                  : m.type === 'mcp:deleteProfile'
-                    ? { kind: 'delete-profile', profileId: m.profileId, replacement: m.replacement }
-                    : null;
+                  : null;
           let bounded = false;
           try {
             bounded = edit !== null && withinPolicyLimit(edit) && validLocalEdit(edit);
@@ -6021,16 +6020,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
                 ? ['type', 'requestId', 'expectedToken', 'point', 'assignment', 'nativeReview']
                 : m.type === 'mcp:saveProfile'
                   ? ['type', 'requestId', 'expectedToken', 'profile', 'nativeReview']
-                  : m.type === 'mcp:deleteProfile'
-                    ? [
-                        'type',
-                        'requestId',
-                        'expectedToken',
-                        'profileId',
-                        'replacement',
-                        'nativeReview',
-                      ]
-                    : ['type', 'requestId'];
+                  : ['type', 'requestId'];
           const invalid =
             !keys(m, envelopeKeys) ||
             !withinPolicyLimit(m) ||
@@ -6065,14 +6055,7 @@ export function createConduitMcpHost(deps: ConduitMcpHostDeps): ConduitMcpHost {
               ? policyService.saveAssignment(m.point, m.assignment, m.expectedToken, m.nativeReview)
               : m.type === 'mcp:saveProfile'
                 ? policyService.saveProfile(m.profile, m.expectedToken, m.nativeReview)
-                : m.type === 'mcp:deleteProfile'
-                  ? policyService.deleteProfile(
-                      m.profileId,
-                      m.replacement,
-                      m.expectedToken,
-                      m.nativeReview,
-                    )
-                  : policyService.retrySave();
+                : policyService.retrySave();
           reply({ type: 'mcp:policyEditResult', requestId: m.requestId, result });
           if (result.ok) {
             syncToolLists();

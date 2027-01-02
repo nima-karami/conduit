@@ -30,8 +30,14 @@ it('offers the person’s own other machines, and says which can’t answer', as
     ),
   );
   expect(machines).toEqual([
-    { machineId: MACHINES.workstation, name: 'Workstation', state: 'down' },
-    { machineId: MACHINES.mac, name: 'Mac', state: 'down' },
+    {
+      machineId: MACHINES.workstation,
+      name: 'Workstation',
+      state: 'down',
+      remoteAccess: false,
+      version: '0.83.0',
+    },
+    { machineId: MACHINES.mac, name: 'Mac', state: 'down', remoteAccess: true, version: '0.83.0' },
   ]);
   await act(async () => root.unmount());
 });

@@ -1,0 +1,389 @@
+.settings-app-columns,
+.settings-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px 56px;
+  width: 100%;
+}
+
+.settings-app-column,
+.settings-app-ungrouped {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-app-column {
+  min-width: 0;
+  gap: 24px;
+}
+
+.settings-app-background-control {
+  flex: 1;
+  min-width: 0;
+  align-items: start;
+  gap: 8px;
+}
+
+.settings-app-size {
+  width: 92px;
+}
+
+.settings-about-version {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.about__version {
+  margin-inline-start: auto;
+  color: var(--text-dim);
+}
+
+.set__label:has(+ .about__updates) {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.settings-about-version img {
+  width: 34px;
+  height: 34px;
+}
+
+.settings-about-runtime {
+  color: var(--text-dim);
+  text-align: end;
+}
+
+@media (max-width: 1050px) {
+  .settings-app-columns,
+  .settings-results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settings-results__row[aria-selected="true"] {
+  background: var(--state-sel-bg);
+  color: var(--state-sel-fg);
+  border-radius: var(--r-ctl);
+}
+
+.settings-results__live {
+  display: flex;
+  align-items: center;
+}
+
+.settings-results__live > :is(.set, .shortcuts__row) {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-results__open {
+  flex: none;
+}
+
+.settings-results__row .settings-results__open:not(:focus-visible) {
+  opacity: 0;
+}
+
+.settings-results__row:hover .settings-results__open {
+  opacity: 1;
+}
+
+.shortcuts-page__toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.shortcuts__bindings {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.shortcuts__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: calc(var(--density-set-pad-v) * 2 + 18px);
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcuts__desc {
+  min-width: 0;
+  color: var(--text);
+}
+
+.shortcuts__keys,
+.shortcuts__binding {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcuts__binding {
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  white-space: nowrap;
+}
+
+.shortcuts__keycap {
+  display: grid;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  place-items: center;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: var(--field-bg);
+  color: var(--text-dim);
+  font: 500 calc(12px * var(--font-scale)) / 1 var(--font-mono);
+}
+
+.shortcuts__conflict,
+.shortcuts__note {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-dim);
+}
+
+.shortcuts__note {
+  display: block;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.settings-results__hit {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: var(--r-ctl);
+  padding: var(--density-settings-navitem-pad);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale));
+  text-align: left;
+}
+.settings-results mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: inherit;
+}
+
+.about__link {
+  color: var(--accent);
+  text-decoration: none;
+}
+.about__link:hover {
+  text-decoration: underline;
+}
+.about__updates {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.set:has(> .about__updates + .set__detail) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding-block: 8px;
+}
+
+.about__updates + .set__detail {
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.about__updatectl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+/* The row lines up with their words; the status before them can begin with an icon. */
+.about__updatectl > .btn {
+  align-self: baseline;
+}
+.about__updatestatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.about__updatestatus svg {
+  flex: 0 0 auto;
+}
+.about__updatestatus--ok svg {
+  color: var(--green);
+}
+.about__updatestatus--ready svg {
+  color: var(--accent);
+}
+.about__previewlabel {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  font-family: var(--font-ui);
+}
+.about__channel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.about__channelnote {
+  max-width: 44ch;
+  margin: 0;
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.5;
+  color: var(--text-dim);
+  text-align: right;
+}
+.about__updatestatus--wrap {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.settings-app-columns :where(.setgroup) {
+  margin-bottom: 0;
+}
+
+.settings-app-columns :where(.set) {
+  border-bottom: 1px solid var(--border);
+}
+
+.set:has(> .settings-app-background-control) {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding-block: 10px;
+}
+
+.set:has(> .settings-app-background-control) > .set__label {
+  min-width: 96px;
+  overflow-wrap: anywhere;
+}
+
+.settings-app-background-control > .segmented {
+  flex: 1;
+}
+
+.settings-app-background-control > .iconbtn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+@media (max-width: 599px) {
+  .settings-app-columns :where(.set) {
+    min-height: 46px;
+    gap: 10px;
+  }
+
+  .set:has(> .settings-app-background-control) {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .set:has(> .settings-app-color-control) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .settings-app-color-control {
+    width: 100%;
+    justify-content: start;
+    justify-self: stretch;
+  }
+
+  .settings-app-background-control {
+    width: 100%;
+    padding-top: 4px;
+  }
+
+  .settings-app-background-control > .iconbtn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.shortcuts-page .settings-app-columns {
+  display: block;
+}
+
+.shortcuts-page .settings-app-column {
+  display: block;
+}
+
+.shortcuts-page .setgroup__title {
+  break-after: avoid;
+}
+
+.shortcuts-page .shortcuts__row {
+  break-inside: avoid;
+}
+
+.shortcuts-page .setgroup {
+  margin-block-end: 24px;
+}
+
+@media (min-width: 1051px) {
+  .shortcuts-page .settings-app-column {
+    column-count: 2;
+    column-gap: 56px;
+  }
+}
+.settings-page :where(.set, .item-row, .account-page, .shortcuts__row, .shortcuts-page__toolbar) {
+  --small-button-height: 27px;
+  --small-button-text-size: 13px;
+}
+
+.settings-release-notes-back {
+  margin-inline-end: 8px;
+}
+
+.settings-app-size[aria-invalid="true"] {
+  --focus-ring-color: var(--danger);
+}
+
+.settings-field-face:has(> .settings-app-size[aria-invalid="true"]) {
+  --edge-color: var(--danger);
+}
+
+@media (min-width: 600px) {
+  .settings-app-size[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+}

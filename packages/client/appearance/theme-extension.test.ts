@@ -69,15 +69,15 @@ describe('a theme added to the registry', () => {
 
 describe('a stored theme that was removed', () => {
   it('is read as the default, keeping only what was pinned', () => {
-    const stored = { theme: 'neon', fontMono: 'jetbrains', iconPack: 'minimal' };
+    const stored = { theme: 'neon', fontMono: 'jetbrains', unusedSetting: 'minimal' };
     expect(coerceSettings(stored)).toMatchObject({
       theme: night.id,
       fontMono: night.fontMono,
-      iconPack: night.iconPack,
     });
-    expect(coerceSettings({ ...stored, fontMonoPinned: true, iconPackPinned: true })).toMatchObject(
-      { theme: night.id, fontMono: 'jetbrains', iconPack: 'minimal' },
-    );
+    expect(coerceSettings({ ...stored, fontMonoPinned: true })).toMatchObject({
+      theme: night.id,
+      fontMono: 'jetbrains',
+    });
   });
 
   it('drops options no theme declares', () => {

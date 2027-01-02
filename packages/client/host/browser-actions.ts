@@ -94,7 +94,6 @@ export function refuseAction(message: WebviewToHost, reason: string, emit: Emit)
       break;
     case 'mcp:policyRetry':
     case 'mcp:acknowledgeMigration':
-    case 'mcp:deleteProfile':
     case 'mcp:saveProfile':
     case 'mcp:saveAssignment':
       emit({
@@ -204,7 +203,6 @@ export function browserAction(message: WebviewToHost, emit: Emit) {
     case 'project:reorder':
     case 'mcp:compose':
     case 'mcp:saveProfile':
-    case 'mcp:deleteProfile':
     case 'mcp:saveAssignment':
     case 'mcp:retry':
     case 'mcp:policyRetry':

@@ -85,15 +85,16 @@ await runScenario(
     // 1. install
     await openMcpSettings(page);
     const row = installRow(page, 'Claude Code');
-    await row
-      .locator('.mcp-install-row__head')
-      .getByText('Not installed', { exact: false })
-      .waitFor({ timeout: 10_000 });
     await reviewCliSetup(page, row, 'Claude Code');
-    await row
-      .locator('.mcp-install-row__head')
-      .getByText('Up to date', { exact: false })
-      .waitFor({ timeout: 10_000 });
+    await row.getByRole('button', { name: 'More actions for Claude Code' }).waitFor();
+    await row.locator('.item-row__what').click();
+    const details = page.getByRole('complementary', { name: 'Claude Code', exact: true });
+    await details.getByRole('button', { name: 'Copy path' }).waitFor();
+    await details
+      .locator('[data-setting="MCP entry"]')
+      .getByRole('img', { name: 'Up to date' })
+      .waitFor();
+    await details.getByRole('button', { name: 'Close Claude Code details' }).click();
     const { command, shim } = await conduitCommand(app);
     const config = JSON.parse(readFileSync(configPath, 'utf8'));
     const want = {
@@ -258,8 +259,7 @@ await runScenario(
     await openMcpSettings(page);
     await reviewCliRemoval(page, row, 'Claude Code');
     await row
-      .locator('.mcp-install-row__head')
-      .getByText('Not installed', { exact: false })
+      .getByRole('button', { name: 'Set up Conduit for Claude Code' })
       .waitFor({ timeout: 10_000 });
     const after = JSON.parse(readFileSync(configPath, 'utf8'));
     assert(!Object.hasOwn(after.mcpServers ?? {}, 'conduit'), 'Uninstall removes conduit');

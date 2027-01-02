@@ -10,7 +10,7 @@ import { ChangesView } from './changes-view';
 import { changesModel } from './changes-view-model';
 
 vi.mock('../settings/settings', () => ({
-  useSettings: () => ({ settings: { iconPack: 'colored' } }),
+  useSettings: () => ({ settings: {} }),
 }));
 vi.mock('../bridge', async (orig) => ({
   ...(await orig<typeof import('../bridge')>()),

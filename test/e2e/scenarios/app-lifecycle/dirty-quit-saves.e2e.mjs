@@ -23,7 +23,7 @@ const disk = (root) => readFileSync(join(root, 'a.ts'), 'utf8');
 
 await runPhases('dirty-quit-saves', {
   async autoSave({ log, track }) {
-    const d = await launchDirty({ autoSave: 'afterDelay', autoSaveDelay: 1000 });
+    const d = await launchDirty({ autoSave: 'afterDelay' });
     track(d.launched);
     await quit(d.app);
     const dialog = d.page.locator('[role="alertdialog"]');
@@ -60,7 +60,7 @@ await runPhases('dirty-quit-saves', {
   },
 
   async conflict({ log, track }) {
-    const d = await launchDirty({ autoSave: 'afterDelay', autoSaveDelay: 1000 });
+    const d = await launchDirty({ autoSave: 'afterDelay' });
     track(d.launched);
     writeFileSync(join(d.root, 'a.ts'), 'changed on disk\n');
     // Let the auto-save fire against the changed file and land in conflict.

@@ -14,13 +14,10 @@ describe('tree chevron stylesheet', () => {
     expect(CSS).not.toContain('filerow__chev');
   });
 
-  it('.treechev rotates 90deg when open and snaps under reduced motion', () => {
+  it('.treechev rotates 90deg when open and snaps with animations off', () => {
     expect(bodiesOf(CSS, '.treechev--open').join('')).toMatch(/transform:\s*rotate\(90deg\)/);
-    const reduced = bodiesOf(
-      CSS,
-      ':root:is([data-motion="reduced"], [data-motion="off"]) .treechev',
-    );
-    expect(reduced.join('')).toMatch(/transition:\s*none/);
+    const stopped = bodiesOf(CSS, ':root[data-motion="off"] .treechev');
+    expect(stopped.join('')).toMatch(/transition:\s*none/);
   });
 });
 

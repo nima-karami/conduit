@@ -71,10 +71,10 @@ export const Populated: Story = {
   play: async ({ canvas }) => void (await canvas.findByText('iPhone · Safari')),
 };
 export const SignOutDevice: Story = { play: press('Sign out Mac') };
-export const Delete: Story = { play: press('Delete account…') };
+export const Delete: Story = { play: press('Delete account') };
 export const HandOverFirst: Story = {
   parameters: { account: { owned: [{ id: id(8), name: 'Studio', members: 3 }] } },
-  play: press('Delete account…'),
+  play: press('Delete account'),
 };
 export const SignOut: Story = {
   render: (_args, { parameters }) => (

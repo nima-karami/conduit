@@ -992,6 +992,9 @@ export function createServices(o: ServicesOptions) {
       view: () => configHost().configPort().policy.view(),
       review: (edit) => configHost().configPort().policy.review(edit),
       save: (edit, review) => configHost().configPort().policy.save(edit, review),
+      reviewBatch: (edits) => configHost().configPort().policy.reviewBatch(edits),
+      saveBatch: (edits, token, digest, confirmed) =>
+        configHost().configPort().policy.saveBatch(edits, token, digest, confirmed),
       retry: () => configHost().configPort().policy.retry(),
       revoke: (id) => configHost().configPort().policy.revoke(id),
     },
@@ -1107,7 +1110,7 @@ export function createServices(o: ServicesOptions) {
         m()
           .networkPort()
           .setRemoteStatus(...status),
-      selfName: () => domain.settings().networkSelfName || hostname(),
+      selfName: machineSettings.agentName,
       warn: () => log.error('network', 'What became of a message was not recorded'),
     }),
     sessions: domain.agentSessions,
@@ -1125,7 +1128,7 @@ export function createServices(o: ServicesOptions) {
     hookClientPath: runtimeReady ? agentRuntime.hook : null,
     hookLauncher: runtimeReady && hostPlatform !== 'win32' ? agentRuntime.launcher : undefined,
     guidePath: runtimeReady ? agentRuntime.guide : undefined,
-    machineLabel: () => domain.settings().networkSelfName || hostname(),
+    machineLabel: machineSettings.agentName,
     gitBashPath: () => (hostPlatform === 'win32' ? gitBashPath() : undefined),
     onHook: (sessionId, post, ids) => {
       claudeHookFeed.post(ids, post);
@@ -1897,11 +1900,6 @@ export function createServices(o: ServicesOptions) {
       case 'mcp.setupApply': {
         const result = server.setup.apply(p.id);
         configChanged('setup');
-        return { result };
-      }
-      case 'mcp.installAct': {
-        const result = server.installAct(p.request);
-        if (result.ok) configChanged('setup');
         return { result };
       }
       default:

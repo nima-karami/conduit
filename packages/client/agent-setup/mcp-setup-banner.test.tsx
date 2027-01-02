@@ -21,7 +21,6 @@ const S = MCP_STR.install;
 
 const bridge = vi.hoisted(() => ({
   post: vi.fn<(m: unknown) => void>(),
-  mcpInstallAct: vi.fn(),
 }));
 const terminal = vi.hoisted(() => ({ requestTerminalFocus: vi.fn<(id: string) => void>() }));
 const box = vi.hoisted(() => ({ settings: undefined as AppSettings | undefined }));
@@ -133,7 +132,6 @@ describe('shouldOfferBanner', () => {
   const ok = {
     nc: nc(),
     messagingOn: true,
-    suggest: true,
     dismissed: {},
     otherBannerShowing: false,
     seen: false,
@@ -142,7 +140,6 @@ describe('shouldOfferBanner', () => {
     expect(shouldOfferBanner(ok)).toBe(true);
     expect(shouldOfferBanner({ ...ok, nc: undefined })).toBe(false);
     expect(shouldOfferBanner({ ...ok, messagingOn: false })).toBe(false);
-    expect(shouldOfferBanner({ ...ok, suggest: false })).toBe(false);
     expect(shouldOfferBanner({ ...ok, dismissed: { codex: true } })).toBe(false);
     expect(shouldOfferBanner({ ...ok, dismissed: { claude: true } })).toBe(true);
     expect(shouldOfferBanner({ ...ok, nc: nc({ install: 'installed' }) })).toBe(false);
@@ -170,13 +167,6 @@ describe('McpSetupBanner', () => {
 
   const negatives: [string, () => void, Partial<Props>][] = [
     ['messaging off', () => {}, { messagingOn: false }],
-    [
-      'suggest off',
-      () => {
-        box.settings = { ...DEFAULT_SETTINGS, mcpInstallSuggest: false };
-      },
-      {},
-    ],
     [
       'dismissed',
       () => {
@@ -256,7 +246,6 @@ describe('McpSetupBanner', () => {
     await mount(base);
     await act(async () => button(S.bannerInstall('codex'))?.click());
     expect(onOpenMcpSettings).toHaveBeenCalledExactlyOnceWith('codex', base.session.id);
-    expect(bridge.mcpInstallAct).not.toHaveBeenCalled();
   });
 
   it('region role, label "Conduit setup", polite announcement "Conduit setup suggestion for Codex"', async () => {

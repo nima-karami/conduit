@@ -401,6 +401,6 @@
   background: var(--state-sel-bg);
   color: var(--state-sel-fg);
 }
-.shell[data-dash-phone] > .topbar {
+.shell[data-dash-phone] > .topbar:not([data-settings-phone]) {
   visibility: hidden;
 }

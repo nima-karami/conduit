@@ -63,10 +63,14 @@ async function machineRule(page, name) {
   const settings = page.getByRole('region', { name: 'Settings', exact: true });
   await click(page, settings.getByRole('button', { name: 'Permissions', exact: true }));
   await click(page, settings.getByRole('tab', { name: 'Agents', exact: true }));
-  await click(page, settings.getByRole('rowheader', { name, exact: true }));
+  const role = `Role for ${name}`;
+  const row = settings
+    .getByRole('row')
+    .filter({ has: page.getByRole('button', { name: role, exact: true }) });
+  await click(page, row.getByRole('rowheader'));
   const drawer = settings.locator('aside.permissions-drawer');
   await drawer.waitFor();
-  return { settings, drawer };
+  return { settings, drawer, row };
 }
 
 async function editRule(page, drawer) {
@@ -74,26 +78,34 @@ async function editRule(page, drawer) {
   await click(page, drawer.getByRole('button', { name: 'Edit assignment', exact: true }));
 }
 
-async function confirmRule(page, drawer) {
-  await click(page, drawer.getByRole('button', { name: 'Confirm and save', exact: true }));
-  await drawer.getByRole('button', { name: 'Confirm and save', exact: true }).waitFor({
-    state: 'detached',
-  });
+async function applyRule(page, settings, captureReview = false) {
+  const staged = settings.locator('.permission-stage-bar');
+  await click(page, staged.getByRole('button', { name: 'Review', exact: true }));
+  const review = page.getByRole('dialog', { name: 'Review', exact: true });
+  const change = review.locator('.permission-review__change').filter({ hasText: 'open_terminal' });
+  await change.getByText(/^Ask(?: ·|$)/).waitFor();
+  if (captureReview) await page.screenshot({ path: join(evidence, 'rule-review.png') });
+  await click(page, review.getByRole('button', { name: 'Apply', exact: true }));
+  await review.waitFor({ state: 'detached' });
+  await staged.waitFor({ state: 'detached' });
 }
 
-async function ruleShown(settings, name, role, changes) {
-  const row = settings
-    .getByRole('row')
-    .filter({ has: settings.page().getByRole('rowheader', { name }) });
-  await row.getByText(changes, { exact: true }).waitFor();
-  const shown = await row.getByRole('button', { name: `Role for ${name}` }).textContent();
-  // A built-in role's id is its name in lower case.
-  assert.equal(shown.toLowerCase(), role);
+async function ruleShown(row, drawer, name, role, changes) {
+  const shown = await row
+    .getByRole('button', { name: `Role for ${name}`, exact: true })
+    .textContent();
+  assert.equal(shown, role);
+  const exceptions = drawer.locator('.permissions-agents-drawer__changes li');
+  assert.equal(await exceptions.count(), changes, 'the controller has the wrong number of changes');
+  if (changes > 0) {
+    await exceptions.getByText('open_terminal', { exact: true }).waitFor();
+    await exceptions.getByText(/Ask/).waitFor();
+  }
 }
 
 /** This machine asks before the other one's agents start a terminal here. */
 async function askBeforeTerminals(page, name) {
-  const { settings, drawer } = await machineRule(page, name);
+  const { settings, drawer, row } = await machineRule(page, name);
   await editRule(page, drawer);
   await pickOption(page, drawer, 'Role', 'Worker');
   const add = drawer.getByRole('group', { name: 'Add exception' });
@@ -108,21 +120,20 @@ async function askBeforeTerminals(page, name) {
   const word = await add.getByText('Decision', { exact: true }).boundingBox();
   assert(word.width > word.height, `the field name wrapped: ${word.width} x ${word.height}`);
   await click(page, add.getByRole('button', { name: 'Add exception', exact: true }));
-  await click(page, drawer.getByRole('button', { name: 'Review changes', exact: true }));
-  await page.screenshot({ path: join(evidence, 'rule-review.png') });
-  await confirmRule(page, drawer);
-  await ruleShown(settings, name, 'worker', '1 change');
+  await click(page, drawer.getByRole('button', { name: 'Stage change', exact: true }));
+  await applyRule(page, settings, true);
+  await ruleShown(row, drawer, name, 'Worker', 1);
   await page.screenshot({ path: join(evidence, 'rule-saved.png') });
   await closeSettings(page);
 }
 
 async function removeRule(page, name) {
-  const { settings, drawer } = await machineRule(page, name);
+  const { settings, drawer, row } = await machineRule(page, name);
   await editRule(page, drawer);
   await click(page, drawer.getByRole('button', { name: 'Review reset', exact: true }));
-  await confirmRule(page, drawer);
+  await applyRule(page, settings);
   // Without a rule the owner's own machine leads again.
-  await ruleShown(settings, name, 'lead', 'Follows role');
+  await ruleShown(row, drawer, name, 'Lead', 0);
   await closeSettings(page);
 }
 

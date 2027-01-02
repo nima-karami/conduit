@@ -32,4 +32,4 @@ export const Mist = look('mist', 'dusk');
 export const Dunes = look('dunes', 'rust');
 export const StarTrails = look('star-trails', 'indigo');
 export const Paper = look('paper', 'coral');
-export const Still: StoryObj<typeof meta> = { globals: { reduceMotion: 'on' } };
+export const Still: StoryObj<typeof meta> = { globals: { animations: 'off' } };

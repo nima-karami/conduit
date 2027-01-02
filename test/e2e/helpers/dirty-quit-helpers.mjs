@@ -45,12 +45,12 @@ export async function dirtyFile(page, name = 'a.ts', text = 'EDIT') {
  * Launch hidden, open a `shell:cmd` session on a temp root holding `files`, open `a.ts` and type
  * `EDIT` at its start. `autoSave` defaults to the shipped default (`off`).
  */
-export async function launchDirty({ autoSave, autoSaveDelay, files, userDataDir } = {}) {
+export async function launchDirty({ autoSave, files, userDataDir } = {}) {
   const root = makeRoot(files);
   const launched = await launchApp(userDataDir ? { userDataDir } : {});
   const { app, page } = launched;
   const sid = await openSession(page, { path: root });
-  if (autoSave) await setMode(page, autoSave, autoSaveDelay);
+  if (autoSave) await setMode(page, autoSave);
   await dirtyFile(page);
   return { app, page, root, sid, launched };
 }

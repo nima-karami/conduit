@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import type { ConduitMcpApi } from '../../../../../packages/client/messages/use-conduit-mcp';
 import { PermissionsGrants } from '../../../../../packages/client/permissions/permissions-grants';
 import { catalogueGrant, cataloguePolicy } from '../../../fixtures/permissions';
@@ -20,6 +20,12 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+async function openActions(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole('button', { name: 'Actions for open_file grant' }));
+  return within(await within(canvasElement.ownerDocument.body).findByRole('menu'));
+}
+
 export const Active: Story = {};
 export const Empty: Story = { args: { policy: { ...cataloguePolicy, grants: [] } } };
 export const Expired: Story = {
@@ -36,14 +42,19 @@ export const Suspended: Story = {
 export const ReadOnly: Story = { args: { policy: { ...cataloguePolicy, readOnly: true } } };
 export const AnotherMachine: Story = {
   args: { grantLifecycle: fn(async () => ({ ok: true as const })) },
-  play: async ({ canvas }) => {
-    await expect(canvas.getByRole('button', { name: /Revoke/ })).toBeEnabled();
-    await expect(canvas.getByRole('button', { name: /Extend/ })).toBeEnabled();
+  play: async ({ canvasElement }) => {
+    const actions = await openActions(canvasElement);
+    for (const name of ['Revoke', 'Extend by one hour']) {
+      const item = actions.getByRole('menuitem', { name });
+      await expect(item).toBeVisible();
+      await expect(item).not.toHaveAttribute('aria-disabled', 'true');
+    }
   },
 };
 export const RevokeReceipt: Story = {
-  play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: /Revoke/ }));
+  play: async ({ canvas, canvasElement }) => {
+    const actions = await openActions(canvasElement);
+    await userEvent.click(actions.getByRole('menuitem', { name: 'Revoke' }));
     await expect(await canvas.findByRole('button', { name: 'Undo' })).toHaveFocus();
   },
 };
@@ -54,8 +65,9 @@ export const RevokeFailed: Story = {
       error: 'save-failed',
     })),
   },
-  play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: /Revoke/ }));
+  play: async ({ canvas, canvasElement }) => {
+    const actions = await openActions(canvasElement);
+    await userEvent.click(actions.getByRole('menuitem', { name: 'Revoke' }));
     await expect(await canvas.findByText(/Could not save the grant change/)).toBeVisible();
   },
 };

@@ -20,6 +20,8 @@ const listeners = new Set<Listener>();
 function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape') return;
   if (stack.length === 0) return;
+  // An active field draft owns Escape before the page that contains it.
+  if (e.target instanceof HTMLElement && e.target.hasAttribute('data-field-escape')) return;
   e.stopPropagation();
   e.preventDefault();
   dismissTopOverlay();

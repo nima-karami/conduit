@@ -110,7 +110,7 @@ export function useMachineActions(settings: KnownSettings) {
   }
   const followRunning = useEffectEvent(() => {
     for (const [machine, now] of settings.known)
-      if (now !== 'failed' && now.updating && !following.current.has(machine))
+      if (machine !== null && now !== 'failed' && now.updating && !following.current.has(machine))
         void during(machine, () => follow(machine));
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: each answer may tell of an update

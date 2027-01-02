@@ -82,12 +82,13 @@ it('keeps file edits across a stale response and supports using either version',
     message: 'Changed',
     current: file(rev, text),
   });
+  const agents = (label: string) => JSON.stringify([{ id: 'demo', command: 'demo', label }]);
   const config = vi
     .fn<(op: ConfigOp) => Promise<ConfigReply>>()
-    .mockResolvedValueOnce({ ok: true, result: file('one', 'before') })
-    .mockResolvedValueOnce(conflict('two', 'First server edit'))
-    .mockResolvedValueOnce(conflict('three', 'Second server edit'))
-    .mockResolvedValueOnce({ ok: true, result: file('four', 'my second edit') });
+    .mockResolvedValueOnce({ ok: true, result: file('one', agents('before')) })
+    .mockResolvedValueOnce(conflict('two', agents('First server edit')))
+    .mockResolvedValueOnce(conflict('three', agents('Second server edit')))
+    .mockResolvedValueOnce({ ok: true, result: file('four', agents('my second edit')) });
   const target = {
     machine: { machineId: 'file-laptop', name: 'Laptop', state: 'up' as const },
     state: { kind: 'ready' as const },
@@ -109,23 +110,23 @@ it('keeps file edits across a stale response and supports using either version',
         );
         editor.dispatchEvent(new Event('input', { bubbles: true }));
       });
-    await type('my edit');
+    await type(agents('my edit'));
     await click('Save');
     expect(host.textContent).toContain('Changed on Laptop');
-    expect(editor.value).toBe('my edit');
+    expect(editor.value).toBe(agents('my edit'));
     await click('Use Laptop’s');
-    expect(editor.value).toBe('First server edit');
+    expect(editor.value).toBe(agents('First server edit'));
     expect(config).toHaveBeenCalledTimes(2);
 
-    await type('my second edit');
+    await type(agents('my second edit'));
     await click('Save');
-    expect(editor.value).toBe('my second edit');
+    expect(editor.value).toBe(agents('my second edit'));
     await click('Apply mine');
     expect(config).toHaveBeenLastCalledWith({
       op: 'file.set',
       file: 'agents',
       baseRev: 'three',
-      text: 'my second edit',
+      text: agents('my second edit'),
     });
     expect(host.textContent).not.toContain('Changed on Laptop');
     expect(

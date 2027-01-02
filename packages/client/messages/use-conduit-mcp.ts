@@ -11,8 +11,6 @@ import type {
   PreviewDraft,
   PreviewIntent,
   PreviewResult,
-  Profile,
-  ProfileId,
   ReplayResult,
 } from '@conduit/workspace/conduit-mcp/policy-types';
 import type {
@@ -70,17 +68,6 @@ export interface ConduitMcpApi {
   saveAssignment(
     point: AssignmentPoint,
     assignment: Assignment | null,
-    expectedToken: string,
-    nativeReview?: string,
-  ): Promise<PolicySaveResult | null>;
-  saveProfile(
-    profile: Profile,
-    expectedToken: string,
-    nativeReview?: string,
-  ): Promise<PolicySaveResult | null>;
-  deleteProfile(
-    profileId: ProfileId,
-    replacement: ProfileId,
     expectedToken: string,
     nativeReview?: string,
   ): Promise<PolicySaveResult | null>;
@@ -240,35 +227,6 @@ const api: Omit<LocalMcpApi, 'state'> = {
         requestId,
         point,
         assignment,
-        expectedToken,
-        ...(nativeReview === undefined ? {} : { nativeReview }),
-      }),
-      ['mcp:policyEditResult'],
-      REQUEST_TIMEOUT_MS,
-    );
-    return r?.result ?? null;
-  },
-  async saveProfile(profile, expectedToken, nativeReview) {
-    const r = await requestHost(
-      (requestId) => ({
-        type: 'mcp:saveProfile',
-        requestId,
-        profile,
-        expectedToken,
-        ...(nativeReview === undefined ? {} : { nativeReview }),
-      }),
-      ['mcp:policyEditResult'],
-      REQUEST_TIMEOUT_MS,
-    );
-    return r?.result ?? null;
-  },
-  async deleteProfile(profileId, replacement, expectedToken, nativeReview) {
-    const r = await requestHost(
-      (requestId) => ({
-        type: 'mcp:deleteProfile',
-        requestId,
-        profileId,
-        replacement,
         expectedToken,
         ...(nativeReview === undefined ? {} : { nativeReview }),
       }),

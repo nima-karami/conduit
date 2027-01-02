@@ -1,5 +1,4 @@
 import type { Meta } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
 import { App } from '../../../../../packages/client/app';
 import { demoActiveSessionId } from '../../../fixtures/base';
 import { messageClock } from '../../../fixtures/messages';
@@ -92,7 +91,7 @@ export const Empty = screenStory('right-messages/empty', {
   host: {
     // No badge for the picked session, as for a plain terminal: the thread is someone else's.
     ...workHost({ mcp: { ...workMcpState, threads: [orchardThread] } }),
-    bridge: { mcpInstall: { status: async () => ({ clis: [] }), act: fn() } },
+    bridge: { mcpInstall: { status: async () => ({ clis: [] }) } },
   },
   open,
   settled: '#right-pane .emptystate',

@@ -45,8 +45,6 @@ export interface ProjectEntry {
 }
 export interface ProjectInstall {
   entries: ProjectEntry[];
-  installable: boolean;
-  installPath: string | null;
 }
 export interface CliInstallStatus {
   cli: AgentCli;
@@ -125,15 +123,6 @@ export interface OpenCodeEntry {
 
 export type InstallDismissals = Partial<Record<AgentCli, true>>;
 
-const isScope = (v: unknown): v is McpInstallRequest['scope'] => v === 'user' || v === 'project';
-const isAction = (v: unknown): v is McpInstallAction =>
-  v === 'install' || v === 'uninstall' || v === 'replace' || v === 'remove';
-const isProjectScope = (v: unknown): v is ProjectScope => v === 'project' || v === 'local';
-
-function isAgentCli(v: unknown): v is AgentCli {
-  return typeof v === 'string' && (AGENT_CLIS as readonly string[]).includes(v);
-}
-
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -144,22 +133,6 @@ export function coerceInstallDismissals(v: unknown): InstallDismissals {
   if (!isRecord(v)) return out;
   for (const cli of AGENT_CLIS) if (v[cli] === true) out[cli] = true;
   return out;
-}
-
-/** null when cli/scope/action are not members, projectPath not a string when present, or remove lacks a valid entryScope. */
-export function coerceInstallRequest(v: unknown): McpInstallRequest | null {
-  if (!isRecord(v)) return null;
-  const { cli, scope, action, projectPath, entryScope } = v;
-  if (!isAgentCli(cli)) return null;
-  if (!isScope(scope) || !isAction(action)) return null;
-  if (projectPath !== undefined && typeof projectPath !== 'string') return null;
-  const req: McpInstallRequest = { cli, scope, action };
-  if (projectPath !== undefined) req.projectPath = projectPath;
-  if (action === 'remove') {
-    if (!isProjectScope(entryScope)) return null;
-    req.entryScope = entryScope;
-  }
-  return req;
 }
 
 /** Some found CLI's user state is 'not-installed' (spec §2.6). */

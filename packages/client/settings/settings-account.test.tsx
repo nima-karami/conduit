@@ -48,12 +48,18 @@ const press = (name: string) =>
   );
 
 it('Account comes first, and signing out is left to the app, which asks', async () => {
+  call.mockResolvedValue({
+    ok: true,
+    value: { devices: [], passkeys: [], providers: [], owned: [] },
+  });
   await show(createFakeNetwork().store);
   expect(nav()[0]).toBe('Account');
   // `.account` is the picture button's: a page under that name is drawn 34px wide.
   expect(document.querySelector('.account-page')).not.toBeNull();
   expect(document.querySelector('.account')).toBeNull();
   await press('Sign out');
+  expect(signOut).not.toHaveBeenCalled();
+  await press('Sign out?');
   expect(signOut).toHaveBeenCalledOnce();
   expect(call).not.toHaveBeenCalledWith('POST auth/sign-out');
 });

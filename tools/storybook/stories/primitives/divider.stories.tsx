@@ -118,5 +118,5 @@ export const AboutToClose: Story = {
 
 export const ReducedMotion: Story = {
   ...Held,
-  globals: { reduceMotion: 'on' },
+  globals: { animations: 'off' },
 };

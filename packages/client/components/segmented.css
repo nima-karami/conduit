@@ -32,42 +32,61 @@
 }
 /* Pictures with their names on them. They run on to a second row where one is too narrow. */
 .segmented[data-size="picture"] {
-  --seg-picture-width: 138px;
-  --seg-r: calc(var(--r-menu) + 2px);
-  grid-template-columns: repeat(
-      auto-fill,
-      minmax(min(100%, var(--seg-picture-width)), var(--seg-picture-width))
-    );
+  --seg-pad: 0px;
+  --seg-r: 9px;
+  --seg-picture-basis: calc(124px * var(--font-scale));
+  --seg-picture-gap: 4px;
+  --seg-picture-min: var(--seg-picture-basis);
+  gap: var(--seg-picture-gap);
+  border: 0;
+  background: transparent;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--seg-picture-min)), 1fr));
   grid-auto-rows: 1fr;
 }
 .segmented[data-size="picture"]:not([data-full-width]) {
-  width: calc(var(--seg-picture-width) * var(--seg-picture-count) + 2 * (var(--seg-pad) + 1px));
+  width: calc(
+    var(--seg-picture-basis) *
+    var(--seg-picture-count) +
+    var(--seg-picture-gap) *
+    (var(--seg-picture-count) - 1)
+  );
 }
 .segmented[data-size="picture"] .segmented__option {
+  box-sizing: border-box;
   width: 100%;
-  min-height: 58px;
+  min-width: 0;
+  min-height: 62px;
   height: auto;
-  padding: 4px;
+  padding: 3px;
   align-items: end;
 }
 .segmented__picture {
   position: absolute;
-  inset: 4px;
+  inset: 3px;
   border-radius: calc(var(--seg-r) - 3px);
 }
 .segmented[data-size="picture"] .segmented__label {
   position: relative;
   box-sizing: border-box;
   width: 100%;
+  min-width: 0;
   /* Leave a strip of the picture visible when the name needs more than one line. */
   margin-top: 20px;
-  padding: 10px 7px 3px;
+  padding: 12px 7px 4px;
+  font: 600 calc(11.5px * var(--font-scale)) / calc(15px * var(--font-scale)) var(--font-ui);
+  text-transform: none;
+  letter-spacing: normal;
   border-radius: 0 0 calc(var(--seg-r) - 3px) calc(var(--seg-r) - 3px);
   background: linear-gradient(transparent, var(--scrim) 45%);
   color: var(--text);
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+@media (max-width: 599px) {
+  .segmented[data-size="picture"] {
+    --seg-picture-min: max(var(--seg-picture-basis), calc((100% - var(--seg-picture-gap)) / 2));
+  }
 }
 .segmented[data-full-width] {
   align-self: stretch;
@@ -84,7 +103,7 @@
   justify-content: center;
   gap: 6px;
   min-width: 36px;
-  height: var(--seg-h);
+  height: var(--seg-drawn-h, var(--seg-h));
   padding: 0 12px;
   border: 0;
   border-radius: var(--seg-r);
@@ -140,6 +159,35 @@
     --seg-h: max(28px, calc(16px * var(--font-scale)));
   }
 }
+@media (max-width: 599px) {
+  .segmented:not([data-size="picture"]) {
+    --seg-drawn-h: 24px;
+    --seg-hit-pad: calc((44px - var(--seg-drawn-h)) / 2);
+    isolation: isolate;
+    padding: var(--seg-hit-pad) calc(var(--seg-pad) + 1px);
+    border: 0;
+    background: transparent;
+  }
+
+  /* Leave the track and the sliding fill at their drawn height inside the tap target. */
+  .segmented:not([data-size="picture"])::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: calc(var(--seg-hit-pad) - var(--seg-pad) - 1px) 0;
+    border: 1px solid var(--border-2);
+    border-radius: calc(var(--seg-r) + 2px);
+    background: var(--field-bg);
+    pointer-events: none;
+  }
+
+  .segmented:not([data-size="picture"]) .segmented__option::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--seg-hit-pad)) 0;
+  }
+}
+
 /* The wash is dropped there, so the edge says which option is chosen. */
 @media (forced-colors: active) {
   .segmented__option--on {

@@ -1,4 +1,3 @@
-import type { ToolName } from '@conduit/workspace/conduit-mcp/tool-policy';
 // User-facing strings for the Messages tab, card badges and the attention chip: one place for the
 // future i18n seam (docs/specs/archive/2026-10-25-conduit-mcp-server.md §10).
 
@@ -13,7 +12,6 @@ import { CLI_DISPLAY_NAME } from '@conduit/workspace/conduit-mcp/install-types';
 import type { CliKind } from '@conduit/workspace/conduit-mcp/tool-policy';
 import type {
   McpAttentionReason,
-  McpUnavailableReason,
   MessageKind,
   Priority,
   RecipientStatus,
@@ -283,15 +281,11 @@ export const MCP_STR = {
   // (spec 2026-10-27-conduit-mcp-install §2.3–§2.6, §8).
   install: {
     clisTitle: 'Agent CLIs',
-    suggestTitle: 'Suggestions',
     clisDesc:
       'Adds Conduit to each CLI’s own MCP config, so agents you start in any Conduit terminal can message each other and you. Outside Conduit the server lists no tools. Uninstall here before removing Conduit.',
     // spec 2026-10-31-conduit-mcp-single-gate: installing also writes the CLI's allow rule.
     singleGate:
       'Installing also lets Conduit’s tool policy approve Conduit’s tools in that CLI, so the CLI doesn’t ask again (Cursor: once it has run once).',
-    suggestToggle: 'Suggest setup when an agent CLI can’t connect',
-    suggestDesc:
-      'Shows a banner in a terminal where you start an agent CLI that isn’t set up for Conduit.',
     masterOffHint: 'Conduit tools are off, so agents get none.',
     cliName: CLI_DISPLAY_NAME,
     cliCommand: CLI_COMMAND,
@@ -312,7 +306,6 @@ export const MCP_STR = {
     checkAgain: 'Check again',
     tryAgain: 'Try again',
     remove: 'Remove',
-    installProject: 'Install for this project',
     installAria: (cli: AgentCli) => `Install Conduit for ${CLI_DISPLAY_NAME[cli]}`,
     uninstallAria: (cli: AgentCli) => `Uninstall Conduit from ${CLI_DISPLAY_NAME[cli]}`,
     adoptAria: (cli: AgentCli) => `Use this Conduit for ${CLI_DISPLAY_NAME[cli]}`,
@@ -321,8 +314,6 @@ export const MCP_STR = {
     tryAgainAria: (cli: AgentCli) => `Try again for ${CLI_DISPLAY_NAME[cli]}`,
     removeAria: (cli: AgentCli, scope: ProjectScope) =>
       `Remove the ${PROJECT_SCOPE[scope]} Conduit entry for ${CLI_DISPLAY_NAME[cli]}`,
-    installProjectAria: (cli: AgentCli) =>
-      `Install Conduit for ${CLI_DISPLAY_NAME[cli]} in this project`,
     actionFailed: (path: string, code: string) =>
       path
         ? `Couldn’t update ${path}: ${installErrorText(code)}`
@@ -332,13 +323,8 @@ export const MCP_STR = {
       `Overridden in this project by its ${PROJECT_SCOPE[scope]} entry`,
     unreadable: 'Couldn’t read the config. Check again.',
     actionDone: (state: string, path: string) => `${state}. ${path}`,
-    codexTrustNote: 'Codex reads a project’s config only when you trust the project.',
     cursorNote: 'Cursor may ask you to allow each Conduit tool the first time it runs.',
     projectTitle: 'This project',
-    projectNone: 'No Conduit entries in this project.',
-    projectWarn:
-      'Installing adds a config file to this project. It contains paths on this computer; don’t commit it.',
-    projectScope: PROJECT_SCOPE,
     projectState: {
       ours: 'Installed',
       'other-conduit': 'Installed by another Conduit',

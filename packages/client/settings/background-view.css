@@ -1,0 +1,173 @@
+.shell[data-settings-background] > .topbar,
+.shell[data-settings-background] > .server-banner {
+  visibility: hidden;
+}
+
+.settings-background-view {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-page);
+  -webkit-app-region: no-drag;
+  outline: none;
+}
+
+.settings-background-dismiss,
+.settings-background-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.settings-background-dismiss {
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+
+.settings-background-wave {
+  pointer-events: none;
+}
+
+.settings-background-wave__water {
+  fill: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.settings-background-wave__rim {
+  fill: var(--accent);
+}
+
+.settings-background-wave__lip {
+  stroke: var(--settings-wave-light);
+  stroke-opacity: 0.6;
+  stroke-width: 1.4;
+  fill: none;
+}
+
+.settings-background-wave__drops {
+  fill: color-mix(in srgb, var(--accent) 72%, transparent);
+}
+
+.settings-background-bar {
+  position: absolute;
+  bottom: max(28px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--border-2);
+  border-radius: 15px;
+  background: var(--raise);
+  box-shadow: var(--elev-3);
+  transition: opacity calc(180ms * var(--motion));
+}
+
+.settings-background-view[data-draining] .settings-background-bar,
+.settings-background-bar[data-resting],
+.settings-background-bar[data-returning] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.settings-background-tiles,
+.settings-background-colors {
+  display: flex;
+}
+
+.settings-background-bar > .iconbtn {
+  width: 34px;
+  height: 44px;
+}
+
+.settings-background-tiles button {
+  width: 72px;
+  height: 48px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+}
+
+.settings-background-tiles .themepic {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+}
+
+.settings-background-colors {
+  margin-inline: 4px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--border);
+}
+
+.settings-background-colors button {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 32px;
+  height: 44px;
+  padding: 2px;
+  border-radius: var(--r-ctl);
+  border: 1px solid transparent;
+  background: transparent;
+}
+
+.settings-background-colors button span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+
+.settings-background-tiles button[aria-pressed="true"] {
+  background: var(--accent-fill);
+}
+
+.settings-background-colors button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--text);
+  border-radius: 50%;
+}
+
+@media (max-width: 599px) {
+  .settings-background-bar {
+    display: grid;
+    grid-template-columns: 44px 44px minmax(0, 1fr) 44px;
+    gap: 4px;
+    bottom: max(22px, env(safe-area-inset-bottom));
+    width: 360px;
+  }
+
+  .settings-background-tiles {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .settings-background-tiles button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .settings-background-colors {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    justify-content: center;
+  }
+
+  .settings-background-colors button {
+    width: 40px;
+    max-width: 25%;
+  }
+
+  .settings-background-bar > .iconbtn {
+    width: 44px;
+  }
+}

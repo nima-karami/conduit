@@ -46,6 +46,7 @@ import { coupledAdapterId } from '@conduit/workspace/session-agent-identity';
 import { sessionNameFromPath } from '@conduit/workspace/session-name';
 import {
   type AppSettings,
+  AUTO_SAVE_DELAY_DEFAULT,
   type ChangesViewMode,
   DEFAULT_SETTINGS,
   type RightPaneTab,
@@ -333,6 +334,7 @@ import {
   waitingCountFor,
 } from './messages/timer-store';
 import { hasMessagingState, useConduitMcp } from './messages/use-conduit-mcp';
+import { motionLevel, onMotionLevelChange } from './motion/allowed';
 import { MotionStage } from './motion/stage';
 import type { PaletteSearch } from './navigation/command-palette';
 import type { ApplyResult } from './navigation/nav-history';
@@ -973,7 +975,10 @@ function Workbench() {
 
   const [settingsMachineId, setSettingsMachineId] = useState<string | undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsPage, setSettingsPage] = useState<string | null>(null);
+  const [settingsPage, setSettingsPage] = useState<{ page: string; detail?: string } | null>(null);
+  const showSettingsPage = useCallback((page: string | null, detail?: string) => {
+    setSettingsPage(page ? { page, detail } : null);
+  }, []);
   const [activityExceptionSeed, setActivityExceptionSeed] =
     useState<AssignmentExceptionSeed | null>(null);
   const [migrationDismissed, setMigrationDismissed] = useState(false);
@@ -1179,8 +1184,10 @@ function Workbench() {
     settings,
     update,
     flushPending: flushSettings,
+    resetLayout,
     settleServerPatch,
   } = useSettings();
+  const animations = useSyncExternalStore(onMotionLevelChange, motionLevel) === 'full';
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
@@ -1559,8 +1566,8 @@ function Workbench() {
   }, []);
 
   useEffect(
-    () => code?.fileSaves.configure({ mode: settings.autoSave, delayMs: settings.autoSaveDelay }),
-    [code, settings.autoSave, settings.autoSaveDelay],
+    () => code?.fileSaves.configure({ mode: settings.autoSave, delayMs: AUTO_SAVE_DELAY_DEFAULT }),
+    [code, settings.autoSave],
   );
 
   useEffect(() => {
@@ -2607,7 +2614,7 @@ function Workbench() {
       toggleHtmlView: () => {
         const d = docStateRef.current.docs.find((x) => x.id === docStateRef.current.activeId);
         if (d?.kind === 'file' && isHtmlDocPath(d.path))
-          toggleHtmlView(tabStateKey(d.id, currentGroup()), settings.htmlDefaultView);
+          toggleHtmlView(tabStateKey(d.id, currentGroup()), 'preview');
       },
       // Stable refs keep the later file handlers available as a fallback.
       undo: () => runHistory('undo', () => doUndoRef.current()),
@@ -2676,7 +2683,6 @@ function Workbench() {
     openReviewTab,
     openGitHistoryTab,
     openSettingsAt,
-    settings.htmlDefaultView,
     docOwnerId,
     activateDocByUser,
     splitRight,
@@ -5386,11 +5392,11 @@ function Workbench() {
           ? [
               {
                 label:
-                  getHtmlView(tabStateKey(doc.id, group), settings.htmlDefaultView) === 'preview'
+                  getHtmlView(tabStateKey(doc.id, group), 'preview') === 'preview'
                     ? 'View source'
                     : 'View rendered',
                 icon: <IconDoc size={14} />,
-                onClick: () => toggleHtmlView(tabStateKey(doc.id, group), settings.htmlDefaultView),
+                onClick: () => toggleHtmlView(tabStateKey(doc.id, group), 'preview'),
               },
               ...(canUseLocalFileManager(doc.path)
                 ? [
@@ -6315,19 +6321,18 @@ function Workbench() {
       },
       {
         id: 'cmd:animations',
-        title: settings.animationsEnabled ? 'Animations: off' : 'Animations: on',
-        keywords: ['motion', 'accessibility'],
+        title: animations ? 'Animations: off' : 'Animations: on',
+        keywords: ['motion', 'reduce motion', 'accessibility'],
         group: 'Commands',
         icon: <IconSparkle size={14} />,
-        run: () => update({ animationsEnabled: !settings.animationsEnabled }),
+        run: () => update({ animations: motionLevel() !== 'full' }),
       },
       {
-        id: 'cmd:reduceMotion',
-        title: settings.reduceMotion ? 'Reduce motion: off' : 'Reduce motion: on',
-        keywords: ['animation', 'accessibility'],
+        id: 'cmd:resetLayout',
+        title: 'Reset layout',
         group: 'Commands',
-        icon: <IconSparkle size={14} />,
-        run: () => update({ reduceMotion: !settings.reduceMotion }),
+        icon: <IconSettings size={14} />,
+        run: resetLayout,
       },
       ...(THEMES.length > 1
         ? [
@@ -6447,7 +6452,7 @@ function Workbench() {
             group: 'Commands',
             icon: <IconDoc size={14} />,
             combo: comboFor('toggleHtmlView'),
-            run: () => toggleHtmlView(htmlKey, settings.htmlDefaultView),
+            run: () => toggleHtmlView(htmlKey, 'preview'),
           },
           {
             id: 'cmd:reloadHtmlPreview',
@@ -6817,6 +6822,8 @@ function Workbench() {
   }, [
     paletteOpen,
     windowSize,
+    animations,
+    resetLayout,
     actionMap,
     openActivity,
     layout,
@@ -7497,7 +7504,8 @@ function Workbench() {
     if (on.machine === networkStore.thisMachine)
       return sessions.find((session) => session.id === on.session)?.home;
   };
-  const toolsInDashboard = windowSize === 'phone' && view === 'dashboard';
+  const phoneSettings = windowSize === 'phone' && settingsOpen;
+  const toolsInDashboard = windowSize === 'phone' && view === 'dashboard' && !phoneSettings;
   return (
     <NavigationContext value={appNavigation.navigation}>
       <DialogsContext value={dialogs}>
@@ -7557,6 +7565,7 @@ function Workbench() {
                   role="status"
                 />
                 <AppBar
+                  phoneSettings={phoneSettings}
                   isDev={!!state?.about?.isDev}
                   where={whereIs(
                     appNavigation.navigation.place,
@@ -7572,10 +7581,10 @@ function Workbench() {
                   viewSwitch={appNavigation.signedIn && <ViewSwitch view={view} show={showView} />}
                   canBack={appNavigation.canBack}
                   canForward={appNavigation.canForward}
-                  windowButtons={win !== undefined}
+                  windowButtons={win !== undefined && !phoneSettings}
                   onContextMenu={onPanelTogglesMenu}
                 >
-                  {narrow && view === 'editor' && (
+                  {narrow && view === 'editor' && !phoneSettings && (
                     <button
                       type="button"
                       className="iconbtn"
@@ -7787,13 +7796,12 @@ function Workbench() {
                     navSeq={settingsSeq}
                     about={state?.about}
                     onClose={closeSettings}
-                    onPageChange={setSettingsPage}
+                    onPageChange={showSettingsPage}
                     signOut={() => void signOut()}
                     onCheckUpdate={() => post({ type: 'updateCheck' })}
                     onRelaunch={() => post({ type: 'updateRelaunch' })}
                     updateStatus={updateStatus}
                     serverConnected={serverState.state === 'connected'}
-                    onSetChangesView={onSetChangesView}
                   />
                 )}
                 {webPromptOpen && (

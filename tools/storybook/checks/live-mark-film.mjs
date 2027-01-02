@@ -7,7 +7,7 @@ const REELS = 4;
 async function openFilms(page, origin) {
   // The other checks ask for less motion, and then there is no film.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await open(page, origin, 'primitives-livemark--all-programs-and-states');
+  await open(page, origin, 'primitives-livemark--all-programs-and-states', 1440, 'on');
   const films = page.locator('.live-mark__film > i');
   await films.nth(REELS - 1).waitFor({ state: 'attached' });
   assert.equal(await films.count(), REELS);

@@ -21,9 +21,13 @@ import type { Session } from '@conduit/workspace/types';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BackHandler } from '../agent-setup/mcp-section';
 import { SelectField } from '../components/select-field';
+import { Toggle } from '../components/toggle';
+import { IconChevron } from '../icons';
 import { IconWorking } from '../loading/loading';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
+import { pushToast } from '../overlays/toast-store';
+import { ItemRow } from '../settings/rows';
 import { ConflictLine } from '../source-control/conflict-line';
 import { ruleWords, toolWords } from './permission-words';
 import {
@@ -82,28 +86,25 @@ function label(point: AssignmentPoint, machines?: readonly PermissionController[
       return machineLabel(machines, point.machineId);
   }
 }
-function assignmentAt(policy: PolicyUiState, point: AssignmentPoint): Assignment | undefined {
+export function assignmentAt(
+  policy: Pick<PolicyUiState, 'assignments'>,
+  point: AssignmentPoint,
+): Assignment | undefined {
   return policy.assignments.find((entry) => pointKey(entry.point) === pointKey(point))?.assignment;
 }
-function inheritedAt(
-  policy: PolicyUiState,
+
+export function inheritedAt(
+  policy: Pick<PolicyUiState, 'assignments' | 'sessions'>,
   point: AssignmentPoint,
   controller = false,
 ): Assignment {
   if (point.kind === 'peer') return defaultPeerAssignment(controller);
-  if (point.kind === 'session') {
-    const row = policy.sessions[point.sessionId];
-    if (row)
-      return (
-        assignmentAt(policy, row.inheritedPoint) ?? {
-          ...fallback,
-          profileId: row.inheritedProfileId,
-        }
-      );
-  }
-  return point.kind === 'default'
-    ? fallback
-    : (assignmentAt(policy, { kind: 'default' }) ?? fallback);
+  const cli = point.kind === 'session' ? policy.sessions[point.sessionId]?.launchedCli : null;
+  const program = cli ? assignmentAt(policy, { kind: 'cli', cli }) : undefined;
+  return (
+    program ??
+    (point.kind === 'default' ? fallback : (assignmentAt(policy, { kind: 'default' }) ?? fallback))
+  );
 }
 function cliOf(policy: PolicyUiState, sessionId: string): string | null {
   const cli = policy.sessions[sessionId]?.launchedCli;
@@ -265,6 +266,8 @@ interface StagedDrawer {
 function AgentDrawer({
   title,
   subtitle,
+  badge,
+  settingsPage,
   who,
   profile,
   profiles,
@@ -274,10 +277,12 @@ function AgentDrawer({
   onClose,
   onRoleChange,
   onEditChanges,
+  settingsControls,
   onResetAll,
   onResetChange,
   inlineChange,
   details,
+  agentDetails,
   footer,
   opener,
   phase,
@@ -286,6 +291,8 @@ function AgentDrawer({
 }: {
   title: string;
   subtitle: ReactNode;
+  badge?: string;
+  settingsPage: boolean;
   /** Whom the rule is about, as the sentences name them. */
   who: string;
   profile: Profile | undefined;
@@ -296,19 +303,50 @@ function AgentDrawer({
   onClose(): void;
   onRoleChange(id: ProfileId): void;
   onEditChanges(): void;
+  settingsControls?: ReactNode;
   onResetAll(): void;
   onResetChange(index: number): void;
   inlineChange?: ReactNode;
   details?: ReactNode;
+  agentDetails?: ReactNode;
   footer?: ReactNode;
   opener?: HTMLElement;
   phase: string;
   staged: StagedDrawer | null;
   check: ReactNode;
 }) {
+  const groups = profile && (
+    <div className="permissions-drawer__groups">
+      {TOOL_GROUPS.map(({ group, tools }) => {
+        const counts = groupCounts(profile, tools);
+        return (
+          <details key={group} className="permissions-drawer__group">
+            <summary>
+              <span className="permissions-drawer__groupname">{TOOLS_STR.group[group]}</span>
+              <span className="permissions-drawer__summary">{groupText(counts)}</span>
+              <span className="permissions-pill" data-state={groupState(counts)}>
+                {ROLES_STR.pill[groupState(counts)]}
+              </span>
+            </summary>
+            <ul>
+              {tools.map((tool) => (
+                <li key={tool}>
+                  <code>{tool}</code>
+                  <span data-decision={profile.rules[tool].decision}>
+                    {ROLES_STR.decision[profile.rules[tool].decision]}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        );
+      })}
+    </div>
+  );
   return (
     <PermissionsDrawer
       title={title}
+      badge={badge}
       subtitle={subtitle}
       closeLabel={STR.closeDrawer}
       closeGlyph={STR.closeGlyph}
@@ -319,7 +357,9 @@ function AgentDrawer({
     >
       {staged?.body ?? (
         <>
-          <label className="permissions-agents-drawer__role">
+          <label
+            className={settingsPage ? 'permission-role-line' : 'permissions-agents-drawer__role'}
+          >
             {STR.role}
             <SelectField
               ariaLabel={STR.role}
@@ -329,12 +369,17 @@ function AgentDrawer({
               onChange={(id) => onRoleChange(id as ProfileId)}
             />
           </label>
+          {settingsControls}
           <div className="permissions-agents-drawer__summary">
-            <p>
-              {changes.length > 0 && profile
-                ? STR.changesFrom(changes.length, profile.name)
-                : STR.changes(0)}
-            </p>
+            {settingsPage ? (
+              <h4 className="permission-agent-heading">Changes</h4>
+            ) : (
+              <p>
+                {changes.length > 0 && profile
+                  ? STR.changesFrom(changes.length, profile.name)
+                  : STR.changes(0)}
+              </p>
+            )}
             {changes.length > 0 && (
               <button
                 type="button"
@@ -342,7 +387,7 @@ function AgentDrawer({
                 disabled={readOnly}
                 onClick={onResetAll}
               >
-                {STR.resetAll}
+                {settingsPage && profile ? `Reset all to ${profile.name}` : STR.resetAll}
               </button>
             )}
           </div>
@@ -370,40 +415,26 @@ function AgentDrawer({
           {error && <p role="alert">{error}</p>}
           {inlineChange}
           {details}
-          {profile && (
-            <section aria-label={STR.canDo(who)}>
-              <h4 className="permissions-agents-drawer__canhead">{STR.canDo(who)}</h4>
-              <div className="permissions-drawer__groups">
-                {TOOL_GROUPS.map(({ group, tools }) => {
-                  const counts = groupCounts(profile, tools);
-                  return (
-                    <details key={group} className="permissions-drawer__group">
-                      <summary>
-                        <span className="permissions-drawer__groupname">
-                          {TOOLS_STR.group[group]}
-                        </span>
-                        <span className="permissions-drawer__summary">{groupText(counts)}</span>
-                        <span className="permissions-pill" data-state={groupState(counts)}>
-                          {ROLES_STR.pill[groupState(counts)]}
-                        </span>
-                      </summary>
-                      <ul>
-                        {tools.map((tool) => (
-                          <li key={tool}>
-                            <code>{tool}</code>
-                            <span data-decision={profile.rules[tool].decision}>
-                              {ROLES_STR.decision[profile.rules[tool].decision]}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  );
-                })}
-              </div>
-            </section>
+          {groups &&
+            (settingsPage ? (
+              <details className="permissions-drawer__group">
+                <summary className="permissions-agents-drawer__canhead">What it can do</summary>
+                {groups}
+              </details>
+            ) : (
+              <section aria-label={STR.canDo(who)}>
+                <h4 className="permissions-agents-drawer__canhead">{STR.canDo(who)}</h4>
+                {groups}
+              </section>
+            ))}
+          {settingsPage ? (
+            <details className="permissions-drawer__group permission-agent-check">
+              <summary className="permissions-agents-drawer__canhead">Check a request</summary>
+              {check}
+            </details>
+          ) : (
+            check
           )}
-          {check}
           <details className="permissions-drawer__group">
             <summary className="permissions-drawer__link">{STR.advancedSettings}</summary>
             <button
@@ -415,6 +446,12 @@ function AgentDrawer({
               {STR.editAssignment}
             </button>
           </details>
+          {agentDetails && (
+            <details className="permissions-drawer__group">
+              <summary>Agent details</summary>
+              {agentDetails}
+            </details>
+          )}
         </>
       )}
     </PermissionsDrawer>
@@ -441,6 +478,7 @@ export function PermissionsAssignments({
   sessionRulesWritable,
   spaceName,
   onDirtyChange,
+  stageAssignment,
   registerBack,
 }: {
   policy: PolicyUiState;
@@ -461,6 +499,7 @@ export function PermissionsAssignments({
   sessionLabels?: Readonly<Record<string, string>>;
   spaceName?(id: string): string;
   onDirtyChange?(dirty: boolean): void;
+  stageAssignment?(point: AssignmentPoint, assignment: Assignment | null): boolean;
   /** Why another machine's newest rules can't be read. */
   unreadable?: string;
   workspace?: { onClose(): void; onOpenInSettings(): void; opener?: HTMLElement };
@@ -523,7 +562,18 @@ export function PermissionsAssignments({
       key: pointKey(item),
       title: name,
       // A machine's name is its title; its id says nothing to a person.
-      subtitle: item.kind === 'session' ? item.sessionId : item.kind === 'peer' ? '' : label(item),
+      subtitle:
+        item.kind === 'session'
+          ? stageAssignment
+            ? ''
+            : item.sessionId
+          : item.kind === 'peer'
+            ? ''
+            : label(item),
+      program:
+        item.kind === 'session' && stageAssignment
+          ? (cliOf(policy, item.sessionId) ?? '—')
+          : undefined,
       profile: profileFor(policy, displayedAssignment(item)),
       changes: assignmentAt(policy, item)?.exceptions.length ?? 0,
     };
@@ -689,6 +739,10 @@ export function PermissionsAssignments({
   const requestReview = async (candidate: Assignment | null, from: Edit | null = editing) => {
     if (!from) return;
     const frozen = candidate === null ? null : structuredClone(candidate);
+    if (stageAssignment) {
+      if (stageAssignment(from.point, frozen)) setEditing(null);
+      return;
+    }
     setPending(true);
     setError(null);
     try {
@@ -990,7 +1044,7 @@ export function PermissionsAssignments({
         disabled={readOnly || pending || stale}
         onClick={() => void requestReview(editing.draft)}
       >
-        Review changes
+        {stageAssignment ? 'Stage change' : 'Review changes'}
       </button>
     </>
   ) : null;
@@ -1006,30 +1060,58 @@ export function PermissionsAssignments({
     const profile = assignment ? profileFor(policy, assignment) : row.profile;
     if (!assignment || !profile) return [];
     const { rules, name: roleName } = profile;
-    return exceptionEntries(assignment).map(({ entry, key, index }) => ({
-      key,
-      index,
-      tool: entry.tool,
-      text: STR.changeLine(
-        roleName,
-        ROLES_STR.decision[rules[entry.tool].decision],
-        whoOf(row),
-        ROLES_STR.decision[entry.rule.decision ?? rules[entry.tool].decision],
-      ),
-    }));
+    const point = row.point;
+    const session =
+      point.kind === 'session' ? sessions.find(({ id }) => id === point.sessionId) : undefined;
+    return exceptionEntries(assignment).map(({ entry, key, index }) => {
+      const before = ROLES_STR.decision[rules[entry.tool].decision];
+      const after = ROLES_STR.decision[entry.rule.decision ?? rules[entry.tool].decision];
+      const scope = entry.scope;
+      const where =
+        scope.kind === 'space' && scope.projectId === session?.projectId
+          ? 'This space'
+          : describeExceptionScope(scope, spaceName);
+      return {
+        key,
+        index,
+        tool: entry.tool,
+        text: stageAssignment
+          ? `${after} · ${where}`
+          : STR.changeLine(roleName, before, whoOf(row), after),
+      };
+    });
   };
   const updateInline = (target: AssignmentPoint, update: (draft: Assignment) => Assignment) => {
+    if (stageAssignment) {
+      stageAssignment(target, update(displayedAssignment(target)));
+      return;
+    }
     const edit = editing?.inline ? editing : start(target, undefined, true);
     setEditing({ ...edit, draft: update(edit.draft) });
     setError(null);
   };
+  const selectRole = (target: AssignmentPoint, profileId: ProfileId) => {
+    if (stageAssignment) updateInline(target, (draft) => ({ ...draft, profileId }));
+    else start(target, profileId);
+  };
   const resetAll = (target: AssignmentPoint) => {
+    if (stageAssignment) {
+      updateInline(target, (draft) => ({ ...draft, exceptions: [] }));
+      return;
+    }
     const edit = start(target, undefined, Boolean(workspace));
     const cleared = { ...edit, draft: { ...edit.draft, exceptions: [] } };
     setEditing(cleared);
     void requestReview(cleared.draft, cleared);
   };
   const resetChange = (target: AssignmentPoint, index: number) => {
+    if (stageAssignment) {
+      updateInline(target, (draft) => ({
+        ...draft,
+        exceptions: draft.exceptions.filter((_, position) => position !== index),
+      }));
+      return;
+    }
     const edit = start(target);
     const trimmed = {
       ...edit,
@@ -1080,7 +1162,56 @@ export function PermissionsAssignments({
       ? editing.draft
       : (assignmentAt(policy, openRow.point) ?? inherited(openRow.point))
     : undefined;
+  const agentDetails = openSession && openRow && (
+    <SessionPermissionsDetails
+      key={`details:${openSession.id}`}
+      session={openSession}
+      mcp={mcp}
+      policy={policy}
+      machineName={machineName}
+      unreadable={unreadable}
+      onOpenActivity={onOpenActivity}
+      showApplyNative={!stageAssignment}
+      applyNative={drawerAssignment?.applyNative === true}
+      onApplyNativeChange={
+        readOnly || pending || stale
+          ? undefined
+          : (applyNative) => updateInline(openRow.point, (draft) => ({ ...draft, applyNative }))
+      }
+    />
+  );
   const drawerProfile = editing?.inline ? profileFor(policy, editing.draft) : openRow?.profile;
+  const revokeWithUndo: ConduitMcpApi['revokeGrant'] = async (id) => {
+    const grant = policy.grants.find((entry) => entry.id === id);
+    if (!grant) return false;
+    const result = await mcp.grantLifecycle({
+      kind: 'revoke',
+      id,
+      revision: grant.lifecycleRevision ?? 0,
+      expectedToken: mcp.state?.policy.editToken ?? policy.editToken,
+    });
+    if (!result?.ok) return false;
+    const token = result.undoToken;
+    if (token)
+      pushToast({
+        variant: 'info',
+        message: 'Grant revoked',
+        action: {
+          label: 'Undo',
+          run: () =>
+            void mcp.grantLifecycle({ kind: 'undo', token }).then(
+              (answer) => {
+                if (!answer?.ok)
+                  pushToast({ variant: 'error', message: 'Could not restore the grant.' });
+              },
+              () => {
+                pushToast({ variant: 'error', message: 'Could not restore the grant.' });
+              },
+            ),
+        },
+      });
+    return true;
+  };
   const handle = openSession ? mcp.state?.sessions[openSession.id]?.handle : undefined;
   const subtitle = openSession
     ? [handle ?? machineName ?? openSession.id, cliOf(policy, openSession.id)]
@@ -1100,8 +1231,9 @@ export function PermissionsAssignments({
             profiles={policy.profiles}
             selectedKey={openRow?.key ?? null}
             readOnly={listReadOnly || pending}
+            settingsPage={Boolean(stageAssignment)}
             newAgentRole={displayedAssignment({ kind: 'default' }).profileId}
-            onNewAgentRole={(id) => start({ kind: 'default' }, id)}
+            onNewAgentRole={(id) => selectRole({ kind: 'default' }, id)}
             onSelect={(row) => {
               setSelected(row.key);
               setEditing(null);
@@ -1109,7 +1241,7 @@ export function PermissionsAssignments({
               setError(null);
               setAddingChange(false);
             }}
-            onRoleChange={(row, id) => start(row.point, id)}
+            onRoleChange={(row, id) => selectRole(row.point, id)}
           />
         )}
         {openRow && (
@@ -1120,6 +1252,12 @@ export function PermissionsAssignments({
             <AgentDrawer
               key={openRow.key}
               title={openRow.title}
+              settingsPage={Boolean(stageAssignment)}
+              badge={
+                stageAssignment && openSessionId
+                  ? (cliOf(policy, openSessionId) ?? undefined)
+                  : undefined
+              }
               who={whoOf(openRow)}
               subtitle={
                 workspace ? (
@@ -1134,7 +1272,7 @@ export function PermissionsAssignments({
                       {STR.openInAgents}
                     </button>
                   </>
-                ) : (
+                ) : stageAssignment ? undefined : (
                   subtitle
                 )
               }
@@ -1149,7 +1287,43 @@ export function PermissionsAssignments({
               onRoleChange={(id) =>
                 workspace || editing?.inline
                   ? updateInline(openRow.point, (draft) => ({ ...draft, profileId: id }))
-                  : start(openRow.point, id)
+                  : selectRole(openRow.point, id)
+              }
+              settingsControls={
+                stageAssignment &&
+                drawerAssignment && (
+                  <>
+                    <ItemRow
+                      name="On-screen only"
+                      control={
+                        <Toggle
+                          ariaLabel="On-screen only"
+                          value={drawerAssignment.onScreenOnly}
+                          disabled={readOnly || pending || stale}
+                          onChange={(onScreenOnly) =>
+                            updateInline(openRow.point, (draft) => ({ ...draft, onScreenOnly }))
+                          }
+                        />
+                      }
+                    />
+                    {openSessionId &&
+                      mcp.state?.native[openSessionId]?.next.status === 'available' && (
+                        <ItemRow
+                          name="Use the role’s mode at launch"
+                          control={
+                            <Toggle
+                              ariaLabel="Use the role’s mode at launch"
+                              value={drawerAssignment.applyNative === true}
+                              disabled={readOnly || pending || stale}
+                              onChange={(applyNative) =>
+                                updateInline(openRow.point, (draft) => ({ ...draft, applyNative }))
+                              }
+                            />
+                          }
+                        />
+                      )}
+                  </>
+                )
               }
               onEditChanges={() => {
                 if (editing?.inline) setEditing({ ...editing, inline: false });
@@ -1188,10 +1362,15 @@ export function PermissionsAssignments({
                 ) : (
                   <button
                     type="button"
-                    className="btn btn--sm permissions-agents-drawer__add"
+                    className={
+                      stageAssignment
+                        ? 'permission-agent-add'
+                        : 'btn btn--sm permissions-agents-drawer__add'
+                    }
                     disabled={readOnly || pending || stale}
                     onClick={() => setAddingChange(true)}
                   >
+                    {stageAssignment && <IconChevron size={12} />}
                     Add a change
                   </button>
                 ))
@@ -1204,32 +1383,20 @@ export function PermissionsAssignments({
                       sessionId={openSession.id}
                       policy={policy}
                       readOnly={readOnly}
-                      revokeGrant={mcp.revokeGrant}
+                      compact={Boolean(stageAssignment)}
+                      revokeGrant={stageAssignment ? revokeWithUndo : mcp.revokeGrant}
                     />
-                    <SessionPermissionsDetails
-                      key={`details:${openSession.id}`}
-                      session={openSession}
-                      mcp={mcp}
-                      policy={policy}
-                      machineName={machineName}
-                      unreadable={unreadable}
-                      onOpenActivity={onOpenActivity}
-                      applyNative={drawerAssignment?.applyNative === true}
-                      onApplyNativeChange={
-                        readOnly || pending || stale
-                          ? undefined
-                          : (applyNative) =>
-                              updateInline(openRow.point, (draft) => ({ ...draft, applyNative }))
-                      }
-                    />
+                    {!stageAssignment && agentDetails}
                   </>
                 )
               }
+              agentDetails={stageAssignment ? agentDetails : null}
               phase={review ? 'review' : editor ? 'editor' : 'overview'}
               staged={staged}
               check={
                 <PermissionsCheckRequest
                   sessions={checkSessions}
+                  fixedSessionId={stageAssignment ? openSessionId : undefined}
                   draft={null}
                   expectedToken={policy.editToken}
                   previewPolicy={mcp.previewPolicy}

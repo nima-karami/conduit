@@ -15,7 +15,7 @@ let root: Root | null = null;
 afterEach(async () => {
   await unmount();
   host?.remove();
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   vi.restoreAllMocks();
 });
 
@@ -271,7 +271,7 @@ describe('without a drag', () => {
         remove(...args);
       });
     }
-    setMotionSettings({ animationsEnabled: false, reduceMotion: false });
+    setMotionSettings({ animations: false });
     const frames = vi.spyOn(window, 'requestAnimationFrame');
     const { separator } = await render();
     live.clear();

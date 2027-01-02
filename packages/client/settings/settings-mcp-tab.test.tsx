@@ -2,7 +2,7 @@
 
 import '../components/loading-dom.testing';
 import type { Directory } from '@conduit/protocol/network/directory';
-import { act, type ComponentProps, useEffect, useState } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityEntry } from '../../workspace/conduit-mcp/activity-log';
@@ -12,11 +12,12 @@ import type { PolicyUiState } from '../../workspace/conduit-mcp/policy-types';
 import type { SetupPlan, SetupStatus } from '../../workspace/conduit-mcp/setup-types';
 import type { ConfigReply } from '../../workspace/contracts/machine-config';
 import { qualify } from '../../workspace/contracts/machine-id';
-import type { HostToWebview, WebviewToHost } from '../../workspace/protocol';
+import type { HostToWebview } from '../../workspace/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../workspace/settings';
 import type { Session } from '../../workspace/types';
 import { RemoteAgentSetup } from '../agent-setup/agent-setup-group';
 import { AGENT_SETUP_STR as A } from '../agent-setup/agent-setup-strings';
+import { pickOption, selectField } from '../components/select-field.testing';
 import { demoDirectory, MACHINES } from '../dashboard/network.fake';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import type { ConduitMcpApi } from '../messages/use-conduit-mcp';
@@ -43,9 +44,7 @@ const status = (project: boolean): McpInstallStatus => ({
     cli,
     found: true,
     user: { state: 'not-installed', path: `/h/${cli}` },
-    project: project
-      ? { entries: [], installable: cli !== 'cursor', installPath: `/p/${cli}` }
-      : null,
+    project: project ? { entries: [] } : null,
   })),
 });
 
@@ -65,7 +64,6 @@ const setupStatus = (): SetupStatus => ({
 const bridge = vi.hoisted(() => ({
   post: vi.fn<(m: unknown) => void>(),
   mcpInstallStatus: vi.fn<(p: string | null) => Promise<McpInstallStatus>>(),
-  mcpInstallAct: vi.fn(),
   agentSetupStatus: vi.fn<() => Promise<SetupStatus>>(),
   agentSetupPlan: vi.fn<() => Promise<SetupPlan>>(),
   agentSetupApply: vi.fn(),
@@ -73,27 +71,13 @@ const bridge = vi.hoisted(() => ({
 }));
 type Heard = (event: HostToWebview, from: string | null) => void;
 const heard = vi.hoisted(() => new Set<Heard>());
-const seed = vi.hoisted(() => ({ settings: undefined as AppSettings | undefined }));
-const roles = vi.hoisted(() => ({ stepBack: vi.fn<() => boolean>() }));
-vi.mock('../permissions/permissions-roles', () => ({
-  PermissionsRoles: ({ registerBack }: { registerBack(handler: (() => boolean) | null): void }) => {
-    useEffect(() => {
-      registerBack(() => roles.stepBack());
-      return () => registerBack(null);
-    }, [registerBack]);
-    const [count, setCount] = useState(0);
-    return (
-      <>
-        <p>roles panel</p>
-        <button type="button" className="roles-counter" onClick={() => setCount((n) => n + 1)}>
-          count {count}
-        </button>
-      </>
-    );
-  },
+const seed = vi.hoisted(() => ({
+  settings: undefined as AppSettings | undefined,
+  policy: undefined as PolicyUiState | undefined,
 }));
 const policyFixture = (): PolicyUiState => ({
   editToken: 'v1',
+  batchEdits: true,
   saveError: null,
   backupWarning: null,
   profiles: [...BUILT_IN_PROFILES],
@@ -105,7 +89,12 @@ const policyFixture = (): PolicyUiState => ({
 });
 vi.mock('../messages/use-conduit-mcp', () => ({
   useConduitMcp: () => ({
-    state: { requests: { open: [] }, policy: { ...policyFixture(), machines: [] } },
+    state: {
+      requests: { open: [] },
+      sessions: {},
+      native: {},
+      policy: seed.policy ?? policyFixture(),
+    },
     getActivity: async () => ({ rows: [], next: null, writable: true, error: null }),
   }),
 }));
@@ -153,6 +142,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.clearAllMocks();
   seed.settings = undefined;
+  seed.policy = undefined;
 });
 
 async function mount(
@@ -205,25 +195,9 @@ const selectedMcpTab = () =>
 
 const navLabels = () =>
   [...document.body.querySelectorAll('.settings__navitem')].map((b) => b.textContent);
-const groupTitles = () =>
-  [...document.body.querySelectorAll('h3.setgroup__title, .agent-setup-title')].map(
-    (h) => h.textContent,
-  );
+
 const toolsSwitch = () =>
   document.body.querySelector<HTMLButtonElement>('.settings-tools [role="switch"]');
-const settingSwitch = (title: string) => {
-  for (const row of document.body.querySelectorAll('.set')) {
-    if (row.querySelector('.set__title')?.textContent === title)
-      return row.querySelector<HTMLButtonElement>('[role="switch"]');
-  }
-  return null;
-};
-const posted = () =>
-  bridge.post.mock.calls
-    .map(([m]) => m as WebviewToHost)
-    .filter(
-      (m): m is Extract<WebviewToHost, { type: 'updateSettings' }> => m.type === 'updateSettings',
-    );
 
 describe('Settings → Agents and Permissions', () => {
   it('disables server-owned controls and explains the disconnect', async () => {
@@ -249,9 +223,9 @@ describe('Settings → Agents and Permissions', () => {
     await mount({ tab: 'permissions' });
     await act(async () => toolsSwitch()?.click());
     expect(toolsSwitch()?.getAttribute('aria-checked')).toBe('true');
-    const confirm = [...document.body.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Turn off?',
-    );
+    expect(toolsSwitch()?.getAttribute('aria-label')).toBe('Turn off Conduit tools for agents?');
+    const confirm = document.querySelector<HTMLButtonElement>('.permission-tools-armed');
+    expect(confirm?.textContent).toBe('Turn off?');
     await act(async () => confirm?.click());
     expect(toolsSwitch()?.getAttribute('aria-checked')).toBe('false');
     await act(async () => toolsSwitch()?.click());
@@ -261,7 +235,7 @@ describe('Settings → Agents and Permissions', () => {
   it('opens Permissions on Roles, or on the tab it was asked for', async () => {
     await mount({ tab: 'permissions' });
     expect(selectedMcpTab()).toBe('Roles');
-    expect(document.body.textContent).toContain('roles panel');
+    expect(document.body.querySelector('.permissions-role-list__row')).not.toBeNull();
     await act(async () => root?.unmount());
     root = null;
     await mount({ tab: 'permissions', page: { initialPermissionsTab: 'grants' } });
@@ -278,10 +252,12 @@ describe('Settings → Agents and Permissions', () => {
     await render({ ...permissions, page: { navSeq: 2, initialPermissionsTab: 'grants' } });
     expect(selectedMcpTab()).toBe('Grants');
     await render({ ...permissions, page: { navSeq: 3, initialPermissionsTab: 'roles' } });
-    await act(async () => document.body.querySelector<HTMLElement>('.roles-counter')?.click());
-    expect(document.body.querySelector('.roles-counter')?.textContent).toBe('count 1');
+    await act(async () =>
+      document.body.querySelector<HTMLElement>('.permissions-role-list__row')?.click(),
+    );
+    expect(document.body.querySelector('.permission-role-page')).not.toBeNull();
     await render({ ...permissions, page: { navSeq: 4, initialPermissionsTab: 'roles' } });
-    expect(document.body.querySelector('.roles-counter')?.textContent).toBe('count 1');
+    expect(document.body.querySelector('.permission-role-page')).not.toBeNull();
     await render({ tab: 'general', page: { navSeq: 5 } });
     expect(document.body.querySelector('.settings__navitem--active')?.textContent).toBe('General');
     expect(document.body.querySelector('.settings-page')).toBe(page);
@@ -324,35 +300,45 @@ describe('Settings → Agents and Permissions', () => {
       act(async () => {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       });
-    roles.stepBack.mockReturnValueOnce(true);
+    await act(async () =>
+      document.body.querySelector<HTMLElement>('.permissions-role-list__row')?.click(),
+    );
+    expect(document.body.querySelector('.permission-role-page')).not.toBeNull();
     await esc();
-    expect(roles.stepBack).toHaveBeenCalledTimes(1);
+    expect(document.body.querySelector('.permission-role-page')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
-    roles.stepBack.mockReturnValueOnce(false);
     await esc();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('four rows in fixed order Claude Code, Codex, Cursor, OpenCode', async () => {
     await mount();
-    const names = [...document.body.querySelectorAll('.agent-setup-expander')].map(
+    const names = [...document.body.querySelectorAll('[data-cli] .item-row__what')].map(
       (n) => n.textContent,
     );
-    expect(names).toEqual(['Claude Code', 'Codex', 'Cursor', 'OpenCode']);
+    expect(names).toEqual(['Claude Code', 'Codex', 'OpenCode', 'Cursor']);
     expect(bridge.agentSetupStatus).toHaveBeenCalled();
   });
 
   it.each([null, 'studio'])(
-    'reviews the project and permission files before setup on %s',
+    'reviews the project file before removing its entry on %s',
     async (machine) => {
       const [mine] = demoDirectory.machines;
-      const request = { action: 'install', cli: 'claude', path: '/work/app' } as const;
+      const request = {
+        action: 'remove',
+        cli: 'claude',
+        path: '/work/app',
+        entryScope: 'project',
+      } as const;
       const file = '/work/app/.mcp.json';
-      const permission = { path: '/home/me/.claude/settings.json' };
+      let projectReads = 0;
       bridge.config.mockImplementation(async (op) => {
         if (op.op === 'settings.get')
           return { ok: true, result: { op: 'settings', rev: '1', values: DEFAULT_SETTINGS } };
-        if (op.op === 'projectSetup.get')
+        if (op.op === 'projectSetup.get') {
+          projectReads += 1;
+          if (machine && projectReads === 1)
+            return { ok: false, error: 'peer_unreachable', message: 'The machine is offline' };
           return {
             ok: true,
             result: {
@@ -365,17 +351,20 @@ describe('Settings → Agents and Permissions', () => {
                     {
                       cli: 'claude',
                       found: true,
-                      project: { entries: [], installable: true, installPath: file },
+                      project: {
+                        entries: [{ scope: 'project', state: 'ours', path: file }],
+                      },
                     },
                   ],
                 },
               ],
             },
           };
+        }
         if (op.op === 'projectSetup.plan')
           return {
             ok: true,
-            result: { op: 'projectSetupPlan', plan: { id: 'one', request, file, permission } },
+            result: { op: 'projectSetupPlan', plan: { id: 'one', request, file } },
           };
         if (op.op === 'projectSetup.apply')
           return { ok: true, result: { op: 'projectSetupApplied', result: { ok: true } } };
@@ -394,52 +383,28 @@ describe('Settings → Agents and Permissions', () => {
       );
       const click = async (selector: string) =>
         act(async () => document.body.querySelector<HTMLButtonElement>(selector)?.click());
-      const button = `button[aria-label="${S.installProjectAria('claude')}"]`;
+      const button = `button[aria-label="${S.removeAria('claude', 'project')} from ${request.path}"]`;
+      if (machine) {
+        expect(document.body.querySelector(button)).toBeNull();
+        await act(async () => vi.advanceTimersByTimeAsync(1000));
+        expect(projectReads).toBe(2);
+      }
       await click(button);
       expect(bridge.config).toHaveBeenCalledWith({ op: 'projectSetup.plan', request });
       const dialog = document.querySelector('[role="alertdialog"]');
       // Each file by name; the whole path only on hover.
       const named = [...(dialog?.querySelectorAll('.named-path') ?? [])];
-      expect(named.map((row) => row.getAttribute('title'))).toEqual([file, permission.path]);
+      expect(named.map((row) => row.getAttribute('title'))).toEqual([file]);
       expect(named[0]?.firstChild?.textContent).toBe(file.split(/[\\/]/).pop());
       await click('[role="alertdialog"] button');
       expect(bridge.config).not.toHaveBeenCalledWith({ op: 'projectSetup.apply', planId: 'one' });
       await click(button);
       await click('[role="alertdialog"] button:last-child');
       expect(bridge.config).toHaveBeenCalledWith({ op: 'projectSetup.apply', planId: 'one' });
-      expect(bridge.mcpInstallAct).not.toHaveBeenCalled();
     },
   );
 
-  it('master off: rows usable, hint shown', async () => {
-    seed.settings = { ...DEFAULT_SETTINGS, conduitMcp: false };
-    await mount();
-    expect(document.body.textContent).toContain(S.masterOffHint);
-    const install = document.body.querySelector<HTMLButtonElement>(
-      `button[aria-label="${A.actionFor(A.setup, 'Codex')}"]`,
-    );
-    expect(install?.disabled).toBe(false);
-  });
-
-  it('turning Suggestions on clears dismissals in the same update (AC12)', async () => {
-    seed.settings = {
-      ...DEFAULT_SETTINGS,
-      mcpInstallSuggest: false,
-      mcpInstallPromptDismissed: { codex: true },
-    };
-    await mount();
-    expect(settingSwitch(S.suggestToggle)?.getAttribute('aria-checked')).toBe('false');
-    await act(async () => settingSwitch(S.suggestToggle)?.click());
-    await act(async () => {
-      vi.advanceTimersByTime(300);
-    });
-    const sent = posted();
-    expect(sent).toHaveLength(1);
-    expect(sent[0].settings.mcpInstallSuggest).toBe(true);
-    expect(sent[0].settings.mcpInstallPromptDismissed).toEqual({});
-  });
-
-  it('initialCli focuses that row’s first button', async () => {
+  it('initialCli opens the program’s details', async () => {
     await mount({ initialCli: 'cursor' });
     expect(document.activeElement?.textContent).toBe('Cursor');
   });
@@ -456,33 +421,22 @@ describe('Settings → Agents and Permissions', () => {
     expect(document.activeElement?.textContent).not.toBe('Cursor');
   });
 
-  it('Check again keeps rows mounted and focus in the agent setup group', async () => {
+  it('shows problems and check marks for healthy details in the program panel', async () => {
     const initial = setupStatus();
     const codex = initial.clis.find((row) => row.cli === 'codex');
-    if (codex) codex.items.mcp.state = 'unreadable';
+    if (!codex) throw new Error('Missing Codex');
+    codex.items.mcp.state = 'unreadable';
+    codex.items.hook.state = 'current';
     bridge.agentSetupStatus.mockResolvedValue(initial);
     await mount();
-    const check = [
-      ...document.body.querySelectorAll<HTMLButtonElement>('[data-cli="codex"] button'),
-    ].find((button) => button.textContent === A.check && !button.closest('[hidden]'));
-    check?.focus();
-    let release: () => void = () => {};
-    bridge.agentSetupStatus.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve(setupStatus());
-        }),
-    );
-    await act(async () => check?.click());
-    expect(document.activeElement).toBe(check);
-    expect(document.body.querySelectorAll('.mcp-install-row')).toHaveLength(4);
-    expect(
-      document.body.querySelector('[data-cli="codex"] .mcp-install-row__status')?.textContent,
-    ).toContain(A.state.unreadable);
-    await act(async () => release());
-    expect(
-      document.body.querySelector('[data-cli="codex"] .mcp-install-row__status')?.textContent,
-    ).toContain(A.state.missing);
+    expect(document.body.textContent).not.toContain(A.state.unreadable);
+    const row = document.querySelector<HTMLButtonElement>('[data-cli="codex"] .item-row__what');
+    await act(async () => row?.click());
+    const panel = document.querySelector('.agent-setup-details');
+    expect(panel?.textContent).toContain(A.labels.mcp);
+    expect(panel?.textContent).toContain(A.state.unreadable);
+    const hook = panel?.querySelector(`[data-setting="${A.labels.hook}"]`);
+    expect(hook?.querySelector(`[role="img"][aria-label="${A.state.current}"]`)).toBeTruthy();
   });
 
   it('reviews user setup separately', async () => {
@@ -531,6 +485,7 @@ describe('Settings → Agents and Permissions', () => {
     const dialog = document.body.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain(A.incompatible);
     expect(Array.from(dialog?.querySelectorAll('button') ?? [], (el) => el.textContent)).toEqual([
+      '',
       A.close,
     ]);
     expect(bridge.agentSetupApply).not.toHaveBeenCalled();
@@ -660,7 +615,8 @@ it('puts the keyboard on the program that another machine’s Settings was opene
       machines: [{ ...mine, id: 'studio', name: 'Studio', online: true }],
     } as typeof demoDirectory,
   });
-  expect(document.activeElement?.closest('[data-cli]')?.getAttribute('data-cli')).toBe('codex');
+  expect(document.activeElement?.matches('.agent-setup-details h3')).toBe(true);
+  expect(document.activeElement?.textContent).toBe('Codex');
 });
 
 it('changes a role on the selected machine’s Agents page, and shows the last read rules offline', async () => {
@@ -687,11 +643,31 @@ it('changes a role on the selected machine’s Agents page, and shows the last r
       policy: { ...policyFixture(), assignments: [assigned(profileId)] },
     },
   });
+  let saved = false;
   bridge.config.mockImplementation(async (op) => {
     if (op.op === 'settings.get')
       return { ok: true, result: { op: 'settings', rev: '1', values: DEFAULT_SETTINGS } };
-    if (op.op === 'policy.get') return rules('one', 'observer');
-    if (op.op === 'policy.set') return rules('two', 'worker');
+    if (op.op === 'policy.get') return saved ? rules('two', 'worker') : rules('one', 'observer');
+    if (op.op === 'policy.batch.review')
+      return {
+        ok: true,
+        result: {
+          op: 'policyBatchReview',
+          requestId: op.requestId,
+          editToken: 's',
+          digest: 'reviewed',
+          before: { profiles: [], assignments: [assigned('observer')] },
+          after: { profiles: [], assignments: [assigned('worker')] },
+          consequences: [],
+          accessLosses: [],
+          nativeChanges: [],
+          comparison: { ok: false, error: 'unavailable' },
+        },
+      };
+    if (op.op === 'policy.batch.save') {
+      saved = true;
+      return rules('two', 'worker');
+    }
     if (op.op === 'sessionRules.get')
       return {
         ok: true,
@@ -700,7 +676,7 @@ it('changes a role on the selected machine’s Agents page, and shows the last r
     return { ok: false, error: 'unavailable', message: 'Not in this test' };
   });
   const saves = () =>
-    bridge.config.mock.calls.flatMap(([op]) => (op.op === 'policy.set' ? [op] : []));
+    bridge.config.mock.calls.flatMap(([op]) => (op.op === 'policy.batch.save' ? [op] : []));
   await mount({ directory: directory(true), page });
   expect(host.querySelector('h1')?.textContent).toBe('Permissions on Studio');
   const role = host.querySelector<HTMLButtonElement>('.permissions-agents-list__new button');
@@ -724,50 +700,40 @@ it('changes a role on the selected machine’s Agents page, and shows the last r
         .findLast((item) => item.textContent === label)
         ?.click(),
     );
-  for (const leave of ['Grants', 'General', 'Back to Conduit']) {
+  await press('Grants');
+  expect(asked()).toBe('');
+  expect(host.querySelector('.permission-stage-bar')?.textContent).toContain('1 change');
+  await press('Agents');
+  for (const leave of ['General', 'Back to Conduit']) {
     await press(leave);
     expect(asked(), leave).toContain('Discard unsaved changes?');
     await press('Cancel');
   }
   expect(host.querySelector('h1')?.textContent).toBe('Permissions on Studio');
-  expect(role.textContent).toBe('Worker');
-  const button = (label: string) =>
-    [...host.querySelectorAll('button')].find((item) => item.textContent === label);
-  const review = button('Review changes');
-  expect(review).toBeDefined();
-  review?.focus();
-  await act(async () => review?.click());
-  const heading = [...host.querySelectorAll('h3')].find((item) =>
-    item.textContent?.startsWith('Review assignment'),
-  );
-  expect(heading).toBeDefined();
-  expect(document.activeElement).toBe(heading);
-  await act(async () => button('Back')?.click());
-  expect(document.activeElement).toBe(button('Review changes'));
-  await act(async () => button('Cancel')?.click());
-  expect(document.activeElement).toBe(role);
-  await act(async () => role.click());
-  await act(async () =>
-    [...document.querySelectorAll<HTMLElement>('.ctxmenu__item')]
-      .find((item) => item.textContent === 'Worker')
-      ?.click(),
-  );
-  await act(async () => button('Review changes')?.click());
-  await act(async () => button('Confirm and save')?.click());
+  const currentRole = () =>
+    host.querySelector<HTMLButtonElement>('.permissions-agents-list__new button');
+  expect(currentRole()?.textContent).toBe('Worker');
+  await press('Review');
+  const review = document.querySelector('[role="dialog"]');
+  expect(review?.textContent).toContain('Observer → Worker');
+  expect(saves()).toHaveLength(0);
+  await press('Apply');
   expect(saves()).toEqual([
     {
-      op: 'policy.set',
-      baseRev: 'one',
-      edit: { kind: 'assignment', ...assigned('worker') },
+      op: 'policy.batch.save',
+      requestId: expect.any(String),
+      edits: [{ kind: 'assignment', ...assigned('worker') }],
+      editToken: 's',
+      digest: 'reviewed',
       confirmed: [],
     },
   ]);
-  expect(role.textContent).toBe('Worker');
-  expect(role.disabled).toBe(false);
+  expect(currentRole()?.textContent).toBe('Worker');
+  expect(currentRole()?.disabled).toBe(false);
 
   await render({ directory: directory(false), page });
-  expect(role.textContent).toBe('Worker');
-  expect(role.disabled).toBe(true);
+  expect(currentRole()?.textContent).toBe('Worker');
+  expect(currentRole()?.disabled).toBe(true);
 });
 
 it('reviews and saves a controller assignment with the selected machine’s portable token', async () => {
@@ -946,6 +912,43 @@ describe('a session on another machine', () => {
     );
   });
 
+  it.each(['Grants', 'General'])(
+    'asks before leaving an assignment draft for %s',
+    async (target) => {
+      const far = on(MACHINES.workstation);
+      await mount({
+        directory: demoDirectory,
+        tab: 'permissions',
+        page: {
+          initialMachineId: MACHINES.workstation,
+          initialPermissionsTab: 'agents',
+          permissionSessions: [far],
+          activityExceptionSeed: {
+            sessionId: far.id,
+            tool: 'open_file',
+            scope: { kind: 'path', path: '/p/a.ts' },
+          },
+        },
+      });
+      expect(host.querySelector('aside')?.textContent).toContain('Edit assignment');
+      await press(target);
+      const dialog = document.querySelector('[role="alertdialog"]');
+      expect(dialog?.textContent).toContain('Discard unsaved changes?');
+      await act(async () =>
+        dialog?.querySelector<HTMLButtonElement>('button[data-modal-default]')?.click(),
+      );
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+      expect(host.querySelector('aside')?.textContent).toContain('Edit assignment');
+      await press(target);
+      const discard = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button'),
+      ].find((item) => item.textContent === 'Discard changes');
+      expect(discard).toBeDefined();
+      await act(async () => discard?.click());
+      expect(host.querySelector('aside')?.textContent ?? '').not.toContain('Edit assignment');
+    },
+  );
+
   it('takes an exception once the rules of its machine are here, and leads on under its own id', async () => {
     const far = on(MACHINES.mac);
     const spent = vi.fn();
@@ -1004,8 +1007,9 @@ it('takes nothing of a session on another machine into this computer’s own pag
     tab: 'permissions',
     page: { initialPermissionsTab: 'activity', activityScope: { sessionId: far } },
   });
-  const session = host.querySelector<HTMLInputElement>('input[aria-label="Session"]');
-  expect(session?.value).toBe('');
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Filters"]')?.click());
+  const session = document.querySelector<HTMLButtonElement>('button[aria-label="Agent"]');
+  expect(session?.textContent).toBe('All agents');
 });
 
 it('offers browser preferences alone when no machine of the person is online', async () => {
@@ -1026,16 +1030,252 @@ it('offers browser preferences alone when no machine of the person is online', a
     expect(navLabels()).not.toContain('Links');
     expect(navLabels()).not.toContain('Permissions');
     for (const title of [
-      'Default terminal',
-      'Restore sessions on launch',
-      'Relaunch unfinished sessions on startup',
-      'Track live working directory',
-      'Resume automatically after a usage limit',
+      'New agents use',
+      'Sessions come back',
+      'Relaunch unfinished agents',
+      'Files follow the terminal’s folder',
+      'After a usage limit',
     ])
       expect(document.body.textContent).not.toContain(title);
-    expect(document.body.textContent).toContain('Changes view');
+    expect(document.body.textContent).toContain('Auto save');
+    expect(document.body.textContent).not.toContain('Changes view');
     expect(bridge.agentSetupStatus).not.toHaveBeenCalled();
   } finally {
     dispose();
   }
 });
+
+it.each([
+  { error: 'not_found', editToken: 'v1' },
+  { error: 'invalid_value', editToken: 'v2' },
+] as const)(
+  'refreshes the policy after $error and reviews the surviving change',
+  async ({ error, editToken }) => {
+    const custom = {
+      ...BUILT_IN_PROFILES[0],
+      id: 'p-review',
+      name: 'Reviewer',
+      builtIn: false,
+    } as const;
+    const session: Session = {
+      id: 's1',
+      name: 'First',
+      agentId: 'cli:claude',
+      home: '/p',
+      roots: [],
+      status: 'running',
+      createdAt: 1,
+      lastActiveAt: 1,
+    };
+    const current = { ...policyFixture(), editToken };
+    seed.policy = {
+      ...policyFixture(),
+      profiles: [...BUILT_IN_PROFILES, custom],
+      sessions: {
+        s1: {
+          profileId: 'worker',
+          sourcePoint: { kind: 'default' },
+          inheritedPoint: { kind: 'default' },
+          inheritedProfileId: 'worker',
+          launchedCli: 'claude',
+          profileName: 'Worker',
+          exceptions: 0,
+          source: 'default',
+          label: null,
+        },
+      },
+    };
+    const liveSession = { ...session, id: 's2', name: 'Second' };
+    const page = {
+      initialPermissionsTab: error === 'invalid_value' ? ('roles' as const) : ('agents' as const),
+      permissionSessions: [session, liveSession],
+    };
+    let reviews = 0;
+    bridge.config.mockImplementation(async (op) => {
+      if (op.op === 'policy.get')
+        return { ok: true, result: { op: 'policy', rev: editToken, policy: current } };
+      if (op.op === 'sessionRules.get')
+        return {
+          ok: true,
+          result: { op: 'sessionRules', rev: 'v2', rows: [], spaces: [], controllers: [] },
+        };
+      if (op.op !== 'policy.batch.review') throw new Error(`Unexpected ${op.op}`);
+      if (reviews++ === 0) return { ok: false, error, message: 'Outdated change' };
+      return {
+        ok: true,
+        result: {
+          op: 'policyBatchReview',
+          requestId: op.requestId,
+          editToken,
+          digest: 'reviewed',
+          before: current,
+          after: current,
+          nativeChanges: [],
+          consequences: [],
+          accessLosses: [],
+          comparison: { ok: false, error: 'unavailable' },
+        },
+      };
+    });
+    const clickText = async (text: string, selector = 'button') => {
+      const control = [...document.querySelectorAll<HTMLElement>(selector)].find(
+        (item) => item.textContent?.trim() === text,
+      );
+      expect(control, text).toBeDefined();
+      await act(async () => control?.click());
+    };
+    const pick = async (label: string, value: string) => {
+      const control = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      expect(control, label).toBeDefined();
+      await act(async () => control?.click());
+      await clickText(value, '[role="menuitem"]');
+    };
+    const pendingReview = () => clickText('Review', '.permission-stage-bar button');
+
+    await mount({ tab: 'permissions', page });
+    if (error === 'invalid_value') {
+      const row = [...host.querySelectorAll<HTMLElement>('tbody tr')].find((item) =>
+        item.textContent?.startsWith('Reviewer'),
+      );
+      expect(row).toBeDefined();
+      await act(async () => row?.click());
+      await clickText('Delete');
+      await clickText('Review', '[role="dialog"] button');
+      await clickText('Agents', '[role="tab"]');
+    } else {
+      await pick('Role for First', 'Lead');
+    }
+    await pick('New agents start with', 'Observer');
+    expect(host.querySelector('.permission-stage-bar')?.textContent).toContain('2 changes');
+    await pendingReview();
+    expect(bridge.config).toHaveBeenCalledWith({ op: 'policy.get' });
+    expect(host.querySelector('.permission-stage-bar')?.textContent).toContain('1 change');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('no longer applies');
+    if (error === 'not_found') {
+      expect(host.querySelector('[aria-label="Role for First"]')).toBeNull();
+      const endedSession = seed.policy.sessions.s1;
+      seed.policy = { ...current, sessions: { s2: endedSession } };
+      await render({ tab: 'permissions', page });
+      expect(selectField(host, 'Role for Second').textContent).toBe('Observer');
+    }
+    await pendingReview();
+    expect(
+      bridge.config.mock.calls.filter(([op]) => op.op === 'policy.batch.review').at(-1)?.[0],
+    ).toMatchObject({
+      edits: [
+        { kind: 'assignment', point: { kind: 'default' }, assignment: { profileId: 'observer' } },
+      ],
+    });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  },
+);
+
+it.each([false, true])(
+  'reviews the final Claude default when saving or resetting an agent rule (reset: %s)',
+  async (reset) => {
+    const session: Session = {
+      id: 's1',
+      name: 'First',
+      agentId: 'cli:claude',
+      home: '/p',
+      roots: [],
+      status: 'running',
+      createdAt: 1,
+      lastActiveAt: 1,
+    };
+    const point = { kind: 'session', sessionId: 's1' } as const;
+    const policy: PolicyUiState = {
+      ...policyFixture(),
+      assignments: reset
+        ? [{ point, assignment: { profileId: 'worker', exceptions: [], onScreenOnly: false } }]
+        : [],
+      sessions: {
+        s1: {
+          profileId: 'worker',
+          sourcePoint: reset ? point : { kind: 'default' },
+          inheritedPoint: { kind: 'default' },
+          inheritedProfileId: 'worker',
+          launchedCli: 'claude',
+          profileName: 'Worker',
+          exceptions: 0,
+          source: reset ? 'session' : 'default',
+          label: null,
+        },
+      },
+    };
+    seed.policy = policy;
+    bridge.config.mockImplementation(async (op) => {
+      if (op.op === 'sessionRules.get')
+        return {
+          ok: true,
+          result: { op: 'sessionRules', rev: 'v1', rows: [], spaces: [], controllers: [] },
+        };
+      if (op.op !== 'policy.batch.review') throw new Error(`Unexpected ${op.op}`);
+      return {
+        ok: true,
+        result: {
+          op: 'policyBatchReview',
+          requestId: op.requestId,
+          editToken: 'v1',
+          digest: 'reviewed',
+          before: policy,
+          after: {
+            profiles: policy.profiles,
+            assignments: op.edits.flatMap((edit) =>
+              edit.kind === 'assignment' && edit.assignment
+                ? [{ point: edit.point, assignment: edit.assignment }]
+                : [],
+            ),
+          },
+          nativeChanges: [],
+          consequences: [],
+          accessLosses: [],
+          comparison: { ok: false, error: 'unavailable' },
+        },
+      };
+    });
+    const clickText = async (text: string, selector: string) => {
+      const control = [...host.querySelectorAll<HTMLElement>(selector)].find(
+        (item) => item.textContent?.trim() === text,
+      );
+      expect(control, text).toBeDefined();
+      await act(async () => control?.click());
+    };
+    await mount({
+      tab: 'permissions',
+      page: { initialPermissionsTab: 'agents', permissionSessions: [session] },
+    });
+    await clickText('Defaults by agent type', 'summary');
+    await pickOption(selectField(host, 'Role for claude sessions'), 'Lead');
+    await clickText('First', 'th');
+    if (reset) {
+      await clickText('Advanced settings', 'aside summary');
+      await clickText('Edit assignment', 'aside button');
+      await clickText('Review reset', 'aside button');
+    } else {
+      expect(selectField(host, 'Role for First').textContent).toBe('Lead');
+      const toggle = host.querySelector<HTMLButtonElement>(
+        'aside button[aria-label="On-screen only"]',
+      );
+      expect(toggle).not.toBeNull();
+      await act(async () => toggle?.click());
+    }
+    await clickText('Review', '.permission-stage-bar button');
+    const draft = bridge.config.mock.calls.find(([op]) => op.op === 'policy.batch.review')?.[0];
+    expect(draft).toMatchObject({
+      edits: expect.arrayContaining([
+        {
+          kind: 'assignment',
+          point,
+          assignment: reset
+            ? null
+            : expect.objectContaining({ profileId: 'lead', onScreenOnly: true }),
+        },
+      ]),
+    });
+    const rows = [...document.querySelectorAll('.permission-review__change')].map(
+      (item) => item.textContent,
+    );
+    expect(rows).toContainEqual(expect.stringMatching(/First · role.*Worker → Lead/));
+  },
+);

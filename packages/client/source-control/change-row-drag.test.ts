@@ -9,7 +9,7 @@ import { changesModel } from './changes-view-model';
 
 const posted = vi.hoisted((): WebviewToHost[] => []);
 vi.mock('../settings/settings', () => ({
-  useSettings: () => ({ settings: { iconPack: 'colored' } }),
+  useSettings: () => ({ settings: {} }),
 }));
 vi.mock('../bridge', async (orig) => ({
   ...(await orig<typeof import('../bridge')>()),

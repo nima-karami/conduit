@@ -20,17 +20,26 @@ try {
     const edges = await account
       .getByRole('heading')
       .evaluateAll((all) => all.map((node) => Math.round(node.getBoundingClientRect().left)));
-    // Devices is the first column; Sign-in stands beside it.
+    // Sign in with starts at the left edge of the Account section.
     assert.equal(edges[0], Math.round(column.x), `${edges}`);
-    const names = await Promise.all(
-      ['GitHub', 'Google'].map(async (provider) =>
-        Math.round((await account.getByText(provider, { exact: true }).boundingBox()).x),
-      ),
+    const signIn = account.locator('section[data-setting="Sign in with"]');
+    const providers = signIn.locator('.account__who');
+    const github = await visibleBox(
+      page,
+      providers.filter({ hasText: /^GitHub/ }),
+      'GitHub provider',
     );
-    assert.equal(names[0], names[1], 'the Google row lines up with GitHub');
+    const google = await visibleBox(
+      page,
+      providers.filter({ hasText: /^Google/ }),
+      'Google provider',
+    );
+    assert.equal(Math.round(github.x), Math.round(google.x), 'the Google row lines up with GitHub');
     await page.getByRole('button', { name: /^Settings \/ Account, / }).waitFor();
-    const current = account.getByText('This device', { exact: true });
+    const current = account.getByRole('listitem').and(account.locator('[aria-current="true"]'));
+    await current.getByText('now', { exact: true }).waitFor({ state: 'visible' });
     const other = account.getByText(name, { exact: true });
+    assert.equal(await current.getByRole('button', { name: /Sign out/ }).count(), 0);
     const signOut = account.getByRole('button', { name: 'Sign out Travel laptop' });
     const here = await visibleBox(page, current, 'Current device');
     const there = await visibleBox(page, other, 'Other client');

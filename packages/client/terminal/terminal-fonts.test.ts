@@ -50,7 +50,7 @@ function harness(loadImpl: LoadImpl = () => Promise.resolve([{ ...FACE }])) {
   return { svc: createFontService(deps), calls, loads, warnings, listeners, timers };
 }
 
-const BOOT = { fontUi: 'figtree', fontMono: 'jetbrains', terminalFontSize: 14 };
+const BOOT = { theme: 'liquid-night', fontMono: 'jetbrains', terminalFontSize: 14 };
 
 describe('loadBootFonts', () => {
   it('the App owner reuses boot readiness for the unchanged selection', async () => {
@@ -64,8 +64,8 @@ describe('loadBootFonts', () => {
     const { svc, loads, warnings } = harness();
     await svc.loadBootFonts(BOOT);
     expect(loads.map((l) => l.font)).toEqual([
-      "400 13px 'Figtree', system-ui, sans-serif",
-      "700 13px 'Figtree', system-ui, sans-serif",
+      "400 13px 'Inter', system-ui, sans-serif",
+      "700 13px 'Inter', system-ui, sans-serif",
       `400 14px ${monoStack('jetbrains')}`,
       `700 14px ${monoStack('jetbrains')}`,
     ]);
@@ -73,16 +73,6 @@ describe('loadBootFonts', () => {
     expect(loads[2].font).toContain("'Cascadia Mono'");
     for (const l of loads) expect(l.text).toBe(FONT_SAMPLE);
     for (const ch of '✔❯⚠⏺⎿●') expect(FONT_SAMPLE).toContain(ch);
-    expect(warnings).toEqual([]);
-  });
-
-  it('skips the UI request for the platform font, which has no bundled face', async () => {
-    const { svc, loads, warnings } = harness();
-    await svc.loadBootFonts({ ...BOOT, fontUi: 'system' });
-    expect(loads.map((l) => l.font)).toEqual([
-      `400 14px ${monoStack('jetbrains')}`,
-      `700 14px ${monoStack('jetbrains')}`,
-    ]);
     expect(warnings).toEqual([]);
   });
 
@@ -142,7 +132,7 @@ describe('loadBootFonts', () => {
     const { svc, calls, listeners } = harness();
     await svc.loadBootFonts(BOOT);
     calls.length = 0;
-    for (const family of ['Figtree', 'codicon', 'KaTeX_Main', 'Fira Code']) {
+    for (const family of ['Inter', 'codicon', 'KaTeX_Main', 'Fira Code']) {
       listeners[0]({ fontfaces: [{ family }] });
     }
     expect(calls).toEqual([]);

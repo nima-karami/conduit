@@ -54,7 +54,6 @@ it('queries the scoped activity and opens recorded facts by keyboard', async () 
   expect(host.querySelector('section[aria-label="Permissions Activity"]')).not.toBeNull();
   expect(host.querySelector('main')).toBeNull();
   expect(getActivity).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's1', limit: 50 }));
-  expect(host.textContent).toContain('Observed');
   expect(host.textContent).toContain('Session One');
   expect(host.textContent).toContain('reader-7 · Tower');
   expectNoMachineAddresses(host);
@@ -68,7 +67,10 @@ it('queries the scoped activity and opens recorded facts by keyboard', async () 
   const details = host.querySelector('aside');
   expect(details?.textContent).toContain('observed CLI action');
   expectNoMachineAddresses(host);
-  expect(details?.textContent).toContain('open_file · /a');
+  expect(details?.textContent).toContain('open_file');
+  expect(details?.textContent).toContain('/a');
+  expect(details?.textContent).toContain('Observed');
+  expect(details?.textContent).toContain('4 ms');
   expect(details?.textContent).not.toContain('How Conduit decided');
   expect(document.activeElement).toBe(details?.querySelector('h2'));
   await act(async () => details?.querySelector('button')?.click());

@@ -18,3 +18,14 @@ export function ruleWords({ decision, when, reach, move }: Partial<ToolRule>): s
     .filter(Boolean)
     .join(' · ');
 }
+
+export function activityTime(at: string): string {
+  const date = new Date(at);
+  const today = new Date();
+  if (date.toDateString() === today.toDateString())
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  today.setDate(today.getDate() - 1);
+  return date.toDateString() === today.toDateString()
+    ? 'Yesterday'
+    : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}

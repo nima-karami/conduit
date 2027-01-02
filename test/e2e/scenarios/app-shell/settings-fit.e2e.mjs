@@ -1,7 +1,6 @@
 /**
  * CON-73 — Settings fits the minimum window (900×560, electron/main.ts):
- *   1. No Settings page scrolls or overflows sideways. About carries a log line far wider than the
- *      pane: it must scroll inside its own block, not widen the page (the flex chain's min-width).
+ *   1. Settings pages and live search controls fit the available width.
  *   2. In the Permissions › Agents side panel and its editor, no two visible controls sit closer than the
  *      8px step of the spacing scale (dropdowns touching each other was the report).
  */
@@ -29,7 +28,7 @@ writeFileSync(
 
 /**
  * The page's width chain and its panes widening past their box, or any content ending past the
- * page's right edge. Inner scrollers (the log, code) may hold wide content, and a decoration may
+ * page's right edge. Inner code scrollers may hold wide content, and a decoration may
  * overhang its own box (a badge on its corner) as long as it stays on the page.
  */
 const overflow = (page) =>
@@ -38,13 +37,20 @@ const overflow = (page) =>
     if (!root) return ['no .settings-page'];
     const hits = [];
     const chain = root.querySelectorAll(
-      '.settings__body, .settings__pane, .mcp-section, .mcp-section__panel, .permissions-roles > *, .permissions-drawer__body',
+      '.settings__body, .settings__pane, .mcp-section, .mcp-section__panel, .permissions-roles > *, .permissions-drawer__body, .permission-role-columns',
     );
     for (const el of [root, ...chain]) {
-      if (el.scrollWidth <= el.clientWidth + 1) continue;
-      hits.push(
-        `${el.tagName.toLowerCase()}.${el.classList[0] ?? ''} ${el.scrollWidth}>${el.clientWidth}`,
-      );
+      let width = el.clientWidth;
+      // The agent drawer and the role editor extend to the pane edge through its padding.
+      if (
+        el.matches('.mcp-section, .mcp-section__panel') &&
+        el.querySelector('.permissions-roles__side > .permissions-drawer, .permission-role-columns')
+      ) {
+        const pane = el.closest('.settings__pane');
+        width += Number.parseFloat(getComputedStyle(pane).paddingInlineEnd);
+      }
+      if (el.scrollWidth <= width + 1) continue;
+      hits.push(`${el.tagName.toLowerCase()}.${el.classList[0] ?? ''} ${el.scrollWidth}>${width}`);
     }
     const right = root.getBoundingClientRect().right;
     for (const el of root.querySelectorAll('button, a, select, input, p, span, pre')) {
@@ -57,16 +63,14 @@ const overflow = (page) =>
     return hits;
   });
 
-/** Pairs of visible controls in the side panel closer than `min` px. */
-const tightControls = (page, min) =>
-  page.evaluate((min) => {
-    const body = document.querySelector('.permissions-drawer__body');
-    if (!body) return ['no drawer body'];
+/** Pairs of visible controls in the editor closer than `min` px. */
+const tightControls = (editor, min) =>
+  editor.evaluate((body, min) => {
     const hits = [];
     const controls = [
       ...body.querySelectorAll('select, button, input:not([type="checkbox"]):not([type="radio"])'),
     ]
-      .filter((el) => el.getClientRects().length > 0)
+      .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
       // Segmented controls are one control drawn as flush buttons.
       .filter((el) => !el.closest('.segmented'))
       .map((el) => ({ el, r: el.getBoundingClientRect() }));
@@ -99,9 +103,6 @@ await runScenario(
       ),
       'session has no permission projection',
     );
-    const wide = `settings-fit ${'/very/long/unbroken/path/segment'.repeat(12)}`;
-    await page.evaluate((message) => window.agentDeck.post({ type: 'log', message }), wide);
-
     await evaluateMain(app, (electron) =>
       electron.BrowserWindow.getAllWindows()[0].setContentSize(900, 560),
     );
@@ -114,35 +115,35 @@ await runScenario(
     assert(labels.includes('About'), `no About page in ${labels.join(', ')}`);
     for (const label of labels) {
       await nav.filter({ hasText: label }).first().click();
-      if (label === 'About') {
-        await page.locator('.settings__pane .about').waitFor();
-        await page.locator('.settings__pane .about__logtail').waitFor();
-        // The tail is read on mount and on Refresh; the logger may not have flushed by then.
-        const refresh = page
-          .locator('.about__logtailactions')
-          .getByRole('button', { name: 'Refresh' });
-        assert(
-          await until(async () => {
-            await refresh.click();
-            return page
-              .locator('.about__logtail')
-              .evaluate((el, w) => el.textContent.includes(w), wide.slice(0, 40));
-          }, 10_000),
-          'the wide log line never reached the About log tail',
-        );
-      }
+      if (label === 'About') await page.getByRole('button', { name: 'Release notes' }).waitFor();
       const hits = await overflow(page);
       assert(hits.length === 0, `${label} overflows at 900px: ${hits.join('; ')}`);
       log(`${label}: fits`);
     }
+
+    const search = page.getByRole('combobox', { name: 'Search settings' });
+    await search.fill('mo');
+    const results = page.getByRole('grid', { name: 'Search results' });
+    await results.getByRole('button', { name: 'Monospace font', exact: true }).waitFor();
+    const searchOverflow = await overflow(page);
+    assert(
+      searchOverflow.length === 0,
+      `search controls overflow at 900px: ${searchOverflow.join(', ')}`,
+    );
+    await search.press('Escape');
 
     await nav.filter({ hasText: 'Permissions' }).first().click();
     await page.getByRole('tab', { name: 'Agents', exact: true }).click();
     await page.locator('.permissions-agents-list__title').first().click();
     const drawer = page.locator('aside.permissions-drawer');
     await drawer.waitFor();
-    await drawer.getByRole('heading', { name: 'Check a request' }).waitFor();
-    let tight = await tightControls(page, MIN_GAP);
+    const drawerBody = drawer.locator('.permissions-drawer__body');
+    await drawer
+      .locator('summary')
+      .filter({ hasText: /^Check a request$/ })
+      .click();
+    await drawer.getByRole('button', { name: 'Check', exact: true }).waitFor();
+    let tight = await tightControls(drawerBody, MIN_GAP);
     assert(tight.length === 0, `agent drawer controls touch: ${tight.join('; ')}`);
     let hits = await overflow(page);
     assert(hits.length === 0, `the agent drawer overflows at 900px: ${hits.join('; ')}`);
@@ -150,15 +151,27 @@ await runScenario(
     await drawer.getByText('Advanced settings', { exact: true }).click();
     await drawer.getByRole('button', { name: 'Edit assignment', exact: true }).click();
     await drawer.getByRole('heading', { name: /^Edit assignment/ }).waitFor();
-    tight = await tightControls(page, MIN_GAP);
+    tight = await tightControls(drawerBody, MIN_GAP);
     assert(tight.length === 0, `assignment editor controls touch: ${tight.join('; ')}`);
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click();
 
     // The role editor's launch-mode pairs (Claude / Codex selects) share the same rhythm.
     await page.getByRole('tab', { name: 'Roles', exact: true }).click();
     await page.locator('.permissions-role-list__name', { hasText: 'Worker' }).click();
-    await drawer.getByRole('button', { name: 'Duplicate role' }).click();
-    await drawer.getByText('Agent’s own mode at launch').waitFor();
-    tight = await tightControls(page, MIN_GAP);
+    const role = page.locator('.permission-role-page');
+    await role.getByRole('button', { name: 'Duplicate role' }).click();
+    await page
+      .getByRole('dialog', { name: 'New role' })
+      .getByRole('button', { name: 'Create' })
+      .click();
+    await role.getByRole('heading', { name: 'Worker copy', exact: true }).waitFor();
+    await role
+      .locator('summary')
+      .filter({ hasText: /^More options$/ })
+      .click();
+    await role.getByRole('button', { name: 'Claude mode at launch' }).waitFor();
+    await role.getByRole('button', { name: 'Codex mode at launch' }).waitFor();
+    tight = await tightControls(role.locator('.permission-role-columns'), MIN_GAP);
     assert(tight.length === 0, `role editor controls touch: ${tight.join('; ')}`);
     hits = await overflow(page);
     assert(hits.length === 0, `the role editor overflows at 900px: ${hits.join('; ')}`);

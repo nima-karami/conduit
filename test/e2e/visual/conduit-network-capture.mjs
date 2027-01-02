@@ -109,7 +109,10 @@ async function keyboardTrace(page) {
   return focus;
 }
 
-async function capture(browser, { origin, name, scene, theme, viewport, dest, secondary }) {
+async function capture(
+  browser,
+  { origin, name, scene, theme, viewport, dest, secondary, styleTheme },
+) {
   const dimensions = secondary
     ? { width: Math.ceil(viewport.width / 2), height: Math.ceil(viewport.height / 2) }
     : viewport;
@@ -150,7 +153,7 @@ async function capture(browser, { origin, name, scene, theme, viewport, dest, se
     const params = new URLSearchParams({
       id: scene.storyId,
       viewMode: 'story',
-      globals: 'theme:liquid-night;reduceMotion:on',
+      globals: `theme:${styleTheme};animations:${scene.animations ?? 'off'}`,
     });
     const response = await page.goto(`${origin}/iframe.html?${params}`, {
       waitUntil: 'domcontentloaded',
@@ -185,7 +188,10 @@ async function capture(browser, { origin, name, scene, theme, viewport, dest, se
       assert.equal(stats.media.direction, 'rtl');
       assert.equal(stats.viewport.devicePixelRatio, 2);
     }
-    const png = await page.screenshot({ animations: 'disabled', caret: 'hide' });
+    const takePicture = () => page.screenshot({ animations: 'disabled', caret: 'hide' });
+    const png = scene.captureFrame
+      ? await scene.captureFrame(page, takePicture)
+      : await takePicture();
     const focus = await keyboardTrace(page);
     assert.deepEqual(faults, []);
     await mkdir(dest, { recursive: true });
@@ -213,11 +219,21 @@ async function capture(browser, { origin, name, scene, theme, viewport, dest, se
   }
 }
 
-export async function captureConduitNetwork({ storybook, output, wanted, theme, viewport }) {
-  const names = wanted.length ? wanted : Object.keys(CONDUIT_NETWORK_SCENES);
+export async function captureConduitNetwork({
+  storybook,
+  output,
+  wanted,
+  theme,
+  viewport,
+  scenes = CONDUIT_NETWORK_SCENES,
+  styleTheme = 'liquid-night',
+  outputTheme,
+  accessibility = true,
+}) {
+  const names = wanted.length ? wanted : Object.keys(scenes);
   const themes = ['all', ''].includes(theme) ? ['light', 'dark'] : [theme];
   for (const name of names)
-    assert(Object.hasOwn(CONDUIT_NETWORK_SCENES, name), `Unknown Conduit Network scene: ${name}`);
+    assert(Object.hasOwn(scenes, name), `Unknown Conduit Network scene: ${name}`);
   assert(
     themes.every((name) => name === 'light' || name === 'dark'),
     'Conduit Network themes are light, dark, and all',
@@ -225,7 +241,7 @@ export async function captureConduitNetwork({ storybook, output, wanted, theme, 
   const root = await realpath(storybook);
   const { entries } = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'));
   for (const name of names) {
-    const { storyId } = CONDUIT_NETWORK_SCENES[name];
+    const { storyId } = scenes[name];
     assert.equal(entries[storyId]?.type, 'story', `Storybook build is missing ${storyId}`);
   }
   const server = createServer((request, response) => void serveStorybook(root, request, response));
@@ -241,12 +257,12 @@ export async function captureConduitNetwork({ storybook, output, wanted, theme, 
     try {
       for (const colorScheme of themes) {
         for (const name of names) {
-          const scene = CONDUIT_NETWORK_SCENES[name];
-          const variants = colorScheme === themes[0] ? [false, true] : [false];
+          const scene = scenes[name];
+          const variants = accessibility && colorScheme === themes[0] ? [false, true] : [false];
           for (const secondary of variants) {
             const dest = secondary
-              ? join(output, colorScheme, 'accessibility')
-              : join(output, colorScheme);
+              ? join(output, outputTheme ?? colorScheme, 'accessibility')
+              : join(output, outputTheme ?? colorScheme);
             try {
               await capture(browser, {
                 origin,
@@ -256,6 +272,7 @@ export async function captureConduitNetwork({ storybook, output, wanted, theme, 
                 viewport: viewport ?? scene.viewport,
                 dest,
                 secondary,
+                styleTheme,
               });
             } catch (error) {
               const label = `${colorScheme}${secondary ? ' accessibility' : ''} ${name}`;

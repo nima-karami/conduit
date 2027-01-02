@@ -8,6 +8,7 @@ import type {
   ConfigReply,
   RemoteSettings,
 } from '../../workspace/contracts/machine-config';
+import type { PermissionReply } from '../../workspace/contracts/machine-permissions';
 import type { HostToWebview } from '../../workspace/protocol';
 import { DEFAULT_SETTINGS } from '../../workspace/settings';
 import { demoDirectory } from '../dashboard/network.fake';
@@ -23,10 +24,12 @@ import {
 
 const { request, listeners, permissions } = vi.hoisted(() => ({
   request: vi.fn(),
-  permissions: vi.fn(async (_on: string, _op: unknown) => ({
-    ok: true,
-    result: { op: 'native', sessions: {}, impact: null, rev: 'n1' },
-  })),
+  permissions: vi.fn(
+    async (_on: string, _op: unknown): Promise<PermissionReply> => ({
+      ok: true,
+      result: { op: 'native', sessions: {}, rev: 'n1' },
+    }),
+  ),
   listeners: new Set<(message: HostToWebview, machine: string | null) => void>(),
 }));
 const machine = { id: 'remote', name: 'Laptop', online: true };
@@ -60,6 +63,7 @@ beforeAll(() => {
 });
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
+  vi.useRealTimers();
   root = undefined;
   document.body.replaceChildren();
   request.mockReset();
@@ -80,6 +84,11 @@ const stale = (rev: string, patch: Partial<RemoteSettings>): ConfigReply => ({
   current: { op: 'settings', rev, values: { ...DEFAULT_SETTINGS, ...patch } },
 });
 const reply = (result: ConfigReply) => result;
+const unreachable = {
+  ok: false,
+  error: 'peer_unreachable',
+  message: 'The machine is offline',
+} as const;
 
 async function mount(machineId = 'remote', loadMcp = false) {
   const [mine] = demoDirectory.machines;
@@ -191,6 +200,66 @@ it('keeps the last value read-only when the current link drops', async () => {
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it('retries settings when directory presence returns before the route can open', async () => {
+  vi.useFakeTimers();
+  request
+    .mockResolvedValueOnce(view('one', { autoResume: 'ask' }))
+    .mockResolvedValueOnce(unreachable)
+    .mockResolvedValueOnce(view('two', { autoResume: 'off' }));
+  await mount();
+  machine.online = false;
+  await mount();
+  machine.online = true;
+  await mount();
+
+  expect(target.state.kind).toBe('loading');
+  expect(target.values.autoResume).toBe('ask');
+  await act(async () => target.set('autoResume', 'off'));
+  expect(request).toHaveBeenCalledTimes(2);
+
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(target.state.kind).toBe('ready');
+  expect(target.values.autoResume).toBe('off');
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenLastCalledWith('remote', { op: 'settings.get' });
+});
+
+it.each(['Try again', 'when presence returns'])(
+  'starts a new settings read series after the retries run out %s',
+  async (restart) => {
+    vi.useFakeTimers();
+    request.mockResolvedValue(unreachable);
+    await mount();
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(target.state.kind).toBe('failed');
+    expect(request).toHaveBeenCalledTimes(6);
+
+    request.mockResolvedValueOnce(unreachable).mockResolvedValue(view('recovered'));
+    if (restart === 'Try again') await act(async () => target.reload());
+    else {
+      machine.online = false;
+      await mount();
+      machine.online = true;
+      await mount();
+    }
+    expect(target.state.kind).toBe('loading');
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(target.state.kind).toBe('ready');
+    expect(request).toHaveBeenCalledTimes(8);
+  },
+);
+
+it('stops retrying after leaving Settings', async () => {
+  vi.useFakeTimers();
+  request.mockResolvedValue(unreachable);
+  await mount();
+  expect(target.state.kind).toBe('loading');
+  await act(async () => root?.unmount());
+  root = undefined;
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 function delayed() {
   let resolve!: (value: ReturnType<typeof reply>) => void;
   const pending = new Promise<ReturnType<typeof reply>>((settle) => {
@@ -198,6 +267,22 @@ function delayed() {
   });
   return { pending, resolve };
 }
+
+it('ignores an old machine’s reply from a retry after switching machines', async () => {
+  vi.useFakeTimers();
+  const late = delayed();
+  request
+    .mockResolvedValueOnce(unreachable)
+    .mockReturnValueOnce(late.pending)
+    .mockResolvedValueOnce(view('desktop', { autoResume: 'on' }));
+  await mount();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(request).toHaveBeenCalledTimes(2);
+  await mount('other');
+  await act(async () => late.resolve(view('late', { autoResume: 'off' })));
+  expect(target.machine?.name).toBe('Desktop');
+  expect(target.values.autoResume).toBe('on');
+});
 
 function changed(rev: string) {
   for (const listener of listeners)
@@ -297,6 +382,20 @@ const policyChanged = (from: string) => {
   for (const listener of listeners)
     listener({ type: 'config:changed', revs: { policy: 'new' } }, from);
 };
+
+it('recovers policy and native permissions reads after the route briefly refuses them', async () => {
+  vi.useFakeTimers();
+  const box = rulesHost();
+  box.rev = 'recovered';
+  request.mockResolvedValueOnce(view('one')).mockResolvedValueOnce(unreachable);
+  permissions.mockResolvedValueOnce(unreachable);
+  await mount('remote', true);
+  expect(permissions).toHaveBeenCalledTimes(1);
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(permissions).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls.filter(([, op]) => op.op === 'policy.get')).toHaveLength(2);
+  expect(target.mcp.portableToken).toBe('recovered');
+});
 
 it('reads the permissions again when that machine changes them, and keeps the last ones offline', async () => {
   const box = rulesHost();

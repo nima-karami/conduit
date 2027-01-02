@@ -18,7 +18,6 @@ import type {
   PreviewIntent,
   PreviewResult,
   Profile,
-  ProfileId,
   ReplayResult,
 } from './conduit-mcp/policy-types';
 import type {
@@ -1512,14 +1511,6 @@ export type WebviewToHost =
       type: 'mcp:saveProfile';
       requestId: number;
       profile: Profile;
-      expectedToken: string;
-      nativeReview?: string;
-    }
-  | {
-      type: 'mcp:deleteProfile';
-      requestId: number;
-      profileId: ProfileId;
-      replacement: ProfileId;
       expectedToken: string;
       nativeReview?: string;
     }

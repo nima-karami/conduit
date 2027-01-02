@@ -142,13 +142,13 @@ const preview: Preview = {
         ],
       },
     },
-    reduceMotion: {
-      name: 'Reduce motion',
+    animations: {
+      name: 'Animations',
       toolbar: {
         dynamicTitle: true,
-        items: GLOBAL_CHOICES.reduceMotion.map((value) => ({
+        items: GLOBAL_CHOICES.animations.map((value) => ({
           value,
-          title: `Reduce motion ${value}`,
+          title: `Animations ${value}`,
         })),
       },
     },

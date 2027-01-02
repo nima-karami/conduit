@@ -6,7 +6,7 @@
  * Run after a fresh build: `npm run build` then `node test/e2e/run-smoke.mjs auto-save`.
  */
 
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -30,7 +30,6 @@ import {
   paletteSaveAll,
   runAutoSave,
   setMode,
-  shotter,
   sleep,
   tab,
   typeAtStart,
@@ -43,11 +42,6 @@ async function openGeneral(page) {
   await page.locator('.settings__navitem', { hasText: 'General' }).first().click();
   await page.locator('.selectfield[aria-label="Auto save"]').waitFor({ timeout: 8000 });
 }
-
-const persistedDelay = (udd) => {
-  const f = join(udd, 'settings.json');
-  return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')).settings?.autoSaveDelay : undefined;
-};
 
 async function phaseSettings({ log }) {
   const udd = profileDir('autosave');
@@ -63,31 +57,16 @@ async function phaseSettings({ log }) {
     );
 
     await select.click();
-    await page.locator('.ctxmenu__item', { hasText: 'After delay' }).click();
-    const input = page.locator('.settings-page input[type="number"]');
-    await input.waitFor({ timeout: 5000 });
-    await shotter(page)('settings-auto-save');
-    await input.fill('50');
-    const err = page.locator('.set__field-error');
-    await err.waitFor({ timeout: 3000 });
-    assert((await err.textContent()) === 'Enter 100–60000 ms', 'inline error for 50');
-    assert((await input.getAttribute('aria-invalid')) === 'true', 'aria-invalid on 50');
-    await sleep(500);
-    const d = persistedDelay(udd);
-    assert(d === undefined || d === 1000, `an invalid draft never persists (got ${d})`);
-    log('delay field: 50 → inline error, nothing persisted ✓');
-
-    await input.fill('2000');
-    await input.press('Enter');
-    await waitFor(() => persistedDelay(udd) === 2000, 'Enter on 2000 to persist it');
-
-    await input.fill('7');
-    await input.press('Escape');
-    assert((await input.inputValue()) === '2000', 'the first Esc reverts the draft');
-    assert((await page.locator('.settings-page').count()) === 1, 'the first Esc keeps Settings');
-    await input.press('Escape');
+    await page.getByRole('menuitem', { name: 'After a pause' }).click();
+    assert(!(await page.getByRole('spinbutton').count()), 'the pause has no editable delay');
+    await waitFor(
+      () =>
+        JSON.parse(readFileSync(join(udd, 'settings.json'), 'utf8')).settings?.autoSave ===
+        'afterDelay',
+      'Auto save mode is saved',
+    );
+    await page.keyboard.press('Escape');
     await settingsGone(page);
-    log('delay field: first Esc reverts the draft, second closes Settings ✓');
 
     await closeApp(launched.app, page);
     launched = await launchApp({ userDataDir: udd });
@@ -95,14 +74,10 @@ async function phaseSettings({ log }) {
     await openGeneral(page);
     assert(
       (await page.locator('.selectfield[aria-label="Auto save"]').textContent())?.trim() ===
-        'After delay',
+        'After a pause',
       'mode survives a relaunch',
     );
-    assert(
-      (await page.locator('.settings-page input[type="number"]').inputValue()) === '2000',
-      'delay survives a relaunch',
-    );
-    log('settings persist and the delay field is conditional ✓');
+    log('Auto save mode survives a relaunch');
   } finally {
     await shutdownApp(launched.app, launched.page).catch(() => {});
   }

@@ -63,6 +63,7 @@ function WindowButtons() {
 /** The whole app and you, the same in both views: only `where` follows the picked agent (UX §5). */
 export function AppBar({
   isDev,
+  phoneSettings = false,
   viewSwitch,
   where,
   searchHint,
@@ -78,6 +79,7 @@ export function AppBar({
   mac = isMac,
 }: {
   isDev?: boolean;
+  phoneSettings?: boolean;
   /** Absent while signed out: there is only Editor. */
   viewSwitch?: ReactNode;
   where: Where;
@@ -102,6 +104,7 @@ export function AppBar({
   return (
     <header
       ref={bar}
+      data-settings-phone={phoneSettings || undefined}
       className={`topbar${mac ? ' topbar--mac' : ''}${mac && inFullScreen ? ' topbar--fullscreen' : ''}`}
       onContextMenu={onContextMenu}
     >
@@ -139,9 +142,11 @@ export function AppBar({
           </button>
         </div>
       </div>
-      <div className="topbar__center">
-        <Location where={where} hint={searchHint} keyshortcuts={searchKeys} onSearch={onSearch} />
-      </div>
+      {!phoneSettings && (
+        <div className="topbar__center">
+          <Location where={where} hint={searchHint} keyshortcuts={searchKeys} onSearch={onSearch} />
+        </div>
+      )}
       <div className="topbar__right">
         {children}
         {!mac && windowButtons && <WindowButtons />}

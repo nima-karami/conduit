@@ -96,9 +96,7 @@ describe('content icon tier', () => {
   for (const [kind, { file, lucide }] of Object.entries(CONTENT_GLYPHS)) {
     it(`${kind}: still renders ${lucide}, carrying the .lucide hook`, () => {
       expect(fileIconKind(file)).toBe(kind);
-      const html = renderToStaticMarkup(
-        createElement(FileTypeIcon, { name: file, pack: 'minimal', size: 13 }),
-      );
+      const html = renderToStaticMarkup(createElement(FileTypeIcon, { name: file, size: 13 }));
       expect(html).toMatch(/<svg[^>]*class="[^"]*\blucide\b/);
       expect(html).toContain(lucide);
     });

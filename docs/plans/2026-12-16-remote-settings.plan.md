@@ -1,4 +1,6 @@
 # Settings and permissions for any machine — implementation plan (M3)
+
+> The [approved Settings plan](2026-12-29-settings.plan.md#decided-on-2027-01-01) sets the current app and machine preferences, including which values Reset all changes.
 **Spec:** docs/specs/2026-12-16-linked-machines-as-one.md (§2.4, §2.5, §3, §4)  **Tier:** FULL
 **Builds on:** M1 (docs/plans/2026-12-16-linked-machines-as-one.plan.md, contracts C1 to C4) and M2 (evidence/m2-shared-spaces.plan.md: audit `target`, `SpacePort`), both taken as written.
 ## Where the spec is wrong or thin about the code

@@ -1,4 +1,6 @@
 ---
+
+> The [approved Settings plan](../plans/2026-12-29-settings.plan.md#decided-on-2027-01-01) sets the current page layout, settings and motion behavior. The corresponding tables below record the earlier design.
 status: proposed
 date: 2026-12-26
 ---

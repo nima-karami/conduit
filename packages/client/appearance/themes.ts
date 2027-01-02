@@ -61,17 +61,7 @@ export const MONO_FONTS: FontDef[] = [
   },
 ];
 
-/**
- * The four theme-seeded axes: UI font, mono font, code surface and icon pack. Switching
- * theme applies that theme's values, but a value the user picked explicitly wins and
- * sticks. Without the pinned flags this is lossy in one direction or the other:
- * always-write destroys a chosen font on the next theme switch, never-write leaves the
- * new theme in the old theme's font and icons for every existing user (token
- * contract, "themes and fonts are coupled, and the picker still wins"; blockers Q1).
- *
- * Pure so the rule is testable without a DOM: takes the current settings and the patch a
- * control produced, and returns the patch to actually apply.
- */
+/** Keep chosen monospace and surface colors when the theme changes. */
 export function coupleThemeDefaults(
   prev: AppSettings,
   patch: Partial<AppSettings>,
@@ -80,10 +70,8 @@ export function coupleThemeDefaults(
   // "reset to theme" hands back an axis (a new value AND pinned: false in one patch).
   const out = { ...patch };
   const pins = [
-    ['fontUi', 'fontUiPinned'],
     ['fontMono', 'fontMonoPinned'],
     ['surfaceColor', 'surfaceColorPinned'],
-    ['iconPack', 'iconPackPinned'],
   ] as const;
   for (const [axis, flag] of pins) {
     if (patch[axis] !== undefined && patch[flag] === undefined) out[flag] = true;
@@ -91,12 +79,10 @@ export function coupleThemeDefaults(
   if (patch.theme !== undefined) {
     const theme = THEMES.find((t) => t.id === patch.theme);
     if (theme) {
-      if (!(out.fontUiPinned ?? prev.fontUiPinned)) out.fontUi = theme.fontUi;
       if (!(out.fontMonoPinned ?? prev.fontMonoPinned)) out.fontMono = theme.fontMono;
       if (!(out.surfaceColorPinned ?? prev.surfaceColorPinned)) {
         out.surfaceColor = theme.surfaceColor;
       }
-      if (!(out.iconPackPinned ?? prev.iconPackPinned)) out.iconPack = theme.iconPack;
     }
   }
   return out;

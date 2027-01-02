@@ -27,6 +27,7 @@ export function ThemeOptionPicker({
   return (
     <Segmented
       label={option.label}
+      fullWidth={pictures}
       size={pictures ? 'picture' : 'small'}
       value={value}
       options={option.choices.map(({ id, label, swatch, options }) => ({

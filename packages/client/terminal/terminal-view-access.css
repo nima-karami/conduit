@@ -27,6 +27,6 @@
   }
 }
 
-:root:is([data-motion="reduced"], [data-motion="off"]) .terminal-view-access__pulse {
+:root[data-motion="off"] .terminal-view-access__pulse {
   animation: none;
 }

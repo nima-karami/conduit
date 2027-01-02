@@ -1,4 +1,4 @@
-import { machineMcpApi } from '../../../packages/client/agent-setup/machine-mcp-api';
+import { machineMcpApi, machinePolicy } from '../../../packages/client/agent-setup/machine-mcp-api';
 import type { MachineRef } from '../../../packages/client/settings/settings-target';
 import type { ActivityEntry } from '../../../packages/workspace/conduit-mcp/activity-log';
 import type { ActivityPage } from '../../../packages/workspace/conduit-mcp/activity-query';
@@ -103,12 +103,14 @@ export const cataloguePolicy: McpUiState['policy'] = {
 /** The permissions of another machine, as its Settings show them. */
 export function workshopMcp(policy: Partial<PolicyUiState> = {}, machine: MachineRef = workshop) {
   return machineMcpApi({
-    machine,
     config: async () => ({ ok: false, error: 'no_answer', message: 'No machine in a story.' }),
     permissions: async () => ({ ok: false, error: 'no_answer', message: 'No machine in a story.' }),
     getActivity: async () => null,
-    policy: { op: 'policy', rev: 'orchard-rules-7', policy: { ...cataloguePolicy, ...policy } },
-    current: true,
+    view: machinePolicy({
+      machine,
+      policy: { op: 'policy', rev: 'orchard-rules-7', policy: { ...cataloguePolicy, ...policy } },
+      current: true,
+    }),
     onPolicy() {},
     onSessionRules() {},
     confirm: async () => false,

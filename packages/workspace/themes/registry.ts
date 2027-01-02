@@ -5,9 +5,6 @@ export type ThemeId = 'liquid-night';
 /** Themes of one family share their shape and their options: the modes of one look. */
 export type ThemeFamily = 'liquid';
 
-/** Explorer file-icon style: no icons, monochrome line icons, or per-type coloured icons. */
-export type IconPack = 'none' | 'minimal' | 'colored';
-
 /** Reusable treatments, each a `data-*` attribute on <html> written once in the client. */
 export interface ThemeTraits {
   /** `scene`: a drawn background behind the panels (packages/client/themes/scene.ts). */
@@ -39,10 +36,8 @@ export interface ThemeDefinition {
   ground: string;
   /** The stylesheet's --win-pad, for the window controls Desktop places over the page. */
   windowPad: number;
-  // The four below are applied on a theme switch unless the user has pinned that axis.
   fontUi: string;
   fontMono: string;
-  iconPack: IconPack;
   surfaceColor: string;
   traits: ThemeTraits;
   options: readonly ThemeOption[];
@@ -55,7 +50,7 @@ const hue = (id: string, label: string, swatch: string) => ({ id, label, swatch 
 const background = (id: string, label: string, ...colours: ThemeChoice[]): ThemeChoice => ({
   id,
   label,
-  options: [{ id: 'colour', label: 'Colour', default: colours[0].id, choices: colours }],
+  options: [{ id: 'colour', label: 'Color', default: colours[0].id, choices: colours }],
 });
 
 export const THEMES: readonly ThemeDefinition[] = [
@@ -68,7 +63,6 @@ export const THEMES: readonly ThemeDefinition[] = [
     windowPad: 12,
     fontUi: 'inter',
     fontMono: 'plexmono',
-    iconPack: 'colored',
     surfaceColor: '#060608',
     traits: { ground: 'scene' },
     options: [

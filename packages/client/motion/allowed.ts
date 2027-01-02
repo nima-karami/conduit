@@ -5,21 +5,20 @@ import { REDUCED } from './system';
  * The one place that decides how much moves. The answer is on <html> as `data-motion` for the
  * styles and here as functions for the scripts; nothing else asks the settings or the system.
  */
-export type MotionLevel = 'full' | 'reduced' | 'off';
+export type MotionLevel = 'full' | 'off';
 
-type Asked = Pick<AppSettings, 'animationsEnabled' | 'reduceMotion'>;
+type Asked = Pick<AppSettings, 'animations'>;
 
 /** The phone's pages are one surface, edge to edge: there are no panels to move. */
 const PHONE = '(max-width: 599px)';
 
-let asked: Asked = { animationsEnabled: true, reduceMotion: false };
+let asked: Asked = { animations: null };
 const listeners = new Set<() => void>();
 
 const query = (media: string) => (typeof matchMedia === 'function' ? matchMedia(media) : null);
 
 export function motionLevel(): MotionLevel {
-  if (!asked.animationsEnabled) return 'off';
-  return asked.reduceMotion || query(REDUCED)?.matches ? 'reduced' : 'full';
+  return (asked.animations ?? !query(REDUCED)?.matches) ? 'full' : 'off';
 }
 
 /** A still picture: what would end is at its end, and what would not end is gone. */
@@ -39,9 +38,9 @@ function write(): void {
   if (level === 'off') end(document.getAnimations?.() ?? []);
 }
 
-export function setMotionSettings({ animationsEnabled, reduceMotion }: Asked): void {
-  if (animationsEnabled === asked.animationsEnabled && reduceMotion === asked.reduceMotion) return;
-  asked = { animationsEnabled, reduceMotion };
+export function setMotionSettings({ animations }: Asked): void {
+  if (animations === asked.animations) return;
+  asked = { animations };
   write();
   for (const listener of listeners) listener();
 }
@@ -74,13 +73,13 @@ export function motionAllowed(): boolean {
 
 export function onMotionAllowedChange(listener: () => void): () => void {
   const unsubscribe = onMotionLevelChange(listener);
-  const phone = matchMedia(PHONE);
-  phone.addEventListener('change', listener);
+  const phone = query(PHONE);
+  phone?.addEventListener('change', listener);
   const flags = new MutationObserver(listener);
   flags.observe(document.documentElement, { attributeFilter: ['data-software-rendering'] });
   return () => {
     unsubscribe();
-    phone.removeEventListener('change', listener);
+    phone?.removeEventListener('change', listener);
     flags.disconnect();
   };
 }

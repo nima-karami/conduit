@@ -57,7 +57,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   Reflect.deleteProperty(HTMLElement.prototype, 'animate');
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -141,17 +141,17 @@ it('goes on when the terminal scrolls or resizes by itself', async () => {
   expect(cancel).not.toHaveBeenCalled();
 });
 
-it.each([
-  { animationsEnabled: false, reduceMotion: false },
-  { animationsEnabled: true, reduceMotion: true },
-])('reveals immediately with motion settings %j', async (settings) => {
-  setMotionSettings(settings);
-  await show('waiting');
-  paint();
-  await show('output');
-  expect(water()).toBeNull();
-  expect(animate).not.toHaveBeenCalled();
-});
+it.each([{ animations: false }])(
+  'reveals immediately with motion settings %j',
+  async (settings) => {
+    setMotionSettings(settings);
+    await show('waiting');
+    paint();
+    await show('output');
+    expect(water()).toBeNull();
+    expect(animate).not.toHaveBeenCalled();
+  },
+);
 
 it('does no work while off and stops a reveal if the pane goes away', async () => {
   await show('off');

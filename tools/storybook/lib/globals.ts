@@ -6,21 +6,21 @@ export interface StoryGlobals {
   theme: ThemeId | 'all';
   density: AppSettings['density'];
   fontSize: AppSettings['fontSize'];
-  reduceMotion: 'on' | 'off';
+  animations: 'on' | 'off';
 }
 
 export const GLOBAL_CHOICES = {
   theme: [...THEMES.map(({ id }) => id), 'all'],
   density: ['comfortable', 'compact'],
   fontSize: ['small', 'medium', 'large', 'xlarge'],
-  reduceMotion: ['on', 'off'],
+  animations: ['on', 'off'],
 } as const satisfies { [K in keyof StoryGlobals]: readonly StoryGlobals[K][] };
 
 export const DEFAULT_GLOBALS: StoryGlobals = {
   theme: DEFAULT_THEME,
   density: 'comfortable',
   fontSize: 'medium',
-  reduceMotion: 'off',
+  animations: 'on',
 };
 
 export function parseGlobals(globals: Record<string, unknown>): StoryGlobals {
@@ -31,9 +31,9 @@ export function parseGlobals(globals: Record<string, unknown>): StoryGlobals {
     fontSize:
       GLOBAL_CHOICES.fontSize.find((value) => value === globals.fontSize) ??
       DEFAULT_GLOBALS.fontSize,
-    reduceMotion:
-      GLOBAL_CHOICES.reduceMotion.find((value) => value === globals.reduceMotion) ??
-      DEFAULT_GLOBALS.reduceMotion,
+    animations:
+      GLOBAL_CHOICES.animations.find((value) => value === globals.animations) ??
+      DEFAULT_GLOBALS.animations,
   };
 }
 
@@ -48,7 +48,7 @@ export function displayPatch(g: StoryGlobals): Partial<AppSettings> {
     theme: g.theme === 'all' ? DEFAULT_THEME : g.theme,
     density: g.density,
     fontSize: g.fontSize,
-    reduceMotion: g.reduceMotion === 'on',
+    animations: g.animations === 'on',
   };
 }
 

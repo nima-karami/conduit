@@ -88,6 +88,19 @@ try {
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'detached', timeout: 30_000 });
   await page.getByRole('button', { name: person.name, exact: true }).waitFor({ timeout: 30_000 });
+  phase('account and network settings follow sign in');
+  await page.getByRole('button', { name: person.name, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('region', { name: 'Settings', exact: true });
+  await settings.getByRole('button', { name: 'Network', exact: true }).click();
+  await settings.getByRole('heading', { name: 'Network', exact: true }).waitFor();
+  await settings.getByRole('button', { name: 'Account', exact: true }).click();
+  await settings.getByRole('heading', { name: 'Devices', exact: true }).waitFor();
+  await settings.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await settings.getByRole('button', { name: 'Sign out?', exact: true }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Sign out?' });
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await settings.getByRole('heading', { name: 'Account', exact: true }).waitFor();
 } catch (error) {
   result = 1;
   console.error(error);

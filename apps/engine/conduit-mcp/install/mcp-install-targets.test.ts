@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   claudeLocalTarget,
   foundMarkers,
-  installableInProject,
   openCodeJsoncPath,
   permissionTarget,
   projectTarget,
@@ -136,13 +135,6 @@ describe('markers and capabilities', () => {
 
   it('openCodeJsoncPath is the sibling of the user file', () => {
     expect(openCodeJsoncPath(base)).toBe('/h/.config/opencode/opencode.jsonc');
-  });
-
-  it('installableInProject false only for cursor', () => {
-    expect(installableInProject('cursor')).toBe(false);
-    for (const cli of ['claude', 'codex', 'opencode'] as const) {
-      expect(installableInProject(cli)).toBe(true);
-    }
   });
 });
 

@@ -27,9 +27,22 @@ function desktopAccount(state: DesktopStatus['state']): DesktopNetwork {
  * loads, so it goes by the story's id; every change of story is a page load of its own.
  */
 export function chooseShell(storyId: string) {
+  if (
+    /^screens-settings-(general--(?:mac|signed-in)$|about--(?:mac|ready|preview-kept)$|shortcuts--|search--)/.test(
+      storyId,
+    )
+  )
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
+  if (storyId === 'screens-settings-general--windows') {
+    Object.defineProperty(navigator, 'platform', { value: 'Win32' });
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    });
+  }
   if (storyId.startsWith('components-editor-browser-previews--')) delete window.agentDeck;
   if (storyId === 'components-shell-settings-page--general-notifications-blocked')
     delete window.agentDeck;
+  if (/^screens-settings-(general|about|account)--web$/.test(storyId)) delete window.agentDeck;
   if (storyId.startsWith('screens-desktop-account--'))
     Object.assign(window.agentDeck ?? {}, {
       network: desktopAccount(storyId.endsWith('--sign-out') ? 'signed-in' : 'signed-out'),

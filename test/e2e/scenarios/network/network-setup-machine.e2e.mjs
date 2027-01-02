@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finishScenario, phase, pollUntil } from '../../harness.mjs';
 import {
@@ -38,23 +38,28 @@ async function setup({ cloud, peer, directory, bName, home }) {
       const picker = page.getByRole('button', { name: 'Settings machine' });
       // A signed-in browser shows no machine's pages until one is picked.
       assert.equal(await picker.textContent(), 'Pick a machine');
-      assert.equal(await page.getByText('Restore sessions on launch', { exact: true }).count(), 0);
+      assert.equal(await page.getByText('Sessions come back', { exact: true }).count(), 0);
       await page.getByRole('button', { name: 'Appearance', exact: true }).click();
-      const reduce = page
+      const animations = page
         .locator('.set')
-        .filter({ has: page.getByText('Reduce motion', { exact: true }) })
+        .filter({ has: page.getByText('Animations', { exact: true }) })
         .getByRole('switch');
-      const before = await reduce.getAttribute('aria-checked');
-      await reduce.click();
+      const before = await animations.getAttribute('aria-checked');
+      await animations.click();
       const next = before === 'true' ? 'false' : 'true';
-      assert.equal(await reduce.getAttribute('aria-checked'), next);
-      phase('On a phone Settings fill the screen, one level at a time');
+      assert.equal(await animations.getAttribute('aria-checked'), next);
+      phase('On a phone Settings fill the space below the app bar, one level at a time');
       await page.setViewportSize({ width: 390, height: 844 });
       const settings = page.getByRole('region', { name: 'Settings', exact: true });
       // The section that was open stays open.
       await settings.getByRole('button', { name: 'All settings', exact: true }).click();
       await settings.getByRole('button', { name: 'Appearance', exact: true }).waitFor();
-      assert.deepEqual(await settings.boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
+      const settingsBar = page.locator('.topbar[data-settings-phone]');
+      await settingsBar.getByText('Conduit', { exact: true }).waitFor();
+      await settingsBar.locator('button.account').waitFor();
+      await settingsBar.locator('.needs-bell').waitFor();
+      assert.deepEqual(await settingsBar.boundingBox(), { x: 0, y: 0, width: 390, height: 44 });
+      assert.deepEqual(await settings.boundingBox(), { x: 0, y: 44, width: 390, height: 800 });
       await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
       await picker.waitFor({ state: 'hidden' });
       await settings.getByRole('button', { name: 'All settings', exact: true }).waitFor();
@@ -63,7 +68,7 @@ async function setup({ cloud, peer, directory, bName, home }) {
       await page.getByRole('radiogroup', { name: 'View', exact: true }).waitFor();
       assert.equal(
         await page.locator('html').getAttribute('data-motion'),
-        next === 'true' ? 'reduced' : 'full',
+        next === 'true' ? 'full' : 'off',
       );
       const openSetup = async (tab) => {
         await tab.getByRole('radiogroup', { name: 'View', exact: true }).waitFor();
@@ -87,7 +92,8 @@ async function setup({ cloud, peer, directory, bName, home }) {
         assert.equal(await picker.textContent(), bName);
         await tab.waitForFunction(
           () =>
-            document.activeElement?.closest('[data-cli]')?.getAttribute('data-cli') === 'claude',
+            document.activeElement?.matches('.agent-setup-details h3') &&
+            document.activeElement.textContent === 'Claude Code',
         );
         return installRow(tab, 'Claude Code');
       };
@@ -98,6 +104,10 @@ async function setup({ cloud, peer, directory, bName, home }) {
       await page.keyboard.press('Enter');
       await page.getByRole('button', { name: 'Set up Claude Code', exact: true }).click();
       await check(page);
+      await page.keyboard.press('Escape');
+      await page.getByRole('complementary', { name: 'Claude Code', exact: true }).waitFor({
+        state: 'detached',
+      });
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Settings machine' }).waitFor({ state: 'detached' });
       phase('The session menu opens the same setup');
@@ -116,36 +126,30 @@ async function setup({ cloud, peer, directory, bName, home }) {
       await one
         .getByRole('button', { name: 'Set up Conduit for Claude Code' })
         .waitFor({ state: 'detached' });
-      await one.locator('.agent-setup-status--current').first().waitFor();
-      phase('Review both paths before changing a project on the second computer');
+      await one.getByRole('button', { name: 'More actions for Claude Code' }).waitFor();
+
+      phase('Review and remove an existing entry from a project on the second computer');
       const file = join(peer.work, '.mcp.json');
-      const install = other.getByRole('button', {
-        name: 'Install Conduit for Claude Code in this project',
-      });
-      const review = other.getByRole('alertdialog', { name: 'Install for this project' });
-      await install.click();
+      const claude = JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')).mcpServers
+        .conduit;
+      writeFileSync(file, JSON.stringify({ mcpServers: { conduit: claude } }));
+      await other.getByRole('button', { name: 'Machine', exact: true }).click();
+      await other.getByRole('button', { name: 'Agents', exact: true }).click();
       const named = async (dialog) => {
         await dialog.waitFor();
         return dialog.locator('.named-path').evaluateAll((rows) => rows.map((row) => row.title));
       };
-      const paths = await named(review);
-      assert(paths.includes(file));
-      assert(paths.includes(join(home, '.claude', 'settings.json')));
-      assert(!existsSync(file));
-      await review.getByRole('button', { name: 'Cancel' }).click();
-      assert(!existsSync(file));
-      await install.click();
-      await review.getByRole('button', { name: 'Install for this project' }).click();
-      const remove = page.getByRole('button', {
+      const remove = other.getByRole('button', {
         name: /Remove the .* Conduit entry for Claude Code/,
       });
-      await remove.waitFor();
-      assert(JSON.parse(readFileSync(file, 'utf8')).mcpServers.conduit);
       await remove.click();
-      const removal = page.getByRole('alertdialog', { name: 'Remove', exact: true });
+      const removal = other.getByRole('alertdialog', { name: 'Remove', exact: true });
       assert((await named(removal)).includes(file));
+      await removal.getByRole('button', { name: 'Cancel' }).click();
+      assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).mcpServers.conduit, claude);
+      await remove.click();
       await removal.getByRole('button', { name: 'Remove', exact: true }).click();
-      await install.waitFor();
+      await remove.waitFor({ state: 'detached' });
       assert(!JSON.parse(readFileSync(file, 'utf8')).mcpServers?.conduit);
     },
     cloud,

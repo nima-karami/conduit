@@ -88,7 +88,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -275,29 +275,21 @@ it('waits again when the content leaves, also in the middle of an arrival', asyn
   expect(canvas()?.style.opacity).toBe('1');
 });
 
-it('shows one still skeleton where motion is reduced, and only fades to the content', async () => {
-  setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+it('shows a still skeleton and reveals content at once when the system asks', async () => {
+  setMotionSettings({ animations: null });
+  win.reduceMotion(true);
   await show(false);
   await measured();
-  await run(250);
-  const opacity = Number(canvas()?.style.opacity);
-  expect(opacity).toBeGreaterThan(0);
-  expect(opacity).toBeLessThan(1);
-  await run(600);
+  await run(200);
+  expect(canvas()?.style.opacity).toBe('1');
   expect(paintings).toHaveLength(1);
   expect(win.waiting).toBe(0);
   await show(true);
-  await run(130);
-  expect(filters()).toBe(0);
-  expect(content().style.filter).toBe('');
-  expect(Number(content().style.opacity)).toBeGreaterThan(0);
-  expect(Number(content().style.opacity)).toBeLessThan(1);
-  await run(130);
   expectAtRest();
 });
 
 it('shows and hides without a fade where motion is off', async () => {
-  setMotionSettings({ animationsEnabled: false, reduceMotion: false });
+  setMotionSettings({ animations: false });
   await show(false);
   await measured();
   await run(100);
@@ -432,7 +424,7 @@ it('moves the drop of a busy control only where things may move', async () => {
   paintings = [];
   await run(200);
   expect(paintings.length).toBeGreaterThan(5);
-  await act(async () => setMotionSettings({ animationsEnabled: true, reduceMotion: true }));
+  await act(async () => setMotionSettings({ animations: false }));
   paintings = [];
   await run(200);
   expect(paintings).toHaveLength(0);

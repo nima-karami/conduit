@@ -519,8 +519,9 @@ input:where(
   --density-rside-pad-h: 14px;
   --density-rgutter-w: 48px; /* ONE of the review diff's two line-number gutters */
   --density-settings-nav-pad: 12px 11px;
-  --density-settings-navitem-pad: 9px 11px;
-  --settings-pane-pad-block: 16px;
+  --density-settings-navitem-pad: 0 10px;
+  --density-settings-navitem-h: 32px;
+  --settings-pane-pad-block: 20px;
   --settings-pane-pad-inline: 23px;
   --density-settings-pane-pad: var(--settings-pane-pad-block) var(--settings-pane-pad-inline);
   --density-searchbox-pad: 6px 9px;
@@ -550,7 +551,8 @@ input:where(
   --density-rside-pad-h: 10px;
   --density-rgutter-w: 40px;
   --density-settings-nav-pad: 6px 8px;
-  --density-settings-navitem-pad: 5px 9px;
+  --density-settings-navitem-pad: 0 9px;
+  --density-settings-navitem-h: 28px;
   --settings-pane-pad-block: 10px;
   --settings-pane-pad-inline: 16px;
   --density-searchbox-pad: 3px 7px;
@@ -635,7 +637,7 @@ input:where(
 .topbar--mac.topbar--fullscreen .topbar__left {
   padding-left: 0;
 }
-:root:is([data-motion="reduced"], [data-motion="off"]) .topbar--mac .topbar__left {
+:root[data-motion="off"] .topbar--mac .topbar__left {
   transition: none;
 }
 .topbar button,
@@ -988,7 +990,7 @@ input:where(
   inset: 0;
   z-index: var(--layer-modal);
   display: grid;
-  place-items: center;
+  place-items: var(--modal-block-align, center) center;
   background: var(--scrim);
 }
 @keyframes modal-fade {
@@ -1086,7 +1088,7 @@ input:where(
   gap: 10px;
   min-width: min(var(--selectfield-min-width), 100%);
   max-width: 100%;
-  min-height: var(--density-field-h);
+  min-height: var(--selectfield-height, var(--density-field-h));
   font: inherit;
   font-size: calc(13px * var(--font-scale));
   font-weight: 600;
@@ -2069,8 +2071,8 @@ input:where(
     outline-color: transparent;
   }
 }
-:root:is([data-motion="reduced"], [data-motion="off"]) .tab--flash,
-:root:is([data-motion="reduced"], [data-motion="off"]) .tabbar__overflow-btn--flash {
+:root[data-motion="off"] .tab--flash,
+:root[data-motion="off"] .tabbar__overflow-btn--flash {
   animation: none;
   outline-color: var(--tab-flash);
 }
@@ -3928,12 +3930,14 @@ input:where(
   align-items: center;
   justify-content: center;
   gap: 7px;
-  background: transparent;
+  --btn-fill: transparent;
+  --control-edge-state: initial;
+  background: var(--btn-surface-fill, var(--btn-fill));
   color: var(--text);
   /* Custom properties inherit, so a button inside a card or menu would otherwise pick up
      that surface's edge colour. Restate it here to keep the button's own. */
   --edge-color: var(--border);
-  border: 1px solid var(--edge-color);
+  border: 1px solid var(--btn-surface-edge, var(--control-edge-state, var(--edge-color)));
   border-radius: var(--r-ctl);
   padding: var(--density-btn-pad);
   font: inherit;
@@ -3946,23 +3950,22 @@ input:where(
   cursor: pointer;
 }
 .btn--primary {
-  background: var(--accent-fill);
+  --btn-fill: var(--accent-fill);
   color: var(--on-accent);
-  border-color: var(--accent-fill);
+  --edge-color: var(--accent-fill);
 }
 .btn--ghost {
-  background: transparent;
+  --edge-color: transparent;
   color: var(--text-dim);
-  border-color: transparent;
 }
 .btn--ghost:hover {
-  background: var(--state-hover-bg);
+  --btn-fill: var(--state-hover-bg);
   color: var(--text);
 }
 /* Lies over content that keeps moving, so nothing may show through its label. */
 .btn--float {
   --edge-color: var(--border-2);
-  background: var(--raise);
+  --btn-fill: var(--raise);
 }
 
 /* The reusable surface owns its box (border/padding/flex), never its placement. Consumers
@@ -5562,7 +5565,7 @@ input:where(
     background-color: transparent;
   }
 }
-:root:is([data-motion="reduced"], [data-motion="off"]) .markdown__block--flash {
+:root[data-motion="off"] .markdown__block--flash {
   animation: none;
   background-color: color-mix(in srgb, var(--accent) 20%, transparent);
 }
@@ -5951,7 +5954,7 @@ input:where(
 .treechev-spacer--head {
   width: var(--treehead-lead);
 }
-:root:is([data-motion="reduced"], [data-motion="off"]) .treechev {
+:root[data-motion="off"] .treechev {
   transition: none;
 }
 .filerow__icon {
@@ -6341,6 +6344,8 @@ input:where(
 }
 .settings-page__back {
   display: flex;
+  flex-shrink: 0;
+  min-height: calc(var(--density-settings-navitem-h) + 2px);
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
@@ -6371,13 +6376,9 @@ input:where(
   padding: var(--density-settings-nav-pad);
   display: flex;
   flex-direction: column;
-  gap: 4px;
 }
 .settings-machine-page {
   min-width: 0;
-}
-.settings-machine-page > :not(.settcol) {
-  max-width: 880px;
 }
 .settings-machine-page--mcp {
   display: flex;
@@ -6412,7 +6413,6 @@ input:where(
   font-size: calc(12px * var(--font-scale));
   overflow-wrap: anywhere;
 }
-.settings-machine-input,
 .config-file-editor textarea {
   min-width: 0;
   border: 1px solid var(--border);
@@ -6435,8 +6435,7 @@ input:where(
   font-family: var(--font-mono);
   line-height: 1.45;
 }
-.config-file-editor__actions,
-.settings-launcher-form {
+.config-file-editor__actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -6446,6 +6445,7 @@ input:where(
   justify-content: flex-start;
 }
 .settings__navitem {
+  min-height: var(--density-settings-navitem-h);
   text-align: left;
   background: transparent;
   border: 0;
@@ -6465,14 +6465,17 @@ input:where(
   color: var(--state-sel-fg);
 }
 .settings-search {
+  --settings-search-height: 30px;
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: 4px;
+  height: var(--settings-search-height);
+  margin-bottom: 14px;
   padding: 0 4px 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--r-ctl);
+  background: var(--field-bg);
   color: var(--text-dim);
 }
 .settings-search:focus-within {
@@ -6481,7 +6484,9 @@ input:where(
 .settings-search input {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
@@ -6489,51 +6494,31 @@ input:where(
   font: inherit;
   font-size: calc(13px * var(--font-scale));
 }
+.settings-search__clear {
+  height: calc(var(--settings-search-height) - 2px);
+  width: calc(var(--settings-search-height) - 2px);
+}
 /* The field’s own border shows the focus. */
 .settings-search input:focus-visible {
   box-shadow: none;
 }
 .settings__navgroup {
   flex-shrink: 0;
-  margin: 10px 10px 2px;
+  padding: 12px 10px 6px;
   color: var(--text-dim);
   font-family: var(--label-font);
-  font-size: calc(10.5px * var(--font-scale));
+  font-size: calc(11px * var(--font-scale));
+  line-height: 16px;
   font-weight: var(--label-weight);
   letter-spacing: var(--label-track);
   text-transform: var(--label-case);
 }
 .settings__navmachine {
+  --selectfield-height: calc(var(--density-settings-navitem-h) + 2px);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  margin: 10px 0 2px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-.settings-results {
-  max-width: 560px;
-}
-.settings-results__hit {
-  display: block;
-  width: 100%;
-  border: 0;
-  border-radius: var(--r-ctl);
-  padding: var(--density-settings-navitem-pad);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: calc(13px * var(--font-scale));
-  text-align: left;
-}
-.settings-results__hit[aria-selected="true"] {
-  background: var(--state-sel-bg);
-  color: var(--state-sel-fg);
-}
-.settings-results mark {
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--accent) 32%, transparent);
-  color: inherit;
+  margin: 14px 0 2px;
 }
 .settings-tools {
   display: flex;
@@ -6553,35 +6538,6 @@ input:where(
   padding: var(--density-settings-pane-pad);
   min-width: 0;
   min-height: 0;
-}
-/* Two columns where there is room for them: the first takes its 560px before the second grows. */
-.settings__pane[data-tab="general"],
-.settings-machine-page:has(> .settcol) {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  align-items: flex-start;
-  column-gap: 56px;
-}
-.settings__pane[data-tab="general"] > :not(.settcol),
-.settings-machine-page > :not(.settcol) {
-  flex: 1 1 100%;
-}
-.settcol {
-  flex: 1000 1 420px;
-  min-width: 0;
-  max-width: 560px;
-}
-.settcol + .settcol {
-  flex-grow: 1;
-}
-.settings__pane[data-tab="appearance"] > .setgroup {
-  max-width: 560px;
-}
-.settings__pane.settings__pane--relnotes {
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
 }
 /* Panels scroll inside the MCP section so its tab bar stays put; see spec 2026-11-18-mcp-full-screen §2. */
 .settings__pane--mcp {
@@ -6606,238 +6562,6 @@ input:where(
   overflow-y: auto;
 }
 
-/* Settings → About → Release notes sub-page. The version rail and notes each scroll on their
-   own; the sub-page fills the pane height instead of the old top-level Release notes tab. */
-.about--relnotes {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
-.about__subhead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  flex-shrink: 0;
-}
-.about__backicon {
-  transform: rotate(180deg);
-}
-.about__subtitle {
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: calc(14px * var(--font-scale));
-}
-.relnotes {
-  flex: 1;
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-}
-.relnotes--status {
-  align-items: center;
-  justify-content: center;
-  padding: var(--density-settings-pane-pad);
-}
-.relnotes__status {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  font-size: calc(12.5px * var(--font-scale));
-  color: var(--text-dim);
-}
-/* The same padding and row rhythm as .settings__nav, so the two columns read as one ruled
-   surface: the first version sits level with General. */
-.relnotes__rail {
-  flex: 0 0 auto;
-  width: 212px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--density-settings-nav-pad);
-  overflow-y: auto;
-}
-.relnotes__ver {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: var(--density-settings-navitem-pad);
-  border-radius: var(--r-ctl);
-  color: var(--text-dim);
-  font-size: calc(13px * var(--font-scale));
-  min-height: 32px;
-}
-.relnotes__ver:not(.relnotes__ver--active):hover {
-  background: var(--state-hover-bg);
-}
-.relnotes__ver--active {
-  background: var(--state-sel-bg);
-  color: var(--state-sel-fg);
-}
-.relnotes__vername {
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.relnotes__verdate {
-  margin-left: auto;
-  color: var(--text-faint);
-  font-size: calc(11.5px * var(--font-scale));
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* The installed version's mark in the rail; the header says it in words. */
-.relnotes__dot {
-  flex: 0 0 auto;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--state-on-fg);
-}
-.relnotes__tag {
-  flex: 0 0 auto;
-  color: var(--state-on-fg);
-  font-size: calc(12px * var(--font-scale));
-  white-space: nowrap;
-}
-.relnotes__tag--muted {
-  color: var(--text-faint);
-}
-.relnotes__notes {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.relnotes__head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 4px 16px;
-  padding: 16px 24px 6px;
-}
-.relnotes__title {
-  margin: 0;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: calc(22px * var(--font-scale));
-  font-weight: var(--title-weight);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  letter-spacing: var(--title-track);
-}
-.relnotes__gh {
-  grid-area: 1 / 2;
-  font-size: calc(12px * var(--font-scale));
-  white-space: nowrap;
-}
-.relnotes__meta {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-faint);
-  font-size: calc(12px * var(--font-scale));
-}
-/* Every changelog bullet opens with a bold sentence and explains after it; the body is set one
-   step quieter so that sentence carries the scan. */
-.relnotes__body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 2px 24px 28px;
-  color: var(--text-dim);
-  font-size: calc(13px * var(--font-scale));
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.relnotes__body:focus-visible {
-  outline-offset: -2px;
-}
-.relnotes__body > * {
-  max-width: 70ch;
-}
-.relnotes__body h3 {
-  margin: 18px 0 6px;
-  color: var(--text-faint);
-  font-size: calc(11.5px * var(--font-scale));
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-track);
-  font-family: var(--label-font);
-  text-transform: var(--label-case);
-}
-.relnotes__body p {
-  margin: 12px 0;
-}
-.relnotes__body ul {
-  margin: 0;
-  padding-left: 18px;
-}
-.relnotes__body li + li {
-  margin-top: 8px;
-}
-.relnotes__body li ul {
-  margin-top: 6px;
-}
-.relnotes__body li li + li {
-  margin-top: 4px;
-}
-.relnotes__body li::marker {
-  color: var(--text-faint);
-}
-.relnotes__body strong {
-  color: var(--text);
-  font-weight: 600;
-}
-.relnotes__body code {
-  padding: 0 4px;
-  border-radius: var(--r-badge);
-  background: rgba(var(--overlay), 0.07);
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-}
-.relnotes__body a {
-  color: var(--accent);
-}
-.relnotes__body img {
-  max-width: 100%;
-}
-.relnotes__body pre {
-  overflow: auto;
-}
-.relnotes__none {
-  margin: 18px 0;
-  color: var(--text-faint);
-}
-/* A phone has no width for two columns: the versions run along the top. */
-@media (max-width: 599px) {
-  .relnotes {
-    flex-direction: column;
-  }
-  .relnotes__rail {
-    flex-direction: row;
-    width: auto;
-    /* Room for the focus ring, which a scrolling strip cuts off. */
-    margin-inline: -4px;
-    padding-inline: 4px;
-    overflow: auto hidden;
-  }
-  .relnotes__ver {
-    flex: none;
-  }
-  .relnotes__notes {
-    min-height: 0;
-  }
-  .relnotes__head,
-  .relnotes__body {
-    padding-inline: 0;
-  }
-}
-
 .set {
   display: flex;
   align-items: center;
@@ -6847,9 +6571,6 @@ input:where(
   min-height: calc(var(--density-set-pad-v) * 2 + 18px);
   padding: 3px 0;
   border-bottom: 1px solid var(--border);
-}
-.set:last-child {
-  border-bottom: 0;
 }
 .set__label {
   display: flex;
@@ -6875,7 +6596,7 @@ input:where(
   align-items: center;
   gap: 10px;
 }
-.set__control:has(> .selectfield, > .settings-launcher-form, > .segmented[data-size="picture"]) {
+.set__control:has(> .selectfield, > .segmented) {
   flex-shrink: 1;
   min-width: 0;
 }
@@ -6901,27 +6622,6 @@ input:where(
   font-size: calc(11.5px * var(--font-scale));
   color: var(--danger);
 }
-/* Which of the four theme-seeded axes (both fonts, code surface, icon pack) is still
-   following the theme, and the one click back. */
-.setpin {
-  font-size: calc(10.5px * var(--font-scale));
-  letter-spacing: var(--label-track);
-  font-family: var(--label-font);
-  text-transform: var(--label-case);
-  color: var(--text-faint);
-  white-space: nowrap;
-}
-.setpin--btn {
-  background: transparent;
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-badge);
-  padding: 3px 8px;
-  color: var(--text-dim);
-}
-.setpin--btn:hover {
-  color: var(--text);
-  border-color: var(--text-dim);
-}
 
 /* grouped appearance sections */
 .setgroup {
@@ -6930,11 +6630,13 @@ input:where(
 .setgroup:last-child {
   margin-bottom: 0;
 }
-/* Stacked, the next column's first heading needs the room a section gets. */
-.settcol > .setgroup:last-child {
-  margin-bottom: var(--density-setgroup-mb);
+.setgroup__title {
+  margin: 0;
+  min-height: 30px;
+  font-size: calc(14px * var(--font-scale));
+  font-weight: 600;
+  line-height: 28px;
 }
-.setgroup__title,
 .shortcuts__gtitle,
 .about__runtimestitle {
   font-size: calc(14.5px * var(--font-scale));
@@ -6943,9 +6645,9 @@ input:where(
 }
 
 .btn--sm {
-  min-height: 26px;
+  min-height: var(--small-button-height, 26px);
   padding: 4px 11px;
-  font-size: calc(11px * var(--font-scale));
+  font-size: calc(var(--small-button-text-size, 11px) * var(--font-scale));
   white-space: nowrap;
 }
 .btn--pill {
@@ -6954,39 +6656,6 @@ input:where(
   border-radius: 14px;
 }
 
-/* shortcuts list */
-.shortcuts {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.shortcuts__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border);
-}
-.shortcuts__desc {
-  font-size: calc(12.5px * var(--font-scale));
-  color: var(--text);
-}
-.shortcuts__keys {
-  display: flex;
-  gap: 4px;
-}
-.shortcuts__keys kbd {
-  font-family: var(--font-mono);
-  font-size: calc(10.5px * var(--font-scale));
-  color: var(--text-dim);
-  background: var(--raise);
-  border: 1px solid var(--border-2);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  padding: 1px 6px;
-  min-width: 16px;
-  text-align: center;
-}
 .palette kbd {
   font-family: var(--font-mono);
   font-size: calc(11px * var(--font-scale));
@@ -7827,35 +7496,6 @@ input[type="range"]::-webkit-slider-thumb:hover {
   text-align: right;
 }
 
-/* ---------- colour field (native picker + hex) ---------- */
-.colorfield {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-/* The badge step, not the control step: --r-ctl's 13px on a 24px-tall chip is a stadium,
-   which reads as a pill rather than as a colour sample. */
-.colorfield__swatch {
-  width: 34px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--border-2);
-  border-radius: var(--r-badge);
-  background: transparent;
-}
-.colorfield__swatch::-webkit-color-swatch-wrapper {
-  padding: 2px;
-}
-.colorfield__swatch::-webkit-color-swatch {
-  border: none;
-  border-radius: calc(var(--r-badge) - 2px);
-}
-.colorfield__hex {
-  font-family: var(--font-mono);
-  font-size: calc(11px * var(--font-scale));
-  color: var(--text-dim);
-}
-
 /* The switch: the fill grows from the knob's side, and the knob's leading edge runs ahead of its
    trailing one. */
 button.toggle {
@@ -8058,8 +7698,7 @@ input:is([type="date"], [type="time"], [type="datetime-local"])::-webkit-calenda
   textarea:not([class]),
   .modal__input,
   .ns-input,
-  .set__number,
-  .permissions-profile-editor__name
+  .set__number
 ):where(:not(.monaco-editor *, .monaco-diff-editor *, .xterm *, .markdown *)) {
   box-sizing: border-box;
   min-height: var(--density-field-h);
@@ -8074,13 +7713,13 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   padding-block: 9px;
 }
 
-:root:is([data-motion="reduced"], [data-motion="off"]) button.toggle::before,
-:root:is([data-motion="reduced"], [data-motion="off"]) .toggle__knob,
-:root:is([data-motion="reduced"], [data-motion="off"]) input[type="checkbox"],
-:root:is([data-motion="reduced"], [data-motion="off"]) input[type="checkbox"]::before,
-:root:is([data-motion="reduced"], [data-motion="off"]) input[type="checkbox"]::after,
-:root:is([data-motion="reduced"], [data-motion="off"]) input[type="radio"],
-:root:is([data-motion="reduced"], [data-motion="off"]) input[type="radio"]::before {
+:root[data-motion="off"] button.toggle::before,
+:root[data-motion="off"] .toggle__knob,
+:root[data-motion="off"] input[type="checkbox"],
+:root[data-motion="off"] input[type="checkbox"]::before,
+:root[data-motion="off"] input[type="checkbox"]::after,
+:root[data-motion="off"] input[type="radio"],
+:root[data-motion="off"] input[type="radio"]::before {
   transition: none;
 }
 
@@ -8093,7 +7732,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   border-radius: var(--r-float);
   box-shadow: var(--elev-3);
   padding: 0 var(--confirm-pad);
-  --confirm-pad: 24px;
+  --confirm-pad: var(--confirm-inset, 24px);
 }
 /* The title and the actions span the dialog, each cut off from the body by one hairline. Some
    dialogs put a bare title where others put a head. */
@@ -8254,31 +7893,31 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
    filled treatment reserved for the one safe primary in the dialog. */
 .btn--danger {
   /* 2%: a stronger wash takes its own red label under 4.5:1. */
-  background: color-mix(in srgb, var(--red) 2%, transparent);
-  border-color: color-mix(in srgb, var(--red) 55%, transparent);
+  --btn-fill: color-mix(in srgb, var(--red) 2%, transparent);
+  --edge-color: color-mix(in srgb, var(--red) 55%, transparent);
   color: var(--red);
 }
 .btn--danger:hover {
-  background: color-mix(in srgb, var(--red) 20%, transparent);
-  border-color: var(--red);
+  --btn-fill: color-mix(in srgb, var(--red) 20%, transparent);
+  --edge-color: var(--red);
 }
 /* In a dialog's footer the destructive action is the dialog's one answer, so it is filled. */
-.confirm__actions .btn--danger:not(:disabled) {
-  background: var(--red);
-  border-color: var(--red);
+.confirm__actions .btn--danger:not(:disabled, [data-danger-outline]) {
+  --btn-fill: var(--red);
+  --edge-color: var(--red);
   color: var(--on-accent);
 }
-.confirm__actions .btn--danger:not(:disabled):hover {
+.confirm__actions .btn--danger:not(:disabled, [data-danger-outline]):hover {
   filter: brightness(1.08);
 }
 /* The warn action: amber is its meaning (mf-live-edits spec §11, D10). */
 .btn--warn {
-  background: var(--amber);
-  border-color: var(--amber);
+  --btn-fill: var(--amber);
+  --edge-color: var(--amber);
   color: var(--on-accent);
 }
 .btn--warn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--amber) 85%, var(--text));
+  --btn-fill: color-mix(in srgb, var(--amber) 85%, var(--text));
 }
 
 /* ---------- session-card config in settings ---------- */
@@ -8286,26 +7925,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   flex-direction: column;
   align-items: stretch;
   gap: 12px;
-}
-.cardcfg {
-  display: flex;
-  gap: 20px;
-  align-items: flex-start;
-}
-.cardcfg__preview {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.cardcfg__previewlabel {
-  font-size: calc(10px * var(--font-scale));
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-faint);
-}
-.cardcfg__card {
-  cursor: default;
 }
 
 /* ---------- drag & drop reordering ---------- */
@@ -8335,33 +7954,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .session[draggable="true"]:active {
   cursor: grabbing;
-}
-
-/* ---------- shortcuts editor ---------- */
-.shortcuts__keys {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.shortcuts__recording {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.shortcuts__conflict {
-  color: var(--red);
-  font-size: calc(11px * var(--font-scale));
-}
-.shortcuts__note {
-  display: block;
-  margin-top: 2px;
-  font-size: calc(11px * var(--font-scale));
-  overflow-wrap: anywhere;
-}
-.shortcuts__note--refusal {
-  color: var(--text-dim);
-}
-.shortcuts__note--conflict {
-  color: var(--red);
 }
 
 /* ---------- split terminal panes ---------- */
@@ -8554,183 +8146,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 
 /* ---------- About tab ---------- */
-.about {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 4px 0;
-}
-.about__hero {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.about__logo {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--r);
-  flex: 0 0 auto;
-}
-.about__herotext {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.about__name {
-  font-size: calc(18px * var(--font-scale));
-  font-weight: 700;
-  color: var(--text);
-  font-family: var(--font-display);
-}
-.about__version {
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-dim);
-  font-family: var(--font-mono);
-}
-.about__story {
-  font-size: calc(12.5px * var(--font-scale));
-  color: var(--text-dim);
-  line-height: 1.6;
-  margin: 0;
-}
-.about__rows {
-  display: flex;
-  flex-direction: column;
-}
-.about__row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
-  font-size: calc(12.5px * var(--font-scale));
-}
-.about__row:last-child {
-  border-bottom: 0;
-}
-.about__rowlabel {
-  color: var(--text-dim);
-}
-.about__rowval {
-  color: var(--text-dim);
-}
-.about__link {
-  color: var(--accent);
-  text-decoration: none;
-}
-.about__link:hover {
-  text-decoration: underline;
-}
-.about__updatectl {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  min-width: 0;
-}
-/* The row lines up with their words; the status before them can begin with an icon. */
-.about__updatectl > .btn {
-  align-self: baseline;
-}
-.about__updatestatus {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-dim);
-  white-space: nowrap;
-}
-.about__updatestatus svg {
-  flex: 0 0 auto;
-}
-.about__updatestatus--ok svg {
-  color: var(--green);
-}
-.about__updatestatus--ready svg {
-  color: var(--accent);
-}
-.about__updatestatus--err {
-  color: var(--red);
-}
-.about__previewlabel {
-  margin-left: 8px;
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  font-family: var(--font-ui);
-}
-.about__channel {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  min-width: 0;
-}
-.about__channelnote {
-  max-width: 44ch;
-  margin: 0;
-  font-size: calc(12px * var(--font-scale));
-  line-height: 1.5;
-  color: var(--text-dim);
-  text-align: right;
-}
-.about__updatestatus--wrap {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.about__runtimes {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.about__runtimegrid {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 16px;
-}
-.about__rtlabel {
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-faint);
-}
-.about__rtval {
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-dim);
-  font-family: var(--font-mono);
-}
-.about__logtailhead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.about__logtailactions {
-  display: flex;
-  gap: 6px;
-}
-.about__logtailnote {
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-faint);
-  margin: 0;
-}
-.about__logtail {
-  margin: 0;
-  max-height: 200px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  padding: 8px 10px;
-  font-family: var(--font-mono);
-  font-size: calc(11px * var(--font-scale));
-  line-height: 1.5;
-  color: var(--text-dim);
-  white-space: pre;
-}
 
 /* ---------- Review view (R3, embedded as an editor tab in R5.1) ---------- */
 /* Fills the doc area (.termwrap, position:relative) like .viewer does, scrolling its
@@ -8901,7 +8316,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   background: linear-gradient(90deg, var(--accent), var(--violet));
   transition: width calc(0.18s * var(--motion)) ease;
 }
-:root:is([data-motion="reduced"], [data-motion="off"]) .review__meterfill {
+:root[data-motion="off"] .review__meterfill {
   transition: none;
 }
 .review__count {
@@ -9453,7 +8868,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .rcard__chev--open {
   transform: rotate(90deg);
 }
-:root:is([data-motion="reduced"], [data-motion="off"]) .rcard__chev {
+:root[data-motion="off"] .rcard__chev {
   transition: none;
 }
 .rcard__path {
@@ -9963,7 +9378,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     opacity: 0;
   }
 }
-:root:is([data-motion="reduced"], [data-motion="off"]) .changepeek {
+:root[data-motion="off"] .changepeek {
   animation: none;
 }
 @media (forced-colors: active) {
@@ -10130,7 +9545,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   opacity: 1;
 }
 
-:root:is([data-motion="reduced"], [data-motion="off"]) .imgstage__img {
+:root[data-motion="off"] .imgstage__img {
   transition: none;
 }
 
@@ -10807,7 +10222,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 .mermaid-zoom__content--ready {
   opacity: 1;
 }
-:root:is([data-motion="reduced"], [data-motion="off"]) .mermaid-zoom__content {
+:root[data-motion="off"] .mermaid-zoom__content {
   transition: none;
 }
 .mermaid-zoom__content svg {
@@ -12106,202 +11521,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--text-dim);
 }
 
-/* Settings → MCP agent CLI rows and project entries (docs/specs/archive/2026-10-27-conduit-mcp-install.md §8, §10). */
-.mcp-install-row,
-.mcp-project__cli {
-  /* The moving rows measure from here (motion/moving-rows.ts). */
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: var(--density-set-pad-v) 0;
-  border-bottom: 1px solid var(--border);
-  min-width: 0;
-}
-.mcp-install-row__head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  min-width: 0;
-}
-/* A head led by a control (the agent setup expander): a button's baseline falls back to its
-   icon's bottom edge, so baseline alignment pushed the status text below the button's middle. */
-.mcp-install-row__head--control {
-  align-items: center;
-}
-.mcp-project__name {
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 600;
-  color: var(--text);
-}
-.mcp-install-row__status,
-.mcp-project__state {
-  font-size: calc(11.5px * var(--font-scale));
-  color: var(--text-dim);
-  min-width: 0;
-}
-.mcp-project__path {
-  font-family: var(--font-mono);
-  font-size: calc(11px * var(--font-scale));
-  color: var(--text-faint);
-  direction: ltr;
-  unicode-bidi: isolate;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.mcp-install-row__note,
-.mcp-project__note,
-.mcp-project__none {
-  margin: 0;
-  font-size: calc(11.5px * var(--font-scale));
-  color: var(--text-faint);
-}
-/* The group draws no box, so its last row has nothing to be ruled off from, and a row's own
-   items sit in under its name. */
-.setgroup__body > .mcp-install-row:last-child {
-  border-bottom: 0;
-}
-.mcp-install-row .agent-setup-items {
-  padding-inline-start: 22px;
-}
-.agent-setup-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-
-.agent-setup-title {
-  margin: 0;
-  font: inherit;
-}
-
-/* Inline at the end of a row, so not the install row's actions: those stack under the row's
-   text with a top margin, which here pushed the buttons below the row's middle. */
-.agent-setup-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-inline-start: auto;
-}
-
-.agent-setup-expander {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.agent-setup-expander[aria-expanded="true"] svg {
-  transform: rotate(90deg);
-}
-
-.agent-setup-status--current {
-  color: color-mix(in srgb, var(--green) 70%, var(--text));
-}
-
-.agent-setup-status--outdated,
-.agent-setup-status--edited,
-.agent-setup-status--other-conduit {
-  color: color-mix(in srgb, var(--amber) 70%, var(--text));
-}
-
-.agent-setup-status--unreadable,
-.agent-setup-status--foreign {
-  color: color-mix(in srgb, var(--danger) 70%, var(--text));
-}
-
-.agent-setup-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-inline-start: 6px;
-  border-radius: 50%;
-  background: var(--amber);
-}
-
-.agent-setup-items,
-.agent-setup-review__list {
-  margin: 8px 0;
-  padding-inline-start: 0;
-  list-style: none;
-}
-
-.agent-setup-items > li,
-.agent-setup-review__list > li {
-  padding-block: 8px;
-}
-.agent-setup-items > li + li,
-.agent-setup-review__list > li + li {
-  border-top: 1px solid var(--border);
-}
-
-.agent-setup-path {
-  font-family: var(--font-mono);
-  unicode-bidi: isolate;
-  overflow-wrap: anywhere;
-  text-align: start;
-  user-select: text;
-}
-
-.agent-setup-review {
-  --confirm-width: 560px;
-  max-height: calc(100dvh - 48px);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.agent-setup-review__files > section {
-  padding-block: 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.agent-setup-review__files h4,
-.agent-setup-review__files p {
-  margin: 0;
-}
-
-.agent-setup-review__body {
-  min-height: 0;
-  overflow: auto;
-}
-.mcp-project {
-  padding-top: 8px;
-}
-.mcp-project__title {
-  margin: 6px 0 0;
-  font-family: var(--font-mono);
-  font-size: calc(12px * var(--font-scale));
-  font-weight: 500;
-  color: var(--text-dim);
-  overflow-wrap: anywhere;
-}
-.mcp-project__entry {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  min-width: 0;
-}
-.mcp-project__scope {
-  font-size: calc(11.5px * var(--font-scale));
-  font-weight: 600;
-  color: var(--text-dim);
-}
-.mcp-project__warn {
-  flex: 1 1 24ch;
-  min-width: 0;
-  font-size: calc(11.5px * var(--font-scale));
-  color: color-mix(in srgb, var(--amber) 70%, var(--text));
-  overflow-wrap: anywhere;
-}
-.mcp-project__status {
-  font-size: calc(11.5px * var(--font-scale));
-  color: var(--text-dim);
-  overflow-wrap: anywhere;
-}
-
 /* Needs you: menu (CON-20) */
 .needs-menu {
   display: flex;
@@ -13179,8 +12398,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   border-top: 1px solid var(--border);
   min-inline-size: 0;
 }
-.permissions-add-change > legend,
-.permissions-profile-editor fieldset > legend {
+.permissions-add-change > legend {
   /* A fieldset draws its top line through the middle of its legend; a floated one is laid out
      as an ordinary heading under the line. */
   float: left;
@@ -13207,63 +12425,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 .permissions-agents-drawer__add {
   align-self: flex-start;
-}
-
-.permissions-profile-editor,
-.permissions-settings__review {
-  min-width: 0;
-  color: var(--text);
-}
-
-.permissions-settings__review h2,
-.permissions-profile-editor h2 {
-  margin: 0 0 6px;
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 600;
-  color: var(--text);
-}
-
-.permissions-settings__review table,
-.permissions-activity table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: start;
-  font-size: calc(13px * var(--font-scale));
-}
-
-.permissions-settings__review th,
-.permissions-settings__review td,
-.permissions-activity th,
-.permissions-activity td {
-  height: 52px;
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
-  text-align: start;
-}
-
-.permissions-settings__review thead th,
-.permissions-activity thead th {
-  font-family: var(--label-font);
-  font-size: calc(11px * var(--font-scale));
-  font-weight: var(--label-weight);
-  letter-spacing: var(--label-track);
-  text-transform: var(--label-case);
-  color: var(--text-dim);
-  height: 32px;
-}
-
-.permissions-profile-editor fieldset {
-  padding: 12px 0 0;
-  border: 0;
-  border-top: 1px solid var(--border);
-}
-.permissions-profile-editor fieldset > :is(label, p, div) {
-  clear: both;
-}
-.permissions-profile-editor fieldset > p {
-  flex-basis: 100%;
-  margin: 0;
 }
 
 /* Roles and Agents: a list plus a drawer. Each scrolls on its own, so a wheel over one never
@@ -13372,20 +12533,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 
 .permissions-pill {
   display: inline-block;
-  color: var(--text);
-  font-weight: 600;
-}
-
-.permissions-pill[data-state="allowed"] {
-  color: var(--success);
-}
-
-.permissions-pill[data-state="mixed"] {
-  color: color-mix(in srgb, var(--amber) 70%, var(--text));
-}
-
-.permissions-pill[data-state="denied"] {
-  color: color-mix(in srgb, var(--danger) 75%, var(--text));
+  color: var(--text-dim);
+  font-weight: 500;
 }
 
 .permissions-role-list--compact .permissions-role-list__group {
@@ -13402,8 +12551,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   min-width: 0;
   padding-block: 12px;
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
+  border-inline-start: 1px solid var(--border);
+  margin-inline-end: calc(-1 * var(--settings-pane-pad-inline));
 }
 
 @media (max-width: 1099px) {
@@ -13421,9 +12570,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     z-index: 1;
     width: min(440px, 100%);
     background: var(--raise);
-    border: 1px solid var(--border-2);
-    border-radius: var(--r-float);
-    box-shadow: var(--elev-3);
   }
 }
 
@@ -13438,7 +12584,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   }
 
   .permissions-roles__side {
-    width: 440px;
+    width: min(540px, 48vw);
   }
 
   /* Canvas D4: the editor is wider than a drawer, but never takes more than half the list. */
@@ -13509,7 +12655,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: calc(var(--dialog-title-size) * var(--font-scale));
-  font-weight: var(--dialog-title-weight);
+  font-weight: var(--drawer-title-weight, var(--dialog-title-weight));
   letter-spacing: var(--dialog-title-track);
 }
 
@@ -13661,12 +12807,17 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 }
 
 .permissions-drawer__group > summary::before {
-  content: "▸";
+  content: "";
+  flex: 0 0 5px;
+  height: 5px;
+  border-block-start: 1px solid currentColor;
+  border-inline-end: 1px solid currentColor;
   color: var(--text-dim);
+  rotate: 45deg;
 }
 
 .permissions-drawer__group[open] > summary::before {
-  content: "▾";
+  rotate: 135deg;
 }
 
 .permissions-drawer__groupname {
@@ -13697,97 +12848,12 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   font-size: calc(12px * var(--font-scale));
 }
 
-.permissions-profile-editor details,
-.permissions-profile-editor fieldset,
-.permissions-settings__review table {
-  margin-block: 12px;
-}
-
 .permissions-activity {
   min-width: 0;
   min-height: 0;
   flex: 1;
   overflow: auto;
   color: var(--text);
-}
-
-.permissions-activity h1 {
-  margin: 0 0 12px;
-  font-size: calc(22px * var(--font-scale));
-  font-weight: var(--title-weight);
-  letter-spacing: var(--title-track);
-}
-
-.permissions-activity__filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  margin-bottom: 10px;
-}
-
-.permissions-activity__filters label {
-  display: grid;
-  gap: 4px;
-  color: var(--text-dim);
-  font-size: calc(12px * var(--font-scale));
-}
-
-.permissions-activity__filters input,
-.permissions-activity__filters .selectfield {
-  max-width: 100%;
-}
-
-.permissions-activity table {
-  min-width: 660px;
-}
-
-.permissions-activity__why {
-  max-width: 640px;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-
-.permissions-activity__why h2 {
-  margin: 0;
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 600;
-  color: var(--text);
-}
-
-.permissions-activity__why dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 12px;
-}
-
-.permissions-activity__why dt {
-  color: var(--text-dim);
-}
-
-.permissions-activity__why dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.permissions-grants__list {
-  display: grid;
-  padding-inline-start: 0;
-  list-style: none;
-}
-
-.permissions-grants__item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-height: 52px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.permissions-grants__item p {
-  margin: 0;
 }
 
 .permissions-request-body__why,
@@ -13851,13 +12917,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   margin-top: 6px;
 }
 
-.permissions-grants__item p {
-  flex-basis: 100%;
-  color: var(--text-dim);
-}
-
 /* Section headings of MCP read as the other Settings pages' (.setgroup__title). */
-.permissions-activity h1,
 .permissions-activity__why h2,
 .permissions-grants h3,
 .permissions-check-request h3,
@@ -13867,14 +12927,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   font-size: calc(14.5px * var(--font-scale));
   font-weight: 600;
   letter-spacing: normal;
-}
-
-.permissions-profile-editor label:has(> input[type="radio"]) {
-  display: flex;
-  flex-basis: 100%;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
 }
 
 .permissions-role-list__table td:not(:first-child) {
@@ -13887,58 +12939,7 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   overflow-wrap: anywhere;
 }
 
-.permissions-activity {
-  container-type: inline-size;
-}
-
-/* Too narrow for columns: each entry is its own list of facts, so nothing scrolls sideways. */
-@container (max-width: 860px) {
-  .permissions-activity table {
-    display: block;
-    min-width: 0;
-  }
-  .permissions-activity thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .permissions-activity tbody,
-  .permissions-activity tr {
-    display: block;
-  }
-  .permissions-activity tr {
-    padding-block: 8px;
-    border-bottom: 1px solid var(--border);
-  }
-  .permissions-activity td {
-    display: grid;
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 8px;
-    height: auto;
-    padding: 2px 0;
-    border: 0;
-    overflow-wrap: anywhere;
-  }
-  .permissions-activity td::before {
-    content: attr(data-label);
-    color: var(--text-dim);
-  }
-  .permissions-activity td > .btn {
-    justify-self: start;
-  }
-}
-
 @media (max-width: 599px) {
-  .permissions-activity__filters label {
-    width: 100%;
-  }
-  .permissions-activity__filters input,
-  .permissions-activity__filters .selectfield {
-    width: 100%;
-    box-sizing: border-box;
-  }
   /* A drawer on a phone is the screen: full width, and only its body scrolls, downwards. */
   .permissions-roles__side,
   .workspace-permissions__content {
@@ -14016,16 +13017,14 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   border-block-start: 1px solid var(--border);
 }
 
+.library-role-access--compact {
+  border-block-start: 0;
+}
+
 .library-role-access__activity {
   justify-self: start;
 }
 
-.permissions-activity__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 /* Agents tab shares the Roles list + drawer split; spec 2026-11-18-mcp-full-screen §4. */
 .permissions-agents-list {
   min-width: 0;
@@ -14045,6 +13044,9 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 
 .permissions-agents-list__new {
   display: flex;
+  justify-content: space-between;
+  min-height: 40px;
+  border-block-end: 1px solid var(--border);
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
@@ -14107,14 +13109,32 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
   color: var(--text-dim);
   white-space: nowrap;
 }
-.permissions-agents-list__chip[data-changes="true"] {
-  color: var(--accent);
-}
 .permissions-agents-list__defaults > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
   cursor: pointer;
   padding-block: 6px;
   color: var(--text-dim);
 }
+
+.permissions-agents-list__defaults[open] > summary svg {
+  rotate: 90deg;
+}
+
+.permissions-agents-list__table--controllers th > span {
+  display: inline;
+}
+
+.permissions-agents-list__table--controllers .permissions-agents-list__subtitle {
+  margin-inline-start: 8px;
+}
+
+.permissions-agents-list__table--controllers td {
+  text-align: end;
+}
+
 .permissions-agents-drawer__role {
   display: flex;
   flex-direction: column;
@@ -14909,7 +13929,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     .settings-page__back,
     .permissions-role-list__row,
     .permissions-agents-list__row[tabindex],
-    .relnotes__ver,
     .searchgroup__head,
     .searchmatch,
     .search__toggle,
@@ -14969,7 +13988,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     .ctxmenu__item--active,
     .settings__navitem--active,
     .library-collection-row[aria-selected="true"],
-    .relnotes__ver--active,
     .cmp-combo__row--active,
     .gh__row--selected,
     .review__navrow--active,
@@ -15012,7 +14030,6 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     .settings-page__back,
     .permissions-role-list__row,
     .permissions-agents-list__row[tabindex],
-    .relnotes__ver,
     .searchgroup__head,
     .searchmatch,
     .search__toggle,
@@ -15076,7 +14093,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     [aria-expanded="true"]
   )
 ):hover {
-  border-color: var(--state-edge-hover);
+  --control-edge-state: var(--state-edge-hover);
+  border-color: var(--btn-surface-edge, var(--state-edge-hover));
 }
 :where(
   .btn,
@@ -15104,12 +14122,13 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
     :not([data-pointer-focus="pane"], :has(> [data-pointer-focus="pane"]))
   )
 ) {
-  border-color: var(--state-edge-open);
+  --control-edge-state: var(--state-edge-open);
+  border-color: var(--btn-surface-edge, var(--state-edge-open));
 }
 
 /* --- solid: the one primary action in a view -------------------------------- */
 :where(.btn--primary):hover {
-  background: var(--accent-2);
+  --btn-fill: var(--accent-2);
 }
 :where(.btn--primary):active {
   filter: brightness(0.94);
@@ -15141,8 +14160,8 @@ textarea:where(:not([class]), .modal__input, .ns-input) {
 /* Fading a filled button takes its dark label down with the fill, past reading. It gives up the
    fill and keeps a light label instead. */
 .btn--primary:is(:disabled, [aria-disabled="true"]) {
-  background: color-mix(in srgb, var(--accent-fill) 18%, transparent);
-  border-color: color-mix(in srgb, var(--accent-fill) 35%, transparent);
+  --btn-fill: color-mix(in srgb, var(--accent-fill) 18%, transparent);
+  --edge-color: color-mix(in srgb, var(--accent-fill) 35%, transparent);
   color: var(--text-dim);
   cursor: default;
 }

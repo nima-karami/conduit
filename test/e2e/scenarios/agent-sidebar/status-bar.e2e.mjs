@@ -322,16 +322,14 @@ await runScenario(
     await openAccountSettings(page);
     await page.locator('.settings__navitem', { hasText: 'Shortcuts' }).click();
     await page.locator('.shortcuts').waitFor({ state: 'visible', timeout: 5_000 });
-    await page
-      .getByRole('button', { name: 'Record shortcut for Command palette', exact: true })
-      .click();
+    const binding = page.getByRole('button', {
+      name: 'Record shortcut for Command palette',
+      exact: true,
+    });
+    await binding.click();
     await page.keyboard.press('Control+Alt+J');
-    await page
-      .locator('.shortcuts__row', {
-        has: page.locator('.shortcuts__desc', { hasText: /^Command palette/ }),
-      })
-      .locator('.shortcuts__keys kbd', { hasText: 'Ctrl + Alt + J' })
-      .first()
+    await binding
+      .and(page.locator('[aria-description="Ctrl + Alt + J"]'))
       .waitFor({ timeout: 5_000 });
     await page.keyboard.press('Escape');
     await page.locator('.settings-page').first().waitFor({ state: 'detached', timeout: 5_000 });

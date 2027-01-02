@@ -30,7 +30,7 @@ import { THEMES as REGISTRY } from '../../../packages/workspace/themes/registry.
 import { evaluateMain } from '../main-process-patch.mjs';
 import { EXIT_NOT_RUN } from '../platform.mjs';
 import { ensureFixtureRepo } from './fixture-repo.mjs';
-import { captureSettings, SETTINGS_SCENES } from './settings-scenes.mjs';
+import { captureSettings, captureSettingsStories, SETTINGS_SCENES } from './settings-scenes.mjs';
 import { LOADING_SCENES, selectMacAppScenes, selectScenes } from './shoot-selection.mjs';
 
 // Some imported scenarios use launchApp's inherited environment.
@@ -931,7 +931,7 @@ const SCENES = {
 };
 
 for (const [id, scene] of Object.entries(SETTINGS_SCENES)) {
-  if ('pending' in scene) continue;
+  if ('pending' in scene || 'story' in scene) continue;
   SCENES[id] = (ctx) =>
     captureSettings(ctx, id, { openAccountSettings, settingsGone, motionAtRest });
 }
@@ -1186,11 +1186,19 @@ async function writeHiddenScene({ app, page, dest, theme, name }) {
 
 const macApp = await import('./mac-app-scenes.mjs');
 const loadingScenes = LOADING_SCENES.filter((name) => wanted.includes(name));
+const settingsStories = Object.entries(SETTINGS_SCENES)
+  .filter(([name, scene]) => 'story' in scene && (!wanted.length || wanted.includes(name)))
+  .map(([name]) => name);
 const otherScenes = wanted.filter(
-  (name) => !macAppScenes.includes(name) && !loadingScenes.includes(name),
+  (name) =>
+    !macAppScenes.includes(name) &&
+    !loadingScenes.includes(name) &&
+    !settingsStories.includes(name),
 );
 const scenes =
-  macAppScenes.length + loadingScenes.length && !otherScenes.length
+  wanted.length &&
+  !otherScenes.length &&
+  macAppScenes.length + loadingScenes.length + settingsStories.length
     ? []
     : process.platform === 'linux' &&
         otherScenes.length &&
@@ -1226,7 +1234,7 @@ const {
 const themes = themeArg === 'all' ? THEMES : themeArg ? [themeArg] : [''];
 
 console.log(
-  `[shoot] ${scenes.length + macAppScenes.length + loadingScenes.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
+  `[shoot] ${scenes.length + macAppScenes.length + loadingScenes.length + settingsStories.length} scene(s) × ${themes.length} theme(s) → ${outDir}`,
 );
 for (const theme of macAppScenes.length ? themes : []) {
   const dest = join(outDir, theme || 'default');
@@ -1262,6 +1270,14 @@ if (loadingScenes.length) {
       },
     });
   }
+}
+if (settingsStories.length) {
+  const storybook = flag(
+    'storybook-dir',
+    fileURLToPath(new URL('../../../tools/storybook/out/site', import.meta.url)),
+  );
+  for (const styleTheme of themes)
+    await captureSettingsStories({ names: settingsStories, storybook, output: outDir, styleTheme });
 }
 if (scenes.length) {
   const repo = scenes.every(

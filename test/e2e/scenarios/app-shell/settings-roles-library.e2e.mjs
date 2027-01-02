@@ -43,23 +43,19 @@ await runScenario('settings-roles-library', async ({ page, log }) => {
   const reads = (what) =>
     worker.getByRole('cell', { name: what, exact: true }).waitFor({ state: 'visible' });
   await reads('Design refs');
-  const drawer = roles.getByRole('complementary', { name: 'Worker', exact: true });
-  if (!(await drawer.isVisible())) await click(page, worker);
-  const checklist = drawer.getByRole('group', { name: 'Library collections it can read' });
-  const box = checklist.getByRole('checkbox', { name: 'Design refs' });
-  assert(await box.isChecked(), 'The role has what was chosen in the Library');
-  const tableRect = await roles.getByRole('table').boundingBox();
-  const checklistRect = await checklist.boundingBox();
-  assert(
-    tableRect && checklistRect && checklistRect.x >= tableRect.x + tableRect.width,
-    'The checklist sits beside the role table',
-  );
-  await click(page, box);
-  await reads('None');
+  await click(page, worker);
+  const role = settings.getByRole('region', { name: 'Worker', exact: true });
+  const remove = role.getByRole('button', { name: 'Remove Design refs collection', exact: true });
+  await remove.waitFor({ state: 'visible' });
+  assert(!(await roles.isVisible()), 'The role opens as its own page');
+  await click(page, remove);
+  await remove.waitFor({ state: 'detached' });
+  await role.getByText('None', { exact: true }).waitFor({ state: 'visible' });
   await click(page, page.locator('.toast').getByRole('button', { name: 'Undo' }));
-  await reads('Design refs');
-  assert(await box.isChecked(), 'Undo ticks the checkbox again');
-  await click(page, box);
+  await remove.waitFor({ state: 'visible' });
+  await click(page, remove);
+  await remove.waitFor({ state: 'detached' });
+  await click(page, role.getByRole('button', { name: 'Back to roles', exact: true }));
   await reads('None');
 
   await click(page, settings.getByRole('button', { name: 'Library', exact: true }));

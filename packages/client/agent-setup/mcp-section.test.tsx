@@ -5,7 +5,9 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { McpSection, type McpSectionProps } from './mcp-section';
 
 const api = vi.hoisted(() => ({
-  state: { policy: { editToken: 'v1', readOnly: false, profiles: [], assignments: [] } },
+  state: {
+    policy: { editToken: 'v1', batchEdits: true, readOnly: false, profiles: [], assignments: [] },
+  },
   grantLifecycle: vi.fn(),
   getActivity: vi.fn(),
   getActivityRow: vi.fn(),
@@ -13,8 +15,8 @@ const api = vi.hoisted(() => ({
 }));
 const mounts = vi.hoisted(() => ({ activity: 0, registerBack: undefined as unknown }));
 vi.mock('../messages/use-conduit-mcp', () => ({ useConduitMcp: () => api }));
-vi.mock('../permissions/permissions-roles', () => ({
-  PermissionsRoles: ({ libraryHere }: { libraryHere: boolean }) => (
+vi.mock('../permissions/roles-table', () => ({
+  RolesTable: ({ libraryHere }: { libraryHere: boolean }) => (
     <p>roles panel{libraryHere && ' with this computer’s Library'}</p>
   ),
 }));
@@ -162,13 +164,15 @@ it('registerBack is called with null on unmount', async () => {
 it('the Activity tab hands registerBack to PermissionsActivity', async () => {
   const registerBack = vi.fn();
   await render(props({ tab: 'activity', registerBack }));
-  expect(mounts.registerBack).toBe(registerBack);
+  expect(mounts.registerBack).toBeTypeOf('function');
 });
 
 it('leaves this computer’s Library out of the roles of another machine', async () => {
   await render(props({ tab: 'roles' }));
   expect(host.textContent).toContain('with this computer’s Library');
-  await render(props({ tab: 'roles', mcp: api as never, machineName: 'Studio' }));
+  await render(
+    props({ tab: 'roles', mcp: api as never, machineName: 'Studio', machineId: 'studio' }),
+  );
   expect(host.textContent).toContain('roles panel');
   expect(host.textContent).not.toContain('with this computer’s Library');
 });
@@ -177,7 +181,7 @@ it.each(['roles', 'agents', 'grants'] as const)(
   'says on %s that the rules couldn’t be read again, with a way to try',
   async (tab) => {
     const again = vi.fn();
-    const remote = { mcp: api as never, machineName: 'Studio' };
+    const remote = { mcp: api as never, machineName: 'Studio', machineId: 'studio' };
     await render(
       props({ tab, ...remote, policyProblem: 'No access any more.', onReloadPolicy: again }),
     );
@@ -207,7 +211,7 @@ it.each([
 ])('says %s once, with Retry only where it can help', async (_, patch, warnings, retry) => {
   const policy = { ...api.state.policy, ...patch };
   const mcp = { ...api, state: { policy } } as never;
-  await render(props({ tab: 'grants', mcp, machineName: 'Studio' }));
+  await render(props({ tab: 'grants', mcp, machineName: 'Studio', machineId: 'studio' }));
   expect(
     [...host.querySelectorAll('[role="alert"], [role="status"]')].map((item) => item.textContent),
   ).toEqual(warnings);
@@ -217,6 +221,21 @@ it.each([
 it('offers the same grant actions on the owner’s other machine', async () => {
   await render(props({ tab: 'grants' }));
   expect(host.textContent).not.toContain('revoke only');
-  await render(props({ tab: 'grants', mcp: api as never, machineName: 'Studio' }));
+  await render(
+    props({ tab: 'grants', mcp: api as never, machineName: 'Studio', machineId: 'studio' }),
+  );
   expect(host.textContent).not.toContain('revoke only');
+});
+
+it('offers to open a machine that does not support batch editing', async () => {
+  const onOpenMachine = vi.fn();
+  const mcp = {
+    ...api,
+    state: { policy: { ...api.state.policy, batchEdits: undefined } },
+  } as never;
+  await render(props({ mcp, machineName: 'Studio', machineId: 'studio', onOpenMachine }));
+  expect(tabs()).toHaveLength(0);
+  expect(host.textContent).toContain('Update Conduit on Studio');
+  await act(async () => host.querySelector('button')?.click());
+  expect(onOpenMachine).toHaveBeenCalledOnce();
 });

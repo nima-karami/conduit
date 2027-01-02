@@ -5,8 +5,6 @@ import {
   AGENT_CLIS,
   type AgentCli,
   type CliInstallStatus,
-  type McpInstallRequest,
-  type McpInstallResult,
   type McpInstallStatus,
 } from '@conduit/workspace/conduit-mcp/install-types';
 import type {
@@ -154,7 +152,6 @@ interface HostBridge
   };
   mcpInstall: {
     status(projectPath: string | null): Promise<McpInstallStatus>;
-    act(req: McpInstallRequest): Promise<McpInstallResult>;
   };
 }
 
@@ -664,15 +661,6 @@ export function copyDiagnostics(): Promise<string | null> {
   return Promise.resolve(null);
 }
 
-/**
- * Read the recent log tail for the Settings→About surface. In the browser preview (no host)
- * there is no real log file — report `off` so the UI shows the friendly note.
- */
-export function readLogTail(n: number): Promise<{ off: boolean; tail: string }> {
-  if (host) return host.readLogTail(n);
-  return Promise.resolve({ off: true, tail: '' });
-}
-
 export function fileManagerIntegration(enabled?: boolean): Promise<FileManagerStatus | null> {
   return host?.fileManagerIntegration(enabled) ?? Promise.resolve(null);
 }
@@ -888,14 +876,6 @@ export function onMcpInstallChanged(cb: () => void): () => void {
   return () => {
     mcpInstallListeners.delete(cb);
   };
-}
-
-/** Install/uninstall Conduit for one CLI via the host. The preview refuses with ENOSYS. */
-export async function mcpInstallAct(req: McpInstallRequest): Promise<McpInstallResult> {
-  if (!host) return { ok: false, status: previewCliStatus(req.cli), errorCode: 'ENOSYS' };
-  const result = await host.mcpInstall.act(req);
-  if (result.ok) for (const cb of [...mcpInstallListeners]) cb();
-  return result;
 }
 
 /** Read on each call, as every other bridge accessor does: a host installed after import (Storybook) must be seen. */

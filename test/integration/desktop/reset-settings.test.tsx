@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { disposeHarnesses, harness } from '../../../apps/engine/domain/testing/fakes';
 import { SettingsProvider, useSettings } from '../../../packages/client/settings/settings';
-import type { ServerSettings } from '../../../packages/workspace/contracts/server-protocol';
 import type { WebviewToHost } from '../../../packages/workspace/protocol';
 import { type AppSettings, DEFAULT_SETTINGS } from '../../../packages/workspace/settings';
 import { mirrorServerKeys } from '../../../packages/workspace/workbench/settings-mirror';
@@ -35,9 +34,8 @@ const KEPT = {
   mcpGateMigrated: true,
   networkBindHost: '127.0.0.1',
   networkPort: 50123,
-  networkSelfName: 'Build bench',
 };
-const PREFERENCES = {
+const MACHINE_PREFERENCES = {
   autoRelaunchStale: true,
   autoResume: 'off',
   restoreSessions: false,
@@ -68,14 +66,14 @@ async function mount(settings: AppSettings) {
   return now;
 }
 
-it('Reset all resets preferences and keeps what protects or names the machine', async () => {
+it('Reset all resets app preferences without sending a server patch', async () => {
   const h = harness({
     files: {
       'server-settings.json': JSON.stringify({
         version: 1,
         settings: {
           ...KEPT,
-          ...PREFERENCES,
+          ...MACHINE_PREFERENCES,
           mcpToolPolicy: { open_session: off, send_message: off },
           mcpToolPolicyByCli: { codex: { open_file: off } },
         },
@@ -83,23 +81,17 @@ it('Reset all resets preferences and keeps what protects or names the machine', 
     },
   });
   const before = h.domain.settings();
-  expect(before).toMatchObject({ ...KEPT, ...PREFERENCES });
+  expect(before).toMatchObject({ ...KEPT, ...MACHINE_PREFERENCES });
   expect(before.mcpToolPolicy.open_session.access).toBe('off');
   const now = await mount({ ...mirrorServerKeys(DEFAULT_SETTINGS, before), theme: 'nord' });
 
   await act(async () => now().resetAll());
-  const patch = posted.find((message) => message.type === 'updateServerSettings');
-  if (!patch) throw new Error('Nothing was sent to the server');
-  const answer = (await h.call('serverSettings.patch', { patch: patch.patch })) as {
-    settings: ServerSettings;
-  };
-  await act(async () => now().settleServerPatch(patch.requestId, true, answer.settings));
+  await act(async () => now().flushPending());
+  expect(posted.map((message) => message.type)).toEqual(['updateSettings']);
 
   const { mcpToolPolicy, mcpToolPolicyByCli } = before;
-  const kept = { ...KEPT, mcpToolPolicy, mcpToolPolicyByCli };
+  const kept = { ...KEPT, ...MACHINE_PREFERENCES, mcpToolPolicy, mcpToolPolicyByCli };
   expect(h.domain.settings()).toMatchObject(kept);
   expect(now().settings).toMatchObject(kept);
-  for (const key of Object.keys(PREFERENCES) as (keyof typeof PREFERENCES)[])
-    expect(h.domain.settings()[key], key).toBe(DEFAULT_SETTINGS[key]);
   expect(now().settings.theme).toBe(DEFAULT_SETTINGS.theme);
 });

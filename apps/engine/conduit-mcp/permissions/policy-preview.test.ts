@@ -1,4 +1,8 @@
 import { expect, it } from 'vitest';
+import {
+  BUILT_IN_PROFILES,
+  OBSERVER,
+} from '../../../../packages/workspace/conduit-mcp/policy-profiles';
 import { DEFAULT_TOOL_POLICY } from '../../../../packages/workspace/conduit-mcp/tool-policy';
 import { createPolicyService } from './policy-service';
 
@@ -21,6 +25,7 @@ it('previews a draft without saving and rejects a stale token', () => {
       writeArgs() {},
     },
     hasSession: () => true,
+    sessionPolicyGeneration: () => 0,
     peerKnown: () => null,
     grantBindingsCurrent: () => true,
     now: () => Date.parse('2026-11-14T12:00:00.000Z'),
@@ -97,4 +102,25 @@ it('previews a draft without saving and rejects a stale token', () => {
   expect(service.replay(draft, 'stale')).toEqual({ ok: false, error: 'conflict' });
   days.set(day, `${saved}invalid\n`);
   expect(service.replay(draft, token)).toEqual({ ok: false, error: 'unavailable' });
+  days.set(day, saved);
+  const role = {
+    ...OBSERVER,
+    id: 'p-replay' as const,
+    name: 'Replay',
+    builtIn: false,
+    nativeModes: { claude: 'unset' as const, codex: 'unset' as const },
+  };
+  expect(service.saveProfile(role, token).ok).toBe(true);
+  expect(
+    service.saveAssignment(
+      draft.point,
+      { ...draft.assignment, profileId: role.id },
+      service.ui([]).editToken,
+    ).ok,
+  ).toBe(true);
+  const batch = service.reviewBatch(
+    [{ kind: 'profile', profile: { ...role, rules: BUILT_IN_PROFILES[2].rules } }],
+    [],
+  );
+  expect(batch).toMatchObject({ ok: true, comparison: { ok: true, sampled: 1000, changed: 1000 } });
 });

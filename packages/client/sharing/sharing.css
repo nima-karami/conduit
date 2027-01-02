@@ -234,7 +234,7 @@
 }
 
 .network-settings {
-  max-width: 560px;
+  width: 100%;
   font-size: calc(13px * var(--font-scale));
 }
 .network-settings__error {
@@ -244,27 +244,34 @@
 .network-settings__error:empty {
   display: none;
 }
-.network-settings__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px 10px;
-  padding-block: 4px;
-  box-sizing: border-box;
-  min-height: 46px;
-  border-bottom: 1px solid var(--border);
+.network-settings__columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 20px 56px;
 }
-.network-settings__row > :first-child {
-  flex: 1;
-  font-weight: 600;
+@media (max-width: 1050px) {
+  .network-settings__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
-.network-settings__row bdi {
+.network-settings__name-control {
+  flex-shrink: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.network-settings__end {
+
+.network-settings__name {
+  box-sizing: border-box;
+  width: 200px;
+  max-width: 100%;
+}
+
+.network-settings__columns [data-setting="Membership"] {
   margin-top: 24px;
+}
+
+@media (max-width: 599px) {
+  .network-settings__name {
+    width: 150px;
+  }
 }

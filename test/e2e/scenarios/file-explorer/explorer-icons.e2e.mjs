@@ -1,14 +1,5 @@
-import { fileRowByName } from '../../helpers/file-tree.mjs';
-/**
- * Explorer file-type icons (real-app smoke).
- *
- * Verifies the icon-pack appearance setting actually changes the Explorer: the default
- * `minimal` pack renders a type icon on file rows; switching to `none` removes them.
- * Drives the real app (the Conduit repo is the opened project) + the updateSettings
- * round-trip.
- */
-
 import { assert, openSession, runScenario, showRightView } from '../../harness.mjs';
+import { fileRowByName } from '../../helpers/file-tree.mjs';
 import { sampleProject } from '../../helpers/sample-project.mjs';
 
 const project = sampleProject();
@@ -31,30 +22,20 @@ runScenario('explorer-icons', async ({ page, log }) => {
   const row = fileRowByName(page, 'package.json').first();
   await row.waitFor({ state: 'attached', timeout: 20000 });
 
-  // Default pack is `minimal` → a file row carries a type icon (svg.filerow__icon).
-  const minimalIcons = await row.locator('.filerow__icon').count();
-  assert(minimalIcons >= 1, 'file row should show a type icon in the default (minimal) pack');
-  log('minimal pack: file icon present ✓');
-
-  // Flip to `none` via the real settings round-trip; the icon must disappear.
+  const icon = row.locator('.filerow__icon');
+  const color = await icon.first().getAttribute('stroke');
+  assert(color && color !== 'currentColor', 'a file icon has its type color');
   const cur = await page.evaluate(() => window.__settings);
   assert(cur, 'should have captured the live settings object');
-  await page.evaluate(
-    (s) => window.agentDeck.post({ type: 'updateSettings', settings: { ...s, iconPack: 'none' } }),
-    cur,
+  await page.evaluate((settings) => {
+    window.agentDeck.post({ type: 'updateSettings', settings: { ...settings, iconPack: 'none' } });
+  }, cur);
+  await page.waitForFunction(
+    () => window.__settings && !Object.hasOwn(window.__settings, 'iconPack'),
   );
-
-  // Wait on the host's own echo first: it separates "the host refused to keep the pack"
-  // (settings coercion) from "the host kept it but the row still draws an icon" (rendering).
-  await page.waitForFunction(() => window.__settings?.iconPack === 'none', null, {
-    timeout: 10000,
-  });
-  await row
-    .locator('.filerow__icon')
-    .first()
-    .waitFor({ state: 'detached', timeout: 10000 })
-    .catch(() => {});
-  const noneIcons = await row.locator('.filerow__icon').count();
-  assert(noneIcons === 0, 'file row should have NO type icon in the none pack');
-  log('none pack: file icon removed ✓');
+  assert(
+    (await icon.first().getAttribute('stroke')) === color,
+    'the retired choice cannot hide file colors',
+  );
+  log('Explorer keeps its file type colors after receiving the retired choice');
 });

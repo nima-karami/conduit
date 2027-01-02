@@ -1,10 +1,6 @@
 import * as path from 'node:path';
 import type { AttachmentSnapshot } from '@conduit/workspace/conduit-mcp/attachments';
-import type {
-  AgentCli,
-  McpInstallResult,
-  McpInstallStatus,
-} from '@conduit/workspace/conduit-mcp/install-types';
+import type { AgentCli, McpInstallStatus } from '@conduit/workspace/conduit-mcp/install-types';
 import type { PolicyTarget } from '@conduit/workspace/conduit-mcp/policy-types';
 import type { AskAnswer, McpUiState, QuietState } from '@conduit/workspace/conduit-mcp/ui-types';
 import type { MarkMessage } from '@conduit/workspace/contracts/attention';
@@ -172,8 +168,6 @@ export interface ServerMcp {
   >;
   prepareProject: ReturnType<typeof createServerInstall>['prepareProject'];
   installStatus(projectPath: string | null): McpInstallStatus;
-  /** C2 `mcp.installAct`; the request is coerced here, the renderer is never load-bearing. */
-  installAct(request: unknown): McpInstallResult;
   /** For DomainPort.installState. */
   installState: ReturnType<typeof createServerInstall>['userState'];
   /** The packaged startup pass: CLI-entry migration, repair, the one-time gate rules. */
@@ -527,11 +521,6 @@ export function createMcp(deps: McpServerDeps): ServerMcp {
       );
     },
     installStatus: (projectPath) => install.status(projectPath),
-    installAct(request) {
-      const r = install.act(request);
-      if (r.ok) h.onInstallChanged();
-      return r;
-    },
     installState: (cli) => install.userState(cli),
     installStartup(opts) {
       const r = install.startup(opts);

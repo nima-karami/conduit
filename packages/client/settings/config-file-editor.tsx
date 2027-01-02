@@ -12,7 +12,6 @@ import type { SettingsTarget } from './settings-target';
 type FileView = Extract<ConfigResult, { op: 'file' }>;
 const FILE_NAMES: Record<ConfigFile, string> = {
   agents: 'agents.json',
-  limits: 'limit-rules.json',
 };
 const seen = new Map<string, FileView>();
 
@@ -20,10 +19,12 @@ export function ConfigFileEditor({
   file,
   target,
   onDirtyChange,
+  writable = true,
 }: {
   file: ConfigFile;
   target: Pick<SettingsTarget, 'machine' | 'state' | 'config'>;
   onDirtyChange?(dirty: boolean): void;
+  writable?: boolean;
 }) {
   // A null machine is this computer.
   const machineId = target.machine?.machineId ?? null;
@@ -60,8 +61,9 @@ export function ConfigFileEditor({
   const load = useCallback(async () => {
     if (!usable || edited.current) return;
     const id = ++readId.current;
-    const reply = await active.current.config({ op: 'file.get', file });
-    if (!mounted.current || readId.current !== id || edited.current) return;
+    const wanted = () => mounted.current && readId.current === id && !edited.current;
+    const reply = await active.current.config({ op: 'file.get', file }, wanted);
+    if (!wanted()) return;
     if (reply.ok && reply.result.op === 'file') {
       seen.set(key, reply.result);
       setBase(reply.result);
@@ -94,7 +96,16 @@ export function ConfigFileEditor({
   }
 
   async function save(rev: string, refreshFirst = false): Promise<void> {
-    if (!usable || saving || !base) return;
+    if (!usable || !writable || saving || !base) return;
+    try {
+      if (!Array.isArray(JSON.parse(text))) {
+        setError(`${FILE_NAMES[file]} must contain a JSON list.`);
+        return;
+      }
+    } catch {
+      setError(`${FILE_NAMES[file]} must contain a valid JSON list.`);
+      return;
+    }
     if (new TextEncoder().encode(text).byteLength > CONFIG_FILE_MAX_BYTES) {
       setError(`${FILE_NAMES[file]} exceeds 256 KiB.`);
       return;
@@ -135,27 +146,19 @@ export function ConfigFileEditor({
 
   return (
     <section className="config-file-editor" data-setting={FILE_NAMES[file]} tabIndex={-1}>
-      <label htmlFor={`config-file-${file}`}>{FILE_NAMES[file]}</label>
-      <textarea
-        id={`config-file-${file}`}
-        spellCheck={false}
-        value={text}
-        disabled={!usable || !base || saving}
-        placeholder={usable && !base && !readError ? 'Loading…' : undefined}
-        onChange={(event) => setText(event.currentTarget.value)}
-      />
       <div className="config-file-editor__actions">
+        <label htmlFor={`config-file-${file}`}>{FILE_NAMES[file]}</label>
         <button
           type="button"
-          className="btn btn--primary"
-          disabled={!usable || !dirty || saving || conflict !== undefined}
+          className={dirty ? 'btn btn--primary' : 'btn'}
+          disabled={!usable || !writable || !dirty || saving || conflict !== undefined}
           aria-busy={saving || undefined}
           onClick={() => {
             if (base) void save(base.rev);
           }}
         >
           {saving && <IconWorking size={14} />}
-          Save
+          {dirty ? 'Save' : 'Saved'}
         </button>
         {readError && (
           <span role="status">
@@ -174,6 +177,14 @@ export function ConfigFileEditor({
           </span>
         )}
       </div>
+      <textarea
+        id={`config-file-${file}`}
+        spellCheck={false}
+        value={text}
+        disabled={!usable || !writable || !base || saving}
+        placeholder={usable && !base && !readError ? 'Loading…' : undefined}
+        onChange={(event) => setText(event.currentTarget.value)}
+      />
       {conflict && (
         <ConflictLine
           machine={machine}

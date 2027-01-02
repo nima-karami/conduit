@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: null });
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -97,7 +97,6 @@ it.each([
   ['a reload', () => (document.documentElement.dataset.start = 'again')],
   ['a page that has no entrance', () => playEntrance.mockResolvedValue(false)],
   ['an entrance that fails', () => playEntrance.mockRejectedValue(new Error('no'))],
-  ['reduced motion', () => (reduced = true)],
 ])('fades out in 200 ms after %s', async (_, arrange) => {
   arrange();
   await render(false);
@@ -110,7 +109,7 @@ it.each([
 });
 
 it('is gone at once with motion off', async () => {
-  setMotionSettings({ animationsEnabled: false, reduceMotion: false });
+  setMotionSettings({ animations: false });
   await render(true);
   expect(screen()).toBeNull();
   expect(playEntrance).not.toHaveBeenCalled();
@@ -122,6 +121,8 @@ it('tells the waiting logo to hold still where motion is not allowed', async () 
   reduced = true;
   await render(false);
   expect(still).toHaveBeenCalled();
+  await render(true);
+  expect(screen()).toBeNull();
 });
 
 it('does nothing on a page without a start screen', async () => {

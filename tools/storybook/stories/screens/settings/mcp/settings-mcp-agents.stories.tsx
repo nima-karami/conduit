@@ -2,10 +2,11 @@ import type { Meta } from '@storybook/react-vite';
 import { userEvent, within } from 'storybook/test';
 import { App } from '../../../../../../packages/client/app';
 import {
-  mcpBridge,
   openSettings,
+  permissionBridge,
+  permissionPolicy,
   selectedSessionName,
-  settingsHost,
+  permissionSettingsHost as settingsHost,
 } from '../../../../fixtures/screens-settings';
 import { screenStory } from '../../../../lib/screen-story';
 
@@ -17,7 +18,7 @@ const meta = {
 export default meta;
 
 const agents = openSettings('Permissions', 'Agents');
-const host = settingsHost({ bridge: mcpBridge });
+const host = settingsHost({ bridge: permissionBridge });
 
 async function selectAgent(page: HTMLElement) {
   await userEvent.click(
@@ -30,11 +31,11 @@ async function selectAgent(page: HTMLElement) {
 export const Populated = screenStory('settings-mcp-agents/populated', {
   host,
   open: [agents],
-  settled: '.permissions-agents-list__row:has(button[aria-label="Role for Fix login redirect"])',
+  settled: '.permissions-agents-list__row:has(button[aria-label="Role for Payment tests"])',
 });
 
 export const Empty = screenStory('settings-mcp-agents/empty', {
-  host: settingsHost({ bridge: mcpBridge, noSessions: true }),
+  host: settingsHost({ bridge: permissionBridge, noSessions: true }),
   open: [
     agents,
     async (page) => {
@@ -51,29 +52,80 @@ export const DrawerOpen = screenStory('settings-mcp-agents/drawer-open', {
   settled: '.permissions-roles__side',
 });
 
-export const Conflict = screenStory('settings-mcp-agents/conflict', {
+async function chooseRole(page: HTMLElement) {
+  const ui = within(page);
+  await userEvent.click(await ui.findByRole('button', { name: `Role for ${selectedSessionName}` }));
+  await userEvent.click(await ui.findByRole('menuitem', { name: 'Reviewer' }));
+}
+
+export const Staged = screenStory('settings-mcp-agents/staged', {
+  host,
+  open: [agents, chooseRole, selectAgent],
+  settled: '.permission-stage-bar',
+});
+
+export const Check = screenStory('settings-mcp-agents/check', {
+  host,
+  open: [
+    agents,
+    selectAgent,
+    async (page) => {
+      const ui = within(page);
+      await userEvent.click(await ui.findByText('What it can do', { selector: 'summary' }));
+      await userEvent.click(await ui.findByText('Check a request', { selector: 'summary' }));
+      const checker = within(await ui.findByRole('region', { name: 'Check a request' }));
+      await userEvent.click(await checker.findByRole('button', { name: 'Target' }));
+      await userEvent.click(await ui.findByRole('menuitem', { name: 'Checkout refactor' }));
+      await userEvent.click(await checker.findByRole('button', { name: 'Check' }));
+      await checker.findByText('Ask', { exact: true });
+      (await checker.findByRole('status')).scrollIntoView({ block: 'nearest' });
+    },
+  ],
+  settled: '.permission-agent-check[open] .session-permissions__section',
+});
+
+export const Relaunch = screenStory('settings-mcp-agents/relaunch', {
   host: settingsHost({
-    bridge: mcpBridge,
-    on: {
-      'mcp:reviewLocalPolicy'({ requestId }, emit) {
-        emit({
-          type: 'mcp:reviewLocalPolicyResult',
-          requestId,
-          result: { ok: false, error: 'conflict' },
-        });
+    bridge: {
+      ...permissionBridge,
+      async config(op) {
+        const reply = await permissionBridge.config(op);
+        if (!reply) throw new Error('Missing config fixture');
+        if (!reply.ok || reply.result.op !== 'policyBatchReview') return reply;
+        const id =
+          Object.keys(permissionPolicy.sessions).find(
+            (key) => permissionPolicy.sessions[key]?.label === selectedSessionName,
+          ) ?? '';
+        return {
+          ok: true,
+          result: {
+            ...reply.result,
+            consequences: ['native_launch'],
+            nativeChanges: [
+              {
+                sessionId: id,
+                before: {
+                  status: 'available',
+                  intent: { family: 'claude', optedIn: false, requested: null },
+                },
+                after: {
+                  status: 'available',
+                  intent: { family: 'claude', optedIn: true, requested: { mode: 'plan' } },
+                },
+              },
+            ],
+          },
+        };
       },
     },
   }),
   open: [
     agents,
+    chooseRole,
+    selectAgent,
     async (page) => {
-      const ui = within(page);
-      await userEvent.click(
-        await ui.findByRole('button', { name: new RegExp(selectedSessionName) }),
-      );
-      await userEvent.click(await within(document.body).findByText('Catalogue reviewer'));
-      await userEvent.click(await ui.findByRole('button', { name: 'Review changes' }));
+      await userEvent.click(await within(page).findByRole('button', { name: 'Review' }));
     },
   ],
-  settled: '.permissions-stack [role="alert"]',
+  settled: '.permission-review__changes',
 });

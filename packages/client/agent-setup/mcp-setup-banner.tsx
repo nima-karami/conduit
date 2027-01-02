@@ -29,13 +29,12 @@ export function McpSetupBanner({
   ledger?: BannerLedger;
 }) {
   const { settings, update } = useSettings();
-  const suggest = settings.mcpInstallSuggest;
   const dismissed = settings.mcpInstallPromptDismissed;
   const [latched, setLatched] = useState<string | null>(null);
 
   const key = nc ? bannerKey(session.id, nc) : null;
   const otherBannerShowing = !!session.agentScope;
-  const offerInput = { nc, messagingOn, suggest, dismissed, otherBannerShowing };
+  const offerInput = { nc, messagingOn, dismissed, otherBannerShowing };
   const seen = key !== null && ledger.has(key);
   const offer = shouldOfferBanner({ ...offerInput, seen });
   const eligible = shouldOfferBanner({ ...offerInput, seen: false });

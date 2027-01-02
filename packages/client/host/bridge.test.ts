@@ -439,8 +439,8 @@ it('restores browser settings for only the same person, including notification c
     settings: {
       ...bridge.initialSettings,
       themeOptions: { liquid: { colour: 'ember' } },
-      fontUiPinned: true,
-      fontUi: 'chakra',
+      fontMonoPinned: true,
+      fontMono: 'firacode',
       osAttention: true,
     },
   });
@@ -452,7 +452,7 @@ it('restores browser settings for only the same person, including notification c
   const again = install('first');
   expect(bridge.initialSettings).toMatchObject({
     themeOptions: { liquid: { colour: 'ember' } },
-    fontUi: 'chakra',
+    fontMono: 'firacode',
     osAttention: true,
   });
   again();

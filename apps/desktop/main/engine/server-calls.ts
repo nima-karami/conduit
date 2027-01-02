@@ -1,9 +1,4 @@
-import {
-  AGENT_CLIS,
-  type McpInstallRequest,
-  type McpInstallResult,
-  type McpInstallStatus,
-} from '@conduit/workspace/conduit-mcp/install-types';
+import { AGENT_CLIS, type McpInstallStatus } from '@conduit/workspace/conduit-mcp/install-types';
 import {
   APP_HELLO_TIMEOUT_MS,
   type ServerMethod,
@@ -83,16 +78,6 @@ export function installDownStatus(error: unknown): McpInstallStatus {
       user: { state: 'error', path: '', errorCode: error.kind },
       project: null,
     })),
-  };
-}
-
-export function installDownResult(request: McpInstallRequest, error: unknown): McpInstallResult {
-  const status = installDownStatus(error).clis.find((s) => s.cli === request.cli);
-  if (!status) throw error;
-  return {
-    ok: false,
-    status,
-    errorCode: error instanceof ServerCallError ? error.kind : 'disconnected',
   };
 }
 

@@ -96,7 +96,10 @@ async function versions({ app, page }, { version, choose, status, text }) {
     await option.and(page.locator('[aria-checked="true"]')).waitFor({ state: 'visible' });
   }
   await sendUpdate(app, status);
-  await settings.locator('.about').getByText(text, { exact: true }).waitFor({ state: 'visible' });
+  await settings
+    .locator('[data-tab="about"]')
+    .getByText(text, { exact: true })
+    .waitFor({ state: 'visible' });
   if (version)
     await settings.locator('.about__version', { hasText: version }).waitFor({ state: 'visible' });
   // The mark of the choice slides there (packages/client/motion/sliding-fill.ts).
@@ -126,12 +129,15 @@ const SCENES = {
     const settings = await openSettings(page, 'General');
     // Off in the capture profile, on by default.
     const notifications = settings
-      .getByText('OS notifications when a background session finishes')
+      .getByText('Notify me when an agent finishes or needs me')
       .locator('xpath=ancestor::*[.//*[@role="switch"]][1]')
       .getByRole('switch');
     await notifications.click();
     await notifications.and(page.locator('[aria-checked="true"]')).waitFor({ state: 'visible' });
-    const lines = [settings.getByText('Show in menu bar'), settings.getByText(/^Dock bounce/)];
+    const lines = [
+      settings.getByText('Show in menu bar'),
+      settings.getByText('Notify me when an agent finishes or needs me'),
+    ];
     await lines[0].evaluate((node) => node.scrollIntoView({ block: 'center' }));
     for (const line of lines) {
       const box = await line.boundingBox();

@@ -137,7 +137,7 @@ async function phaseFolderRename({ app, page, root, log, shot }) {
   log('folder rename: the open c.ts retargets to dir2 with its buffer ✓');
 
   // The per-path auto-save writer moved with it: an automatic save lands on the new path.
-  await setMode(page, 'afterDelay', 200);
+  await setMode(page, 'afterDelay');
   await page.locator('.viewer__monaco .monaco-editor').first().waitFor({ timeout: 10000 });
   await editAt(page, 1, 1, 'Z');
   await waitFor(() => disk(root, 'dir2/c.ts') === 'ZYone\n', 'auto save to write dir2/c.ts');

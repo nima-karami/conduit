@@ -184,7 +184,7 @@ describe('change-marker tokens', () => {
   }
 
   it('opens the peek without motion where motion is unwelcome', () => {
-    expect(CSS).toMatch(/\[data-motion="off"\]\)\s+\.changepeek\s*\{[^}]*animation:\s*none/);
+    expect(CSS).toMatch(/\[data-motion="off"\]\s+\.changepeek\s*\{[^}]*animation:\s*none/);
   });
 });
 
@@ -241,10 +241,8 @@ describe('coupleThemeDefaults', () => {
   it('applies the new theme to every unpinned axis', () => {
     const patch = coupleThemeDefaults(DEFAULT_SETTINGS, { theme: only.id });
     expect(patch).toMatchObject({
-      fontUi: only.fontUi,
       fontMono: only.fontMono,
       surfaceColor: only.surfaceColor,
-      iconPack: only.iconPack,
     });
   });
 
@@ -252,27 +250,22 @@ describe('coupleThemeDefaults', () => {
     const prev = {
       ...DEFAULT_SETTINGS,
       surfaceColorPinned: true,
-      iconPackPinned: true,
-      fontUiPinned: true,
     };
     const patch = coupleThemeDefaults(prev, { theme: only.id });
     expect(patch.surfaceColor).toBeUndefined();
-    expect(patch.iconPack).toBeUndefined();
-    expect(patch.fontUi).toBeUndefined();
     expect(patch.fontMono).toBe(only.fontMono);
   });
 
   it('pins the axis a control just set', () => {
-    expect(coupleThemeDefaults(DEFAULT_SETTINGS, { iconPack: 'none' }).iconPackPinned).toBe(true);
     expect(
       coupleThemeDefaults(DEFAULT_SETTINGS, { surfaceColor: '#112233' }).surfaceColorPinned,
     ).toBe(true);
   });
 
   it('lets "reset to theme" unpin in the same patch', () => {
-    const prev = { ...DEFAULT_SETTINGS, iconPackPinned: true };
-    const patch = coupleThemeDefaults(prev, { iconPack: 'colored', iconPackPinned: false });
-    expect(patch.iconPackPinned).toBe(false);
+    const prev = { ...DEFAULT_SETTINGS, fontMonoPinned: true };
+    const patch = coupleThemeDefaults(prev, { fontMono: only.fontMono, fontMonoPinned: false });
+    expect(patch.fontMonoPinned).toBe(false);
   });
 });
 

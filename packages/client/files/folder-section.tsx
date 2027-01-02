@@ -32,7 +32,6 @@ import { type Group, useUnfolding } from '../motion/unfolding';
 import { pushToast } from '../overlays/toast-store';
 import type { TreeStore } from '../prewarm/tree-store';
 import type { FolderSectionModel } from '../sessions/session-sections';
-import { useSettings } from '../settings/settings';
 import { rendererPlatform } from '../workbench/platform-words';
 import { type DeleteOutcome, deleteOutcomeAnnouncement } from './delete-confirm';
 import { canUseLocalFileManager, downloadFile } from './download-file';
@@ -198,7 +197,6 @@ export function FolderSection({
   onRenamed,
   recordFsOp,
 }: FolderSectionProps) {
-  const { settings } = useSettings();
   const root = section.path;
   const key = section.key;
   const treeId = `files-tree-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
@@ -1103,12 +1101,7 @@ export function FolderSection({
                         <TreeChevronSpacer />
                       )}
                       {node.kind === 'file' && (
-                        <FileTypeIcon
-                          name={node.name}
-                          pack={settings.iconPack}
-                          size={13}
-                          className="filerow__icon"
-                        />
+                        <FileTypeIcon name={node.name} size={13} className="filerow__icon" />
                       )}
                       <span className="filerow__name">{node.name}</span>
                       {dotKind && (

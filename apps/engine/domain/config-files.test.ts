@@ -16,7 +16,6 @@ afterEach(roots.cleanup);
 
 const agent = { id: 'demo', command: 'demo' };
 const agentText = JSON.stringify([agent]);
-const limitText = JSON.stringify({ version: 1, rules: [] });
 
 describe('checked machine files', () => {
   it.each([
@@ -55,32 +54,6 @@ describe('checked machine files', () => {
         error: () => {},
       }).defs,
     ).toEqual([{ ...agent, label: 'demo', args: [] }]);
-  });
-
-  it.each([
-    ['corrupt', '{', 'JSON'],
-    ['newer', JSON.stringify({ version: 999, rules: [] }), 'newer'],
-    [
-      'invalid',
-      JSON.stringify({ version: 1, rules: [{ id: 'bad-cli', cli: 'invalid' }] }),
-      'bad-cli',
-    ],
-    [
-      'invalid pattern',
-      JSON.stringify({
-        version: 1,
-        rules: [{ id: 'bad-regex', cli: '*', enabled: true, match: '[' }],
-      }),
-      'bad-regex',
-    ],
-  ])('rejects %s limit rules', (_, text, message) => {
-    const files = createConfigFiles(roots.root());
-    expect(files.write('limits', 'absent', text)).toMatchObject({
-      ok: false,
-      error: 'invalid_value',
-      message: expect.stringContaining(message),
-    });
-    expect(files.write('limits', 'absent', limitText)).toMatchObject({ ok: true });
   });
 
   it('preserves the exact previous agent text and refuses an external edit', () => {
@@ -125,21 +98,6 @@ describe('checked machine files', () => {
 });
 
 describe('config file refusal', () => {
-  it('will not downgrade an existing newer limit rules file', () => {
-    const dir = roots.root();
-    const path = join(dir, 'limit-rules.json');
-    const newer = JSON.stringify({ version: 999, rules: [] });
-    writeFileSync(path, newer);
-    const files = createConfigFiles(dir);
-    const base = files.read('limits');
-    if (!base.ok) throw new Error(base.error);
-    expect(files.write('limits', base.rev, limitText)).toEqual({
-      ok: false,
-      error: 'unavailable',
-    });
-    expect(readFileSync(path, 'utf8')).toBe(newer);
-  });
-
   it.each(['constructor', '__proto__', '../elsewhere'])('refuses file name %s', (file) => {
     const files = createConfigFiles(roots.root());
     expect(Reflect.apply(files.read, files, [file])).toEqual({ ok: false, error: 'unavailable' });
@@ -162,12 +120,12 @@ describe('config file refusal', () => {
 
   it('refuses a directory in place of a config file', () => {
     const dir = roots.root();
-    const path = join(dir, 'limit-rules.json');
+    const path = join(dir, 'agents.json');
     mkdirSync(path);
     vi.mocked(openSync).mockClear();
     const files = createConfigFiles(dir);
-    expect(files.read('limits')).toEqual({ ok: false, error: 'unavailable' });
-    expect(files.write('limits', 'absent', limitText)).toEqual({ ok: false, error: 'unavailable' });
+    expect(files.read('agents')).toEqual({ ok: false, error: 'unavailable' });
+    expect(files.write('agents', 'absent', agentText)).toEqual({ ok: false, error: 'unavailable' });
     expect(statSync(path).isDirectory()).toBe(true);
     expect(openSync).not.toHaveBeenCalled();
   });

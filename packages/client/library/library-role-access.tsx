@@ -1,5 +1,7 @@
 import type { Profile } from '@conduit/workspace/conduit-mcp/policy-types';
 import { useId } from 'react';
+import { SelectField } from '../components/select-field';
+import { IconClose } from '../icons';
 import { IconWorking } from '../loading/loading';
 import { pushToast } from '../overlays/toast-store';
 import { collectionFileCount, roleCanRead, setRoleCollection } from './library-browser';
@@ -11,10 +13,12 @@ export function LibraryRoleAccess({
   role,
   onOpenLibrary,
   disabled = false,
+  compact = false,
 }: {
   role: Pick<Profile, 'id' | 'name'>;
   onOpenLibrary?(): void;
   disabled?: boolean;
+  compact?: boolean;
 }) {
   const title = useId();
   const helper = useId();
@@ -23,6 +27,8 @@ export function LibraryRoleAccess({
   const hint = library.available ? S.roleCollectionsHint : S.unavailable;
   const collections = [...(config?.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const loading = !library.notice && library.available && !config && !library.error;
+  const allowed = collections.filter(({ id }) => roleCanRead(config, role.id, id));
+  const available = collections.filter(({ id }) => !roleCanRead(config, role.id, id));
   const status = library.notice || (loading ? S.loading : '');
 
   async function change(id: string, name: string, enabled: boolean) {
@@ -46,9 +52,15 @@ export function LibraryRoleAccess({
   }
 
   return (
-    <section className="library-role-access" aria-labelledby={title} aria-describedby={helper}>
+    <section
+      className={
+        compact ? 'library-role-access library-role-access--compact' : 'library-role-access'
+      }
+      aria-labelledby={title}
+      aria-describedby={helper}
+    >
       <span id={title} className="permissions-drawer__groupname" title={hint}>
-        {S.roleCollectionsTitle}
+        {compact ? 'Library collections' : S.roleCollectionsTitle}
       </span>
       <span id={helper} className="sr-only">
         {hint}
@@ -73,7 +85,44 @@ export function LibraryRoleAccess({
         </div>
       )}
       {config &&
-        (collections.length ? (
+        (compact ? (
+          <>
+            <div className="permission-collection-chips">
+              {allowed.map(({ id, name }) => (
+                <button
+                  key={id}
+                  className="btn permission-collection-chip"
+                  type="button"
+                  aria-label={`Remove ${name} collection`}
+                  disabled={disabled || library.saving}
+                  onClick={() => void change(id, name, false)}
+                >
+                  {name}
+                  <IconClose size={10} />
+                </button>
+              ))}
+              {!allowed.length && <span>None</span>}
+            </div>
+            {available.length > 0 && (
+              <label className="permission-role-line">
+                Add collection
+                <SelectField
+                  ariaLabel="Add collection"
+                  value=""
+                  options={[
+                    { value: '', label: 'Choose…', disabled: true },
+                    ...available.map(({ id, name }) => ({ value: id, label: name })),
+                  ]}
+                  disabled={disabled || library.saving}
+                  onChange={(id) => {
+                    const collection = available.find((item) => item.id === id);
+                    if (collection) void change(collection.id, collection.name, true);
+                  }}
+                />
+              </label>
+            )}
+          </>
+        ) : collections.length ? (
           <div
             className="library-checklist"
             role="group"
@@ -110,7 +159,7 @@ export function LibraryRoleAccess({
             )}
           </>
         ))}
-      <small>{S.guestsNeverRead}</small>
+      {!compact && <small>{S.guestsNeverRead}</small>}
     </section>
   );
 }

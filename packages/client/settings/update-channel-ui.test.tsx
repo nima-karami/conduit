@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AboutInfo, WebviewToHost } from '../../workspace/protocol';
 import type { UpdateStatus } from '../release-notes/update-card';
 import { NetworkStoreContext } from '../shell/seams';
 import { createSignedOutNetwork } from '../shell/signed-out-network';
-import { SettingsProvider } from './settings';
+import { SettingsProvider, useSettings } from './settings';
 import { SettingsPage } from './settings-page';
 
 const bridge = vi.hoisted(() => ({
@@ -18,7 +18,6 @@ vi.mock('../bridge', async (importOriginal) => ({
   isDesktop: true,
   post: (msg: WebviewToHost) => void bridge.posted.push(msg),
   openExternal: bridge.openExternal,
-  readLogTail: () => Promise.resolve({ off: true, tail: '' }),
 }));
 
 beforeAll(() => {
@@ -49,11 +48,19 @@ afterEach(async () => {
 });
 
 const noop = () => {};
-const show = (version: string, status?: Omit<UpdateStatus, 'type'>) =>
+function UseOffLevel() {
+  const { update } = useSettings();
+  useEffect(() => {
+    update({ logging: true, logLevel: 'off' });
+  }, [update]);
+  return null;
+}
+const show = (version: string, status?: Omit<UpdateStatus, 'type'>, offLevel = false) =>
   act(async () =>
     root.render(
       <NetworkStoreContext value={createSignedOutNetwork()}>
         <SettingsProvider>
+          {offLevel && <UseOffLevel />}
           <SettingsPage
             about={{ version } as AboutInfo}
             updateStatus={status && { type: 'updateStatus', ...status }}
@@ -99,9 +106,9 @@ describe('Stable or Preview, in Settings → About', () => {
 
   it('labels the version of an installed Preview, and no other', async () => {
     await show('0.85.0-preview.3');
-    expect(host.querySelector('.about__version')?.textContent).toBe('v0.85.0-preview.3Preview');
+    expect(host.querySelector('.about__version')?.textContent).toBe('0.85.0-preview.3Preview');
     await show('0.85.0');
-    expect(host.querySelector('.about__version')?.textContent).toBe('v0.85.0');
+    expect(host.querySelector('.about__version')?.textContent).toBe('0.85.0');
   });
 
   it('never says up to date while a newer Preview is not ready', async () => {
@@ -130,3 +137,39 @@ describe('Stable or Preview, in Settings → About', () => {
     expect(said()).toMatch(/already has v0\.85\.0-preview\.3/);
   });
 });
+
+it('shows Logs off when logging is enabled with an off level, then saves both values', async () => {
+  await show('0.87.0', undefined, true);
+  const radio = (name: string) =>
+    Array.from(
+      host.querySelectorAll<HTMLButtonElement>('[data-setting="Logs"] [role="radio"]'),
+    ).find((button) => button.textContent === name);
+  expect(radio('Off')?.getAttribute('aria-checked')).toBe('true');
+  await act(async () => radio('Detailed')?.click());
+  expect(radio('Detailed')?.getAttribute('aria-checked')).toBe('true');
+  await vi.waitFor(() => {
+    const post = bridge.posted.findLast((message) => message.type === 'updateSettings');
+    expect(post?.settings).toMatchObject({ logging: true, logLevel: 'debug' });
+  });
+});
+
+it.each([
+  [{ status: 'checking' }, 'Check now'],
+  [{ status: 'up-to-date' }, 'Up to date'],
+  [{ status: 'available' }, 'Update available'],
+  [{ status: 'downloading', percent: 50 }, 'Downloading… 50%'],
+  [{ status: 'ready', version: '0.90.0' }, 'Relaunch'],
+  [{ status: 'unsupported' }, 'Releases'],
+  [{ status: 'error', message: 'Connection failed' }, 'Connection failed'],
+  [{ status: 'refused', version: '0.90.0' }, '0.90.0'],
+] satisfies [Omit<UpdateStatus, 'type'>, string][])(
+  'shows the desktop update status %o',
+  async (status, text) => {
+    await show('0.87.0', status);
+    const updates = host.querySelector('[data-setting="Updates"]');
+    expect(updates?.textContent).toContain(text);
+    expect(updates?.querySelector('.set__desc')?.textContent).toBe(
+      status.status === 'ready' ? 'New version' : undefined,
+    );
+  },
+);

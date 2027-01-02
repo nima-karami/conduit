@@ -3,175 +3,339 @@ import type {
   ProjectSetupRequest,
   ProjectSetupStatus,
 } from '@conduit/workspace/conduit-mcp/setup-types';
-import type { ConfigOp, ConfigResult } from '@conduit/workspace/contracts/machine-config';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AgentSetupGroup } from '../../agent-setup/agent-setup-group';
+import type { ConfigResult } from '@conduit/workspace/contracts/machine-config';
+import type { AutoResumeMode } from '@conduit/workspace/contracts/scheduler';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AgentSetupGroup, RemoteAgentSetup } from '../../agent-setup/agent-setup-group';
 import { AGENT_SETUP_STR } from '../../agent-setup/agent-setup-strings';
 import { McpProjectEntries } from '../../agent-setup/mcp-project-entries';
 import type { useAgentSetup } from '../../agent-setup/use-agent-setup';
-import { callsOn, subscribe } from '../../bridge';
+import { subscribe } from '../../bridge';
 import { ConfirmDialog, type ConfirmState } from '../../components/confirm-dialog';
-import { Toggle } from '../../components/toggle';
+import { Segmented, type SegmentOption } from '../../components/segmented';
+import { IconChevron, IconDoc } from '../../icons';
 import { MCP_STR } from '../../messages/conduit-mcp-strings';
+import { useMarked } from '../../shell/use-marked';
 import { ConflictLine } from '../../source-control/conflict-line';
 import { ConfigFileEditor } from '../config-file-editor';
-import { Section, SetGroup } from '../rows';
-import { useSettings } from '../settings';
+import { ItemRow, Section, SetGroup } from '../rows';
 import { type SettingsTarget, useSettingsTarget } from '../settings-target';
-import { ResumeAfterLimit } from './machine';
-import { ToolsOffHint } from './permissions';
+import { SettingFeedback } from './machine';
+import './agents.css';
 
 type LauncherView = Extract<ConfigResult, { op: 'launchers' }>;
 
 export function useLaunchers(
   send: SettingsTarget['config'],
   machineId: string | null,
-  live: boolean,
   wanted: boolean,
 ) {
   const config = useRef(send);
   config.current = send;
   const [launchers, setLaunchers] = useState<LauncherView>();
-  const [launcherError, setLauncherError] = useState<{ op: ConfigOp; message: string }>();
-  const [busy, setBusy] = useState(false);
-  const [commandLine, setCommandLine] = useState('');
-  const [launcherLabel, setLauncherLabel] = useState('');
-  const mounted = useRef(false);
-  const launcherRequest = useRef(0);
-  const load = useCallback(async (op: ConfigOp) => {
-    const id = ++launcherRequest.current;
-    const reply = await config.current(op);
-    if (!mounted.current || launcherRequest.current !== id) return;
+  const [error, setError] = useState<string>();
+  const request = useRef(0);
+  const reload = useCallback(async () => {
+    const id = ++request.current;
+    const reply = await config.current({ op: 'launchers.get' }, () => request.current === id);
+    if (request.current !== id) return;
     if (reply.ok && reply.result.op === 'launchers') {
       setLaunchers(reply.result);
-      setLauncherError(undefined);
-      if (op.op === 'launchers.add') {
-        setCommandLine('');
-        setLauncherLabel('');
-      }
+      setError(undefined);
     } else {
-      setLauncherError({
-        op,
-        message: reply.ok ? 'The machine returned an unexpected result.' : reply.message,
-      });
+      setError(reply.ok ? 'The machine returned an unexpected result.' : reply.message);
     }
-    setBusy(false);
-  }, []);
-  const launcherBusy = useRef(busy);
-  launcherBusy.current = busy;
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
   }, []);
   useEffect(() => {
     if (!wanted) return;
-    void load({ op: 'launchers.get' });
-    return subscribe((event, from) => {
-      if (
-        event.type === 'config:changed' &&
-        from === machineId &&
-        event.revs.launchers &&
-        !launcherBusy.current
-      ) {
-        void load({ op: 'launchers.get' });
-      }
+    void reload();
+    const off = subscribe((event, from) => {
+      if (event.type === 'config:changed' && from === machineId && event.revs.launchers)
+        void reload();
     });
-  }, [wanted, load, machineId]);
-  function change(op: ConfigOp) {
-    if (!live || busy) return;
-    launcherBusy.current = true;
-    setBusy(true);
-    void load(op);
-  }
-  return {
-    launchers,
-    error: launcherError,
-    busy,
-    change,
-    commandLine,
-    setCommandLine,
-    launcherLabel,
-    setLauncherLabel,
-  };
+    return () => {
+      request.current++;
+      off();
+    };
+  }, [wanted, reload, machineId]);
+  return { launchers, error, reload };
 }
 
-export function Launchers({
-  state,
-  live,
-}: {
-  state: ReturnType<typeof useLaunchers>;
-  live: boolean;
-}) {
-  const {
-    launchers,
-    busy,
-    change: changeLauncher,
-    commandLine,
-    setCommandLine,
-    launcherLabel,
-    setLauncherLabel,
-  } = state;
+function ProjectEntries({ machineId }: { machineId: string | null }) {
+  const { config } = useSettingsTarget();
+  const [projects, setProjects] = useState<ProjectSetupStatus[]>([]);
+  const [dialog, setDialog] = useState<ConfirmState | null>(null);
+  const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
+  const seq = useRef(0);
+  const mounted = useRef(false);
+  const reviewing = useRef(false);
+  const cancelReview = useRef<(() => void) | null>(null);
+  const refresh = useCallback(async () => {
+    const id = ++seq.current;
+    try {
+      const reply = await config({ op: 'projectSetup.get' }, () => id === seq.current);
+      if (id !== seq.current) return;
+      if (reply.ok && reply.result.op === 'projectSetup') {
+        setProjects(reply.result.projects);
+        setReadError('');
+      } else setReadError(reply.ok ? AGENT_SETUP_STR.failed : reply.message);
+    } catch {
+      if (id === seq.current) setReadError(AGENT_SETUP_STR.failed);
+    }
+  }, [config]);
+  useEffect(() => {
+    mounted.current = true;
+    void refresh();
+    const off = subscribe((event, from) => {
+      if (event.type === 'config:changed' && from === machineId && event.revs.setup) void refresh();
+    });
+    return () => {
+      mounted.current = false;
+      cancelReview.current?.();
+      seq.current++;
+      off();
+    };
+  }, [machineId, refresh]);
+
+  const review = async (request: ProjectSetupRequest) => {
+    if (reviewing.current) return null;
+    reviewing.current = true;
+    setError('');
+    try {
+      const reply = await config({ op: 'projectSetup.plan', request });
+      if (!mounted.current) return null;
+      if (!reply.ok || reply.result.op !== 'projectSetupPlan') {
+        setError(reply.ok ? AGENT_SETUP_STR.failed : reply.message);
+        void refresh();
+        return null;
+      }
+      const { id, file } = reply.result.plan;
+      const label = MCP_STR.install.remove;
+      const yes = await new Promise<boolean>((resolve) => {
+        cancelReview.current = () => resolve(false);
+        setDialog({
+          title: label,
+          message: '',
+          files: [{ path: file }],
+          confirmLabel: label,
+          danger: true,
+          focusCancel: true,
+          onConfirm: () => resolve(true),
+          onCancel: () => resolve(false),
+        });
+      });
+      cancelReview.current = null;
+      if (!yes || !mounted.current) return null;
+      const applied = await config({ op: 'projectSetup.apply', planId: id });
+      if (!mounted.current) return null;
+      void refresh();
+      if (!applied.ok || applied.result.op !== 'projectSetupApplied') {
+        setError(applied.ok ? AGENT_SETUP_STR.failed : applied.message);
+        return null;
+      }
+      return applied.result.result;
+    } catch {
+      if (mounted.current) setError(AGENT_SETUP_STR.failed);
+      return null;
+    } finally {
+      reviewing.current = false;
+    }
+  };
   return (
-    <SetGroup title="Launchers">
-      {launchers?.launchers.map(({ id, kind }) => (
-        <Section key={id} title={launchers.agents.find((agent) => agent.id === id)?.label ?? id}>
-          {kind === 'custom' && (
-            <button
-              type="button"
-              className="btn btn--sm"
-              disabled={!live || busy}
-              aria-label={`Remove ${launchers.agents.find((agent) => agent.id === id)?.label ?? id}`}
-              onClick={() => changeLauncher({ op: 'launchers.remove', id })}
-            >
-              Remove
-            </button>
-          )}
-        </Section>
-      ))}
-      <Section title="Add a launcher">
-        <form
-          className="settings-launcher-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            changeLauncher({ op: 'launchers.add', commandLine, label: launcherLabel || null });
-          }}
-        >
-          <input
-            className="settings-machine-input"
-            aria-label="Command"
-            placeholder="Command"
-            disabled={!live || busy}
-            value={commandLine}
-            onChange={(event) => setCommandLine(event.currentTarget.value)}
-          />
-          <input
-            className="settings-machine-input"
-            aria-label="Optional label"
-            placeholder="Label (optional)"
-            disabled={!live || busy}
-            value={launcherLabel}
-            onChange={(event) => setLauncherLabel(event.currentTarget.value)}
-          />
-          <button
-            type="submit"
-            className="btn btn--sm"
-            disabled={!live || busy || !commandLine.trim()}
-          >
-            Add
+    <>
+      {projects.some((project) => project.clis.some((cli) => cli.project.entries.length)) && (
+        <SetGroup title="Project entries">
+          {projects.map((project) => (
+            <McpProjectEntries
+              key={project.path}
+              projectPath={project.path}
+              status={project}
+              onAct={review}
+            />
+          ))}
+        </SetGroup>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {readError && (
+        <div className="settings-machine-state" role="status">
+          <span>{readError}</span>
+          <button type="button" className="btn btn--sm" onClick={() => void refresh()}>
+            {AGENT_SETUP_STR.retry}
           </button>
-          <button
-            type="button"
-            className="btn btn--sm"
-            disabled={!live || busy}
-            onClick={() => changeLauncher({ op: 'launchers.rescan' })}
-          >
-            Rescan
-          </button>
-        </form>
+        </div>
+      )}
+      {dialog && <ConfirmDialog state={dialog} onClose={() => setDialog(null)} />}
+    </>
+  );
+}
+
+const RESUME: SegmentOption<AutoResumeMode>[] = [
+  { id: 'on', label: 'Schedule it' },
+  { id: 'ask', label: 'Ask me' },
+  { id: 'off', label: 'Off' },
+];
+
+function ResumeAfterLimit({ connected }: { connected: boolean }) {
+  const target = useSettingsTarget();
+  const title = 'After a usage limit';
+  const value = target.values.autoResume;
+  return (
+    <SetGroup title="Usage limits">
+      <Section title={title}>
+        <div className="settings-remote-control">
+          <Segmented
+            label={title}
+            size="small"
+            selectOnArrow={false}
+            value={value}
+            disabled={!connected || target.status('autoResume') === 'saving'}
+            options={RESUME}
+            onChange={(next) => target.set('autoResume', next)}
+          />
+          <SettingFeedback
+            field="autoResume"
+            current={RESUME.find((option) => option.id === value)?.label ?? value}
+          />
+        </div>
       </Section>
     </SetGroup>
+  );
+}
+
+type AgentsProps = {
+  focusCli?: AgentCli;
+  onFocusCliSpent(): void;
+  serverConnected: boolean;
+  onDraftDirty(dirty: boolean): void;
+  registerBack?(handler: (() => boolean) | null): void;
+  navigate?(action: () => void): void;
+};
+
+export function LocalAgents({
+  agentSetup,
+  ...props
+}: AgentsProps & { agentSetup: ReturnType<typeof useAgentSetup> }) {
+  return (
+    <AgentsContent {...props}>
+      {(secondary) => (
+        <AgentSetupGroup
+          setup={agentSetup}
+          connected={props.serverConnected}
+          focusCli={props.focusCli}
+          spendFocus={props.onFocusCliSpent}
+          secondary={secondary}
+          registerBack={props.registerBack}
+        />
+      )}
+    </AgentsContent>
+  );
+}
+
+export function RemoteAgents({ machineId, ...props }: AgentsProps & { machineId: string }) {
+  const target = useSettingsTarget();
+  return (
+    <AgentsContent {...props}>
+      {(secondary) => (
+        <RemoteAgentSetup
+          machineId={machineId}
+          config={target.config}
+          connected={props.serverConnected}
+          focusCli={props.focusCli}
+          spendFocus={props.onFocusCliSpent}
+          secondary={secondary}
+          registerBack={props.registerBack}
+        />
+      )}
+    </AgentsContent>
+  );
+}
+
+function AgentsContent({
+  children,
+  serverConnected,
+  onDraftDirty,
+  registerBack,
+  navigate,
+}: AgentsProps & { children(secondary: ReactNode): ReactNode }) {
+  const target = useSettingsTarget();
+  const [editing, setEditing] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const openFile = useRef<HTMLButtonElement>(null);
+  const fileHeading = useRef<HTMLHeadingElement>(null);
+  useMarked(fileHeading, '.settings-page', 'data-agents-file', editing);
+  const leaveFile = useCallback(() => {
+    const close = () => {
+      setEditing(false);
+      requestAnimationFrame(() => openFile.current?.focus());
+    };
+    if (dirty && navigate) navigate(close);
+    else close();
+  }, [dirty, navigate]);
+  const setFileDirty = useCallback(
+    (next: boolean) => {
+      setDirty(next);
+      onDraftDirty(next);
+    },
+    [onDraftDirty],
+  );
+  useLayoutEffect(() => {
+    if (editing) fileHeading.current?.focus();
+  }, [editing]);
+  useEffect(() => {
+    if (!editing || !registerBack) return;
+    registerBack(() => {
+      leaveFile();
+      return true;
+    });
+    return () => registerBack(null);
+  }, [editing, leaveFile, registerBack]);
+  if (editing) {
+    return (
+      <div className="agents-file">
+        <header className="settings__head">
+          <button
+            type="button"
+            className="iconbtn iconbtn--rot"
+            aria-label="Back to Agents"
+            onClick={leaveFile}
+          >
+            <IconChevron size={16} />
+          </button>
+          <h1 ref={fileHeading} tabIndex={-1} className="settings__title">
+            agents.json
+          </h1>
+        </header>
+        <ConfigFileEditor
+          file="agents"
+          target={target}
+          writable={serverConnected}
+          onDirtyChange={setFileDirty}
+        />
+      </div>
+    );
+  }
+  return children(
+    <>
+      {serverConnected && <ProjectEntries machineId={target.machine?.machineId ?? null} />}
+      <ResumeAfterLimit connected={serverConnected} />
+      <div className="agents-edit-file">
+        <ItemRow
+          name="Edit as file"
+          control={
+            <button
+              type="button"
+              className="agents-edit-file__link"
+              ref={openFile}
+              disabled={!serverConnected}
+              onClick={() => setEditing(true)}
+            >
+              <IconDoc size={14} /> agents.json
+            </button>
+          }
+        />
+      </div>
+    </>,
   );
 }
 
@@ -181,183 +345,10 @@ export function LauncherProblem({
   retry,
 }: {
   machine: string | null;
-  error: { op: ConfigOp; message: string };
-  retry(op: ConfigOp): void;
+  error: string;
+  retry(): void;
 }) {
   return (
-    <ConflictLine
-      machine={machine}
-      state={{
-        kind:
-          error.op.op === 'launchers.get' || error.op.op === 'launchers.rescan'
-            ? 'unread'
-            : 'unsaved',
-        message: error.message,
-        onTryAgain: () => retry(error.op),
-      }}
-    />
-  );
-}
-
-/** One answer for several places on a page that each hold something unsaved. */
-export function useDraftParts(onDirty: (dirty: boolean) => void) {
-  const dirty = useRef(new Set<number>());
-  return useMemo(
-    () =>
-      [0, 1, 2].map((part) => (next: boolean) => {
-        if (next) dirty.current.add(part);
-        else dirty.current.delete(part);
-        onDirty(dirty.current.size > 0);
-      }),
-    [onDirty],
-  );
-}
-
-export function ProjectEntries({ machineId }: { machineId: string | null }) {
-  const [projects, setProjects] = useState<ProjectSetupStatus[]>([]);
-  const [dialog, setDialog] = useState<ConfirmState | null>(null);
-  const [error, setError] = useState('');
-  const seq = useRef(0);
-  const config = useCallback(async (op: ConfigOp) => callsOn(machineId).config(op), [machineId]);
-  const refresh = useCallback(async () => {
-    const id = ++seq.current;
-    try {
-      const reply = await config({ op: 'projectSetup.get' });
-      if (id === seq.current)
-        setProjects(reply.ok && reply.result.op === 'projectSetup' ? reply.result.projects : []);
-    } catch {
-      if (id === seq.current) setError(AGENT_SETUP_STR.failed);
-    }
-  }, [config]);
-  useEffect(() => {
-    void refresh();
-    const off = subscribe((event, from) => {
-      if (event.type === 'config:changed' && from === machineId && event.revs.setup) void refresh();
-    });
-    return () => {
-      seq.current++;
-      off();
-    };
-  }, [machineId, refresh]);
-
-  const review = async (request: ProjectSetupRequest) => {
-    setError('');
-    try {
-      const reply = await config({ op: 'projectSetup.plan', request });
-      if (!reply.ok || reply.result.op !== 'projectSetupPlan') {
-        setError(reply.ok ? AGENT_SETUP_STR.failed : reply.message);
-        void refresh();
-        return null;
-      }
-      const { id, file, permission } = reply.result.plan;
-      const remove = request.action === 'remove';
-      const label = remove ? MCP_STR.install.remove : MCP_STR.install.installProject;
-      const yes = await new Promise<boolean>((resolve) =>
-        setDialog({
-          title: label,
-          message: '',
-          files: [
-            { path: file },
-            ...(permission ? [{ lead: AGENT_SETUP_STR.allows, path: permission.path }] : []),
-            ...(permission?.backupPath
-              ? [{ lead: AGENT_SETUP_STR.backupLead, path: permission.backupPath }]
-              : []),
-          ],
-          confirmLabel: label,
-          danger: remove,
-          focusCancel: true,
-          onConfirm: () => resolve(true),
-          onCancel: () => resolve(false),
-        }),
-      );
-      if (!yes) return null;
-      const applied = await config({ op: 'projectSetup.apply', planId: id });
-      void refresh();
-      if (!applied.ok || applied.result.op !== 'projectSetupApplied') {
-        setError(applied.ok ? AGENT_SETUP_STR.failed : applied.message);
-        return null;
-      }
-      const result = applied.result.result;
-      if (result.ok && result.permissionErrorCode && permission)
-        setError(MCP_STR.install.actionFailed(permission.path, result.permissionErrorCode));
-      return result;
-    } catch {
-      setError(AGENT_SETUP_STR.failed);
-      return null;
-    }
-  };
-  return (
-    <>
-      {projects.map((project) => (
-        <section key={project.path} className="setgroup" aria-label={project.path}>
-          <div className="setgroup__body">
-            <McpProjectEntries projectPath={project.path} status={project} onAct={review} />
-          </div>
-        </section>
-      ))}
-      {error && <p role="alert">{error}</p>}
-      {dialog && <ConfirmDialog state={dialog} onClose={() => setDialog(null)} />}
-    </>
-  );
-}
-
-/** This computer's page: what starts an agent here, and whether it can reach Conduit. */
-export function LocalAgents({
-  agentSetup,
-  focusCli,
-  onFocusCliSpent,
-  serverConnected,
-  onDraftDirty,
-}: {
-  agentSetup: ReturnType<typeof useAgentSetup>;
-  focusCli?: AgentCli;
-  onFocusCliSpent(): void;
-  serverConnected: boolean;
-  onDraftDirty(dirty: boolean): void;
-}) {
-  const target = useSettingsTarget();
-  const launcherState = useLaunchers(target.config, null, true, true);
-  const [agentsDirty, limitsDirty] = useDraftParts(onDraftDirty);
-  return (
-    <div className="settings-machine-page">
-      <ToolsOffHint serverConnected={serverConnected} />
-      <AgentSetupGroup
-        setup={agentSetup}
-        connected={serverConnected}
-        focusCli={focusCli}
-        spendFocus={onFocusCliSpent}
-      />
-      {serverConnected && <ProjectEntries machineId={null} />}
-      <ConfigFileEditor file="agents" target={target} onDirtyChange={agentsDirty} />
-      <Launchers state={launcherState} live />
-      {launcherState.error && (
-        <LauncherProblem machine={null} error={launcherState.error} retry={launcherState.change} />
-      )}
-      <ConfigFileEditor file="limits" target={target} onDirtyChange={limitsDirty} />
-      <ResumeAfterLimit serverConnected={serverConnected} />
-      <SetupSuggestions />
-    </div>
-  );
-}
-
-export function SetupSuggestions() {
-  const { settings, update } = useSettings();
-  const S = MCP_STR.install;
-  return (
-    <SetGroup title={S.suggestTitle}>
-      <Section title={S.suggestToggle} hint={S.suggestDesc}>
-        <Toggle
-          value={settings.mcpInstallSuggest}
-          // Turning suggestions back on forgets every "Don't suggest again" (spec §3.6).
-          onChange={(v) =>
-            update(
-              v
-                ? { mcpInstallSuggest: true, mcpInstallPromptDismissed: {} }
-                : { mcpInstallSuggest: false },
-            )
-          }
-        />
-      </Section>
-    </SetGroup>
+    <ConflictLine machine={machine} state={{ kind: 'unread', message: error, onTryAgain: retry }} />
   );
 }

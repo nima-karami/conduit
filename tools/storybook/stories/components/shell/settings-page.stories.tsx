@@ -8,6 +8,7 @@ import { createBrowserNotifications } from '../../../../../packages/client/host/
 import { SettingsPage } from '../../../../../packages/client/settings/settings-page';
 import { NetworkStoreContext } from '../../../../../packages/client/shell/seams';
 import { createSignedOutNetwork } from '../../../../../packages/client/shell/signed-out-network';
+import { severalAgentsStatus } from '../../../fixtures/agents';
 import { demoAgents, stateMessage } from '../../../fixtures/base';
 import { mcpBridge } from '../../../fixtures/screens-settings';
 import { shellChangelog } from '../../../fixtures/shell';
@@ -166,37 +167,43 @@ export const MessagingOffline: Story = {
   },
 };
 export const Library: Story = { args: { initialTab: 'library' } };
-const launcherHost = (launchers: 'answer' | 'fail'): StoryHostSpec => ({
+const agentsHost = (projects: 'answer' | 'fail'): StoryHostSpec => ({
   bridge: {
+    ...mcpBridge,
+    mcpSetup: {
+      status: async () => severalAgentsStatus,
+      plan: async () => ({
+        id: 'empty-plan',
+        home: severalAgentsStatus.home,
+        entries: [],
+        permissions: [],
+      }),
+      apply: async () => [],
+    },
     config: async (op) => {
+      if (op.op === 'projectSetup.get') {
+        return projects === 'answer'
+          ? { ok: true, result: { op: 'projectSetup', rev: 'projects-1', projects: [] } }
+          : { ok: false, error: 'unavailable', message: 'The project entries could not be read.' };
+      }
       if (op.op === 'file.get')
         return { ok: true, result: { op: 'file', file: op.file, rev: 'agents-1', text: '[]' } };
-      if (op.op === 'launchers.get' && launchers === 'answer')
-        return {
-          ok: true,
-          result: {
-            op: 'launchers',
-            rev: 'launchers-1',
-            launchers: [{ id: 'cli:claude', kind: 'cli', uses: 0 }],
-            agents: [{ id: 'cli:claude', label: 'Claude Code' }],
-          },
-        };
-      return { ok: false, error: 'unavailable', message: 'The launchers could not be read.' };
+      return { ok: false, error: 'unavailable', message: 'Configuration unavailable.' };
     },
   },
 });
 export const Agents: Story = {
   args: { initialTab: 'agents' },
-  parameters: { host: launcherHost('answer') },
+  parameters: { host: agentsHost('answer') },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText('Claude Code')).toBeVisible();
-    await expect(canvas.getByText('Launchers')).toBeVisible();
+    await expect(await canvas.findByText('Claude Code', { exact: true })).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'agents.json' })).toBeVisible();
   },
 };
-export const AgentsLaunchersFailed: Story = {
+export const AgentsProjectsFailed: Story = {
   args: { initialTab: 'agents' },
-  parameters: { host: launcherHost('fail') },
+  parameters: { host: agentsHost('fail') },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText('The launchers could not be read.')).toBeVisible();
+    await expect(await canvas.findByText('The project entries could not be read.')).toBeVisible();
   },
 };

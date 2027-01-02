@@ -4,11 +4,17 @@ import { DEFAULT_SETTINGS } from '../../../packages/workspace/settings';
 import { DEFAULT_GLOBALS, globalsFromUrl, settingsFor } from './globals';
 
 describe('story globals', () => {
-  it('choosing a theme brings its fonts, icons and code surface', () => {
+  it('choosing a theme brings its default monospace font and code surface', () => {
     expect(settingsFor({ ...DEFAULT_GLOBALS, theme: 'liquid-night' })).toEqual({
       ...DEFAULT_SETTINGS,
       ...coupleThemeDefaults(DEFAULT_SETTINGS, { theme: 'liquid-night' }),
+      animations: true,
     });
+  });
+
+  it('can turn off all animation for a story', () => {
+    const globals = globalsFromUrl('?globals=animations:off');
+    expect(settingsFor(globals).animations).toBe(false);
   });
 
   it('an unknown value in the link falls back to the default', () => {

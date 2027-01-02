@@ -43,11 +43,11 @@ type ServedReply =
 export interface LaunchersPort {
   list(): { launchers: LauncherDTO[]; agents: { id: string; label: string }[] };
   rescan(): void;
+  removeCustom(id: unknown): boolean;
   addCustom(
     commandLine: unknown,
     label: unknown,
   ): { ok: true; id: string } | { ok: false; error: string };
-  removeCustom(id: unknown): boolean;
 }
 
 export interface SetupPort {
@@ -66,7 +66,7 @@ export interface SessionRulesPort {
   saveAssignment: PolicyService['saveAssignment'];
 }
 
-type PreparedProject = Pick<ProjectSetupPlan, 'file' | 'permission'> & {
+type PreparedProject = Pick<ProjectSetupPlan, 'file'> & {
   apply(): ProjectSetupResult | 'stale';
 };
 export interface ConfigDeps {
@@ -80,7 +80,7 @@ export interface ConfigDeps {
   settings: Pick<ServerSettingsStore, 'remoteView' | 'setChecked'>;
   files: ConfigFiles;
   reloadAgents(): void;
-  launchers: LaunchersPort;
+  launchers: Pick<LaunchersPort, 'list' | 'addCustom'>;
   setup: SetupPort;
   rules: SessionRulesPort;
   policy: PolicyPort;
@@ -92,7 +92,6 @@ export interface ConfigDeps {
 
 const FILE_NAMES: Record<ConfigFile, string> = {
   agents: 'agents.json',
-  limits: 'limit-rules.json',
 };
 const MESSAGES: Record<ConfigError, string> = {
   stale: 'Configuration changed on this machine.',
@@ -194,6 +193,7 @@ export function createConfigService(d: ConfigDeps) {
       rev,
       policy: {
         ...view,
+        batchEdits: true,
         // These two say which file failed and why, and the notice of the old rules is this machine's own.
         saveError: view.saveError && (view.readOnly ? NOT_READABLE : NOT_SAVED),
         backupWarning: view.backupWarning && NOT_SAVED,
@@ -207,7 +207,6 @@ export function createConfigService(d: ConfigDeps) {
       case 'settings':
         return settings();
       case 'agents':
-      case 'limits':
         return readFile(area);
       case 'launchers':
         return launchers();
@@ -298,15 +297,11 @@ export function createConfigService(d: ConfigDeps) {
         }
         if (result.rev !== op.baseRev) {
           saved(op.file, FILE_NAMES[op.file]);
-          if (op.file === 'agents') d.reloadAgents();
+          d.reloadAgents();
         }
         return readFile(op.file);
       }
       case 'launchers.get':
-        return launchers();
-      case 'launchers.rescan':
-        d.launchers.rescan();
-        saved('launchers', 'launchers');
         return launchers();
       case 'launchers.add': {
         const result = d.launchers.addCustom(op.commandLine, op.label);
@@ -314,10 +309,6 @@ export function createConfigService(d: ConfigDeps) {
         saved('launchers', 'launchers');
         return launchers();
       }
-      case 'launchers.remove':
-        if (!d.launchers.removeCustom(op.id)) return configFailure('not_found');
-        saved('launchers', 'launchers');
-        return launchers();
       case 'projectSetup.get':
       case 'projectSetup.plan':
       case 'projectSetup.apply': {
@@ -342,8 +333,8 @@ export function createConfigService(d: ConfigDeps) {
             homesRev: revision([...homes].sort()),
             prepared,
           });
-          const { file, permission } = prepared;
-          return ok({ op: 'projectSetupPlan', plan: { id, request, file, permission } });
+          const { file } = prepared;
+          return ok({ op: 'projectSetupPlan', plan: { id, request, file } });
         }
         const plan = projectPlans.get(op.planId);
         if (!plan || plan.owner !== by.id) return configFailure('not_found');
@@ -414,6 +405,30 @@ export function createConfigService(d: ConfigDeps) {
         );
         if (open.length !== 0) return configFailure('needs_confirmation', { consequences: open });
         return policyAfter(current.rev, d.policy.save(op.edit, review.nativeReview));
+      }
+      case 'policy.batch.review': {
+        const review = d.policy.reviewBatch(op.edits);
+        if (!review.ok) return configFailure(policyError(review.error));
+        const { ok: _, ...details } = review;
+        return ok({ op: 'policyBatchReview', requestId: op.requestId, ...details });
+      }
+      case 'policy.batch.save': {
+        const before = policy();
+        const result = d.policy.saveBatch(op.edits, op.editToken, op.digest, op.confirmed);
+        if (!result.ok) {
+          const error = policyError(result.error);
+          if (error === 'stale') return configFailure(error, { current: before });
+          return configFailure(
+            error,
+            result.consequences ? { consequences: result.consequences } : undefined,
+          );
+        }
+        const after = policy();
+        if (before.policy.editToken !== after.policy.editToken) {
+          saved('policy', 'policy');
+          changed('sessionRules');
+        }
+        return ok(after);
       }
       case 'policy.retry': {
         const current = policy();

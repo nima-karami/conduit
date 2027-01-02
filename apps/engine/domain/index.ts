@@ -979,7 +979,6 @@ export function createDomain(deps: DomainDeps): Domain {
     },
     onChange: () => {
       log.info('scheduler', 'limit rules reloaded');
-      deps.onConfigChanged?.('limits');
     },
     log: schedulerLog,
   });
@@ -2677,6 +2676,10 @@ export function createDomain(deps: DomainDeps): Domain {
 
   const domain: DomainPort = {
     contextRolePath: roleBriefs.pathForContext,
+    sessionPolicyGeneration(id) {
+      const session = mgr.get(id);
+      return !session || closing.has(id) ? null : lastGenerationOf(session);
+    },
     codexPosture: {
       link: (id, ids, threadId) => codexWatch.linkPosture(id, ids, threadId),
       get: (id, ids) => codexWatch.getPosture(id, ids),

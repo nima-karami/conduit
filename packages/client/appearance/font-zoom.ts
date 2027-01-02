@@ -1,3 +1,6 @@
+import { editorComboFromEvent } from '../editor/editor-combo';
+import { effectiveCombo, isMac, type KeyEvt, SHORTCUT_ACTIONS } from '../shortcuts';
+
 // Per-surface font zoom (terminal + editor). The interface font-size setting
 // (--font-scale) scales UI chrome; this is the separate Ctrl/Cmd +/-/0 zoom of the
 // terminal (xterm) and code editor (Monaco) CONTENT, sized in JS rather than CSS.
@@ -10,23 +13,34 @@ export const DEFAULT_SURFACE_FONT = 13;
 export const clampSurfaceFont = (n: number): number =>
   Math.min(MAX_SURFACE_FONT, Math.max(MIN_SURFACE_FONT, Math.round(n)));
 
-interface ZoomKey {
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  key: string;
-}
-
-/**
- * Resolve a Ctrl/Cmd +/-/0 zoom gesture to the next surface font size, or null when
- * the event is not a zoom gesture. `+`/`=` grow, `-`/`_` shrink (one step each),
- * `0` resets to the default. Alt is excluded so it never collides with other combos.
- */
-export function fontZoomTarget(current: number, e: ZoomKey): number | null {
-  const mod = e.metaKey || e.ctrlKey;
-  if (!mod || e.altKey) return null;
-  if (e.key === '+' || e.key === '=') return clampSurfaceFont(current + 1);
-  if (e.key === '-' || e.key === '_') return clampSurfaceFont(current - 1);
-  if (e.key === '0') return DEFAULT_SURFACE_FONT;
+export function fontZoomTarget(
+  current: number,
+  event: KeyEvt,
+  shortcuts: Record<string, string>,
+): number | null {
+  const key = event.key === '+' ? '=' : event.key === '_' ? '-' : event.key;
+  const chord = editorComboFromEvent(
+    {
+      key,
+      keyCode: event.keyCode,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+    },
+    isMac,
+  );
+  const matches = (id: string, alias?: string) => {
+    const action = SHORTCUT_ACTIONS.find((candidate) => candidate.id === id);
+    return (
+      action !== undefined &&
+      chord !== null &&
+      (chord === effectiveCombo(action, shortcuts) ||
+        (shortcuts[id] === undefined && chord === alias))
+    );
+  };
+  if (matches('editorZoomIn', 'Mod+Shift+=')) return clampSurfaceFont(current + 1);
+  if (matches('editorZoomOut', 'Mod+Shift+-')) return clampSurfaceFont(current - 1);
+  if (matches('editorZoomReset')) return DEFAULT_SURFACE_FONT;
   return null;
 }

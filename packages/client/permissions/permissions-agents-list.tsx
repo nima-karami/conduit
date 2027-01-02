@@ -6,6 +6,7 @@ import type {
 import { type KeyboardEvent, useRef } from 'react';
 
 import { SelectField } from '../components/select-field';
+import { IconChevron } from '../icons';
 import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useSlidingFill } from '../motion/sliding-fill';
 
@@ -25,6 +26,7 @@ export interface AgentRow {
   key: string;
   title: string;
   subtitle: string;
+  program?: string;
   profile: Profile | undefined;
   changes: number;
 }
@@ -33,6 +35,7 @@ export interface PermissionsAgentsListProps {
   rows: readonly AgentRow[];
   machineName?: string;
   showControllers?: boolean;
+  settingsPage?: boolean;
   sessionRulesWritable?: boolean;
   profiles: readonly Profile[];
   selectedKey: string | null;
@@ -54,6 +57,7 @@ function AgentTable({
   onRoleChange,
   showControllers,
   sessionRulesWritable,
+  compact = false,
 }: Pick<
   PermissionsAgentsListProps,
   | 'rows'
@@ -64,23 +68,37 @@ function AgentTable({
   | 'onRoleChange'
   | 'showControllers'
   | 'sessionRulesWritable'
->) {
+> & { compact?: boolean }) {
   const onKeyDown = (event: KeyboardEvent, row: AgentRow) => {
     if (event.target !== event.currentTarget) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     onSelect(row);
   };
+  const hasProgram = rows.some((row) => row.program !== undefined);
   const roleOptions = profiles.map(({ id, name }) => ({ value: id, label: name }));
   return (
-    <table className="permissions-agents-list__table">
-      <thead>
-        <tr>
-          <th scope="col">{STR.columns.agent}</th>
-          <th scope="col">{STR.columns.role}</th>
-          <th scope="col">{STR.columns.changes}</th>
-        </tr>
-      </thead>
+    <table
+      className={
+        compact
+          ? 'permissions-agents-list__table permissions-agents-list__table--controllers'
+          : 'permissions-agents-list__table'
+      }
+    >
+      {!compact && (
+        <thead>
+          <tr>
+            <th scope="col">{STR.columns.agent}</th>
+            {hasProgram && (
+              <th scope="col" className="permissions-agents-list__program">
+                Program
+              </th>
+            )}
+            <th scope="col">{STR.columns.role}</th>
+            <th scope="col">{STR.columns.changes}</th>
+          </tr>
+        </thead>
+      )}
       <tbody>
         {rows.map((row) => {
           const editable = showControllers || row.point.kind !== 'peer';
@@ -95,10 +113,13 @@ function AgentTable({
             >
               <th scope="row">
                 <span className="permissions-agents-list__title">{row.title}</span>
-                {row.subtitle && (
+                {row.subtitle && !compact && (
                   <span className="permissions-agents-list__subtitle">{row.subtitle}</span>
                 )}
               </th>
+              {hasProgram && (
+                <td className="permissions-agents-list__program">{row.program ?? '—'}</td>
+              )}
               {/* The pick is its own act: neither the field nor its menu selects the row. */}
               <td onClick={(event) => event.stopPropagation()}>
                 <SelectField
@@ -113,11 +134,13 @@ function AgentTable({
                   onChange={(id) => onRoleChange(row, id as ProfileId)}
                 />
               </td>
-              <td>
-                <span className="permissions-agents-list__chip" data-changes={row.changes > 0}>
-                  {STR.changes(row.changes)}
-                </span>
-              </td>
+              {!compact && (
+                <td>
+                  <span className="permissions-agents-list__chip" data-changes={row.changes > 0}>
+                    {STR.changes(row.changes)}
+                  </span>
+                </td>
+              )}
             </tr>
           );
         })}
@@ -133,6 +156,7 @@ export function PermissionsAgentsList({
   readOnly,
   machineName,
   showControllers,
+  settingsPage = false,
   sessionRulesWritable,
   newAgentRole,
   onNewAgentRole,
@@ -143,7 +167,10 @@ export function PermissionsAgentsList({
   useSlidingFill(listRef, '.permissions-agents-list__row[aria-current="true"]');
   const agents = rows.filter((row) => row.point.kind === 'session');
   const defaults = rows.filter(
-    (row) => row.point.kind !== 'session' && (!showControllers || row.point.kind !== 'peer'),
+    (row) =>
+      row.point.kind !== 'session' &&
+      (!settingsPage || row.point.kind !== 'default') &&
+      (!showControllers || row.point.kind !== 'peer'),
   );
   const controllers = rows.filter((row) => row.point.kind === 'peer');
   const table = {
@@ -163,7 +190,7 @@ export function PermissionsAgentsList({
       : STR.title;
   return (
     <section ref={listRef} className="permissions-agents-list" aria-label={title}>
-      <h3>{title}</h3>
+      <h3 className={settingsPage ? 'sr-only' : undefined}>{title}</h3>
       <div className="permissions-agents-list__new">
         <span aria-hidden="true">{STR.newAgentsStartWith}</span>
         <SelectField
@@ -177,11 +204,21 @@ export function PermissionsAgentsList({
       {agents.length === 0 ? <p>{STR.empty}</p> : <AgentTable rows={agents} {...table} />}
       {defaults.length > 0 && (
         <details className="permissions-agents-list__defaults">
-          <summary>{STR.defaultsByType}</summary>
+          <summary>
+            <IconChevron size={12} />
+            {STR.defaultsByType}
+          </summary>
           <AgentTable rows={defaults} {...table} />
         </details>
       )}
-      {showControllers &&
+      {settingsPage && showControllers && controllers.length > 0 && (
+        <section className="permissions-agents-list__controller">
+          <h3>Agents from other machines</h3>
+          <AgentTable rows={controllers} {...table} compact />
+        </section>
+      )}
+      {!settingsPage &&
+        showControllers &&
         controllers.map((controller) => (
           <section className="permissions-agents-list__controller" key={controller.key}>
             <h3>{STR.controllerAgents(controller.title, machineName ?? 'this machine')}</h3>

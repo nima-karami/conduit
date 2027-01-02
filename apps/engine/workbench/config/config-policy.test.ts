@@ -65,6 +65,7 @@ function setup({ running = true, policyText = null as string | null } = {}) {
       writeArgs() {},
     },
     hasSession: () => true,
+    sessionPolicyGeneration: () => 0,
     peerKnown: () => null,
     grantBindingsCurrent: () => true,
     now: () => Date.parse(created),
@@ -81,6 +82,7 @@ function setup({ running = true, policyText = null as string | null } = {}) {
   const agents = [{ sessionId: 's', launchedCli: 'codex' as const }];
   const policy = createPolicyPort({
     service,
+    validateBatchEntry: () => true,
     sessions: () => agents,
     running: () => (running ? agents : []),
     recheck,
@@ -129,6 +131,7 @@ function setup({ running = true, policyText = null as string | null } = {}) {
     told,
     audit,
     recheck,
+    files,
     fill: () => (full = true),
   };
 }
@@ -165,6 +168,7 @@ const role: Profile = { ...BUILT_IN_PROFILES[1], id: 'p-role', name: 'Role', bui
 it('reads the policy, and saves an edit for the machine to follow', () => {
   const t = setup();
   const before = t.read();
+  expect(before.policy.batchEdits).toBe(true);
   expect(before.policy.profiles.map(({ id }) => id)).toEqual(['observer', 'worker', 'lead']);
   const after = t.read(t.set(lead));
   expect(after.rev).not.toBe(before.rev);
@@ -443,4 +447,72 @@ it('keeps the notice about the old rules on this machine', () => {
     policy: { ...view.policy, migration: { summary: [], onScreenOnly: [] } as never },
   });
   expect(t.read().policy.migration).toBeNull();
+});
+
+it('saves a role, launcher assignment and session assignment in one remote write', () => {
+  const t = setup();
+  const write = vi.spyOn(t.files.policy, 'writeSync');
+  const before = t.read();
+  const edits = [
+    { kind: 'profile', profile: role },
+    {
+      kind: 'assignment',
+      point: { kind: 'cli', cli: 'codex' },
+      assignment: rule({ profileId: role.id }),
+    },
+    {
+      kind: 'assignment',
+      point: { kind: 'session', sessionId: 's' },
+      assignment: rule({ profileId: role.id }),
+    },
+  ] as const;
+  const reply = t.run({ op: 'policy.batch.review', requestId: 'review-1', edits: [...edits] });
+  expect(reply).toMatchObject({ ok: true, result: { op: 'policyBatchReview' } });
+  if (!reply.ok || reply.result.op !== 'policyBatchReview') return;
+  expect(write).not.toHaveBeenCalled();
+  const { editToken, digest, consequences } = reply.result;
+  const after = t.read(
+    t.run({
+      op: 'policy.batch.save',
+      requestId: 'save-1',
+      edits: [...edits],
+      editToken,
+      digest,
+      confirmed: consequences,
+    }),
+  );
+  expect(write).toHaveBeenCalledOnce();
+  expect(after.policy.editToken).not.toBe(before.policy.editToken);
+  expect(after.policy.assignments).toHaveLength(2);
+});
+
+it.each([
+  ['access loss', observer, 'agents_lose_access'],
+  ['native launch', byDefault(rule({ applyNative: true })), 'native_launch'],
+] as const)('refuses unconfirmed %s without changing the file', (_, edit, consequence) => {
+  const t = setup();
+  const before = t.saved();
+  const edits = [edit];
+  const reply = t.run({ op: 'policy.batch.review', requestId: 'review-1', edits });
+  expect(reply).toMatchObject({
+    ok: true,
+    result: { op: 'policyBatchReview', consequences: expect.arrayContaining([consequence]) },
+  });
+  if (!reply.ok || reply.result.op !== 'policyBatchReview') return;
+  const { editToken, digest } = reply.result;
+  expect(
+    t.run({
+      op: 'policy.batch.save',
+      requestId: 'save-1',
+      edits,
+      editToken,
+      digest,
+      confirmed: [],
+    }),
+  ).toMatchObject({
+    ok: false,
+    error: 'needs_confirmation',
+    consequences: expect.arrayContaining([consequence]),
+  });
+  expect(t.saved()).toBe(before);
 });

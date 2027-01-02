@@ -119,7 +119,7 @@ const mediaBlock = (query: string) => {
 };
 
 it('keeps the editor group counts out of the list media rules', () => {
-  const editor = readFileSync('packages/client/permissions/permissions-profile-editor.tsx', 'utf8');
+  const editor = readFileSync('packages/client/permissions/role-page.tsx', 'utf8');
   expect(editor).not.toContain('permissions-role-list__');
   expect(editor).toContain('permissions-editor__counts');
   expect(mediaBlock('max-width: 1099px')).not.toContain('permissions-editor__counts');
@@ -130,9 +130,11 @@ it('drops the group summary columns below 1100px so the list needs no horizontal
   const { host } = await mount();
   const groupCells = host.querySelectorAll('.permissions-role-list__group');
   expect(groupCells).toHaveLength((BUILT_IN_PROFILES.length + 2) * TOOL_GROUPS.length);
-  expect(mediaBlock('max-width: 1099px')).toMatch(
-    /\.permissions-role-list__group\s*\{\s*display: none;/,
-  );
+  const pageCss = readFileSync('packages/client/permissions/settings-permissions.css', 'utf8');
+  const hide = /\.permissions-role-list__group\s*\{\s*display: none;/g;
+  const narrow = pageCss.match(/@media \(max-width: 1099px\) \{([\s\S]*?)^\}/m)?.[1];
+  expect(narrow).toMatch(hide);
+  expect(pageCss.match(hide)).toHaveLength(1);
 });
 
 it('is a plain table whose rows are focusable and select on Space', async () => {

@@ -91,7 +91,6 @@ const SENT_BY: { readonly [T in WebviewToHost['type']]: 'app' | 'person' | 'here
   'mcp:codexPostureQuery': 'person',
   'mcp:saveAssignment': 'person',
   'mcp:saveProfile': 'person',
-  'mcp:deleteProfile': 'person',
   'mcp:reviewLocalPolicy': 'person',
   'mcp:policyRetry': 'person',
   'mcp:acknowledgeMigration': 'person',

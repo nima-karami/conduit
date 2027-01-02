@@ -40,7 +40,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -126,7 +126,7 @@ it('does not move what no person pressed', async () => {
 });
 
 it('does not move where motion is off', async () => {
-  setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+  setMotionSettings({ animations: false });
   await press('a');
   expect(document.querySelectorAll('li')).toHaveLength(2);
   expect(styled()).toBe(0);

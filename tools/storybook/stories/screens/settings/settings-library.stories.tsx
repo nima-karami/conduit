@@ -1,5 +1,5 @@
 import type { Meta } from '@storybook/react-vite';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 import { App } from '../../../../../packages/client/app';
 import {
   catalogueLibrary,
@@ -41,4 +41,19 @@ export const PreviewOpen = screenStory('settings-library/preview-open', {
     },
   ],
   settled: '[data-tree-row$="/review.md"]',
+});
+
+export const Pattern = screenStory('settings-library/pattern', {
+  host: populated,
+  open: [
+    library,
+    async (page) => {
+      const ui = within(page);
+      await userEvent.click(await ui.findByRole('button', { name: 'Add a pattern…' }));
+      const pattern = await ui.findByRole('textbox', { name: /Exclude patterns/ });
+      await userEvent.type(pattern, '*.tmp');
+      await expect(pattern).toHaveValue('*.tmp');
+    },
+  ],
+  settled: '.library-excludes textarea:focus',
 });

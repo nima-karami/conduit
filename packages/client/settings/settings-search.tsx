@@ -1,12 +1,20 @@
-import { type KeyboardEvent, useCallback, useId, useState } from 'react';
+import { type KeyboardEvent, useCallback, useId, useRef, useState } from 'react';
 import { IconClose, IconSearch } from '../icons';
-import { type SearchEnv, type SearchHit, searchSettings } from './search-index';
+import { SettingLabel } from './rows';
+import { type SearchEnv, type SearchHit, type SettingsRows, searchSettings } from './search-index';
+import { MachineIdentityContext, useMachineIdentity } from './sections/machine';
+import { SettingControl } from './setting-groups';
+import { useSettingsTarget } from './settings-target';
 
-export function useSettingsSearch(env: SearchEnv, choose: (hit: SearchHit) => void) {
+export function useSettingsSearch(
+  env: SearchEnv,
+  choose: (hit: SearchHit) => void,
+  registered?: SettingsRows,
+) {
   const [query, type] = useState('');
   const [active, setActive] = useState(0);
   const id = useId();
-  const groups = searchSettings(query, env);
+  const groups = searchSettings(query, env, registered);
   const hits = groups.flatMap((group) => group.hits);
   const at = Math.min(active, hits.length - 1);
   const setQuery = useCallback((next: string) => {
@@ -48,16 +56,19 @@ const optionId = (search: SettingsSearch, index: number) => `${search.listId}-${
 
 export function SettingsSearchField({ search }: { search: SettingsSearch }) {
   const listed = search.hits.length > 0;
+  const field = useRef<HTMLInputElement>(null);
   return (
     <div className="settings-search">
       <IconSearch size={14} />
       <input
+        ref={field}
         type="text"
         role="combobox"
         aria-label="Search settings"
         aria-expanded={listed}
         aria-controls={listed ? search.listId : undefined}
         aria-autocomplete="list"
+        aria-haspopup="grid"
         aria-activedescendant={listed ? optionId(search, search.active) : undefined}
         placeholder="Search"
         value={search.query}
@@ -70,7 +81,10 @@ export function SettingsSearchField({ search }: { search: SettingsSearch }) {
           className="iconbtn settings-search__clear"
           aria-label="Clear"
           title="Clear"
-          onClick={() => search.setQuery('')}
+          onClick={() => {
+            search.setQuery('');
+            field.current?.focus();
+          }}
         >
           <IconClose size={13} />
         </button>
@@ -92,7 +106,38 @@ function Marked({ text, query }: { text: string; query: string }) {
   );
 }
 
-export function SettingsSearchResults({ search }: { search: SettingsSearch }) {
+export function SettingsSearchResults({
+  search,
+  serverConnected = true,
+}: {
+  search: SettingsSearch;
+  serverConnected?: boolean;
+}) {
+  if (search.hits.some((hit) => hit.page === 'machine' && hit.control)) {
+    return <MachineSearchResults search={search} serverConnected={serverConnected} />;
+  }
+  return <SearchResults search={search} />;
+}
+
+function MachineSearchResults({
+  search,
+  serverConnected,
+}: {
+  search: SettingsSearch;
+  serverConnected: boolean;
+}) {
+  const { machine, state } = useSettingsTarget();
+  const identity = useMachineIdentity(machine ? state.kind === 'ready' : serverConnected);
+  return (
+    <MachineIdentityContext value={identity}>
+      <SearchResults search={search} />
+      {identity.feedback}
+      {identity.dialog}
+    </MachineIdentityContext>
+  );
+}
+
+function SearchResults({ search }: { search: SettingsSearch }) {
   if (!search.searching) return null;
   let index = 0;
   return (
@@ -100,15 +145,14 @@ export function SettingsSearchResults({ search }: { search: SettingsSearch }) {
       {search.hits.length > 0 && (
         <div
           id={search.listId}
-          role="listbox"
+          role="grid"
           aria-label="Search results"
           className="settings-results"
         >
           {search.groups.map((group) => (
-            // biome-ignore lint/a11y/useSemanticElements: a listbox groups its options by role
             <div
-              key={group.heading}
-              role="group"
+              key={group.hits[0].page}
+              role="rowgroup"
               aria-labelledby={`${search.listId}-${group.hits[0].page}`}
               className="setgroup"
             >
@@ -118,29 +162,54 @@ export function SettingsSearchResults({ search }: { search: SettingsSearch }) {
               {group.hits.map((hit) => {
                 const own = index++;
                 return (
-                  <button
-                    key={`${hit.page}:${hit.name}`}
+                  <div
+                    key={`${hit.name}-${own}`}
                     id={optionId(search, own)}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
+                    role="row"
                     aria-selected={own === search.active}
-                    className="settings-results__hit"
-                    onMouseDown={(event) => event.preventDefault()}
+                    className="settings-results__row"
                     onPointerMove={() => search.setActive(own)}
-                    onClick={() => search.pick(hit)}
                   >
-                    <Marked text={hit.name} query={search.query} />
-                  </button>
+                    <div role="gridcell">
+                      {hit.control ? (
+                        <div className="settings-results__live">
+                          <SettingLabel.Provider
+                            value={(title) => <Marked text={title} query={search.query} />}
+                          >
+                            <SettingControl row={hit.control} />
+                          </SettingLabel.Provider>
+                          <button
+                            type="button"
+                            className="iconbtn settings-results__open"
+                            aria-label={`Open ${hit.name} in ${group.heading}`}
+                            title={`Open ${group.heading}`}
+                            onClick={() => search.pick(hit)}
+                          >
+                            <IconSearch size={13} />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="settings-results__hit"
+                          onClick={() => search.pick(hit)}
+                        >
+                          <Marked text={hit.name} query={search.query} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 );
               })}
             </div>
           ))}
         </div>
       )}
-      <p className="settools__hint" role="status">
-        {search.hits.length ? '' : 'Nothing matches'}
-      </p>
+      {!search.hits.length && (
+        <p className="settools__hint" role="status">
+          No settings found
+        </p>
+      )}
     </>
   );
 }

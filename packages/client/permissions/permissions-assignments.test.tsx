@@ -13,7 +13,7 @@ import type {
 import type { Session } from '../../workspace/types';
 import type { BackHandler } from '../agent-setup/mcp-section';
 import type { ConduitMcpApi, PolicySaveResult } from '../messages/use-conduit-mcp';
-import { type AgentStage, PermissionsAssignments } from './permissions-assignments';
+import { type AgentStage, inheritedAt, PermissionsAssignments } from './permissions-assignments';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -676,4 +676,24 @@ it.each([
   await click(m.host, 'Confirm and save');
   expect(m.host.querySelector('[role="alert"]')?.textContent ?? null).toBe(message);
   expect(button(m.host, 'Confirm and save')?.disabled).toBe(false);
+});
+
+it('uses the staged program default when an agent inherits or resets its rule', () => {
+  const policy = policyWith(
+    [
+      {
+        point: { kind: 'default' },
+        assignment: { profileId: 'worker', exceptions: [], onScreenOnly: false },
+      },
+      {
+        point: { kind: 'cli', cli: 'claude' },
+        assignment: { profileId: 'lead', exceptions: [], onScreenOnly: false },
+      },
+    ],
+    ['s1'],
+  );
+  policy.sessions.s1 = { ...policy.sessions.s1, launchedCli: 'claude' };
+  expect(inheritedAt(policy, { kind: 'session', sessionId: 's1' })).toMatchObject({
+    profileId: 'lead',
+  });
 });

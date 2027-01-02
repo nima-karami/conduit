@@ -35,7 +35,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   vi.unstubAllGlobals();
 });
 const mount = () => act(async () => root.render(<MotionStage />));
@@ -65,11 +65,11 @@ it('stops when the person turns motion off, and starts again when they turn it o
   await act(async () => whenIdle());
   await vi.waitFor(() => expect(startMotion).toHaveBeenCalledOnce());
   await act(async () => {
-    setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+    setMotionSettings({ animations: false });
   });
   await vi.waitFor(() => expect(stopMotion).toHaveBeenCalledOnce());
   await act(async () => {
-    setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+    setMotionSettings({ animations: true });
   });
   await vi.waitFor(() => expect(startMotion).toHaveBeenCalledTimes(2));
 });

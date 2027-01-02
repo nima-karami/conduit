@@ -88,7 +88,7 @@ afterEach(() => {
 });
 
 const asks = (reduceMotion: boolean) =>
-  setMotionSettings({ animationsEnabled: true, reduceMotion });
+  setMotionSettings({ animations: reduceMotion ? false : null });
 const mount = (reduceMotion = false) => {
   asks(reduceMotion);
   return mountScene(parent, 'liquid-night', { options: { colour: 'violet' } });

@@ -78,8 +78,8 @@ describe('CLI-entry migration (D2b)', () => {
     expect(read()).toEqual(entry);
   });
 
-  it('refuses a malformed install request', () => {
+  it('refuses a malformed setup request before creating a plan', () => {
     const { install } = setup((home) => ({ old: liveShim(home, 'app'), entry: undefined }));
-    expect(() => install.act({ cli: 'nope', scope: 'user', action: 'install' })).toThrow();
+    expect(() => install.setup.plan({ cli: 'nope', action: 'setup' })).toThrow();
   });
 });

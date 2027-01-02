@@ -7,8 +7,6 @@ import {
   CONFIG_FILE_MAX_BYTES,
   type ConfigFile,
 } from '@conduit/workspace/contracts/machine-config';
-import { judgePersistedVersion } from '@conduit/workspace/contracts/session-identity';
-import { compileLimitRules, parseLimitRulesFile } from '@conduit/workspace/limit-rules';
 
 export interface ConfigFiles {
   read(
@@ -24,7 +22,7 @@ export interface ConfigFiles {
     | { ok: false; error: 'invalid_value'; message: string };
 }
 
-const NAMES = { agents: 'agents.json', limits: 'limit-rules.json' } as const;
+const NAME = 'agents.json';
 const revOf = (text: string): string => createHash('sha256').update(text).digest('hex');
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -59,66 +57,27 @@ function readConfig(path: string): ReturnType<ConfigFiles['read']> {
   }
 }
 
-function isNewerLimitRules(text: string): boolean {
-  try {
-    const doc: unknown = JSON.parse(text);
-    return (
-      typeof doc === 'object' &&
-      doc !== null &&
-      'version' in doc &&
-      judgePersistedVersion('limit-rules.json', doc.version) === 'newer'
-    );
-  } catch {
-    // The checked editor can repair malformed JSON that was read successfully.
-    return false;
-  }
-}
-
-function checkLimitRules(text: string): string | null {
-  let parsed: ReturnType<typeof parseLimitRulesFile>;
-  try {
-    parsed = parseLimitRulesFile(text);
-  } catch (error) {
-    return error instanceof SyntaxError
-      ? 'limit-rules.json is not valid JSON'
-      : error instanceof Error
-        ? error.message
-        : 'Cannot read limit-rules.json';
-  }
-  if (parsed.version === 'newer') return 'limit-rules.json is from a newer version';
-  const invalid = parsed.invalid[0] ?? compileLimitRules(parsed.rules).invalid[0];
-  return invalid ? `${invalid.id}: ${invalid.error}` : null;
-}
-
 export function createConfigFiles(userData: string): ConfigFiles {
   return {
     read(file) {
-      if (!Object.hasOwn(NAMES, file)) return { ok: false, error: 'unavailable' };
-      return readConfig(join(userData, NAMES[file]));
+      if (file !== 'agents') return { ok: false, error: 'unavailable' };
+      return readConfig(join(userData, NAME));
     },
     write(file, baseRev, text) {
-      if (!Object.hasOwn(NAMES, file)) return { ok: false, error: 'unavailable' };
+      if (file !== 'agents') return { ok: false, error: 'unavailable' };
       if (Buffer.byteLength(text) > CONFIG_FILE_MAX_BYTES) return { ok: false, error: 'too_large' };
-      const path = join(userData, NAMES[file]);
+      const path = join(userData, NAME);
       const previous = readConfig(path);
       if (!previous.ok) return previous;
-      if (file === 'limits' && previous.rev !== 'absent' && isNewerLimitRules(previous.text)) {
-        return { ok: false, error: 'unavailable' };
-      }
       if (baseRev !== previous.rev) return { ok: false, error: 'stale' };
 
-      if (file === 'agents') {
-        const checked = checkAgentsText(text);
-        if (!checked.ok) return { ok: false, error: 'invalid_value', message: checked.message };
-      } else {
-        const message = checkLimitRules(text);
-        if (message) return { ok: false, error: 'invalid_value', message };
-      }
+      const checked = checkAgentsText(text);
+      if (!checked.ok) return { ok: false, error: 'invalid_value', message: checked.message };
 
       const rev = revOf(text);
       if (rev === previous.rev) return { ok: true, rev };
       try {
-        if (file === 'agents' && previous.rev !== 'absent') {
+        if (previous.rev !== 'absent') {
           atomicWriteFileSync(join(userData, 'agents.previous.json'), previous.text, undefined, {
             mode: 0o600,
           });

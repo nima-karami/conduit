@@ -48,14 +48,10 @@ runScenario('settings-quit-flush', async ({ app, page, log }) => {
 
   await openAccountSettings(page);
   await page.locator('.settings__navitem', { hasText: 'Shortcuts' }).click();
-  await page.getByRole('button', { name: `Record shortcut for ${DEF}`, exact: true }).click();
+  const binding = page.getByRole('button', { name: `Record shortcut for ${DEF}`, exact: true });
+  await binding.click();
   await page.keyboard.press('Alt+D');
-  await page
-    .locator('.shortcuts__row', {
-      has: page.locator('.shortcuts__desc', { hasText: new RegExp(`^${DEF}`) }),
-    })
-    .locator('.shortcuts__keys kbd', { hasText: 'Alt + D' })
-    .waitFor({ timeout: 5000 });
+  await binding.and(page.locator('[aria-description="Alt + D"]')).waitFor({ timeout: 5000 });
   await page.keyboard.press('Escape');
   assert(
     !onDisk()?.goToDefinition,

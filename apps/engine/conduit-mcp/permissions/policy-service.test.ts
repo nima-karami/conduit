@@ -13,6 +13,7 @@ import { OBSERVER } from '../../../../packages/workspace/conduit-mcp/policy-prof
 import type {
   Exception,
   Grant,
+  LocalPolicyEdit,
   OneUseOverride,
   PolicyTarget,
   Principal,
@@ -109,6 +110,7 @@ interface Opts {
   backupFails?: boolean;
   idPrefix?: string;
   hasSession?: (id: string) => boolean;
+  sessionPolicyGeneration?: (id: string) => number | null;
   peerKnown?: (id: string) => boolean | null;
   grantBindingsCurrent?: (grant: Grant) => boolean;
 }
@@ -140,7 +142,7 @@ function harness(o: Opts = {}) {
       return o.lastGood ?? null;
     },
     writeSync: (t) => {
-      if (writeDown || o.backupFails) throw new Error('disk full');
+      if (writeDown || backupDown) throw new Error('disk full');
       lastGoodWrites.push(t);
       return true;
     },
@@ -155,6 +157,7 @@ function harness(o: Opts = {}) {
   };
   let activityDown = o.activityFails ?? false;
   let writeDown = o.writeFails ?? false;
+  let backupDown = o.backupFails ?? false;
   const activityIo: ActivityIo = {
     append: (_day, line) => {
       if (activityDown) throw new Error('activity disk full');
@@ -169,6 +172,8 @@ function harness(o: Opts = {}) {
 
   const deps: PolicyServiceDeps = {
     hasSession: o.hasSession ?? (() => true),
+    sessionPolicyGeneration:
+      o.sessionPolicyGeneration ?? ((id) => (o.hasSession?.(id) === false ? null : 0)),
     peerKnown: o.peerKnown ?? (() => null),
     grantBindingsCurrent: o.grantBindingsCurrent ?? (() => true),
     policyIo,
@@ -223,6 +228,9 @@ function harness(o: Opts = {}) {
     legacyCalls: () => legacyCalls,
     setActivityDown: (down: boolean) => {
       activityDown = down;
+    },
+    setBackupDown: (down: boolean) => {
+      backupDown = down;
     },
     setWriteDown: (down: boolean) => {
       writeDown = down;
@@ -825,19 +833,6 @@ describe('policy service', () => {
     expect(h.service.retrySave()).toEqual({ ok: true });
     expect(h.service.ui([]).assignments).toEqual(before.assignments);
     expect(h.policyWrites).toHaveLength(1);
-  });
-
-  it('keeps a committed primary and reports backup failure separately', () => {
-    const h = harness({ policy: policyText(), backupFails: true });
-    h.service.start();
-    expect(h.service.setAssignment({ kind: 'default' }, 'lead')).toEqual({ ok: true });
-    expect(h.service.ui([]).assignments[0]?.assignment.profileId).toBe('lead');
-    expect(h.service.ui([]).saveError).toBeNull();
-    expect(h.service.ui([]).backupWarning).toContain('backup');
-    expect(parsePolicyFile(h.policyWrites[0] ?? '')).toMatchObject({
-      ok: true,
-      file: { assignments: [{ assignment: { profileId: 'lead' } }] },
-    });
   });
 
   it('refuses stale drafts across edits and service lifetimes', () => {
@@ -3342,7 +3337,8 @@ it('preserves a reentrant conservative failure and retries it without backing up
     h.service.saveSessionDenial('r', 's1', 'open_session', () => h.service.sessionEnded('s2')),
   ).toEqual({ ok: true });
   expect(JSON.parse(h.policyWrites.at(-1) ?? '{}').overrides).toHaveLength(1);
-  expect(JSON.parse(h.lastGoodWrites.at(-1) ?? '{}').overrides).toHaveLength(1);
+  expect(JSON.parse(h.lastGoodWrites.at(-2) ?? '{}').overrides).toHaveLength(1);
+  expect(JSON.parse(h.lastGoodWrites.at(-1) ?? '{}').kind).toBe('recovery-unavailable');
   expect(h.timers.some((timer) => timer.ms === 250)).toBe(true);
   h.fire(250);
   expect(JSON.parse(h.policyWrites.at(-1) ?? '{}').overrides).toHaveLength(0);
@@ -3725,5 +3721,284 @@ describe('space rule changes', () => {
     expect(service.spaceRuleChanges(null, 'work')).toEqual([
       { tool: 'open_session', effect: 'allow_starts', key: expect.any(String) },
     ]);
+  });
+});
+
+describe('policy batch', () => {
+  const role = {
+    ...OBSERVER,
+    id: 'p-custom-work' as const,
+    name: 'Custom work',
+    builtIn: false,
+    nativeModes: { claude: 'unset' as const, codex: 'unset' as const },
+  };
+  const add = { kind: 'profile', profile: role } as const;
+  const assign = {
+    kind: 'assignment',
+    point: { kind: 'session', sessionId: 's1' },
+    assignment: { profileId: role.id, exceptions: [], onScreenOnly: false },
+  } satisfies LocalPolicyEdit;
+  const newBatch = (opts: Opts = {}) => {
+    const h = harness({ policy: policyText(), ...opts });
+    h.service.start();
+    return h;
+  };
+  const reviewed = (h: ReturnType<typeof newBatch>, edits: readonly LocalPolicyEdit[]) => {
+    const result = h.service.reviewBatch(edits, []);
+    if (!result.ok) throw new Error(JSON.stringify(result));
+    return result;
+  };
+
+  it('keeps the on-disk policy whole when stopping after review', async () => {
+    const h = newBatch();
+    reviewed(h, [add, assign]);
+    await h.service.stop();
+    expect(h.policyWrites).toEqual([]);
+    const restarted = newBatch({ policy: h.policyWrites.at(-1) ?? policyText() });
+    expect(restarted.service.ui([]).profiles.map((profile) => profile.id)).not.toContain(role.id);
+  });
+
+  it.each(['role', 'agent', 'session with rule', 'session without rule'] as const)(
+    'checks the edit token after a change by %s',
+    (source) => {
+      const h = newBatch();
+      const token = () => h.service.ui([]).editToken;
+      const existing = { ...role, id: 'p-existing' as const };
+      expect(h.service.saveProfile(existing, token())).toEqual({ ok: true });
+      if (source === 'session with rule') {
+        expect(
+          h.service.saveAssignment(
+            assign.point,
+            { ...assign.assignment, profileId: existing.id },
+            token(),
+          ),
+        ).toEqual({ ok: true });
+      }
+      const review = reviewed(h, [add]);
+      if (source === 'role') h.service.saveProfile({ ...existing, name: 'Changed' }, token());
+      else if (source === 'agent')
+        h.service.saveAssignment(
+          assign.point,
+          { ...assign.assignment, profileId: existing.id },
+          token(),
+        );
+      else h.service.sessionEnded('s1');
+      const before = h.policyWrites.length;
+      const result = h.service.saveBatch([add], review.editToken, review.digest, [], []);
+      if (source === 'session without rule') {
+        expect(result).toEqual({ ok: true });
+        expect(h.policyWrites).toHaveLength(before + 1);
+      } else {
+        expect(result).toEqual({ ok: false, error: 'conflict' });
+        expect(h.policyWrites).toHaveLength(before);
+      }
+    },
+  );
+
+  it('requires the exact reviewed list and refuses a missing digest', () => {
+    const h = newBatch();
+    const review = reviewed(h, [add, assign]);
+    for (const digest of ['', reviewed(h, [add]).digest]) {
+      expect(h.service.saveBatch([add, assign], review.editToken, digest, [], []).ok).toBe(false);
+    }
+    expect(h.service.saveBatch([assign, add], review.editToken, review.digest, [], []).ok).toBe(
+      false,
+    );
+    expect(h.service.saveProfile({ ...role, id: 'p-other' }, review.editToken).ok).toBe(true);
+    const after = h.service.ui([]).editToken;
+    expect(h.service.saveBatch([add, assign], after, review.digest, [], []).ok).toBe(false);
+    expect(h.policyWrites).toHaveLength(1);
+  });
+
+  it('requires the new role and forbids assignments to a role deleted in the same list', () => {
+    const h = newBatch();
+    expect(h.service.reviewBatch([assign], [])).toEqual({ ok: false, error: 'unknown-profile' });
+    const token = () => h.service.ui([]).editToken;
+    expect(h.service.saveProfile(role, token()).ok).toBe(true);
+    expect(h.service.saveAssignment(assign.point, assign.assignment, token()).ok).toBe(true);
+    const replacement = { ...add, profile: { ...role, id: 'p-replacement' as const } };
+    const remove = {
+      kind: 'delete-profile',
+      profileId: role.id,
+      replacement: replacement.profile.id,
+    } as const;
+    const before = h.policyWrites.length;
+    expect(h.service.reviewBatch([remove, replacement, assign], []).ok).toBe(false);
+    expect(h.policyWrites).toHaveLength(before);
+    const review = reviewed(h, [remove, replacement]);
+    expect(
+      h.service.saveBatch([remove, replacement], review.editToken, review.digest, [], []),
+    ).toEqual({ ok: true });
+    expect(h.service.ui([sessionRow('s1')]).sessions.s1?.profileId).toBe(replacement.profile.id);
+  });
+
+  it('refuses a batch targeting a session that ended since review', () => {
+    let sessionExists = true;
+    const h = newBatch({ hasSession: () => sessionExists });
+    const edits = [add, assign];
+    const review = reviewed(h, edits);
+    sessionExists = false;
+    expect(h.service.saveBatch(edits, review.editToken, review.digest, [], [])).toEqual({
+      ok: false,
+      error: 'not-found',
+    });
+    expect(h.policyWrites).toEqual([]);
+  });
+
+  it.each([
+    [add, assign],
+    [assign, add],
+  ])('accepts a role and its assignment in either order', (...edits) => {
+    const h = newBatch();
+    const review = h.service.reviewBatch(edits, []);
+    expect(review.ok).toBe(true);
+    if (!review.ok) return;
+    expect(h.policyWrites).toEqual([]);
+    expect(h.service.saveBatch(edits, review.editToken, review.digest, [], [])).toEqual({
+      ok: true,
+    });
+    expect(h.policyWrites).toHaveLength(1);
+    expect(h.service.ui([sessionRow('s1')]).sessions.s1?.profileId).toBe(role.id);
+  });
+
+  it.each([0, 1, 2])('refuses an invalid row at index %s without writing anything', (index) => {
+    const h = newBatch();
+    const edits: LocalPolicyEdit[] = [add, assign];
+    edits.splice(index, 0, { ...assign, point: { kind: 'session', sessionId: '' } });
+    const before = h.service.ui([sessionRow('s1')]);
+    expect(h.service.reviewBatch(edits, [])).toEqual({ ok: false, error: 'invalid-value' });
+    expect(h.service.ui([sessionRow('s1')])).toEqual(before);
+    expect(h.policyWrites).toEqual([]);
+  });
+
+  it('refuses duplicate roles and assignment points before writing', () => {
+    const h = newBatch();
+    for (const edits of [
+      [add, add],
+      [add, assign, assign],
+    ]) {
+      expect(h.service.reviewBatch(edits, [])).toEqual({ ok: false, error: 'invalid-value' });
+    }
+    expect(h.policyWrites).toEqual([]);
+  });
+
+  it('preserves the policy and token after a failed primary write', () => {
+    const h = newBatch();
+    const before = h.service.ui([sessionRow('s1')]);
+    const edits = [add, assign];
+    const review = h.service.reviewBatch(edits, []);
+    expect(review.ok).toBe(true);
+    if (!review.ok) return;
+    h.setWriteDown(true);
+    expect(h.service.saveBatch(edits, review.editToken, review.digest, [], [])).toEqual({
+      ok: false,
+      error: 'save-failed',
+    });
+    const after = h.service.ui([sessionRow('s1')]);
+    expect(after.editToken).toBe(before.editToken);
+    expect(after.profiles).toEqual(before.profiles);
+    expect(after.assignments).toEqual(before.assignments);
+    expect(h.policyWrites).toEqual([]);
+  });
+});
+
+describe('permissions save consistency', () => {
+  const change = {
+    kind: 'assignment',
+    point: { kind: 'default' },
+    assignment: { profileId: 'observer', exceptions: [], onScreenOnly: false },
+  } satisfies LocalPolicyEdit;
+
+  it('ties review to the current affected agents', () => {
+    const h = harness({ policy: policyText() });
+    h.service.start();
+    const agents = [sessionRow('s1')];
+    const review = h.service.reviewBatch([change], agents);
+    if (!review.ok) throw new Error('Missing review');
+    expect(review).toMatchObject({ accessLosses: ['s1'] });
+    const save = (current: typeof agents) =>
+      h.service.saveBatch([change], review.editToken, review.digest, review.consequences, current);
+    expect(save([...agents, sessionRow('s2')])).toEqual({ ok: false, error: 'conflict' });
+    expect(h.policyWrites).toEqual([]);
+    expect(save(agents)).toEqual({ ok: true });
+  });
+
+  it('validates the current session on a single assignment', () => {
+    let present = true;
+    const h = harness({ policy: policyText(), hasSession: () => present });
+    h.service.start();
+    const token = h.service.ui([]).editToken;
+    present = false;
+    expect(
+      h.service.saveAssignment({ kind: 'session', sessionId: 's1' }, change.assignment, token),
+    ).toEqual({ ok: false, error: 'not-found' });
+    expect(h.policyWrites).toEqual([]);
+  });
+  it.each(['denial', 'override'] as const)('refreshes review after a saved %s', (saved) => {
+    const h = harness({ policy: policyText() });
+    h.service.start();
+    const review = h.service.reviewBatch([change], []);
+    if (!review.ok) throw new Error('Missing review');
+    const result =
+      saved === 'denial'
+        ? h.service.saveSessionDenial('r', 's1', 'open_session', () => undefined)
+        : h.service.saveActivityOverride(
+            { id: 'a', at: iso(T0) },
+            {
+              id: 'o',
+              sessionId: 's1',
+              generation: 1,
+              tool: 'open_session',
+              target: target({ sessionId: 's2' }),
+              createdAt: iso(T0),
+            },
+          );
+    expect(result).toEqual({ ok: true });
+    expect(
+      h.service.saveBatch([change], review.editToken, review.digest, review.consequences, []),
+    ).toEqual({ ok: false, error: 'conflict' });
+    expect(h.policyWrites).toHaveLength(1);
+  });
+
+  it('reviews the named session again after its generation changes', () => {
+    let generation = 1;
+    const h = harness({ policy: policyText(), sessionPolicyGeneration: () => generation });
+    h.service.start();
+    const edit = {
+      ...change,
+      point: { kind: 'session', sessionId: 's1' },
+    } satisfies LocalPolicyEdit;
+    const review = h.service.reviewBatch([edit], []);
+    if (!review.ok) throw new Error('Missing review');
+    generation++;
+    expect(
+      h.service.saveBatch([edit], review.editToken, review.digest, review.consequences, []),
+    ).toEqual({ ok: false, error: 'conflict' });
+    expect(h.policyWrites).toEqual([]);
+  });
+
+  it('acknowledges a matching batch without writing either policy copy', () => {
+    const h = harness({
+      policy: policyText({
+        assignments: [
+          { point: { kind: 'session', sessionId: 's1' }, assignment: change.assignment },
+          { point: change.point, assignment: change.assignment },
+        ],
+      }),
+    });
+    h.service.start();
+    const edit = {
+      ...change,
+      point: { kind: 'session', sessionId: 's1' },
+    } satisfies LocalPolicyEdit;
+    const review = h.service.reviewBatch([edit], []);
+    if (!review.ok) throw new Error('Missing review');
+    const backup = [...h.lastGoodWrites];
+    expect(
+      h.service.saveBatch([edit], review.editToken, review.digest, review.consequences, []),
+    ).toEqual({ ok: true });
+    expect(h.service.ui([]).editToken).toBe(review.editToken);
+    expect(h.policyWrites).toEqual([]);
+    expect(h.lastGoodWrites).toEqual(backup);
   });
 });

@@ -98,7 +98,7 @@ export const withNavigation: Decorator = (Story) => (
 type Calls = ReturnType<typeof createRemoteCalls>;
 
 /** For a story's `beforeEach`: what each machine answers. The rest answers as if it were off. */
-const withMachines = (answers: () => (machine: string | null) => Partial<Calls>) => () => {
+export const withMachines = (answers: () => (machine: string | null) => Partial<Calls>) => () => {
   const offline = createRemoteCalls(() => Promise.reject(new ChannelClosed('machine_offline')));
   const on = answers();
   return installTransport({

@@ -1,6 +1,6 @@
 // Node-free: the renderer imports these. See spec 2026-11-14-policy-and-permissions §4.
 
-import type { NativeModes } from '../contracts/native-launch';
+import type { NativeModes, NativeSelection } from '../contracts/native-launch';
 import type { GrantChoice } from './grant-store';
 import type { Capabilities, RemotePrincipal } from './remote-principal';
 import type {
@@ -229,6 +229,7 @@ export interface MigrationSummaryRow {
 
 // see plan C8
 export interface PolicyUiState {
+  batchEdits?: true;
   migration?: {
     migratedFrom: 'v0.64';
     offeredSessionIds: string[];
@@ -265,6 +266,33 @@ export type LocalPolicyEdit =
   | { kind: 'assignment'; point: AssignmentPoint; assignment: Assignment | null }
   | { kind: 'profile'; profile: Profile }
   | { kind: 'delete-profile'; profileId: ProfileId; replacement: ProfileId };
+export const POLICY_BATCH_MAX_EDITS = 100;
+export type PolicyConsequence = 'agents_lose_access' | 'native_launch';
+export interface PolicyBatchProjection {
+  profiles: Profile[];
+  assignments: Array<{ point: AssignmentPoint; assignment: Assignment }>;
+}
+export type PolicyBatchReview =
+  | {
+      ok: true;
+      editToken: string;
+      digest: string;
+      consequences: PolicyConsequence[];
+      accessLosses: string[];
+      nativeChanges: Array<{
+        sessionId: string;
+        before: NativeSelection;
+        after: NativeSelection;
+        generation?: number;
+      }>;
+      before: PolicyBatchProjection;
+      after: PolicyBatchProjection;
+      comparison: ReplayResult;
+    }
+  | { ok: false; error: PolicyEditError };
+export type PolicyBatchSaveResult =
+  | { ok: true }
+  | { ok: false; error: PolicyEditError; consequences?: PolicyConsequence[] };
 export interface ProfileReviewDisplay {
   before: Profile | null;
   after: Profile;

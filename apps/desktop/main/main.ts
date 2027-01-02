@@ -16,7 +16,6 @@ import { CURRENT_SHIM_GENERATION, prepareRuntime } from '@conduit/runtime/runtim
 import { sessionTreeParent } from '@conduit/workspace/agent-tree';
 import { atomicWriteFile, atomicWriteFileSync } from '@conduit/workspace/atomic-write';
 import { SHIM_LEAF } from '@conduit/workspace/conduit-mcp/install-entries';
-import { coerceInstallRequest } from '@conduit/workspace/conduit-mcp/install-types';
 import { toolError } from '@conduit/workspace/conduit-mcp/types';
 import { readBlob } from '@conduit/workspace/config';
 import { HC_PINNED_VERSION } from '@conduit/workspace/contracts/hc';
@@ -147,7 +146,6 @@ import {
 import { runtimeLayout } from './engine/runtime-layout';
 import {
   createServerCalls,
-  installDownResult,
   installDownStatus,
   serverDownReply,
   waitForServerSnapshot,
@@ -2835,7 +2833,6 @@ app.whenReady().then(() => {
         case 'mcp:reviewLocalPolicy':
         case 'mcp:saveAssignment':
         case 'mcp:saveProfile':
-        case 'mcp:deleteProfile':
         case 'mcp:policyRetry':
         case 'mcp:acknowledgeMigration':
         case 'mcp:markRead':
@@ -3198,21 +3195,6 @@ app.whenReady().then(() => {
     callServer('mcp.setupPlan', { request }),
   );
   ipcMain.handle('mcpSetup:apply', (_e, id: unknown) => callServer('mcp.setupApply', { id }));
-  ipcMain.handle('mcpInstall:act', async (_e, v: unknown) => {
-    const req = coerceInstallRequest(v);
-    if (!req) throw new Error('invalid mcpInstall request');
-    const r = await callServer('mcp.installAct', { request: req }).catch((err: unknown) =>
-      installDownResult(req, err),
-    );
-    if (r.ok && r.permissionErrorCode) {
-      log.warn('mcp-install', 'permission rule not written', {
-        cli: req.cli,
-        code: r.permissionErrorCode,
-      });
-    }
-    return r;
-  });
-
   // Diagnostics bundle (Slice B): assemble a version/OS header + the already-redacted
   // recent log tail into a file under the logs dir, then reveal it. The header carries only
   // explicit version facts — never a process.env dump. Best-effort; returns null on failure.

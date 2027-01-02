@@ -22,9 +22,11 @@ import {
   type MachineSessionRules,
   machineActivity,
   machineMcpApi,
+  machinePolicy,
 } from '../agent-setup/machine-mcp-api';
 import { callsOn, personAsks, subscribe } from '../bridge';
 import { ConfirmDialog, type ConfirmState } from '../components/confirm-dialog';
+import { readWithRecovery } from '../host/read-recovery';
 import { type ConduitMcpApi, useConduitMcp } from '../messages/use-conduit-mcp';
 import { useLastRead, useNativeRead } from './last-read';
 import { useSettings } from './settings';
@@ -34,6 +36,8 @@ export interface MachineRef {
   machineId: string;
   name: string;
   state: MachineState;
+  remoteAccess?: boolean;
+  version?: string;
 }
 
 export type TargetState =
@@ -53,7 +57,7 @@ export interface SettingsTarget {
   useTheirs(key: keyof RemoteSettings): void;
   retry(key: keyof RemoteSettings): void;
   reload(): void;
-  config(op: ConfigOp): Promise<ConfigReply>;
+  config(op: ConfigOp, wanted?: () => boolean): Promise<ConfigReply>;
   mcp: ConduitMcpApi;
 }
 
@@ -96,6 +100,8 @@ export function SettingsTargetProvider({
   );
 }
 
+const localConfig = (op: ConfigOp) => callsOn(null).config(op);
+
 function LocalTarget({ children }: { children: ReactNode }) {
   const { settings, update } = useSettings();
   const mcp = useConduitMcp();
@@ -111,7 +117,7 @@ function LocalTarget({ children }: { children: ReactNode }) {
     useTheirs: () => {},
     retry: () => {},
     reload: () => {},
-    config: (op) => callsOn(null).config(op),
+    config: localConfig,
     mcp,
   };
   return <Target.Provider value={target}>{children}</Target.Provider>;
@@ -137,7 +143,8 @@ const requestConfig = (machineId: string, op: ConfigOp): Promise<ConfigReply> =>
 function loadState(reply: ConfigReply): TargetState {
   if (reply.ok) return { kind: 'ready' };
   if (reply.error === 'peer_incompatible') return { kind: 'old' };
-  if (reply.error === 'unavailable') return { kind: 'readonly', reason: reply.message };
+  if (reply.error === 'unavailable' || reply.error === 'refused' || reply.error === 'peer_revoked')
+    return { kind: 'readonly', reason: reply.message };
   return { kind: 'failed', message: reply.message };
 }
 
@@ -150,7 +157,7 @@ function RemoteTarget({
   loadMcp: boolean;
   children: ReactNode;
 }) {
-  const { machineId, name } = machine;
+  const { machineId, name, state: machineState } = machine;
   const connected = machine.state === 'up' || machine.state === 'degraded';
   const online = useRef(connected);
   online.current = connected;
@@ -166,6 +173,8 @@ function RemoteTarget({
   const finishConfirmation = useRef<((confirmed: boolean) => void) | null>(null);
   const alive = useRef(false);
   const readId = useRef(0);
+  const readScope = useRef<AbortController | null>(null);
+  readScope.current ??= new AbortController();
   const writes = useRef(0);
   const refreshAfterWrite = useRef(false);
   const writeQueue = useRef(Promise.resolve());
@@ -179,6 +188,28 @@ function RemoteTarget({
     [machineId],
   );
 
+  const recover = useCallback(
+    <T extends { ok: boolean; error?: string }>(
+      read: () => Promise<T>,
+      wanted?: () => boolean,
+      waiting?: () => void,
+    ) =>
+      readWithRecovery(read, {
+        signal: readScope.current?.signal,
+        wanted: () => online.current && (wanted?.() ?? true),
+        waiting,
+      }),
+    [],
+  );
+
+  const config = useCallback(
+    (op: ConfigOp, wanted?: () => boolean) => {
+      const read = () => requestConfig(machineId, op);
+      return op.op.endsWith('.get') ? recover(read, wanted) : read();
+    },
+    [machineId, recover],
+  );
+
   const reload = useCallback(() => {
     if (!online.current) return;
     if (writes.current) {
@@ -186,13 +217,18 @@ function RemoteTarget({
       return;
     }
     const id = ++readId.current;
+    const wanted = () => alive.current && id === readId.current && online.current;
     if (!current.current) setLoaded({ kind: 'loading' });
-    void requestConfig(machineId, { op: 'settings.get' }).then((reply) => {
-      if (!alive.current || id !== readId.current || !online.current) return;
+    void recover(
+      () => requestConfig(machineId, { op: 'settings.get' }),
+      wanted,
+      () => setLoaded({ kind: 'loading' }),
+    ).then((reply) => {
+      if (!wanted()) return;
       if (reply.ok && reply.result.op === 'settings') remember(reply.result);
       setLoaded(loadState(reply));
     });
-  }, [machineId, remember]);
+  }, [machineId, recover, remember]);
 
   useEffect(() => {
     alive.current = true;
@@ -209,9 +245,14 @@ function RemoteTarget({
       return;
     }
     reload();
-    return subscribe((event, from) => {
+    const unsubscribe = subscribe((event, from) => {
       if (event.type === 'config:changed' && from === machineId && event.revs.settings) reload();
     });
+    return () => {
+      readScope.current?.abort();
+      readScope.current = new AbortController();
+      unsubscribe();
+    };
   }, [connected, machineId, reload]);
 
   // A machine that went away can't be asked about any more, whoever has it when it is back.
@@ -365,18 +406,34 @@ function RemoteTarget({
     });
   }
 
-  const config = useCallback((op: ConfigOp) => requestConfig(machineId, op), [machineId]);
-  const getActivity = useMemo(() => machineActivity(config), [config]);
+  const getActivity = useMemo(
+    () => (connected ? machineActivity(config) : async () => null),
+    [config, connected],
+  );
   const readsRules = loadMcp && connected && loaded.kind === 'ready';
   const policy = useLastRead(machineId, 'policy', config, readsRules);
   const sessionRules = useLastRead(machineId, 'sessionRules', config, readsRules);
 
   const permissions = useCallback(
-    (op: PermissionOp) => callsOn(machineId).permissions(op),
-    [machineId],
+    (op: PermissionOp, wanted?: () => boolean) => {
+      const read = () => callsOn(machineId).permissions(op);
+      return op.op.endsWith('.get') ? recover(read, wanted) : read();
+    },
+    [machineId, recover],
   );
   const native = useNativeRead(machineId, permissions, readsRules);
   const rulesProblem = policy.problem ?? sessionRules.problem ?? native.problem;
+  const rulesCurrent = rulesProblem === null;
+  const policyView = useMemo(
+    () =>
+      machinePolicy({
+        machine: { state: machineState },
+        policy: policy.value,
+        sessionRules: sessionRules.value,
+        current: rulesCurrent,
+      }),
+    [machineState, policy.value, sessionRules.value, rulesCurrent],
+  );
   const writable = connected && loaded.kind === 'ready';
   const state: TargetState = connected
     ? loaded
@@ -421,14 +478,11 @@ function RemoteTarget({
       void native.reload();
     },
     mcp: machineMcpApi({
-      machine,
       config,
       getActivity,
       permissions,
       native: native.value,
-      policy: policy.value,
-      sessionRules: sessionRules.value,
-      current: rulesProblem === null,
+      view: policyView,
       onPolicy: policy.remember,
       onSessionRules: sessionRules.remember,
       confirm: confirmRules,

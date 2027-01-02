@@ -93,15 +93,73 @@ try {
     await drawer.getByRole('button', { name: 'View Activity', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Settings', exact: true });
     await settings.getByRole('heading', { name: `Permissions on ${bName}`, exact: true }).waitFor();
-    const filter = settings.getByRole('combobox', { name: 'Session', exact: true });
+    await settings.getByRole('button', { name: 'Filters (1)', exact: true }).click();
+    const filter = page.getByRole('button', { name: 'Agent', exact: true });
     await visibleBox(page, filter, 'session filter');
-    assert.equal(await filter.inputValue(), sessionId);
+    assert.equal(await filter.textContent(), name);
+    await page.keyboard.press('Escape');
     await settings.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
     await openMenu();
     await page.locator('.ctxmenu__item', { hasText: 'Customize…' }).click();
     await drawer.getByRole('button', { name: 'Open in Permissions › Agents', exact: true }).click();
     await settings.getByRole('heading', { name: `Permissions on ${bName}`, exact: true }).waitFor();
     await settings.locator('.permissions-drawer__title', { hasText: name }).waitFor();
+    await settings.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
+
+    phase('review a new role and its agent together on the other machine');
+    await openMenu();
+    await page.locator('.ctxmenu__item', { hasText: 'Customize…' }).click();
+    await drawer.getByRole('button', { name: 'Open in Permissions › Agents', exact: true }).click();
+    const settingsTab = (name) => settings.getByRole('tab', { name, exact: true });
+    const stageRole = async (label) => {
+      await settingsTab('Roles').click();
+      await settings.getByRole('button', { name: 'New role', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'New role', exact: true });
+      await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(label);
+      await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+      await settings.getByRole('button', { name: 'Back to roles', exact: true }).click();
+      await settingsTab('Agents').click();
+      await pickOption(page, settings, `Role for ${name}`, label);
+      await settings.getByText('2 changes', { exact: true }).waitFor();
+      await settings.getByRole('button', { name: 'Review', exact: true }).click();
+      const review = page.getByRole('dialog', { name: 'Review', exact: true });
+      await review.getByText(label, { exact: false }).first().waitFor();
+      return review;
+    };
+    const applied = await stageRole('Release reviewer');
+    assert.equal((await own())?.profileId, 'observer');
+    await applied.getByRole('button', { name: 'Apply', exact: true }).click();
+    const policyThere = async () => (await peer.c2.call('events.subscribe')).mcp.policy;
+    assert(
+      await pollUntil(async () => {
+        const policy = await policyThere();
+        const role = policy.profiles.find(({ name }) => name === 'Release reviewer');
+        return role && (await own())?.profileId === role.id;
+      }, wait),
+      'The role and its assignment did not arrive together',
+    );
+    await settings.getByText('2 changes', { exact: true }).waitFor({ state: 'hidden' });
+
+    phase('require a new review when permissions change on the other machine');
+    const stale = await stageRole('Pending reviewer');
+    const changedDuringReview = await assignProfileCas(
+      peer.c2,
+      { kind: 'session', sessionId },
+      'lead',
+      {
+        claimSessions: true,
+      },
+    );
+    assert(changedDuringReview.reply?.result?.ok);
+    await stale.getByRole('button', { name: 'Apply', exact: true }).click();
+    await settings.getByRole('alert').filter({ hasText: 'Permissions changed' }).waitFor();
+    assert.equal((await own())?.profileId, 'lead');
+    assert(!(await policyThere()).profiles.some(({ name }) => name === 'Pending reviewer'));
+    await settings.getByRole('button', { name: 'Review', exact: true }).click();
+    const refreshedReview = page.getByRole('dialog', { name: 'Review', exact: true });
+    await refreshedReview.getByText(/Changed elsewhere/).waitFor();
+    await refreshedReview.getByRole('button', { name: 'Back', exact: true }).click();
+    await settings.getByRole('button', { name: 'Discard', exact: true }).click();
     await settings.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
 
     phase('answer a permission request from the other computer in Needs you');

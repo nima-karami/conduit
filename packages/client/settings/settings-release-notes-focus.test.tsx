@@ -31,7 +31,6 @@ const CHANGELOG = '## [2.0.0] — 2026-11-04\n- New\n## [1.0.0] — 2026-10-01\n
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  Element.prototype.scrollIntoView = () => {};
 });
 let root: Root | null = null;
 afterEach(async () => {
@@ -97,6 +96,7 @@ const button = (label: string | RegExp) =>
       : label.test(b.textContent ?? ''),
   );
 const settings = () => document.querySelector('.settings-page');
+const heading = () => settings()?.querySelector('.settings__head h1')?.textContent;
 const backdrop = () => document.querySelector('.modal__backdrop');
 const navLabels = () =>
   [...document.querySelectorAll('.settings__navitem')].map((b) => b.textContent);
@@ -113,13 +113,10 @@ async function handOffAndLoad(trigger: HTMLElement | undefined) {
   assertFocusInsideSettings();
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Back');
   expect(document.querySelector('.settings__navitem--active')?.textContent).toBe('About');
-  expect(document.querySelector('.about__subtitle')?.textContent).toBe('Release notes');
+  expect(heading()).toBe('Release notes');
   await act(async () => changelog.resolve(CHANGELOG));
-  const option = document.activeElement;
-  expect(settings()?.contains(option)).toBe(true);
-  expect(option?.getAttribute('role')).toBe('option');
-  expect(option?.getAttribute('aria-selected')).toBe('true');
-  expect(option?.textContent).toContain('v1.0.0');
+  expect(document.activeElement).toBe(button('Back'));
+  expect(document.querySelectorAll('[data-release-version]')).toHaveLength(2);
 }
 
 describe('Settings About release notes', () => {
@@ -128,41 +125,19 @@ describe('Settings About release notes', () => {
     expect(navLabels()).not.toContain('Release notes');
   });
 
-  it('shows a Release notes button beside update controls on About', async () => {
+  it('shows Open on the Release notes row', async () => {
     await mount({ tab: 'about' });
-    const updatesRow = [...document.querySelectorAll('.about__row')].find(
-      (row) => row.querySelector('.about__rowlabel')?.textContent === 'Updates',
+    expect(document.querySelector('[data-setting="Release notes"] button')?.textContent).toBe(
+      'Open',
     );
-    expect(updatesRow?.querySelector('.about__updatectl')?.textContent).toContain('Release notes');
-    expect(
-      updatesRow?.querySelector('.about__updatectl')?.querySelectorAll('button').length,
-    ).toBeGreaterThanOrEqual(2);
   });
 
-  it("What's new → All release notes keeps focus inside Settings while the changelog loads", async () => {
-    await mount('whats-new');
-    await act(async () => button('All release notes')?.click());
-    assertFocusInsideSettings();
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Back');
-    await act(async () => changelog.resolve(CHANGELOG));
-    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
-  });
-
-  it("What's new → All release notes puts focus on the selected version", async () => {
+  it("What's new → All release notes focuses Back through loading", async () => {
     await mount('whats-new');
     await handOffAndLoad(button('All release notes'));
   });
 
-  it('About → Release notes keeps focus inside Settings while the changelog loads', async () => {
-    await mount({ tab: 'about' });
-    await act(async () => button('Release notes')?.click());
-    assertFocusInsideSettings();
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Back');
-    await act(async () => changelog.resolve(CHANGELOG));
-    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
-  });
-
-  it('About → Release notes puts focus on the selected version', async () => {
+  it('About → Release notes focuses Back through loading', async () => {
     await mount({ tab: 'about' });
     await handOffAndLoad(button('Release notes'));
   });
@@ -176,7 +151,7 @@ describe('Settings About release notes', () => {
     expect(document.querySelector('[data-release-notes="failed"]')).toBeTruthy();
   });
 
-  it('does not move focus to the rail if focus left the sub-page while loading', async () => {
+  it('preserves focus when it moved elsewhere during loading', async () => {
     await mount({ tab: 'about' });
     await act(async () => button('Release notes')?.click());
     const general = [...document.querySelectorAll<HTMLElement>('.settings__navitem')].find(
@@ -187,15 +162,15 @@ describe('Settings About release notes', () => {
     });
     await act(async () => changelog.resolve(CHANGELOG));
     expect(document.activeElement).toBe(general);
-    expect(document.querySelector('[role="option"][aria-selected="true"]')).toBeTruthy();
+    expect(document.querySelector('[data-release-notes="ready"]')).toBeTruthy();
   });
 
   it('Back returns to About and focuses the Release notes button', async () => {
     await mount({ tab: 'about' });
     await handOffAndLoad(button('Release notes'));
     await act(async () => button('Back')?.click());
-    expect(document.querySelector('.about__subtitle')).toBeNull();
-    expect(document.activeElement?.textContent).toBe('Release notes');
+    expect(heading()).toBe('About');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Release notes');
   });
 
   it('Escape on the sub-page goes back before closing Settings', async () => {
@@ -206,8 +181,8 @@ describe('Settings About release notes', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(settings()).toBeTruthy();
-    expect(document.querySelector('.about__subtitle')).toBeNull();
-    expect(document.activeElement?.textContent).toBe('Release notes');
+    expect(heading()).toBe('About');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Release notes');
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
@@ -233,8 +208,8 @@ describe('Settings About release notes', () => {
     assertFocusInsideSettings();
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Back');
     await act(async () => changelog.resolve(CHANGELOG));
-    expect(document.querySelector('.about__subtitle')?.textContent).toBe('Release notes');
+    expect(heading()).toBe('Release notes');
     expect(document.querySelector('.settings__navitem--active')?.textContent).toBe('About');
-    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(button('Back'));
   });
 });

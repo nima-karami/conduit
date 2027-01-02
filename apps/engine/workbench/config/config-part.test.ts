@@ -97,12 +97,27 @@ it.each([
     ['config', { op: 'projectSetup.get' }],
     [
       'config',
-      { op: 'projectSetup.plan', request: { action: 'install', cli: 'claude', path: '/repo' } },
+      {
+        op: 'projectSetup.plan',
+        request: { action: 'remove', cli: 'claude', path: '/repo', entryScope: 'project' },
+      },
     ],
     ['config', { op: 'projectSetup.apply', planId: 'plan-1' }],
-    ['config', { op: 'launchers.rescan' }],
+    ['config', { op: 'launchers.add', commandLine: 'demo', label: null }],
     ['config', { op: 'policy.get' }],
     ['config', { op: 'policy.set', baseRev: 'policy', edit: toLead, confirmed: [] }],
+    ['config', { op: 'policy.batch.review', requestId: 'review-1', edits: [toLead] }],
+    [
+      'config',
+      {
+        op: 'policy.batch.save',
+        requestId: 'save-1',
+        edits: [toLead],
+        editToken: 'token',
+        digest: 'a'.repeat(64),
+        confirmed: [],
+      },
+    ],
     ['config', { op: 'policy.retry', baseRev: 'policy' }],
     ['config', { op: 'grant.revoke', id: 'grant' }],
     ['linksReplaced.get'],
@@ -121,7 +136,7 @@ it.each([
 it('tells every client of the owner what changed, once, while it is theirs', async () => {
   const t = setup();
   const [desktop, phone] = [t.part('local'), t.part(own)];
-  await phone.ask('config', { op: 'launchers.rescan' });
+  await phone.ask('config', { op: 'launchers.add', commandLine: 'demo', label: null });
   t.config.changed('launchers');
   t.flush();
   const change = { type: 'config:changed', revs: { launchers: expect.any(String) } };
@@ -144,9 +159,9 @@ it('reads nothing for a change that nobody is there to hear', () => {
 
 it('writes who changed what from another device, and nothing for this computer', async () => {
   const t = setup();
-  await t.part('local').ask('config', { op: 'launchers.rescan' });
+  await t.part('local').ask('config', { op: 'launchers.add', commandLine: 'demo', label: null });
   expect(t.audit).not.toHaveBeenCalled();
-  await t.part(own).ask('config', { op: 'launchers.rescan' });
+  await t.part(own).ask('config', { op: 'launchers.add', commandLine: 'demo', label: null });
   expect(t.audit).toHaveBeenCalledWith({ kind: 'config.set', peer: 'phone', target: 'launchers' });
 });
 
@@ -324,7 +339,6 @@ it('binds one use of a project setup plan to the requesting device and open proj
       now: () => now,
       prepare: () => ({
         file: '/repo/.mcp.json',
-        permission: null,
         apply: () => {
           writes++;
           return { ok: true };
@@ -336,7 +350,7 @@ it('binds one use of a project setup plan to the requesting device and open proj
   const plan = () => {
     const r = service.run(phone, {
       op: 'projectSetup.plan',
-      request: { action: 'install', cli: 'claude', path: '/repo' },
+      request: { action: 'remove', cli: 'claude', path: '/repo', entryScope: 'project' },
     });
     if (!r.ok || r.result.op !== 'projectSetupPlan') throw Error('missing plan');
     return { op: 'projectSetup.apply', planId: r.result.plan.id } as const;

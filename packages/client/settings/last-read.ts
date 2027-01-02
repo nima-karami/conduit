@@ -28,26 +28,32 @@ export function useLastRead<A extends Area>(
   /** Null: the machine this client runs on. */
   machineId: string | null,
   area: A,
-  config: (op: ConfigOp) => Promise<ConfigReply>,
+  config: (op: ConfigOp, wanted?: () => boolean) => Promise<ConfigReply>,
   active: boolean,
 ) {
-  const read = useCallback(() => config(READ[area]), [area, config]);
+  const read = useCallback((wanted: () => boolean) => config(READ[area], wanted), [area, config]);
   return useMachineRead(machineId, area, read, active);
 }
 
 export function useNativeRead(
   machineId: string,
-  permissions: PermissionCalls['permissions'],
+  permissions: (
+    op: Parameters<PermissionCalls['permissions']>[0],
+    wanted?: () => boolean,
+  ) => Promise<PermissionReply>,
   active: boolean,
 ) {
-  const read = useCallback(() => permissions({ op: 'native.get' }), [permissions]);
+  const read = useCallback(
+    (wanted: () => boolean) => permissions({ op: 'native.get' }, wanted),
+    [permissions],
+  );
   return useMachineRead(machineId, 'native', read, active);
 }
 
 function useMachineRead<A extends Area | 'native'>(
   machineId: string | null,
   area: A,
-  read: () => Promise<ConfigReply | PermissionReply>,
+  read: (wanted: () => boolean) => Promise<ConfigReply | PermissionReply>,
   active: boolean,
 ) {
   const key = `${area}:${machineId}`;
@@ -76,11 +82,13 @@ function useMachineRead<A extends Area | 'native'>(
     if (!live.current) return;
     clearTimeout(again.current);
     const id = latest.current.ask();
-    const reply = await read();
-    if (!latest.current.isLast(id)) return;
+    const wanted = () => live.current && latest.current.isLast(id);
+    const reply = await read(wanted);
+    if (!wanted()) return;
     if (reply.ok && reply.result.op === area) remember(reply.result as Read<A>);
     else {
       setProblem(reply.ok ? 'The machine returned an unexpected result.' : reply.message);
+      if (!reply.ok && reply.error === 'peer_unreachable') return;
       const pause = Math.min(FIRST_PAUSE_MS * 2 ** failures.current, LONGEST_PAUSE_MS);
       failures.current += 1;
       again.current = setTimeout(() => void reload(), pause);

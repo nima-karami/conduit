@@ -66,7 +66,7 @@ afterEach(async () => {
   stop();
   document.body.replaceChildren();
   delete document.documentElement.dataset.dividing;
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -413,10 +413,11 @@ describe('no motion at all', () => {
     expectRest();
   };
   it('when the person has turned it off', async () => {
-    setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+    setMotionSettings({ animations: false });
     await change();
   });
   it('when the system asks for less of it', async () => {
+    setMotionSettings({ animations: null });
     win.reduceMotion(true);
     await change();
   });

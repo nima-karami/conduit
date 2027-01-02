@@ -193,7 +193,6 @@ describe('machine settings', () => {
     });
     for (const [key, value] of [
       ['autoResume', 'unknown'],
-      ['networkSelfName', 'invalid\nname'],
       ['trackCwd', 1],
       ['autoResumeMessage', 'hidden'],
     ]) {

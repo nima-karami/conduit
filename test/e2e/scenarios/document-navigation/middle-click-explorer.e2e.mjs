@@ -192,8 +192,7 @@ runScenario('middle-click-explorer', async ({ app, page, log }) => {
   );
   log('AC-11 middle drag opens nothing, no dragstart ✓');
 
-  // AC-15: the cue has no animation under either reduced-motion switch, and an outline under
-  // forced colors
+  // AC-15: the cue keeps its outline with animations off or with forced colors
   const flashStyle = () =>
     page.waitForFunction(
       () => {
@@ -205,33 +204,21 @@ runScenario('middle-click-explorer', async ({ app, page, log }) => {
       null,
       { timeout: 3000, polling: 50 },
     );
-  await page.evaluate(() => {
-    document.documentElement.dataset.motion = 'reduced';
-  });
-  await row('f00.txt').first().click({ button: 'middle' });
-  let st = await (await flashStyle()).jsonValue();
-  assert(
-    st.animation === 'none',
-    `AC-15: data-motion=reduced must stop the animation (${st.animation})`,
-  );
-  assert(st.outline !== 'none', 'AC-15: reduced motion keeps a static outline');
-  await page.evaluate(() => {
-    document.documentElement.dataset.motion = 'full';
-  });
   await systemMotion(page, 'reduce');
   await row('f01.txt').first().click({ button: 'middle' });
-  st = await (await flashStyle()).jsonValue();
+  const stillFlash = await (await flashStyle()).jsonValue();
   assert(
-    st.animation === 'none',
-    `AC-15: prefers-reduced-motion must stop the animation (${st.animation})`,
+    stillFlash.animation === 'none',
+    `AC-15: the system setting must stop the animation (${stillFlash.animation})`,
   );
+  assert(stillFlash.outline !== 'none', 'AC-15: no motion keeps a static outline');
   await systemMotion(page, 'no-preference');
   await page.emulateMedia({ forcedColors: 'active' });
   // Already open and in view: another tab would be past the strip's edge, where the cue is the
   // overflow chevron's.
   await row('f00.txt').first().click({ button: 'middle' });
-  st = await (await flashStyle()).jsonValue();
-  assert(st.outline !== 'none', 'AC-15: forced colors must show an outline cue');
+  const forcedFlash = await (await flashStyle()).jsonValue();
+  assert(forcedFlash.outline !== 'none', 'AC-15: forced colors must show an outline cue');
   await page.emulateMedia({ forcedColors: 'none' });
   log('AC-15 cue honours reduced motion and forced colors ✓');
 

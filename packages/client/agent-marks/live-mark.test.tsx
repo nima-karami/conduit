@@ -99,7 +99,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: null });
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -232,7 +232,7 @@ describe('the shared loop', () => {
     render(<LiveMark icon={CLAUDE} state="working" />);
     pass(400);
     await act(async () => {
-      setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+      setMotionSettings({ animations: false });
     });
     expect(timers()).toBe(0);
     const held = drawn();
@@ -240,7 +240,7 @@ describe('the shared loop', () => {
     render(<LiveMark icon={CLAUDE} state="working" />);
     expect(drawn()).toBe(held);
     await act(async () => {
-      setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+      setMotionSettings({ animations: true });
     });
     expect(timers()).toBe(1);
   });
@@ -354,7 +354,7 @@ describe('the film of a loop', () => {
     render(<LiveMark icon={CODEX} state="working" />);
     pass(100);
     await act(async () => {
-      setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+      setMotionSettings({ animations: false });
     });
     expect(film()).toBeNull();
     expect(plays.size).toBe(0);
@@ -423,12 +423,12 @@ describe('the film of a loop', () => {
     render(<LiveMark icon={CLAUDE} state="working" />);
     pass(100);
     await act(async () => {
-      setMotionSettings({ animationsEnabled: false, reduceMotion: false });
+      setMotionSettings({ animations: false });
     });
     expect(film()).toBeNull();
     expect(plays.size).toBe(0);
     await act(async () => {
-      setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+      setMotionSettings({ animations: true });
     });
     pass(1000);
     expect(plays.size).toBe(1);

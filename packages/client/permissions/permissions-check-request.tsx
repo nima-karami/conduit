@@ -7,6 +7,7 @@ import type {
 import { useId, useRef, useState } from 'react';
 import { SelectField } from '../components/select-field';
 import { IconWorking } from '../loading/loading';
+import { decisionWords } from './permission-words';
 
 export interface CheckRequestSession {
   id: string;
@@ -34,11 +35,13 @@ function reasonLabel(reason: Reason): string {
 
 export function PermissionsCheckRequest({
   sessions,
+  fixedSessionId,
   draft,
   expectedToken,
   previewPolicy,
 }: {
   sessions: readonly CheckRequestSession[];
+  fixedSessionId?: string;
   draft: PreviewDraft | null;
   expectedToken: string;
   previewPolicy: (
@@ -49,7 +52,9 @@ export function PermissionsCheckRequest({
   ) => Promise<PreviewResult | null>;
 }) {
   const fieldsId = useId();
-  const [sessionId, setSessionId] = useState('');
+  const [chosenSession, setChosenSession] = useState('');
+  const sessionId = fixedSessionId ?? chosenSession;
+  const compact = fixedSessionId !== undefined;
   const [tool, setTool] = useState<PreviewIntent['tool']>('close_session');
   const [targetSessionId, setTargetSessionId] = useState('');
   const [filePath, setFilePath] = useState('');
@@ -105,7 +110,14 @@ export function PermissionsCheckRequest({
     ...sessions.map((session) => ({ value: session.id, label: session.label })),
   ];
   return (
-    <section className="session-permissions__section" aria-labelledby={`${fieldsId}-heading`}>
+    <section
+      className={
+        compact
+          ? 'session-permissions__section permission-agent-preview'
+          : 'session-permissions__section'
+      }
+      aria-labelledby={`${fieldsId}-heading`}
+    >
       <h3 id={`${fieldsId}-heading`} title={hint} aria-describedby={`${fieldsId}-hint`}>
         Check a request
       </h3>
@@ -113,16 +125,18 @@ export function PermissionsCheckRequest({
         {hint}
       </span>
       <div className="permissions-fields">
-        <span className="permissions-field">
-          <label htmlFor={`${fieldsId}-session`}>Session</label>
-          <SelectField
-            id={`${fieldsId}-session`}
-            ariaLabel="Session"
-            value={sessionId}
-            options={sessionOptions('Choose a session')}
-            onChange={setSessionId}
-          />
-        </span>
+        {!compact && (
+          <span className="permissions-field">
+            <label htmlFor={`${fieldsId}-session`}>Session</label>
+            <SelectField
+              id={`${fieldsId}-session`}
+              ariaLabel="Session"
+              value={sessionId}
+              options={sessionOptions('Choose a session')}
+              onChange={setChosenSession}
+            />
+          </span>
+        )}
         <span className="permissions-field">
           <label htmlFor={`${fieldsId}-action`}>Action</label>
           <SelectField
@@ -138,10 +152,10 @@ export function PermissionsCheckRequest({
         </span>
         {tool === 'close_session' ? (
           <span className="permissions-field">
-            <label htmlFor={`${fieldsId}-target`}>Target session</label>
+            <label htmlFor={`${fieldsId}-target`}>{compact ? 'Target' : 'Target session'}</label>
             <SelectField
               id={`${fieldsId}-target`}
-              ariaLabel="Target session"
+              ariaLabel={compact ? 'Target' : 'Target session'}
               value={targetSessionId}
               options={sessionOptions('Choose a target')}
               onChange={setTargetSessionId}
@@ -155,20 +169,29 @@ export function PermissionsCheckRequest({
         )}
         <button
           type="button"
-          className="btn btn--sm"
+          className={compact ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
           disabled={!canCheck || pending}
           aria-busy={pending || undefined}
           onClick={() => void check()}
         >
           {pending && <IconWorking size={12} />}
-          Check request
+          {compact ? 'Check' : 'Check request'}
         </button>
       </div>
-      <div role="status" aria-live="polite">
+      <div
+        className={compact ? 'permission-agent-preview__result' : undefined}
+        role="status"
+        aria-live="polite"
+      >
+        {compact && <span>Result</span>}
         {result?.ok && (
           <p>
-            <strong>{result.decision.decision.toUpperCase()}</strong> —{' '}
-            {reasonLabel(result.decision.reason)}. Runtime conditions have not been evaluated.
+            <strong>
+              {compact
+                ? decisionWords(result.decision.decision)
+                : result.decision.decision.toUpperCase()}
+            </strong>{' '}
+            — {reasonLabel(result.decision.reason)}. Runtime conditions have not been evaluated.
           </p>
         )}
         {result && !result.ok && (

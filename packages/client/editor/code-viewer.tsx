@@ -47,6 +47,7 @@ import { relativeTime } from '../relative-time';
 import { setNoteTarget } from '../review/review-note-target';
 import { registerSelection } from '../selection-registry';
 import { useSettings } from '../settings/settings';
+import { useWindowSize } from '../shell/window-size';
 import { effectiveCombo, isMac, SHORTCUT_ACTIONS } from '../shortcuts';
 import { markerIndexAtLine, OVERVIEW_RULER_WIDTH } from '../source-control/change-decorations';
 import { registerChangeNav } from '../source-control/change-nav-registry';
@@ -195,8 +196,9 @@ export function CodeViewer({
   // In a ref so the mount-bound Alt+Z action toggles the current value without re-binding.
   const wordWrapRef = useRef(settings.wordWrap);
   wordWrapRef.current = settings.wordWrap;
-  const minimapRef = useRef(settings.editorMinimap);
-  minimapRef.current = settings.editorMinimap;
+  const minimap = useWindowSize() !== 'phone' && settings.editorMinimap;
+  const minimapRef = useRef(minimap);
+  minimapRef.current = minimap;
   // The live editor as STATE, not just a ref: the change-marker hook has to re-run when a new
   // instance is created, and a ref mutation doesn't re-render.
   const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -641,8 +643,8 @@ export function CodeViewer({
   }, [settings.editorFontSize]);
 
   useEffect(() => {
-    editorRef.current?.updateOptions({ minimap: { enabled: settings.editorMinimap } });
-  }, [settings.editorMinimap]);
+    editorRef.current?.updateOptions({ minimap: { enabled: minimap } });
+  }, [minimap]);
 
   // Monaco resolves a keybinding at addAction time, so a rebind in Settings only reaches the
   // editor if the actions are disposed and re-registered — otherwise the old combo survives
@@ -680,9 +682,19 @@ export function CodeViewer({
       editor.addAction({
         id: 'agentdeck.toggleWordWrap',
         label: 'Toggle Word Wrap',
-        keybindings: keys([monaco.KeyMod.Alt | monaco.KeyCode.KeyZ]),
+        keybindings: keysFor('toggleWordWrap'),
         run: () => update({ wordWrap: !wordWrapRef.current }),
       }),
+      ...(settings.shortcuts.toggleWordWrap
+        ? [
+            editor.addAction({
+              id: 'conduit.keepWordWrap',
+              label: 'Keep Word Wrap',
+              keybindings: keys([monaco.KeyMod.Alt | monaco.KeyCode.KeyZ]),
+              run: () => editor.updateOptions({ wordWrap: wordWrapRef.current ? 'on' : 'off' }),
+            }),
+          ]
+        : []),
       editor.addAction({
         id: 'agentdeck.nextChange',
         label: 'Go to Next Change',
@@ -789,7 +801,7 @@ export function CodeViewer({
     path: doc.path,
     // A truncated buffer holds only the first 2 MB, so every line past the cut would read as a
     // deletion against the full HEAD blob.
-    enabled: settings.editorChangeMarkers && !doc.binary && !doc.truncated,
+    enabled: !doc.binary && !doc.truncated,
     palette,
     ignoreWhitespace: settings.reviewIgnoreWhitespace,
   });
@@ -869,7 +881,7 @@ export function CodeViewer({
       data-resolving={resolving || undefined}
       // Capture phase intercepts Ctrl/Cmd +/-/0 zoom before Monaco's keybinding service.
       onKeyDownCapture={(e) => {
-        const zoom = fontZoomTarget(settings.editorFontSize, e);
+        const zoom = fontZoomTarget(settings.editorFontSize, e, settings.shortcuts);
         if (zoom !== null) {
           e.preventDefault();
           e.stopPropagation();

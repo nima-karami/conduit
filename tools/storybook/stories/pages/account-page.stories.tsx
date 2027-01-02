@@ -27,10 +27,10 @@ export const Unreachable: Story = {
 export const QuietActionsByKeyboard: Story = {
   ...TwoProviders,
   play: async ({ canvas }) => {
-    for (const name of ['Sign out', 'Passkey', 'Delete account…']) {
+    for (const name of ['Sign out', 'Add passkey', 'Delete account']) {
       const action = await canvas.findByRole('button', { name });
       action.focus();
-      await waitFor(() => expect(getComputedStyle(action).opacity).toBe('1'));
+      await waitFor(() => expect(document.activeElement).toBe(action));
     }
   },
 };

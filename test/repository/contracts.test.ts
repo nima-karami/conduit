@@ -751,7 +751,6 @@ it('limits remotely editable server settings to the owner settings allowlist', (
     'restoreSessions',
     'scrollbackPersistence',
     'trackCwd',
-    'networkSelfName',
     'defaultAgentId',
   ]);
   expect(SERVER_SETTINGS_KEYS).toContain('defaultAgentId');

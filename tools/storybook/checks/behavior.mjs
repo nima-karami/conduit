@@ -73,7 +73,7 @@ async function serve(directory) {
 }
 
 function managerUrl(origin, storyId, theme = 'liquid-night') {
-  return `${origin}/?${new URLSearchParams({ path: `/story/${storyId}`, globals: `theme:${theme};reduceMotion:on` })}`;
+  return `${origin}/?${new URLSearchParams({ path: `/story/${storyId}`, globals: `theme:${theme};animations:off` })}`;
 }
 
 function previewFrame(page) {
@@ -489,7 +489,7 @@ async function tokenParity(browser, storybookOrigin, appOrigin) {
         theme,
         density,
         fontSize,
-        reduceMotion: 'on',
+        animations: 'off',
       })),
     ),
   );

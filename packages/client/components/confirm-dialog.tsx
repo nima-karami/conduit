@@ -11,11 +11,11 @@ export interface ConfirmState {
   /** The files the action touches, under the message, each after what happens to it. */
   files?: readonly { lead?: string | undefined; path: string }[];
   /** What the question is about, under the message, when it is more than one thing. */
-  items?: readonly { id: string; text: string }[];
+  items?: readonly { id: string; text: string; detail?: React.ReactNode }[];
   /** Who would newly see something, under the message. */
   viewers?: Viewers;
   confirmLabel?: string;
-  danger?: boolean;
+  danger?: boolean | 'outline';
   onConfirm: () => void;
   /** Optional second action rendered as a middle button between Cancel and the
    * primary Confirm button. When absent the dialog is 2-way (unchanged). */
@@ -43,11 +43,13 @@ export interface ConfirmState {
 export function ConfirmDialog({
   state,
   moot = false,
+  placement,
   onClose,
 }: {
   state: ConfirmState;
   /** The reason to ask is gone: it goes on as if confirmed. */
   moot?: boolean;
+  placement?: 'settings';
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -92,7 +94,7 @@ export function ConfirmDialog({
   const focusPrimary = !focusCancel && !focusClose;
 
   return (
-    <ModalLayer pops onDismiss={cancel}>
+    <ModalLayer pops onDismiss={cancel} data-placement={placement}>
       <div
         ref={dialogRef}
         className="confirm"
@@ -133,8 +135,11 @@ export function ConfirmDialog({
           )}
           {state.items && (
             <ul className="confirm__paths">
-              {state.items.map(({ id, text }) => (
-                <li key={id}>{text}</li>
+              {state.items.map(({ id, text, detail }) => (
+                <li key={id}>
+                  <span>{text}</span>
+                  {detail}
+                </li>
               ))}
             </ul>
           )}
@@ -167,6 +172,7 @@ export function ConfirmDialog({
           <button
             type="button"
             className={`btn ${state.danger ? 'btn--danger' : 'btn--primary'}`}
+            data-danger-outline={state.danger === 'outline' || undefined}
             autoFocus={focusPrimary}
             data-modal-default={focusPrimary || undefined}
             onClick={proceed}

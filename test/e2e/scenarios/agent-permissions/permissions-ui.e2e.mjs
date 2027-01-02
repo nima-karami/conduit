@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assert, runScenario } from '../../harness.mjs';
+import { assert, openAccountSettings, runScenario } from '../../harness.mjs';
 import {
   callTool,
   fakeAgentProfile,
@@ -259,6 +259,29 @@ await runScenario(
         null,
         2,
       )}\n`,
+    );
+    await openAccountSettings(page);
+    const settings = page.getByRole('region', { name: 'Settings', exact: true });
+    await settings.getByRole('button', { name: 'Permissions', exact: true }).click();
+    await settings.getByRole('tab', { name: 'Roles', exact: true }).click();
+    await settings.getByRole('row', { name: /^Worker/ }).click();
+    await settings.getByRole('button', { name: 'Duplicate role' }).click();
+    const newRole = page.getByRole('dialog', { name: 'New role', exact: true });
+    await newRole.getByRole('textbox', { name: 'Name', exact: true }).fill('Temporary reviewer');
+    await newRole.getByRole('button', { name: 'Create' }).click();
+    await settings.getByRole('heading', { name: 'Temporary reviewer', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await settings.getByRole('tab', { name: 'Agents', exact: true }).click();
+    await settings.getByRole('button', { name: 'Review', exact: true }).waitFor();
+    await settings.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
+    const leave = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+    await leave.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await settings.getByRole('button', { name: 'Review', exact: true }).waitFor();
+    await settings.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
+    await leave.getByRole('button', { name: 'Discard changes', exact: true }).click();
+    assert(
+      !(await mcpState(page)).policy.profiles.some(({ name }) => name === 'Temporary reviewer'),
+      'discarded role reached the host',
     );
   },
   { userDataDir, env },

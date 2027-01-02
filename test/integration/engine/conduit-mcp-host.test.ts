@@ -304,6 +304,7 @@ function harness(
     toolPolicy?: () => { global: GlobalPolicy; byCli: CliPolicyLayers };
     kindOf?: (abs: string) => Promise<PathKind>;
     beforeClose?: (id: string) => Promise<void>;
+    sessionPolicyGeneration?: (id: string) => number | null;
     beforeSnapshot?: (id: string) => Promise<void>;
     bracketedPaste?: () => boolean;
     /** Timers fire only through advance(); otherwise asks and UI waits never expire. */
@@ -478,6 +479,8 @@ function harness(
   };
   const registry = opts.registry ?? new AgentRegistry(DEFS);
   const domain: McpHostDeps['domain'] = {
+    sessionPolicyGeneration:
+      opts.sessionPolicyGeneration ?? ((id) => (sessions.has(id) ? (gens.get(id) ?? 0) : null)),
     codexPosture: opts.codexPosture ?? { link: () => false, get: () => null },
     bracketedPaste: opts.bracketedPaste ?? (() => false),
     limitRules: () => compileLimitRules(DEFAULT_LIMIT_RULES),
@@ -11581,4 +11584,26 @@ describe('createConduitMcpHost — marking, dismissing and quieting', () => {
     expect(written).toContain('"count":1');
     for (const secret of [...ids, '"s1"', 'fake-1']) expect(written).not.toContain(secret);
   });
+});
+
+it('validates the eligibility of an assignment throughout session close', async () => {
+  const closing = new Set<string>();
+  const h = harness({ sessionPolicyGeneration: (id) => (closing.has(id) ? null : 1) });
+  h.sessions.set('s1', session('s1'));
+  await h.host.start();
+  const policy = h.host.configPort().policy;
+  const edit: import('../../../packages/workspace/conduit-mcp/policy-types').LocalPolicyEdit = {
+    kind: 'assignment',
+    point: { kind: 'session', sessionId: 's1' },
+    assignment: { profileId: 'lead', exceptions: [], onScreenOnly: false },
+  };
+  const review = policy.reviewBatch([edit]);
+  if (!review.ok) throw new Error('Missing review');
+  closing.add('s1');
+  expect(h.sessions.has('s1')).toBe(true);
+  expect(policy.saveBatch([edit], review.editToken, review.digest, review.consequences)).toEqual({
+    ok: false,
+    error: 'not-found',
+  });
+  expect(policy.review(edit)).toEqual({ ok: false, error: 'not-found' });
 });

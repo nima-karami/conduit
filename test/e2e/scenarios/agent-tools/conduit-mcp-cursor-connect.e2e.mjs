@@ -29,8 +29,7 @@ await runScenario(
     await openMcpSettings(page);
     const cursor = installRow(page, 'Cursor');
     await cursor
-      .locator('.mcp-install-row__head')
-      .getByText('Not installed', { exact: false })
+      .getByRole('button', { name: 'Set up Conduit for Cursor' })
       .waitFor({ timeout: 10_000 });
     const runtimeHome = await evaluateMain(app, () =>
       process.getBuiltinModule('node:os').homedir(),
@@ -50,8 +49,7 @@ await runScenario(
 
     await reviewCliSetup(page, cursor, 'Cursor');
     await cursor
-      .locator('.mcp-install-row__head')
-      .getByText('Up to date', { exact: false })
+      .getByRole('button', { name: 'More actions for Cursor' })
       .waitFor({ timeout: 10_000 });
     assert(existsSync(configPath), `Install should create ${configPath}`);
 
@@ -79,8 +77,7 @@ await runScenario(
 
     await reviewCliRemoval(page, cursor, 'Cursor');
     await cursor
-      .locator('.mcp-install-row__head')
-      .getByText('Not installed', { exact: false })
+      .getByRole('button', { name: 'Set up Conduit for Cursor' })
       .waitFor({ timeout: 10_000 });
     const uninstalled = JSON.parse(readFileSync(configPath, 'utf8'));
     assert(

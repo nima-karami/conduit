@@ -10,7 +10,7 @@ it('a scenario goes on only once the app follows the system setting', async () =
   const page = {
     emulateMedia: async ({ reducedMotion }: { reducedMotion: string }) => {
       setTimeout(() => {
-        level = reducedMotion === 'reduce' ? 'reduced' : 'full';
+        level = reducedMotion === 'reduce' ? 'off' : 'full';
         heard();
       }, 20);
     },
@@ -23,7 +23,7 @@ it('a scenario goes on only once the app follows the system setting', async () =
     }),
   };
   await systemMotion(page, 'reduce');
-  expect(level).toBe('reduced');
+  expect(level).toBe('off');
   await systemMotion(page, 'no-preference');
   expect(level).toBe('full');
 });

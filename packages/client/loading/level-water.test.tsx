@@ -46,7 +46,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  setMotionSettings({ animationsEnabled: true, reduceMotion: false });
+  setMotionSettings({ animations: true });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -86,7 +86,7 @@ it('fills as far as the share, and is gone and still once the load is over', asy
 });
 
 it('stands at its share without a frame where motion is reduced', async () => {
-  setMotionSettings({ animationsEnabled: true, reduceMotion: true });
+  setMotionSettings({ animations: false });
   await water(0.5);
   await run(1000);
   expect(reach).toBe(200);

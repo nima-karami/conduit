@@ -14,6 +14,7 @@ import type {
 import { ACTIVE_SETUP_ITEMS } from '@conduit/workspace/conduit-mcp/setup-types';
 import {
   type MouseEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -26,37 +27,22 @@ import { ContextMenu, type MenuItem, type MenuState } from '../components/contex
 import { hangOn, isSecondPress } from '../components/menu-button';
 import { ModalLayer } from '../components/modal-layer';
 import { clipboardPathText } from '../files/clipboard-paths';
-import { IconChevron } from '../icons';
+import { IconCheck, IconClose, IconMore, SessionGlyph } from '../icons';
 import { IconWorking } from '../loading/loading';
-import { MCP_STR } from '../messages/conduit-mcp-strings';
-import { useUnfolding } from '../motion/unfolding';
+import { pushToast } from '../overlays/toast-store';
 import { useFocusTrap } from '../overlays/use-focus-trap';
+import { PermissionsDrawer } from '../permissions/permissions-drawer';
+import { InSettingsHead } from '../settings/head-slot';
+import { ItemRow } from '../settings/rows';
 import type { SettingsTarget } from '../settings/settings-target';
+import { useMarked } from '../shell/use-marked';
 import { AGENT_SETUP_STR as S } from './agent-setup-strings';
 import type { useAgentSetup } from './use-agent-setup';
 import '../components/loading-places.css';
+import './agent-setup-group.css';
 
 const items = [...ACTIVE_SETUP_ITEMS].reverse();
-const states: SetupState[] = [
-  'unreadable',
-  'foreign',
-  'other-conduit',
-  'edited',
-  'outdated',
-  'missing',
-  'current',
-];
-const marks: Record<SetupState | 'not-found', string> = {
-  current: '✓',
-  outdated: '↑',
-  edited: '↑',
-  missing: '−',
-  'other-conduit': '⧉',
-  foreign: '⛔',
-  unreadable: '⚠',
-  unsupported: '⊘',
-  'not-found': '⊘',
-};
+const programOrder: readonly AgentCli[] = ['claude', 'codex', 'opencode', 'cursor'];
 const fixable = (state: SetupState) =>
   state === 'missing' || state === 'outdated' || state === 'edited';
 const removable = (state: SetupState) =>
@@ -79,24 +65,34 @@ function SetupPath({
   file,
   home,
   label = (path) => path,
+  inline = false,
 }: {
   file: string;
   home: SetupHome;
   label?(file: string): string;
+  inline?: boolean;
 }) {
   return (
-    <div dir="ltr" className="agent-setup-path">
+    <span dir="ltr" className="agent-setup-path" data-inline={inline || undefined}>
       <span aria-hidden="true">{label(shortenedPath(file, home))}</span>
       <span className="sr-only">{label(file)}</span>
-    </div>
+    </span>
   );
 }
 
-function ReviewFiles({ plan }: { plan: SetupPlan }) {
+function ReviewFiles({ plan, action }: { plan: SetupPlan; action: SetupRequest['action'] }) {
+  const priorState = {
+    setup: 'Out of date',
+    remove: 'Installed',
+    adopt: 'Another Conduit',
+    replace: 'Another server',
+  }[action];
   return (
     <div className="agent-setup-review__files">
       {AGENT_CLIS.map((cli) => {
-        const entries = plan.entries.filter((entry) => entry.cli === cli);
+        const entries = plan.entries.filter(
+          (entry) => entry.cli === cli && !(entry.action === 'skip' && entry.reason === 'current'),
+        );
         if (!entries.length) return null;
         const unsupported = items.filter((item) =>
           entries.some((entry) => entry.item === item && entry.reason === 'unsupported'),
@@ -104,22 +100,51 @@ function ReviewFiles({ plan }: { plan: SetupPlan }) {
         const hook = entries.find((entry) => entry.item === 'hook');
         return (
           <section key={cli}>
-            <h4>{CLI_DISPLAY_NAME[cli]}</h4>
+            <h4 className="sr-only">{CLI_DISPLAY_NAME[cli]}</h4>
             <ul className="agent-setup-review__list">
               {items.map((item) => {
                 const entry = entries.find((entry) => entry.item === item);
                 if (!entry || entry.reason === 'unsupported') return null;
+                const before =
+                  entry.action === 'add'
+                    ? 'None'
+                    : entry.reason
+                      ? S.state[entry.reason]
+                      : priorState;
                 return (
                   <li key={item}>
-                    <strong>{S.labels[item]}</strong> · {S.action[entry.action]}
-                    {entry.reason && ` (${S.state[entry.reason]})`}
-                    {entry.path && <SetupPath file={entry.path} home={plan.home} />}
-                    {entry.owner && (
-                      <SetupPath file={entry.owner} home={plan.home} label={S.owner} />
-                    )}
-                    {entry.backupPath && (
-                      <SetupPath file={entry.backupPath} home={plan.home} label={S.backup} />
-                    )}
+                    <div>
+                      <strong>
+                        {CLI_DISPLAY_NAME[cli]} · {S.labels[item]}
+                        {entry.path && item === 'mcp' && (
+                          <>
+                            {' '}
+                            in <SetupPath file={entry.path} home={plan.home} inline />
+                          </>
+                        )}
+                      </strong>
+                      {entry.path && item !== 'mcp' && (
+                        <SetupPath file={entry.path} home={plan.home} />
+                      )}
+                      {entry.owner && (
+                        <SetupPath file={entry.owner} home={plan.home} label={S.owner} />
+                      )}
+                      {entry.backupPath && (
+                        <SetupPath file={entry.backupPath} home={plan.home} label={S.backup} />
+                      )}
+                    </div>
+                    <span className="agent-setup-review__change">
+                      {before}
+                      <span aria-hidden="true">→</span>
+                      <span className="sr-only">changes to</span>
+                      {entry.action === 'remove' ? (
+                        'None'
+                      ) : entry.action === 'skip' ? (
+                        'Unchanged'
+                      ) : (
+                        <strong>This Conduit</strong>
+                      )}
+                    </span>
                   </li>
                 );
               })}
@@ -146,14 +171,6 @@ function ReviewFiles({ plan }: { plan: SetupPlan }) {
         );
       })}
     </div>
-  );
-}
-
-function Badge({ state }: { state: SetupState | 'not-found' }) {
-  return (
-    <span className={`mcp-install-row__status agent-setup-status agent-setup-status--${state}`}>
-      <span aria-hidden="true">{marks[state]}</span> {S.state[state]}
-    </span>
   );
 }
 
@@ -206,7 +223,11 @@ function Review({
   };
 
   return (
-    <ModalLayer pops onDismiss={phase === 'running' ? undefined : dismiss}>
+    <ModalLayer
+      pops
+      data-placement="settings"
+      onDismiss={phase === 'running' ? undefined : dismiss}
+    >
       <div
         ref={panel}
         className="confirm agent-setup-review"
@@ -216,8 +237,13 @@ function Review({
       >
         <div className="confirm__head">
           <span id={title} className="confirm__title">
-            {request.action === 'setup' ? S.review : label}
+            {label}
           </span>
+          {phase !== 'running' && (
+            <button type="button" className="iconbtn" aria-label="Dismiss review" onClick={dismiss}>
+              <IconClose size={15} />
+            </button>
+          )}
         </div>
         <div className="agent-setup-review__body">
           <div
@@ -263,7 +289,7 @@ function Review({
               </>
             )}
           </div>
-          {plan && phase !== 'done' && <ReviewFiles plan={plan} />}
+          {plan && phase !== 'done' && <ReviewFiles plan={plan} action={request.action} />}
         </div>
         <div className="confirm__actions">
           {(phase === 'planning' || phase === 'failed' || (phase === 'ready' && hasChanges)) && (
@@ -278,7 +304,7 @@ function Review({
               className={`btn ${destructive ? 'btn--danger' : 'btn--primary'}`}
               onClick={() => applyReview(plan)}
             >
-              {label}
+              {request.action === 'setup' ? 'Apply' : label}
             </button>
           )}
           {(phase === 'failed' || partial) && (
@@ -302,166 +328,143 @@ function Review({
   );
 }
 
-const GROUPS = {
-  blocks: '.mcp-install-row',
-  lines: '.agent-setup-items > li',
-  chevron: '.agent-setup-expander svg',
-};
+export function hasSetupAttention(status: SetupStatus | null | undefined): boolean {
+  return status?.attention.some(({ item }) => item !== 'skill') ?? false;
+}
 
-function CliRow({
+function setupAction(row: Cli) {
+  if (!row.found || !items.some((item) => fixable(row.items[item].state))) return null;
+  return items.some((item) => ['outdated', 'edited'].includes(row.items[item].state))
+    ? S.update
+    : S.setup;
+}
+
+function copySettingsPath(file: string) {
+  void navigator.clipboard.writeText(clipboardPathText(file)).catch(() => {
+    pushToast({ message: 'Couldn’t copy the settings path.', variant: 'error' });
+  });
+}
+
+function SetupDetails({
   row,
   home,
-  expanded,
-  toggle,
-  focus,
-  spent,
+  connected,
   start,
   refresh,
-  openMenu,
+  dismiss,
+  opener,
 }: {
   row: Cli;
   home: SetupHome;
-  expanded: boolean;
-  toggle(): void;
-  focus: boolean;
-  spent(): void;
+  connected: boolean;
   start(request: SetupRequest): void;
   refresh(): void;
-  openMenu(event: MouseEvent<HTMLElement>, entries: MenuItem[]): void;
+  dismiss(): void;
+  opener: HTMLElement | undefined;
 }) {
-  const expander = useRef<HTMLButtonElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
-  const itemList = useId();
   const name = CLI_DISPLAY_NAME[row.cli];
-  const itemStates = items.map((item) => row.items[item].state);
-  const state = row.found
-    ? (states.find((state) => itemStates.includes(state)) ?? 'current')
-    : 'not-found';
-  const canSetup = row.found && itemStates.some(fixable);
-  const main =
-    itemStates.includes('outdated') || itemStates.includes('edited') ? S.update : S.setup;
-  const contextEntries: MenuItem[] = [
-    {
-      label: S.removeMenu,
-      danger: true,
-      disabled: !itemStates.some(removable),
-      onClick: () => start({ action: 'remove', cli: row.cli }),
-    },
-    {
-      label: S.copyPath,
-      onClick: () => {
-        void navigator.clipboard.writeText(clipboardPathText(row.items.mcp.path));
-      },
-    },
-  ];
-
-  useLayoutEffect(() => {
-    if (!focus) return;
-    expander.current?.scrollIntoView({ block: 'nearest' });
-    expander.current?.focus();
-    spent();
-  }, [focus, spent]);
-
+  const main = setupAction(row);
+  const file = row.items.mcp.path || row.items.hook.path;
+  const remove = items.some((item) => removable(row.items[item].state));
+  const review = (action: SetupRequest['action']) => start({ cli: row.cli, action });
   return (
-    <div
-      className="mcp-install-row"
-      role="group"
-      aria-label={name}
-      data-cli={row.cli}
-      onContextMenu={(event) => openMenu(event, contextEntries)}
-      onKeyDown={(event) => {
-        if (event.shiftKey && event.key === 'F10') {
-          event.preventDefault();
-          menuButton.current?.click();
-        }
-      }}
-    >
-      <div className="mcp-install-row__head mcp-install-row__head--control">
-        <button
-          type="button"
-          ref={expander}
-          className="btn btn--sm agent-setup-expander"
-          aria-expanded={expanded}
-          aria-controls={itemList}
-          onClick={toggle}
-        >
-          <IconChevron size={12} />
-          <span>{name}</span>
-        </button>
-        <Badge state={state} />
+    <PermissionsDrawer
+      title={name}
+      closeLabel={`Close ${name} details`}
+      closeGlyph={<IconClose size={18} />}
+      onClose={dismiss}
+      opener={opener}
+      scrollKey={row.cli}
+      footer={
         <div className="agent-setup-actions">
-          {canSetup ? (
+          <button type="button" className="btn btn--sm" disabled={!connected} onClick={refresh}>
+            {S.check}
+          </button>
+          {remove && (
             <button
               type="button"
               className="btn btn--sm"
-              aria-label={S.actionFor(main, name)}
-              onClick={() => start({ action: 'setup', cli: row.cli })}
+              disabled={!connected}
+              onClick={() => review('remove')}
+            >
+              {S.removeMenu}
+            </button>
+          )}
+          {main && (
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={!connected}
+              onClick={() => review('setup')}
             >
               {main}
             </button>
-          ) : (
-            (state === 'unreadable' || state === 'not-found') && (
-              <button
-                type="button"
-                className="btn btn--sm"
-                aria-label={S.actionFor(S.check, name)}
-                onClick={refresh}
-              >
-                {S.check}
-              </button>
-            )
           )}
-          <button
-            type="button"
-            ref={menuButton}
-            className="btn btn--sm"
-            aria-label={S.rowMenu(name)}
-            aria-haspopup="menu"
-            onClick={(event) => openMenu(event, contextEntries)}
-          >
-            ⋯
-          </button>
         </div>
+      }
+    >
+      <div>
+        {row.found &&
+          items.map((item) => {
+            const { state, owner, path } = row.items[item];
+            if (state === 'missing' || state === 'unsupported') return null;
+            if (state === 'current') {
+              return (
+                <ItemRow
+                  key={item}
+                  name={S.labels[item]}
+                  control={
+                    <span role="img" aria-label={S.state.current}>
+                      <IconCheck size={14} />
+                    </span>
+                  }
+                />
+              );
+            }
+            const action =
+              state === 'foreign' ? 'replace' : state === 'other-conduit' ? 'adopt' : null;
+            const label = action === 'replace' ? S.replaceMenu : S.adopt;
+            return (
+              <ItemRow
+                key={item}
+                name={S.labels[item]}
+                attention={S.attention}
+                control={
+                  <div className="agent-setup-details__value">
+                    <span>
+                      {state === 'other-conduit' ? 'From another Conduit' : S.state[state]}
+                      {owner && <span className="sr-only"> · {S.owner(owner)}</span>}
+                      {path && <span className="sr-only"> · {path}</span>}
+                    </span>
+                    {action && (
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        disabled={!connected}
+                        aria-label={S.itemAction(label, name, S.labels[item])}
+                        onClick={() => start({ action, cli: row.cli, item })}
+                      >
+                        {label}
+                      </button>
+                    )}
+                  </div>
+                }
+              />
+            );
+          })}
+        {file && (
+          <ItemRow
+            name="Settings file"
+            description={<SetupPath file={file} home={home} />}
+            control={
+              <button type="button" className="btn btn--sm" onClick={() => copySettingsPath(file)}>
+                {S.copyPath}
+              </button>
+            }
+          />
+        )}
       </div>
-      <ul id={itemList} className="agent-setup-items" hidden={!expanded}>
-        {items.map((item) => {
-          const { state, path, owner } = row.items[item];
-          const action =
-            state === 'foreign' ? 'replace' : state === 'other-conduit' ? 'adopt' : null;
-          const label = action === 'replace' ? S.replaceMenu : S.adopt;
-          return (
-            <li key={item} aria-label={`${S.labels[item]} ${path}`}>
-              <strong>{S.labels[item]}</strong> <Badge state={state} />
-              {path && <SetupPath file={path} home={home} />}
-              {owner && <SetupPath file={owner} home={home} label={S.owner} />}
-              {row.cli === 'codex' && item === 'hook' && (
-                <p className="mcp-install-row__note">{S.codexTrust}</p>
-              )}
-              {action && (
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  aria-label={S.itemAction(label, name, S.labels[item])}
-                  onClick={() => start({ action, cli: row.cli, item })}
-                >
-                  {label}
-                </button>
-              )}
-              {state === 'unreadable' && (
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  aria-label={S.itemAction(S.check, name, S.labels[item])}
-                  onClick={refresh}
-                >
-                  {S.check}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+    </PermissionsDrawer>
   );
 }
 
@@ -471,32 +474,66 @@ export function AgentSetupGroup({
   connected,
   focusCli,
   spendFocus,
+  secondary,
+  registerBack,
 }: {
   setup: ReturnType<typeof useAgentSetup>;
   config?: SettingsTarget['config'];
   connected: boolean;
   focusCli?: AgentCli;
   spendFocus(): void;
+  secondary?: ReactNode;
+  registerBack?(handler: (() => boolean) | null): void;
 }) {
   const { status, checking, failed, refresh } = setup;
   const [showAll, setShowAll] = useState(false);
   const [review, setReview] = useState<ReviewState | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const sequence = useRef(0);
-  const summaryId = useId();
   const opener = useRef<HTMLElement | null>(null);
   const group = useRef<HTMLElement>(null);
-  const rows = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState<readonly AgentCli[]>([]);
-  useUnfolding(rows, open.join(), GROUPS);
+  const detailsOpener = useRef<HTMLElement>(null);
+  const [selected, setSelected] = useState<AgentCli>();
+  const details = status?.clis.find((row) => row.cli === selected);
+  const layout = useRef<HTMLDivElement>(null);
+  useMarked(layout, '.settings-page', 'data-agent-setup-details', details !== undefined);
 
-  function openMenu(event: MouseEvent<HTMLElement>, items: MenuItem[]) {
-    event.preventDefault();
-    event.stopPropagation();
-    const trigger = event.currentTarget;
-    const place: Pick<MenuState, 'x' | 'y' | 'anchor' | 'trigger'> =
-      event.type === 'contextmenu' ? { x: event.clientX, y: event.clientY } : hangOn(trigger);
-    if (isSecondPress(menu, place)) return setMenu(null);
+  const openDetails = (cli: AgentCli) => {
+    detailsOpener.current =
+      group.current?.querySelector<HTMLButtonElement>(`[data-cli="${cli}"] .item-row__what`) ??
+      null;
+    setSelected(cli);
+  };
+  const dismissDetails = useCallback(() => {
+    setSelected(undefined);
+    requestAnimationFrame(() => detailsOpener.current?.focus());
+  }, []);
+  useEffect(() => {
+    if (!details || !registerBack) return;
+    registerBack(() => {
+      dismissDetails();
+      return true;
+    });
+    return () => registerBack(null);
+  }, [details, dismissDetails, registerBack]);
+  useLayoutEffect(() => {
+    if (!focusCli || !status?.clis.some((row) => row.cli === focusCli)) return;
+    detailsOpener.current =
+      group.current?.querySelector<HTMLButtonElement>(`[data-cli="${focusCli}"] .item-row__what`) ??
+      null;
+    setSelected(focusCli);
+    if (!status.clis.find((row) => row.cli === focusCli)?.found) setShowAll(true);
+    spendFocus();
+  }, [focusCli, spendFocus, status]);
+
+  function showMenu(
+    trigger: HTMLElement,
+    items: MenuItem[],
+    keyboard: boolean,
+    point?: { x: number; y: number },
+  ) {
+    const place = point ?? hangOn(trigger);
+    if (!point && isSecondPress(menu, hangOn(trigger))) return setMenu(null);
     setMenu({
       ...place,
       items: items.map((item) => ({
@@ -510,8 +547,15 @@ export function AgentSetupGroup({
           item.onClick?.();
         },
       })),
-      keyboard: event.detail === 0 && event.type !== 'contextmenu',
+      keyboard,
     });
+  }
+
+  function openMenu(event: MouseEvent<HTMLElement>, items: MenuItem[]) {
+    event.preventDefault();
+    event.stopPropagation();
+    const point = event.type === 'contextmenu' ? { x: event.clientX, y: event.clientY } : undefined;
+    showMenu(event.currentTarget, items, !point && event.detail === 0, point);
   }
 
   function start(request: SetupRequest) {
@@ -546,14 +590,14 @@ export function AgentSetupGroup({
 
   function close() {
     ++sequence.current;
-    if (review?.phase === 'done' && review.request.action === 'remove' && review.request.cli) {
-      group.current
-        ?.querySelector<HTMLButtonElement>(`[data-cli="${review.request.cli}"] button`)
-        ?.focus();
-    } else if (opener.current?.isConnected && !opener.current.matches(':disabled')) {
+    if (opener.current?.isConnected && !opener.current.matches(':disabled')) {
       opener.current.focus();
     } else {
-      group.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+      group.current
+        ?.querySelector<HTMLButtonElement>(
+          `[data-cli="${review?.request.cli}"] .item-row__what, button:not(:disabled)`,
+        )
+        ?.focus();
     }
     setReview(null);
   }
@@ -588,108 +632,166 @@ export function AgentSetupGroup({
   }
 
   const found = status?.clis.filter((row) => row.found) ?? [];
-  const needs = found.filter((row) =>
-    items.some((item) => !['current', 'unsupported'].includes(row.items[item].state)),
-  ).length;
-  const canSetup = found.some((row) => items.some((item) => fixable(row.items[item].state)));
-  const attention = status?.attention.find(({ item }) => item !== 'skill');
-  const summary =
-    !connected || failed
-      ? S.disconnected
-      : !status
-        ? S.checking
-        : found.length === 0
-          ? S.empty
-          : needs === 0
-            ? S.done
-            : found.every((row) => items.every((item) => !removable(row.items[item].state)))
-              ? S.first
-              : S.count(needs, found.length);
-
+  const removableProgram = found.some((row) =>
+    items.some((item) => removable(row.items[item].state)),
+  );
+  const visible = status?.clis
+    .filter((row) => row.found || showAll || row.cli === focusCli)
+    .sort((a, b) => programOrder.indexOf(a.cli) - programOrder.indexOf(b.cli));
+  const menuFor = (row: Cli): MenuItem[] => [
+    {
+      label: S.removeMenu,
+      danger: true,
+      disabled: !connected || !items.some((item) => removable(row.items[item].state)),
+      onClick: () => start({ action: 'remove', cli: row.cli }),
+    },
+    { label: S.check, disabled: !connected, onClick: refresh },
+    {
+      label: S.copyPath,
+      disabled: !row.items.mcp.path,
+      onClick: () => copySettingsPath(row.items.mcp.path),
+    },
+  ];
   return (
-    <section
-      className="setgroup"
-      aria-label={S.title}
-      ref={group}
-      aria-busy={checking}
-      data-setting={S.title}
-      tabIndex={-1}
+    <div
+      ref={layout}
+      className="agent-setup-layout"
+      data-details={details !== undefined || undefined}
     >
-      <div className="setgroup__title agent-setup-row">
-        <h3 className="agent-setup-title">{S.title}</h3>
-        <div className="agent-setup-actions">
+      <InSettingsHead>
+        <button
+          type="button"
+          className="iconbtn"
+          aria-haspopup="menu"
+          aria-label={S.menu}
+          disabled={!connected}
+          onClick={(event) =>
+            openMenu(event, [
+              {
+                label: S.removeAll,
+                danger: true,
+                disabled: !connected || !removableProgram,
+                onClick: () => start({ action: 'remove' }),
+              },
+              {
+                label: showAll ? 'Hide programs that were not found' : 'Show all programs',
+                onClick: () => setShowAll(!showAll),
+              },
+              { label: S.check, disabled: !connected, onClick: refresh },
+            ])
+          }
+        >
+          <IconMore size={18} />
+        </button>
+      </InSettingsHead>
+      <section
+        className="setgroup agent-setup-programs"
+        aria-label={S.title}
+        ref={group}
+        aria-busy={checking}
+        data-setting={S.title}
+        tabIndex={-1}
+      >
+        <div className="setgroup__title agent-setup-row">
+          <h3 className="agent-setup-title">{S.title}</h3>
           <button
             type="button"
             className="btn btn--primary btn--sm"
-            disabled={!connected || !canSetup}
-            aria-describedby={`${summaryId} ${summaryId}-gate`}
-            title={MCP_STR.install.singleGate}
+            disabled={!connected || !found.some(setupAction)}
             onClick={() => start({ action: 'setup' })}
           >
             {S.setupAll}
           </button>
-          <button
-            type="button"
-            className="btn btn--sm"
-            aria-haspopup="menu"
-            aria-label={S.menu}
-            onClick={(event) =>
-              openMenu(event, [
-                {
-                  label: S.removeAll,
-                  danger: true,
-                  disabled: !found.some((row) =>
-                    items.some((item) => removable(row.items[item].state)),
-                  ),
-                  onClick: () => start({ action: 'remove' }),
-                },
-                { label: showAll ? S.hide : S.show, onClick: () => setShowAll(!showAll) },
-                { label: S.check, onClick: refresh },
-              ])
-            }
-          >
-            ⋯
-          </button>
         </div>
-      </div>
-      <div className="setgroup__body" ref={rows}>
-        <p id={`${summaryId}-gate`} className="sr-only">
-          {MCP_STR.install.singleGate}
-        </p>
-        <p
-          id={summaryId}
-          className={checking ? 'settools__hint drop-line' : 'settools__hint'}
-          aria-live="polite"
-        >
-          {checking && <IconWorking size={12} />}
-          {summary}
-          {attention && ` ${CLI_DISPLAY_NAME[attention.cli]} · ${S.state[attention.state]}.`}
-        </p>
-        {status?.clis
-          .filter((row) => row.found || showAll || row.cli === focusCli)
-          .map((row) => (
-            <CliRow
-              key={row.cli}
-              row={row}
-              home={status.home}
-              expanded={open.includes(row.cli)}
-              toggle={() =>
-                setOpen((now) =>
-                  now.includes(row.cli) ? now.filter((cli) => cli !== row.cli) : [...now, row.cli],
-                )
-              }
-              focus={row.cli === focusCli}
-              spent={() => {
-                if (!row.found) setShowAll(true);
-                spendFocus();
-              }}
-              start={start}
-              refresh={refresh}
-              openMenu={openMenu}
-            />
-          ))}
-      </div>
-      {menu && (
+        <div className="setgroup__body">
+          {(!connected || failed || !status || found.length === 0) && (
+            <p className="settools__hint" role="status">
+              {!connected ? S.disconnected : failed ? S.failed : !status ? S.checking : S.empty}
+            </p>
+          )}
+          {visible?.map((row) => {
+            const name = CLI_DISPLAY_NAME[row.cli];
+            const main = setupAction(row);
+            const attention =
+              row.found &&
+              items.some((item) => {
+                const state = row.items[item].state;
+                return state !== 'current' && state !== 'missing' && state !== 'unsupported';
+              });
+            return (
+              <div
+                key={row.cli}
+                data-cli={row.cli}
+                role="group"
+                aria-label={name}
+                onContextMenu={(event) => openMenu(event, menuFor(row))}
+                onKeyDown={(event) => {
+                  if (event.key !== 'F10' || !event.shiftKey) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  showMenu(
+                    event.currentTarget.querySelector<HTMLElement>('.item-row__what') ??
+                      event.currentTarget,
+                    menuFor(row),
+                    true,
+                  );
+                }}
+              >
+                <ItemRow
+                  icon={<SessionGlyph icon={row.cli} size={16} />}
+                  name={name}
+                  detail={!row.found ? S.state['not-found'] : checking ? S.checking : undefined}
+                  attention={attention ? S.attention : undefined}
+                  dimmed={!row.found}
+                  open={selected === row.cli}
+                  onOpen={
+                    row.found || row.cli === focusCli ? () => openDetails(row.cli) : undefined
+                  }
+                  control={
+                    main ? (
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        aria-label={S.actionFor(main, name)}
+                        disabled={!connected}
+                        onClick={() => start({ action: 'setup', cli: row.cli })}
+                      >
+                        {main}
+                      </button>
+                    ) : row.found ? (
+                      <button
+                        type="button"
+                        className="iconbtn"
+                        aria-label={S.rowMenu(name)}
+                        aria-haspopup="menu"
+                        onClick={(event) => openMenu(event, menuFor(row))}
+                      >
+                        <IconMore size={18} />
+                      </button>
+                    ) : undefined
+                  }
+                />
+              </div>
+            );
+          })}
+        </div>
+      </section>
+      {secondary && <div className="agent-setup-secondary">{secondary}</div>}
+      {details && status && (
+        <div className="agent-setup-details">
+          <SetupDetails
+            key={details.cli}
+            row={details}
+            home={status.home}
+            connected={connected}
+            start={start}
+            refresh={refresh}
+            dismiss={dismissDetails}
+            opener={detailsOpener.current ?? undefined}
+          />
+        </div>
+      )}
+      {connected && menu && (
         <ContextMenu
           menu={menu}
           onClose={() => {
@@ -705,7 +807,7 @@ export function AgentSetupGroup({
           retry={() => start(review.request)}
         />
       )}
-    </section>
+    </div>
   );
 }
 
@@ -715,12 +817,16 @@ export function RemoteAgentSetup({
   connected,
   focusCli,
   spendFocus,
+  secondary,
+  registerBack,
 }: {
   machineId: string;
   config: SettingsTarget['config'];
   connected: boolean;
   focusCli?: AgentCli;
   spendFocus(): void;
+  secondary?: ReactNode;
+  registerBack?(handler: (() => boolean) | null): void;
 }) {
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [checking, setChecking] = useState(false);
@@ -730,7 +836,7 @@ export function RemoteAgentSetup({
     if (!connected) return;
     const id = ++request.current;
     setChecking(true);
-    void config({ op: 'setup.get' }).then((reply) => {
+    void config({ op: 'setup.get' }, () => id === request.current).then((reply) => {
       if (id !== request.current) return;
       const result = reply.ok && reply.result.op === 'setup' ? reply.result.status : null;
       setStatus(result);
@@ -755,6 +861,8 @@ export function RemoteAgentSetup({
       config={config}
       focusCli={focusCli}
       spendFocus={spendFocus}
+      secondary={secondary}
+      registerBack={registerBack}
     />
   );
 }

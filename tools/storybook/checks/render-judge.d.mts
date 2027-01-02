@@ -38,5 +38,5 @@ export function unseenPrivateComponents(
 
 export function storyMedia(parameters?: { forcedColors?: unknown }): {
   media: { reducedMotion: 'reduce'; forcedColors: 'active' | 'none' };
-  global: 'on';
+  global: 'off';
 };

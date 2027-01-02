@@ -1,4 +1,3 @@
-import { Globe, Monitor, Smartphone } from 'lucide-react';
 import type { Provider } from './entry-strings';
 
 /** The providers' own marks. Their brand rules fix the shapes, and Google's fix its colours in every theme. */
@@ -26,10 +25,4 @@ export function IconProvider({ provider, size = 18 }: { provider: Provider; size
       />
     </svg>
   );
-}
-
-/** A browser, a phone or a computer. A browser on a phone counts as the phone. */
-export function IconDevice({ browser, name }: { browser: boolean; name: string }) {
-  const Icon = /iPhone|iPad|Android/.test(name) ? Smartphone : browser ? Globe : Monitor;
-  return <Icon size={16} aria-hidden />;
 }

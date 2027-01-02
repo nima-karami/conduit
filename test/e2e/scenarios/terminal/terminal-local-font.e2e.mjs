@@ -221,7 +221,7 @@ runScenario('terminal-local-font', async ({ app, page, log }) => {
   const b = await openSession(page, { path: project, agentId: 'shell:cmd' });
   assert(a && b && a !== b, 'two shell sessions open');
   const { family: mono } = await terminalFace(page);
-  const uiId = await page.evaluate(() => window.agentDeck.initialSettings?.fontUi ?? 'figtree');
+  const uiId = await page.evaluate(() => document.documentElement.dataset.fontUi);
   const ui = UI_FAMILY[uiId];
   log(`selected faces: mono ${mono}, ui ${uiId} (${ui ?? 'platform, not bundled'})`);
 
@@ -296,6 +296,15 @@ runScenario('terminal-local-font', async ({ app, page, log }) => {
     `no font/style CSP violation (${JSON.stringify(offline.violations)})`,
   );
   log('boot gate: selected faces loaded before the first terminal; all fonts local ✓');
+
+  await page.locator('button.account').click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  const terminalSize = page.getByRole('textbox', { name: 'Terminal size', exact: true });
+  await terminalSize.fill('15');
+  await terminalSize.press('Enter');
+  await page.getByRole('button', { name: 'Back to Conduit', exact: true }).click();
+  await page.waitForFunction((id) => window.__terms[id]?.options.fontSize === 15, b);
 
   // ── 2. A rejected load logs and the sessions still open ───────────────────
   await failLocalFonts(app);

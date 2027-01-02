@@ -110,10 +110,14 @@ it('refuses a prepared manual start once the session starts closing', async () =
     },
   });
   h.domain.adopted([]);
+  expect(h.domain.domain.sessionPolicyGeneration('agent')).toBe(1);
   const manual = h.call('sessions.start', { sessionId: 'agent' }).catch((error: unknown) => error);
   await preparing;
+  expect(h.domain.domain.sessionPolicyGeneration('agent')).toBe(2);
   const removed = h.call('sessions.remove', { sessionId: 'agent' });
   await closing.promise;
+  expect(h.domain.sessions.get('agent')).toBeDefined();
+  expect(h.domain.domain.sessionPolicyGeneration('agent')).toBeNull();
   release();
   const result = await manual;
   heard.resolve();

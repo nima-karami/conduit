@@ -87,7 +87,7 @@ see each individual component but also each screen and the composition of the co
 | Theme | Aero Dark, Aero, Neon, **All three side by side** | Aero Dark |
 | Density | Comfortable, Compact | Comfortable |
 | Text size | 0.9, 1, 1.12, 1.25 | 1 |
-| Reduce motion | On, off | Off |
+| Animations | On, off | On |
 | Window size (screens) | 1440×900, 1100×720, the app's minimum | 1440×900 |
 
 Choices go through the app's own settings, so a theme brings its fonts, icons and code surface as it

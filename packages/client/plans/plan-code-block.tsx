@@ -11,6 +11,7 @@ import { codeFontFamily, ensureTheme } from '../monaco/monaco-theme';
 import { SLIM_SCROLLBAR } from '../monaco/scrollbar';
 import { useCodeFont } from '../monaco/use-code-font';
 import { useSettings } from '../settings/settings';
+import { useWindowSize } from '../shell/window-size';
 import { OVERVIEW_RULER_WIDTH } from '../source-control/change-decorations';
 import { attachBlockDiagnostics, blockModelUri } from './plan-diagnostics';
 import { planFenceLanguage } from './plan-fence-language';
@@ -72,8 +73,12 @@ export function PlanCodeBlock() {
   viewRef.current = view;
   const getPosRef = useRef(getPos);
   getPosRef.current = getPos;
-  const minimapRef = useRef(settings.editorMinimap);
-  minimapRef.current = settings.editorMinimap;
+  const minimap = useWindowSize() !== 'phone' && settings.editorMinimap;
+  const minimapRef = useRef(minimap);
+  minimapRef.current = minimap;
+  useEffect(() => {
+    editorRef.current?.updateOptions({ minimap: { enabled: minimap } });
+  }, [minimap]);
   const fontSizeRef = useRef(settings.editorFontSize);
   fontSizeRef.current = settings.editorFontSize;
   const wordWrapRef = useRef(settings.wordWrap);

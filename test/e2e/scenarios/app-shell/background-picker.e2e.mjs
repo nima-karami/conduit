@@ -62,21 +62,31 @@ await runScenario('background-picker', async ({ app, page, userDataDir, log }) =
 
   await picked('mist/dusk', () => choice(page, 'Mist on the ridges').click());
   await picked('mist/pine', () => choice(page, 'Pine').click());
-  await picked('dunes/rust', () =>
-    page.keyboard.press('Shift+Tab').then(async () => {
-      const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
-      assert(
-        focused === 'Mist on the ridges',
-        `the chosen background has the focus, not ${focused}`,
-      );
-      await page.keyboard.press('ArrowRight');
-    }),
-  );
+  await picked('dunes/rust', async () => {
+    await page.keyboard.press('Shift+Tab');
+    assert(
+      await page
+        .getByRole('button', { name: 'View background' })
+        .evaluate((element) => document.activeElement === element),
+      'the preview button follows the background choices',
+    );
+    await page.keyboard.press('Shift+Tab');
+    assert(
+      await choice(page, 'Mist on the ridges').evaluate(
+        (element) => document.activeElement === element,
+      ),
+      'the selected background receives focus',
+    );
+    await page.keyboard.press('ArrowRight');
+  });
   await picked('star-trails/indigo', () => page.keyboard.press('ArrowRight'));
   await picked('paper/coral', () => page.keyboard.press('ArrowRight'));
   await picked('mist/pine', () => choice(page, 'Mist on the ridges').click());
 
-  const colours = await page.getByRole('radiogroup', { name: 'Colour' }).getByRole('radio').count();
+  const colours = await page
+    .getByRole('radiogroup', { name: 'Color', exact: true })
+    .getByRole('radio')
+    .count();
   assert(colours === 4, `Mist offers its own four colours, not ${colours}`);
   await page.locator('.settings-page__back').click();
   await settingsGone(page);

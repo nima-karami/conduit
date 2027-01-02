@@ -58,7 +58,7 @@ type Story = StoryObj<typeof meta>;
 
 export const DecisionTrace: Story = {
   play: async ({ canvas }) =>
-    expect(canvas.getByRole('heading', { name: /Why was this denied/ })).toHaveFocus(),
+    expect(canvas.getByRole('heading', { name: activityRow.action })).toHaveFocus(),
 };
 export const LegacyEntry: Story = { args: { row: activityRow } };
 export const RemoteEntry: Story = {

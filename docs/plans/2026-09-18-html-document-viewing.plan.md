@@ -1,5 +1,7 @@
 # HTML document viewing — implementation plan
 
+> The [approved Settings plan](2026-12-29-settings.plan.md#decided-on-2027-01-01) made the preview the default for HTML documents. The source and preview switch stays on each tab.
+
 **Spec:** `docs/specs/archive/2026-09-18-html-document-viewing.md` (revision 2)  **Tier:** FULL
 
 ## Goal

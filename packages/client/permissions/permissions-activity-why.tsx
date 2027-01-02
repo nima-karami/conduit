@@ -2,8 +2,12 @@ import type { ActivityEntry } from '@conduit/workspace/conduit-mcp/activity-log'
 import type { Reason, Scope } from '@conduit/workspace/conduit-mcp/policy-types';
 import type { ToolName } from '@conduit/workspace/conduit-mcp/tool-policy';
 import { useEffect, useId, useRef, useState } from 'react';
+import { IconClose } from '../icons';
 import { IconWorking } from '../loading/loading';
+import { MCP_STR } from '../messages/conduit-mcp-strings';
 import { useDisplayHandle } from '../messages/display-handle';
+import { activityTime, decisionWords } from './permission-words';
+import { TOOLS_STR } from './permissions-strings';
 
 function pointLabel(
   point: Extract<Reason, { point: unknown }>['point'],
@@ -49,6 +53,7 @@ export function PermissionsActivityWhy({
   row,
   knownMachine,
   machineNameOf = () => undefined,
+  sessionNameOf,
   canAllowOnce,
   canEditException = true,
   onAllowOnce,
@@ -58,6 +63,7 @@ export function PermissionsActivityWhy({
   row: ActivityEntry;
   knownMachine?: string;
   machineNameOf?(machineId: string): string | undefined;
+  sessionNameOf?(sessionId: string | null): string | null;
   canAllowOnce: boolean;
   canEditException?: boolean;
   onAllowOnce: (row: ActivityEntry) => Promise<boolean>;
@@ -114,79 +120,123 @@ export function PermissionsActivityWhy({
         }
       }}
     >
-      <h2 id={titleId} ref={heading} tabIndex={-1}>
-        Why {row.decision === 'deny' ? 'was this denied' : 'did this happen'}?
-      </h2>
-      <p>
-        {row.principal.handle ? display(row.principal.handle, knownMachine) : 'Unknown session'} ·{' '}
-        {row.action}
-        {row.target ? ` · ${row.target}` : ''} · {row.at}
-      </p>
-      {row.lane === 'observed' ? (
-        <p>This is an observed CLI action. Conduit did not record a policy decision for it.</p>
-      ) : !trace ? (
-        <p>Decision details are unavailable for this Activity entry.</p>
-      ) : (
-        <>
-          <h3>How Conduit decided</h3>
-          <p>
-            <strong>{trace.decision.toUpperCase()}</strong> —{' '}
-            {reasonLabel(trace.reason, machineNameOf)}
-          </p>
-          {trace.assignment && (
-            <p>
-              Role: {trace.assignment.profileName} (
-              {pointLabel(trace.assignment.point, machineNameOf)})
-            </p>
-          )}
-          <p>Decision time: {trace.decidedAt}</p>
-          {trace.withoutWinner && (
-            <p>
-              Without this winner: {trace.withoutWinner.decision.toUpperCase()} —{' '}
-              {reasonLabel(trace.withoutWinner.reason, machineNameOf)}
-            </p>
-          )}
-          <h3>What happened</h3>
-          <p>
-            Runtime outcome: {trace.runtime.outcome}
-            {trace.runtime.code ? ` (${trace.runtime.code})` : ''}
-          </p>
-          {(eligibleOnce || exactScope) && <h3>Change it</h3>}
-          {eligibleOnce && (
-            <button
-              type="button"
-              className="btn btn--sm"
-              disabled={pending || result === 'allowed'}
-              aria-busy={pending || undefined}
-              onClick={() => void allow()}
-            >
-              {pending && <IconWorking size={12} />}
-              Allow this once
-            </button>
-          )}
-          {canEditException && trace?.reason.by !== 'floor' && exactScope && facts && (
-            <button
-              type="button"
-              className="btn btn--sm"
-              onClick={() => onAddException({ row, tool: facts.tool, scope: exactScope })}
-            >
-              Add exception
-            </button>
-          )}
-          {eligibleOnce && (
-            <p>
-              The agent must retry. The current policy and runtime conditions are checked again.
-            </p>
-          )}
-          {result === 'allowed' && <p role="status">The agent may retry this target once.</p>}
-          {result === 'refused' && (
-            <p role="status">Allow once is unavailable. The policy or session may have changed.</p>
-          )}
-        </>
-      )}
-      <button type="button" className="btn btn--sm" onClick={onClose}>
-        Back
-      </button>
+      <header className="permission-why-heading">
+        <h2 id={titleId} ref={heading} tabIndex={-1}>
+          {row.action}
+        </h2>
+        <button type="button" className="iconbtn" aria-label="Close Why" onClick={onClose}>
+          <IconClose size={15} />
+        </button>
+      </header>
+      <div className="permission-why-body">
+        <dl>
+          <dt>Decision</dt>
+          <dd>{row.decision ? decisionWords(row.decision) : '—'}</dd>
+          <dt>Time</dt>
+          <dd>
+            <time dateTime={row.at}>{activityTime(row.at)}</time>
+          </dd>
+          <dt>Agent</dt>
+          <dd>
+            {sessionNameOf?.(row.principal.sessionId) ??
+              (row.principal.handle
+                ? display(row.principal.handle, knownMachine)
+                : 'Unknown session')}
+          </dd>
+          <dt>Target</dt>
+          <dd>{row.target ?? '—'}</dd>
+          <dt>Decided by</dt>
+          <dd>{row.decidedBy ?? '—'}</dd>
+          <dt>Source</dt>
+          <dd>
+            {row.lane === 'conduit' ? 'Conduit' : row.lane === 'observed' ? 'Observed' : 'Note'}
+          </dd>
+          <dt>Program</dt>
+          <dd>{row.cli ? MCP_STR.cliName[row.cli] : '—'}</dd>
+          <dt>Duration</dt>
+          <dd>
+            {row.durationMs === null
+              ? '—'
+              : row.durationMs < 1000
+                ? `${row.durationMs} ms`
+                : `${(row.durationMs / 1000).toLocaleString([], { maximumFractionDigits: 1 })} s`}
+          </dd>
+        </dl>
+        {row.lane === 'observed' ? (
+          <p>This is an observed CLI action. Conduit did not record a policy decision for it.</p>
+        ) : !trace ? (
+          <p>Decision details are unavailable for this Activity entry.</p>
+        ) : (
+          <>
+            <h3>Why</h3>
+            <dl>
+              {trace.assignment && (
+                <>
+                  <dt>Role</dt>
+                  <dd>{trace.assignment.profileName}</dd>
+                </>
+              )}
+              <dt>{row.action}</dt>
+              <dd>{decisionWords(trace.decision)}</dd>
+              {!!trace.rule?.reach && (
+                <>
+                  <dt>Reach</dt>
+                  <dd>{TOOLS_STR.reach[trace.rule.reach]}</dd>
+                </>
+              )}
+              <dt>Reason</dt>
+              <dd>{reasonLabel(trace.reason, machineNameOf)}</dd>
+            </dl>
+            <details className="permission-why-evidence">
+              <summary>Decision details</summary>
+              {trace.assignment && <p>{pointLabel(trace.assignment.point, machineNameOf)}</p>}
+              <p>Decision time: {trace.decidedAt}</p>
+              {trace.withoutWinner && (
+                <p>
+                  Without this winner: {decisionWords(trace.withoutWinner.decision)} —{' '}
+                  {reasonLabel(trace.withoutWinner.reason, machineNameOf)}
+                </p>
+              )}
+              <p>
+                Runtime outcome: {trace.runtime.outcome}
+                {trace.runtime.code ? ` (${trace.runtime.code})` : ''}
+              </p>
+            </details>
+          </>
+        )}
+        {result === 'allowed' && <p role="status">The agent may retry this target once.</p>}
+        {result === 'refused' && (
+          <p role="status">Allow once is unavailable. The policy or session may have changed.</p>
+        )}
+      </div>
+      {trace &&
+        (eligibleOnce ||
+          (canEditException && trace.reason.by !== 'floor' && exactScope && facts)) && (
+          <footer className="permission-why-actions">
+            {canEditException && trace?.reason.by !== 'floor' && exactScope && facts && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => onAddException({ row, tool: facts.tool, scope: exactScope })}
+              >
+                Add exception
+              </button>
+            )}
+            {eligibleOnce && (
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                title="The agent must retry. Current conditions are checked again."
+                disabled={pending || result === 'allowed'}
+                aria-busy={pending || undefined}
+                onClick={() => void allow()}
+              >
+                {pending && <IconWorking size={12} />}
+                Allow this once
+              </button>
+            )}
+          </footer>
+        )}
     </aside>
   );
 }
